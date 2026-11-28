@@ -50,7 +50,7 @@ validate.mjs fail-closed：
 check-links.mjs 只检查 sources 中声明的公开来源 URL：
 
 - GET 请求跟随最多 5 次重定向；最终必须仍是 HTTPS 且目标为公网地址。
-- 私网、loopback、link-local、保留/文档 IP、.local/.internal/.lan 主机名以及解析到这些地址的域名失败，避免把链接检查变成 SSRF。
+- 私网、loopback、link-local、保留/文档 IP、.local/.internal/.lan 主机名以及解析到这些地址的域名失败，避免把链接检查变成 SSRF。DNS 预检无法完全消除 rebinding 竞态，因此该检查只能运行在无秘密的 GitHub 托管 runner/开发机校园隔离环境，不得改挂自托管公开仓库 runner。
 - 2xx 通过；401/403 视为「不是可匿名读取的公开来源」；404/410、DNS/TLS/超时和 5xx 失败。429/5xx/网络错误有有限重试。
 - 并发默认 4、单请求超时 12 秒；不携带 Cookie、Token 或用户账号。
 
