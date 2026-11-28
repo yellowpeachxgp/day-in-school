@@ -68,8 +68,10 @@ class AiModelsAndRedactorTest {
             "138-1234-5678",
             "138 1234 5678",
             "138.1234.5678",
+            "138—1234—5678",
             "+8613812345678",
             "+86 138 1234 5678",
+            "+86　138　1234　5678",
             "+86-138-1234-5678",
             "008613812345678",
             "0086 138 1234 5678",
@@ -88,6 +90,19 @@ class AiModelsAndRedactorTest {
             assertTrue(outbound.contains("[已脱敏:手机号]"))
             assertEquals(1, redacted.redactions.single { it.kind == RedactionKind.PHONE_NUMBER }.count)
         }
+    }
+
+    @Test
+    fun redactorStillMasksPhoneWhenFollowedByDateOrOtherDigitsAfterWhitespace() {
+        val phone = "138 1234 5678"
+        val input = "电话 " + phone + " 2026年再联系"
+
+        val redacted = AiLocalRedactor.redact(listOf(AiMessage(AiMessageRole.USER, input)))
+        val outbound = redacted.messages.single().text
+
+        assertFalse(outbound.contains(phone))
+        assertFalse(outbound.contains("13812345678"))
+        assertTrue(outbound.contains("[已脱敏:手机号]"))
     }
 
     @Test
