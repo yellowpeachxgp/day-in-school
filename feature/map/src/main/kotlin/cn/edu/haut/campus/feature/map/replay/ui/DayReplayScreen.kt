@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.map.replay.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,7 +114,11 @@ internal fun DayReplayScreen(
     onAction: (DayReplayUiAction) -> Unit,
     onClose: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         XPeachTopBar(
             title = "一日回放",
             subtitle = state.primaryDate.toString() + " · 2.5D 底图时间流",
