@@ -2,6 +2,7 @@ package cn.edu.haut.campus.core.guide.android
 
 import androidx.room.InvalidationTracker
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.guide.GuidePersistenceException
 import cn.edu.haut.campus.core.guide.GuideProgressCodec
 import cn.edu.haut.campus.core.guide.GuideProgressStore
 import cn.edu.haut.campus.core.guide.OpportunityProgressSnapshot
@@ -45,7 +46,8 @@ class VaultGuideProgressStore private constructor(
             scope = snapshot.scope,
             packId = snapshot.packId,
             itemId = snapshot.itemId,
-            encoded = encoded
+            encoded = encoded,
+            revision = snapshot.revision
         )
     }
 
@@ -65,6 +67,8 @@ class VaultGuideProgressStore private constructor(
     override fun observeProcedureRuns(scope: SchoolAccountScope): Flow<List<ProcedureRunSnapshot>> =
         observeChanges().map {
             loadOwnedSnapshots<ProcedureRunSnapshot>(scope, KIND_PROCEDURE, ownerIdPrefix = null)
+                .groupBy { it.packId to it.itemId }
+                .mapNotNull { (_, versions) -> versions.maxByOrNull { it.revision } }
                 .sortedWith(compareBy<ProcedureRunSnapshot> { it.packId }.thenBy { it.itemId })
         }.distinctUntilChanged()
 
@@ -75,7 +79,8 @@ class VaultGuideProgressStore private constructor(
             scope = snapshot.scope,
             packId = snapshot.packId,
             itemId = snapshot.itemId,
-            encoded = encoded
+            encoded = encoded,
+            revision = snapshot.revision
         )
     }
 
@@ -95,6 +100,8 @@ class VaultGuideProgressStore private constructor(
     override fun observeOpportunityProgress(scope: SchoolAccountScope): Flow<List<OpportunityProgressSnapshot>> =
         observeChanges().map {
             loadOwnedSnapshots<OpportunityProgressSnapshot>(scope, KIND_OPPORTUNITY, ownerIdPrefix = null)
+                .groupBy { it.packId to it.itemId }
+                .mapNotNull { (_, versions) -> versions.maxByOrNull { it.revision } }
                 .sortedWith(compareBy<OpportunityProgressSnapshot> { it.packId }.thenBy { it.itemId })
         }.distinctUntilChanged()
 
@@ -103,11 +110,19 @@ class VaultGuideProgressStore private constructor(
         scope: SchoolAccountScope,
         packId: String,
         itemId: String,
-        encoded: ByteArray
+        encoded: ByteArray,
+        revision: Long
     ) {
         val id = ownerId(kind, scope, packId, itemId)
         val owner = EntityRef(entityType(kind), id, scope)
         writeMutex.withLock {
+            val latestRevision = latestStoredRevision(kind, scope, id)
+            val expectedRevision = (latestRevision ?: 0L) + 1L
+            if (revision != expectedRevision) {
+                throw GuidePersistenceException(
+                    "guide 进度 revision 不是当前最新值的递增续写：expected=" + expectedRevision + ", actual=" + revision
+                )
+            }
             val ref = blobStore.put(encoded, MIME_TYPE, scope, owner)
             dao.getBlobMetadataForOwner(
                 schoolId = scope.schoolId.value,
@@ -184,6 +199,17 @@ class VaultGuideProgressStore private constructor(
         }
     }
 
+    private suspend fun latestStoredRevision(
+        kind: String,
+        scope: SchoolAccountScope,
+        ownerId: String
+    ): Long? = loadOwnedSnapshots<Any>(scope, kind, ownerId).maxOfOrNull { snapshot ->
+        when (kind) {
+            KIND_PROCEDURE -> (snapshot as ProcedureRunSnapshot).revision
+            else -> (snapshot as OpportunityProgressSnapshot).revision
+        }
+    }
+
     private fun entityType(kind: String): EntityType = when (kind) {
         KIND_PROCEDURE -> EntityType.PROCEDURE
         else -> EntityType.OPPORTUNITY
@@ -192,7 +218,7 @@ class VaultGuideProgressStore private constructor(
     companion object {
         private const val KIND_PROCEDURE = "procedure"
         private const val KIND_OPPORTUNITY = "opportunity"
-        private const val MIME_TYPE = "application/dis-guide-progress+json"
+        internal const val MIME_TYPE = "application/dis-guide-progress+json"
         private val stores = WeakHashMap<HautDatabase, VaultGuideProgressStore>()
 
         fun forDatabase(database: HautDatabase): VaultGuideProgressStore = synchronized(stores) {

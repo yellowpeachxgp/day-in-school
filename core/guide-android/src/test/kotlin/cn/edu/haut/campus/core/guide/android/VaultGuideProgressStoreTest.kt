@@ -2,17 +2,25 @@ package cn.edu.haut.campus.core.guide.android
 
 import androidx.room.Room
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.guide.EligibilityState
+import cn.edu.haut.campus.core.guide.GuidePersistenceException
+import cn.edu.haut.campus.core.guide.GuideProgressCodec
+import cn.edu.haut.campus.core.guide.ManualEligibilityOverride
 import cn.edu.haut.campus.core.guide.OpportunityApplicationStatus
 import cn.edu.haut.campus.core.guide.OpportunityProgressSnapshot
 import cn.edu.haut.campus.core.model.AccountId
+import cn.edu.haut.campus.core.model.EntityRef
+import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
+import cn.edu.haut.campus.core.vault.VaultBlobStore
 import java.time.Instant
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -66,6 +74,68 @@ class VaultGuideProgressStoreTest {
         }
     }
 
+    @Test
+    fun staleCrashResidueCannotResurrectClearedOverrideInObserve() = runTest {
+        val database = inMemoryDatabase()
+        try {
+            val store = VaultGuideProgressStore.forDatabase(database)
+            val withOverride = snapshot(revision = 1).copy(
+                eligibilityOverride = ManualEligibilityOverride(
+                    EligibilityState.ELIGIBLE,
+                    "旧的学院确认",
+                    Instant.parse("2026-11-28T12:10:00Z")
+                )
+            )
+            val cleared = withOverride.copy(
+                eligibilityOverride = null,
+                updatedAt = Instant.parse("2026-11-28T12:30:00Z"),
+                revision = 2
+            )
+            store.saveOpportunityProgress(withOverride)
+            store.saveOpportunityProgress(cleared)
+
+            // 模拟「写新 blob 成功、清理旧 blob 前崩溃」留下的旧 revision 残留。
+            val ownerId = VaultGuideProgressStore.ownerId(
+                "opportunity",
+                scope(),
+                withOverride.packId,
+                withOverride.itemId
+            )
+            val owner = EntityRef(EntityType.OPPORTUNITY, ownerId, scope())
+            VaultBlobStore(database).put(
+                GuideProgressCodec.encodeOpportunityProgress(withOverride).toByteArray(Charsets.UTF_8),
+                VaultGuideProgressStore.MIME_TYPE,
+                scope(),
+                owner
+            )
+            assertEquals(2, database.vaultDao().countBlobStore())
+
+            val observed = store.observeOpportunityProgress(scope()).first()
+
+            assertEquals(listOf(cleared), observed)
+            assertNull(observed.single().eligibilityOverride)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun staleRevisionWriteIsRejectedInsteadOfOverwritingNewerProgress() = runTest {
+        val database = inMemoryDatabase()
+        try {
+            val store = VaultGuideProgressStore.forDatabase(database)
+            store.saveOpportunityProgress(snapshot(revision = 1))
+
+            assertFailsWithSuspend<GuidePersistenceException> {
+                store.saveOpportunityProgress(
+                    snapshot(revision = 1).copy(updatedAt = Instant.parse("2026-11-28T12:31:00Z"))
+                )
+            }
+        } finally {
+            database.close()
+        }
+    }
+
     private fun inMemoryDatabase(): HautDatabase = Room.inMemoryDatabaseBuilder(
         RuntimeEnvironment.getApplication(),
         HautDatabase::class.java
@@ -89,4 +159,15 @@ class VaultGuideProgressStoreTest {
             updatedAt = Instant.parse("2026-11-28T12:00:00Z"),
             revision = revision
         )
+
+    private suspend inline fun <reified T : Throwable> assertFailsWithSuspend(block: suspend () -> Unit): T {
+        try {
+            block()
+        } catch (error: Throwable) {
+            if (error is T) return error
+            throw error
+        }
+        fail("预期抛出 " + T::class.simpleName)
+        throw AssertionError("unreachable")
+    }
 }

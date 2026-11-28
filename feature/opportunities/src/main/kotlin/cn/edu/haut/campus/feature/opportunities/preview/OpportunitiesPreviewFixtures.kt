@@ -72,7 +72,9 @@ object OpportunitiesPreviewFixtures {
         eligibility: EligibilityState = EligibilityState.NEEDS_VERIFICATION,
         requirementSource: RequirementFactSource? = null,
         expiredMaterial: Boolean = false,
-        overridden: Boolean = false
+        overridden: Boolean = false,
+        freshness: DataPackFreshness = DataPackFreshness.CURRENT,
+        applicationStatus: OpportunityApplicationStatus? = if (tracked) OpportunityApplicationStatus.TRACKING else null
     ) = OpportunityItemUi(
         id = id,
         title = "本专科优秀学生奖学金（示例）",
@@ -83,12 +85,12 @@ object OpportunitiesPreviewFixtures {
         deadlinePassed = false,
         applicationUrl = "https://example.com/apply",
         verificationLevel = VerificationLevel.UNVERIFIED,
-        freshness = DataPackFreshness.CURRENT,
+        freshness = freshness,
         sources = listOf(source),
         packVersion = "2026.11.28",
         artifactSha256Short = "0123456789ab",
         tracked = tracked,
-        applicationStatus = if (tracked) OpportunityApplicationStatus.TRACKING else null,
+        applicationStatus = applicationStatus,
         baseEligibility = eligibility,
         effectiveEligibility = if (overridden) EligibilityState.ELIGIBLE else eligibility,
         manuallyOverridden = overridden,
@@ -140,9 +142,54 @@ object OpportunitiesPreviewFixtures {
         items = listOf(
             item(
                 tracked = true,
-                eligibility = EligibilityState.NOT_ELIGIBLE,
+                eligibility = EligibilityState.NEEDS_VERIFICATION,
                 requirementSource = RequirementFactSource.COMPUTED,
                 expiredMaterial = true
+            )
+        ),
+        selectedItemId = "demo-scholarship"
+    )
+
+    fun userAttestationStillNeedsVerification(): OpportunitiesUiState {
+        val base = item(tracked = true, eligibility = EligibilityState.NEEDS_VERIFICATION)
+        val attested = base.copy(
+            requirements = base.requirements.map { requirement ->
+                if (requirement.id == "materials") {
+                    requirement.copy(
+                        satisfaction = RequirementSatisfaction.SATISFIED,
+                        automaticSatisfaction = RequirementSatisfaction.UNKNOWN,
+                        factSource = RequirementFactSource.USER_ATTESTATION,
+                        factNote = "用户手动确认；不自动提升为符合"
+                    )
+                } else {
+                    requirement
+                }
+            }
+        )
+        return OpportunitiesUiState(
+            status = OpportunitiesStatus.READY,
+            totalCount = 1,
+            items = listOf(attested),
+            selectedItemId = attested.id
+        )
+    }
+
+    fun reviewDue() = OpportunitiesUiState(
+        status = OpportunitiesStatus.READY,
+        totalCount = 1,
+        items = listOf(item(freshness = DataPackFreshness.REVIEW_DUE)),
+        selectedItemId = "demo-scholarship"
+    )
+
+    fun submittedDeadline() = OpportunitiesUiState(
+        status = OpportunitiesStatus.READY,
+        totalCount = 1,
+        items = listOf(
+            item(
+                tracked = true,
+                eligibility = EligibilityState.NEEDS_VERIFICATION,
+                requirementSource = RequirementFactSource.COMPUTED,
+                applicationStatus = OpportunityApplicationStatus.SUBMITTED
             )
         ),
         selectedItemId = "demo-scholarship"
@@ -198,6 +245,24 @@ private fun OpportunitiesPreviewComputedEvidence() {
 @Composable
 private fun OpportunitiesPreviewTrackedProgress() {
     OpportunitiesScreen(state = OpportunitiesPreviewFixtures.trackedProgressExpiredMaterial(), onAction = {}, onBack = {})
+}
+
+@Preview(showBackground = true, name = "user-attestation-still-needs-verification")
+@Composable
+private fun OpportunitiesPreviewUserAttestation() {
+    OpportunitiesScreen(state = OpportunitiesPreviewFixtures.userAttestationStillNeedsVerification(), onAction = {}, onBack = {})
+}
+
+@Preview(showBackground = true, name = "review-due")
+@Composable
+private fun OpportunitiesPreviewReviewDue() {
+    OpportunitiesScreen(state = OpportunitiesPreviewFixtures.reviewDue(), onAction = {}, onBack = {})
+}
+
+@Preview(showBackground = true, name = "submitted-deadline")
+@Composable
+private fun OpportunitiesPreviewSubmittedDeadline() {
+    OpportunitiesScreen(state = OpportunitiesPreviewFixtures.submittedDeadline(), onAction = {}, onBack = {})
 }
 
 @Preview(showBackground = true, name = "manual-override")

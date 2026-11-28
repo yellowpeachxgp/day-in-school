@@ -1,7 +1,10 @@
 package cn.edu.haut.campus.feature.opportunities
 
+import cn.edu.haut.campus.core.guide.EligibilityState
+import cn.edu.haut.campus.core.guide.OpportunityApplicationStatus
 import cn.edu.haut.campus.core.guide.RequirementFactSource
 import cn.edu.haut.campus.core.guide.RequirementSatisfaction
+import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.feature.opportunities.preview.OpportunitiesPreviewFixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -16,6 +19,7 @@ class OpportunitiesPreviewFixturesTest {
         assertTrue(OpportunitiesPreviewFixtures.needsVerification().items.single().missingRequirementIds.isNotEmpty())
         assertTrue(OpportunitiesPreviewFixtures.manualOverride().items.single().manuallyOverridden)
         assertTrue(OpportunitiesPreviewFixtures.trackedProgressExpiredMaterial().items.single().materials.single().expired)
+        assertEquals(EligibilityState.NEEDS_VERIFICATION, OpportunitiesPreviewFixtures.trackedProgressExpiredMaterial().items.single().effectiveEligibility)
     }
 
     @Test
@@ -28,5 +32,21 @@ class OpportunitiesPreviewFixturesTest {
             .requirements.first { it.id == "gpa-3" }
         assertEquals(RequirementFactSource.COMPUTED, computed.factSource)
         assertEquals(RequirementSatisfaction.SATISFIED, computed.automaticSatisfaction)
+    }
+
+    @Test
+    fun attestationReviewDueDeadlineAndSubmittedFixturesAreHonest() {
+        val attestedItem = OpportunitiesPreviewFixtures.userAttestationStillNeedsVerification().items.single()
+        val attested = attestedItem.requirements.first { it.id == "materials" }
+        assertEquals(RequirementFactSource.USER_ATTESTATION, attested.factSource)
+        assertEquals(RequirementSatisfaction.SATISFIED, attested.satisfaction)
+        assertEquals(RequirementSatisfaction.UNKNOWN, attested.automaticSatisfaction)
+        assertEquals(EligibilityState.NEEDS_VERIFICATION, attestedItem.effectiveEligibility)
+
+        assertEquals(DataPackFreshness.REVIEW_DUE, OpportunitiesPreviewFixtures.reviewDue().items.single().freshness)
+
+        val submitted = OpportunitiesPreviewFixtures.submittedDeadline().items.single()
+        assertEquals(OpportunityApplicationStatus.SUBMITTED, submitted.applicationStatus)
+        assertTrue(submitted.deadlineAt!!.isNotBlank())
     }
 }
