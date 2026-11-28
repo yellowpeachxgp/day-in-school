@@ -341,8 +341,10 @@ class ProceduresViewModel internal constructor(
             ProcedurePathEvaluator.evaluate(item, emptyMap(), emptyList())
         }
         val metadata = guidePackage.metadataFor(item.id)
-        val scheduled = snapshot?.scheduledSteps.orEmpty()
-        val answered = snapshot?.answers.orEmpty()
+        // artifact 不匹配或快照损坏时只能展示“冻结”事实；旧答案、材料状态和提醒绝不能
+        // 投影到新流程字段上，否则等同于把旧定义静默套进新定义。
+        val scheduled = if (definitionChanged) emptyMap() else snapshot?.scheduledSteps.orEmpty()
+        val answered = if (definitionChanged) emptyMap() else snapshot?.answers.orEmpty()
         val actionableId = if (definitionChanged) null else evaluation.actionableQuestion?.id
         return ProcedureItemUi(
             id = item.id,
@@ -371,8 +373,8 @@ class ProceduresViewModel internal constructor(
                     required = material.required,
                     validDays = material.validDays,
                     sourceNote = material.note,
-                    completedAt = snapshot?.completedMaterials?.get(index),
-                    userNote = snapshot?.materialNotes?.get(index)
+                    completedAt = if (definitionChanged) null else snapshot?.completedMaterials?.get(index),
+                    userNote = if (definitionChanged) null else snapshot?.materialNotes?.get(index)
                 )
             },
             steps = evaluation.stepStates.map { step ->
@@ -400,7 +402,8 @@ class ProceduresViewModel internal constructor(
                 )
             },
             currentStepId = evaluation.currentStep?.id,
-            itemMapTarget = item.placeRef?.let(ProcedureMapTargetResolver::resolve)
+            itemMapTarget = item.placeRef?.let(ProcedureMapTargetResolver::resolve),
+            searchKeywords = procedureSearchKeywords(item)
         )
     }
 
@@ -414,7 +417,31 @@ class ProceduresViewModel internal constructor(
         }
     }
 
-    private fun searchableText(item: ProcedureItemUi): List<String> = buildList {
+    private fun searchableText(item: ProcedureItemUi): List<String> =
+        if (item.searchKeywords.isNotEmpty()) {
+            item.searchKeywords
+        } else {
+            buildList {
+                add(item.id)
+                add(item.title)
+                item.summary?.let(::add)
+                item.officeHours?.let(::add)
+                item.contacts.forEach { contact ->
+                    add(contact.value)
+                    contact.label?.let(::add)
+                }
+                item.materials.forEach { material ->
+                    add(material.name)
+                    material.sourceNote?.let(::add)
+                }
+                item.steps.forEach { step ->
+                    add(step.title)
+                    add(step.instruction)
+                }
+            }
+        }
+
+    private fun procedureSearchKeywords(item: DisDatapackItem.ProcedureGuide): List<String> = buildList {
         add(item.id)
         add(item.title)
         item.summary?.let(::add)
@@ -425,11 +452,19 @@ class ProceduresViewModel internal constructor(
         }
         item.materials.forEach { material ->
             add(material.name)
-            material.sourceNote?.let(::add)
+            material.note?.let(::add)
         }
         item.steps.forEach { step ->
             add(step.title)
             add(step.instruction)
+            step.placeRef?.let(::add)
+        }
+        item.questions.forEach { question ->
+            add(question.question)
+            question.options.forEach { option ->
+                add(option.label)
+                add(option.value)
+            }
         }
     }
 

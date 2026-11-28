@@ -88,7 +88,9 @@ data class ProcedureItemUi(
     val steps: List<ProcedureStepUi>,
     val questions: List<ProcedureQuestionUi>,
     val currentStepId: String?,
-    val itemMapTarget: ProcedureMapTargetUi?
+    val itemMapTarget: ProcedureMapTargetUi?,
+    /** 目录搜索索引来自完整已验签 item 定义；不受当前未答分支导致的个人路径截断影响。 */
+    val searchKeywords: List<String> = emptyList()
 ) {
     val requiredMaterialCount: Int get() = materials.count { it.required }
     val completedRequiredMaterialCount: Int get() = materials.count { it.required && it.completed }

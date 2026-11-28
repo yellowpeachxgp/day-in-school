@@ -6,6 +6,8 @@ import cn.edu.haut.campus.core.guide.GuidePackage
 import cn.edu.haut.campus.core.guide.GuideRunStatus
 import cn.edu.haut.campus.core.guide.GuideTimelineSource
 import cn.edu.haut.campus.core.guide.InMemoryGuideProgressStore
+import cn.edu.haut.campus.core.guide.ProcedureRunSnapshot
+import cn.edu.haut.campus.core.guide.ScheduledStep
 import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
@@ -25,6 +27,7 @@ import cn.edu.haut.campus.feature.procedures.state.ProcedureFeedbackKind
 import cn.edu.haut.campus.feature.procedures.state.ProceduresStatus
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiAction
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -156,6 +159,10 @@ class ProceduresViewModelTest {
         val vm = createViewModel(store)
         try {
             waitFor { vm.uiState.value.status == ProceduresStatus.READY }
+            vm.onAction(ProceduresUiAction.QueryChanged("提交审核"))
+            waitFor { vm.uiState.value.items.size == 1 && vm.uiState.value.query == "提交审核" }
+            assertEquals(item.id, vm.uiState.value.items.single().id)
+
             vm.onAction(ProceduresUiAction.QueryChanged("转诊证明"))
             waitFor { vm.uiState.value.items.size == 1 && vm.uiState.value.query == "转诊证明" }
             assertEquals(item.id, vm.uiState.value.items.single().id)
@@ -185,6 +192,42 @@ class ProceduresViewModelTest {
             assertTrue(generated.contains("artifact aaaa"))
             assertTrue(generated.contains(source.url))
             assertTrue(generated.contains("没有自动上传"))
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
+    @Test
+    fun definitionChangedProgressIsFrozenAndNeverProjectedOntoNewArtifact() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        store.saveProcedureRun(
+            ProcedureRunSnapshot(
+                scope = scope,
+                packId = pack.packId,
+                itemId = item.id,
+                packVersion = pack.version,
+                artifactSha256 = "d".repeat(64),
+                answers = mapOf("reimbursement-kind" to "regular-referral"),
+                completedMaterials = mapOf(0 to Instant.parse("2026-11-20T00:00:00Z")),
+                materialNotes = mapOf(0 to "旧 artifact 备注"),
+                scheduledSteps = mapOf(
+                    "regular-referral" to ScheduledStep(Instant.parse("2026-12-01T01:00:00Z"), Duration.ofMinutes(30))
+                ),
+                createdAt = Instant.parse("2026-11-20T00:00:00Z"),
+                updatedAt = Instant.parse("2026-11-20T01:00:00Z"),
+                revision = 2
+            )
+        )
+        val vm = createViewModel(store)
+        try {
+            waitFor { vm.uiState.value.status == ProceduresStatus.READY }
+            val uiItem = vm.uiState.value.items.single()
+
+            assertTrue(uiItem.definitionChanged)
+            assertEquals(1, vm.uiState.value.outdatedProgressCount)
+            assertTrue(uiItem.questions.none { it.answeredValue != null })
+            assertTrue(uiItem.steps.none { it.scheduledStartAt != null })
+            assertTrue(uiItem.materials.none { it.completed || it.userNote != null })
         } finally {
             vm.closeForSessionEnd()
         }
