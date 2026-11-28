@@ -192,7 +192,7 @@ class W605PluginEndToEndTest {
             installer.confirmPendingPermissions(SCHOOL_ID, OFFICIAL_PLUGIN)
 
             val rollbackArtifact = versionArtifactPath(root.resolve("valid"), OFFICIAL_PLUGIN, "1.0.0", "assets/service-data.json")
-            Files.writeString(rollbackArtifact, "tampered rollback target", StandardCharsets.UTF_8)
+            Files.write(rollbackArtifact, "tampered rollback target".toByteArray(StandardCharsets.UTF_8))
             val rollbackFailure = assertPackageFailure {
                 installer.rollback(SCHOOL_ID, OFFICIAL_PLUGIN)
             }
@@ -201,7 +201,7 @@ class W605PluginEndToEndTest {
             assertEquals(listOf("ui.slot.render", "network.request", "storage.scoped"), installer.installation(SCHOOL_ID, OFFICIAL_PLUGIN)?.grantedPermissions)
 
             val activeArtifact = versionArtifactPath(root.resolve("valid"), OFFICIAL_PLUGIN, "1.1.0", "assets/service-data.json")
-            Files.writeString(activeArtifact, "host storage corruption", StandardCharsets.UTF_8)
+            Files.write(activeArtifact, "host storage corruption".toByteArray(StandardCharsets.UTF_8))
             val contribution = ExtensionUiPackageLoader(installer, SCHOOL_ID).loadContributions()
                 .single { it.pluginId == OFFICIAL_PLUGIN }
             assertEquals(ExtensionContributionStatus.ERROR, contribution.status)
