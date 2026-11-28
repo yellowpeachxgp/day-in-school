@@ -1118,4 +1118,113 @@ class DegreeAuditorTest {
         assertTrue(report.unclassified.isEmpty())
     }
 
+    @Test
+    fun tiedSameCodeTitleAliasesPreferTranscriptTitleRegardlessOfRuleOrder() {
+        val first = CourseRename(
+            was = PlanCourseRef("A101", "Alias Source A"),
+            now = PlanCourseRef("M201", "Applied Math")
+        )
+        val second = CourseRename(
+            was = PlanCourseRef("B101", "Alias Source B"),
+            now = PlanCourseRef("M201", "Applied Mathematics")
+        )
+        listOf(false, true).forEach { reversed ->
+            val group = PlanFixtures.group(
+                id = "g-title-alias" + if (reversed) "-reversed" else "",
+                credits = "3",
+                courses = listOf(PlanCourseRef(null, "Applied Mathematics")),
+                title = "标题别名组"
+            )
+            val rules = if (reversed) listOf(second, first) else listOf(first, second)
+            val report = DegreeAuditor.audit(
+                PlanFixtures.plan(listOf(group)).copy(renames = rules),
+                listOf(PlanFixtures.attempt("M201", name = "Applied Mathematics", credits = "3", id = "title-alias-pass")),
+                emptyList(),
+                now
+            )
+            val progress = report.groupById(group.id)!!
+            PlanFixtures.assertAmount("3", progress.earnedCredits, "同码标题别名不得因规则顺序丢账")
+            assertEquals("Applied Mathematics", progress.assignedCourses.single().course.courseName)
+            PlanFixtures.assertAmount("3", report.totalEarnedCredits)
+        }
+    }
+
+    @Test
+    fun divergentSameCodeSuccessorsAreRejectedForOldAndIntermediateCourses() {
+        val group = PlanFixtures.group(
+            id = "g-split-chain",
+            credits = "3",
+            courses = listOf(PlanCourseRef("C301", "Advanced Math")),
+            title = "分叉链式组"
+        )
+        val plan = PlanFixtures.plan(listOf(group)).copy(
+            renames = listOf(
+                CourseRename(
+                    was = PlanCourseRef("A101", "Old Math"),
+                    now = PlanCourseRef("B201", "Applied Math")
+                ),
+                CourseRename(
+                    was = PlanCourseRef("B201", "Applied Math"),
+                    now = PlanCourseRef("C301", "Advanced Math")
+                ),
+                CourseRename(
+                    was = PlanCourseRef("B201", "Applied Mathematics"),
+                    now = PlanCourseRef("D401", "Statistics")
+                )
+            )
+        )
+        val report = DegreeAuditor.audit(
+            plan,
+            listOf(
+                PlanFixtures.attempt("A101", name = "Old Math", credits = "3", id = "split-old-pass"),
+                PlanFixtures.attempt("B201", name = "Applied Math", credits = "3", id = "split-intermediate-pass")
+            ),
+            emptyList(),
+            now
+        )
+        PlanFixtures.assertAmount("0", report.totalEarnedCredits, "同码分叉后继目的地不明时不得给任何一端默认入账")
+        assertEquals(2, report.unclassified.size)
+        assertTrue(report.unclassified.any { it.courseKey == "A101" })
+        assertTrue(report.unclassified.any { it.courseKey == "B201" })
+    }
+
+    @Test
+    fun ambiguousTopScoringChainPoisonsTiedFallbackWinner() {
+        val group = PlanFixtures.group(
+            id = "g-ambiguous-fallback",
+            credits = "3",
+            courses = listOf(PlanCourseRef("C301", "Final")),
+            title = "歧义同分组"
+        )
+        val plan = PlanFixtures.plan(listOf(group)).copy(
+            renames = listOf(
+                CourseRename(
+                    was = PlanCourseRef("A101", "Start"),
+                    now = PlanCourseRef("B201", "Middle")
+                ),
+                CourseRename(
+                    was = PlanCourseRef("A101", "Start"),
+                    now = PlanCourseRef("C301", "Final")
+                ),
+                CourseRename(
+                    was = PlanCourseRef("B201", "Middle"),
+                    now = PlanCourseRef("D401", "Option D")
+                ),
+                CourseRename(
+                    was = PlanCourseRef("B201", "Middle"),
+                    now = PlanCourseRef("E501", "Option E")
+                )
+            )
+        )
+        val report = DegreeAuditor.audit(
+            plan,
+            listOf(PlanFixtures.attempt("A101", name = "Start", credits = "3", id = "ambiguous-fallback-pass")),
+            emptyList(),
+            now
+        )
+        PlanFixtures.assertAmount("0", report.totalEarnedCredits, "同分路径存在歧义时不得让另一条路径默认获胜")
+        assertEquals(1, report.unclassified.size)
+        assertEquals("A101", report.unclassified.single().courseKey)
+    }
+
 }

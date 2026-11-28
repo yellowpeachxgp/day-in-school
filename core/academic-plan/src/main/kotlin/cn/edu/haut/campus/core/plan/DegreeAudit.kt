@@ -224,6 +224,11 @@ object DegreeAuditor {
             val logicalName: String
         )
 
+        data class RenameResolutionOutcome(
+            val resolved: ResolvedRename?,
+            val incompatibleAttempt: Boolean
+        )
+
         // 方案课程清单与替代规则中同名课程若唯一声明 code，可把它作为 name-only
         // 改名目标的稳定身份；多个不同 code 是歧义，必须禁用该 name-only 改名而不是猜测。
         val declaredCodesByCourseName = mutableMapOf<String, MutableMap<String, String>>()
@@ -304,6 +309,20 @@ object DegreeAuditor {
             if (participatesInCycle) cyclicRuleIndexes += index
         }
 
+        /** 只按声明顺序向前判断 lower-ranked successor 是否其实是同一条链的后续步骤。 */
+        fun hasForwardRenamePath(from: Int, to: Int): Boolean {
+            if (from == to) return true
+            val visiting = mutableSetOf<Int>()
+            fun dfs(node: Int): Boolean {
+                if (node == to) return true
+                if (!visiting.add(node)) return false
+                return renameAdjacency[node].orEmpty()
+                    .filter { next -> next > node }
+                    .any { next -> dfs(next) }
+            }
+            return dfs(from)
+        }
+
         /**
          * 沿声明顺序把 A→B、B→C 解析到末端。候选链若进入循环、目标码歧义或分叉，
          * 保守禁用本次改名；覆盖原起点的 name-only broad 规则不是前进链，保留当前
@@ -327,6 +346,11 @@ object DegreeAuditor {
                 if (bestNextScore == 0) return RenameResolution(current, suppliedTargetCodes)
                 if (nextIndexes.size > 1) return null
                 val nextIndex = nextIndexes.single()
+                val lowerRankedIndexes = scoredNextIndexes.filter { it.second < bestNextScore }.map { it.first }
+                val divergesOutsideSelectedChain = lowerRankedIndexes.any { lowerIndex ->
+                    !hasForwardRenamePath(nextIndex, lowerIndex)
+                }
+                if (divergesOutsideSelectedChain) return null
                 if (nextIndex in cyclicRuleIndexes) return null
                 val candidate = plan.renames[nextIndex]
                 val candidateTarget = effectiveTargetRef(candidate) ?: return null
@@ -391,40 +415,57 @@ object DegreeAuditor {
                 blankSourceKey = false
             )
 
-            fun resolveMatch(match: RenameMatch): ResolvedRename? {
-                val resolution = terminalRename(match.rule) ?: return null
+            fun resolveMatch(match: RenameMatch): RenameResolutionOutcome {
+                val resolution = terminalRename(match.rule)
+                    ?: return RenameResolutionOutcome(resolved = null, incompatibleAttempt = false)
                 val terminal = resolution.terminal
-                val effectiveTarget = effectiveTargetRef(terminal) ?: return null
+                val effectiveTarget = effectiveTargetRef(terminal)
+                    ?: return RenameResolutionOutcome(resolved = null, incompatibleAttempt = false)
                 val initialIndex = plan.renames.indexOf(match.rule)
                 if (match.matchedTarget && normalizedNonBlank(match.targetRefAtMatch.code) == null) {
                     val suppliedCode = resolution.suppliedTargetCodes[initialIndex]
                     if (suppliedCode != null && normalizedNonBlank(attempt.courseKey) != normalizedNonBlank(suppliedCode)) {
                         // target 端一开始只能按名称命中；后继既然为中间课程补出唯一 code，
-                        // 不同码成绩就不得搭链进入最终要求。
-                        return null
+                        // 不同码成绩就不得搭链进入最终要求。这是已证明的不匹配，不是目的地歧义。
+                        return RenameResolutionOutcome(resolved = null, incompatibleAttempt = true)
                     }
                 }
                 val key = effectiveTarget.code?.trim()?.takeIf { it.isNotEmpty() }
                     ?: "rename:" + normalize(terminal.now.name)
-                return ResolvedRename(
-                    terminal = terminal,
-                    effectiveTarget = effectiveTarget,
-                    logicalKey = key,
-                    logicalName = terminal.now.name.trim()
+                return RenameResolutionOutcome(
+                    resolved = ResolvedRename(
+                        terminal = terminal,
+                        effectiveTarget = effectiveTarget,
+                        logicalKey = key,
+                        logicalName = terminal.now.name.trim()
+                    ),
+                    incompatibleAttempt = false
                 )
             }
 
             val matches = plan.renames.mapNotNull { rule -> renameMatch(rule, attempt) }
             val bestScore = matches.maxOfOrNull { it.score } ?: 0
             if (bestScore == 0) return rawIdentity()
-            val resolved = matches.filter { it.score == bestScore }
-                .mapNotNull { match -> resolveMatch(match) }
+            val outcomes = matches.filter { it.score == bestScore }
+                .map { match -> resolveMatch(match) }
+            // 已证明的 code 不匹配可以丢弃；但任何一个同分可适用规则目的地歧义时，
+            // 不能让另一条同分规则默认获胜，必须保留原始身份。
+            if (outcomes.any { it.resolved == null && !it.incompatibleAttempt }) return rawIdentity()
+            val resolved = outcomes.mapNotNull { it.resolved }
             if (resolved.isEmpty()) return rawIdentity()
             // 多个旧码规则可同分命中同一个 name-only 目标；先做目标 code 复核，
             // 若全部解析到同一逻辑课程则接受该收敛，只有目的地冲突才保守放弃改名。
             val distinctLogicalKeys = resolved.map { normalize(it.logicalKey) }.distinct()
             if (distinctLogicalKeys.size != 1) return rawIdentity()
-            val chosen = resolved.first()
+            val firstResolved = resolved.first()
+            val chosen = if (resolved.size > 1) {
+                // 同 code/title alias 不能以声明顺序覆盖成绩单标题；优先选与成绩标题一致的
+                // 终端标题，无法确定时保留成绩原始标题而不是任选一条规则。
+                resolved.firstOrNull { normalize(it.logicalName) == normalize(attempt.name) }
+                    ?: firstResolved.copy(logicalName = rawName)
+            } else {
+                firstResolved
+            }
             return Identity(
                 logicalKey = chosen.logicalKey,
                 logicalName = chosen.logicalName,
