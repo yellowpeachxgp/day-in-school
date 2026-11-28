@@ -257,7 +257,7 @@ class FacilityRadarViewModelTest {
         private fun contestedOccupancy(): FacilityPlaceStatus = baseStatus(
             FacilityEffectiveState.CONTESTED,
             listOf(
-                FacilityStatusDivergence(FacilityObservationState.QUIET, 1, 1, Instant.parse("2026-11-28T11:30:00Z")),
+                FacilityStatusDivergence(FacilityObservationState.QUIET, 1, 1, Instant.parse("2026-11-28T11:35:00Z")),
                 FacilityStatusDivergence(FacilityObservationState.CROWDED, 2, 2, Instant.parse("2026-11-28T11:40:00Z")),
             ),
             null,
