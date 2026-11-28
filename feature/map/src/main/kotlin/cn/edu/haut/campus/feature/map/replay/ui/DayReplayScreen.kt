@@ -58,15 +58,16 @@ internal fun formatReplayMinute(minute: Int): String {
 
 internal fun formatReplayMinute(minute: Float): String = formatReplayMinute(minute.toInt())
 
-/** 由回放计划推导初始地图视野（WGS-84 均值中心；无停靠点回落莲花街中心）。 */
+/**
+ * 由回放计划推导初始地图视野（WGS-84）。
+ *
+ * 取首个已解析停靠点楼宇而不是均值中心：跨校区日的均值会落在两校区之间的空白区，
+ * 首屏什么都看不到；用户总可以从当天第一个地点出发平移/缩放查看其余部分。
+ */
 internal fun initialReplayViewportWgs(plan: DayReplayPlan?): Pair<Double, Double> {
-    val points = plan?.stops?.mapNotNull { it.building }.orEmpty()
-    if (points.isEmpty()) {
-        return CampusMapNavigator.CAMPUS_CENTER_LAT to CampusMapNavigator.CAMPUS_CENTER_LNG
-    }
-    val lat = points.map { it.latitude }.average()
-    val lon = points.map { it.longitude }.average()
-    return lat to lon
+    val first = plan?.stops?.firstOrNull { it.building != null }?.building
+        ?: return CampusMapNavigator.CAMPUS_CENTER_LAT to CampusMapNavigator.CAMPUS_CENTER_LNG
+    return first.latitude to first.longitude
 }
 
 internal fun playbackStatusText(playback: DayReplayPlaybackPosition, plan: DayReplayPlan?): String {
