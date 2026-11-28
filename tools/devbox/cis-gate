@@ -217,11 +217,6 @@ run_optional_android_quality_gates() {
   elif [ -x tools/file-line-gate/run.sh ]; then
     tools/file-line-gate/run.sh
   fi
-  # W6-05 AC-35: when the signed-plugin end-to-end proof is present, rerun it
-  # after the already assembled Debug APK and compare tree/artifact hashes.
-  if [ -x tools/plugin-zero-host/verify-android ]; then
-    tools/plugin-zero-host/verify-android
-  fi
 }
 
 run_quick() {

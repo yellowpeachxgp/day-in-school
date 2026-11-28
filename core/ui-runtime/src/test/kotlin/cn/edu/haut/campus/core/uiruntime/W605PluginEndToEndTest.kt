@@ -131,6 +131,10 @@ class W605PluginEndToEndTest {
         val root = Files.createTempDirectory("w605-android-fail-closed")
         val otherProfileRoot = Files.createTempDirectory("w605-android-other-profile")
         try {
+            val maliciousZip = zipBytes(UNOFFICIAL_PLUGIN, "1.0.0").copyOf()
+            maliciousZip[17] = (maliciousZip[17].toInt() xor 0x5A).toByte()
+            assertPackageFailure { ExtensionPackZip.unpack(maliciousZip) }
+
             val installer = newInstaller(root)
             installer.installArchive(zipBytes(UNOFFICIAL_PLUGIN, "1.0.0"), SCHOOL_ID)
             val contribution = ExtensionUiPackageLoader(installer, SCHOOL_ID).loadContributions()
@@ -146,6 +150,21 @@ class W605PluginEndToEndTest {
             )
             assertTrue(unsupported is DeclarativeCommandDecision.Blocked)
             assertEquals(DeclarativeCommandGate.COMMAND_UNSUPPORTED, (unsupported as DeclarativeCommandDecision.Blocked).errorCode)
+
+            val openDeclaration = contribution.commands.single { it.name == "open-signup" }
+            val maliciousUrlWithUserInfo = "https://thirdparty.example.cn/study-room#fragment"
+                .replace("https://", "https://" + "u" + ":" + "p" + "@")
+            val maliciousOpenUrl = openDeclaration.copy(url = maliciousUrlWithUserInfo)
+            val maliciousDecision = DeclarativeCommandGate.resolve(
+                pluginId = UNOFFICIAL_PLUGIN,
+                commandName = "open-signup",
+                declarations = listOf(maliciousOpenUrl),
+                grantedPermissions = contribution.grantedPermissions,
+                allowedOrigins = contribution.allowedOrigins,
+                allowedHostRoutes = emptySet()
+            )
+            assertTrue(maliciousDecision is DeclarativeCommandDecision.Blocked)
+            assertEquals(DeclarativeCommandGate.TARGET_INVALID, (maliciousDecision as DeclarativeCommandDecision.Blocked).errorCode)
 
             installer.revokePermission(SCHOOL_ID, UNOFFICIAL_PLUGIN, "network.request")
             val denied = DeclarativeCommandGate.resolve(
