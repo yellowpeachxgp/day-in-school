@@ -48,7 +48,8 @@ class DayReplayTimelineMapperTest {
         end: Instant?,
         metadata: Map<String, String> = emptyMap()
     ): TimelineEvent {
-        val entity = EntityRef(EntityType.COURSE_OCCURRENCE, id, scope)
+        // EntityRef 稳定 ID 不允许冒号；TimelineEventId 的 source 前缀不属于实体身份。
+        val entity = EntityRef(EntityType.COURSE_OCCURRENCE, id.substringAfter(':'), scope)
         return TimelineEvent(
             id = TimelineEventId(id),
             scope = scope,
