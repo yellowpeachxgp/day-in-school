@@ -74,6 +74,7 @@ class HautCampusApplication : Application() {
                 ReminderCoordinator.deactivateCurrent()
                 FocusCoordinator.deactivateCurrent()
                 AutomationRuntime.deactivateCurrent(this)
+                cn.edu.haut.campus.core.inbox.android.InboxRuntime.deactivateCurrent()
                 old?.let { UtilitySamplingWorker.cancelPeriodicWork(this, it) }
             },
             afterSwitch = { active ->
@@ -106,6 +107,7 @@ class HautCampusApplication : Application() {
                     }
                 }
                 AutomationRuntime.bind(this@HautCampusApplication, active, automationRefreshPort)
+                cn.edu.haut.campus.core.inbox.android.InboxRuntime.bind(this@HautCampusApplication, active)
                 AutomationRuntimeCoordinator.enqueueImmediate(
                     this@HautCampusApplication,
                     AccountBackgroundScope.from(active),
