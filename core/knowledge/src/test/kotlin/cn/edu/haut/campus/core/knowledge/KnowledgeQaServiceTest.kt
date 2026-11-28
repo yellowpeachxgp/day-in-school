@@ -211,6 +211,36 @@ class KnowledgeQaServiceTest {
     }
 
     @Test
+    fun hallucinatedNaturalLanguagePageDropsCitationButExactLocatorSurvives() = runBlocking {
+        archiveNote()
+        val provider = FakeAiProvider()
+        val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
+        val preparation = service.prepare(KnowledgeQaRequest(scope, "矩阵的秩是什么"))
+
+        provider.result = AiResult.Success(
+            text = """{"segments":[{"text":"第 99 页写着矩阵的秩定义。","citations":["E1"]}],"insufficient_evidence":false}""",
+            model = "fixture-model",
+            finishReason = "stop",
+            usage = null
+        )
+        val hallucinated = service.answer(preparation, consentToken()) as KnowledgeQaResult.Success
+        assertEquals(KnowledgeQaSegmentKind.MODEL_SUPPLEMENT, hallucinated.answer.segments.single().kind)
+        assertTrue(hallucinated.answer.segments.single().citationIds.isEmpty())
+        assertEquals(1, hallucinated.answer.invalidCitationCount)
+        assertTrue(hallucinated.answer.parseDegraded)
+
+        provider.result = AiResult.Success(
+            text = """{"segments":[{"text":"第一页第二行给出了矩阵的秩定义。","citations":["E1"]}],"insufficient_evidence":false}""",
+            model = "fixture-model",
+            finishReason = "stop",
+            usage = null
+        )
+        val exact = service.answer(preparation, consentToken()) as KnowledgeQaResult.Success
+        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, exact.answer.segments.single().kind)
+        assertEquals(listOf("E1"), exact.answer.segments.single().citationIds)
+    }
+
+    @Test
     fun noLocatedEvidenceIsExplicitInPreviewPayload() = runBlocking {
         archiveNote()
         val provider = FakeAiProvider()

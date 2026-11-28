@@ -35,9 +35,11 @@ import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiAction
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiState
 import java.io.OutputStream
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -95,6 +97,39 @@ class KnowledgeQaViewModelTest {
         assertEquals(1, provider.sentRequests.size)
         assertNull(answered.preview)
         assertTrue(answered.answer!!.segments.any { !it.isModelSupplement && it.citationIds == listOf("E1") })
+    }
+
+    @Test
+    fun courseChangeDuringSendCancelsAndDiscardsLateAnswer() = runBlocking {
+        val repository = FakeQaRepository()
+        val provider = FakeProvider()
+        val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
+        val viewModel = KnowledgeQaViewModel(
+            serviceFactory = { service },
+            scope = scope,
+            aiSettings = flowOf(settings(enabled = true)),
+            issueConsent = { _, _ -> consentToken() }
+        )
+        awaitState(viewModel) { it.status == KnowledgeQaStatus.CONTENT && it.byokEnabled }
+        viewModel.onAction(KnowledgeQaUiAction.QuestionChanged("矩阵的秩是什么"))
+        viewModel.onAction(KnowledgeQaUiAction.PreparePreviewClicked)
+        awaitState(viewModel) { it.preview != null }
+
+        val gate = CompletableDeferred<Unit>()
+        provider.sendGate = gate
+        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked)
+        withTimeout(2_000) {
+            while (provider.sentRequests.isEmpty()) delay(10)
+        }
+
+        viewModel.onAction(KnowledgeQaUiAction.CourseSelected("linear-algebra"))
+        gate.complete(Unit)
+        delay(200)
+
+        val state = viewModel.uiState.value
+        assertEquals("linear-algebra", state.selectedCourseId)
+        assertNull("旧课程筛选的迟到答案不得覆盖新状态", state.answer)
+        assertEquals(1, provider.sentRequests.size)
     }
 
     @Test
@@ -256,6 +291,7 @@ class KnowledgeQaViewModelTest {
     private class FakeProvider : AiProviderPort {
         val previewRequests = mutableListOf<AiRequest>()
         val sentRequests = mutableListOf<AiRequest>()
+        var sendGate: CompletableDeferred<Unit>? = null
 
         override suspend fun preview(scope: SchoolAccountScope, req: AiRequest): AiSendPreview {
             previewRequests += req
@@ -276,6 +312,7 @@ class KnowledgeQaViewModelTest {
 
         override suspend fun send(scope: SchoolAccountScope, req: AiRequest, consent: AiConsentToken): AiResult {
             sentRequests += req
+            sendGate?.await()
             return AiResult.Success(
                 text = """{"segments":[{"text":"矩阵的秩是行向量组极大无关组的个数。","citations":["E1"]},{"text":"复习时可结合行阶梯形理解。","citations":[]}],"insufficient_evidence":false}""",
                 model = "fixture-chat",

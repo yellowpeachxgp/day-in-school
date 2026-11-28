@@ -60,9 +60,13 @@ class KnowledgeQaViewModel(
     private var settingsJob: Job? = null
     private var currentPreparation: KnowledgeQaPreparation? = null
     private var currentPreview: AiSendPreview? = null
+    private var currentInputGeneration: Long? = null
 
     @Volatile
     private var currentSettings = AiSettings()
+
+    @Volatile
+    private var inputGeneration = 0L
 
     private val _uiState = MutableStateFlow(
         KnowledgeQaUiState(status = KnowledgeQaStatus.LOADING, question = "")
@@ -82,7 +86,7 @@ class KnowledgeQaViewModel(
             is KnowledgeQaUiAction.QuestionChanged -> updateQuestion(action.value)
             is KnowledgeQaUiAction.CourseSelected -> selectCourse(action.courseId)
             KnowledgeQaUiAction.PreparePreviewClicked -> preparePreview()
-            KnowledgeQaUiAction.CancelPreviewClicked -> clearPendingRequest()
+            KnowledgeQaUiAction.CancelPreviewClicked -> invalidatePendingInputs()
             KnowledgeQaUiAction.SendWithConsentClicked -> sendWithConsent()
             KnowledgeQaUiAction.RetryClicked -> refresh()
             KnowledgeQaUiAction.PermissionRequested -> emit(KnowledgeQaUiEffect.RequestFilePermission)
@@ -141,12 +145,12 @@ class KnowledgeQaViewModel(
     }
 
     private fun updateQuestion(value: String) {
-        clearPendingRequest()
+        invalidatePendingInputs()
         _uiState.update { it.copy(question = value.take(2_000), answer = null, notice = null) }
     }
 
     private fun selectCourse(courseId: String?) {
-        clearPendingRequest()
+        invalidatePendingInputs()
         _uiState.update { it.copy(selectedCourseId = courseId, answer = null, notice = null) }
     }
 
@@ -157,6 +161,7 @@ class KnowledgeQaViewModel(
             _uiState.update { it.copy(notice = "BYOK 未开启或尚未配置 endpoint/Key，课程问答不可用。") }
             return
         }
+        val generation = inputGeneration
         prepareJob?.cancel()
         prepareJob = coroutineScope.launch {
             clearPendingRequest()
@@ -172,8 +177,13 @@ class KnowledgeQaViewModel(
                     )
                 )
                 val preview = service.preview(preparation)
+                if (generation != inputGeneration) {
+                    _uiState.update { it.copy(preparing = false) }
+                    return@launch
+                }
                 currentPreparation = preparation
                 currentPreview = preview
+                currentInputGeneration = generation
                 val evidenceUi = preparation.evidence.map(::toEvidenceUi)
                 _uiState.update {
                     it.copy(
@@ -195,25 +205,33 @@ class KnowledgeQaViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: AiProviderException) {
-                clearPendingRequest()
-                _uiState.update {
-                    it.copy(
-                        preparing = false,
-                        notice = error.message ?: when (error.error) {
-                            AiError.FEATURE_DISABLED -> "BYOK 默认关闭，请先在 AI 服务中开启。"
-                            AiError.NOT_CONFIGURED -> "尚未配置 AI endpoint 或 Key。"
-                            else -> "AI 服务不可用。"
-                        }
-                    )
+                if (generation == inputGeneration) {
+                    clearPendingRequest()
+                    _uiState.update {
+                        it.copy(
+                            preparing = false,
+                            notice = error.message ?: when (error.error) {
+                                AiError.FEATURE_DISABLED -> "BYOK 默认关闭，请先在 AI 服务中开启。"
+                                AiError.NOT_CONFIGURED -> "尚未配置 AI endpoint 或 Key。"
+                                else -> "AI 服务不可用。"
+                            }
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(preparing = false) }
                 }
             } catch (error: Throwable) {
-                clearPendingRequest()
-                _uiState.update {
-                    it.copy(
-                        preparing = false,
-                        status = KnowledgeQaStatus.ERROR_RETRYABLE,
-                        errorMessage = error.message?.takeIf(String::isNotBlank) ?: "问答预览准备失败"
-                    )
+                if (generation == inputGeneration) {
+                    clearPendingRequest()
+                    _uiState.update {
+                        it.copy(
+                            preparing = false,
+                            status = KnowledgeQaStatus.ERROR_RETRYABLE,
+                            errorMessage = error.message?.takeIf(String::isNotBlank) ?: "问答预览准备失败"
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(preparing = false) }
                 }
             }
         }
@@ -222,6 +240,7 @@ class KnowledgeQaViewModel(
     private fun sendWithConsent() {
         val preparation = currentPreparation ?: return
         val preview = currentPreview ?: return
+        val generation = currentInputGeneration ?: return
         val endpoint = currentSettings.endpoint ?: run {
             _uiState.update { it.copy(notice = "AI endpoint 已失效，请重新配置后再次预览。") }
             clearPendingRequest()
@@ -232,7 +251,12 @@ class KnowledgeQaViewModel(
             _uiState.update { it.copy(sending = true, notice = null, errorMessage = null) }
             try {
                 val consent = issueConsent(endpoint, preview)
-                when (val result = service.answer(preparation, consent)) {
+                val result = service.answer(preparation, consent)
+                if (generation != inputGeneration) {
+                    // 用户已改问题/课程筛选：网络结果不得覆盖新输入状态。
+                    return@launch
+                }
+                when (result) {
                     is KnowledgeQaResult.Success -> {
                         val answerUi = toAnswerUi(result.answer)
                         clearPendingRequest()
@@ -274,21 +298,31 @@ class KnowledgeQaViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                clearPendingRequest()
-                _uiState.update {
-                    it.copy(
-                        sending = false,
-                        status = KnowledgeQaStatus.ERROR_RETRYABLE,
-                        errorMessage = error.message?.takeIf(String::isNotBlank) ?: "发送失败，未得到答案"
-                    )
+                if (generation == inputGeneration) {
+                    clearPendingRequest()
+                    _uiState.update {
+                        it.copy(
+                            sending = false,
+                            status = KnowledgeQaStatus.ERROR_RETRYABLE,
+                            errorMessage = error.message?.takeIf(String::isNotBlank) ?: "发送失败，未得到答案"
+                        )
+                    }
                 }
             }
         }
     }
 
+    private fun invalidatePendingInputs() {
+        inputGeneration++
+        prepareJob?.cancel()
+        sendJob?.cancel()
+        clearPendingRequest()
+    }
+
     private fun clearPendingRequest() {
         currentPreparation = null
         currentPreview = null
+        currentInputGeneration = null
         _uiState.update { it.copy(preview = null, previewEvidence = emptyList(), sending = false) }
     }
 
