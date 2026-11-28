@@ -30,7 +30,7 @@ android {
     sourceSets {
         // 直接登记 Copy task provider，Gradle 才能把生成 assets 的隐式任务依赖
         // 传播到 merge/package/lint model 等所有 Android 资产消费任务。
-        getByName("main").assets.srcDir(packageIndoorDatapackAssets)
+        getByName("main").assets.srcDir(packageIndoorDatapackAssets.map { it.destinationDir })
     }
 
     compileOptions {
