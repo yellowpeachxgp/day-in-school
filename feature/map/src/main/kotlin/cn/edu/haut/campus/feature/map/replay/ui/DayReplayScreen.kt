@@ -229,21 +229,17 @@ private fun DayReplayPlaybackControls(state: DayReplayUiState, onAction: (DayRep
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(onClick = { onAction(DayReplayUiAction.StepBackward) }) {
                     Text("‹ 上一站")
                 }
-                OutlinedButton(
-                    onClick = { onAction(DayReplayUiAction.TogglePlay) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = if (state.playing) "暂停" else "播放",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                XPeachFilterPill(
+                    label = if (state.playing) "暂停" else "播放",
+                    selected = state.playing,
+                    onClick = { onAction(DayReplayUiAction.TogglePlay) }
+                )
                 OutlinedButton(onClick = { onAction(DayReplayUiAction.StepForward) }) {
                     Text("下一站 ›")
                 }
