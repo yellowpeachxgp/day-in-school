@@ -64,7 +64,10 @@ class CourseSandboxViewModelTest {
             assertEquals(setOf(saved.id), viewModel.uiState.value.compareScenarioIds)
 
             viewModel.onAction(CourseSandboxUiAction.ExportScenarioClicked(saved.id))
-            waitFor("草稿导出") { draftStore.load(exportedScope()).entries.isNotEmpty() }
+            waitFor("草稿导出") {
+                draftStore.load(exportedScope()).entries.isNotEmpty() &&
+                    viewModel.uiState.value.notice?.contains("仍需用户在学校系统自行提交") == true
+            }
             val exported = draftStore.load(exportedScope())
             assertEquals(1, exported.entries.size)
             assertEquals("off-cs101", exported.entries.single().offeringId)
