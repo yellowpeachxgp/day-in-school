@@ -35,7 +35,9 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -170,11 +172,41 @@ class FacilityRadarViewModelTest {
     }
 
     @Test
+    fun pageAutomaticallyProjectsContestedExpiryThenUnknown() = runTest {
+        val mutableClock = MutableClock(Instant.parse("2026-11-28T12:00:00Z"), zone)
+        val fake = FakeFacilityRadarRepository()
+        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = mutableClock, enableExpiryProjection = true)
+        runCurrent()
+        val studyRef = "haut/lianhuajie/facility/study-a"
+        assertTrue(viewModel.uiState.value.entries.single { it.placeRef == studyRef }.primaryContested)
+
+        mutableClock.now = Instant.parse("2026-11-28T12:06:00Z")
+        advanceTimeBy(5 * 60_000L + 1L)
+        runCurrent()
+        val afterQuietExpired = viewModel.uiState.value.entries.single { it.placeRef == studyRef }
+        assertFalse(afterQuietExpired.primaryContested)
+        assertTrue(afterQuietExpired.primaryStatusLabel.contains("拥挤"))
+
+        mutableClock.now = Instant.parse("2026-11-28T12:11:00Z")
+        advanceTimeBy(5 * 60_000L)
+        runCurrent()
+        val afterAllExpired = viewModel.uiState.value.entries.single { it.placeRef == studyRef }
+        assertTrue(afterAllExpired.primaryUnknown)
+        assertTrue(afterAllExpired.primaryStatusLabel.contains("未知"))
+    }
+
+    @Test
     fun authenticationRequiredMapsToNeedsLogin() = runTest {
         val fake = FakeFacilityRadarRepository().apply { authenticationRequired = true }
         val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock, enableExpiryProjection = false)
         advanceUntilIdle()
         assertEquals(FacilityRadarStatus.NEEDS_LOGIN, viewModel.uiState.value.status)
+    }
+
+    private class MutableClock(var now: Instant, private val zoneId: ZoneId) : Clock() {
+        override fun getZone(): ZoneId = zoneId
+        override fun withZone(zone: ZoneId): Clock = MutableClock(now, zone)
+        override fun instant(): Instant = now
     }
 
     private inner class FakeFacilityRadarRepository : FacilityRadarRepository {
