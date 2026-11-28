@@ -46,7 +46,13 @@ object GlobalSearchPreviewFixtures {
         channelLabel = if (type == EntityType.COURSE_MATERIAL_PAGE) "正文命中" else "标题命中",
         snippet = snippet,
         termLabel = "2025-2026-1",
-        timeLabel = "2026-01-10 09:00",
+        timeLabel = when (destination) {
+            SearchHitDestination.TIMETABLE -> "索引更新 2026-01-10 09:00"
+            SearchHitDestination.GRADES -> "记录 2026-01-10 09:00"
+            SearchHitDestination.TODAY -> "开始 2026-01-10 09:00"
+            SearchHitDestination.KNOWLEDGE -> "更新 2026-01-10 09:00"
+            SearchHitDestination.NONE -> "记录 2026-01-10 09:00"
+        },
         locationLabel = locationLabel,
         deeplink = "dayinschool://preview/" + id,
         destination = destination,
