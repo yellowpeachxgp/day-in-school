@@ -96,7 +96,7 @@ object CourseSandboxPlanner {
             }
             for (teachingClass in classes) {
                 if (teachingClass.slots.isEmpty()) continue
-                candidates += teachingClass.toSolverOption(offering.credits ?: BigDecimal.ZERO, input.locationResolver)
+                candidates += teachingClass.toSolverOption(offering.name, offering.credits ?: BigDecimal.ZERO, input.locationResolver)
             }
         }
 
@@ -264,12 +264,13 @@ object CourseSandboxPlanner {
         teachingClass.slots.ifEmpty { entry.slots }
 
     private fun TeachingClass.toSolverOption(
+        courseName: String,
         credits: BigDecimal,
         locationResolver: SandboxLocationResolver
     ): TeachingClassOption = TeachingClassOption(
         id = id,
         offeringId = offeringId,
-        courseName = name,
+        courseName = courseName,
         credits = credits,
         slots = slots.map { slot -> SolverClassSlot(slot, locationResolver.resolve(slot.location)) },
         capacity = capacity,
@@ -425,6 +426,7 @@ object CourseSandboxPlanner {
             warnings = plan.solution.uncertainties.map { it.message },
             completion = plan.completion,
             solutionSignature = plan.solution.signature,
+            constraints = input.constraints,
             sourceDraftRevision = input.draft.revision
         )
     }

@@ -13,6 +13,7 @@ dependencies {
     api(project(":core:selection"))
     api(project(":core:solver"))
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 // cis-gate quick 对纯 JVM 模块直接执行 test；保留 testDebugUnitTest 作为统一入口别名。

@@ -162,6 +162,7 @@ data class CourseSandboxScenario(
     val relaxationHints: List<String> = emptyList(),
     val completion: SolveCompletion? = null,
     val solutionSignature: String? = null,
+    val constraints: SandboxConstraints = SandboxConstraints(),
     val sourceDraftRevision: Long = 0L
 ) {
     init {
