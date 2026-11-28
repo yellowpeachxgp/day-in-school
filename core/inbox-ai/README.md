@@ -8,4 +8,4 @@
 4. AI 响应先按 strict JSON 解码，再用正文证据反查到原始 `ExtractedText` 字符区间，最后进入与规则解析器相同的 `NoticeProposalValidator`。任何无效候选都不会写入；本模块没有数据库、Repository 或 ProposalApplier 依赖。
 5. 所有 AI 产出的 `ProposedAction` 都带 `ProposalGeneration.MODEL_GENERATED`；该标记适用于动作的全部字段，且仍需用户逐字段确认。
 
-模块保持纯 JVM，便于在 devbox quick gate 中无 Android 运行时回放全部隐私、降级和响应验证测试。
+模块保持纯 JVM，便于在 devbox quick gate 中无 Android 运行时回放全部隐私、降级和响应验证测试。Android 侧接线时从 `AiAndroidService` 取窄化端口：`AiNoticeParserFactory(service.providerPort(), service.settingsAccess())`；不要把 `AndroidAiKeyStore`、数据库或 Applier 传入本模块。

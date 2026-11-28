@@ -1,8 +1,10 @@
 package cn.edu.haut.campus.core.inbox.ai
 
+import cn.edu.haut.campus.core.ai.AiConsentCenter
 import cn.edu.haut.campus.core.ai.AiConsentToken
 import cn.edu.haut.campus.core.ai.AiEndpoint
 import cn.edu.haut.campus.core.ai.AiError
+import cn.edu.haut.campus.core.ai.AiKeyMaterialAccess
 import cn.edu.haut.campus.core.ai.AiKeyStatus
 import cn.edu.haut.campus.core.ai.AiLocalRedactor
 import cn.edu.haut.campus.core.ai.AiMessage
@@ -12,7 +14,10 @@ import cn.edu.haut.campus.core.ai.AiResult
 import cn.edu.haut.campus.core.ai.AiSendPreview
 import cn.edu.haut.campus.core.ai.AiSettings
 import cn.edu.haut.campus.core.ai.AiSettingsAccess
+import cn.edu.haut.campus.core.ai.AiTransport
+import cn.edu.haut.campus.core.ai.AiTransportResponse
 import cn.edu.haut.campus.core.ai.HttpsUrl
+import cn.edu.haut.campus.core.ai.OpenAiCompatibleProvider
 import cn.edu.haut.campus.core.inbox.Confidence
 import cn.edu.haut.campus.core.inbox.ExtractedText
 import cn.edu.haut.campus.core.inbox.InboxCourseCandidate
@@ -30,6 +35,8 @@ import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.VerificationLevel
+import cn.edu.haut.campus.core.model.json.Json
+import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.core.timeline.BusyLevel
 import cn.edu.haut.campus.core.timeline.TimelineTimeSemantics
 import kotlinx.coroutines.test.runTest
@@ -40,6 +47,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -384,6 +392,71 @@ class AiNoticeParserTest {
         assertEquals(AiError.NETWORK_OFFLINE, report.aiReport?.aiError)
         assertTrue(report.fellBackToRules)
         assertFalse(report.toString().contains("network canary"))
+    }
+
+    @Test
+    fun missingConfidenceForFilledFieldRejectsModelCandidate() = runTest {
+        val input = ExtractedText.fromPlainText("今晚7点在A203举办就业讲座")
+        val response = """
+{"actions":[{"type":"create_event","title":"就业讲座","date":"2026-11-25","startTime":"19:00","endTime":null,"placeText":"A203","note":null,"evidence":[{"lineIndex":0,"text":"今晚7点在A203举办就业讲座"}],"confidence":{"title":"medium","date":"high","time":"high","action":"medium"}}]}
+""".trimIndent()
+        val provider = RecordingProvider(initialSendResult = successJson(response))
+        val parser = consentedParser(input, provider)
+
+        val report = parser.parseReport(input, context)
+
+        assertEquals(AiNoticeParseStatus.INVALID_RESPONSE, report.status)
+        assertTrue(report.actions.isEmpty())
+        assertTrue(report.issues.any { it.message.contains("confidence.room") })
+    }
+
+    @Test
+    fun realByokProviderConsumesSingleUseConsentExactlyOnceBeforeTransport() = runTest {
+        val input = ExtractedText.fromPlainText("高等数学本周五第3-4节停课")
+        val consentCenter = AiConsentCenter(
+            clock = { Instant.parse("2026-11-29T00:00:00Z") },
+            ttl = Duration.ofSeconds(30)
+        )
+        val transport = object : AiTransport {
+            var calls = 0
+            override suspend fun postJson(url: String, bearerKey: CharArray, body: String): AiTransportResponse {
+                calls += 1
+                val encodedContent = Json.canonical(JsonValue.Str(validCancellationJson()))
+                return AiTransportResponse(
+                    200,
+                    """{"model":"real-fixture-model","choices":[{"finish_reason":"stop","message":{"content":""" + encodedContent + """}}]}"""
+                )
+            }
+        }
+        val keyAccess = object : AiKeyMaterialAccess {
+            override suspend fun <T> withKeyMaterial(
+                scope: SchoolAccountScope,
+                block: suspend (endpoint: AiEndpoint, key: CharArray, configurationGeneration: Long) -> T
+            ): T = block(endpoint, "unit-test-key-material".toCharArray(), 1)
+        }
+        val realProvider = OpenAiCompatibleProvider(
+            settingsAccess = MutableSettingsAccess(enabledSettings()),
+            keyMaterialAccess = keyAccess,
+            consentCenter = consentCenter,
+            transport = transport
+        )
+        val factory = AiNoticeParserFactory(
+            provider = realProvider,
+            settingsAccess = MutableSettingsAccess(enabledSettings())
+        )
+        val ready = factory.preview(input, context) as AiNoticePreviewResult.Ready
+        val token = consentCenter.issue(scope, endpoint, ready.preview.sendPreview)
+        val parser = factory.parser(ready.preview, token)
+
+        val first = parser.parseReport(input, context)
+        val replay = parser.parseReport(input, context)
+
+        assertEquals(AiNoticeParseStatus.SUCCESS, first.status)
+        assertEquals(1, first.actions.size)
+        assertEquals(ProposalGeneration.MODEL_GENERATED, first.actions.single().generation)
+        assertEquals(AiNoticeParseStatus.PROVIDER_FAILED, replay.status)
+        assertEquals(AiError.CONSENT_CONSUMED, replay.aiError)
+        assertEquals("重放 consent 不得产生第二次网络请求", 1, transport.calls)
     }
 
     @Test

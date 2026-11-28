@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.ai.AiConsentToken
 import cn.edu.haut.campus.core.ai.AiEndpoint
 import cn.edu.haut.campus.core.ai.AiKeyStatus
 import cn.edu.haut.campus.core.ai.AiSettings
+import cn.edu.haut.campus.core.ai.AiSettingsAccess
 import cn.edu.haut.campus.core.ai.AiProviderPort
 import cn.edu.haut.campus.core.ai.AiRequest
 import cn.edu.haut.campus.core.ai.AiResult
@@ -45,6 +46,12 @@ class AiAndroidService internal constructor(
         }
     }
     suspend fun preview(scope: SchoolAccountScope, request: AiRequest): AiSendPreview = provider.preview(scope, request)
+
+    /** 窄化暴露给领域解析器工厂；不暴露 AndroidAiKeyStore 或任何 Key 读取能力。 */
+    fun providerPort(): AiProviderPort = provider
+
+    /** 窄化暴露 BYOK 非秘密设置读取面；endpoint/keyStatus/enabled 可用于入口可用性判断。 */
+    fun settingsAccess(): AiSettingsAccess = store
 
     /** 只有预览页“发送”按钮回调应调用本方法；返回值立刻交给 provider.send，不写入日志、持久层或 saved state。 */
     fun issueConsent(scope: SchoolAccountScope, endpoint: AiEndpoint, preview: AiSendPreview): AiConsentToken =
