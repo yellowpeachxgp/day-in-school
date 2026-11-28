@@ -198,7 +198,11 @@ private fun GradesLegacyContent(
     ) {
         XPeachTopBar(
             title = "学业",
-            subtitle = selectedTermFilter ?: "当前学期 $activeTermId",
+            subtitle = selectedTermFilter ?: if (state.termMismatchBanner != null) {
+                "查看学期 $activeTermId"
+            } else {
+                "当前学期 $activeTermId"
+            },
             badgeText = if (privacyMasked) "已隐藏" else null,
             actions = {
                 XPeachIconButton(
