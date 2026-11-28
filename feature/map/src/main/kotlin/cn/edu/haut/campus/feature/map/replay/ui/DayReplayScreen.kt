@@ -38,7 +38,6 @@ import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachTopBar
 import cn.edu.haut.campus.core.location.CampusMapNavigator
-import cn.edu.haut.campus.core.model.Building
 import cn.edu.haut.campus.feature.map.replay.DayReplayAlternateQuick
 import cn.edu.haut.campus.feature.map.replay.DayReplayLeg
 import cn.edu.haut.campus.feature.map.replay.DayReplayLegStatus
@@ -49,9 +48,7 @@ import cn.edu.haut.campus.feature.map.replay.DayReplayStop
 import cn.edu.haut.campus.feature.map.replay.DayReplayUiAction
 import cn.edu.haut.campus.feature.map.replay.DayReplayUiState
 import cn.edu.haut.campus.feature.map.ui.map.RealCampusTileMap
-import java.time.LocalDate
 import kotlin.math.max
-import kotlin.math.min
 
 /** 分钟-of-day → HH:mm 展示。 */
 internal fun formatReplayMinute(minute: Int): String {
@@ -488,19 +485,4 @@ internal fun formatSignedCount(delta: Int): String = when {
     delta == 0 -> "±0"
     delta > 0 -> "+" + delta + " 次"
     else -> delta.toString() + " 次"
-}
-
-@Suppress("unused")
-private fun viewportSpanZoom(plan: DayReplayPlan?, buildings: List<Building>): Float {
-    val points = plan?.stops?.mapNotNull { it.building }.orEmpty().ifEmpty { buildings }
-    if (points.size < 2) return 16.2f
-    val latSpan = (points.maxOf { it.latitude } - points.minOf { it.latitude })
-    val lonSpan = (points.maxOf { it.longitude } - points.minOf { it.longitude })
-    val span = max(latSpan, lonSpan)
-    return when {
-        span > 0.01 -> 14.8f
-        span > 0.005 -> 15.5f
-        span > 0.002 -> 16.0f
-        else -> 16.4f
-    }.let { min(it, 16.5f) }
 }

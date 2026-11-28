@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.map.replay
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.feature.map.replay.ui.DayReplayScreen
@@ -11,6 +12,7 @@ internal fun DayReplayRoute(
     onClose: () -> Unit
 ) {
     val assembly = rememberDayReplayAssembly(repository = repository)
+    BackHandler(onBack = onClose)
     DayReplayScreen(
         state = assembly.state,
         onAction = { action ->
