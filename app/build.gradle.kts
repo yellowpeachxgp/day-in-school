@@ -149,8 +149,11 @@ dependencies {
 // the ordinary testDebugUnitTest/CI path rather than a devbox-only post-step.
 tasks.matching { it.name == "testDebugUnitTest" }.configureEach {
     dependsOn("assembleDebug")
+    val proofFile = file("build/outputs/plugin-zero-host-proof.txt")
+    doFirst {
+        proofFile.delete()
+    }
     doLast {
-        val proofFile = file("build/outputs/plugin-zero-host-proof.txt")
         if (proofFile.isFile) {
             logger.lifecycle(proofFile.readText().trim())
         }

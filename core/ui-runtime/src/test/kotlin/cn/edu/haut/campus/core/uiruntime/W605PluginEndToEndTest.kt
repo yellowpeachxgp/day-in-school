@@ -246,6 +246,8 @@ class W605PluginEndToEndTest {
     )
 
     private fun newInstaller(root: Path): ExtensionPluginInstaller {
+        // CI models the host-side publisher pinning decision explicitly. The public key is
+        // read from the repository test keyring fixture, never trusted merely because a zip embeds it.
         val keys = publisherKeys().mapValues { (_, spki) -> ExtensionPublicKeyCodec.spkiBase64ToRaw(spki) }
         return ExtensionPluginInstaller(
             store = ExtensionPluginFileStore(root),
