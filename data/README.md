@@ -9,4 +9,4 @@
 - 修改数据时只编辑 `sources/`，再重新生成 `packs/`；不要手工编辑 canonical artifact。
 - 每条 item 必须带自己的 `provenance.sources`、`verifiedAt`、`reviewBy` 与 `verificationLevel`。无法从公开来源确认的字段省略，不编造。
 
-W5-07 负责把 source→canonical 的一致性检查、链接检查与差异渲染做成正式贡献流水线；本卡只交付首批草稿与可校验 artifact。
+W5-07 已提供正式贡献流水线：修改数据时先编辑 sources/，运行 node tools/datapack-contrib/build.mjs 重新生成 packs/，再用 validate.mjs、check-links.mjs 与 CI 的差异渲染 artifact 做核对；详细步骤见根目录 CONTRIBUTING.md 和 tools/datapack-contrib/README.md.

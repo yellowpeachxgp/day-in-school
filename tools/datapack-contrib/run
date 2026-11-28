@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# W5-07 数据包贡献流水线本地/现场门禁入口：语法、fixture 自证、真实 data/ 校验。
+set -Eeuo pipefail
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+ROOT_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
+cd "$ROOT_DIR"
+
+find tools/datapack-contrib -type f -name '*.mjs' -print0 | xargs -0 -n1 node --check
+node tools/datapack-contrib/selftest.mjs
+node tools/datapack-contrib/validate.mjs
