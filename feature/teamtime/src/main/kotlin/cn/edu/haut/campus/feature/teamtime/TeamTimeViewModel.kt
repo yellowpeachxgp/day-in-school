@@ -568,7 +568,6 @@ class TeamTimeViewModel(
             CommunityResult.AuthenticationRequired -> TeamTimeStatus.NEEDS_LOGIN
             CommunityResult.NotEnabled -> TeamTimeStatus.UNSUPPORTED
             is CommunityResult.Disabled -> TeamTimeStatus.UNSUPPORTED
-            CommunityResult.NotEnabled -> TeamTimeStatus.UNSUPPORTED
             is CommunityResult.Failure -> statusForError(result.error)
             is CommunityResult.Success -> TeamTimeStatus.ERROR_TERMINAL
         }
@@ -592,7 +591,6 @@ class TeamTimeViewModel(
         CommunityResult.AuthenticationRequired -> "需要登录校园云账号后才能使用组队找时间"
         CommunityResult.NotEnabled -> "社区协作能力尚未启用；组队找时间不可用"
         is CommunityResult.Disabled -> "当前群组云能力未开启：" + result.reason
-        CommunityResult.NotEnabled -> "组队找时间能力未启用"
         is CommunityResult.Failure -> prefix + "：" + result.error.message + "（" + result.error.code + "）"
         is CommunityResult.Success -> prefix
     }
