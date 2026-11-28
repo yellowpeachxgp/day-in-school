@@ -74,6 +74,7 @@ data class FacilityRadarItemUi(
     val primaryStatusLabel: String,
     val primaryContested: Boolean,
     val primaryUnknown: Boolean,
+    val cloudUnverifiable: Boolean,
     val activeTimer: FacilityTimerUi?,
     val mapX: Float?,
     val mapY: Float?,

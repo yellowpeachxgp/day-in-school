@@ -238,6 +238,9 @@ private fun DetailSection(entry: FacilityRadarItemUi, state: FacilityRadarUiStat
             Text("设施详情", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(entry.name + " · " + entry.locationLabel)
             Text(entry.provenanceLabel, style = MaterialTheme.typography.bodySmall)
+            if (entry.cloudUnverifiable) {
+                Text("云端未返回或未登记该设施，当前状态不可核验；这不等同于已登记但无近期上报。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
             entry.openingHours?.let { Text("开放时间：$it", style = MaterialTheme.typography.bodySmall) }
             entry.priceLabel?.let { Text("价格：$it", style = MaterialTheme.typography.bodySmall) }
             entry.paymentLabel?.let { Text("支付：$it", style = MaterialTheme.typography.bodySmall) }
@@ -273,6 +276,7 @@ private fun DetailSection(entry: FacilityRadarItemUi, state: FacilityRadarUiStat
                 label = { Text("备注（可选，最多 280 字）") },
                 minLines = 2,
             )
+            Text("请勿填写姓名、学号、电话、宿舍床号、人脸/证件信息或他人隐私；备注会作为公开众包证据提交。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             state.detail?.correctionTargetReportId?.let {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("正在追加纠错：$it", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
@@ -314,12 +318,12 @@ private fun TimerSection(state: FacilityRadarUiState, onAction: (FacilityRadarUi
     if (state.timers.isEmpty()) return
     Card {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("手动计时提醒", fontWeight = FontWeight.SemiBold)
+            Text("手动计时（本地骨架，暂不系统通知）", fontWeight = FontWeight.SemiBold)
             state.timers.forEach { timer ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(timer.label, style = MaterialTheme.typography.bodyMedium)
-                        Text(timer.dueLabel + "；不代表设备真实剩余时间", style = MaterialTheme.typography.bodySmall)
+                        Text(timer.dueLabel + "；本地计时骨架，暂不调度系统通知；不代表设备真实剩余时间", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = { onAction(FacilityRadarUiAction.TimerCompleted(timer.timerId)) }) { Text("完成") }
                     TextButton(onClick = { onAction(FacilityRadarUiAction.TimerCancelled(timer.timerId)) }) { Text("取消") }

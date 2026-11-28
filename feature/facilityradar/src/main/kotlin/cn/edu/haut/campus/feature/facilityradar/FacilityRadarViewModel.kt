@@ -34,6 +34,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -45,6 +46,7 @@ import kotlinx.coroutines.launch
 class FacilityRadarViewModel(
     private val repositoryFactory: suspend () -> FacilityRadarRepository,
     private val clock: Clock = Clock.systemUTC(),
+    private val enableExpiryProjection: Boolean = true,
 ) : ViewModel() {
     private val repositoryReady = CompletableDeferred<FacilityRadarRepository>()
     private val mutableState = MutableStateFlow(FacilityRadarUiState(status = FacilityRadarStatus.LOADING))
@@ -55,11 +57,15 @@ class FacilityRadarViewModel(
     private var refreshJob: Job? = null
     private var detailJob: Job? = null
     private var actionJob: Job? = null
+    private var expiryProjectionJob: Job? = null
     private var catalog: List<FacilityCatalogEntry> = emptyList()
     private var statuses: Map<String, List<FacilityPlaceStatus>> = emptyMap()
     private var reports: Map<String, List<FacilityPlaceReport>> = emptyMap()
     private var subscriptions: List<FacilityStatusSubscription> = emptyList()
+    private var unverifiablePlaceRefs: Set<String> = emptySet()
     private var favorites: Set<String> = emptySet()
+    private var subscribeOperationKey: String? = null
+    private var subscribeOperationPlaceRef: String? = null
     private var timers: List<FacilityTimer> = emptyList()
     private var zone: ZoneId = ZoneId.of("Asia/Shanghai")
     private var partialMessage: String? = null
@@ -146,12 +152,14 @@ class FacilityRadarViewModel(
                     emptyList()
                 }
                 if (catalog.isEmpty()) {
+                    unverifiablePlaceRefs = emptySet()
                     publishFiltered(FacilityRadarStatus.UNSUPPORTED, error = "当前学校暂无 Campus Graph 设施目录")
                     return@launch
                 }
                 when (val statusResult = repository.queryStatuses(catalog.map { it.placeRef })) {
                     is CommunityResult.Success -> {
-                        statuses = statusResult.value.groupBy { it.placeRef }
+                        statuses = statusResult.value.statuses.groupBy { it.placeRef }
+                        unverifiablePlaceRefs = statusResult.value.unverifiablePlaceRefs
                         when (val subResult = repository.listSubscriptions()) {
                             is CommunityResult.Success -> subscriptions = subResult.value
                             else -> {
@@ -165,6 +173,7 @@ class FacilityRadarViewModel(
                             else -> FacilityRadarStatus.CONTENT
                         }
                         publishFiltered(base, notice = completionNotice ?: if (statusResult.staleness == Staleness.STALE) "设施状态来自缓存快照，过期项仍按 TTL 显示未知" else null)
+                        scheduleExpiryProjection()
                         mutableState.value.selectedPlaceRef?.let { loadReports(it, silent = true) }
                     }
                     else -> applyCloudFailure(statusResult)
@@ -194,6 +203,29 @@ class FacilityRadarViewModel(
             is CommunityResult.Success -> FacilityRadarStatus.CONTENT
         }
         publishFiltered(status, error = resultMessage(result))
+    }
+
+    private fun scheduleExpiryProjection() {
+        expiryProjectionJob?.cancel()
+        if (!enableExpiryProjection) return
+        val next = nextExpiryEpochMs() ?: return
+        val delayMs = (next - clock.millis()).coerceAtLeast(1L)
+        expiryProjectionJob = viewModelScope.launch {
+            delay(delayMs)
+            publishFiltered(currentContentStatus())
+            scheduleExpiryProjection()
+        }
+    }
+
+    private fun nextExpiryEpochMs(): Long? {
+        val now = clock.millis()
+        return statuses.values.flatten().flatMap { status ->
+            if (status.effectiveState == FacilityEffectiveState.CONTESTED) {
+                status.divergentStates.map { it.expiresAt(status.metric).toEpochMilli() }
+            } else {
+                listOfNotNull(status.expiresAt?.toEpochMilli())
+            }
+        }.filter { it >= now }.minOrNull()
     }
 
     private fun selectFacility(placeRef: String) {
@@ -256,9 +288,16 @@ class FacilityRadarViewModel(
 
     private suspend fun subscribeSelected() {
         val selected = mutableState.value.selectedEntry ?: throw IllegalStateException("请先选择设施")
-        when (val result = repository().subscribe(selected.placeRef, FacilityStatusMetric.entries.toSet())) {
+        val key = subscribeOperationKey.takeIf { subscribeOperationPlaceRef == selected.placeRef }
+            ?: ("fr-sub-" + UUID.randomUUID().toString()).also {
+                subscribeOperationKey = it
+                subscribeOperationPlaceRef = selected.placeRef
+            }
+        when (val result = repository().subscribe(selected.placeRef, FacilityStatusMetric.entries.toSet(), key)) {
             is CommunityResult.Success -> {
                 subscriptions = (subscriptions.filterNot { it.subscriptionId == result.value.subscriptionId } + result.value).distinctBy { it.subscriptionId }
+                subscribeOperationKey = null
+                subscribeOperationPlaceRef = null
                 publishDetail(notice = "已订阅该设施状态变化（应用内通知）")
             }
             else -> mutableState.update { it.copy(errorMessage = resultMessage(result)) }
@@ -270,6 +309,8 @@ class FacilityRadarViewModel(
         when (val result = repository().unsubscribe(subscriptionId)) {
             is CommunityResult.Success -> {
                 subscriptions = subscriptions.filterNot { it.subscriptionId == subscriptionId }
+                subscribeOperationKey = null
+                subscribeOperationPlaceRef = null
                 publishDetail(notice = "已取消订阅")
             }
             else -> mutableState.update { it.copy(errorMessage = resultMessage(result)) }
@@ -304,7 +345,7 @@ class FacilityRadarViewModel(
         )
         timers = (timers + timer).takeLast(100)
         repository().writeTimers(timers)
-        publishFiltered(currentContentStatus(), notice = "已创建手动计时；它不是设备真实剩余时间")
+        publishFiltered(currentContentStatus(), notice = "已创建本地手动计时（骨架，暂不调度系统通知）；它不是设备真实剩余时间")
     }
 
     private suspend fun finishTimer(timerId: String, status: FacilityTimerStatus) {
@@ -349,7 +390,7 @@ class FacilityRadarViewModel(
             val timer = timers.firstOrNull { it.placeRef == entry.placeRef && it.status == FacilityTimerStatus.ACTIVE }
             val x = entry.location?.let { if (maxLng == minLng) 0.5f else ((it.longitude - minLng) / (maxLng - minLng)).toFloat().coerceIn(0.04f, 0.96f) }
             val y = entry.location?.let { if (maxLat == minLat) 0.5f else (1.0 - (it.latitude - minLat) / (maxLat - minLat)).toFloat().coerceIn(0.04f, 0.96f) }
-            entry.toUi(itemStatuses, entry.placeRef in favorites, subscription != null, timer, x, y)
+            entry.toUi(itemStatuses, entry.placeRef in favorites, subscription != null, timer, x, y, entry.placeRef in unverifiablePlaceRefs)
         }
         val effectiveStatus = if (status == FacilityRadarStatus.CONTENT && items.isEmpty()) FacilityRadarStatus.EMPTY else status
         val selectedRef = state.selectedPlaceRef?.takeIf { ref -> items.any { it.placeRef == ref } } ?: items.firstOrNull()?.placeRef
@@ -409,6 +450,7 @@ class FacilityRadarViewModel(
         timer: FacilityTimer?,
         x: Float?,
         y: Float?,
+        cloudUnverifiable: Boolean,
     ): FacilityRadarItemUi {
         val primary = metricStatuses.sortedWith(compareBy({ metricOrder(it.metric) }, { it.metricLabel })).firstOrNull()
         return FacilityRadarItemUi(
@@ -425,9 +467,14 @@ class FacilityRadarViewModel(
             favorite = favorite,
             subscribed = subscribed,
             statuses = metricStatuses,
-            primaryStatusLabel = primary?.let { it.metricLabel + "：" + it.stateLabel } ?: "未知：无近期上报",
-            primaryContested = primary?.contested == true,
-            primaryUnknown = primary?.unknown != false,
+            primaryStatusLabel = when {
+                cloudUnverifiable -> "状态不可核验：云端未返回/未登记"
+                primary != null -> primary.metricLabel + "：" + primary.stateLabel
+                else -> "未知：无近期上报"
+            },
+            primaryContested = !cloudUnverifiable && primary?.contested == true,
+            primaryUnknown = cloudUnverifiable || primary?.unknown != false,
+            cloudUnverifiable = cloudUnverifiable,
             activeTimer = timer?.let(::timerUi),
             mapX = x,
             mapY = y,

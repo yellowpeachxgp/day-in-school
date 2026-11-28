@@ -71,6 +71,7 @@ object FacilityRadarPreviewFixtures {
         primaryStatusLabel = "设备运行：可用",
         primaryContested = false,
         primaryUnknown = false,
+        cloudUnverifiable = false,
         activeTimer = FacilityTimerUi("timer-preview", "洗衣房 1 号机 · 洗衣（手动计时）", "11-28 19:05 到时", true),
         mapX = 0.32f,
         mapY = 0.42f,

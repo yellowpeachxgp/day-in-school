@@ -59,7 +59,7 @@ class FacilityRadarViewModelTest {
     @Test
     fun initialListPreservesContestedStatesAndNeverCollapsesThemToConsensus() = runTest {
         val fake = FakeFacilityRadarRepository()
-        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock)
+        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock, enableExpiryProjection = false)
         advanceUntilIdle()
         val state = viewModel.uiState.value
 
@@ -75,7 +75,7 @@ class FacilityRadarViewModelTest {
     @Test
     fun ttlExpiredCloudSnapshotProjectsUnknownLocally() = runTest {
         val fake = FakeFacilityRadarRepository().apply { expireWasherStatus = true }
-        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock)
+        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock, enableExpiryProjection = false)
         advanceUntilIdle()
         val washer = viewModel.uiState.value.entries.single { it.placeRef == "haut/lianhuajie/facility/washer-a" }
 
@@ -87,7 +87,7 @@ class FacilityRadarViewModelTest {
     @Test
     fun correctionSubmissionIsExplicitAndAppendOnly() = runTest {
         val fake = FakeFacilityRadarRepository()
-        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock)
+        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock, enableExpiryProjection = false)
         advanceUntilIdle()
         viewModel.dispatch(FacilityRadarUiAction.CorrectionStarted("report-original"))
         viewModel.dispatch(FacilityRadarUiAction.ReportMetricSelected("OPERATION"))
@@ -105,7 +105,7 @@ class FacilityRadarViewModelTest {
     @Test
     fun favoriteAndManualTimerPersistThroughRepositoryStore() = runTest {
         val fake = FakeFacilityRadarRepository()
-        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock)
+        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock, enableExpiryProjection = false)
         advanceUntilIdle()
         viewModel.dispatch(FacilityRadarUiAction.FavoriteToggled("haut/lianhuajie/facility/washer-a"))
         advanceUntilIdle()
@@ -121,7 +121,7 @@ class FacilityRadarViewModelTest {
     @Test
     fun subscribeAndFlagAreExplicitUserActions() = runTest {
         val fake = FakeFacilityRadarRepository()
-        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock)
+        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock, enableExpiryProjection = false)
         advanceUntilIdle()
 
         viewModel.dispatch(FacilityRadarUiAction.SubscribeClicked)
@@ -137,9 +137,42 @@ class FacilityRadarViewModelTest {
     }
 
     @Test
+    fun unverifiableCloudCoverageIsNotRenderedAsNoRecentReports() = runTest {
+        val fake = FakeFacilityRadarRepository().apply { markStudyUnverifiable = true }
+        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock, enableExpiryProjection = false)
+        advanceUntilIdle()
+        val study = viewModel.uiState.value.entries.single { it.placeRef == "haut/lianhuajie/facility/study-a" }
+
+        assertTrue(study.cloudUnverifiable)
+        assertTrue(study.primaryStatusLabel.contains("云端未返回/未登记"))
+        assertFalse(study.primaryStatusLabel.contains("无近期上报"))
+    }
+
+    @Test
+    fun subscriptionRetryReusesKeyButCancelAndResubscribeUsesNewLogicalKey() = runTest {
+        val fake = FakeFacilityRadarRepository().apply { failNextSubscribe = true }
+        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock, enableExpiryProjection = false)
+        advanceUntilIdle()
+
+        viewModel.dispatch(FacilityRadarUiAction.SubscribeClicked)
+        advanceUntilIdle()
+        viewModel.dispatch(FacilityRadarUiAction.SubscribeClicked)
+        advanceUntilIdle()
+        assertEquals(2, fake.subscribeKeys.size)
+        assertEquals(fake.subscribeKeys[0], fake.subscribeKeys[1])
+
+        viewModel.dispatch(FacilityRadarUiAction.UnsubscribeClicked)
+        advanceUntilIdle()
+        viewModel.dispatch(FacilityRadarUiAction.SubscribeClicked)
+        advanceUntilIdle()
+        assertEquals(3, fake.subscribeKeys.size)
+        assertTrue(fake.subscribeKeys[2] != fake.subscribeKeys[1])
+    }
+
+    @Test
     fun authenticationRequiredMapsToNeedsLogin() = runTest {
         val fake = FakeFacilityRadarRepository().apply { authenticationRequired = true }
-        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock)
+        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock, enableExpiryProjection = false)
         advanceUntilIdle()
         assertEquals(FacilityRadarStatus.NEEDS_LOGIN, viewModel.uiState.value.status)
     }
@@ -149,6 +182,8 @@ class FacilityRadarViewModelTest {
         override val zone: ZoneId = this@FacilityRadarViewModelTest.zone
         var authenticationRequired = false
         var expireWasherStatus = false
+        var markStudyUnverifiable = false
+        var failNextSubscribe = false
         var lastCorrectsReportId: String? = null
         var lastReportPlaceRef: String? = null
         var lastReportState: FacilityObservationState? = null
@@ -156,6 +191,7 @@ class FacilityRadarViewModelTest {
         var timerList = emptyList<FacilityTimer>()
         var lastSubscribePlaceRef: String? = null
         var lastSubscribeMetrics: Set<FacilityStatusMetric> = emptySet()
+        val subscribeKeys = mutableListOf<String>()
         var lastFlaggedReportId: String? = null
         var lastFlagReason: String? = null
         private val graphProvenance = LegacyCampusGraphMigration.migrateHautLegacySnapshot().facilities().first().provenance
@@ -178,9 +214,13 @@ class FacilityRadarViewModelTest {
         )
 
         override suspend fun catalogEntries(): List<FacilityCatalogEntry> = entries
-        override suspend fun queryStatuses(placeRefs: List<String>): CommunityResult<List<FacilityPlaceStatus>> {
+        override suspend fun queryStatuses(placeRefs: List<String>): CommunityResult<FacilityStatusQueryResult> {
             if (authenticationRequired) return CommunityResult.AuthenticationRequired
-            return success(listOf(status("haut/lianhuajie/facility/washer-a", if (expireWasherStatus) expiredOperation() else operationWorking()), status("haut/lianhuajie/facility/study-a", contestedOccupancy())))
+            val visible = listOf(status("haut/lianhuajie/facility/washer-a", if (expireWasherStatus) expiredOperation() else operationWorking()), status("haut/lianhuajie/facility/study-a", contestedOccupancy()))
+            return success(FacilityStatusQueryResult(
+                statuses = if (markStudyUnverifiable) visible.filter { it.placeRef != "haut/lianhuajie/facility/study-a" } else visible,
+                unverifiablePlaceRefs = if (markStudyUnverifiable) setOf("haut/lianhuajie/facility/study-a") else emptySet(),
+            ))
         }
         override suspend fun listReports(placeRef: String): CommunityResult<List<FacilityPlaceReport>> = success(if (placeRef.endsWith("washer-a")) listOf(originalReport) else emptyList())
         override suspend fun listSubscriptions(): CommunityResult<List<FacilityStatusSubscription>> = success(emptyList())
@@ -188,8 +228,12 @@ class FacilityRadarViewModelTest {
             lastReportPlaceRef = placeRef; lastReportState = state; lastCorrectsReportId = correctsReportId
             return success(originalReport.copy(reportId = "report-new", state = state, reportKind = if (correctsReportId == null) FacilityReportKind.OBSERVATION else FacilityReportKind.CORRECTION, correctsReportId = correctsReportId, note = note))
         }
-        override suspend fun subscribe(placeRef: String, metrics: Set<FacilityStatusMetric>): CommunityResult<FacilityStatusSubscription> {
-            lastSubscribePlaceRef = placeRef; lastSubscribeMetrics = metrics
+        override suspend fun subscribe(placeRef: String, metrics: Set<FacilityStatusMetric>, idempotencyKey: String): CommunityResult<FacilityStatusSubscription> {
+            lastSubscribePlaceRef = placeRef; lastSubscribeMetrics = metrics; subscribeKeys += idempotencyKey
+            if (failNextSubscribe) {
+                failNextSubscribe = false
+                return CommunityResult.Failure(cn.edu.haut.campus.core.community.CommunityError(cn.edu.haut.campus.core.community.CommunityErrorKind.NETWORK, "NETWORK_UNAVAILABLE", "网络失败，结果未知", retryable = true))
+            }
             return success(FacilityStatusSubscription("subscription-test", "haut", placeRef, metrics, "IN_APP_NOTIFICATION", "ACTIVE", clock.instant(), clock.instant(), null))
         }
         override suspend fun unsubscribe(subscriptionId: String): CommunityResult<Unit> = success(Unit)
