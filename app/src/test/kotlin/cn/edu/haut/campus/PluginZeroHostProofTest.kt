@@ -79,7 +79,7 @@ class PluginZeroHostProofTest {
             " result=UNCHANGED"
         println(proofLine)
         val proofOut = File(repoRoot, "app/build/outputs/plugin-zero-host-proof.txt")
-        proofOut.parentFile.mkdirs()
+        proofOut.parentFile?.mkdirs()
         proofOut.writeText(proofLine + "\n", Charsets.UTF_8)
     }
 
