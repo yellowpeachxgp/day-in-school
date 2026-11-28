@@ -54,6 +54,7 @@ class KnowledgeQaViewModel(
     private val serviceLazy = lazy(LazyThreadSafetyMode.NONE, serviceFactory)
     private val service: KnowledgeQaService get() = serviceLazy.value
     private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val inputLock = Any()
     private var refreshJob: Job? = null
     private var prepareJob: Job? = null
     private var sendJob: Job? = null
@@ -177,35 +178,34 @@ class KnowledgeQaViewModel(
                     )
                 )
                 val preview = service.preview(preparation)
-                if (generation != inputGeneration) {
-                    _uiState.update { it.copy(preparing = false) }
-                    return@launch
+                val committed = ifInputCurrent(generation) {
+                    currentPreparation = preparation
+                    currentPreview = preview
+                    currentInputGeneration = generation
+                    val evidenceUi = preparation.evidence.map(::toEvidenceUi)
+                    _uiState.update {
+                        it.copy(
+                            preparing = false,
+                            preview = toPreviewUi(preview),
+                            previewEvidence = evidenceUi,
+                            status = when {
+                                preparation.evidence.any(KnowledgeQaEvidence::extractionNeedsConfirmation) -> KnowledgeQaStatus.PARTIAL
+                                it.status == KnowledgeQaStatus.EMPTY || it.status == KnowledgeQaStatus.LOADING -> it.status
+                                else -> KnowledgeQaStatus.CONTENT
+                            },
+                            notice = if (preparation.evidence.isEmpty()) {
+                                "没有检索到可定位资料；若仍发送，所有非资料句都会标为模型补充。"
+                            } else {
+                                null
+                            }
+                        )
+                    }
                 }
-                currentPreparation = preparation
-                currentPreview = preview
-                currentInputGeneration = generation
-                val evidenceUi = preparation.evidence.map(::toEvidenceUi)
-                _uiState.update {
-                    it.copy(
-                        preparing = false,
-                        preview = toPreviewUi(preview),
-                        previewEvidence = evidenceUi,
-                        status = when {
-                            preparation.evidence.any(KnowledgeQaEvidence::extractionNeedsConfirmation) -> KnowledgeQaStatus.PARTIAL
-                            it.status == KnowledgeQaStatus.EMPTY || it.status == KnowledgeQaStatus.LOADING -> it.status
-                            else -> KnowledgeQaStatus.CONTENT
-                        },
-                        notice = if (preparation.evidence.isEmpty()) {
-                            "没有检索到可定位资料；若仍发送，所有非资料句都会标为模型补充。"
-                        } else {
-                            null
-                        }
-                    )
-                }
+                if (!committed) return@launch
             } catch (error: CancellationException) {
                 throw error
             } catch (error: AiProviderException) {
-                if (generation == inputGeneration) {
+                ifInputCurrent(generation) {
                     clearPendingRequest()
                     _uiState.update {
                         it.copy(
@@ -217,11 +217,9 @@ class KnowledgeQaViewModel(
                             }
                         )
                     }
-                } else {
-                    _uiState.update { it.copy(preparing = false) }
                 }
             } catch (error: Throwable) {
-                if (generation == inputGeneration) {
+                ifInputCurrent(generation) {
                     clearPendingRequest()
                     _uiState.update {
                         it.copy(
@@ -230,8 +228,6 @@ class KnowledgeQaViewModel(
                             errorMessage = error.message?.takeIf(String::isNotBlank) ?: "问答预览准备失败"
                         )
                     }
-                } else {
-                    _uiState.update { it.copy(preparing = false) }
                 }
             }
         }
@@ -252,53 +248,52 @@ class KnowledgeQaViewModel(
             try {
                 val consent = issueConsent(endpoint, preview)
                 val result = service.answer(preparation, consent)
-                if (generation != inputGeneration) {
-                    // 用户已改问题/课程筛选：网络结果不得覆盖新输入状态。
-                    return@launch
-                }
-                when (result) {
-                    is KnowledgeQaResult.Success -> {
-                        val answerUi = toAnswerUi(result.answer)
-                        clearPendingRequest()
-                        _uiState.update {
-                            it.copy(
-                                sending = false,
-                                preview = null,
-                                previewEvidence = emptyList(),
-                                answer = answerUi,
-                                status = if (result.answer.parseDegraded || result.answer.evidence.any(KnowledgeQaEvidence::extractionNeedsConfirmation)) {
-                                    KnowledgeQaStatus.PARTIAL
-                                } else {
-                                    KnowledgeQaStatus.CONTENT
-                                },
-                                notice = when {
-                                    result.answer.invalidCitationCount > 0 -> "模型尝试引用不存在出处，已丢弃并保守标注。"
-                                    result.answer.insufficientEvidence -> "资料证据不足；无出处内容均已标为模型补充。"
-                                    else -> null
-                                }
-                            )
+                val committed = ifInputCurrent(generation) {
+                    when (result) {
+                        is KnowledgeQaResult.Success -> {
+                            val answerUi = toAnswerUi(result.answer)
+                            clearPendingRequest()
+                            _uiState.update {
+                                it.copy(
+                                    sending = false,
+                                    preview = null,
+                                    previewEvidence = emptyList(),
+                                    answer = answerUi,
+                                    status = if (result.answer.parseDegraded || result.answer.evidence.any(KnowledgeQaEvidence::extractionNeedsConfirmation)) {
+                                        KnowledgeQaStatus.PARTIAL
+                                    } else {
+                                        KnowledgeQaStatus.CONTENT
+                                    },
+                                    notice = when {
+                                        result.answer.invalidCitationCount > 0 -> "模型尝试引用不存在出处，已丢弃并保守标注。"
+                                        result.answer.insufficientEvidence -> "资料证据不足；无出处内容均已标为模型补充。"
+                                        else -> null
+                                    }
+                                )
+                            }
                         }
-                    }
-                    is KnowledgeQaResult.Failure -> {
-                        clearPendingRequest()
-                        _uiState.update {
-                            it.copy(
-                                sending = false,
-                                preview = null,
-                                previewEvidence = emptyList(),
-                                status = when (result.error) {
-                                    AiError.NETWORK_OFFLINE, AiError.TIMEOUT -> KnowledgeQaStatus.OFFLINE
-                                    else -> if (result.retryable) KnowledgeQaStatus.ERROR_RETRYABLE else KnowledgeQaStatus.ERROR_TERMINAL
-                                },
-                                errorMessage = result.detail ?: "AI 请求失败：" + result.error.name
-                            )
+                        is KnowledgeQaResult.Failure -> {
+                            clearPendingRequest()
+                            _uiState.update {
+                                it.copy(
+                                    sending = false,
+                                    preview = null,
+                                    previewEvidence = emptyList(),
+                                    status = when (result.error) {
+                                        AiError.NETWORK_OFFLINE, AiError.TIMEOUT -> KnowledgeQaStatus.OFFLINE
+                                        else -> if (result.retryable) KnowledgeQaStatus.ERROR_RETRYABLE else KnowledgeQaStatus.ERROR_TERMINAL
+                                    },
+                                    errorMessage = result.detail ?: "AI 请求失败：" + result.error.name
+                                )
+                            }
                         }
                     }
                 }
+                if (!committed) return@launch
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                if (generation == inputGeneration) {
+                ifInputCurrent(generation) {
                     clearPendingRequest()
                     _uiState.update {
                         it.copy(
@@ -313,17 +308,25 @@ class KnowledgeQaViewModel(
     }
 
     private fun invalidatePendingInputs() {
-        inputGeneration++
-        prepareJob?.cancel()
-        sendJob?.cancel()
-        clearPendingRequest()
+        synchronized(inputLock) {
+            inputGeneration++
+            prepareJob?.cancel()
+            sendJob?.cancel()
+            clearPendingRequest()
+        }
+    }
+
+    private fun ifInputCurrent(generation: Long, block: () -> Unit): Boolean = synchronized(inputLock) {
+        val fresh = generation == inputGeneration
+        if (fresh) block()
+        fresh
     }
 
     private fun clearPendingRequest() {
         currentPreparation = null
         currentPreview = null
         currentInputGeneration = null
-        _uiState.update { it.copy(preview = null, previewEvidence = emptyList(), sending = false) }
+        _uiState.update { it.copy(preparing = false, preview = null, previewEvidence = emptyList(), sending = false) }
     }
 
     private fun toPreviewUi(preview: AiSendPreview): KnowledgeQaPreviewUi = KnowledgeQaPreviewUi(
