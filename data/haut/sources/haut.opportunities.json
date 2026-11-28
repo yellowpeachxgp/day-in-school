@@ -418,7 +418,7 @@
         "verificationLevel": "UNVERIFIED"
       },
       "category": "program",
-      "organizer": "河南工业大学教务处",
+      "organizer": "河南工业大学教务处、学生处、团委、就业创业中心",
       "requirements": [
         {
           "id": "project-leader",
@@ -482,7 +482,7 @@
         "verificationLevel": "UNVERIFIED"
       },
       "category": "program",
-      "organizer": "河南工业大学教务处",
+      "organizer": "河南工业大学教务处、团委、就业创业中心",
       "requirements": [
         {
           "id": "project-leader",
@@ -514,10 +514,6 @@
         {
           "name": "河南工业大学本科生科研训练（科教融汇）项目申报表",
           "required": true
-        },
-        {
-          "name": "项目成果或预期成果说明",
-          "required": false
         },
         {
           "name": "含指导教师签名、学院教学院长签名、学院公章的申报表PDF",
