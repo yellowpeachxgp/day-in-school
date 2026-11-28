@@ -12,6 +12,7 @@ import cn.edu.haut.campus.core.database.DirectScheduleData
 import android.widget.RemoteViews
 import android.net.Uri
 import cn.edu.haut.campus.core.domain.ScheduleEngine
+import cn.edu.haut.campus.core.domain.TimelineScheduleAdapter
 import cn.edu.haut.campus.core.domain.TeachingWeekCalculator
 import cn.edu.haut.campus.core.model.CampusDeepLinkContract
 import cn.edu.haut.campus.core.model.ClassOccurrence
@@ -92,9 +93,11 @@ object ScheduleSnapshotUseCase {
         runCatching { coordinator.initialize() }.getOrElse { return null }
         val active = coordinator.currentSnapshot() ?: return null
         val repository = active.repository
-        val config = repository.getWidgetConfigOrDefault(appWidgetId, defaultType)
-        val themeAccentArgb = runCatching { repository.getActiveThemeAccentArgb() }.getOrDefault(0xFF053968.toInt())
-        val data = repository.getDirectScheduleDataSnapshot()
+        // W1-05 收尾：课表链读取绕过 CampusRepository 外观，直连拆分后的 Repository
+        // （与外观委托目标完全一致，行为不变）。
+        val config = repository.campusServicesRepository.getWidgetConfigOrDefault(appWidgetId, defaultType)
+        val themeAccentArgb = runCatching { repository.campusServicesRepository.getActiveThemeAccentArgb() }.getOrDefault(0xFF053968.toInt())
+        val data = repository.timetableRepository.getDirectScheduleDataSnapshot()
         return composeWidgetSnapshot(
             data = data,
             config = config,
@@ -109,6 +112,10 @@ object ScheduleSnapshotUseCase {
      * 课表链纯组装接缝（测试可注入，绝不另起第二口径）：直连课表数据快照 →
      * 日时间轴 + 当前教学周整周排课 + Chronometer 倒计时基准 + 导入标记。
      * [elapsedRealtime] 为 SystemClock.elapsedRealtime() 的注入点，默认实钟。
+     *
+     * W1-05 切片三：日时间轴（含下一课前瞻扫描）与整周排课统一经 Timeline 投影读取
+     * （[TimelineScheduleAdapter]），与 Today/Timetable 共用同一展开内核；UNCERTAIN/INVALID
+     * 证据的事件只保留单调排序锚点，hasResolvedTime=false，绝不伪造精确时间或倒计时。
      */
     internal fun composeWidgetSnapshot(
         data: DirectScheduleData,
@@ -130,13 +137,24 @@ object ScheduleSnapshotUseCase {
             periodTimes = data.periodTimes,
             calendarOverrides = data.calendarOverrides,
             occurrenceOverrides = data.occurrenceOverrides,
-            buildings = data.buildings
+            buildings = data.buildings,
+            occurrenceResolver = data.term?.let { activeTerm ->
+                TimelineScheduleAdapter.occurrenceResolver(
+                    term = activeTerm,
+                    courses = data.courses,
+                    rules = data.rules,
+                    periodTimes = data.periodTimes,
+                    calendarOverrides = data.calendarOverrides,
+                    occurrenceOverrides = data.occurrenceOverrides,
+                    buildings = data.buildings
+                )
+            }
         )
 
         val currentWeekNo = daySnapshot.teachingWeek ?: 1
         val activeTerm = data.term
         val weekOccurrences = if (activeTerm != null) {
-            ScheduleEngine.resolveOccurrencesForTeachingWeek(
+            TimelineScheduleAdapter.resolveOccurrencesForTeachingWeek(
                 teachingWeek = currentWeekNo,
                 term = activeTerm,
                 courses = data.courses,
