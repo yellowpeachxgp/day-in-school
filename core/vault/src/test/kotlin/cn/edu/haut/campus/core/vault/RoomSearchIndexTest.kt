@@ -16,6 +16,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -246,6 +247,168 @@ class RoomSearchIndexTest {
     }
 
     @Test
+    fun mixedChannelsRankByEvidenceAndExposeAllMatchedChannels() = runBlocking {
+        index.upsert(document("title-hit", EntityType.COURSE, "目标标题", "无"))
+        index.upsert(document("alias-hit", EntityType.COURSE, "无关甲", "无", aliases = listOf("目标别名")))
+        index.upsert(document("code-hit", EntityType.COURSE, "无关乙", "无", code = "目标-101"))
+        index.upsert(document("body-hit", EntityType.COURSE, "无关丙", "正文目标"))
+        index.upsert(document("multi-hit", EntityType.COURSE, "目标多证", "正文目标"))
+
+        val page = index.query(scope, SearchQuery(scope, "目标", limit = 10))
+        val ids = page.hits.map { it.document.ref.id }
+
+        assertEquals(listOf("title-hit", "multi-hit", "alias-hit", "code-hit", "body-hit"), ids)
+        val multi = page.hits.first { it.document.ref.id == "multi-hit" }
+        assertEquals(SearchHitChannel.TITLE, multi.channel)
+        assertTrue(multi.matchedChannels.contains(SearchHitChannel.TITLE))
+        assertTrue(multi.matchedChannels.contains(SearchHitChannel.BODY))
+    }
+
+    @Test
+    fun stablePaginationKeepsTitleHitBeyondFiveHundredAndNeverRepeatsOffset() = runBlocking {
+        index.upsert(document("title-target", EntityType.COURSE, "目标课程", "无"))
+        repeat(520) { bodyIndex ->
+            clockNow = clockNow.plusMillis(1L)
+            index.upsert(
+                document(
+                    id = "body-target-" + bodyIndex,
+                    type = EntityType.COURSE,
+                    title = "填充" + bodyIndex,
+                    body = "正文 目标"
+                )
+            )
+        }
+
+        val firstPage = index.query(scope, SearchQuery(scope, "目标", limit = 100, offset = 0))
+        assertEquals(521, firstPage.totalCount)
+        assertEquals(100, firstPage.hits.size)
+        assertEquals("title-target", firstPage.hits.first().document.ref.id)
+        assertEquals(SearchHitChannel.TITLE, firstPage.hits.first().channel)
+
+        val tail = index.query(scope, SearchQuery(scope, "目标", limit = 100, offset = 500))
+        assertEquals(21, tail.hits.size)
+        assertNull(tail.nextOffset)
+
+        val seen = linkedSetOf<String>()
+        var offset = 0
+        var pages = 0
+        while (true) {
+            val page = index.query(scope, SearchQuery(scope, "目标", limit = 100, offset = offset))
+            page.hits.forEach { hit ->
+                assertTrue("分页结果重复: " + hit.document.ref.id, seen.add(hit.document.ref.id))
+            }
+            pages++
+            val next = page.nextOffset ?: break
+            assertTrue("nextOffset 必须单调前进，防止死循环", next > offset)
+            offset = next
+            assertTrue(pages <= 10)
+        }
+        assertEquals(521, seen.size)
+    }
+
+    @Test
+    fun materialPageRequiresBodyEvidenceAndValidPageIndexWhileMetadataFallsBackToParent() = runBlocking {
+        val parent = document(
+            id = "mat-1",
+            type = EntityType.COURSE_MATERIAL,
+            title = "离散数学课件",
+            body = "",
+            aliases = listOf("离散课件")
+        )
+        index.upsert(parent)
+        listOf(0, 1, 2).forEach { pageIndex ->
+            index.upsert(
+                document(
+                    id = "mat-1/page-" + pageIndex + "-part-0",
+                    type = EntityType.COURSE_MATERIAL_PAGE,
+                    title = "离散数学课件",
+                    body = "第 " + pageIndex + " 页没有目标词",
+                    aliases = listOf("离散课件"),
+                    facets = mapOf("materialId" to "mat-1", "pageIndex" to pageIndex.toString())
+                )
+            )
+        }
+        index.upsert(
+            document(
+                id = "mat-1/page-missing-part-0",
+                type = EntityType.COURSE_MATERIAL_PAGE,
+                title = "离散数学课件",
+                body = "齐次方程 缺失页码",
+                facets = mapOf("materialId" to "mat-1")
+            )
+        )
+        index.upsert(
+            document(
+                id = "mat-1/page-3-part-0",
+                type = EntityType.COURSE_MATERIAL_PAGE,
+                title = "离散数学课件",
+                body = "齐次方程 与线性变换",
+                facets = mapOf("materialId" to "mat-1", "pageIndex" to "3")
+            )
+        )
+
+        val metadataPage = index.query(scope, SearchQuery(scope, "离散课件", types = setOf(EntityType.COURSE_MATERIAL, EntityType.COURSE_MATERIAL_PAGE)))
+        assertEquals(listOf("mat-1"), metadataPage.hits.map { it.document.ref.id })
+        assertEquals(1, metadataPage.totalCount)
+
+        val bodyPage = index.query(scope, SearchQuery(scope, "齐次方程", types = setOf(EntityType.COURSE_MATERIAL, EntityType.COURSE_MATERIAL_PAGE)))
+        assertEquals(listOf("mat-1/page-3-part-0"), bodyPage.hits.map { it.document.ref.id })
+        assertEquals(1, bodyPage.totalCount)
+        assertTrue(bodyPage.hits.single().matchedChannels.contains(SearchHitChannel.BODY))
+    }
+
+    @Test
+    fun pageDocumentsAreIndexedBodyOnlyEvenWhenDisplayMetadataExists() = runBlocking {
+        index.upsert(
+            document(
+                id = "mat-2/page-0-part-0",
+                type = EntityType.COURSE_MATERIAL_PAGE,
+                title = "离散数学课件",
+                body = "正文 特征值",
+                code = "MATH",
+                aliases = listOf("离散课件"),
+                facets = mapOf("materialId" to "mat-2", "pageIndex" to "0")
+            )
+        )
+
+        val row = database.vaultDao().getSearchDoc(
+            entityType = EntityType.COURSE_MATERIAL_PAGE.name,
+            entityId = "mat-2/page-0-part-0",
+            schoolId = scope.schoolId.value,
+            accountId = scope.accountId.value,
+            profileId = scope.profileId.value
+        )
+        assertTrue(row != null)
+        val persistedRow = row!!
+        assertEquals("", persistedRow.tokenStreamTitle)
+        assertEquals("", persistedRow.tokenStreamCode)
+        assertEquals("", persistedRow.tokenStreamAlias)
+        assertTrue(persistedRow.tokenStreamBody.isNotBlank())
+    }
+
+    @Test
+    fun backfillGuardKeepsNewerConcurrentIndexWrite() = runBlocking {
+        val newer = document("course-guard", EntityType.COURSE, "离散数学", "新正文")
+        index.upsert(newer)
+        val newerTimestamp = index.query(scope, SearchQuery(scope, "离散")).hits.single().updatedAt
+        val stale = document("course-guard", EntityType.COURSE, "离散数学", "旧正文")
+        val contributor = object : SearchIndexContributor {
+            override val type: EntityType = EntityType.COURSE
+            override suspend fun fullRebuild(scope: SchoolAccountScope): Sequence<SearchDocument> = sequenceOf(stale)
+        }
+
+        val report = VaultSearchIndexBackfill(
+            database = database,
+            searchIndex = index,
+            contributors = listOf(contributor),
+            clock = { newerTimestamp.minusMillis(1L) }
+        ).backfill(scope)
+
+        assertEquals(1, report.skippedNewerIndexCount)
+        assertEquals("新正文", index.query(scope, SearchQuery(scope, "离散")).hits.single().document.body)
+    }
+
+    @Test
     fun typeTermAndEntityTimeFiltersUseExactIndexedColumns() = runBlocking {
         val at = Instant.parse("2026-01-10T09:00:00Z")
         index.upsert(document("course-term", EntityType.COURSE, "离散数学", "李老师", termId = "2025-2026-1", at = at))
@@ -280,15 +443,21 @@ class RoomSearchIndexTest {
         body: String,
         aliases: List<String> = emptyList(),
         termId: String? = null,
-        at: Instant? = null
+        at: Instant? = null,
+        code: String? = null,
+        facets: Map<String, String> = emptyMap(),
+        metadataSearchable: Boolean = true
     ): SearchDocument = SearchDocument(
         ref = EntityRef(type, id, scope),
         type = type,
         title = title,
         body = body,
+        code = code,
         aliases = aliases,
         termId = termId,
         at = at,
-        deeplink = "dayinschool://test/" + id
+        deeplink = "dayinschool://test/" + id,
+        facets = facets,
+        metadataSearchable = metadataSearchable
     )
 }

@@ -18,7 +18,9 @@ data class SearchDocument(
     val termId: String? = null,
     val at: Instant? = null,
     val deeplink: String? = null,
-    val facets: Map<String, String> = emptyMap()
+    val facets: Map<String, String> = emptyMap(),
+    /** false 时 title/code/aliases 只作展示与回溯元数据，不进入 FTS；页级正文投影用它防止元数据泛洪。 */
+    val metadataSearchable: Boolean = true
 ) {
     init {
         require(type == ref.type) { "SearchDocument type 与 EntityRef type 不一致" }
@@ -93,7 +95,9 @@ data class SearchHit(
     val document: SearchDocument,
     val snippet: String,
     val channel: SearchHitChannel,
-    val updatedAt: Instant
+    val updatedAt: Instant,
+    /** 全部证据字段；多字段同时命中时 channel 只是最高优先级结果，不能用它反证正文未命中。 */
+    val matchedChannels: Set<SearchHitChannel> = emptySet()
 )
 
 data class SearchPage(

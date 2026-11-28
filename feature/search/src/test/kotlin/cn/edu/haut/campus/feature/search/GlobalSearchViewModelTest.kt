@@ -279,6 +279,31 @@ class GlobalSearchViewModelTest {
     }
 
     @Test
+    fun missingPageIndexNeverClaimsFirstPageOrEnablesKnowledgeJump() = runTest {
+        val brokenPageHit = courseHit("material-1/page-missing-part-0", EntityType.COURSE_MATERIAL_PAGE).let { hit ->
+            hit.copy(
+                document = hit.document.copy(
+                    ref = EntityRef(EntityType.COURSE_MATERIAL_PAGE, "material-1/page-missing-part-0", scope),
+                    type = EntityType.COURSE_MATERIAL_PAGE,
+                    title = "离散数学课件",
+                    facets = mapOf("materialId" to "material-1"),
+                ),
+            )
+        }
+        val search = FakeCampusSearch(listOf(brokenPageHit))
+        val viewModel = newViewModel(search, FakeChangeJournal(), knowledgeNavigationAvailable = true)
+
+        viewModel.dispatch(GlobalSearchUiAction.QueryChanged("离散"))
+        advanceUntilIdle()
+        val hit = viewModel.uiState.value.results.single()
+
+        assertNull(hit.pageIndex)
+        assertTrue(hit.locationLabel.contains("页码未知"))
+        assertFalse(hit.canNavigate)
+        assertTrue(hit.navigationHint.contains("不是默认第 1 页") || hit.navigationHint.contains("不得默认"))
+    }
+
+    @Test
     fun courseLocateEmitsTimetableEffectWithStableCourseId() = runTest {
         val search = FakeCampusSearch(listOf(courseHit("course-1")))
         val viewModel = newViewModel(search, FakeChangeJournal())

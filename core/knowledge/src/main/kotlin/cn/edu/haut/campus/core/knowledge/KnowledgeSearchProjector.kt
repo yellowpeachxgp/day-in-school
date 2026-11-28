@@ -72,6 +72,7 @@ internal class KnowledgeSearchProjector(
             termId = material.course.termId,
             at = material.updatedAt,
             deeplink = "dis://knowledge/material/" + material.id + "/page/" + chunk.pageIndex,
+            metadataSearchable = false,
             facets = materialFacets(material) + mapOf(
                 "pageIndex" to chunk.pageIndex.toString(),
                 "partIndex" to chunk.partIndex.toString()

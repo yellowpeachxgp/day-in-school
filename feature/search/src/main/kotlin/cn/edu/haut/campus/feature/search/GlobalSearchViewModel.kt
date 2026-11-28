@@ -351,13 +351,14 @@ class GlobalSearchViewModel(
     private fun SearchHit.toUi(): GlobalSearchHitUi {
         val document = document
         val pageIndex = document.facets["pageIndex"]?.toIntOrNull()
-            ?.takeIf { document.type == EntityType.COURSE_MATERIAL_PAGE }
+            ?.takeIf { document.type == EntityType.COURSE_MATERIAL_PAGE && it >= 0 }
         val destination = destinationFor(document.type)
+        val hasValidPageLocation = document.type != EntityType.COURSE_MATERIAL_PAGE || pageIndex != null
         val canNavigate = when (destination) {
             SearchHitDestination.TIMETABLE,
             SearchHitDestination.GRADES,
             SearchHitDestination.TODAY -> true
-            SearchHitDestination.KNOWLEDGE -> knowledgeNavigationAvailable
+            SearchHitDestination.KNOWLEDGE -> knowledgeNavigationAvailable && hasValidPageLocation
             SearchHitDestination.NONE -> false
         }
         val semanticTime = document.at
@@ -381,11 +382,17 @@ class GlobalSearchViewModel(
                 document.type == EntityType.COURSE_MATERIAL || document.type == EntityType.COURSE_MATERIAL_PAGE -> "更新 " + formatInstant(semanticTime)
                 else -> "记录 " + formatInstant(semanticTime)
             },
-            locationLabel = locationLabel(document.type, pageIndex),
+            locationLabel = if (document.type == EntityType.COURSE_MATERIAL_PAGE && pageIndex == null) {
+                "页码未知 · 不定位"
+            } else {
+                locationLabel(document.type, pageIndex)
+            },
             deeplink = document.deeplink,
             destination = destination,
             canNavigate = canNavigate,
             navigationHint = when {
+                destination == SearchHitDestination.KNOWLEDGE && !hasValidPageLocation ->
+                    "页级索引缺少有效页码，不能定位；已隐藏跳转而不是默认第 1 页"
                 destination == SearchHitDestination.KNOWLEDGE && !knowledgeNavigationAvailable ->
                     "资料查看器尚未接入宿主；页码与变更历史已在本页展示"
                 destination == SearchHitDestination.NONE -> "该类型暂无可跳转页面"

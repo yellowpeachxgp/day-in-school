@@ -217,7 +217,7 @@ private fun FilterSection(
                 }
             }
             Text(
-                "时间筛选按 Vault 文档登记时间匹配；没有该时间的索引行不会被误认为命中。",
+                "时间筛选按 Vault 文档时间字段匹配；没有该字段的索引行不会被误认为命中。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

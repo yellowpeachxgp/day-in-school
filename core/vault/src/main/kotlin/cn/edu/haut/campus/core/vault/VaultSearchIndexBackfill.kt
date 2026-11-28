@@ -5,6 +5,7 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 
 data class SearchIndexBackfillReport(
     val contributorDocumentCount: Int,
+    val skippedNewerIndexCount: Int,
     val rebuiltFts: Boolean,
     val integrity: SearchIndexIntegrity,
 )
@@ -20,18 +21,23 @@ class VaultSearchIndexBackfill(
     private val database: HautDatabase,
     private val searchIndex: RoomSearchIndex = RoomSearchIndex(database),
     contributors: List<SearchIndexContributor>? = null,
+    private val clock: () -> java.time.Instant = java.time.Instant::now,
 ) {
     private val contributors = contributors ?: defaultContributors(database)
 
     suspend fun backfill(scope: SchoolAccountScope): SearchIndexBackfillReport {
         // 不持有跨全量行的长事务：单行 upsert 与 FTS trigger 已原子一致，部分回填也可在下次打开页面继续；
         // 这样符合 R01 的异步/分批 rebuild 方向，避免打开 UI 时长时间锁住账号库。
+        val snapshotStartedAtEpochMs = clock().toEpochMilli()
         var count = 0
+        var skippedNewer = 0
         contributors.forEach { contributor ->
             contributor.fullRebuild(scope).forEach { document ->
                 require(document.ref.scope == scope) { "backfill contributor 返回跨 scope 文档: " + contributor.type }
                 require(document.type == contributor.type) { "backfill contributor 返回类型不一致文档: " + contributor.type }
-                searchIndex.upsert(document)
+                if (!searchIndex.upsertIfIndexNotUpdatedAfter(document, snapshotStartedAtEpochMs)) {
+                    skippedNewer++
+                }
                 count++
             }
         }
@@ -47,6 +53,7 @@ class VaultSearchIndexBackfill(
         }
         return SearchIndexBackfillReport(
             contributorDocumentCount = count,
+            skippedNewerIndexCount = skippedNewer,
             rebuiltFts = rebuilt,
             integrity = integrity,
         )

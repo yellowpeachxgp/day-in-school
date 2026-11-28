@@ -13,7 +13,6 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.json.JsonValue
 import java.time.Instant
-import kotlin.math.max
 
 /** Room FTS4 external-content 索引实现；写入/删除文档与业务写入可在同一 Room 事务内调用。 */
 class RoomSearchIndex(
@@ -23,13 +22,17 @@ class RoomSearchIndex(
     private val dao = database.vaultDao()
 
     suspend fun upsert(document: SearchDocument) {
+        val metadataSearchable = document.metadataSearchable && document.type != EntityType.COURSE_MATERIAL_PAGE
+        val indexedTitle = document.title.takeIf { metadataSearchable }
+        val indexedCode = document.code?.takeIf { metadataSearchable }
+        val indexedAliases = if (metadataSearchable) document.aliases else emptyList()
         val normalized = SearchTextNormalizer.normalizePlain(
-            listOfNotNull(document.title, document.body, document.code).plus(document.aliases).joinToString(" ")
+            listOfNotNull(indexedTitle, document.body, indexedCode).plus(indexedAliases).joinToString(" ")
         )
-        val titleStream = SearchTextNormalizer.tokenStreamFor(document.title)
+        val titleStream = SearchTextNormalizer.tokenStreamFor(indexedTitle)
         val bodyStream = SearchTextNormalizer.tokenStreamFor(document.body)
-        val codeStream = SearchTextNormalizer.tokenStreamFor(document.code)
-        val aliasStream = SearchTextNormalizer.tokenStreamFor(*document.aliases.toTypedArray())
+        val codeStream = SearchTextNormalizer.tokenStreamFor(indexedCode)
+        val aliasStream = SearchTextNormalizer.tokenStreamFor(*indexedAliases.toTypedArray())
         val tokenStream = listOf(titleStream, bodyStream, codeStream, aliasStream)
             .filter { it.isNotBlank() }
             .joinToString(" ")
@@ -72,6 +75,23 @@ class RoomSearchIndex(
         dao.upsertSearchDoc(next)
     }
 
+    /** 单行原子 guard：只在已有索引未新于回填快照起点时允许覆盖；返回 false 表示保留更新索引。 */
+    internal suspend fun upsertIfIndexNotUpdatedAfter(document: SearchDocument, snapshotStartedAtEpochMs: Long): Boolean =
+        database.withTransaction {
+            val existing = dao.getSearchDoc(
+                entityType = document.type.name,
+                entityId = document.ref.id,
+                schoolId = document.ref.scope.schoolId.value,
+                accountId = document.ref.scope.accountId.value,
+                profileId = document.ref.scope.profileId.value
+            )
+            if (existing != null && existing.updatedAtEpochMs > snapshotStartedAtEpochMs) {
+                return@withTransaction false
+            }
+            upsert(document)
+            true
+        }
+
     suspend fun delete(ref: EntityRef): Int = dao.deleteSearchDoc(
         entityType = ref.type.name,
         entityId = ref.id,
@@ -87,25 +107,29 @@ class RoomSearchIndex(
             return SearchPage(hits = emptyList(), totalCount = 0, nextOffset = null)
         }
         val sql = buildSearchSql(scope, q, rewrite.normalizedQuery, rewrite.ftsQuery, rewrite.singleCharFallbacks)
-        val rows = dao.searchDocsRaw(SimpleSQLiteQuery(sql.selectSql, sql.args.map { it as Any }.toTypedArray()))
-        val totalCount = querySingleLong(sql.countSql, sql.countArgs).toInt()
-        val ranked = rows.mapIndexedNotNull { index, row ->
-            val document = row.toDocument()
-            val channel = classifyHit(row, rewrite.normalizedQuery)
-                ?: return@mapIndexedNotNull null
-            RankedHit(row = row, document = document, channel = channel, sqliteOrder = index)
-        }.sortedWith(
-            compareBy<RankedHit> { it.channel.ordinal }
-                .thenBy { it.sqliteOrder }
-                .thenByDescending { it.row.updatedAtEpochMs }
-                .thenBy { it.row.rowId }
-        )
-        val pageRows = ranked.drop(q.offset).take(q.limit)
-        val nextOffset = if (q.offset + pageRows.size < totalCount) q.offset + pageRows.size else null
+        val buckets = scanClassifiedCandidates(sql, rewrite.normalizedQuery)
+        val totalCount = buckets.sumOf { it.size }
+        val selected = selectStablePage(buckets, q.offset, q.limit)
+        if (selected.isEmpty()) {
+            return SearchPage(hits = emptyList(), totalCount = totalCount, nextOffset = null)
+        }
+        val rowsById = loadRowsById(selected.map { it.rowId })
+        val hits = selected.mapNotNull { candidate ->
+            rowsById[candidate.rowId]?.let { row ->
+                SearchHit(
+                    document = row.toDocument(),
+                    snippet = makeSnippet(row.toDocument()),
+                    channel = candidate.primaryChannel,
+                    updatedAt = Instant.ofEpochMilli(row.updatedAtEpochMs),
+                    matchedChannels = candidate.matchedChannels,
+                )
+            }
+        }
+        val nextOffset = if (q.offset + selected.size < totalCount) q.offset + selected.size else null
         return SearchPage(
-            hits = pageRows.map { it.toHit() },
+            hits = hits,
             totalCount = totalCount,
-            nextOffset = nextOffset
+            nextOffset = nextOffset,
         )
     }
 
@@ -154,6 +178,82 @@ class RoomSearchIndex(
             orphanFtsRowCount = orphan,
             missingFtsRowCount = missing
         )
+    }
+
+    private fun scanClassifiedCandidates(
+        sql: SearchSql,
+        normalizedQuery: String,
+    ): List<MutableList<ClassifiedCandidate>> {
+        val buckets = Array(SearchHitChannel.entries.size) { mutableListOf<ClassifiedCandidate>() }
+        database.openHelper.writableDatabase.query(sql.selectSql, bindArgs(sql.args)).use { cursor ->
+            while (cursor.moveToNext()) {
+                val match = classifyHit(
+                    title = cursor.getString(1),
+                    body = cursor.getString(2),
+                    code = if (cursor.isNull(3)) null else cursor.getString(3),
+                    aliasesJson = cursor.getString(4),
+                    normalizedQuery = normalizedQuery,
+                    metadataEvidenceAllowed = cursor.getString(5) != EntityType.COURSE_MATERIAL_PAGE.name,
+                ) ?: continue
+                if (!isTrustworthyIndexedCandidate(
+                        entityType = cursor.getString(5),
+                        facetsJson = cursor.getString(6),
+                        match = match,
+                    )
+                ) {
+                    continue
+                }
+                buckets[match.primaryChannel.ordinal] += ClassifiedCandidate(
+                    rowId = cursor.getLong(0),
+                    primaryChannel = match.primaryChannel,
+                    matchedChannels = match.matchedChannels,
+                )
+            }
+        }
+        return buckets.asList()
+    }
+
+    /**
+     * 页级索引投影只允许正文证据：title/alias/code 命中由父材料文档表达。
+     * 缺失/非法 pageIndex 的行是损坏投影，必须归并隐藏而不是谎称「第 1 页」。
+     */
+    private fun isTrustworthyIndexedCandidate(
+        entityType: String,
+        facetsJson: String,
+        match: ChannelMatch,
+    ): Boolean {
+        if (entityType != EntityType.COURSE_MATERIAL_PAGE.name) return true
+        val pageIndex = decodeFacets(facetsJson)["pageIndex"]?.toIntOrNull()
+        return pageIndex != null && pageIndex >= 0 && match.matchedChannels.contains(SearchHitChannel.BODY)
+    }
+
+    private fun selectStablePage(
+        buckets: List<MutableList<ClassifiedCandidate>>,
+        offset: Int,
+        limit: Int,
+    ): List<ClassifiedCandidate> {
+        val selected = ArrayList<ClassifiedCandidate>(limit)
+        var position = 0
+        scan@ for (bucket in buckets) {
+            for (candidate in bucket) {
+                if (position >= offset) {
+                    selected += candidate
+                    if (selected.size == limit) break@scan
+                }
+                position++
+            }
+        }
+        return selected
+    }
+
+    private suspend fun loadRowsById(rowIds: List<Long>): Map<Long, SearchDocEntity> {
+        if (rowIds.isEmpty()) return emptyMap()
+        val placeholders = rowIds.joinToString(",") { "?" }
+        val query = SimpleSQLiteQuery(
+            "SELECT search_docs.* FROM search_docs WHERE search_docs.rowid IN (" + placeholders + ")",
+            rowIds.map { it as Any }.toTypedArray(),
+        )
+        return dao.searchDocsRaw(query).associateBy { it.rowId }
     }
 
     private fun buildSearchSql(
@@ -227,11 +327,10 @@ class RoomSearchIndex(
             args += atToExclusive.toEpochMilli()
             countArgs += atToExclusive.toEpochMilli()
         }
-        val candidateLimit = max((query.offset + query.limit) * 4, 100).coerceAtMost(500)
         // bm25/matchinfo 在 Android FTS4/Robolectric 组合中不是可移植能力（实测 no such function）。
-        // 首版按 R01 采用确定性 SQL 顺序 + Kotlin title/alias/code/body 二级排序。
+        // 候选扫描必须保持确定 SQL 顺序；Kotlin 只按 channel 分桶，不能再先 LIMIT，否则窗口外 TITLE 会被永久漏掉。
         val order = " ORDER BY search_docs.updatedAtEpochMs DESC, search_docs.rowid ASC"
-        val selectSql = "SELECT search_docs.* " + fromWhere + order + " LIMIT " + candidateLimit
+        val selectSql = "SELECT search_docs.rowid, search_docs.title, search_docs.body, search_docs.code, search_docs.aliasesJson, search_docs.entityType, search_docs.facetsJson " + fromWhere + order
         val countSql = "SELECT COUNT(*) " + fromWhere
         return SearchSql(selectSql = selectSql, args = args, countSql = countSql, countArgs = countArgs)
     }
@@ -297,22 +396,39 @@ class RoomSearchIndex(
         }
     }
 
-    private fun classifyHit(row: SearchDocEntity, normalizedQuery: String): SearchHitChannel? {
+    private fun classifyHit(
+        title: String,
+        body: String,
+        code: String?,
+        aliasesJson: String,
+        normalizedQuery: String,
+        metadataEvidenceAllowed: Boolean,
+    ): ChannelMatch? {
         val units = structuredQueryUnits(normalizedQuery)
         fun containsAll(normalized: String): Boolean = normalized.isNotBlank() && units.all { unit ->
             unit.runs.all { run -> queryRunMatches(normalized, run) }
         }
-        val normalizedTitle = SearchTextNormalizer.normalizePlain(row.title)
-        val normalizedCode = row.code?.let(SearchTextNormalizer::normalizePlain).orEmpty()
-        val normalizedBody = SearchTextNormalizer.normalizePlain(row.body)
-        val aliases = decodeStringList(row.aliasesJson).map(SearchTextNormalizer::normalizePlain)
-        return when {
-            containsAll(normalizedTitle) -> SearchHitChannel.TITLE
-            aliases.any(::containsAll) -> SearchHitChannel.ALIAS
-            containsAll(normalizedCode) -> SearchHitChannel.CODE
-            containsAll(normalizedBody) -> SearchHitChannel.BODY
-            else -> null
+        val normalizedTitle = SearchTextNormalizer.normalizePlain(title)
+        val normalizedCode = code?.let(SearchTextNormalizer::normalizePlain).orEmpty()
+        val normalizedBody = SearchTextNormalizer.normalizePlain(body)
+        val aliases = decodeStringList(aliasesJson).map(SearchTextNormalizer::normalizePlain)
+        val titleMatched = metadataEvidenceAllowed && containsAll(normalizedTitle)
+        val aliasMatched = metadataEvidenceAllowed && aliases.any(::containsAll)
+        val codeMatched = metadataEvidenceAllowed && containsAll(normalizedCode)
+        val bodyMatched = containsAll(normalizedBody)
+        val matched = linkedSetOf<SearchHitChannel>()
+        if (titleMatched) matched += SearchHitChannel.TITLE
+        if (aliasMatched) matched += SearchHitChannel.ALIAS
+        if (codeMatched) matched += SearchHitChannel.CODE
+        if (bodyMatched) matched += SearchHitChannel.BODY
+        val primary = when {
+            titleMatched -> SearchHitChannel.TITLE
+            aliasMatched -> SearchHitChannel.ALIAS
+            codeMatched -> SearchHitChannel.CODE
+            bodyMatched -> SearchHitChannel.BODY
+            else -> return null
         }
+        return ChannelMatch(primaryChannel = primary, matchedChannels = matched)
     }
 
     private fun queryRunMatches(normalizedText: String, run: FieldQueryRun): Boolean = when (run.kind) {
@@ -366,7 +482,7 @@ class RoomSearchIndex(
         val tailPrefix: Boolean
     )
 
-    private fun querySingleLong(sql: String, args: List<Any?>): Long {
+    private fun bindArgs(args: List<Any?>): Array<Any?> {
         val bindArgs = arrayOfNulls<Any?>(args.size)
         args.forEachIndexed { index, value ->
             bindArgs[index] = when (value) {
@@ -378,7 +494,11 @@ class RoomSearchIndex(
                 else -> value.toString()
             }
         }
-        database.openHelper.writableDatabase.query(sql, bindArgs).use { cursor ->
+        return bindArgs
+    }
+
+    private fun querySingleLong(sql: String, args: List<Any?>): Long {
+        database.openHelper.writableDatabase.query(sql, bindArgs(args)).use { cursor ->
             return if (cursor.moveToFirst()) cursor.getLong(0) else 0L
         }
     }
@@ -406,13 +526,6 @@ class RoomSearchIndex(
         at = atEpochMs?.let(Instant::ofEpochMilli),
         deeplink = deeplink,
         facets = decodeFacets(facetsJson)
-    )
-
-    private fun RankedHit.toHit(): SearchHit = SearchHit(
-        document = document,
-        snippet = makeSnippet(document),
-        channel = channel,
-        updatedAt = Instant.ofEpochMilli(row.updatedAtEpochMs)
     )
 
     private fun makeSnippet(document: SearchDocument): String {
@@ -449,10 +562,14 @@ class RoomSearchIndex(
         val countArgs: List<Any?>
     )
 
-    private data class RankedHit(
-        val row: SearchDocEntity,
-        val document: SearchDocument,
-        val channel: SearchHitChannel,
-        val sqliteOrder: Int
+    private data class ClassifiedCandidate(
+        val rowId: Long,
+        val primaryChannel: SearchHitChannel,
+        val matchedChannels: Set<SearchHitChannel>,
+    )
+
+    private data class ChannelMatch(
+        val primaryChannel: SearchHitChannel,
+        val matchedChannels: Set<SearchHitChannel>,
     )
 }
