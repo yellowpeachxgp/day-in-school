@@ -292,10 +292,15 @@ class DormViewModel(
         port.confirmDutyTask(taskId, "骨架 UI 复核确认", stableKey("duty-confirm", taskId))
     }
 
-    private fun skipDutyTask(taskId: String, reason: String) = runMutation("已记录请假/跳过原因") {
+    private fun skipDutyTask(taskId: String, reason: String) {
         val cleanReason = reason.trim()
-        require(cleanReason.isNotEmpty() && cleanReason.length <= 240) { "请假/跳过原因必须为 1..240 字" }
-        port.skipDutyTask(taskId, cleanReason, stableKey("duty-skip", taskId, cleanReason))
+        if (cleanReason.isEmpty() || cleanReason.length > 240) {
+            mutableState.update { it.copy(notice = "请假/跳过原因必须为 1..240 字") }
+            return
+        }
+        runMutation("已记录请假/跳过原因") {
+            port.skipDutyTask(taskId, cleanReason, stableKey("duty-skip", taskId, cleanReason))
+        }
     }
 
     private fun requestDutySwap(taskId: String, targetMemberId: String) {

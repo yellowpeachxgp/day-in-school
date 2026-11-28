@@ -79,6 +79,7 @@ object DormPreviewFixtures {
     )
     private val balances = DormLedgerBalances(
         groupId = groupId,
+        schoolId = "haut",
         balanceRevision = 7L,
         generatedAt = "2026-11-20T12:05:00Z",
         zeroSumCheckFen = 0L,
@@ -184,6 +185,13 @@ object DormPreviewFixtures {
         currentCloudUserId = cloudUser1,
         ledgerDraft = LedgerEntryDraft(title = "公共垃圾袋", amountYuan = "10.00"),
     )
+    private val staleSnapshot = DormSnapshot(
+        groups = listOf(group),
+        selectedGroupId = groupId,
+        staleness = Staleness.STALE,
+        cachedAtEpochMillis = 1763700000000L,
+        partialWarnings = listOf("群组元数据来自本地缓存；成员、账本、值日和报修明细不可用"),
+    )
     private val emptySnapshot = DormSnapshot(groups = emptyList(), selectedGroupId = null)
     private val empty = DormUiState(
         loading = false,
@@ -200,7 +208,7 @@ object DormPreviewFixtures {
         DormScreenStatus.STALE to content.copy(
             status = DormScreenStatus.STALE,
             statusDetail = "群组元数据来自本地缓存；协作明细未伪装成新数据",
-            snapshot = contentSnapshot.copy(staleness = Staleness.STALE, cachedAtEpochMillis = 1763700000000L),
+            snapshot = staleSnapshot,
         ),
         DormScreenStatus.ERROR_RETRYABLE to content.copy(status = DormScreenStatus.ERROR_RETRYABLE, statusDetail = "云端暂时不可用，可重试", statusRetryable = true),
         DormScreenStatus.ERROR_NON_RETRYABLE to content.copy(status = DormScreenStatus.ERROR_NON_RETRYABLE, statusDetail = "契约响应缺少必填字段，已 fail-closed"),

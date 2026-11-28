@@ -25,5 +25,12 @@ class DormPreviewFixturesTest {
         }
         assertTrue(snapshot.settlements.first().note.orEmpty().contains("不是支付"))
         assertTrue(DormPreviewFixtures.stateFor(DormScreenStatus.CONTENT).utilityReminders.first().lowBalance)
+
+        val stale = DormPreviewFixtures.stateFor(DormScreenStatus.STALE).snapshot
+        assertTrue(stale != null && stale.groups.isNotEmpty())
+        assertTrue(stale!!.members.isEmpty())
+        assertTrue(stale.ledgerEntries.isEmpty())
+        assertTrue(stale.dutyTasks.isEmpty())
+        assertTrue(stale.repairs.isEmpty())
     }
 }

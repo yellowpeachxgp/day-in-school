@@ -117,6 +117,20 @@ class DormViewModelTest {
     }
 
     @Test
+    fun invalidSkipReasonStaysAsFormNoticeInsteadOfServerError() = runTest {
+        val port = FakeDormCollaborationPort(DormPreviewFixtures.contentSnapshot)
+        val viewModel = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+
+        viewModel.dispatch(DormUiAction.SkipDutyTask(DormPreviewFixtures.contentSnapshot.dutyTasks.first().taskId, " "))
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(DormScreenStatus.CONTENT, state.status)
+        assertTrue(state.notice.orEmpty().contains("1..240"))
+    }
+
+    @Test
     fun reverseEntryAppendsNegativeCorrectionAndSwapUsesExplicitTarget() = runTest {
         val port = FakeDormCollaborationPort(DormPreviewFixtures.contentSnapshot)
         val viewModel = DormViewModel(port, FakeUtilityPort, "haut")

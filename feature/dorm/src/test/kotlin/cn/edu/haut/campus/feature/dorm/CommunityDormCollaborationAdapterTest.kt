@@ -20,6 +20,7 @@ import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.feature.dorm.data.CommunityDormCollaborationAdapter
+import cn.edu.haut.campus.feature.dorm.data.validateBalanceInvariant
 import kotlinx.coroutines.test.runTest
 import java.io.IOException
 import org.junit.Assert.assertEquals
@@ -107,6 +108,50 @@ class CommunityDormCollaborationAdapterTest {
         assertTrue(snapshot.members.isEmpty())
         assertTrue(snapshot.ledgerEntries.isEmpty())
         assertTrue(snapshot.partialWarnings.single().contains("不展示陈旧副本"))
+    }
+
+    @Test
+    fun balanceInvariantValidatesScopeNonNegativityAndRowFormula() = runTest {
+        val valid = balances(
+            DormMemberBalance(member1, 1000L, 334L, 2L, 2L, 666L),
+            DormMemberBalance(member2, 0L, 333L, 0L, 0L, -333L),
+            DormMemberBalance(member3, 0L, 333L, 0L, 0L, -333L),
+        )
+        validateBalanceInvariant(valid, groupId, "haut")
+
+        assertContractFailure { validateBalanceInvariant(valid.copy(schoolId = "other"), groupId, "haut") }
+        assertContractFailure {
+            validateBalanceInvariant(
+                balances(DormMemberBalance(member1, 0L, 0L, -1L, 0L, 0L)),
+                groupId,
+                "haut",
+            )
+        }
+        assertContractFailure {
+            validateBalanceInvariant(
+                balances(DormMemberBalance(member1, 1L, 0L, 0L, 0L, 0L)),
+                groupId,
+                "haut",
+            )
+        }
+    }
+
+    private fun balances(vararg members: DormMemberBalance): DormLedgerBalances = DormLedgerBalances(
+        groupId = groupId,
+        schoolId = "haut",
+        balanceRevision = 1L,
+        generatedAt = "2026-11-20T12:00:00Z",
+        zeroSumCheckFen = members.sumOf { it.balanceFen },
+        members = members.toList(),
+    )
+
+    private inline fun assertContractFailure(block: () -> Unit) {
+        try {
+            block()
+            fail("invalid balance invariant must fail closed")
+        } catch (expected: DormCollaborationException) {
+            assertEquals(DormErrorKind.CONTRACT, expected.kind)
+        }
     }
 
     private fun client(

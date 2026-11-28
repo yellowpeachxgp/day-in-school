@@ -79,6 +79,26 @@ class DormLedgerSemanticsTest {
     }
 
     @Test
+    fun correctionEntriesMustKeepAuditLinkAndReason() {
+        val validShares = listOf(-50L, -50L)
+        val valid = previewEntry(amount = -100L, shares = validShares).copy(
+            kind = DormLedgerEntryKind.CORRECTION,
+            correctsEntryId = "original",
+            correctionReason = "金额录错",
+        )
+        validateDormLedgerEntryInvariants(valid)
+        assertThrows(IllegalArgumentException::class.java) {
+            validateDormLedgerEntryInvariants(valid.copy(correctsEntryId = null))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateDormLedgerEntryInvariants(valid.copy(correctionReason = " "))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateDormLedgerEntryInvariants(previewEntry(amount = 100L, shares = listOf(50L, 50L)).copy(correctsEntryId = "unexpected"))
+        }
+    }
+
+    @Test
     fun invariantUsesOverflowSafeAggregateArithmetic() {
         validateDormLedgerEntryInvariants(previewEntry(amount = Long.MAX_VALUE, shares = listOf(Long.MAX_VALUE)))
         assertThrows(IllegalArgumentException::class.java) {

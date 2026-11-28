@@ -95,6 +95,7 @@ data class DormMemberBalance(
 
 data class DormLedgerBalances(
     val groupId: String,
+    val schoolId: String,
     val balanceRevision: Long,
     val generatedAt: String,
     val zeroSumCheckFen: Long,

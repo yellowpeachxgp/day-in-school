@@ -112,6 +112,13 @@ fun calculateDormShares(
 
 /** 校验云端账本记录的跨端不变量：总额守恒、输出按 member id 升序、正负方向不得混号。 */
 fun validateDormLedgerEntryInvariants(entry: DormLedgerEntry, knownMemberIds: Set<String>? = null) {
+    if (entry.kind == DormLedgerEntryKind.CORRECTION) {
+        require(!entry.correctsEntryId.isNullOrBlank()) { "CORRECTION 缺少 corrects_entry_id" }
+        require(!entry.correctionReason.isNullOrBlank()) { "CORRECTION 缺少 correction_reason" }
+    } else {
+        require(entry.correctsEntryId == null) { "非 CORRECTION 不得携带 corrects_entry_id" }
+        require(entry.correctionReason == null) { "非 CORRECTION 不得携带 correction_reason" }
+    }
     require(entry.shares.isNotEmpty()) { "账本记录缺少分摊结果" }
     require(entry.shares.map { it.participantMemberId } == entry.shares.map { it.participantMemberId }.sorted()) {
         "分摊结果必须按 participant_member_id 升序"

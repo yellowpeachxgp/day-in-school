@@ -262,7 +262,7 @@ private fun SettlementRow(settlement: DormSettlement, members: List<DormMember>,
                     onClick = { onAction(DormUiAction.ConfirmSettlement(settlement.settlementId)) },
                     enabled = !actionInFlight && !staleBasis && currentMemberId != null && !currentPartyConfirmed,
                     shape = RoundedCornerShape(10.dp),
-                ) { Text(if (currentPartyConfirmed) "本方已确认" else "确认到账记录") }
+                ) { Text(if (currentPartyConfirmed) "本方已确认" else "确认结算账记录") }
                 TextButton(onClick = { onAction(DormUiAction.CancelSettlement(settlement.settlementId)) }, enabled = !actionInFlight) { Text("取消") }
             }
         }

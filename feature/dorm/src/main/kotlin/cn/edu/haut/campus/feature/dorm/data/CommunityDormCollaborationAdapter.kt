@@ -148,7 +148,7 @@ class CommunityDormCollaborationAdapter(
             warnIfTruncated(result, "换班请求")
             requireArray(result.value.data, "data").map { parseDormDutySwap(it.requireObj("duty swap")) }
         }
-        validateBalanceInvariant(balances)
+        validateBalanceInvariant(balances, expectedGroupId = selected.groupId, expectedSchoolId = selected.schoolId)
         DormSnapshot(
             groups = groups,
             selectedGroupId = selected.groupId,
@@ -457,7 +457,32 @@ private fun validateCloudSharesMatchCoreLedger(
     }
 }
 
-private fun validateBalanceInvariant(balances: DormLedgerBalances) {
+internal fun validateBalanceInvariant(
+    balances: DormLedgerBalances,
+    expectedGroupId: String,
+    expectedSchoolId: String,
+) {
+    if (balances.groupId != expectedGroupId || balances.schoolId != expectedSchoolId) {
+        throw DormCollaborationException(DormErrorKind.CONTRACT, "云端账本余额 group/school scope 不匹配", retryable = false)
+    }
+    if (balances.balanceRevision < 0L) {
+        throw DormCollaborationException(DormErrorKind.CONTRACT, "云端账本 balance_revision 为负", retryable = false)
+    }
+    if (balances.members.distinctBy { it.memberId }.size != balances.members.size) {
+        throw DormCollaborationException(DormErrorKind.CONTRACT, "云端账本余额成员行重复", retryable = false)
+    }
+    for (member in balances.members) {
+        if (member.outboundSettlementFen < 0L || member.inboundSettlementFen < 0L) {
+            throw DormCollaborationException(DormErrorKind.CONTRACT, "云端结算聚合金额为负", retryable = false)
+        }
+        val expected = java.math.BigInteger.valueOf(member.postingCreditFen)
+            .subtract(java.math.BigInteger.valueOf(member.shareCostFen))
+            .add(java.math.BigInteger.valueOf(member.outboundSettlementFen))
+            .subtract(java.math.BigInteger.valueOf(member.inboundSettlementFen))
+        if (expected != java.math.BigInteger.valueOf(member.balanceFen)) {
+            throw DormCollaborationException(DormErrorKind.CONTRACT, "云端账本余额行公式不成立", retryable = false)
+        }
+    }
     val sum = balances.members.fold(java.math.BigInteger.ZERO) { acc, member -> acc.add(java.math.BigInteger.valueOf(member.balanceFen)) }
     if (sum != java.math.BigInteger.ZERO || balances.zeroSumCheckFen != 0L) {
         throw DormCollaborationException(DormErrorKind.CONTRACT, "云端账本余额 zero-sum 校验失败", retryable = false)
@@ -584,6 +609,7 @@ private fun parseDormLedgerEntry(obj: JsonValue.Obj): DormLedgerEntry = DormLedg
 
 private fun parseDormLedgerBalances(obj: JsonValue.Obj): DormLedgerBalances = DormLedgerBalances(
     groupId = obj.string("group_id"),
+    schoolId = obj.string("school_id"),
     balanceRevision = obj.long("balance_revision"),
     generatedAt = obj.string("generated_at"),
     zeroSumCheckFen = obj.long("zero_sum_check_fen"),
