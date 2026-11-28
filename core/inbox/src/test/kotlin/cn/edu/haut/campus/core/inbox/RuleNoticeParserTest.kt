@@ -67,6 +67,7 @@ class RuleNoticeParserTest {
         assertTrue(action.change is OccurrenceChange.Cancel)
         assertEquals(Confidence.HIGH, action.confidence["course"])
         assertEquals(Confidence.HIGH, action.confidence["date"])
+        assertEquals(ProposalGeneration.RULE_BASED, action.generation)
         assertTrue(action.sourceSpans.isNotEmpty())
     }
 
@@ -330,6 +331,28 @@ class RuleNoticeParserTest {
         val action = actions.single() as ProposedAction.ModifyCourseOccurrence
         assertEquals(mathRef, action.courseRef)
         assertEquals(Confidence.MEDIUM, action.confidence["course"])
+    }
+
+    @Test
+    fun sharedValidationPipelineRejectsOutOfTextSourceSpanCandidate() {
+        val invalidAction = ProposedAction.CreateTask(
+            title = "坏候选",
+            due = null,
+            checklist = emptyList(),
+            confidence = mapOf("title" to Confidence.HIGH, "action" to Confidence.HIGH),
+            sourceSpans = listOf(TextSpan(10_000, 10_001))
+        )
+        val invalidRule = object : InboxRule {
+            override val id: String = "invalid-candidate-fixture"
+            override fun parse(input: ExtractedText, ctx: ParseContext, dates: List<DateResolution>): RuleOutcome =
+                RuleOutcome(actions = listOf(invalidAction))
+        }
+        val validatingParser = RuleNoticeParser(rules = listOf(invalidRule))
+
+        val report = validatingParser.parseReport(ExtractedText.fromPlainText("短文本"), context)
+
+        assertTrue(report.actions.isEmpty())
+        assertTrue(report.issues.any { it.kind == ParseIssueKind.INVALID_CANDIDATE })
     }
 
     @Test
