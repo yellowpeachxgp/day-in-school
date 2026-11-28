@@ -237,7 +237,10 @@ internal fun BuildingIndoorMapDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        // Roborazzi/Robolectric 必须让 looper 静止；骨架加载态使用确定性进度，
+                        // 不把 indeterminate infinite animation 带进截图验证（与 Today/Timetable 一致）。
                         CircularProgressIndicator(
+                            progress = { 0.62f },
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.4.dp
                         )
