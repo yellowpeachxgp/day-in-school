@@ -12,10 +12,11 @@
 #      task really executes from source (no cache hits can masquerade as
 #      equality), then compare the two APKs entry by entry.
 #   4. If the whole APKs differ, build a control copy A2 of the same pristine
-#      source to separate build noise from genuine plugin interference:
-#      entries that already differ between A and A2 are non-deterministic
-#      noise; any entry stable across A/A2 but different in B would be proof
-#      of host-binary modification and fails the proof.
+#      source only as diagnostic evidence. AC-35 requires the Debug APK SHA-256
+#      to be identical; content-level equality or a noise explanation is not a
+#      passing substitute. Entries stable across A/A2 but different in B are
+#      plugin interference; entries unstable across A/A2 mean the build was not
+#      reproducible enough to carry the required proof. Both outcomes fail.
 #   5. Full-coverage untracked-file audit: after each build, git status must
 #      show no unexpected untracked/modified source files in tree A, and only
 #      the injected plugin zips in tree B.
@@ -60,6 +61,11 @@ done
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 compare_py="$script_dir/compare-apk.py"
+# The strict proof script itself lives in the host branch checkout. Use that
+# checkout for the non-vacuous production-source special-casing scan; scanning
+# only the pristine main control tree would prove nothing about the branch
+# under review.
+branch_root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
 
 if [ -z "$repo_git_dir" ]; then
   repo_git_dir=$(git rev-parse --git-common-dir 2>/dev/null || true)
@@ -161,20 +167,42 @@ if [ "$whole_equal" != "True" ]; then
 fi
 
 # E3 zero host special-casing scan: no production source file (any module's
-# src/main) in the clean host tree may reference the plugin ids or publisher
-# ids of the W6-05 examples. A hit would mean the host carries plugin-specific
-# adaptation, which is exactly what zero-modification forbids.
-echo "[zero-host-proof] scanning clean host production sources for plugin-specific markers"
-special_casing_hits=$(
-  cd "$tree_a" && grep -rIl     -e 'cn.edu.haut.repair-club'     -e 'org.thirdparty.study-room'     -e 'org.thirdparty.weak-open-url-probe'     -e 'w605-official-repair-club-example'     -e 'w605-third-party-example-publisher'     --include='*.kt' --include='*.kts' --include='*.xml' --include='*.json'     . 2>/dev/null | grep '/src/main/' || true
-)
-if [ -n "$special_casing_hits" ]; then
-  echo "[zero-host-proof] FAIL: host production sources reference plugin-specific markers:" >&2
+# src/main) may reference the plugin ids or publisher ids of the W6-05 examples.
+# Scan both the pristine control tree and, crucially, the branch checkout under
+# review. Scanning only clean main would be vacuous because main is already
+# defined as not containing this branch.
+scan_plugin_specific_markers() {
+  local root=$1
+  (
+    cd "$root" && grep -rIl \
+      -e 'cn.edu.haut.repair-club' \
+      -e 'org.thirdparty.study-room' \
+      -e 'org.thirdparty.weak-open-url-probe' \
+      -e 'w605-official-repair-club-example' \
+      -e 'w605-third-party-example-publisher' \
+      --include='*.kt' --include='*.kts' --include='*.xml' --include='*.json' \
+      . 2>/dev/null | grep '/src/main/' || true
+  )
+}
+
+echo "[zero-host-proof] scanning clean-main and branch production sources for plugin-specific markers"
+clean_special_casing_hits=$(scan_plugin_specific_markers "$tree_a")
+branch_special_casing_hits=$(scan_plugin_specific_markers "$branch_root")
+printf '%s' "$clean_special_casing_hits" > "$evidence_dir/special-casing-clean-main.txt"
+printf '%s' "$branch_special_casing_hits" > "$evidence_dir/special-casing-branch.txt"
+if [ -n "$clean_special_casing_hits" ]; then
+  echo "[zero-host-proof] FAIL: clean-main production sources reference plugin-specific markers:" >&2
   printf '%s
-' "$special_casing_hits" >&2
-  exit 1
+' "$clean_special_casing_hits" >&2
 fi
-echo "[zero-host-proof] special-casing scan clean (0 hits in */src/main/)"
+if [ -n "$branch_special_casing_hits" ]; then
+  echo "[zero-host-proof] FAIL: branch production sources reference plugin-specific markers:" >&2
+  printf '%s
+' "$branch_special_casing_hits" >&2
+fi
+if [ -z "$clean_special_casing_hits" ] && [ -z "$branch_special_casing_hits" ]; then
+  echo "[zero-host-proof] special-casing scan clean (0 hits in clean-main and branch */src/main/)"
+fi
 
 echo "[zero-host-proof] untracked audit after build (tree A):"
 audit_a_after=$(untracked_audit "$tree_a")
@@ -191,6 +219,13 @@ import sys
 
 evidence_dir, main_sha, control_needed = sys.argv[1], sys.argv[2], sys.argv[3] == "True"
 ab = json.load(open(evidence_dir + "/compare-clean-vs-with-plugins.json"))
+def hit_lines(name):
+    text = open(evidence_dir + "/" + name, encoding="utf-8").read()
+    return [line for line in text.splitlines() if line]
+
+clean_scan_hits = hit_lines("special-casing-clean-main.txt")
+branch_scan_hits = hit_lines("special-casing-branch.txt")
+scan_ok = not clean_scan_hits and not branch_scan_hits
 result = {
     "proof": "w605-zero-host-proof/v2",
     "methodology": "clean-main vs same-source-plus-plugin-zips independent --no-build-cache assembleDebug comparison; HEAD^{tree} self-proof retired",
@@ -202,6 +237,12 @@ result = {
     "metadata_different_entries": [d["entry"] for d in ab["entries_metadata_different"]],
     "only_in_a": ab["only_in_a"],
     "only_in_b": ab["only_in_b"],
+    "special_casing_scan": {
+        "scope": "*.kt/*.kts/*.xml/*.json below */src/main/ in clean-main control and in the branch checkout under review",
+        "clean_main_hits": clean_scan_hits,
+        "branch_hits": branch_scan_hits,
+        "clean": scan_ok,
+    },
 }
 if control_needed:
     ac = json.load(open(evidence_dir + "/compare-clean-vs-control.json"))
@@ -211,17 +252,28 @@ if control_needed:
         "whole_file_identical": ac["whole_file_identical"],
         "content_noise_entries": noise_entries,
         "content_noise_entry_count": len(noise_entries),
+        "diagnostic_only": True,
     }
-    # Entries unstable even across identical pristine rebuilds are build noise.
-    # An entry stable across the control pair but changed only when plugin zips
-    # are present would be genuine host-binary interference.
+    # AC-35 requires bit-identical SHA-256, so every A/B difference fails. The
+    # control comparison only explains whether the failure looks like genuine
+    # plugin interference or non-reproducible build noise; it never downgrades
+    # the requirement to content-level equality.
     result["plugin_interference_entries"] = interference
-    result["verdict"] = "PASS_CONTENT_EQUAL" if not interference else "FAIL_PLUGIN_INTERFERENCE"
-    if result["content_different_entries"] and not interference:
-        result["verdict_detail"] = "all A/B content differences also occur across pristine control rebuilds (build noise); no plugin-attributable interference"
+    if interference:
+        result["verdict"] = "FAIL_PLUGIN_INTERFERENCE"
+        result["verdict_detail"] = "APK entries stable across pristine control rebuilds changed when plugin zips were present"
+    else:
+        result["verdict"] = "FAIL_BUILD_NOT_REPRODUCIBLE"
+        result["verdict_detail"] = "clean and injected APKs are not bit-identical; control build attributes the difference to build noise, but AC-35 still requires equal SHA-256"
 else:
-    result["verdict"] = "PASS_BIT_EQUAL" if ab["whole_file_identical"] else "PASS_CONTENT_EQUAL"
+    result["verdict"] = "PASS_BIT_EQUAL"
     result["verdict_detail"] = "whole APK bit-identical across independent builds; plugin package presence does not affect host binary"
+
+if not scan_ok:
+    result["verdict"] = "FAIL_PLUGIN_SPECIAL_CASING"
+    result["verdict_detail"] = "production src/main sources reference plugin-specific markers; see special_casing_scan"
+elif result["verdict"].startswith("PASS"):
+    result["verdict_detail"] = result.get("verdict_detail", "") + "; clean-main and branch production src/main special-casing scans are clean"
 
 with open(evidence_dir + "/zero-host-proof-evidence.json", "w", encoding="utf-8") as handle:
     json.dump(result, handle, indent=2, ensure_ascii=False)
