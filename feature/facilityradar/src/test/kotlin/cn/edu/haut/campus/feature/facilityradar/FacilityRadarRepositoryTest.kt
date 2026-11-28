@@ -144,7 +144,7 @@ class FacilityRadarRepositoryTest {
     }"""
 
     private fun successBody(dataJson: String, nextCursor: String? = null): String {
-        val cursor = nextCursor?.let { ","next_cursor":"$it"" } ?: ""
+        val cursor = nextCursor?.let { ",\"next_cursor\":\"" + it + "\"" } ?: ""
         return """{"ok":true,"code":"OK","request_id":"req-test","data":$dataJson,"meta":{"request_id":"req-test"$cursor}}"""
     }
 
