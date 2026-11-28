@@ -43,6 +43,7 @@ class InboxViewModel(
     val effects = mutableEffects.asSharedFlow()
     private var itemsJob: Job? = null
     private var detailJob: Job? = null
+    private var proposalsJob: Job? = null
     private val dateTimeLabel = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 
     init {
@@ -118,6 +119,7 @@ class InboxViewModel(
 
     private fun backToList() {
         detailJob?.cancel()
+        proposalsJob?.cancel()
         mutableState.update { it.copy(detail = null) }
     }
 
@@ -166,7 +168,8 @@ class InboxViewModel(
 
     /** 候选流驱动详情页；PENDING 候选每次进入都重建预览 diff，保证 diff 反映最新课表。 */
     private fun observeProposals(itemId: String) {
-        viewModelScope.launch {
+        proposalsJob?.cancel()
+        proposalsJob = viewModelScope.launch {
             store.observeProposals(itemId).collect { views ->
                 val models = views.map { view -> toUiModel(view) }
                 mutableState.update { state ->
