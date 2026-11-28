@@ -179,6 +179,7 @@ internal fun SettingsHomeSectionContent(
     onNavigateToXpeachCloud: () -> Unit,
     onNavigateToAutomation: () -> Unit,
     onNavigateToTeamTime: () -> Unit,
+    onNavigateToOpportunities: () -> Unit,
     onShowImportHistory: () -> Unit,
     settingsEntriesContent: @Composable () -> Unit = {}
 ) {
@@ -638,6 +639,41 @@ internal fun SettingsHomeSectionContent(
                         }
                         Text(
                             text = "进入协作 ›",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = XPeachTheme.readablePrimary
+                        )
+                    }
+
+                    XPeachInsetDivider(verticalPadding = 8.dp)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onNavigateToOpportunities)
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "机会中心",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "考证、竞赛与奖助目录；资格、材料与截止提醒",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "查看机会 ›",
                             style = MaterialTheme.typography.labelMedium,
                             color = XPeachTheme.readablePrimary
                         )

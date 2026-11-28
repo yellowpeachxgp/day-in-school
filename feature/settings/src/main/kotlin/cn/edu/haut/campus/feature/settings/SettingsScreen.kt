@@ -191,6 +191,7 @@ fun SettingsScreen(
     onNavigateToXpeachCloud: () -> Unit = {},
     onNavigateToAutomation: () -> Unit = {},
     onNavigateToTeamTime: () -> Unit = {},
+    onNavigateToOpportunities: () -> Unit = {},
     activeSchool: SchoolProfile = SchoolDirectory.hautProfile(),
     activeProfileLabel: String = "默认账号",
     resetTrigger: Int = 0
@@ -398,6 +399,7 @@ fun SettingsScreen(
                     onNavigateToXpeachCloud = onNavigateToXpeachCloud,
                     onNavigateToAutomation = onNavigateToAutomation,
                     onNavigateToTeamTime = onNavigateToTeamTime,
+                    onNavigateToOpportunities = onNavigateToOpportunities,
                     onFeedback = { feedbackText = it },
                     onRefreshWidgets = { WidgetRefreshCoordinator.requestImmediateRefreshAll(context) },
                     onShowImportHistory = { showImportHistoryDialog = true },

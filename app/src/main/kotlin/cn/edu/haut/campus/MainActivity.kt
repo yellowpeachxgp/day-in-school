@@ -123,6 +123,7 @@ import cn.edu.haut.campus.feature.automation.AutomationRoute
 import cn.edu.haut.campus.feature.grades.GradesScreen
 import cn.edu.haut.campus.feature.importer.ImporterScreen
 import cn.edu.haut.campus.feature.map.CampusMapScreen
+import cn.edu.haut.campus.feature.opportunities.OpportunitiesRoute
 import cn.edu.haut.campus.feature.settings.CampusCommunityScreen
 import cn.edu.haut.campus.feature.settings.CampusMomentsScreen
 import cn.edu.haut.campus.feature.settings.DormElectricityScreen
@@ -324,7 +325,8 @@ class MainActivity : ComponentActivity() {
                     "community",
                     "xpeach_cloud",
                     "school_center",
-                    "automation"
+                    "automation",
+                    "opportunities"
                 )
             ) {
                 deepLinkOverlayRoute = tab
@@ -642,6 +644,12 @@ fun HautCampusRootApp(
                     onNavigateToCloudLogin = { overlayScreen = "xpeach_cloud" }
                 )
             }
+            "opportunities" -> {
+                OpportunitiesRoute(
+                    activeSession = activeSession,
+                    onBack = { overlayScreen = null }
+                )
+            }
             "xpeach_cloud" -> {
                 XPeachCloudAccountScreen(
                     repository = repository,
@@ -814,6 +822,7 @@ fun HautCampusRootApp(
                                 onNavigateToXpeachCloud = { overlayScreen = "xpeach_cloud" },
                                 onNavigateToAutomation = { overlayScreen = "automation" },
                                 onNavigateToTeamTime = { overlayScreen = "teamtime" },
+                                onNavigateToOpportunities = { overlayScreen = "opportunities" },
                                 activeSchool = activeSession.school,
                                 activeProfileLabel = activeSession.label,
                                 resetTrigger = if (currentTab == PrimaryBottomTab.PROFILE) tabResetCounter else 0

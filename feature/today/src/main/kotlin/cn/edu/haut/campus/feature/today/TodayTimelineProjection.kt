@@ -25,6 +25,7 @@ import cn.edu.haut.campus.core.timeline.PracticeTimelineSource
 import cn.edu.haut.campus.core.timeline.TimeWindow
 import cn.edu.haut.campus.core.timeline.TimelineEvent
 import cn.edu.haut.campus.core.timeline.TimelineFilter
+import cn.edu.haut.campus.core.timeline.TimelineSource
 import cn.edu.haut.campus.core.vault.RoomPersonalEventTimelineInputProvider
 import java.time.LocalDate
 import java.time.ZoneId
@@ -147,6 +148,7 @@ internal class RepositoryTodayTimelineProjection(
     courseSnapshots: Flow<CourseScheduleTimelineSnapshot>,
     examSnapshots: Flow<ExamTimelineSnapshot>,
     personalInputProvider: PersonalEventTimelineInputProvider,
+    private val additionalSources: List<TimelineSource> = emptyList(),
     private val nowDate: () -> LocalDate = { LocalDate.now(zone) }
 ) : TodayTimelineProjection {
     private val currentTermFlow = currentTermFlow.distinctUntilChanged()
@@ -164,10 +166,12 @@ internal class RepositoryTodayTimelineProjection(
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeEvents(): Flow<List<TimelineEvent>> = currentTermFlow.flatMapLatest { term ->
         val timelineService = DefaultTimelineService(
-            CourseTimelineSource(courseInputProvider),
-            PracticeTimelineSource(courseInputProvider),
-            ExamTimelineSource(examInputProvider),
-            personalSource
+            listOf(
+                CourseTimelineSource(courseInputProvider),
+                PracticeTimelineSource(courseInputProvider),
+                ExamTimelineSource(examInputProvider),
+                personalSource
+            ) + additionalSources
         )
         timelineService.observe(
             scope = accountScope,
@@ -196,7 +200,8 @@ internal class RepositoryTodayTimelineProjection(
 /** 组装 Today VM 的账号级 reactive TimelineService；只读投影，不写 personal_events。 */
 internal fun repositoryTodayTimelineProjection(
     repository: CampusRepository,
-    sharingScope: CoroutineScope
+    sharingScope: CoroutineScope,
+    additionalSources: List<TimelineSource> = emptyList()
 ): TodayTimelineProjection {
     val accountScope = repository.currentAccountScope
     val zone = repository.timeZone
@@ -213,6 +218,7 @@ internal fun repositoryTodayTimelineProjection(
         personalInputProvider = RoomPersonalEventTimelineInputProvider(
             database = repository.currentAccountDatabase,
             scope = accountScope
-        )
+        ),
+        additionalSources = additionalSources
     )
 }

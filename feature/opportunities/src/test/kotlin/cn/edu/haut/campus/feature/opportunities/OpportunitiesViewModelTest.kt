@@ -201,7 +201,7 @@ class OpportunitiesViewModelTest {
         syncedAt = Instant.parse("2026-11-01T00:00:00Z")
     )
 
-    private suspend fun waitFor(condition: () -> Boolean) {
+    private suspend fun waitFor(condition: suspend () -> Boolean) {
         withTimeout(3_000) {
             while (!condition()) delay(10)
         }
