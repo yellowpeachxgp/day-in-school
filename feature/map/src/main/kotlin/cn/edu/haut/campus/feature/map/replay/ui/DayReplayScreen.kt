@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -230,11 +229,14 @@ private fun DayReplayPlaybackControls(state: DayReplayUiState, onAction: (DayRep
                 OutlinedButton(onClick = { onAction(DayReplayUiAction.StepBackward) }) {
                     Text("‹ 上一站")
                 }
-                Button(
+                OutlinedButton(
                     onClick = { onAction(DayReplayUiAction.TogglePlay) },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(if (state.playing) "暂停" else "播放")
+                    Text(
+                        text = if (state.playing) "暂停" else "播放",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 OutlinedButton(onClick = { onAction(DayReplayUiAction.StepForward) }) {
                     Text("下一站 ›")
