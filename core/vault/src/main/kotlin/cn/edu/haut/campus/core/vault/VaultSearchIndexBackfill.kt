@@ -1,6 +1,5 @@
 package cn.edu.haut.campus.core.vault
 
-import androidx.room.withTransaction
 import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 
@@ -24,7 +23,9 @@ class VaultSearchIndexBackfill(
 ) {
     private val contributors = contributors ?: defaultContributors(database)
 
-    suspend fun backfill(scope: SchoolAccountScope): SearchIndexBackfillReport = database.withTransaction {
+    suspend fun backfill(scope: SchoolAccountScope): SearchIndexBackfillReport {
+        // 不持有跨全量行的长事务：单行 upsert 与 FTS trigger 已原子一致，部分回填也可在下次打开页面继续；
+        // 这样符合 R01 的异步/分批 rebuild 方向，避免打开 UI 时长时间锁住账号库。
         var count = 0
         contributors.forEach { contributor ->
             contributor.fullRebuild(scope).forEach { document ->
@@ -44,7 +45,7 @@ class VaultSearchIndexBackfill(
         if (!integrity.isConsistent) {
             throw IllegalStateException("search backfill 后 FTS 计数仍不一致: " + integrity)
         }
-        SearchIndexBackfillReport(
+        return SearchIndexBackfillReport(
             contributorDocumentCount = count,
             rebuiltFts = rebuilt,
             integrity = integrity,
