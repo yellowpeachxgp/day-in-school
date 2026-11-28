@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.core.database
 
+import android.app.AlarmManager
+import android.content.Context
 import android.content.Intent
 import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.LibraryBookingTripleSchedulePolicy
@@ -20,6 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -405,6 +408,36 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         assertEquals("EXPIRED", restored.fireStatus)
         assertEquals(0, restored.remainingDays)
         assertEquals(plan.stateVersion + 1, restored.stateVersion)
+    }
+
+    @Test
+    fun processDeathDuringDispatchRecoversUnknownAndNeverRearmsLateAlarm() = runBlocking {
+        val plan = coherentPlan("plan_w011_process_death").copy(
+            status = "EXECUTING",
+            fireStatus = "DISPATCH_INTENT:attempt_dead_process"
+        )
+        bookingDao.upsertLibraryBookingPlan(plan)
+        val expiresAt = LibraryBookingTripleSchedulePolicy.expiresAtEpochMillis(
+            targetLocalDate = LocalDate.parse(plan.targetLocalDate),
+            timezoneId = ZoneId.of(plan.timezoneId),
+            fireAtEpochMillis = plan.fireAtEpochMillis
+        )
+        val context = RuntimeEnvironment.getApplication()
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        fun alarmsForPlan() = shadowOf(alarmManager).scheduledAlarms.count { alarm ->
+            shadowOf(alarm.operation).savedIntent?.getStringExtra(LibrarySeatAlarmSubsystem.EXTRA_PLAN_ID) == plan.id
+        }
+        val beforeAlarmCount = alarmsForPlan()
+
+        repo.rescheduleActiveLocalBookingPlans(nowEpochMillis = expiresAt + 1L)
+
+        val restored = persisted(plan.id)
+        assertEquals("RESULT_UNKNOWN", restored.status)
+        assertEquals("RESULT_UNKNOWN", restored.fireStatus)
+        assertEquals(0, restored.remainingDays)
+        assertEquals(plan.stateVersion + 1, restored.stateVersion)
+        assertTrue(restored.lastDiagnosticMessage.orEmpty().contains("禁止重复提交"))
+        assertEquals(beforeAlarmCount, alarmsForPlan())
     }
 
     @Test
