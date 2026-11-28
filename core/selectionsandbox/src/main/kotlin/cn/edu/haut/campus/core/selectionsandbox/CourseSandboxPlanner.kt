@@ -43,7 +43,7 @@ object CourseSandboxPlanner {
         val draftReports = analyzeDraftConflicts(input)
         val unresolved = unresolvedDraftEntries(input)
         val plans = when (result) {
-            is SolveResult.Solutions -> result.ranked.map { solution ->
+            is SolveResult.Solutions -> result.ranked.filter { it.selections.isNotEmpty() }.map { solution ->
                 val coverages = requirementCoverages(solution, matches, input.auditReport)
                 GeneratedCoursePlan(
                     solution = solution,
