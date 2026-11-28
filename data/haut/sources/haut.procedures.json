@@ -16,11 +16,6 @@
       "retrievedAt": "2026-11-28"
     },
     {
-      "url": "https://xxb.haut.edu.cn/info/1221/21439.htm",
-      "title": "一网通办系统",
-      "retrievedAt": "2026-11-28"
-    },
-    {
       "url": "https://jwc.haut.edu.cn/info/1114/10701.htm",
       "title": "2025-2026学年第一学期重修报名及补修申请通知",
       "retrievedAt": "2026-11-28"
@@ -58,6 +53,11 @@
     {
       "url": "https://lib.haut.edu.cn/info/1146/13075.htm",
       "title": "入馆须知",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://xxb.haut.edu.cn/info/1032/4942.htm",
+      "title": "关于核心教学区新一代校园无线网开通试运行的通知",
       "retrievedAt": "2026-11-28"
     }
   ],
@@ -597,19 +597,14 @@
       ]
     },
     {
-      "id": "unified-identity-password-recovery",
-      "title": "统一身份认证密码找回与一网通办访问",
-      "summary": "一网通办使用学校统一身份认证账号密码登录；忘记密码可通过服务门户的忘记密码链接自助找回。",
+      "id": "campus-wifi-access",
+      "title": "核心教学区校园无线网使用",
+      "summary": "核心教学区 WiFi6 已覆盖多栋教学楼、图书馆、中心广场等区域；学生连接 STU_HAUT 后访问校内服务无需登录，访问互联网需使用宿舍上网账号。",
       "provenance": {
         "sources": [
           {
-            "url": "https://xxb.haut.edu.cn/info/1221/21439.htm",
-            "title": "一网通办系统",
-            "retrievedAt": "2026-11-28"
-          },
-          {
-            "url": "https://xxb.haut.edu.cn/info/1032/16559.htm",
-            "title": "关于网上“一站式”学生事务服务大厅上线试运行的通知",
+            "url": "https://xxb.haut.edu.cn/info/1032/4942.htm",
+            "title": "关于核心教学区新一代校园无线网开通试运行的通知",
             "retrievedAt": "2026-11-28"
           }
         ],
@@ -619,25 +614,25 @@
       },
       "steps": [
         {
-          "id": "open-portal",
-          "title": "打开服务门户",
-          "instruction": "访问公开说明中写明的服务门户 http://portal.haut.edu.cn/ ，找到“忘记密码”链接。",
+          "id": "check-coverage",
+          "title": "确认覆盖区域",
+          "instruction": "公开通知列明的 WiFi6 区域包括4号教学楼、图书馆所有楼层、办公楼D区、南大门、中心广场，以及3号、8号、31号、32号教学楼公共教室和25号楼学生事务中心公共区域；此前办公楼A区、艺术楼、一餐厅、田径场、体育训练中心及学生宿舍已部署无线网。",
           "placeRef": "haut/lianhuajie/campus/lianhuajie"
         },
         {
-          "id": "self-service-reset",
-          "title": "自助找回密码",
-          "instruction": "按服务门户页面提示完成统一身份认证密码自助找回；公开说明未列出人工审核材料。"
+          "id": "connect-stu-haut",
+          "title": "学生连接 STU_HAUT",
+          "instruction": "学生连接“STU_HAUT”信号；无需登录即可访问学校主页及校园内网各类应用和服务。"
         },
         {
-          "id": "open-ehall",
-          "title": "访问一网通办",
-          "instruction": "密码恢复后访问 https://ehall.haut.edu.cn ，使用统一身份认证账号密码登录。"
+          "id": "internet-login",
+          "title": "访问互联网时登录",
+          "instruction": "需要访问外部互联网时，使用宿舍上网帐号登录；校园网帐号限本人使用，禁止转借、转让或者出售。"
         },
         {
-          "id": "use-one-stop-student-service",
-          "title": "访问学生事务服务",
-          "instruction": "学生也可从学校官网首页“一站式学生服务”或 https://mapp.haut.edu.cn/haut/ 进入学生事务服务大厅。"
+          "id": "expect-daily-offline",
+          "title": "注意每日自动下线",
+          "instruction": "公开通知写明系统每日凌晨2点自动下线；使用中遇到问题联系校园网服务站或信息化管理中心运行部。"
         }
       ],
       "materials": [],
@@ -645,13 +640,13 @@
       "contacts": [
         {
           "kind": "phone",
-          "value": "0371-67756352",
-          "label": "信息化办公室"
+          "value": "67756951",
+          "label": "校园网服务站"
         },
         {
           "kind": "phone",
-          "value": "0371-67756236",
-          "label": "一站式学生事务服务大厅试运行反馈"
+          "value": "67756392",
+          "label": "信息化管理中心运行部"
         }
       ]
     },
