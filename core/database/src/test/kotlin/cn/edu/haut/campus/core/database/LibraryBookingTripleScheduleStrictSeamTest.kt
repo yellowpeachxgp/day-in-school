@@ -262,6 +262,24 @@ class LibraryBookingTripleScheduleStrictSeamTest {
     }
 
     @Test
+    fun deactivatedRepositorySessionCannotAdvanceAnyStage() = runBlocking {
+        val plan = coherentPlan("plan_w011_deactivated_session")
+        bookingDao.upsertLibraryBookingPlan(plan)
+        repo.deactivateSession()
+
+        val denied = repo.advanceBookingPlanStage(
+            planId = plan.id,
+            stage = TripleScheduleStage.FIRE,
+            nowEpochMillis = plan.fireAtEpochMillis,
+            expectedPlanGeneration = plan.generation,
+            expectedFireAtEpochMillis = plan.fireAtEpochMillis
+        )
+
+        assertTrue(denied.isFailure)
+        assertEquals(plan, persisted(plan.id))
+    }
+
+    @Test
     fun unknownExecutionModeOrMalformedTimeFactsFailClosed() = runBlocking {
         val unknownMode = coherentPlan("plan_w011_unknown_mode", executionMode = "LOCAL_UNKNOWN")
         bookingDao.upsertLibraryBookingPlan(unknownMode)

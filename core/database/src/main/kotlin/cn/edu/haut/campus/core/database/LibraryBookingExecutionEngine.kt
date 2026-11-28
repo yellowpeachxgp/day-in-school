@@ -104,6 +104,9 @@ class LibraryBookingExecutionEngine internal constructor(
         expectedPlanGeneration: Int? = null,
         expectedFireAtEpochMillis: Long? = null
     ): Result<LibraryBookingPlanEntity> = runCatching {
+        // repository strict seam：旧 Profile/旧会话持有的仓库对象不得继续推进预约阶段；
+        // receiver 另用 withActiveSession 原子校验 profile+generation，二者互为纵深防线。
+        runtimePort.requireActiveSession()
         val current = cloudAndParcelDao.getLibraryBookingPlanById(planId)
             ?: throw IllegalArgumentException("未找到预约计划 $planId")
         if ((expectedPlanGeneration != null && current.generation != expectedPlanGeneration) ||
