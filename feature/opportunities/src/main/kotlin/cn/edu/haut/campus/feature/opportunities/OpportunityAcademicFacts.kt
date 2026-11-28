@@ -73,7 +73,7 @@ object OpportunityAcademicFactComputer {
     ): Pair<RequirementSatisfaction, String> {
         if (officialGpa != null) {
             val satisfied = officialGpa >= BigDecimal("3.0")
-            return satisfaction(satisfied) to "教务官方累计 GPA=" + officialGpa.stripTrailingZeros().toPlainString() + "；未计算排名条件"
+            return satisfaction(satisfied) to "教务官方累计 GPA " + (if (satisfied) "已达到" else "未达到") + " 3.0 阈值；未计算排名条件，数值不在机会中心展示"
         }
         val relevant = attempts.filter {
             it.credits > BigDecimal.ZERO && it.attemptType != AttemptType.EXEMPT &&
@@ -95,8 +95,9 @@ object OpportunityAcademicFactComputer {
         val weighted = relevant.fold(BigDecimal.ZERO) { acc, row ->
             acc + row.credits.multiply(row.gradePoint!!)
         }.divide(credits, 4, RoundingMode.HALF_UP)
-        return satisfaction(weighted >= BigDecimal("3.0")) to
-            "按成绩库全部带教务课程绩点记录加权 GPA=" + weighted.stripTrailingZeros().toPlainString() + "；不是教务官方汇总"
+        val satisfied = weighted >= BigDecimal("3.0")
+        return satisfaction(satisfied) to
+            "按成绩库全部带教务课程绩点记录加权判断，GPA " + (if (satisfied) "已达到" else "未达到") + " 3.0 阈值；不是教务官方汇总，数值不在机会中心展示"
     }
 
     private fun evaluateGraduateAcademicResult(
@@ -124,8 +125,9 @@ object OpportunityAcademicFactComputer {
         val average = scored.fold(BigDecimal.ZERO) { acc, row ->
             acc + row.credits.multiply(row.numericScore!!)
         }.divide(credits, 4, RoundingMode.HALF_UP)
-        return satisfaction(average >= BigDecimal("80")) to
-            "按成绩库学分加权平均分=" + average.stripTrailingZeros().toPlainString() + "，单科均不低于 70；科研与表现条件仍需核实"
+        val satisfied = average >= BigDecimal("80")
+        return satisfaction(satisfied) to
+            "按成绩库学分加权判断，平均分 " + (if (satisfied) "已达到" else "未达到") + " 80 阈值且单科均不低于 70；科研与表现条件仍需核实，数值不在机会中心展示"
     }
 
     private fun satisfaction(value: Boolean): RequirementSatisfaction =

@@ -72,6 +72,7 @@ class OpportunityAcademicFactsTest {
         val item = itemWithRequirements(listOf(OpportunityRequirement("gpa-3", "GPA 3.0", computable = true)))
         val official = OpportunityAcademicFactComputer.compute(item, emptyList(), BigDecimal("3.10"), clock)
         assertEquals(RequirementSatisfaction.SATISFIED, official.getValue("gpa-3").satisfaction)
+        assertFalse(official.getValue("gpa-3").note.orEmpty().contains("3.10"))
 
         val retakes = listOf(
             grade("MATH", academicYear = "2025-2026", gradePoint = "1.0"),
