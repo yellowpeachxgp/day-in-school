@@ -135,6 +135,7 @@ import cn.edu.haut.campus.feature.settings.SettingsScreen
 import cn.edu.haut.campus.feature.settings.SchoolCenterScreen
 import cn.edu.haut.campus.feature.settings.StudyFocusScreen
 import cn.edu.haut.campus.feature.settings.XPeachCloudAccountScreen
+import cn.edu.haut.campus.feature.teamtime.TeamTimeRoute
 import cn.edu.haut.campus.feature.timetable.TimetableScreen
 import cn.edu.haut.campus.feature.today.TodayScreen
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
@@ -643,6 +644,13 @@ fun HautCampusRootApp(
                     onOpenElectricity = { overlayScreen = "electricity" }
                 )
             }
+            "teamtime" -> {
+                TeamTimeRoute(
+                    activeSession = activeSession,
+                    onBack = { overlayScreen = null },
+                    onNavigateToCloudLogin = { overlayScreen = "xpeach_cloud" }
+                )
+            }
             "xpeach_cloud" -> {
                 XPeachCloudAccountScreen(
                     repository = repository,
@@ -815,6 +823,7 @@ fun HautCampusRootApp(
                                 onNavigateToXpeachCloud = { overlayScreen = "xpeach_cloud" },
                                 onNavigateToAutomation = { overlayScreen = "automation" },
                                 onNavigateToDorm = { overlayScreen = "dorm" },
+                                onNavigateToTeamTime = { overlayScreen = "teamtime" },
                                 activeSchool = activeSession.school,
                                 activeProfileLabel = activeSession.label,
                                 resetTrigger = if (currentTab == PrimaryBottomTab.PROFILE) tabResetCounter else 0
