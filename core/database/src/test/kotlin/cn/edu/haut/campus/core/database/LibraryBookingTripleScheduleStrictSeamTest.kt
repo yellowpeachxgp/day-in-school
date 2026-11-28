@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.LibraryBookingTripleSchedulePolicy
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -467,6 +468,57 @@ class LibraryBookingTripleScheduleStrictSeamTest {
             LibrarySeatAlarmSubsystem.requestCodeFor("plan_w011_intent", "FIRE", 3),
             LibrarySeatAlarmSubsystem.requestCodeFor("plan_w011_intent", "FIRE", 4)
         )
+    }
+
+    @Test
+    fun scheduledStageAlarmsCarryStrictIdentityExtras() {
+        val context = RuntimeEnvironment.getApplication()
+        val zone = ZoneId.of("Asia/Shanghai")
+        val targetDate = ZonedDateTime.now(zone).toLocalDate().plusDays(1)
+        val fireZdt = ZonedDateTime.of(targetDate, LocalTime.of(8, 30), zone)
+        val plan = coherentPlan(
+            "plan_w011_schedule_shadow",
+            fireZdt = fireZdt,
+            executionMode = BookingExecutionMode.LOCAL_DEVICE.wireName,
+            generation = 5
+        )
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+        LibrarySeatAlarmSubsystem.schedulePlanAlarms(
+            context = context,
+            plan = plan,
+            profileId = fixture.profile.id,
+            sessionGeneration = 11L
+        )
+
+        try {
+            val stageIntents = shadowOf(alarmManager).scheduledAlarms.mapNotNull { alarm ->
+                shadowOf(alarm.operation).savedIntent?.takeIf { intent ->
+                    intent.getStringExtra(LibrarySeatAlarmSubsystem.EXTRA_PLAN_ID) == plan.id
+                }
+            }
+            assertEquals(3, stageIntents.size)
+            assertEquals(
+                setOf(
+                    TripleScheduleStage.PRECHECK,
+                    TripleScheduleStage.FINAL_CHECK,
+                    TripleScheduleStage.FIRE
+                ),
+                stageIntents.map {
+                    TripleScheduleStage.valueOf(it.getStringExtra(LibrarySeatAlarmSubsystem.EXTRA_STAGE).orEmpty())
+                }.toSet()
+            )
+            for (intent in stageIntents) {
+                assertEquals(fixture.profile.id, intent.getStringExtra(LibrarySeatAlarmSubsystem.EXTRA_PROFILE_ID))
+                assertEquals(11L, intent.getLongExtra(LibrarySeatAlarmSubsystem.EXTRA_SESSION_GENERATION, -1L))
+                assertEquals(5, intent.getIntExtra(LibrarySeatAlarmSubsystem.EXTRA_PLAN_GENERATION, -1))
+                assertEquals(plan.fireAtEpochMillis, intent.getLongExtra(LibrarySeatAlarmSubsystem.EXTRA_FIRE_AT_EPOCH_MILLIS, -1L))
+                assertEquals(plan.executionMode, intent.getStringExtra(LibrarySeatAlarmSubsystem.EXTRA_EXECUTION_MODE))
+                assertNotNull(LibrarySeatAlarmSubsystem.decodeStrictStageAlarmCommand(intent))
+            }
+        } finally {
+            LibrarySeatAlarmSubsystem.cancelPlanAlarms(context, plan.id, knownGeneration = plan.generation)
+        }
     }
 
     @Test
