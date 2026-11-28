@@ -3,6 +3,7 @@ package cn.edu.haut.campus.core.guide
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.packages.PackageException
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
+import cn.edu.haut.campus.core.packages.datapack.DataPackTrustRoot
 import cn.edu.haut.campus.core.packages.datapack.DisDatapack
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackItem
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackKind
@@ -16,14 +17,19 @@ import java.time.format.DateTimeParseException
  * 把 W5-01 已验签数据包转换为 guide 可执行目录。
  *
  * 本对象故意不提供 unsigned/overrideTrust 入口：调用方不能把仅 decode 的包当作可执行包。
- * VerifiedDataPack 是 Kotlin 类型边界但不是充分证明；这里用其携带的 trust-root 材料重新执行
- * artifact/payload/Ed25519 验签链，防止调用方手工构造类型后绕过 W5-01 验签语义。
+ * VerifiedDataPack 是 Kotlin 类型边界但不是充分证明；其内 trust-root 只是证据，权威来源是
+ * 调用方独立传入的宿主 pinned expectedTrustRoot。这里用 expectedTrustRoot 重新执行
+ * artifact/payload/Ed25519 验签链，防止自签包+自选 root 形成循环证明。
  * guide 只解释固定字段，不反射、不 eval、不加载代码。
  */
 object GuidePackageLoader {
 
-    fun loadVerified(verified: VerifiedDataPack, today: LocalDate): GuidePackage {
-        verifyTrustBoundary(verified)
+    fun loadVerified(
+        verified: VerifiedDataPack,
+        expectedTrustRoot: DataPackTrustRoot,
+        today: LocalDate
+    ): GuidePackage {
+        verifyTrustBoundary(verified, expectedTrustRoot)
         val pack = verified.pack
         if (pack.kind != DisDatapackKind.PROCEDURE_GUIDE && pack.kind != DisDatapackKind.OPPORTUNITY_CATALOG) {
             throw GuideDefinitionException("guide 不支持数据包 kind：" + pack.kind.wireId)
@@ -57,15 +63,18 @@ object GuidePackageLoader {
         )
     }
 
-    private fun verifyTrustBoundary(verified: VerifiedDataPack) {
-        // 关键安全边界：这里重新执行 W5-01 exact-byte/schema + detached payload digest +
-        // pinned trust-root 中的 Ed25519 验签。只检查签名形状或摘要是远远不够的；
-        // VerifiedDataPack 携带的 trustRoot 让调用方手工拼接的类型也无法靠 dummy 材料通过。
+    private fun verifyTrustBoundary(verified: VerifiedDataPack, expectedTrustRoot: DataPackTrustRoot) {
+        // VerifiedDataPack 内的 trustRoot 只是“原验签使用了什么”的证据，绝不是权威来源。
+        // 权威来源只能是调用方独立传入的宿主 pinned expectedTrustRoot；二者指纹集合必须完全一致，
+        // 否则自签恶意包可以携带攻击者自选 root 形成循环证明。复查验签也只使用 expectedTrustRoot。
+        if (verified.trustRoot.fingerprints != expectedTrustRoot.fingerprints) {
+            throw GuideSecurityException("datapack trust-root 证据与宿主固定信任根不一致")
+        }
         val reverified = try {
             DisDatapackLoader.verify(
                 artifactBytes = verified.decoded.canonicalBytes,
                 detachedSignature = verified.signatureVerification.signature,
-                trustRoot = verified.trustRoot
+                trustRoot = expectedTrustRoot
             )
         } catch (error: PackageException) {
             throw GuideSecurityException(

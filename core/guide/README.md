@@ -4,7 +4,7 @@ W5-03 办事导航与机会中心内核（纯 JVM，C20/C21）。本模块只解
 
 ## 输入信任边界
 
-`GuidePackageLoader.loadVerified` 只接受 W5-01 `DisDatapackLoader.verify` 产生的 `VerifiedDataPack`；该结果必须携带 trust-root 复查材料。loader 不信任类型或摘要字段本身，会对 canonical bytes 重新执行 exact-byte/schema、detached payload digest、pinned trust-root 中的 Ed25519 验签，并比对完整验签结果。模块没有 unsigned、trust-null 或跳过签名入口。当前可执行 kind 只有：
+`GuidePackageLoader.loadVerified` 只接受 W5-01 `DisDatapackLoader.verify` 产生的 `VerifiedDataPack`，并要求调用方独立传入宿主 pinned `expectedTrustRoot`。`VerifiedDataPack` 携带的 trust-root 只是复查证据、绝不是权威来源；证据指纹集合必须与宿主固定根完全一致。loader 使用宿主固定根对 canonical bytes 重新执行 exact-byte/schema、detached payload digest、Ed25519 验签，并比对完整验签结果，因此自签恶意包+攻击者自选 root 不能形成循环证明。模块没有 unsigned、trust-null 或跳过签名入口。当前可执行 kind 只有：
 
 - `procedure-guide`
 - `opportunity-catalog`
@@ -19,11 +19,11 @@ v1 schema 没有表达式语言，因此本模块固定使用下列确定性子�
 2. 一个 question 的触发点是它所有非空 `nextStepId` 中**最小的 step 下标**；没有分支目标的问题在流程开始前采集。
 3. 回答后，`nextStepId == null` 或指向当前下标表示顺序继续；指向更靠后的 step 表示前向跳转。被跳过的 steps/questions 不进入本次个人路径。
 4. 同一触发点的全部问题都先完成求值；只要仍有未回答问题，阻塞优先于跳转，前置事实采集问题不会被一次前向跳转永久跳过。遇到未回答的问题立即停止路径求值；`PersonalPath` 只展示已解析前缀，绝不猜测默认分支。已经被确定在当前路径上的问题允许先回答，不要求用户先完成前序步骤，以便提前生成完整个人路径和材料清单。
-5. 分支目标必须在 `steps[]` 内，步骤/问题 ID 不得重复或含空白控制字符；非法结构在加载时拒绝。`dependsOn` 的 item-id/placeRef 语义尚未由契约明确，非空时在加载时 fail-closed，绝不静默忽略。
+5. 分支目标必须在 `steps[]` 内，步骤/问题 ID 不得重复或含空白控制字符；非法结构在加载时拒绝。按本语义 question 的触发点就是其最小目标下标，因此 `targetIndex < triggerIndex` 的后向跳转在定义上不可构造；解释器仍保留该防御检查，若未来契约引入显式问题位置，加载期必须拒绝真正后向目标。`dependsOn` 的 item-id/placeRef 语义尚未由契约明确，非空时在加载时 fail-closed，绝不静默忽略。
 
 该子集能表达「条件可选步骤/跳过一段流程」；它不能表达任意 DAG 或带表达式的互斥多分支。若后续契约补充显式分支结束/条件字段，应由契约线先改 schema，再扩展本解释器。
 
-进度只保存答案、已完成步骤与用户显式计划时间。当前位置和个人路径由这些数据确定性重建；artifact/version 变化或条目在新包中移除时恢复显式返回 `DefinitionChanged`，不把旧答案套进新流程，也不误报成普通「条目不存在」。
+进度只保存答案、已完成步骤与用户显式计划时间。当前位置和个人路径由这些数据确定性重建；artifact/version 变化或条目在新包中移除时恢复显式返回 `DefinitionChanged`，不把旧答案套进新流程，也不误报成普通「条目不存在」。答案修正导致完整新路径确定后，被明确排除步骤的旧 schedule 会随该次分支操作显式清理；问题未重新回答、路径仍未知时保留 dormant schedule 但不投影，避免误删用户计划。
 
 ## 持久化与恢复
 

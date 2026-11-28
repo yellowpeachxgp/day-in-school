@@ -101,7 +101,8 @@ class FlowRunner(
         if (pending.options.none { it.value == value }) {
             throw GuideOperationException("答案不属于声明式选项：" + questionId)
         }
-        val updated = touch(snapshot.copy(answers = snapshot.answers + (questionId to value)))
+        val answered = snapshot.copy(answers = snapshot.answers + (questionId to value))
+        val updated = touch(pruneDefinitivelyOffPathSchedules(guidePackage, itemId, answered))
         store.saveProcedureRun(updated)
         return evaluate(guidePackage, itemId, updated)
     }
@@ -188,7 +189,8 @@ class FlowRunner(
         val idsToClear = item.questions
             .filter { question -> (triggerByQuestion[question.id] ?: 0) >= cutoff }
             .mapTo(hashSetOf()) { it.id }
-        val updated = touch(snapshot.copy(answers = snapshot.answers.filterKeys { it !in idsToClear }))
+        val cleared = snapshot.copy(answers = snapshot.answers.filterKeys { it !in idsToClear })
+        val updated = touch(pruneDefinitivelyOffPathSchedules(guidePackage, itemId, cleared))
         store.saveProcedureRun(updated)
         return evaluate(guidePackage, itemId, updated)
     }
@@ -203,6 +205,27 @@ class FlowRunner(
         requireScopeSchool(scope, guidePackage)
         store.deleteProcedureRun(scope, guidePackage.packId, itemId)
         return start(scope, guidePackage, itemId)
+    }
+
+    /**
+     * 只有完整路径已确定时，缺席步骤才是确定离路径并清理其计划；
+     * 未答问题阻断路径时下游仍未可知，dormant schedule 保留但不投影，避免误删用户计划。
+     */
+    private fun pruneDefinitivelyOffPathSchedules(
+        guidePackage: GuidePackage,
+        itemId: String,
+        snapshot: ProcedureRunSnapshot
+    ): ProcedureRunSnapshot {
+        val item = requireProcedure(guidePackage, itemId)
+        val evaluation = ProcedurePathEvaluator.evaluate(item, snapshot.answers, snapshot.completedStepIds)
+        if (!evaluation.path.complete) return snapshot
+        val routeStepIds = evaluation.path.steps.mapTo(hashSetOf()) { it.id }
+        val pruned = snapshot.scheduledSteps.filterKeys { it in routeStepIds }
+        return if (pruned.size == snapshot.scheduledSteps.size) {
+            snapshot
+        } else {
+            snapshot.copy(scheduledSteps = pruned)
+        }
     }
 
     private suspend fun loadCompatible(

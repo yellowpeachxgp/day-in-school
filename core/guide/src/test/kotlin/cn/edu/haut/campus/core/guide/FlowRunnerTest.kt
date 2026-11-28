@@ -142,6 +142,29 @@ class FlowRunnerTest {
     }
 
     @Test
+    fun off_path_schedule_is_pruned_once_replacement_path_becomes_complete() = runTest {
+        val store = InMemoryGuideProgressStore()
+        val runner = FlowRunner(store, clock)
+        runner.start(GuideTestFixtures.scope, pack, "student-certificate")
+        runner.answer(GuideTestFixtures.scope, pack, "student-certificate", "minor", "yes")
+        runner.scheduleStep(
+            GuideTestFixtures.scope,
+            pack,
+            "student-certificate",
+            "guardian",
+            Instant.parse("2026-12-01T01:00:00Z")
+        )
+
+        var state = runner.clearAnswerFrom(GuideTestFixtures.scope, pack, "student-certificate", "minor")
+        assertTrue("分支未重新确定前不移除 dormant schedule", state.snapshot.scheduledSteps.containsKey("guardian"))
+
+        state = runner.answer(GuideTestFixtures.scope, pack, "student-certificate", "minor", "no")
+
+        assertEquals(listOf("prepare", "submit"), state.path.steps.map { it.id })
+        assertTrue("完整新路径明确排除 guardian 后必须清理旧计划", !state.snapshot.scheduledSteps.containsKey("guardian"))
+    }
+
+    @Test
     fun jump_does_not_permanently_skip_precollection_question_at_same_trigger() = runTest {
         val branchAtStart = ProcedureQuestion(
             id = "branch-at-start",

@@ -32,6 +32,12 @@ import java.time.LocalDate
 import java.util.Base64
 
 object GuideTestFixtures {
+    /** 一次性测试签名结果与独立的宿主固定信任根；私钥不离开签名函数。 */
+    data class SignedTestPack(
+        val verified: VerifiedDataPack,
+        val hostTrustRoot: DataPackTrustRoot
+    )
+
     val scope = SchoolAccountScope(
         schoolId = SchoolId("haut"),
         accountId = AccountId("account-opaque"),
@@ -134,7 +140,7 @@ object GuideTestFixtures {
      * 用真实 Ed25519 私钥在测试内一次性签名，并经 W5-01 verify 返回。
      * 私钥不离开本函数；生产宿主只保存/使用公钥信任根，绝不引入签名能力。
      */
-    fun verified(pack: DisDatapack): VerifiedDataPack {
+    fun signed(pack: DisDatapack): SignedTestPack {
         val canonicalBytes = canonicalBytesFor(pack)
         val decoded = DisDatapackLoader.decode(canonicalBytes)
         require(decoded.pack == pack) { "测试 datapack 序列化夹具与 typed model 不一致" }
@@ -152,8 +158,14 @@ object GuideTestFixtures {
             valueBase64 = Base64.getEncoder().encodeToString(signer.sign()),
             signedPayloadSha256 = Digests.sha256Hex(payload)
         )
-        val trustRoot = DataPackTrustRoot(listOf(Base64.getEncoder().encodeToString(rawPublic)))
-        return DisDatapackLoader.verify(decoded.canonicalBytes, signature, trustRoot)
+        val encodedPublicKey = Base64.getEncoder().encodeToString(rawPublic)
+        val verificationTrustRoot = DataPackTrustRoot(listOf(encodedPublicKey))
+        // 用相同公钥材料另行构造宿主固定根：测试不依赖对象身份或 evidence root 自证。
+        val hostTrustRoot = DataPackTrustRoot(listOf(encodedPublicKey))
+        return SignedTestPack(
+            verified = DisDatapackLoader.verify(decoded.canonicalBytes, signature, verificationTrustRoot),
+            hostTrustRoot = hostTrustRoot
+        )
     }
 
     /** 生成与签名者无关的公钥信任根，用于证明 guide 会真实执行 trust-root 拒绝。 */
