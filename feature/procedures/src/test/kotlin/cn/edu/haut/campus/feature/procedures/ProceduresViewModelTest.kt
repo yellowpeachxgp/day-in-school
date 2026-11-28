@@ -55,7 +55,6 @@ class ProceduresViewModelTest {
         steps = listOf(
             ProcedureStep("confirm-scope", "确认报销范围", "确认费用属于公开通知范围", "haut/lianhuajie/building/b_hospital", 10),
             ProcedureStep("regular-referral", "普通转外先取得转诊证明", "普通门诊需转诊证明", "haut/lianhuajie/building/b_hospital", 20),
-            ProcedureStep("emergency-no-referral", "急诊无需转诊证明", "急诊先垫付后报销", null, 5),
             ProcedureStep("submit-review", "提交审核", "按通知时间地点提交", "haut/lianhuajie/building/b_hospital", 30)
         ),
         questions = listOf(
@@ -64,7 +63,7 @@ class ProceduresViewModelTest {
                 question = "要报销的是普通转外门诊还是急诊？",
                 options = listOf(
                     ProcedureQuestionOption("regular-referral", "普通转外门诊", nextStepId = "regular-referral"),
-                    ProcedureQuestionOption("emergency", "急诊", nextStepId = "emergency-no-referral")
+                    ProcedureQuestionOption("emergency", "急诊", nextStepId = "submit-review")
                 )
             )
         ),

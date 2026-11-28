@@ -418,17 +418,12 @@
         {
           "id": "prepare-materials",
           "title": "准备报销材料",
-          "instruction": "准备本人身份证、本人农行卡、转诊证明（急诊不需要）、门诊或急诊病历、检查单、门诊收费票据；电子发票按A4纸一张发票一页打印。"
+          "instruction": "准备本人身份证、本人农行卡、转诊证明（普通转外门诊需要；急诊不需要）、门诊或急诊病历、检查单、门诊收费票据；电子发票按A4纸一张发票一页打印。急诊可直接到当地公立医保定点医院就诊，个人先垫付费用，回校后凭材料报销。"
         },
         {
           "id": "regular-referral",
           "title": "普通转外先取得转诊证明",
           "instruction": "普通转外门诊需由校医院接诊医师开具转诊证明；转诊证明仅限本次使用，复诊需重新开具。"
-        },
-        {
-          "id": "emergency-no-referral",
-          "title": "急诊无需转诊证明",
-          "instruction": "急诊可直接到当地公立医保定点医院就诊，个人先垫付费用，回校后凭材料报销。"
         },
         {
           "id": "submit-review",
@@ -455,7 +450,7 @@
             {
               "value": "emergency",
               "label": "急诊",
-              "nextStepId": "emergency-no-referral"
+              "nextStepId": "submit-review"
             }
           ]
         }
@@ -525,11 +520,6 @@
           "instruction": "丢失一周内，在地市级以上报纸登报声明遗失，保留遗失声明报纸原件及扫描件。"
         },
         {
-          "id": "damaged-return-old",
-          "title": "破损情形保留旧证",
-          "instruction": "破损换发不需要登报声明，但需交回破损研究生证。"
-        },
-        {
           "id": "prepare-forms",
           "title": "填写申请表并学院审核",
           "instruction": "准备近期免冠蓝底彩色一寸照片一张，填写《河南工业大学研究生证补办换发申请表》和《河南工业大学印章使用审批表》，由所在学院审查属实并签字盖章。"
@@ -554,7 +544,7 @@
             {
               "value": "damaged",
               "label": "破损，需要换发",
-              "nextStepId": "damaged-return-old"
+              "nextStepId": "prepare-forms"
             }
           ]
         }

@@ -22,7 +22,7 @@ object EmbeddedHautProcedurePack {
     private const val SIGNATURE_ASSET = "procedures/haut.procedures.signature.json"
 
     /** 一次性签名私钥不入库；宿主只固定 raw Ed25519 public key。 */
-    private const val HOST_PINNED_RAW_PUBLIC_KEY_BASE64 = "AooaiGtiBw8yqdUMIDy2mVxeVzJGCgyKSA9il+XE2iA="
+    private const val HOST_PINNED_RAW_PUBLIC_KEY_BASE64 = "3L/Ku8nqwA1edBiVTCq/MHylYY++7xU77KIjKRenfc0="
 
     val hostTrustRoot: DataPackTrustRoot get() = DataPackTrustRoot(listOf(HOST_PINNED_RAW_PUBLIC_KEY_BASE64))
 

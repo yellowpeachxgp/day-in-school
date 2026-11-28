@@ -36,6 +36,21 @@ class EmbeddedHautProcedurePackTest {
         assertTrue(item!!.questions.any { it.id == "reimbursement-kind" })
         val question = item.questions.single { it.id == "reimbursement-kind" }
         assertTrue(question.options.any { it.nextStepId == "regular-referral" })
-        assertTrue(question.options.any { it.nextStepId == "emergency-no-referral" })
+        assertTrue(question.options.any { it.nextStepId == "submit-review" })
+
+        val regular = cn.edu.haut.campus.core.guide.ProcedurePathEvaluator.evaluate(
+            item,
+            mapOf("reimbursement-kind" to "regular-referral"),
+            emptyList()
+        )
+        val emergency = cn.edu.haut.campus.core.guide.ProcedurePathEvaluator.evaluate(
+            item,
+            mapOf("reimbursement-kind" to "emergency"),
+            emptyList()
+        )
+        assertTrue(regular.path.steps.any { it.id == "regular-referral" })
+        assertTrue(regular.path.steps.any { it.id == "submit-review" })
+        assertTrue(emergency.path.steps.none { it.id == "regular-referral" })
+        assertTrue(emergency.path.steps.any { it.id == "submit-review" })
     }
 }
