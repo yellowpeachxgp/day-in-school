@@ -15,6 +15,9 @@ data class TermContext(
     init {
         requireValidContextTermId(viewingTermId, "viewingTermId")
         requireValidContextTermId(naturalTermId, "naturalTermId")
+        require(!isLockedByUser || viewingTermId != naturalTermId) {
+            "isLockedByUser 只能出现在 viewingTermId 与 naturalTermId 错配时"
+        }
     }
 
     /** 查看学期与自然学期是否错配；无论是否手动锁定，UI 都必须显式提示。 */
