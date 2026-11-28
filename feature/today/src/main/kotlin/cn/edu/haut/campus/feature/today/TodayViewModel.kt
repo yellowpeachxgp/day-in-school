@@ -77,16 +77,16 @@ class TodayViewModel internal constructor(
         collect(repository.timetableRepository.buildingsFlow) { value -> _uiState.update { it.copy(buildings = value) } }
         collect(repository.examRepository.examSchedulesFlow) { value -> _uiState.update { it.copy(examSchedules = value) } }
         collect(repository.timetableRepository.unscheduledCoursesFlow) { value -> _uiState.update { it.copy(unscheduledCourses = value) } }
-        collect(repository.preferencesFlow) { value -> _uiState.update { it.copy(prefs = value) } }
-        collect(repository.activeFocusSessionFlow) { value -> _uiState.update { it.copy(activeFocusSession = value) } }
-        collect(repository.completedFocusSessionsFlow) { value -> _uiState.update { it.copy(completedFocusSessions = value) } }
-        collect(repository.utilityOnlineRoomsFlow) { value -> _uiState.update { it.copy(onlineRooms = value) } }
-        collect(repository.utilityMetersFlow) { value -> _uiState.update { it.copy(utilityMeters = value) } }
-        collect(repository.utilityReadingsFlow) { value -> _uiState.update { it.copy(utilityReadings = value) } }
+        collect(repository.campusServicesRepository.preferencesFlow) { value -> _uiState.update { it.copy(prefs = value) } }
+        collect(repository.campusServicesRepository.activeFocusSessionFlow) { value -> _uiState.update { it.copy(activeFocusSession = value) } }
+        collect(repository.campusServicesRepository.completedFocusSessionsFlow) { value -> _uiState.update { it.copy(completedFocusSessions = value) } }
+        collect(repository.campusServicesRepository.utilityOnlineRoomsFlow) { value -> _uiState.update { it.copy(onlineRooms = value) } }
+        collect(repository.campusServicesRepository.utilityMetersFlow) { value -> _uiState.update { it.copy(utilityMeters = value) } }
+        collect(repository.campusServicesRepository.utilityReadingsFlow) { value -> _uiState.update { it.copy(utilityReadings = value) } }
         collect(repository.parcelItemsFlow) { value -> _uiState.update { it.copy(parcelItems = value) } }
         collect(repository.libraryBookingPlansFlow) { value -> _uiState.update { it.copy(bookingPlans = value) } }
-        collect(repository.activeReminderTasksFlow) { value -> _uiState.update { it.copy(activeReminderTasks = value) } }
-        collect(repository.reminderEventOverridesFlow) { value -> _uiState.update { it.copy(reminderOverrides = value) } }
+        collect(repository.campusServicesRepository.activeReminderTasksFlow) { value -> _uiState.update { it.copy(activeReminderTasks = value) } }
+        collect(repository.campusServicesRepository.reminderEventOverridesFlow) { value -> _uiState.update { it.copy(reminderOverrides = value) } }
     }
 
     fun onAction(action: TodayUiAction) {
@@ -130,17 +130,17 @@ class TodayViewModel internal constructor(
                 repository.stopInFlightOrQueuedDelegation(action.planId)
             }
             is TodayUiAction.SaveHomeCardLayout -> launchOperation {
-                repository.updateHomeCardLayout(action.order, action.hidden, action.fullWidth)
+                repository.campusServicesRepository.updateHomeCardLayout(action.order, action.hidden, action.fullWidth)
             }
             TodayUiAction.ResetHomeCardLayout -> launchOperation {
-                repository.resetHomeCardLayout()
+                repository.campusServicesRepository.resetHomeCardLayout()
             }
             is TodayUiAction.SetMealRecommendEnabled -> launchOperation {
-                repository.setMealRecommendEnabled(action.enabled)
+                repository.campusServicesRepository.setMealRecommendEnabled(action.enabled)
             }
             is TodayUiAction.SaveCanteenDishReview -> launchOperation {
                 runCatching {
-                    repository.saveCanteenDishReview(
+                    repository.campusServicesRepository.saveCanteenDishReview(
                         canteenBuildingId = action.canteenBuildingId,
                         dishName = action.dishName,
                         stallLocation = action.stallLocation,
@@ -153,7 +153,7 @@ class TodayViewModel internal constructor(
             }
             is TodayUiAction.DeleteCanteenDishReview -> launchOperation {
                 runCatching {
-                    repository.deleteCanteenDishReview(action.canteenBuildingId, action.dishName)
+                    repository.campusServicesRepository.deleteCanteenDishReview(action.canteenBuildingId, action.dishName)
                 }
             }
             is TodayUiAction.TestMealRecommendation -> launchOperation {
@@ -199,9 +199,9 @@ class TodayViewModel internal constructor(
                 val occ = action.detailState.occurrence
                 val courseScopeKey = "COURSE:" + occ.courseId
                 if (action.nextEnabled && !_uiState.value.prefs.reminderConfig.enabled) {
-                    repository.updateReminderGlobalConfig { it.copy(enabled = true) }
+                    repository.campusServicesRepository.updateReminderGlobalConfig { it.copy(enabled = true) }
                 }
-                repository.upsertReminderEventOverride(
+                repository.campusServicesRepository.upsertReminderEventOverride(
                     ReminderEventOverride(
                         eventScopeKey = courseScopeKey,
                         enabledOverride = action.nextEnabled,
@@ -220,7 +220,7 @@ class TodayViewModel internal constructor(
             }
             is TodayUiAction.SetCourseReminderLead -> launchOperation {
                 val occ = action.detailState.occurrence
-                repository.upsertReminderEventOverride(
+                repository.campusServicesRepository.upsertReminderEventOverride(
                     ReminderEventOverride(
                         eventScopeKey = "COURSE:" + occ.courseId,
                         enabledOverride = true,

@@ -35,7 +35,7 @@ class LibrarySeatViewModel(
     val uiState: StateFlow<LibrarySeatUiState> = mutableUiState.asStateFlow()
 
     init {
-        launchSessionCollect(repository.preferencesFlow) { value -> mutableUiState.update { it.copy(prefs = value) } }
+        launchSessionCollect(repository.campusServicesRepository.preferencesFlow) { value -> mutableUiState.update { it.copy(prefs = value) } }
         launchSessionCollect(repository.libraryBookingPlansFlow) { value -> mutableUiState.update { it.copy(bookingPlans = value) } }
         launchSessionCollect(repository.cloudIdentityBindingFlow) { value -> mutableUiState.update { it.copy(cloudBinding = value) } }
     }

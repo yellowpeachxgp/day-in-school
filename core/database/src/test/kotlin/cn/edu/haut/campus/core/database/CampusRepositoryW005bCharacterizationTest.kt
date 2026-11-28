@@ -237,7 +237,7 @@ class CampusRepositoryW005bCharacterizationTest {
 
         repo.toggleMomentsPostFavorite("post_w005b")
         repo.toggleMomentsBookFavorite("book_w005b")
-        val afterAdd = repo.preferencesFlow.first().campusMomentsSnapshot
+        val afterAdd = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
 
         assertEquals(setOf("post_w005b"), afterAdd.favoritePostIds)
         assertEquals(setOf("book_w005b"), afterAdd.favoriteBookIds)
@@ -246,7 +246,7 @@ class CampusRepositoryW005bCharacterizationTest {
         fixture.dataStore.edit { prefs ->
             prefs.remove(CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN)
         }
-        val guestSnapshot = repo.preferencesFlow.first().campusMomentsSnapshot
+        val guestSnapshot = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
         val rawAfterLogout = fixture.dataStore.data.first()
         assertTrue(guestSnapshot.favoritePostIds.isEmpty())
         assertTrue(guestSnapshot.favoriteBookIds.isEmpty())
@@ -257,7 +257,7 @@ class CampusRepositoryW005bCharacterizationTest {
             prefs[stringPreferencesKey("cloud_access_token_v1")] = "test-cloud-token"
         }
         repo.toggleMomentsPostFavorite("post_w005b")
-        val afterRemove = repo.preferencesFlow.first().campusMomentsSnapshot
+        val afterRemove = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
 
         assertTrue(afterRemove.favoritePostIds.isEmpty())
         assertEquals(setOf("book_w005b"), afterRemove.favoriteBookIds)
@@ -400,7 +400,7 @@ class CampusRepositoryW005bCharacterizationTest {
             }
             """.trimIndent()
         )
-        val before = repo.preferencesFlow.first().campusMomentsSnapshot
+        val before = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
 
         val outcomes = listOf(
             repo.toggleMomentsPostResolved("mp_w005b_guarded"),
@@ -411,6 +411,6 @@ class CampusRepositoryW005bCharacterizationTest {
 
         assertTrue(outcomes.all { it.isFailure })
         assertTrue(outcomes.all { it.exceptionOrNull()?.message?.contains("登录云端账号") == true })
-        assertEquals(before, repo.preferencesFlow.first().campusMomentsSnapshot)
+        assertEquals(before, repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot)
     }
 }

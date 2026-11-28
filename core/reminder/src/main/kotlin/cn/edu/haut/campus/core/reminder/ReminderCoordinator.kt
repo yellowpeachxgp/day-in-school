@@ -83,7 +83,7 @@ class ReminderCoordinator internal constructor(
     ): ReconcileReport = reconcileMutex.withLock {
         requireActive()
         val nowMs = now.toEpochMilli()
-        val reminderDao = repository.reminderDao()
+        val reminderDao = repository.campusServicesRepository.reminderDao()
 
         // 1. 回收超过 60 秒未完成的 CLAIMED 孤儿任务
         reminderDao.recoverStaleClaimedTasks(
@@ -94,8 +94,8 @@ class ReminderCoordinator internal constructor(
         // 2. 读取课表、考试、全局配置、单课程覆盖规则与已持久化任务
         val scheduleSnapshot = repository.timetableRepository.getDirectScheduleDataSnapshot()
         val exams = repository.examRepository.getExamSchedulesSnapshot()
-        val globalConfig = repository.getReminderConfigSnapshot()
-        val overrides = repository.getReminderEventOverridesSnapshot()
+        val globalConfig = repository.campusServicesRepository.getReminderConfigSnapshot()
+        val overrides = repository.campusServicesRepository.getReminderEventOverridesSnapshot()
             .associateBy { it.eventScopeKey }
 
         val windowStartMs = now.minus(Duration.ofDays(1)).toEpochMilli()
@@ -199,7 +199,7 @@ class ReminderCoordinator internal constructor(
         } ?: "暂无"
 
         val summary = "待提醒 ${remainingActive.size} 项 · 下次：$nextTriggerText"
-        repository.appendReminderDiagnosticLog(
+        repository.campusServicesRepository.appendReminderDiagnosticLog(
             message = "已更新提醒计划($reason)：待提醒 ${remainingActive.size} 项，变更 ${diff.tasksToUpsert.size} 项，取消 ${diff.alarmsToCancel.size} 项",
             reconcileSummary = summary
         )
@@ -242,7 +242,7 @@ class ReminderCoordinator internal constructor(
             runCatching {
                 val scheduleSnapshot = repository.timetableRepository.getDirectScheduleDataSnapshot()
                 val exams = repository.examRepository.getExamSchedulesSnapshot()
-                val globalConfig = repository.getReminderConfigSnapshot()
+                val globalConfig = repository.campusServicesRepository.getReminderConfigSnapshot()
                 val currentEvents = buildCurrentWindowEvents(now, scheduleSnapshot, exams)
                 syncLiveCourseNotification(
                     now = now,
@@ -259,7 +259,7 @@ class ReminderCoordinator internal constructor(
             runCatching {
                 val scheduleSnapshot = repository.timetableRepository.getDirectScheduleDataSnapshot()
                 val exams = repository.examRepository.getExamSchedulesSnapshot()
-                val globalConfig = repository.getReminderConfigSnapshot()
+                val globalConfig = repository.campusServicesRepository.getReminderConfigSnapshot()
                 val currentEvents = buildCurrentWindowEvents(now, scheduleSnapshot, exams)
                 syncMealRecommendationNotification(
                     now = now,
@@ -271,7 +271,7 @@ class ReminderCoordinator internal constructor(
             return
         }
         val nowMs = now.toEpochMilli()
-        val reminderDao = repository.reminderDao()
+        val reminderDao = repository.campusServicesRepository.reminderDao()
 
         // 1. 原子 CAS 认领（防重放、防旧代广播误响）
         val claimedRows = reminderDao.claimFire(
@@ -280,12 +280,12 @@ class ReminderCoordinator internal constructor(
             nowMs = nowMs
         )
         if (claimedRows == 0) {
-            repository.appendReminderDiagnosticLog("忽略过期或重复广播：task=$taskId gen=$expectedGeneration")
+            repository.campusServicesRepository.appendReminderDiagnosticLog("忽略过期或重复广播：task=$taskId gen=$expectedGeneration")
             return
         }
 
         val task = reminderDao.getById(taskId)?.toDomain() ?: return
-        val globalConfig = repository.getReminderConfigSnapshot()
+        val globalConfig = repository.campusServicesRepository.getReminderConfigSnapshot()
         if (!globalConfig.enabled) {
             reminderDao.markTerminal(
                 taskId = taskId,
@@ -309,7 +309,7 @@ class ReminderCoordinator internal constructor(
                 nowMs = nowMs
             )
             ReminderNotificationFactory.cancelNotificationForTask(appContext, taskId)
-            repository.appendReminderDiagnosticLog("事件已变更或取消，跳过通知：${task.eventKey}")
+            repository.campusServicesRepository.appendReminderDiagnosticLog("事件已变更或取消，跳过通知：${task.eventKey}")
             return
         }
 
@@ -343,11 +343,11 @@ class ReminderCoordinator internal constructor(
                 reason = "NOTIFICATION_PERMISSION_DENIED",
                 nowMs = nowMs
             )
-            repository.appendReminderDiagnosticLog("提醒被静默抑制（未授予通知权限）：${currentEvent.displayTitle}")
+            repository.campusServicesRepository.appendReminderDiagnosticLog("提醒被静默抑制（未授予通知权限）：${currentEvent.displayTitle}")
             return
         }
 
-        val overrides = repository.getReminderEventOverridesSnapshot().associateBy { it.eventScopeKey }
+        val overrides = repository.campusServicesRepository.getReminderEventOverridesSnapshot().associateBy { it.eventScopeKey }
         val effectivePolicy = ReminderPolicyEngine.resolveEffectivePolicy(
             event = currentEvent,
             globalConfig = globalConfig,
@@ -379,7 +379,7 @@ class ReminderCoordinator internal constructor(
                 expectedGeneration = expectedGeneration,
                 nowMs = nowMs
             )
-            repository.appendReminderDiagnosticLog(
+            repository.campusServicesRepository.appendReminderDiagnosticLog(
                 message = "已发送提醒：${currentEvent.displayTitle} (第${task.snoozeCount + 1}次提醒)"
             )
             runCatching {
@@ -406,7 +406,7 @@ class ReminderCoordinator internal constructor(
         now: Instant = Instant.now()
     ): SnoozeOutcome {
         val nowMs = now.toEpochMilli()
-        val reminderDao = repository.reminderDao()
+        val reminderDao = repository.campusServicesRepository.reminderDao()
         val existing = reminderDao.getById(taskId)?.toDomain()
             ?: return SnoozeOutcome.NotFound
 
@@ -414,8 +414,8 @@ class ReminderCoordinator internal constructor(
             return SnoozeOutcome.ConcurrentlyHandled
         }
 
-        val globalConfig = repository.getReminderConfigSnapshot()
-        val overrides = repository.getReminderEventOverridesSnapshot().associateBy { it.eventScopeKey }
+        val globalConfig = repository.campusServicesRepository.getReminderConfigSnapshot()
+        val overrides = repository.campusServicesRepository.getReminderEventOverridesSnapshot().associateBy { it.eventScopeKey }
         val scheduleSnapshot = repository.timetableRepository.getDirectScheduleDataSnapshot()
         val exams = repository.examRepository.getExamSchedulesSnapshot()
         val currentEvents = buildCurrentWindowEvents(now, scheduleSnapshot, exams)
@@ -493,7 +493,7 @@ class ReminderCoordinator internal constructor(
                     nowMs = nowMs
                 )
                 val formattedTime = candidateTime.atZone(HAUT_ZONE_ID).toLocalTime().toString()
-                repository.appendReminderDiagnosticLog(
+                repository.campusServicesRepository.appendReminderDiagnosticLog(
                     message = "稍后提醒已设定：${currentEvent?.displayTitle ?: existing.eventKey} -> $formattedTime (已延后 ${updatedTask.snoozeCount}/${updatedTask.maxSnoozes} 次)"
                 )
                 SnoozeOutcome.Accepted(
@@ -536,15 +536,15 @@ class ReminderCoordinator internal constructor(
         now: Instant = Instant.now()
     ): SnoozeOutcome {
         val nowMs = now.toEpochMilli()
-        val reminderDao = repository.reminderDao()
+        val reminderDao = repository.campusServicesRepository.reminderDao()
         val taskKey = "${event.eventKey}|${kind.code}"
-        val globalConfig = repository.getReminderConfigSnapshot()
+        val globalConfig = repository.campusServicesRepository.getReminderConfigSnapshot()
         if (!globalConfig.enabled) {
             // 若用户主动在课程上点「稍后提醒」，自动开启全局提醒开关以响应用户意图
-            repository.updateReminderGlobalConfig { it.copy(enabled = true) }
+            repository.campusServicesRepository.updateReminderGlobalConfig { it.copy(enabled = true) }
         }
-        val latestGlobal = repository.getReminderConfigSnapshot()
-        val overrides = repository.getReminderEventOverridesSnapshot().associateBy { it.eventScopeKey }
+        val latestGlobal = repository.campusServicesRepository.getReminderConfigSnapshot()
+        val overrides = repository.campusServicesRepository.getReminderEventOverridesSnapshot().associateBy { it.eventScopeKey }
         val effectivePolicy = ReminderPolicyEngine.resolveEffectivePolicy(event, latestGlobal, overrides)
 
         val existing = reminderDao.getByTaskKey(taskKey)?.toDomain()
@@ -598,10 +598,10 @@ class ReminderCoordinator internal constructor(
         kind: ReminderKind = ReminderKind.CLASS_BEFORE,
         now: Instant = Instant.now()
     ): List<SnoozeOptionEvaluation> {
-        val reminderDao = repository.reminderDao()
+        val reminderDao = repository.campusServicesRepository.reminderDao()
         val taskKey = "${event.eventKey}|${kind.code}"
-        val globalConfig = repository.getReminderConfigSnapshot().copy(enabled = true)
-        val overrides = repository.getReminderEventOverridesSnapshot().associateBy { it.eventScopeKey }
+        val globalConfig = repository.campusServicesRepository.getReminderConfigSnapshot().copy(enabled = true)
+        val overrides = repository.campusServicesRepository.getReminderEventOverridesSnapshot().associateBy { it.eventScopeKey }
         val policy = ReminderPolicyEngine.resolveEffectivePolicy(event, globalConfig, overrides)
         val existing = reminderDao.getByTaskKey(taskKey)?.toDomain()
 
@@ -648,7 +648,7 @@ class ReminderCoordinator internal constructor(
         now: Instant = Instant.now()
     ) {
         val nowMs = now.toEpochMilli()
-        val reminderDao = repository.reminderDao()
+        val reminderDao = repository.campusServicesRepository.reminderDao()
         val existing = reminderDao.getById(taskId)?.toDomain() ?: return
         if (expectedGeneration != null && existing.generation != expectedGeneration) return
         if (existing.status == ReminderTaskStatus.FIRED) {
@@ -662,7 +662,7 @@ class ReminderCoordinator internal constructor(
     }
 
     suspend fun triggerTestReminder(): Boolean {
-        val config = repository.getReminderConfigSnapshot()
+        val config = repository.campusServicesRepository.getReminderConfigSnapshot()
         val ok = ReminderNotificationFactory.postTestNotification(
             context = appContext,
             accountScope = accountScope,
@@ -700,7 +700,7 @@ class ReminderCoordinator internal constructor(
                 now = now
             )
         }
-        repository.appendReminderDiagnosticLog(
+        repository.campusServicesRepository.appendReminderDiagnosticLog(
             if (ok) "已发送测试提醒通知与课程实时实况倒计时通知" else "发送测试提醒失败：请检查系统通知权限"
         )
         return ok
@@ -853,7 +853,7 @@ class ReminderCoordinator internal constructor(
         buildings: List<cn.edu.haut.campus.core.model.Building>,
         globalConfig: cn.edu.haut.campus.core.model.ReminderGlobalConfig
     ) {
-        val mealEnabled = repository.isMealRecommendEnabledSnapshot()
+        val mealEnabled = repository.campusServicesRepository.isMealRecommendEnabledSnapshot()
         if (!mealEnabled) {
             alarmScheduler.cancel(MEAL_RECOMMEND_BOUNDARY_TASK_ID, 1)
             return
@@ -863,7 +863,7 @@ class ReminderCoordinator internal constructor(
             events = currentEvents,
             buildings = buildings
         )
-        val lastNotifiedKey = repository.getLastMealRecommendBlockKeySnapshot()
+        val lastNotifiedKey = repository.campusServicesRepository.getLastMealRecommendBlockKeySnapshot()
 
         val dueBlock = blocks.firstOrNull { blk ->
             !now.isBefore(blk.recommendTriggerInstant) &&
@@ -871,7 +871,7 @@ class ReminderCoordinator internal constructor(
                 blk.blockKey != lastNotifiedKey
         }
         if (dueBlock != null) {
-            val userReviews = repository.getCanteenDishReviewsSnapshot()
+            val userReviews = repository.campusServicesRepository.getCanteenDishReviewsSnapshot()
             val rec = CampusDiningRecommender.buildRecommendationForBlock(
                 block = dueBlock,
                 now = now,
@@ -887,7 +887,7 @@ class ReminderCoordinator internal constructor(
                 canteenName = rec.primaryCandidate.profile.name
             )
             if (posted) {
-                repository.markMealRecommendNotified(dueBlock.blockKey)
+                repository.campusServicesRepository.markMealRecommendNotified(dueBlock.blockKey)
             }
         }
 
@@ -930,7 +930,7 @@ class ReminderCoordinator internal constructor(
             buildings = scheduleSnapshot.buildings
         )
         val targetBlock = blocks.firstOrNull { now.isBefore(it.endInstant) }
-        val userReviews = repository.getCanteenDishReviewsSnapshot()
+        val userReviews = repository.campusServicesRepository.getCanteenDishReviewsSnapshot()
         val rec = if (targetBlock != null) {
             CampusDiningRecommender.buildRecommendationForBlock(
                 block = targetBlock,
@@ -960,7 +960,7 @@ class ReminderCoordinator internal constructor(
     }
 
     suspend fun cancelAllActiveAlarmsAndNotifications() {
-        val reminderDao = repository.reminderDao()
+        val reminderDao = repository.campusServicesRepository.reminderDao()
         val activeTasks = reminderDao.getAllActiveTasksSnapshot().map { it.toDomain() }
         for (task in activeTasks) {
             alarmScheduler.cancel(task.id, task.generation)
@@ -1015,7 +1015,7 @@ class ReminderCoordinator internal constructor(
         coordinatorScope.cancel()
         ReminderReconcileWorker.cancelPeriodicAndImmediate(appContext, accountScope)
         reconcileMutex.withLock {
-            repository.reminderDao().getAllActiveTasksSnapshot().forEach { task ->
+            repository.campusServicesRepository.reminderDao().getAllActiveTasksSnapshot().forEach { task ->
                 alarmScheduler.cancel(task.id, task.generation)
             }
             cancelLiveCourseAlarms()

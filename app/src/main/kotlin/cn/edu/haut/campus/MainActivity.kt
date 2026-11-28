@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
             when (val state = sessionState) {
                 is AccountSessionState.Ready -> key(state.active.profileId, state.active.generation) {
                     val active = state.active
-                    val prefs by active.repository.preferencesFlow.collectAsState(initial = null)
+                    val prefs by active.repository.campusServicesRepository.preferencesFlow.collectAsState(initial = null)
                     val readyPrefs = prefs
                     SideEffect {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -446,13 +446,13 @@ fun HautCampusRootApp(
                 }
             }
             runCatching {
-                repository.refreshCampusCommunityContent()
+                repository.campusServicesRepository.refreshCampusCommunityContent()
             }
             runCatching {
                 repository.syncWithCampusCloud()
             }
             runCatching {
-                repository.performPeriodicUtilitySampleIfEligible()
+                repository.campusServicesRepository.performPeriodicUtilitySampleIfEligible()
             }
             WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
         }

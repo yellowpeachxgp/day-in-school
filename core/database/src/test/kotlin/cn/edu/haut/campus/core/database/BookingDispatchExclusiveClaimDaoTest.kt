@@ -273,7 +273,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             }
         }
 
-        val stateForA = repo.preferencesFlow.first().campusMomentsSnapshot
+        val stateForA = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
         val secretPostForA = stateForA.posts.first { it.id == "mp_on_request_secret" }
         assertEquals("微信: secret_wx_for_account_A", secretPostForA.contact)
         org.junit.Assert.assertTrue(secretPostForA.canViewerReadRealContact)
@@ -281,7 +281,7 @@ class BookingDispatchExclusiveClaimDaoTest {
 
         // 2. Account A logs out -> offline guest opens Moments: restricted contact & owner role MUST be scrubbed!
         repo.unlinkXpeachCloudAccountAndRevokeCloudPlans()
-        val guestStateOffline = repo.preferencesFlow.first().campusMomentsSnapshot
+        val guestStateOffline = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
         val secretPostForGuest = guestStateOffline.posts.first { it.id == "mp_on_request_secret" }
         val publicPostForGuest = guestStateOffline.posts.first { it.id == "mp_public_open" }
 
@@ -333,7 +333,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             )
         )
 
-        val stateForBOffline = repo.preferencesFlow.first().campusMomentsSnapshot
+        val stateForBOffline = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
         val secretPostForB = stateForBOffline.posts.first { it.id == "mp_on_request_secret" }
         assertEquals("需发起联系/认领申请后查看", secretPostForB.contact)
         org.junit.Assert.assertFalse(secretPostForB.canViewerReadRealContact)
@@ -3660,7 +3660,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
         // 已验证 base：快照必须沿用它发起 refresh（绝不回落默认网关）
         val verifiedBase = "https://mirror-r5a.example.com"
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = verifiedBase)
         )
 
@@ -3698,10 +3698,10 @@ class BookingDispatchExclusiveClaimDaoTest {
             createCloudPlan(repo, atMs = testNowMs + 1_000L)
         }
         kotlinx.coroutines.withTimeout(10_000) { refreshEntered.await() }
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = "https://mirror-r5b.example.com")
         )
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = verifiedBase)
         )
         releaseRefresh.complete(Unit)
@@ -3732,7 +3732,7 @@ class BookingDispatchExclusiveClaimDaoTest {
     fun `自动同步刷新登录必须使用已配置的云地址`() = runBlocking {
         val repo = buildInMemoryTestRepo("sync_refresh_configured_base")
         val expectedBase = "https://isolated-cloud.example.com"
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = expectedBase)
         )
         val refreshUrls = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -3764,7 +3764,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         }
         backgroundScope.coroutineContext[kotlinx.coroutines.Job]!!.cancelAndJoin()
         val originalBase = "https://cloud-original.example.com"
-        repo.updateNetworkProxyConfig(cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = originalBase))
+        repo.campusServicesRepository.updateNetworkProxyConfig(cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = originalBase))
         saveTestCloudAccount(repo, "cloud_user_A")
         var syncPosts = 0
         var refreshCalls = 0
@@ -3776,7 +3776,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 }
                 method == "POST" && url.endsWith("/api/v1/sync/snapshot") -> {
                     syncPosts++
-                    runBlocking { repo.updateNetworkProxyConfig(
+                    runBlocking { repo.campusServicesRepository.updateNetworkProxyConfig(
                         cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = "https://cloud-next.example.com")) }
                     """{"ok":false,"error":{"code":"UNAUTHORIZED","message":"隔离测试会话过期"}}"""
                 }

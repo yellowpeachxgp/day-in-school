@@ -487,7 +487,7 @@ class FocusCoordinator private constructor(
         check(active && repository.isSessionActive) { "账号已切换，请返回当前账号重试" }
     }
 
-    private val dao = repository.utilityAndFocusDao()
+    private val dao = repository.campusServicesRepository.utilityAndFocusDao()
     private val mutex = Mutex()
     private val coordinatorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val testGenerationCounter = AtomicInteger(1)
@@ -518,7 +518,7 @@ class FocusCoordinator private constructor(
             add(transition.updatedSession.toEntity())
         }
         dao.upsertFocusSessions(toSave)
-        repository.setSelectedFocusMinutes(durationMinutes)
+        repository.campusServicesRepository.setSelectedFocusMinutes(durationMinutes)
 
         val outcome = alarmScheduler.scheduleSessionAlarm(transition.updatedSession)
         val scheduledMode = (outcome as? FocusAlarmScheduleOutcome.Scheduled)?.mode ?: ReminderAccuracyMode.INEXACT

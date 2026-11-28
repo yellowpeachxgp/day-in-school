@@ -153,7 +153,7 @@ class CloudIdentityPrivacyRegressionTest {
         assertTrue(repo.isCloudIdentitySnapshotCurrent(s2))
 
         // 换 base-url -> 旧快照失效
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(
                 customCloudApiBaseUrl = "https://mirror.example.com"
             )
@@ -637,7 +637,7 @@ class CloudIdentityPrivacyRegressionTest {
             }
         }
         repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
-        val baseBefore = repo.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl
+        val baseBefore = repo.campusServicesRepository.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl
         val barrier = ArmedBarrier()
         armOneShotCommitBarrier(repo, barrier)
 
@@ -646,20 +646,20 @@ class CloudIdentityPrivacyRegressionTest {
 
         val newBase = "https://r2barrier.example.com"
         val mutation = async(Dispatchers.IO) {
-            repo.updateNetworkProxyConfig(
+            repo.campusServicesRepository.updateNetworkProxyConfig(
                 cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = newBase)
             )
         }
         // 屏障持有期间换址必须被阻塞：apiBaseUrl 是身份会话快照成分
         delay(800)
         assertFalse("base-url 变更在提交屏障持有期间必须阻塞等待", mutation.isCompleted)
-        assertEquals(baseBefore, repo.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl)
+        assertEquals(baseBefore, repo.campusServicesRepository.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl)
 
         barrier.release.complete(Unit)
         withTimeout(10_000) { syncJob.await() }
         withTimeout(10_000) { mutation.await() }
 
-        assertEquals(newBase, repo.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl)
+        assertEquals(newBase, repo.campusServicesRepository.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl)
         repo.syncCommitBarrierHookForTest = null
         repo.cloudHttpTransportForTest = null
     }
@@ -709,18 +709,18 @@ class CloudIdentityPrivacyRegressionTest {
             }
         }
         repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
-        val baseA = repo.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl
+        val baseA = repo.campusServicesRepository.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl
         val snapshotBefore = repo.snapshotCloudIdentitySession()!!
         val inFlight = async(Dispatchers.IO) { repo.syncWithCampusCloud() }
         assertTrue("首个同步应在传输层挂起", entered.await(10, TimeUnit.SECONDS))
 
         // A -> B -> A：base-url 复原，但两次真实换址已令世代 +2，旧会话永不可复活
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(
                 customCloudApiBaseUrl = "https://mirror-b.example.com"
             )
         )
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseA)
         )
         release.countDown()
@@ -749,7 +749,7 @@ class CloudIdentityPrivacyRegressionTest {
         val s1 = repo.snapshotCloudIdentitySession()!!
 
         // 同值保存（尾斜杠等规范化等价写法）：世代绝不推进，在途会话不受误伤
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(
                 customCloudApiBaseUrl = s1.apiBaseUrl + "/"
             )
@@ -758,8 +758,8 @@ class CloudIdentityPrivacyRegressionTest {
         assertEquals(s1.generation, repo.snapshotCloudIdentitySession()!!.generation)
 
         // 仅改代理选项（base-url 原值）：同样不得推进世代
-        val cfg = repo.getNetworkProxyConfigSnapshot()
-        repo.updateNetworkProxyConfig(cfg.copy(proxyHost = "10.0.0.2", proxyPort = 9999))
+        val cfg = repo.campusServicesRepository.getNetworkProxyConfigSnapshot()
+        repo.campusServicesRepository.updateNetworkProxyConfig(cfg.copy(proxyHost = "10.0.0.2", proxyPort = 9999))
         assertTrue(repo.isCloudIdentitySnapshotCurrent(s1))
         assertEquals(s1.generation, repo.snapshotCloudIdentitySession()!!.generation)
         repo.cloudHttpTransportForTest = null
@@ -776,13 +776,13 @@ class CloudIdentityPrivacyRegressionTest {
         val baseB = "https://mirror-b.example.com"
 
         // 单次 A->B（默认 -> B）：真实换址推进 +1
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseB)
         )
         assertEquals(gen0 + 1, repo.snapshotCloudIdentitySession()!!.generation)
 
         // B -> A（自定义网关）：再 +1；此时快照 apiBaseUrl 应为 A
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseA)
         )
         val sA1 = repo.snapshotCloudIdentitySession()!!
@@ -790,12 +790,12 @@ class CloudIdentityPrivacyRegressionTest {
         assertEquals(baseA, sA1.apiBaseUrl)
 
         // reset：A -> 默认（真实变化）+1，sA1 失效
-        repo.resetNetworkProxyConfig()
+        repo.campusServicesRepository.resetNetworkProxyConfig()
         assertEquals(gen0 + 3, repo.snapshotCloudIdentitySession()!!.generation)
         assertFalse(repo.isCloudIdentitySnapshotCurrent(sA1))
 
         // reset -> set 回到 A（ABA 等价序列）：base 复原但世代再 +1，绝不可复活 sA1
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseA)
         )
         val sA2 = repo.snapshotCloudIdentitySession()!!
@@ -804,24 +804,24 @@ class CloudIdentityPrivacyRegressionTest {
         assertFalse(repo.isCloudIdentitySnapshotCurrent(sA1))
 
         // A -> B -> A 两次真实换址：共推进两代
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseB)
         )
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseA)
         )
         assertEquals(gen0 + 6, repo.snapshotCloudIdentitySession()!!.generation)
 
         // 同值重复 set：世代不得推进
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseA)
         )
         assertEquals(gen0 + 6, repo.snapshotCloudIdentitySession()!!.generation)
 
         // reset（A -> 默认）：+1；已在默认网关时再 reset：生效值不变，世代不推进
-        repo.resetNetworkProxyConfig()
+        repo.campusServicesRepository.resetNetworkProxyConfig()
         assertEquals(gen0 + 7, repo.snapshotCloudIdentitySession()!!.generation)
-        repo.resetNetworkProxyConfig()
+        repo.campusServicesRepository.resetNetworkProxyConfig()
         assertEquals(gen0 + 7, repo.snapshotCloudIdentitySession()!!.generation)
         repo.cloudHttpTransportForTest = null
     }
@@ -838,7 +838,7 @@ class CloudIdentityPrivacyRegressionTest {
             }
         }
         repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
-        val baseA = repo.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl
+        val baseA = repo.campusServicesRepository.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl
         val generationBefore = repo.snapshotCloudIdentitySession()!!.generation
         val barrier = ArmedBarrier()
         armOneShotCommitBarrier(repo, barrier)
@@ -848,19 +848,19 @@ class CloudIdentityPrivacyRegressionTest {
 
         // A->B->A 两次真实换址：整段序列不得插入"复核→写入"临界区
         val mutation = async(Dispatchers.IO) {
-            repo.updateNetworkProxyConfig(
+            repo.campusServicesRepository.updateNetworkProxyConfig(
                 cn.edu.haut.campus.core.model.NetworkProxyConfig(
                     customCloudApiBaseUrl = "https://mirror-b2.example.com"
                 )
             )
-            repo.updateNetworkProxyConfig(
+            repo.campusServicesRepository.updateNetworkProxyConfig(
                 cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseA)
             )
         }
         delay(800)
         assertFalse("base-url ABA 在提交屏障持有期间必须整体阻塞", mutation.isCompleted)
         assertEquals(generationBefore, repo.snapshotCloudIdentitySession()!!.generation)
-        assertEquals(baseA, repo.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl)
+        assertEquals(baseA, repo.campusServicesRepository.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl)
 
         barrier.release.complete(Unit)
         withTimeout(10_000) { syncJob.await() }

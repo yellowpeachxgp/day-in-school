@@ -40,8 +40,8 @@ class SettingsAcademicViewModel(
             }
         }
         viewModelScope.launch { repository.termRepository.calendarOverridesFlow.collectLatest { v -> mutableUiState.update { it.copy(calendarOverrides = v) } } }
-        viewModelScope.launch { repository.preferencesFlow.collectLatest { v -> mutableUiState.update { it.copy(prefs = v) } } }
-        viewModelScope.launch { repository.activeReminderTasksFlow.collectLatest { v -> mutableUiState.update { it.copy(activeReminderTasks = v) } } }
+        viewModelScope.launch { repository.campusServicesRepository.preferencesFlow.collectLatest { v -> mutableUiState.update { it.copy(prefs = v) } } }
+        viewModelScope.launch { repository.campusServicesRepository.activeReminderTasksFlow.collectLatest { v -> mutableUiState.update { it.copy(activeReminderTasks = v) } } }
     }
 
     override suspend fun selectCurrentTerm(termId: String) = repository.termRepository.selectCurrentTerm(termId)
@@ -49,9 +49,9 @@ class SettingsAcademicViewModel(
     override suspend fun saveCalendarOverride(override: CalendarOverride) = repository.termRepository.saveCalendarOverride(override)
     override suspend fun updatePeriodTime(periodTime: PeriodTime) = repository.termRepository.updatePeriodTime(periodTime)
     override suspend fun updateAllWidgetDefaults(compact: Boolean?, privacyMode: Boolean?) =
-        repository.updateAllWidgetDefaults(compact, privacyMode)
+        repository.campusServicesRepository.updateAllWidgetDefaults(compact, privacyMode)
     override suspend fun updateReminderGlobalConfig(transform: (ReminderGlobalConfig) -> ReminderGlobalConfig) =
-        repository.updateReminderGlobalConfig(transform)
+        repository.campusServicesRepository.updateReminderGlobalConfig(transform)
     override suspend fun reconcileNow(reason: String, forceRescheduleAlarms: Boolean, now: Instant): ReconcileReport =
         reminderCoordinator.reconcileNow(reason, forceRescheduleAlarms, now)
     override suspend fun triggerTestReminder(): Boolean = reminderCoordinator.triggerTestReminder()

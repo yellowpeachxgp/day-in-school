@@ -28,7 +28,7 @@ class EmptyClassroomViewModel(
         viewModelScope.launch { repository.termRepository.periodTimesFlow.collectLatest { value -> mutableUiState.update { it.copy(periodTimes = value) } } }
         viewModelScope.launch { repository.termRepository.calendarOverridesFlow.collectLatest { value -> mutableUiState.update { it.copy(calendarOverrides = value) } } }
         viewModelScope.launch { repository.timetableRepository.occurrenceOverridesFlow.collectLatest { value -> mutableUiState.update { it.copy(occurrenceOverrides = value) } } }
-        viewModelScope.launch { repository.preferencesFlow.collectLatest { value -> mutableUiState.update { it.copy(prefs = value) } } }
+        viewModelScope.launch { repository.campusServicesRepository.preferencesFlow.collectLatest { value -> mutableUiState.update { it.copy(prefs = value) } } }
     }
 
     companion object {

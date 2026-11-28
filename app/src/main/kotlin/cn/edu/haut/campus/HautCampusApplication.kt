@@ -97,7 +97,7 @@ class HautCampusApplication : Application() {
                             }.getOrDefault(false)
                         }
                         val utilitySampled = runCatching {
-                            active.repository.performPeriodicUtilitySampleIfEligible()
+                            active.repository.campusServicesRepository.performPeriodicUtilitySampleIfEligible()
                         }.getOrDefault(false)
                         if (academicHealthy || utilitySampled) {
                             WidgetRefreshCoordinator.requestImmediateRefreshAll(this@HautCampusApplication)

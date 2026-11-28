@@ -119,7 +119,7 @@ fun ImporterScreen(
     val periodTimes by repository.termRepository.periodTimesFlow.collectAsState(initial = emptyList())
     val unscheduledCourses by repository.timetableRepository.unscheduledCoursesFlow.collectAsState(initial = emptyList())
     val audits by repository.importAuditsFlow.collectAsState(initial = emptyList())
-    val prefs by repository.preferencesFlow.collectAsState(initial = AppPreferencesState())
+    val prefs by repository.campusServicesRepository.preferencesFlow.collectAsState(initial = AppPreferencesState())
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0: 统一认证, 1: 网页登录, 2: 文件与 CSV
     var diffPreview by remember { mutableStateOf<ImportDiffPreview?>(null) }

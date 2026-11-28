@@ -62,12 +62,6 @@ class CampusRepositorySplitCharacterizationTest {
         val expectedPublicMethods = listOf(
             "requireActiveSession",
             "registerBeforeWipeHook",
-            "observeReminderTasksInWindow",
-            "reminderDao",
-            "utilityAndFocusDao",
-            "utilityAccountSecureStore",
-            "completeOnboarding",
-            "resetOnboardingForGuide",
             "setAutoSyncEnabled",
             "saveAuthorizedSyncCredentials",
             "applyLiveSyncData",
@@ -79,26 +73,6 @@ class CampusRepositorySplitCharacterizationTest {
             "saveLibrarySeatCredentialsAndLogin",
             "fetchLibrarySeatOverview",
             "executeLibrarySeatAction",
-            "setUseDynamicColor",
-            "setThemeMode",
-            "setUiDesignStyle",
-            "applyCuratedThemePreset",
-            "setThemePalette",
-            "saveCustomWallpaperTheme",
-            "saveExtractedDesktopSwatches",
-            "updateWallpaperVisualParams",
-            "resetWallpaperVisualParams",
-            "clearCustomWallpaperTheme",
-            "updateHomeCardLayout",
-            "resetHomeCardLayout",
-            "getActiveThemeAccentArgb",
-            "setAutoCheckUpdateEnabled",
-            "getNetworkProxyConfigSnapshot",
-            "updateNetworkProxyConfig",
-            "resetNetworkProxyConfig",
-            "saveCustomChannelUrl",
-            "saveCustomClubGroupNumber",
-            "refreshCampusCommunityContent",
             "refreshCampusMomentsSnapshot",
             "publishMomentsPost",
             "addMomentsComment",
@@ -118,41 +92,7 @@ class CampusRepositorySplitCharacterizationTest {
             "deleteMomentsBookListing",
             "upsertAntiLostTag",
             "reportAntiLostTagFound",
-            "setTimelineZoomScale",
-            "saveWidgetConfig",
-            "getWidgetConfigOrDefault",
-            "updateAllWidgetDefaults",
-            "getReminderConfigSnapshot",
-            "getReminderEventOverridesSnapshot",
-            "updateReminderGlobalConfig",
-            "upsertReminderEventOverride",
-            "removeReminderEventOverride",
-            "appendReminderDiagnosticLog",
-            "setCampusServiceFeatureFlag",
-            "setAllowUnverifiedUtilityTransport",
-            "setMealRecommendEnabled",
-            "isMealRecommendEnabledSnapshot",
-            "getLastMealRecommendBlockKeySnapshot",
-            "markMealRecommendNotified",
-            "getCanteenDishReviewsSnapshot",
-            "saveCanteenDishReview",
-            "deleteCanteenDishReview",
-            "setSelectedFocusMinutes",
-            "readUtilityAccountResult",
-            "saveAndRefreshOnlineUtilities",
-            "performPeriodicUtilitySampleIfEligible",
-            "updateUtilityNotificationConfig",
-            "notifyDailyUtilitySummaryIfEligible",
-            "sendTestUtilityNotification",
-            "updateOnlineRoomCampus",
-            "clearUtilityAccountAndOnlineCache",
-            "saveUtilityMeter",
-            "deleteUtilityMeter",
-            "addUtilityReading",
-            "deleteUtilityReading",
             "wipeAllPersonalData",
-            "setSelectedCampusId",
-            "saveCustomCampusZonesJson",
             "snapshotCloudIdentitySession",
             "isCloudIdentitySnapshotCurrent",
             "saveVerifiedXpeachCloudAccount",
@@ -185,12 +125,9 @@ class CampusRepositorySplitCharacterizationTest {
             "unbindXiaomiPhone",
             "removeXiaomiAccount",
             "syncXiaomiExpressPackages",
-            "fetchXiaomiParcelDetail",
-            "ensureDefaultReferencePluginsInstalled",
-            "upsertExtensionPlugin",
-            "removeExtensionPlugin"
+            "fetchXiaomiParcelDetail"
         )
-        assertEquals(129, expectedPublicMethods.distinct().size)
+        assertEquals(66, expectedPublicMethods.distinct().size)
         val missingMethods = expectedPublicMethods.filterNot { hasSourceApiName(it) }
         assertEquals("CampusRepository 公开实例方法不得减少", emptyList<String>(), missingMethods)
 
@@ -206,24 +143,13 @@ class CampusRepositorySplitCharacterizationTest {
             "setOnScheduleOrPolicyChangedListener",
             "getOnBeforeWipePersonalDataHook",
             "setOnBeforeWipePersonalDataHook",
-            "getPreferencesFlow",
-            "getWidgetConfigsFlow",
             "getImportAuditsFlow",
-            "getActiveReminderTasksFlow",
-            "getReminderEventOverridesFlow",
-            "getUtilityDailySamplesFlow",
-            "getUtilityOnlineRoomsFlow",
-            "getUtilityMetersFlow",
-            "getUtilityReadingsFlow",
-            "getActiveFocusSessionFlow",
-            "getCompletedFocusSessionsFlow",
             "getCloudIdentityBindingFlow",
             "getAllLibraryBookingPlansForAuditFlow",
             "getUnattributedLegacyBookingPlansFlow",
             "getLibraryBookingPlansFlow",
             "getParcelItemsFlow",
-            "getParcelSourceConnectionsFlow",
-            "getInstalledExtensionPluginsFlow"
+            "getParcelSourceConnectionsFlow"
         )
         val missingAccessors = expectedAccessors.filterNot { it in declaredNames }
         assertEquals("CampusRepository 公开实例属性访问器不得减少", emptyList<String>(), missingAccessors)
@@ -346,7 +272,7 @@ class CampusRepositorySplitCharacterizationTest {
         val grades = repo.gradesRepository.gradeAttemptsFlow.first()
         val profile = repo.gradesRepository.studentProfileFlow.first()
         val exams = repo.examRepository.examSchedulesFlow.first()
-        val prefs = repo.preferencesFlow.first()
+        val prefs = repo.campusServicesRepository.preferencesFlow.first()
         val snapshot = buildString {
             append("term=").append(
                 listOf(
@@ -438,7 +364,7 @@ class CampusRepositorySplitCharacterizationTest {
         )
 
         assertEquals(listOf("ga_new"), repo.gradesRepository.gradeAttemptsFlow.first().map { it.id })
-        val prefs = repo.preferencesFlow.first()
+        val prefs = repo.campusServicesRepository.preferencesFlow.first()
         assertEquals(null, prefs.officialGpaValuePlain)
         assertEquals(null, prefs.officialGpaNote)
         assertEquals(true, prefs.hasCompletedOnboarding)

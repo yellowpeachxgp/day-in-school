@@ -50,16 +50,16 @@ class SettingsHomeViewModel(
         launchSessionCollect(repository.timetableRepository.buildingsFlow) { v -> mutableUiState.update { it.copy(buildings = v) } }
         launchSessionCollect(repository.importAuditsFlow) { v -> mutableUiState.update { it.copy(importAudits = v) } }
         launchSessionCollect(repository.examRepository.examSchedulesFlow) { v -> mutableUiState.update { it.copy(examSchedules = v) } }
-        launchSessionCollect(repository.preferencesFlow) { v -> mutableUiState.update { it.copy(prefs = v) } }
-        launchSessionCollect(repository.activeFocusSessionFlow) { v -> mutableUiState.update { it.copy(activeFocusSession = v) } }
-        launchSessionCollect(repository.completedFocusSessionsFlow) { v -> mutableUiState.update { it.copy(completedFocusSessions = v) } }
-        launchSessionCollect(repository.utilityOnlineRoomsFlow) { v -> mutableUiState.update { it.copy(onlineRooms = v) } }
-        launchSessionCollect(repository.utilityMetersFlow) { v -> mutableUiState.update { it.copy(utilityMeters = v) } }
-        launchSessionCollect(repository.utilityReadingsFlow) { v -> mutableUiState.update { it.copy(utilityReadings = v) } }
+        launchSessionCollect(repository.campusServicesRepository.preferencesFlow) { v -> mutableUiState.update { it.copy(prefs = v) } }
+        launchSessionCollect(repository.campusServicesRepository.activeFocusSessionFlow) { v -> mutableUiState.update { it.copy(activeFocusSession = v) } }
+        launchSessionCollect(repository.campusServicesRepository.completedFocusSessionsFlow) { v -> mutableUiState.update { it.copy(completedFocusSessions = v) } }
+        launchSessionCollect(repository.campusServicesRepository.utilityOnlineRoomsFlow) { v -> mutableUiState.update { it.copy(onlineRooms = v) } }
+        launchSessionCollect(repository.campusServicesRepository.utilityMetersFlow) { v -> mutableUiState.update { it.copy(utilityMeters = v) } }
+        launchSessionCollect(repository.campusServicesRepository.utilityReadingsFlow) { v -> mutableUiState.update { it.copy(utilityReadings = v) } }
         launchSessionCollect(repository.libraryBookingPlansFlow) { v -> mutableUiState.update { it.copy(libraryBookingPlans = v) } }
         launchSessionCollect(repository.cloudIdentityBindingFlow) { v -> mutableUiState.update { it.copy(cloudBinding = v) } }
         launchSessionCollect(repository.parcelItemsFlow) { v -> mutableUiState.update { it.copy(parcelItems = v) } }
-        launchSessionCollect(repository.installedExtensionPluginsFlow) { v -> mutableUiState.update { it.copy(extensionPlugins = v) } }
+        launchSessionCollect(repository.campusServicesRepository.installedExtensionPluginsFlow) { v -> mutableUiState.update { it.copy(extensionPlugins = v) } }
     }
 
     fun onAction(action: SettingsHomeUiAction) {

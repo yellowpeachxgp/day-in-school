@@ -124,7 +124,7 @@ class CampusRepository internal constructor(
     val timetableRepository = TimetableRepository(repositoryEnvironment, termRepository)
     private val momentsRuntimePort = object : MomentsRuntimePort {
         override val preferencesFlow: Flow<AppPreferencesState>
-            get() = this@CampusRepository.preferencesFlow
+            get() = this@CampusRepository.campusServicesRepository.preferencesFlow
         override val studentProfileFlow: Flow<StudentProfile?>
             get() = this@CampusRepository.gradesRepository.studentProfileFlow
 
@@ -137,7 +137,7 @@ class CampusRepository internal constructor(
     private val momentsRepository = MomentsRepository(repositoryEnvironment, momentsRuntimePort)
     private val campusServicesRuntimePort = object : CampusServicesRuntimePort {
         override val preferencesFlow: Flow<AppPreferencesState>
-            get() = this@CampusRepository.preferencesFlow
+            get() = this@CampusRepository.campusServicesRepository.preferencesFlow
         override val activeSessionGeneration: Long?
             get() = this@CampusRepository.activeSessionGeneration
 
@@ -215,7 +215,7 @@ class CampusRepository internal constructor(
 
     private val cloudIdentityRuntimePort = object : CloudIdentityRuntimePort {
         override val preferencesFlow: Flow<AppPreferencesState>
-            get() = this@CampusRepository.preferencesFlow
+            get() = this@CampusRepository.campusServicesRepository.preferencesFlow
 
         override fun launchCloudSync() {
             repoScope.launch { runCatching { syncWithCampusCloud() } }
@@ -241,7 +241,7 @@ class CampusRepository internal constructor(
 
     private val syncOrchestratorRuntimePort = object : SyncOrchestratorRuntimePort {
         override val preferencesFlow: Flow<AppPreferencesState>
-            get() = this@CampusRepository.preferencesFlow
+            get() = this@CampusRepository.campusServicesRepository.preferencesFlow
 
         override fun cloudHttpTransportForTest(): CloudHttpTransportForTest? =
             this@CampusRepository.cloudHttpTransportForTest
@@ -365,55 +365,12 @@ class CampusRepository internal constructor(
         }
     }
 
-    val preferencesFlow: Flow<AppPreferencesState> =
-        campusServicesRepository.preferencesFlow
-
-    val widgetConfigsFlow: Flow<List<WidgetInstanceConfig>> =
-        campusServicesRepository.widgetConfigsFlow
-
     val importAuditsFlow: Flow<List<ImportAudit>> =
         dao.observeImportAudits().map { list -> list.map { it.toDomain() } }
-
-    val activeReminderTasksFlow: Flow<List<ReminderTaskDomain>> =
-        campusServicesRepository.activeReminderTasksFlow
-
-    val reminderEventOverridesFlow: Flow<List<ReminderEventOverride>> =
-        campusServicesRepository.reminderEventOverridesFlow
-
-    fun observeReminderTasksInWindow(windowStartMs: Long, windowEndMs: Long): Flow<List<ReminderTaskDomain>> =
-        campusServicesRepository.observeReminderTasksInWindow(windowStartMs, windowEndMs)
-
-    fun reminderDao(): ReminderDao = campusServicesRepository.reminderDao()
-    fun utilityAndFocusDao(): UtilityAndFocusDao = campusServicesRepository.utilityAndFocusDao()
-    fun utilityAccountSecureStore(): UtilityAccountSecureStore = campusServicesRepository.utilityAccountSecureStore()
-
-    val utilityDailySamplesFlow: Flow<List<UtilityDailySample>> =
-        campusServicesRepository.utilityDailySamplesFlow
-
-    val utilityOnlineRoomsFlow: Flow<List<UtilityOnlineRoomDomain>> =
-        campusServicesRepository.utilityOnlineRoomsFlow
-
-    val utilityMetersFlow: Flow<List<UtilityMeterDomain>> =
-        campusServicesRepository.utilityMetersFlow
-
-    val utilityReadingsFlow: Flow<List<UtilityReadingDomain>> =
-        campusServicesRepository.utilityReadingsFlow
-
-    val activeFocusSessionFlow: Flow<FocusSessionDomain?> =
-        campusServicesRepository.activeFocusSessionFlow
-
-    val completedFocusSessionsFlow: Flow<List<FocusSessionDomain>> =
-        campusServicesRepository.completedFocusSessionsFlow
 
     private suspend fun notifyScheduleOrPolicyChanged(reason: String) {
         runCatching { onScheduleOrPolicyChangedListener?.invoke(reason) }
     }
-
-    suspend fun completeOnboarding() =
-        campusServicesRepository.completeOnboarding()
-
-    suspend fun resetOnboardingForGuide() =
-        campusServicesRepository.resetOnboardingForGuide()
 
     /**
      * 单次「恢复上课」的结构化结果（[restoreCanceledOccurrence] 适配器返回值）：
@@ -614,93 +571,6 @@ class CampusRepository internal constructor(
     ): Result<LibrarySeatActionOutcome> =
         librarySeatRepository.executeLibrarySeatAction(action, bookingId)
 
-    suspend fun setUseDynamicColor(enabled: Boolean) =
-        campusServicesRepository.setUseDynamicColor(enabled)
-
-    suspend fun setThemeMode(mode: String) =
-        campusServicesRepository.setThemeMode(mode)
-
-    suspend fun setUiDesignStyle(styleKey: String) =
-        campusServicesRepository.setUiDesignStyle(styleKey)
-
-    suspend fun applyCuratedThemePreset(
-        designStyleKey: String,
-        paletteKey: String,
-        clearWallpaper: Boolean = false
-    ) = campusServicesRepository.applyCuratedThemePreset(
-        designStyleKey = designStyleKey,
-        paletteKey = paletteKey,
-        clearWallpaper = clearWallpaper
-    )
-
-    suspend fun setThemePalette(paletteKey: String, customSeedArgb: Long? = null) =
-        campusServicesRepository.setThemePalette(paletteKey, customSeedArgb)
-
-    suspend fun saveCustomWallpaperTheme(
-        localPath: String,
-        primarySeedArgb: Long,
-        extractedSwatches: List<Long>,
-        enableLiquidGlass: Boolean = false
-    ) = campusServicesRepository.saveCustomWallpaperTheme(
-        localPath = localPath,
-        primarySeedArgb = primarySeedArgb,
-        extractedSwatches = extractedSwatches,
-        enableLiquidGlass = enableLiquidGlass
-    )
-
-    suspend fun saveExtractedDesktopSwatches(
-        primarySeedArgb: Long,
-        extractedSwatches: List<Long>
-    ) = campusServicesRepository.saveExtractedDesktopSwatches(primarySeedArgb, extractedSwatches)
-
-    suspend fun updateWallpaperVisualParams(
-        alpha: Float? = null,
-        blurDp: Float? = null,
-        cardAlpha: Float? = null
-    ) = campusServicesRepository.updateWallpaperVisualParams(alpha, blurDp, cardAlpha)
-
-    suspend fun resetWallpaperVisualParams() =
-        campusServicesRepository.resetWallpaperVisualParams()
-
-    suspend fun clearCustomWallpaperTheme() =
-        campusServicesRepository.clearCustomWallpaperTheme()
-
-    suspend fun updateHomeCardLayout(
-        order: List<String>,
-        hidden: Set<String>,
-        fullWidth: Set<String>
-    ) = campusServicesRepository.updateHomeCardLayout(order, hidden, fullWidth)
-
-    suspend fun resetHomeCardLayout() =
-        campusServicesRepository.resetHomeCardLayout()
-
-    suspend fun getActiveThemeAccentArgb(): Int =
-        campusServicesRepository.getActiveThemeAccentArgb()
-
-    suspend fun setAutoCheckUpdateEnabled(enabled: Boolean) =
-        campusServicesRepository.setAutoCheckUpdateEnabled(enabled)
-
-    suspend fun getNetworkProxyConfigSnapshot(): NetworkProxyConfig =
-        campusServicesRepository.getNetworkProxyConfigSnapshot()
-
-    suspend fun updateNetworkProxyConfig(config: NetworkProxyConfig) =
-        campusServicesRepository.updateNetworkProxyConfig(config)
-
-    suspend fun resetNetworkProxyConfig() =
-        campusServicesRepository.resetNetworkProxyConfig()
-
-    suspend fun saveCustomChannelUrl(channelId: String, inviteUrl: String) =
-        campusServicesRepository.saveCustomChannelUrl(channelId, inviteUrl)
-
-    suspend fun saveCustomClubGroupNumber(clubId: String, groupNumber: String) =
-        campusServicesRepository.saveCustomClubGroupNumber(clubId, groupNumber)
-
-    /**
-     * 拉取最新校园频道与学生社团名录；行为委托 CampusServicesRepository，语义不变。
-     */
-    suspend fun refreshCampusCommunityContent(): Result<cn.edu.haut.campus.core.model.CampusCommunityCloudCatalog> =
-        campusServicesRepository.refreshCampusCommunityContent()
-
     /**
      * 刷新校园互助广场云端快照；行为委托 MomentsRepository，语义不变。
      */
@@ -881,166 +751,11 @@ class CampusRepository internal constructor(
         message = message
     )
 
-    suspend fun setTimelineZoomScale(scale: Float) =
-        campusServicesRepository.setTimelineZoomScale(scale)
-
-    suspend fun saveWidgetConfig(config: WidgetInstanceConfig) =
-        campusServicesRepository.saveWidgetConfig(config)
-
-    suspend fun getWidgetConfigOrDefault(appWidgetId: Int, defaultType: cn.edu.haut.campus.core.model.WidgetType): WidgetInstanceConfig =
-        campusServicesRepository.getWidgetConfigOrDefault(appWidgetId, defaultType)
-
-    suspend fun updateAllWidgetDefaults(
-        compact: Boolean? = null,
-        privacyMode: Boolean? = null
-    ) = campusServicesRepository.updateAllWidgetDefaults(compact, privacyMode)
-
-    suspend fun getReminderConfigSnapshot(): ReminderGlobalConfig =
-        campusServicesRepository.getReminderConfigSnapshot()
-
-    suspend fun getReminderEventOverridesSnapshot(): List<ReminderEventOverride> =
-        campusServicesRepository.getReminderEventOverridesSnapshot()
-
-    suspend fun updateReminderGlobalConfig(transform: (ReminderGlobalConfig) -> ReminderGlobalConfig) =
-        campusServicesRepository.updateReminderGlobalConfig(transform)
-
-    suspend fun upsertReminderEventOverride(override: ReminderEventOverride) =
-        campusServicesRepository.upsertReminderEventOverride(override)
-
-    suspend fun removeReminderEventOverride(scopeKey: String) =
-        campusServicesRepository.removeReminderEventOverride(scopeKey)
-
-    suspend fun appendReminderDiagnosticLog(message: String, reconcileSummary: String? = null) =
-        campusServicesRepository.appendReminderDiagnosticLog(message, reconcileSummary)
-
-    suspend fun setCampusServiceFeatureFlag(
-        utilitiesEnabled: Boolean? = null,
-        libraryNativeEnabled: Boolean? = null,
-        librarySeatEnabled: Boolean? = null,
-        focusEnabled: Boolean? = null,
-        showTodayFocusQuickPill: Boolean? = null,
-        timetableInterchangeEnabled: Boolean? = null
-    ) = campusServicesRepository.setCampusServiceFeatureFlag(
-        utilitiesEnabled = utilitiesEnabled,
-        libraryNativeEnabled = libraryNativeEnabled,
-        librarySeatEnabled = librarySeatEnabled,
-        focusEnabled = focusEnabled,
-        showTodayFocusQuickPill = showTodayFocusQuickPill,
-        timetableInterchangeEnabled = timetableInterchangeEnabled
-    )
-
-    suspend fun setAllowUnverifiedUtilityTransport(allowed: Boolean) =
-        campusServicesRepository.setAllowUnverifiedUtilityTransport(allowed)
-
-    suspend fun setMealRecommendEnabled(enabled: Boolean) =
-        campusServicesRepository.setMealRecommendEnabled(enabled)
-
-    suspend fun isMealRecommendEnabledSnapshot(): Boolean =
-        campusServicesRepository.isMealRecommendEnabledSnapshot()
-
-    suspend fun getLastMealRecommendBlockKeySnapshot(): String? =
-        campusServicesRepository.getLastMealRecommendBlockKeySnapshot()
-
-    suspend fun markMealRecommendNotified(blockKey: String) =
-        campusServicesRepository.markMealRecommendNotified(blockKey)
-
-    suspend fun getCanteenDishReviewsSnapshot(): List<cn.edu.haut.campus.core.domain.CanteenDishReview> =
-        campusServicesRepository.getCanteenDishReviewsSnapshot()
-
-    suspend fun saveCanteenDishReview(
-        canteenBuildingId: String,
-        dishName: String,
-        stallLocation: String = "",
-        priceYuan: Int? = null,
-        stars: Int,
-        tags: List<String> = emptyList(),
-        comment: String = ""
-    ) = campusServicesRepository.saveCanteenDishReview(
-        canteenBuildingId = canteenBuildingId,
-        dishName = dishName,
-        stallLocation = stallLocation,
-        priceYuan = priceYuan,
-        stars = stars,
-        tags = tags,
-        comment = comment
-    )
-
-    suspend fun deleteCanteenDishReview(canteenBuildingId: String, dishName: String) =
-        campusServicesRepository.deleteCanteenDishReview(canteenBuildingId, dishName)
-
-    suspend fun setSelectedFocusMinutes(minutes: Int) =
-        campusServicesRepository.setSelectedFocusMinutes(minutes)
-
-    fun readUtilityAccountResult(): UtilityAccountReadResult =
-        campusServicesRepository.readUtilityAccountResult()
-
-    /**
-     * 在线查询本人已绑定房间水电并同步缓存；行为委托 CampusServicesRepository，语义不变。
-     */
-    suspend fun saveAndRefreshOnlineUtilities(
-        rawAccount: String? = null,
-        allowUnverified: Boolean = false
-    ): Result<List<OnlineUtilityRoomSnapshot>> = campusServicesRepository.saveAndRefreshOnlineUtilities(
-        rawAccount = rawAccount,
-        allowUnverified = allowUnverified
-    )
-
-    suspend fun performPeriodicUtilitySampleIfEligible(
-        nowEpochMs: Long = System.currentTimeMillis()
-    ): Boolean = campusServicesRepository.performPeriodicUtilitySampleIfEligible(nowEpochMs)
-
-    suspend fun updateUtilityNotificationConfig(
-        enabled: Boolean? = null,
-        dailyHour: Int? = null,
-        lowBalanceThreshold: Float? = null
-    ) = campusServicesRepository.updateUtilityNotificationConfig(enabled, dailyHour, lowBalanceThreshold)
-
-    suspend fun notifyDailyUtilitySummaryIfEligible(
-        nowEpochMs: Long = System.currentTimeMillis()
-    ): Boolean = campusServicesRepository.notifyDailyUtilitySummaryIfEligible(nowEpochMs)
-
-    suspend fun sendTestUtilityNotification(
-        nowEpochMs: Long = System.currentTimeMillis()
-    ): Boolean = campusServicesRepository.sendTestUtilityNotification(nowEpochMs)
-
-    suspend fun updateOnlineRoomCampus(roomId: String, campusCode: String?) =
-        campusServicesRepository.updateOnlineRoomCampus(roomId, campusCode)
-
-    suspend fun clearUtilityAccountAndOnlineCache() =
-        campusServicesRepository.clearUtilityAccountAndOnlineCache()
-
-    suspend fun saveUtilityMeter(
-        name: String,
-        campusName: String,
-        roomName: String,
-        unit: String,
-        lowThreshold: Double
-    ) = campusServicesRepository.saveUtilityMeter(name, campusName, roomName, unit, lowThreshold)
-
-    suspend fun deleteUtilityMeter(meterId: String) =
-        campusServicesRepository.deleteUtilityMeter(meterId)
-
-    suspend fun addUtilityReading(
-        meterId: String,
-        value: Double,
-        topUpValue: Double = 0.0,
-        note: String = ""
-    ) = campusServicesRepository.addUtilityReading(meterId, value, topUpValue, note)
-
-    suspend fun deleteUtilityReading(readingId: String) =
-        campusServicesRepository.deleteUtilityReading(readingId)
-
     /**
      * 完全清除本地个人课程、成绩、导入审计、水电账号与历史、自习专注及学校网页会话（保留公开的校区建筑字典与节次模板）。
      */
     suspend fun wipeAllPersonalData() =
         profileDataWiper.wipeAllPersonalData()
-
-    suspend fun setSelectedCampusId(campusId: String) =
-        campusServicesRepository.setSelectedCampusId(campusId)
-
-    suspend fun saveCustomCampusZonesJson(json: String) =
-        campusServicesRepository.saveCustomCampusZonesJson(json)
 
     // --- XPEACH SSO Cloud Account & Wallet Binding (Optional; Zero-SSO Local Mode Preserved) ---
     val cloudIdentityBindingFlow: Flow<CloudIdentityBindingEntity?> =
@@ -1115,7 +830,7 @@ class CampusRepository internal constructor(
     // --- Dual-Engine Library Reservation Plans (ADR-005 Dynamic Target T: T-30m / T-5m / T) ---
     private val libraryBookingRuntimePort = object : LibraryBookingRuntimePort {
         override val preferencesFlow: Flow<AppPreferencesState>
-            get() = this@CampusRepository.preferencesFlow
+            get() = this@CampusRepository.campusServicesRepository.preferencesFlow
 
         override val repoScope: CoroutineScope
             get() = this@CampusRepository.repoScope
@@ -1370,17 +1085,6 @@ class CampusRepository internal constructor(
         parcelHubRepository.fetchXiaomiParcelDetail(parcelId)
 
     // --- Unified Extension Plugins (dis-extension/v2 + dis-campus-plugin/v1) ---
-    val installedExtensionPluginsFlow: Flow<List<InstalledExtensionPluginEntity>> =
-        campusServicesRepository.installedExtensionPluginsFlow
-
-    suspend fun ensureDefaultReferencePluginsInstalled() =
-        campusServicesRepository.ensureDefaultReferencePluginsInstalled()
-
-    suspend fun upsertExtensionPlugin(entity: InstalledExtensionPluginEntity) =
-        campusServicesRepository.upsertExtensionPlugin(entity)
-
-    suspend fun removeExtensionPlugin(pluginId: String) =
-        campusServicesRepository.removeExtensionPlugin(pluginId)
 
     companion object {
         private const val LOG_TAG = "CampusRepository"

@@ -16,11 +16,11 @@ class RepositoryDormUtilityStatusPort(
     private val repository: CampusRepository,
 ) : DormUtilityStatusPort {
     override fun reminders(): Flow<List<DormUtilityReminder>> = combine(
-        repository.utilityOnlineRoomsFlow,
-        repository.utilityMetersFlow,
-        repository.utilityReadingsFlow,
-        repository.utilityDailySamplesFlow,
-        repository.preferencesFlow,
+        repository.campusServicesRepository.utilityOnlineRoomsFlow,
+        repository.campusServicesRepository.utilityMetersFlow,
+        repository.campusServicesRepository.utilityReadingsFlow,
+        repository.campusServicesRepository.utilityDailySamplesFlow,
+        repository.campusServicesRepository.preferencesFlow,
     ) { onlineRooms, meters, readings, dailySamples, prefs ->
         val threshold = prefs.utilityLowBalanceThreshold.toDouble()
         val online = onlineRooms.flatMap { room ->

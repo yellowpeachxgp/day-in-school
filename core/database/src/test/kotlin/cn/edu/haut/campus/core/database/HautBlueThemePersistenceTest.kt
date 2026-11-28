@@ -143,10 +143,10 @@ class HautBlueThemePersistenceTest {
     @Test
     fun freshInstallDefaultsToHautBlueExactSeed() = runBlocking {
         val repo = newRepository("fresh", restartStore())
-        val state = repo.preferencesFlow.first()
+        val state = repo.campusServicesRepository.preferencesFlow.first()
         assertEquals("HAUT_BLUE", state.themePaletteKey)
         assertEquals(0xFF053968L, state.customThemeSeedArgb)
-        assertEquals(0xFF053968.toInt(), repo.getActiveThemeAccentArgb())
+        assertEquals(0xFF053968.toInt(), repo.campusServicesRepository.getActiveThemeAccentArgb())
         Unit
     }
 
@@ -155,24 +155,24 @@ class HautBlueThemePersistenceTest {
         // 旧版遗留 #0066CC 种子 + HAUT_BLUE 调色板 -> 迁移到 #053968
         var store = restartStore()
         writeRawPrefs(store, palette = "HAUT_BLUE", seed = 0xFF0066CCL)
-        val upgraded = newRepository("legacy_seed", store).preferencesFlow.first()
+        val upgraded = newRepository("legacy_seed", store).campusServicesRepository.preferencesFlow.first()
         assertEquals("HAUT_BLUE", upgraded.themePaletteKey)
         assertEquals(
             "Legacy #0066CC seed must migrate to #053968",
             0xFF053968L, upgraded.customThemeSeedArgb
         )
-        assertEquals(0xFF053968.toInt(), newRepository("legacy_seed2", store).getActiveThemeAccentArgb())
+        assertEquals(0xFF053968.toInt(), newRepository("legacy_seed2", store).campusServicesRepository.getActiveThemeAccentArgb())
 
         // 旧版完全没有存过 seed（仅 palette）-> 同样落到 #053968
         store = restartStore()
         writeRawPrefs(store, palette = "HAUT_BLUE", seed = null)
-        val noSeed = newRepository("no_seed", store).preferencesFlow.first()
+        val noSeed = newRepository("no_seed", store).campusServicesRepository.preferencesFlow.first()
         assertEquals(0xFF053968L, noSeed.customThemeSeedArgb)
 
         // 连 palette 都没有的史前安装 -> 默认 HAUT_BLUE + #053968
         store = restartStore()
         writeRawPrefs(store, palette = null, seed = null)
-        val pristine = newRepository("pristine", store).preferencesFlow.first()
+        val pristine = newRepository("pristine", store).campusServicesRepository.preferencesFlow.first()
         assertEquals("HAUT_BLUE", pristine.themePaletteKey)
         assertEquals(0xFF053968L, pristine.customThemeSeedArgb)
         Unit
@@ -183,25 +183,25 @@ class HautBlueThemePersistenceTest {
         // CUSTOM + 旧蓝值：保持用户存储值，不做 HAUT_BLUE 迁移
         var store = restartStore()
         writeRawPrefs(store, palette = "CUSTOM", seed = 0xFF0066CCL)
-        val customLegacy = newRepository("custom_legacy", store).preferencesFlow.first()
+        val customLegacy = newRepository("custom_legacy", store).campusServicesRepository.preferencesFlow.first()
         assertEquals("CUSTOM", customLegacy.themePaletteKey)
         assertEquals(0xFF0066CCL, customLegacy.customThemeSeedArgb)
-        assertEquals(0xFF0066CC.toInt(), newRepository("custom_legacy2", store).getActiveThemeAccentArgb())
+        assertEquals(0xFF0066CC.toInt(), newRepository("custom_legacy2", store).campusServicesRepository.getActiveThemeAccentArgb())
 
         // CUSTOM + 其他用户色
         store = restartStore()
         writeRawPrefs(store, palette = "CUSTOM", seed = 0xFF8B5CF6L)
-        val customOther = newRepository("custom_other", store).preferencesFlow.first()
+        val customOther = newRepository("custom_other", store).campusServicesRepository.preferencesFlow.first()
         assertEquals(0xFF8B5CF6L, customOther.customThemeSeedArgb)
-        assertEquals(0xFF8B5CF6.toInt(), newRepository("custom_other2", store).getActiveThemeAccentArgb())
+        assertEquals(0xFF8B5CF6.toInt(), newRepository("custom_other2", store).campusServicesRepository.getActiveThemeAccentArgb())
 
         // 非 HAUT_BLUE 预设 + 存储 seed：seed 字段保留供 CUSTOM 切换，accent 走预设色
         store = restartStore()
         writeRawPrefs(store, palette = "MINT_BREEZE", seed = 0xFF123456L)
-        val mint = newRepository("mint", store).preferencesFlow.first()
+        val mint = newRepository("mint", store).campusServicesRepository.preferencesFlow.first()
         assertEquals("MINT_BREEZE", mint.themePaletteKey)
         assertEquals(0xFF123456L, mint.customThemeSeedArgb)
-        assertEquals(0xFF10B981.toInt(), newRepository("mint2", store).getActiveThemeAccentArgb())
+        assertEquals(0xFF10B981.toInt(), newRepository("mint2", store).campusServicesRepository.getActiveThemeAccentArgb())
         Unit
     }
 
@@ -209,25 +209,25 @@ class HautBlueThemePersistenceTest {
     fun themePersistsAcrossSimulatedRepositoryRecreate() = runBlocking {
         // 写入自定义主题 -> 释放 store 后在同一文件上重建仓储（模拟重启），读回一致
         val writer = newRepository("writer", restartStore())
-        writer.setThemePalette("CUSTOM", customSeedArgb = 0xFF123456L)
+        writer.campusServicesRepository.setThemePalette("CUSTOM", customSeedArgb = 0xFF123456L)
 
         val recreated = newRepository("recreated", restartStore())
-        val state = recreated.preferencesFlow.first()
+        val state = recreated.campusServicesRepository.preferencesFlow.first()
         assertEquals("CUSTOM", state.themePaletteKey)
         assertEquals(0xFF123456L, state.customThemeSeedArgb)
-        assertEquals(0xFF123456.toInt(), recreated.getActiveThemeAccentArgb())
+        assertEquals(0xFF123456.toInt(), recreated.campusServicesRepository.getActiveThemeAccentArgb())
 
         // HAUT_BLUE 路径同样跨实例保持
         val writer2 = newRepository("writer2", restartStore())
-        writer2.setThemePalette("HAUT_BLUE")
+        writer2.campusServicesRepository.setThemePalette("HAUT_BLUE")
         val recreatedStore = restartStore()
         val repo2 = newRepository("recreated2", recreatedStore)
-        val recreated2 = repo2.preferencesFlow.first()
+        val recreated2 = repo2.campusServicesRepository.preferencesFlow.first()
         assertEquals("HAUT_BLUE", recreated2.themePaletteKey)
         // 用户在 CUSTOM 下存的 seed 字段按值保留（切回 CUSTOM 可复用），
         // 但 HAUT_BLUE 调色板下的实际 accent 必须仍是校徽深蓝
         assertEquals(0xFF123456L, recreated2.customThemeSeedArgb)
-        assertEquals(0xFF053968.toInt(), repo2.getActiveThemeAccentArgb())
+        assertEquals(0xFF053968.toInt(), repo2.campusServicesRepository.getActiveThemeAccentArgb())
         Unit
     }
 }

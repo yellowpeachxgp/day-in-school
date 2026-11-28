@@ -24,16 +24,16 @@ class CampusCommunityViewModel(
     val uiState: StateFlow<CampusCommunityUiState> = mutableUiState.asStateFlow()
 
     init {
-        viewModelScope.launch { repository.preferencesFlow.collectLatest { value -> mutableUiState.update { it.copy(prefs = value) } } }
+        viewModelScope.launch { repository.campusServicesRepository.preferencesFlow.collectLatest { value -> mutableUiState.update { it.copy(prefs = value) } } }
         viewModelScope.launch { repository.gradesRepository.studentProfileFlow.collectLatest { value -> mutableUiState.update { it.copy(studentProfile = value) } } }
     }
 
     override suspend fun refreshCampusCommunityContent(): Result<CampusCommunityCloudCatalog> =
-        repository.refreshCampusCommunityContent()
+        repository.campusServicesRepository.refreshCampusCommunityContent()
     override suspend fun saveCustomClubGroupNumber(clubId: String, groupNumber: String) =
-        repository.saveCustomClubGroupNumber(clubId, groupNumber)
+        repository.campusServicesRepository.saveCustomClubGroupNumber(clubId, groupNumber)
     override suspend fun saveCustomChannelUrl(channelId: String, inviteUrl: String) =
-        repository.saveCustomChannelUrl(channelId, inviteUrl)
+        repository.campusServicesRepository.saveCustomChannelUrl(channelId, inviteUrl)
 
     companion object {
         fun factory(repository: CampusRepository): ViewModelProvider.Factory = viewModelFactory {

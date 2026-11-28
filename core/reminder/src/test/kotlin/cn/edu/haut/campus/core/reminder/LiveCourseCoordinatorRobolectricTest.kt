@@ -281,7 +281,7 @@ class LiveCourseCoordinatorRobolectricTest {
             requireLiveAlarm(ShadowLiveTask.TICK).triggerAtTime
         )
 
-        fixture.repository.updateReminderGlobalConfig {
+        fixture.repository.campusServicesRepository.updateReminderGlobalConfig {
             it.copy(liveProgressRefreshMinutes = 10)
         }
         fixture.coordinator.reconcileNow("TEST_FREQUENCY_10", forceRescheduleAlarms = true, now = fixture.now)
@@ -304,7 +304,7 @@ class LiveCourseCoordinatorRobolectricTest {
         shadowOf(notificationManager).setNotificationsEnabled(true)
         val session = AccountSessionCoordinator.getInstance(context).initialize()
         val repository = session.repository
-        repository.updateReminderGlobalConfig {
+        repository.campusServicesRepository.updateReminderGlobalConfig {
             it.copy(
                 enabled = true,
                 classLeadMinutes = 20,

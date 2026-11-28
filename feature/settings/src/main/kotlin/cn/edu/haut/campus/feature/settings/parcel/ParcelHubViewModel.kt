@@ -28,10 +28,10 @@ class ParcelHubViewModel(
 
     init {
         launchSessionCollect(repository.parcelItemsFlow) { value -> mutableUiState.update { it.copy(parcels = value) } }
-        launchSessionCollect(repository.installedExtensionPluginsFlow) { value -> mutableUiState.update { it.copy(plugins = value) } }
+        launchSessionCollect(repository.campusServicesRepository.installedExtensionPluginsFlow) { value -> mutableUiState.update { it.copy(plugins = value) } }
     }
 
-    override suspend fun ensureDefaultReferencePluginsInstalled() = repository.ensureDefaultReferencePluginsInstalled()
+    override suspend fun ensureDefaultReferencePluginsInstalled() = repository.campusServicesRepository.ensureDefaultReferencePluginsInstalled()
     override fun getXiaomiAccounts(): List<XiaomiAccountCredential> = repository.getXiaomiAccounts()
     override suspend fun markParcelPickedUp(parcelId: String) = repository.markParcelPickedUp(parcelId)
     override suspend fun deleteParcelById(parcelId: String) = repository.deleteParcelById(parcelId)

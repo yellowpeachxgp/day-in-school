@@ -39,7 +39,7 @@ class UtilitySamplingWorker(
         return try {
             sessions.initialize()
             sessions.withActiveSession(profileId, epoch) { active ->
-                active.repository.performPeriodicUtilitySampleIfEligible()
+                active.repository.campusServicesRepository.performPeriodicUtilitySampleIfEligible()
             }
             Result.success()
         } catch (error: Exception) {
