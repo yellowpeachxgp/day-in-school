@@ -193,6 +193,7 @@ fun SettingsScreen(
     onNavigateToDorm: () -> Unit = {},
     onNavigateToTeamTime: () -> Unit = {},
     onNavigateToOpportunities: () -> Unit = {},
+    onNavigateToFacilityRadar: () -> Unit = {},
     activeSchool: SchoolProfile = SchoolDirectory.hautProfile(),
     activeProfileLabel: String = "默认账号",
     resetTrigger: Int = 0
@@ -402,6 +403,7 @@ fun SettingsScreen(
                     onNavigateToDorm = onNavigateToDorm,
                     onNavigateToTeamTime = onNavigateToTeamTime,
                     onNavigateToOpportunities = onNavigateToOpportunities,
+                    onNavigateToFacilityRadar = onNavigateToFacilityRadar,
                     onFeedback = { feedbackText = it },
                     onRefreshWidgets = { WidgetRefreshCoordinator.requestImmediateRefreshAll(context) },
                     onShowImportHistory = { showImportHistoryDialog = true },
