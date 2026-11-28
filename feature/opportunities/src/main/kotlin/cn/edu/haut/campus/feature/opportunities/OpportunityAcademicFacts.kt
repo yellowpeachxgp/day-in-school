@@ -52,8 +52,7 @@ object OpportunityAcademicFactComputer {
         attempts: List<GradeAttempt>,
         today: LocalDate
     ): Pair<RequirementSatisfaction, String> {
-        val academicYear = latestCompleteAcademicYear(attempts, today)
-            ?: return RequirementSatisfaction.UNKNOWN to "成绩库没有已完成学年的成绩记录，无法计算“无不及格科目”"
+        val academicYear = expectedCompletedAcademicYear(today)
         val rows = attempts.filter { it.academicYear == academicYear }
         if (rows.isEmpty()) {
             return RequirementSatisfaction.UNKNOWN to "成绩库没有 " + academicYear + " 学年记录，无法计算“无不及格科目”"
@@ -132,18 +131,12 @@ object OpportunityAcademicFactComputer {
     private fun satisfaction(value: Boolean): RequirementSatisfaction =
         if (value) RequirementSatisfaction.SATISFIED else RequirementSatisfaction.NOT_SATISFIED
 
-    private fun latestCompleteAcademicYear(attempts: List<GradeAttempt>, today: LocalDate): String? {
-        val years = attempts.mapNotNull { row ->
-            ACADEMIC_YEAR.matchEntire(row.academicYear)?.let { match ->
-                val start = match.groupValues[1].toInt()
-                val end = match.groupValues[2].toInt()
-                Triple(row.academicYear, start, end)
-            }
-        }
-        return years.filter { !today.isBefore(LocalDate.of(it.third, 8, 1)) }
-            .maxByOrNull { it.second }
-            ?.first
+    /**
+     * 奖助类“参评/评选年度”按当前日期前一个已结束学年解释。若成绩库没有该学年，
+     * 只能算缺证据；不得倒退到更旧学年冒充当前资格证据。
+     */
+    private fun expectedCompletedAcademicYear(today: LocalDate): String {
+        val endYear = if (today.isBefore(LocalDate.of(today.year, 8, 1))) today.year - 1 else today.year
+        return (endYear - 1).toString() + "-" + endYear
     }
-
-    private val ACADEMIC_YEAR = Regex("^(\\d{4})-(\\d{4})$")
 }

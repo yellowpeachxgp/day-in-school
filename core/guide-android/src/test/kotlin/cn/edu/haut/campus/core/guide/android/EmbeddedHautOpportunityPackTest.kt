@@ -1,6 +1,5 @@
 package cn.edu.haut.campus.core.guide.android
 
-import android.content.Context
 import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackKind
 import java.time.LocalDate
@@ -16,7 +15,7 @@ class EmbeddedHautOpportunityPackTest {
 
     @Test
     fun embeddedHautOpportunityPackPassesExactByteSignatureAndSchemaVerification() {
-        val context = RuntimeEnvironment.getApplication<Context>()
+        val context = RuntimeEnvironment.getApplication()
 
         val pack = EmbeddedHautOpportunityPack.load(context, LocalDate.parse("2026-11-28"))
 

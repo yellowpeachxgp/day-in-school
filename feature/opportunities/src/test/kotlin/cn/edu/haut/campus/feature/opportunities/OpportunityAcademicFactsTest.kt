@@ -22,7 +22,7 @@ class OpportunityAcademicFactsTest {
     private val clock = Clock.fixed(Instant.parse("2026-11-28T12:00:00Z"), ZoneOffset.UTC)
 
     @Test
-    fun noFailedCourseUsesLatestCompleteAcademicYearAsComputedEvidence() {
+    fun noFailedCourseUsesExpectedEvaluationAcademicYearAsComputedEvidence() {
         val item = itemWithRequirements(listOf(OpportunityRequirement("no-failed-course", "无不及格", computable = true)))
         val facts = OpportunityAcademicFactComputer.compute(
             item,
@@ -51,6 +51,20 @@ class OpportunityAcademicFactsTest {
         assertFalse(emptyFacts.containsKey("no-failed-course"))
         val assessment = OpportunityEligibilityEvaluator.assess(item, emptyFacts)
         assertEquals(EligibilityState.NEEDS_VERIFICATION, assessment.baseState)
+    }
+
+    @Test
+    fun olderAcademicYearDoesNotSubstituteForMissingEvaluationYear() {
+        val item = itemWithRequirements(listOf(OpportunityRequirement("no-failed-course", "无不及格", computable = true)))
+        val facts = OpportunityAcademicFactComputer.compute(
+            item,
+            attempts = listOf(grade("MATH", passed = true, academicYear = "2024-2025")),
+            officialGpa = null,
+            clock = clock
+        )
+
+        assertFalse(facts.containsKey("no-failed-course"))
+        assertEquals(EligibilityState.NEEDS_VERIFICATION, OpportunityEligibilityEvaluator.assess(item, facts).baseState)
     }
 
     @Test
