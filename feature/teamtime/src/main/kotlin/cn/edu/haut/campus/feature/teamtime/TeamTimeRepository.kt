@@ -205,6 +205,7 @@ class CommunityTeamTimeRepository(
             is CommunityResult.Disabled -> CommunityResult.Disabled(cloudResult.feature, cloudResult.reason)
             CommunityResult.NotEnabled -> CommunityResult.NotEnabled
             CommunityResult.AuthenticationRequired -> CommunityResult.AuthenticationRequired
+            CommunityResult.NotEnabled -> CommunityResult.NotEnabled
         }
     }
 
@@ -298,4 +299,5 @@ private inline fun <T> CommunityResult<CommunityEnvelope>.mapEnvelopeData(
     is CommunityResult.Disabled -> CommunityResult.Disabled(feature, reason)
     CommunityResult.NotEnabled -> CommunityResult.NotEnabled
     CommunityResult.AuthenticationRequired -> CommunityResult.AuthenticationRequired
+    CommunityResult.NotEnabled -> CommunityResult.NotEnabled
 }
