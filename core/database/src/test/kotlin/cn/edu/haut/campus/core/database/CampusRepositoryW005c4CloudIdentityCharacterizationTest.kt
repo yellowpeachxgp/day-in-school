@@ -387,7 +387,7 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
         dao.upsertLibraryBookingPlan(localPlan("vis_local_mine", "2021001", "ARMED"))
         dao.upsertLibraryBookingPlan(localPlan("vis_local_other", "2021999", "ARMED"))
 
-        val ids = repo.libraryBookingPlansFlow.first().map { it.id }.toSet()
+        val ids = repo.libraryBookingPlanRepository.libraryBookingPlansFlow.first().map { it.id }.toSet()
         assertEquals(setOf("vis_mine", "vis_local_mine"), ids)
         repo.cloudHttpTransportForTest = null
     }

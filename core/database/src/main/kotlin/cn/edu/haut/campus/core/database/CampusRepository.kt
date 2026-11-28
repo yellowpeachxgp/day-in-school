@@ -176,7 +176,7 @@ class CampusRepository internal constructor(
             repoScope.launch { runCatching { syncWithCampusCloud() } }
         }
     }
-    private val parcelHubRepository = ParcelHubRepository(
+    val parcelHubRepository = ParcelHubRepository(
         environment = repositoryEnvironment,
         appContext = appContext,
         xiaomiAccountVault = xiaomiAccountVault,
@@ -205,7 +205,7 @@ class CampusRepository internal constructor(
             xqm = xqm
         )
     }
-    private val librarySeatRepository = LibrarySeatRepository(
+    val librarySeatRepository = LibrarySeatRepository(
         environment = repositoryEnvironment,
         librarySeatSessionVault = librarySeatSessionVault,
         academicCredentialVault = academicCredentialVault,
@@ -297,7 +297,7 @@ class CampusRepository internal constructor(
         database.openHelper.writableDatabase
         syncOrchestrator.migrateLegacyAcademicCredentialsIfNeededForFacade()
         termRepository.ensureInitialSeedIfNeeded()
-        runCatching { rescheduleActiveLocalBookingPlans() }
+        runCatching { libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans() }
     }
 
     internal fun databaseForAdoption(): HautDatabase = database
@@ -522,56 +522,6 @@ class CampusRepository internal constructor(
         syncOrchestrator.performDynamicAcademicSync(force)
 
     /**
-     * 读取本地加密持久化的图书馆座位预约会话快照（不发起网络请求）。
-     */
-    fun readCachedLibrarySeatSession(): LibrarySeatSessionSnapshot? =
-        librarySeatRepository.readCachedLibrarySeatSession()
-
-    /**
-     * 清理本地加密持久化的图书馆座位预约会话快照。
-     */
-    suspend fun clearLibrarySeatSession() =
-        librarySeatRepository.clearLibrarySeatSession()
-
-    /**
-     * 当用户在 WebView 内手动完成统一身份认证后，捕获并持久化最新 Token 与 Cookie。
-     */
-    suspend fun captureLibrarySeatWebToken(rawToken: String): LibrarySeatSessionSnapshot? =
-        librarySeatRepository.captureLibrarySeatWebToken(rawToken)
-
-    /**
-     * 确保图书馆座位预约拥有有效的持久化会话（三级保活）。
-     */
-    suspend fun ensureLibrarySeatSession(
-        forceRefresh: Boolean = false
-    ): LibrarySeatSessionState =
-        librarySeatRepository.ensureLibrarySeatSession(forceRefresh)
-
-    /**
-     * 绑定/更新统一身份认证账号密码，并立即执行后台登录与 Cookie 持久化。
-     */
-    suspend fun saveLibrarySeatCredentialsAndLogin(
-        studentId: String,
-        passwordPlain: String
-    ): LibrarySeatSessionState =
-        librarySeatRepository.saveLibrarySeatCredentialsAndLogin(studentId, passwordPlain)
-
-    /**
-     * 拉取用户当前有效的图书馆座位预约、进行中预约列表、历史预约记录与暂离规则时长。
-     */
-    suspend fun fetchLibrarySeatOverview(): Result<LibrarySeatOverviewSnapshot> =
-        librarySeatRepository.fetchLibrarySeatOverview()
-
-    /**
-     * 执行图书馆座位控制动作；遇到会话过期时按原路径后台重登并重试一次。
-     */
-    suspend fun executeLibrarySeatAction(
-        action: LibrarySeatActionType,
-        bookingId: Long? = null
-    ): Result<LibrarySeatActionOutcome> =
-        librarySeatRepository.executeLibrarySeatAction(action, bookingId)
-
-    /**
      * 完全清除本地个人课程、成绩、导入审计、水电账号与历史、自习专注及学校网页会话（保留公开的校区建筑字典与节次模板）。
      */
     suspend fun wipeAllPersonalData() =
@@ -668,7 +618,7 @@ class CampusRepository internal constructor(
             this@CampusRepository.syncWithCampusCloud()
     }
 
-    private val libraryBookingPlanRepository = LibraryBookingPlanRepository(
+    val libraryBookingPlanRepository = LibraryBookingPlanRepository(
         environment = repositoryEnvironment,
         appContext = appContext,
         cloudIdentityRepository = cloudIdentityRepository,
@@ -677,7 +627,7 @@ class CampusRepository internal constructor(
         runtimePort = libraryBookingRuntimePort
     )
 
-    private val libraryBookingExecutionEngine = LibraryBookingExecutionEngine(
+    val libraryBookingExecutionEngine = LibraryBookingExecutionEngine(
         environment = repositoryEnvironment,
         appContext = appContext,
         cloudIdentityRepository = cloudIdentityRepository,
@@ -685,19 +635,6 @@ class CampusRepository internal constructor(
         bookingPlanStateMutex = bookingPlanStateMutex,
         runtimePort = libraryBookingRuntimePort
     )
-
-    val allLibraryBookingPlansForAuditFlow: Flow<List<LibraryBookingPlanEntity>> =
-        libraryBookingPlanRepository.allLibraryBookingPlansForAuditFlow
-
-    /** 无法证明唯一归属的升级遗留记录（待认领/本地审计专用，普通登录账号页面与同步不可见） */
-    val unattributedLegacyBookingPlansFlow: Flow<List<LibraryBookingPlanEntity>> =
-        libraryBookingPlanRepository.unattributedLegacyBookingPlansFlow
-
-    val libraryBookingPlansFlow: Flow<List<LibraryBookingPlanEntity>> =
-        libraryBookingPlanRepository.libraryBookingPlansFlow
-
-    suspend fun getAllLibraryBookingPlansForAuditSnapshot(): List<LibraryBookingPlanEntity> =
-        libraryBookingPlanRepository.getAllLibraryBookingPlansForAuditSnapshot()
 
     /** UI 确认绑定的身份；仓库入口必须消费它，不能另取新身份执行旧确认。 */
     data class BookingSubmissionIdentity(
@@ -708,201 +645,15 @@ class CampusRepository internal constructor(
         val studentNo: String
     )
 
-    suspend fun snapshotBookingSubmissionIdentity(): BookingSubmissionIdentity =
-        libraryBookingPlanRepository.snapshotBookingSubmissionIdentity()
-
-    suspend fun createDualEngineBookingPlan(
-        executionMode: BookingExecutionMode,
-        targetDate: LocalDate,
-        targetTimeText: String,
-        preferredAreaName: String,
-        preferredSeatLabel: String,
-        allowAlternativeSeat: Boolean = true,
-        repeatDays: Int = 1,
-        acceptedPriceMicropeach: Long? = null,
-        nowEpochMillis: Long = System.currentTimeMillis(),
-        expectedIdentity: BookingSubmissionIdentity? = null
-    ): Result<LibraryBookingPlanEntity> =
-        libraryBookingPlanRepository.createDualEngineBookingPlan(
-            executionMode = executionMode,
-            targetDate = targetDate,
-            targetTimeText = targetTimeText,
-            preferredAreaName = preferredAreaName,
-            preferredSeatLabel = preferredSeatLabel,
-            allowAlternativeSeat = allowAlternativeSeat,
-            repeatDays = repeatDays,
-            acceptedPriceMicropeach = acceptedPriceMicropeach,
-            nowEpochMillis = nowEpochMillis,
-            expectedIdentity = expectedIdentity
-        )
-
-    suspend fun loadLibraryPlanningRegions(date: String, refresh: Boolean = false): Result<List<LibraryStudyRegionItem>> =
-        librarySeatRepository.loadLibraryPlanningRegions(date, refresh)
-
-    suspend fun loadLibraryPlanningSeats(region: LibraryStudyRegionItem, date: String, refresh: Boolean = false): Result<LibraryRegionSeatsSnapshot> =
-        librarySeatRepository.loadLibraryPlanningSeats(region, date, refresh)
-
-    suspend fun fetchLibraryStudyRegions(
-        bookingDate: String
-    ): Result<List<LibraryStudyRegionItem>> =
-        librarySeatRepository.fetchLibraryStudyRegions(bookingDate)
-
-    suspend fun fetchLibraryRegionSeats(
-        regionId: Long,
-        bookingDate: String
-    ): Result<LibraryRegionSeatsSnapshot> =
-        librarySeatRepository.fetchLibraryRegionSeats(regionId, bookingDate)
-
-    suspend fun advanceBookingPlanStage(
-        planId: String,
-        stage: TripleScheduleStage,
-        nowEpochMillis: Long = System.currentTimeMillis()
-    ): Result<LibraryBookingPlanEntity> =
-        libraryBookingExecutionEngine.advanceBookingPlanStage(
-            planId = planId,
-            stage = stage,
-            nowEpochMillis = nowEpochMillis
-        )
-
-    /**
-     * 用户显式"现在执行"入口（与定时 stage API 分离）：仅接受 CLOUD_HOSTED 计划，
-     * 由服务端窗口裁决是否可提前执行；客户端绝不替代云端定时引擎。
-     */
-    suspend fun executeCloudBookingPlanNow(
-        planId: String,
-        nowEpochMillis: Long = System.currentTimeMillis()
-    ): Result<LibraryBookingPlanEntity> =
-        libraryBookingExecutionEngine.executeCloudBookingPlanNow(
-            planId = planId,
-            nowEpochMillis = nowEpochMillis
-        )
-
-    /**
-     * 停止排队中或正在执行中的抢座委托（仅停止后续尝试与多日续期，绝不伪造学校已退座，也不自动取消已确认座位）：
-     * - 若在未向学校发出外部写请求前停止，转入 CANCELLED；
-     * - 若外部请求已发出或处于云端执行/未知状态，转入 DELEGATION_STOPPED_RESULT_UNKNOWN 保留待核对证据。
-     */
-    suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity? =
-        libraryBookingExecutionEngine.stopInFlightOrQueuedDelegation(planId)
-
-    /**
-     * 仅执行「停止委托 / 取消排队计划」，绝不根据刷新后的最新状态暗中升级为真实学校退座！
-     * 如需释放学校端已锁定的座位，必须由用户在已确认状态下显式触发 [cancelActiveLibrarySeatBooking]。
-     */
-    suspend fun cancelDualEngineBookingPlan(planId: String) {
-        libraryBookingExecutionEngine.cancelDualEngineBookingPlan(planId)
-    }
-
     internal var liveSeatCancelObserverForTest: ((planId: String?, bookingId: String?) -> Unit)?
         get() = libraryBookingPlanRepository.liveSeatCancelObserverForTest
         set(value) {
             libraryBookingPlanRepository.liveSeatCancelObserverForTest = value
         }
 
-    suspend fun cancelActiveLibrarySeatBooking(
-        planId: String? = null,
-        bookingId: String? = null
-    ): Result<String> =
-        libraryBookingPlanRepository.cancelActiveLibrarySeatBooking(
-            planId = planId,
-            bookingId = bookingId
-        )
-
-    suspend fun rescheduleActiveLocalBookingPlans() =
-        libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans()
-
     // --- Parcel Hub (Multi-Source Express Aggregation, OTP Filter & Provenance Merge) ---
-    val parcelItemsFlow: Flow<List<ParcelItemEntity>> =
-        parcelHubRepository.parcelItemsFlow
-
-    val parcelSourceConnectionsFlow: Flow<List<ParcelSourceConnectionEntity>> =
-        parcelHubRepository.parcelSourceConnectionsFlow
-
-    suspend fun upsertParcelItemFromInput(
-        trackingNumberRaw: String,
-        carrierName: String = "校园快递",
-        providerId: String = "parcel.manual",
-        pickupCodeInput: String? = null,
-        stationNameInput: String? = null,
-        itemTitleInput: String? = null,
-        rawNotificationText: String? = null
-    ): Result<ParcelItemEntity> = parcelHubRepository.upsertParcelItemFromInput(
-        trackingNumberRaw = trackingNumberRaw,
-        carrierName = carrierName,
-        providerId = providerId,
-        pickupCodeInput = pickupCodeInput,
-        stationNameInput = stationNameInput,
-        itemTitleInput = itemTitleInput,
-        rawNotificationText = rawNotificationText
-    )
-
-    suspend fun markParcelPickedUp(parcelId: String) =
-        parcelHubRepository.markParcelPickedUp(parcelId)
-
-    suspend fun markAllStationParcelsPickedUp(stationName: String) =
-        parcelHubRepository.markAllStationParcelsPickedUp(stationName)
-
-    suspend fun deleteParcelById(parcelId: String) =
-        parcelHubRepository.deleteParcelById(parcelId)
 
     // --- Xiaomi Smart Assistant Account, Phone Number SMS Binding & Express Sync ---
-    fun getXiaomiAccounts(): List<XiaomiAccountCredential> =
-        parcelHubRepository.getXiaomiAccounts()
-
-    suspend fun saveXiaomiAccountFromWebLogin(
-        token: String,
-        cUserId: String,
-        accountId: String,
-        detectedPhones: List<String>
-    ): Result<XiaomiAccountCredential> = parcelHubRepository.saveXiaomiAccountFromWebLogin(
-        token = token,
-        cUserId = cUserId,
-        accountId = accountId,
-        detectedPhones = detectedPhones
-    )
-
-    suspend fun sendXiaomiPhoneVerificationCode(
-        accountIdOrId: String,
-        phone: String
-    ): Result<XiaomiApiSimpleResult> = parcelHubRepository.sendXiaomiPhoneVerificationCode(
-        accountIdOrId = accountIdOrId,
-        phone = phone
-    )
-
-    suspend fun verifyAndBindXiaomiPhone(
-        accountIdOrId: String,
-        phone: String,
-        verificationCode: String
-    ): Result<XiaomiAccountCredential> = parcelHubRepository.verifyAndBindXiaomiPhone(
-        accountIdOrId = accountIdOrId,
-        phone = phone,
-        verificationCode = verificationCode
-    )
-
-    suspend fun addXiaomiPhoneDirectly(
-        accountIdOrId: String,
-        phone: String
-    ): Result<XiaomiAccountCredential> = parcelHubRepository.addXiaomiPhoneDirectly(
-        accountIdOrId = accountIdOrId,
-        phone = phone
-    )
-
-    suspend fun unbindXiaomiPhone(
-        accountIdOrId: String,
-        phone: String
-    ): Result<XiaomiAccountCredential> = parcelHubRepository.unbindXiaomiPhone(
-        accountIdOrId = accountIdOrId,
-        phone = phone
-    )
-
-    suspend fun removeXiaomiAccount(accountIdOrId: String) =
-        parcelHubRepository.removeXiaomiAccount(accountIdOrId)
-
-    suspend fun syncXiaomiExpressPackages(): Result<XiaomiSyncSummary> =
-        parcelHubRepository.syncXiaomiExpressPackages()
-
-    suspend fun fetchXiaomiParcelDetail(parcelId: String): Result<List<XiaomiTrackPoint>> =
-        parcelHubRepository.fetchXiaomiParcelDetail(parcelId)
 
     // --- Unified Extension Plugins (dis-extension/v2 + dis-campus-plugin/v1) ---
 

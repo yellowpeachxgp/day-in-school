@@ -66,13 +66,6 @@ class CampusRepositorySplitCharacterizationTest {
             "saveAuthorizedSyncCredentials",
             "applyLiveSyncData",
             "performDynamicAcademicSync",
-            "readCachedLibrarySeatSession",
-            "clearLibrarySeatSession",
-            "captureLibrarySeatWebToken",
-            "ensureLibrarySeatSession",
-            "saveLibrarySeatCredentialsAndLogin",
-            "fetchLibrarySeatOverview",
-            "executeLibrarySeatAction",
             "wipeAllPersonalData",
             "snapshotCloudIdentitySession",
             "isCloudIdentitySnapshotCurrent",
@@ -80,35 +73,9 @@ class CampusRepositorySplitCharacterizationTest {
             "refreshXpeachWalletBalance",
             "syncWithCampusCloud",
             "reconfirmAndRestoreCloudBookingPlans",
-            "unlinkXpeachCloudAccountAndRevokeCloudPlans",
-            "getAllLibraryBookingPlansForAuditSnapshot",
-            "snapshotBookingSubmissionIdentity",
-            "createDualEngineBookingPlan",
-            "loadLibraryPlanningRegions",
-            "loadLibraryPlanningSeats",
-            "fetchLibraryStudyRegions",
-            "fetchLibraryRegionSeats",
-            "advanceBookingPlanStage",
-            "executeCloudBookingPlanNow",
-            "stopInFlightOrQueuedDelegation",
-            "cancelDualEngineBookingPlan",
-            "cancelActiveLibrarySeatBooking",
-            "rescheduleActiveLocalBookingPlans",
-            "upsertParcelItemFromInput",
-            "markParcelPickedUp",
-            "markAllStationParcelsPickedUp",
-            "deleteParcelById",
-            "getXiaomiAccounts",
-            "saveXiaomiAccountFromWebLogin",
-            "sendXiaomiPhoneVerificationCode",
-            "verifyAndBindXiaomiPhone",
-            "addXiaomiPhoneDirectly",
-            "unbindXiaomiPhone",
-            "removeXiaomiAccount",
-            "syncXiaomiExpressPackages",
-            "fetchXiaomiParcelDetail"
+            "unlinkXpeachCloudAccountAndRevokeCloudPlans"
         )
-        assertEquals(66, expectedPublicMethods.distinct().size)
+        assertEquals(14, expectedPublicMethods.distinct().size)
         val missingMethods = expectedPublicMethods.filterNot { hasSourceApiName(it) }
         assertEquals("CampusRepository 公开实例方法不得减少", emptyList<String>(), missingMethods)
 
@@ -125,12 +92,7 @@ class CampusRepositorySplitCharacterizationTest {
             "getOnBeforeWipePersonalDataHook",
             "setOnBeforeWipePersonalDataHook",
             "getImportAuditsFlow",
-            "getCloudIdentityBindingFlow",
-            "getAllLibraryBookingPlansForAuditFlow",
-            "getUnattributedLegacyBookingPlansFlow",
-            "getLibraryBookingPlansFlow",
-            "getParcelItemsFlow",
-            "getParcelSourceConnectionsFlow"
+            "getCloudIdentityBindingFlow"
         )
         val missingAccessors = expectedAccessors.filterNot { it in declaredNames }
         assertEquals("CampusRepository 公开实例属性访问器不得减少", emptyList<String>(), missingAccessors)

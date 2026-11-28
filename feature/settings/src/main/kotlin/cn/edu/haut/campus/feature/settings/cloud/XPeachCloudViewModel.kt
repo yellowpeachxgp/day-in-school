@@ -27,7 +27,7 @@ class XPeachCloudViewModel(
 
     init {
         launchSessionCollect(repository.cloudIdentityBindingFlow) { value -> mutableUiState.update { it.copy(cloudBinding = value) } }
-        launchSessionCollect(repository.libraryBookingPlansFlow) { value -> mutableUiState.update { it.copy(bookingPlans = value) } }
+        launchSessionCollect(repository.libraryBookingPlanRepository.libraryBookingPlansFlow) { value -> mutableUiState.update { it.copy(bookingPlans = value) } }
         launchSessionCollect(repository.campusServicesRepository.installedExtensionPluginsFlow) { value -> mutableUiState.update { it.copy(plugins = value) } }
     }
 

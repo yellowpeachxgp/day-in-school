@@ -440,9 +440,9 @@ fun HautCampusRootApp(
     LaunchedEffect(repository, prefs.hasCompletedOnboarding) {
         if (prefs.hasCompletedOnboarding) {
             runCatching {
-                val xiaomiAccounts = repository.getXiaomiAccounts()
+                val xiaomiAccounts = repository.parcelHubRepository.getXiaomiAccounts()
                 if (xiaomiAccounts.any { it.enabled && it.phones.isNotEmpty() }) {
-                    repository.syncXiaomiExpressPackages()
+                    repository.parcelHubRepository.syncXiaomiExpressPackages()
                 }
             }
             runCatching {

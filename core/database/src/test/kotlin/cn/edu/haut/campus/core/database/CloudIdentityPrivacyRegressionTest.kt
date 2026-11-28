@@ -371,7 +371,7 @@ class CloudIdentityPrivacyRegressionTest {
         dao.upsertLibraryBookingPlan(armedCloudPlan("plan_cloud_1", "cloud_user_A"))
 
         // 定时入口（闹钟 pending intent 等价路径）触发 FIRE：只允许 GET 同步，严禁 execute-now/本地派发
-        val updated = repo.advanceBookingPlanStage(
+        val updated = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
             planId = "plan_cloud_1",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE
         ).getOrThrow()
@@ -399,7 +399,7 @@ class CloudIdentityPrivacyRegressionTest {
         delay(300)
         calls.clear()
 
-        repo.advanceBookingPlanStage(
+        repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
             planId = "plan_cloud_foreign",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE
         )
@@ -414,7 +414,7 @@ class CloudIdentityPrivacyRegressionTest {
     fun `explicit execute-now entry is gated to cloud plans`() = runBlocking {
         val repo = buildInMemoryTestRepo("execute_now_gate")
         dao.upsertLibraryBookingPlan(armedCloudPlan("plan_cloud_1", "cloud_user_A").copy(executionMode = "LOCAL_DEVICE"))
-        val res = repo.executeCloudBookingPlanNow("plan_cloud_1")
+        val res = repo.libraryBookingExecutionEngine.executeCloudBookingPlanNow("plan_cloud_1")
         assertTrue(res.isFailure)
     }
 

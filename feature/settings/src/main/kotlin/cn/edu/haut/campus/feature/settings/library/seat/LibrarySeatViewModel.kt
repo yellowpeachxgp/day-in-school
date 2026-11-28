@@ -36,20 +36,20 @@ class LibrarySeatViewModel(
 
     init {
         launchSessionCollect(repository.campusServicesRepository.preferencesFlow) { value -> mutableUiState.update { it.copy(prefs = value) } }
-        launchSessionCollect(repository.libraryBookingPlansFlow) { value -> mutableUiState.update { it.copy(bookingPlans = value) } }
+        launchSessionCollect(repository.libraryBookingPlanRepository.libraryBookingPlansFlow) { value -> mutableUiState.update { it.copy(bookingPlans = value) } }
         launchSessionCollect(repository.cloudIdentityBindingFlow) { value -> mutableUiState.update { it.copy(cloudBinding = value) } }
     }
 
-    override fun readCachedLibrarySeatSession(): LibrarySeatSessionSnapshot? = repository.readCachedLibrarySeatSession()
-    override suspend fun captureLibrarySeatWebToken(rawToken: String): LibrarySeatSessionSnapshot? = repository.captureLibrarySeatWebToken(rawToken)
-    override suspend fun clearLibrarySeatSession() = repository.clearLibrarySeatSession()
-    override suspend fun fetchLibrarySeatOverview(): Result<LibrarySeatOverviewSnapshot> = repository.fetchLibrarySeatOverview()
-    override suspend fun ensureLibrarySeatSession(forceRefresh: Boolean): LibrarySeatSessionState = repository.ensureLibrarySeatSession(forceRefresh)
+    override fun readCachedLibrarySeatSession(): LibrarySeatSessionSnapshot? = repository.librarySeatRepository.readCachedLibrarySeatSession()
+    override suspend fun captureLibrarySeatWebToken(rawToken: String): LibrarySeatSessionSnapshot? = repository.librarySeatRepository.captureLibrarySeatWebToken(rawToken)
+    override suspend fun clearLibrarySeatSession() = repository.librarySeatRepository.clearLibrarySeatSession()
+    override suspend fun fetchLibrarySeatOverview(): Result<LibrarySeatOverviewSnapshot> = repository.librarySeatRepository.fetchLibrarySeatOverview()
+    override suspend fun ensureLibrarySeatSession(forceRefresh: Boolean): LibrarySeatSessionState = repository.librarySeatRepository.ensureLibrarySeatSession(forceRefresh)
     override suspend fun executeLibrarySeatAction(action: LibrarySeatActionType, bookingId: Long?): Result<LibrarySeatActionOutcome> =
-        repository.executeLibrarySeatAction(action, bookingId)
+        repository.librarySeatRepository.executeLibrarySeatAction(action, bookingId)
     override suspend fun saveLibrarySeatCredentialsAndLogin(studentId: String, passwordPlain: String): LibrarySeatSessionState =
-        repository.saveLibrarySeatCredentialsAndLogin(studentId, passwordPlain)
-    override suspend fun snapshotBookingSubmissionIdentity(): BookingSubmissionIdentity = repository.snapshotBookingSubmissionIdentity()
+        repository.librarySeatRepository.saveLibrarySeatCredentialsAndLogin(studentId, passwordPlain)
+    override suspend fun snapshotBookingSubmissionIdentity(): BookingSubmissionIdentity = repository.libraryBookingPlanRepository.snapshotBookingSubmissionIdentity()
     override suspend fun createDualEngineBookingPlan(
         executionMode: BookingExecutionMode,
         targetDate: LocalDate,
@@ -61,23 +61,23 @@ class LibrarySeatViewModel(
         acceptedPriceMicropeach: Long?,
         nowEpochMillis: Long,
         expectedIdentity: BookingSubmissionIdentity?
-    ): Result<LibraryBookingPlanEntity> = repository.createDualEngineBookingPlan(
+    ): Result<LibraryBookingPlanEntity> = repository.libraryBookingPlanRepository.createDualEngineBookingPlan(
         executionMode, targetDate, targetTimeText, preferredAreaName, preferredSeatLabel,
         allowAlternativeSeat, repeatDays, acceptedPriceMicropeach, nowEpochMillis, expectedIdentity
     )
     override suspend fun loadLibraryPlanningRegions(date: String, refresh: Boolean): Result<List<LibraryStudyRegionItem>> =
-        repository.loadLibraryPlanningRegions(date, refresh)
+        repository.librarySeatRepository.loadLibraryPlanningRegions(date, refresh)
     override suspend fun loadLibraryPlanningSeats(region: LibraryStudyRegionItem, date: String, refresh: Boolean): Result<LibraryRegionSeatsSnapshot> =
-        repository.loadLibraryPlanningSeats(region, date, refresh)
+        repository.librarySeatRepository.loadLibraryPlanningSeats(region, date, refresh)
     override suspend fun advanceBookingPlanStage(planId: String, stage: TripleScheduleStage, nowEpochMillis: Long): Result<LibraryBookingPlanEntity> =
-        repository.advanceBookingPlanStage(planId, stage, nowEpochMillis)
+        repository.libraryBookingExecutionEngine.advanceBookingPlanStage(planId, stage, nowEpochMillis)
     override suspend fun executeCloudBookingPlanNow(planId: String, nowEpochMillis: Long): Result<LibraryBookingPlanEntity> =
-        repository.executeCloudBookingPlanNow(planId, nowEpochMillis)
+        repository.libraryBookingExecutionEngine.executeCloudBookingPlanNow(planId, nowEpochMillis)
     override suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity? =
-        repository.stopInFlightOrQueuedDelegation(planId)
+        repository.libraryBookingExecutionEngine.stopInFlightOrQueuedDelegation(planId)
     override suspend fun cancelActiveLibrarySeatBooking(planId: String?, bookingId: String?): Result<String> =
-        repository.cancelActiveLibrarySeatBooking(planId, bookingId)
-    override suspend fun rescheduleActiveLocalBookingPlans() = repository.rescheduleActiveLocalBookingPlans()
+        repository.libraryBookingPlanRepository.cancelActiveLibrarySeatBooking(planId, bookingId)
+    override suspend fun rescheduleActiveLocalBookingPlans() = repository.libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans()
     override suspend fun reconfirmAndRestoreCloudBookingPlans(): Result<CloudSyncSnapshotResult> = repository.reconfirmAndRestoreCloudBookingPlans()
     override suspend fun refreshXpeachWalletBalance(): Double? = repository.refreshXpeachWalletBalance()
     override suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = repository.syncWithCampusCloud()

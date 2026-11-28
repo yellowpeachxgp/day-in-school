@@ -77,9 +77,9 @@ class CloudSessionDeviceTest {
             val recreated = repository()
             recreated.syncWithCampusCloud().getOrThrow()
             val date = LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(1)
-            val plan = recreated.createDualEngineBookingPlan(executionMode = BookingExecutionMode.CLOUD_HOSTED,
+            val plan = recreated.libraryBookingPlanRepository.createDualEngineBookingPlan(executionMode = BookingExecutionMode.CLOUD_HOSTED,
                 targetDate = date, targetTimeText = "07:00", preferredAreaName = "隔离测试自习室", preferredSeatLabel = "01桌 A座",
-                expectedIdentity = recreated.snapshotBookingSubmissionIdentity()).getOrThrow()
+                expectedIdentity = recreated.libraryBookingPlanRepository.snapshotBookingSubmissionIdentity()).getOrThrow()
             assertEquals(date.toString(), plan.targetLocalDate)
             assertFalse(plan.cloudJobId.isNullOrBlank())
             val evidence = JSONObject(request("GET", "/evidence"))

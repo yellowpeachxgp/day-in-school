@@ -83,8 +83,8 @@ class TodayViewModel internal constructor(
         collect(repository.campusServicesRepository.utilityOnlineRoomsFlow) { value -> _uiState.update { it.copy(onlineRooms = value) } }
         collect(repository.campusServicesRepository.utilityMetersFlow) { value -> _uiState.update { it.copy(utilityMeters = value) } }
         collect(repository.campusServicesRepository.utilityReadingsFlow) { value -> _uiState.update { it.copy(utilityReadings = value) } }
-        collect(repository.parcelItemsFlow) { value -> _uiState.update { it.copy(parcelItems = value) } }
-        collect(repository.libraryBookingPlansFlow) { value -> _uiState.update { it.copy(bookingPlans = value) } }
+        collect(repository.parcelHubRepository.parcelItemsFlow) { value -> _uiState.update { it.copy(parcelItems = value) } }
+        collect(repository.libraryBookingPlanRepository.libraryBookingPlansFlow) { value -> _uiState.update { it.copy(bookingPlans = value) } }
         collect(repository.campusServicesRepository.activeReminderTasksFlow) { value -> _uiState.update { it.copy(activeReminderTasks = value) } }
         collect(repository.campusServicesRepository.reminderEventOverridesFlow) { value -> _uiState.update { it.copy(reminderOverrides = value) } }
     }
@@ -109,25 +109,25 @@ class TodayViewModel internal constructor(
             TodayUiAction.OpenGrades -> emit(TodayUiEffect.NavigateToGrades)
             TodayUiAction.OpenTimetable -> emit(TodayUiEffect.NavigateToTimetable)
             is TodayUiAction.MarkParcelPickedUp -> launchOperation {
-                repository.markParcelPickedUp(action.parcelId)
+                repository.parcelHubRepository.markParcelPickedUp(action.parcelId)
                 ensureSessionCurrent()
                 emit(TodayUiEffect.RefreshWidgets)
             }
             is TodayUiAction.MarkStationParcelsPickedUp -> launchOperation {
-                repository.markAllStationParcelsPickedUp(action.stationName)
+                repository.parcelHubRepository.markAllStationParcelsPickedUp(action.stationName)
                 ensureSessionCurrent()
                 emit(TodayUiEffect.RefreshWidgets)
             }
             TodayUiAction.SyncParcels -> launchOperation {
                 _uiState.update { it.copy(dynamicSyncBanner = "正在同步快递…") }
-                runCatching { repository.syncXiaomiExpressPackages() }
+                runCatching { repository.parcelHubRepository.syncXiaomiExpressPackages() }
                 runCatching { repository.syncWithCampusCloud() }
                 ensureSessionCurrent()
                 emit(TodayUiEffect.RefreshWidgets)
                 _uiState.update { it.copy(dynamicSyncBanner = "快递已更新") }
             }
             is TodayUiAction.StopSeatDelegation -> launchOperation {
-                repository.stopInFlightOrQueuedDelegation(action.planId)
+                repository.libraryBookingExecutionEngine.stopInFlightOrQueuedDelegation(action.planId)
             }
             is TodayUiAction.SaveHomeCardLayout -> launchOperation {
                 repository.campusServicesRepository.updateHomeCardLayout(action.order, action.hidden, action.fullWidth)

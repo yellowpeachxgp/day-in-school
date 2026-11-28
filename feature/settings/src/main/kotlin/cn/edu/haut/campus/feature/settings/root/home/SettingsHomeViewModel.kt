@@ -56,9 +56,9 @@ class SettingsHomeViewModel(
         launchSessionCollect(repository.campusServicesRepository.utilityOnlineRoomsFlow) { v -> mutableUiState.update { it.copy(onlineRooms = v) } }
         launchSessionCollect(repository.campusServicesRepository.utilityMetersFlow) { v -> mutableUiState.update { it.copy(utilityMeters = v) } }
         launchSessionCollect(repository.campusServicesRepository.utilityReadingsFlow) { v -> mutableUiState.update { it.copy(utilityReadings = v) } }
-        launchSessionCollect(repository.libraryBookingPlansFlow) { v -> mutableUiState.update { it.copy(libraryBookingPlans = v) } }
+        launchSessionCollect(repository.libraryBookingPlanRepository.libraryBookingPlansFlow) { v -> mutableUiState.update { it.copy(libraryBookingPlans = v) } }
         launchSessionCollect(repository.cloudIdentityBindingFlow) { v -> mutableUiState.update { it.copy(cloudBinding = v) } }
-        launchSessionCollect(repository.parcelItemsFlow) { v -> mutableUiState.update { it.copy(parcelItems = v) } }
+        launchSessionCollect(repository.parcelHubRepository.parcelItemsFlow) { v -> mutableUiState.update { it.copy(parcelItems = v) } }
         launchSessionCollect(repository.campusServicesRepository.installedExtensionPluginsFlow) { v -> mutableUiState.update { it.copy(extensionPlugins = v) } }
     }
 

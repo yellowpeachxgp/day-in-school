@@ -119,7 +119,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
     @Test
     fun w005c6_manual_reminder_create_triple_schedule_and_fire_snapshot() = runBlocking {
         val targetDate = LocalDate.of(2099, 1, 2)
-        val created = repo.createDualEngineBookingPlan(
+        val created = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = BookingExecutionMode.MANUAL_REMINDER,
             targetDate = targetDate,
             targetTimeText = "08:30",
@@ -141,7 +141,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
         assertEquals(0L, created.priceMicropeach)
         assertEquals("NOT_REQUIRED", created.paymentState)
 
-        val precheck = repo.advanceBookingPlanStage(
+        val precheck = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
             planId = created.id,
             stage = TripleScheduleStage.PRECHECK,
             nowEpochMillis = 2_000L
@@ -149,7 +149,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
         assertEquals("PRECHECK_OK", precheck.status)
         assertEquals("已检查抢座时间配置（建议先保存学校账号密码以便自动登录）", precheck.lastDiagnosticMessage)
 
-        val finalCheck = repo.advanceBookingPlanStage(
+        val finalCheck = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
             planId = created.id,
             stage = TripleScheduleStage.FINAL_CHECK,
             nowEpochMillis = 3_000L
@@ -157,7 +157,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
         assertEquals("FINAL_CHECK_OK", finalCheck.status)
         assertEquals("倒计时已就绪，等待 08:30:00 准点开抢", finalCheck.lastDiagnosticMessage)
 
-        val fired = repo.advanceBookingPlanStage(
+        val fired = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
             planId = created.id,
             stage = TripleScheduleStage.FIRE,
             nowEpochMillis = 4_000L
@@ -174,7 +174,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
 
     @Test
     fun w005c6_stop_queued_plan_freezes_cancel_without_school_cancel_claim() = runBlocking {
-        val created = repo.createDualEngineBookingPlan(
+        val created = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = BookingExecutionMode.MANUAL_REMINDER,
             targetDate = LocalDate.of(2099, 1, 3),
             targetTimeText = "08:30:00",
@@ -183,7 +183,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
             nowEpochMillis = 1_000L
         ).getOrThrow()
 
-        val stopped = repo.stopInFlightOrQueuedDelegation(created.id)
+        val stopped = repo.libraryBookingExecutionEngine.stopInFlightOrQueuedDelegation(created.id)
         assertNotNull(stopped)
         val stoppedPlan = stopped!!
         assertEquals("CANCELLED", stoppedPlan.status)
@@ -197,7 +197,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
         assertEquals(stoppedPlan.status, persisted?.status)
         assertEquals(stoppedPlan.stateVersion, persisted?.stateVersion)
 
-        repo.cancelDualEngineBookingPlan(created.id)
+        repo.libraryBookingExecutionEngine.cancelDualEngineBookingPlan(created.id)
         val afterIdempotentCancel = bookingDao.getLibraryBookingPlanById(created.id)!!
         assertEquals("CANCELLED", afterIdempotentCancel.status)
         assertEquals(stoppedPlan.stateVersion, afterIdempotentCancel.stateVersion)
@@ -214,7 +214,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
         )
         bookingDao.upsertLibraryBookingPlan(interrupted)
 
-        repo.rescheduleActiveLocalBookingPlans()
+        repo.libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans()
 
         val recovered = bookingDao.getLibraryBookingPlanById(interrupted.id)!!
         assertEquals("RESULT_UNKNOWN", recovered.status)

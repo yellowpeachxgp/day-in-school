@@ -553,7 +553,7 @@ class BackupCenterViewModel(
                     syncWorkProfileId = repository.profileId,
                     syncWorkGeneration = repository.sessionGeneration ?: -1L,
                     postRestoreHooks = {
-                        runCatching { repository.rescheduleActiveLocalBookingPlans() }
+                        runCatching { repository.libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans() }
                         runCatching {
                             ReminderCoordinator.getInstance(context).reconcileNow(
                                 reason = "BACKUP_RESTORE",

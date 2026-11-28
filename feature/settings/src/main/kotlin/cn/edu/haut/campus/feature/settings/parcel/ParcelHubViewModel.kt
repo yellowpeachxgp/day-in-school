@@ -27,15 +27,15 @@ class ParcelHubViewModel(
     val uiState: StateFlow<ParcelHubUiState> = mutableUiState.asStateFlow()
 
     init {
-        launchSessionCollect(repository.parcelItemsFlow) { value -> mutableUiState.update { it.copy(parcels = value) } }
+        launchSessionCollect(repository.parcelHubRepository.parcelItemsFlow) { value -> mutableUiState.update { it.copy(parcels = value) } }
         launchSessionCollect(repository.campusServicesRepository.installedExtensionPluginsFlow) { value -> mutableUiState.update { it.copy(plugins = value) } }
     }
 
     override suspend fun ensureDefaultReferencePluginsInstalled() = repository.campusServicesRepository.ensureDefaultReferencePluginsInstalled()
-    override fun getXiaomiAccounts(): List<XiaomiAccountCredential> = repository.getXiaomiAccounts()
-    override suspend fun markParcelPickedUp(parcelId: String) = repository.markParcelPickedUp(parcelId)
-    override suspend fun deleteParcelById(parcelId: String) = repository.deleteParcelById(parcelId)
-    override suspend fun markAllStationParcelsPickedUp(stationName: String) = repository.markAllStationParcelsPickedUp(stationName)
+    override fun getXiaomiAccounts(): List<XiaomiAccountCredential> = repository.parcelHubRepository.getXiaomiAccounts()
+    override suspend fun markParcelPickedUp(parcelId: String) = repository.parcelHubRepository.markParcelPickedUp(parcelId)
+    override suspend fun deleteParcelById(parcelId: String) = repository.parcelHubRepository.deleteParcelById(parcelId)
+    override suspend fun markAllStationParcelsPickedUp(stationName: String) = repository.parcelHubRepository.markAllStationParcelsPickedUp(stationName)
     override suspend fun upsertParcelItemFromInput(
         trackingNumberRaw: String,
         carrierName: String,
@@ -44,7 +44,7 @@ class ParcelHubViewModel(
         stationNameInput: String?,
         itemTitleInput: String?,
         rawNotificationText: String?
-    ): Result<ParcelItemEntity> = repository.upsertParcelItemFromInput(
+    ): Result<ParcelItemEntity> = repository.parcelHubRepository.upsertParcelItemFromInput(
         trackingNumberRaw, carrierName, providerId, pickupCodeInput, stationNameInput, itemTitleInput, rawNotificationText
     )
     override suspend fun saveXiaomiAccountFromWebLogin(
@@ -52,19 +52,19 @@ class ParcelHubViewModel(
         cUserId: String,
         accountId: String,
         detectedPhones: List<String>
-    ): Result<XiaomiAccountCredential> = repository.saveXiaomiAccountFromWebLogin(token, cUserId, accountId, detectedPhones)
-    override suspend fun removeXiaomiAccount(accountIdOrId: String) = repository.removeXiaomiAccount(accountIdOrId)
-    override suspend fun syncXiaomiExpressPackages(): Result<XiaomiSyncSummary> = repository.syncXiaomiExpressPackages()
+    ): Result<XiaomiAccountCredential> = repository.parcelHubRepository.saveXiaomiAccountFromWebLogin(token, cUserId, accountId, detectedPhones)
+    override suspend fun removeXiaomiAccount(accountIdOrId: String) = repository.parcelHubRepository.removeXiaomiAccount(accountIdOrId)
+    override suspend fun syncXiaomiExpressPackages(): Result<XiaomiSyncSummary> = repository.parcelHubRepository.syncXiaomiExpressPackages()
     override suspend fun sendXiaomiPhoneVerificationCode(accountIdOrId: String, phone: String): Result<XiaomiApiSimpleResult> =
-        repository.sendXiaomiPhoneVerificationCode(accountIdOrId, phone)
+        repository.parcelHubRepository.sendXiaomiPhoneVerificationCode(accountIdOrId, phone)
     override suspend fun verifyAndBindXiaomiPhone(accountIdOrId: String, phone: String, verificationCode: String): Result<XiaomiAccountCredential> =
-        repository.verifyAndBindXiaomiPhone(accountIdOrId, phone, verificationCode)
+        repository.parcelHubRepository.verifyAndBindXiaomiPhone(accountIdOrId, phone, verificationCode)
     override suspend fun addXiaomiPhoneDirectly(accountIdOrId: String, phone: String): Result<XiaomiAccountCredential> =
-        repository.addXiaomiPhoneDirectly(accountIdOrId, phone)
+        repository.parcelHubRepository.addXiaomiPhoneDirectly(accountIdOrId, phone)
     override suspend fun unbindXiaomiPhone(accountIdOrId: String, phone: String): Result<XiaomiAccountCredential> =
-        repository.unbindXiaomiPhone(accountIdOrId, phone)
+        repository.parcelHubRepository.unbindXiaomiPhone(accountIdOrId, phone)
     override suspend fun fetchXiaomiParcelDetail(parcelId: String): Result<List<XiaomiTrackPoint>> =
-        repository.fetchXiaomiParcelDetail(parcelId)
+        repository.parcelHubRepository.fetchXiaomiParcelDetail(parcelId)
 
     override fun resetStateForInvalidSession() {
         mutableUiState.value = ParcelHubUiState()
