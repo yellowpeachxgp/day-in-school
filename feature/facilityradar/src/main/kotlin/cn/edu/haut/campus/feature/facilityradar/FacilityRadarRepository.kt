@@ -372,7 +372,7 @@ private fun contractError(message: String) = CommunityError(
     retryable = false,
 )
 
-internal inline fun <T> CommunityResult<CommunityEnvelope>.mapEnvelopePage(
+private inline fun <T> CommunityResult<CommunityEnvelope>.mapEnvelopePage(
     crossinline parser: (CommunityEnvelope) -> List<T>,
 ): CommunityResult<FacilityContractPage<T>> = when (this) {
     is CommunityResult.Success -> try {
@@ -399,7 +399,7 @@ internal inline fun <T> CommunityResult<CommunityEnvelope>.mapEnvelopePage(
     CommunityResult.NotEnabled -> CommunityResult.NotEnabled
 }
 
-internal inline fun <T> CommunityResult<CommunityEnvelope>.mapEnvelopeData(
+private inline fun <T> CommunityResult<CommunityEnvelope>.mapEnvelopeData(
     crossinline parser: (CommunityEnvelope) -> T,
 ): CommunityResult<T> = when (this) {
     is CommunityResult.Success -> try {
