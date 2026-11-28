@@ -47,10 +47,13 @@ function escapeRegExp(value) {
 
 function gitShow(revision, filePath) {
   try {
-    return execFileSync("git", ["show", revision + ":" + filePath], { encoding: null, maxBuffer: 24 * 1024 * 1024 });
+    execFileSync("git", ["cat-file", "-e", revision + ":" + filePath], { encoding: null, maxBuffer: 1024 * 1024 });
   } catch {
     return null;
   }
+  // cat-file proved that the object exists. A failure after this point is repository
+  // corruption or an execution error, so it must fail closed instead of looking like a deleted file.
+  return execFileSync("git", ["show", revision + ":" + filePath], { encoding: null, maxBuffer: 24 * 1024 * 1024 });
 }
 
 function listChanges(base, head, dataRoot) {
