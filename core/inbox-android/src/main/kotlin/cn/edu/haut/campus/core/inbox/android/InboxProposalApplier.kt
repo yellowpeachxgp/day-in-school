@@ -133,7 +133,7 @@ class InboxProposalApplier(
         val (occurrence, termId) = resolved
         when (val change = action.change) {
             is OccurrenceChange.Cancel -> {
-                repository.cancelClassOccurrenceOnDate(
+                repository.timetableRepository.cancelClassOccurrenceOnDate(
                     occ = occurrence,
                     termId = termId,
                     reason = change.reason ?: "单次停课",
@@ -145,7 +145,7 @@ class InboxProposalApplier(
                 val snapshot = occurrenceResolver.findOccurrence(action.courseRef, action.date)
                     ?: throw IllegalStateException("occurrence-missing")
                 val effective = InboxApplyPlanner.resolveRescheduleParams(change, snapshot)
-                repository.rescheduleSingleOccurrenceCrossDate(
+                repository.timetableRepository.rescheduleSingleOccurrenceCrossDate(
                     occ = occurrence,
                     termId = termId,
                     targetDate = effective.targetDate,
@@ -158,7 +158,7 @@ class InboxProposalApplier(
                 )
             }
             is OccurrenceChange.ChangeRoom -> {
-                repository.saveSingleDayOccurrenceEdit(
+                repository.timetableRepository.saveSingleDayOccurrenceEdit(
                     occ = occurrence,
                     termId = termId,
                     newStartPeriod = occurrence.startPeriod,

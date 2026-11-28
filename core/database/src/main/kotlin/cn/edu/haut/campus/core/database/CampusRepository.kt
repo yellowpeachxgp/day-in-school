@@ -29,7 +29,6 @@ import cn.edu.haut.campus.core.campusservices.XiaomiApiSimpleResult
 import cn.edu.haut.campus.core.campusservices.XiaomiSyncSummary
 import cn.edu.haut.campus.core.campusservices.XiaomiTrackPoint
 import cn.edu.haut.campus.core.domain.SchoolDirectory
-import cn.edu.haut.campus.core.model.Actor
 import cn.edu.haut.campus.core.model.Building
 import cn.edu.haut.campus.core.model.BuildingAlias
 import cn.edu.haut.campus.core.model.CalendarOverride
@@ -547,7 +546,6 @@ class CampusRepository internal constructor(
 
     /**
      * 对单次课程执行当日改教室/改节次；行为委托 TimetableRepository，语义不变。
-     * actor/actorDetail 默认值与底层完全一致，既有调用方行为不变；收件箱等写入方传 Actor.INBOX。
      */
     suspend fun saveSingleDayOccurrenceEdit(
         occ: cn.edu.haut.campus.core.model.ClassOccurrence,
@@ -555,18 +553,14 @@ class CampusRepository internal constructor(
         newStartPeriod: Int,
         newEndPeriod: Int,
         newRoom: String,
-        reason: String = "单次调课",
-        actor: Actor = Actor.USER,
-        actorDetail: String = "occurrence-single-day-edit"
+        reason: String = "单次调课"
     ) = timetableRepository.saveSingleDayOccurrenceEdit(
         occ = occ,
         termId = termId,
         newStartPeriod = newStartPeriod,
         newEndPeriod = newEndPeriod,
         newRoom = newRoom,
-        reason = reason,
-        actor = actor,
-        actorDetail = actorDetail
+        reason = reason
     )
 
     suspend fun resetSingleDayOccurrenceEdit(occ: cn.edu.haut.campus.core.model.ClassOccurrence) =
@@ -575,15 +569,11 @@ class CampusRepository internal constructor(
     suspend fun cancelClassOccurrenceOnDate(
         occ: cn.edu.haut.campus.core.model.ClassOccurrence,
         termId: String,
-        reason: String = "单次停课",
-        actor: Actor = Actor.USER,
-        actorDetail: String = "occurrence-cancel"
+        reason: String = "单次停课"
     ) = timetableRepository.cancelClassOccurrenceOnDate(
         occ = occ,
         termId = termId,
-        reason = reason,
-        actor = actor,
-        actorDetail = actorDetail
+        reason = reason
     )
 
     suspend fun rescheduleSingleOccurrenceCrossDate(
@@ -593,9 +583,7 @@ class CampusRepository internal constructor(
         newStartPeriod: Int,
         newEndPeriod: Int,
         newRoom: String,
-        reason: String? = null,
-        actor: Actor = Actor.USER,
-        actorDetail: String = "occurrence-cross-date-reschedule"
+        reason: String? = null
     ) = timetableRepository.rescheduleSingleOccurrenceCrossDate(
         occ = occ,
         termId = termId,
@@ -603,9 +591,7 @@ class CampusRepository internal constructor(
         newStartPeriod = newStartPeriod,
         newEndPeriod = newEndPeriod,
         newRoom = newRoom,
-        reason = reason,
-        actor = actor,
-        actorDetail = actorDetail
+        reason = reason
     )
 
     /**
