@@ -139,6 +139,9 @@ interface InboxDao {
     @Query("DELETE FROM inbox_proposals WHERE inboxItemId = :itemId")
     suspend fun deleteProposalsForItem(itemId: String): Int
 
+    @Query("DELETE FROM inbox_proposals WHERE id = :proposalId")
+    suspend fun deleteProposalById(proposalId: String): Int
+
     @Query("DELETE FROM inbox_proposals")
     suspend fun clearProposals(): Int
 

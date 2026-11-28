@@ -239,8 +239,11 @@ class InboxApplyPlanner(
         duplicateWarnings: List<String>
     ): ApplyPreviewItem {
         val blocking = ArrayList<String>()
+        // 切片二范围内没有任何解析器会产生 UpdateExisting；一旦未来解析器输出它，
+        // 也必须等逐字段更新写入实现后才能应用，这里 fail-closed 而不是静默创建。
+        blocking += "「更新已有事项」将在后续切片支持写入；本期仅展示差异，不可应用"
         if (action.target.type != EntityType.PERSONAL_EVENT) {
-            blocking += "首期仅支持更新个人日程类目标；该目标类型暂不支持应用"
+            blocking += "首期仅计划支持个人日程类目标；该目标类型不在支持范围"
         }
         val fields = action.diff.changes.map { change ->
             ApplyPreviewField(
