@@ -132,7 +132,7 @@ class W605PluginEndToEndTest {
         val otherProfileRoot = Files.createTempDirectory("w605-android-other-profile")
         try {
             val maliciousZip = zipBytes(UNOFFICIAL_PLUGIN, "1.0.0").copyOf()
-            maliciousZip[17] = (maliciousZip[17].toInt() xor 0x5A).toByte()
+            maliciousZip[maliciousZip.size - 22] = (maliciousZip[maliciousZip.size - 22].toInt() xor 0x5A).toByte()
             assertPackageFailure { ExtensionPackZip.unpack(maliciousZip) }
 
             val installer = newInstaller(root)
