@@ -89,6 +89,9 @@ class CommunityDormCollaborationAdapter(
     override suspend fun loadSnapshot(schoolId: String, preferredGroupId: String?): DormSnapshot = coroutineScope {
         val groupsResult = client.listGroups(schoolId = schoolId, type = "dorm", limit = 100).unwrap("listGroups")
         val groups = requireArray(groupsResult.value.data, "data").map { parseDormGroup(it.requireObj("group")) }
+        if (groups.any { it.schoolId != schoolId }) {
+            throw DormCollaborationException(DormErrorKind.CONTRACT, "云端群组列表 school scope 不匹配", retryable = false)
+        }
         if (groups.isEmpty()) {
             return@coroutineScope DormSnapshot(
                 groups = emptyList(),
@@ -148,7 +151,7 @@ class CommunityDormCollaborationAdapter(
             warnIfTruncated(result, "换班请求")
             requireArray(result.value.data, "data").map { parseDormDutySwap(it.requireObj("duty swap")) }
         }
-        validateBalanceInvariant(balances, expectedGroupId = selected.groupId, expectedSchoolId = selected.schoolId)
+        validateBalanceInvariant(balances, expectedGroupId = selected.groupId, expectedSchoolId = schoolId)
         DormSnapshot(
             groups = groups,
             selectedGroupId = selected.groupId,
