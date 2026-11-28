@@ -89,6 +89,7 @@ internal fun BuildingIndoorMapDialog(
     selectedRoom: GisIndoorRoom?,
     outdoorLatitude: Double?,
     outdoorLongitude: Double?,
+    outdoorStartLabel: String?,
     onSelectFloor: (Int) -> Unit,
     onSelectRoom: (GisIndoorRoom?) -> Unit,
     onConfirmRoomForOutdoorRoute: (GisIndoorRoom) -> Unit,
@@ -134,7 +135,7 @@ internal fun BuildingIndoorMapDialog(
     val pilotManualStartNode = remember(pilotLoad.graph, manualStartNodeId) {
         manualStartNodeId?.let { id -> pilotLoad.graph?.node(id) }
     }
-    val pilotRoute = remember(pilotLoad.graph, pilotTargetNode, manualStartNodeId, outdoorLatitude, outdoorLongitude) {
+    val pilotRoute = remember(pilotLoad.graph, pilotTargetNode, manualStartNodeId, outdoorLatitude, outdoorLongitude, outdoorStartLabel) {
         val graph = pilotLoad.graph
         val target = pilotTargetNode
         if (graph != null && target != null) {
@@ -143,7 +144,8 @@ internal fun BuildingIndoorMapDialog(
                 target = target,
                 manualStartNodeId = manualStartNodeId,
                 outdoorLatitude = outdoorLatitude,
-                outdoorLongitude = outdoorLongitude
+                outdoorLongitude = outdoorLongitude,
+                outdoorStartLabel = outdoorStartLabel ?: "当前位置（室外）"
             )
         } else {
             null

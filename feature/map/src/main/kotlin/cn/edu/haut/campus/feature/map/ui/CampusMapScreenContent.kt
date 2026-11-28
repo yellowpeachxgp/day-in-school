@@ -169,8 +169,13 @@ internal fun CampusMapScreenContent(
             isLoadingFloorPlan = isLoadingIndoorFloorPlan,
             selectedFloorIndex = selectedIndoorFloorIndex,
             selectedRoom = selectedIndoorRoom,
-            outdoorLatitude = userLocation?.latitude,
-            outdoorLongitude = userLocation?.longitude,
+            outdoorLatitude = userLocation?.latitude ?: manualOriginBuilding?.latitude,
+            outdoorLongitude = userLocation?.longitude ?: manualOriginBuilding?.longitude,
+            outdoorStartLabel = if (userLocation != null) {
+                "当前位置（室外）"
+            } else {
+                manualOriginBuilding?.let { "手动室外起点：" + it.name }
+            },
             onSelectFloor = { floorIdx ->
                 onAction(MapUiAction.SelectIndoorFloor(floorIdx))
             },

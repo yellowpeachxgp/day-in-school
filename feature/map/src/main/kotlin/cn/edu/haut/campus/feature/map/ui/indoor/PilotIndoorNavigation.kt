@@ -107,7 +107,8 @@ internal object PilotIndoorNavigation {
         target: IndoorGraphNode,
         manualStartNodeId: String?,
         outdoorLatitude: Double?,
-        outdoorLongitude: Double?
+        outdoorLongitude: Double?,
+        outdoorStartLabel: String = "当前位置（室外）"
     ): PilotRoutePresentation? {
         val manualStart = manualStartNodeId?.let { graph.node(it) }
         if (manualStartNodeId != null && manualStart == null) return null
@@ -130,7 +131,7 @@ internal object PilotIndoorNavigation {
             )
             if (outdoor != null) {
                 return PilotRoutePresentation(
-                    startLabel = "当前位置（室外）",
+                    startLabel = outdoorStartLabel,
                     totalDistanceMeters = outdoor.totalDistanceMeters.toInt(),
                     estimatedWalkMinutes = outdoor.estimatedWalkMinutes,
                     floorSwitches = outdoor.indoorRoute.floorSwitches,
@@ -163,7 +164,7 @@ internal object PilotIndoorNavigation {
         )
 
     private fun roomCode(raw: String): String? {
-        val token = Regex("[A-Za-z]?\d{3,5}[A-Za-z]?").find(raw)?.value
+        val token = Regex("[A-Za-z]?\\d{3,5}[A-Za-z]?").find(raw)?.value
         return token?.uppercase()?.takeIf { it.isNotBlank() }
     }
 }
