@@ -60,6 +60,7 @@ import cn.edu.haut.campus.core.domain.GpaCalculator
 import cn.edu.haut.campus.feature.grades.state.GradesScreenStatus
 import cn.edu.haut.campus.feature.grades.state.GradesUiAction
 import cn.edu.haut.campus.feature.grades.state.GradesUiState
+import cn.edu.haut.campus.feature.grades.state.examEmptySubtitleForTerm
 import cn.edu.haut.campus.feature.grades.state.examEmptyTitleForTerm
 import cn.edu.haut.campus.feature.grades.state.projectExamSchedulesForTerm
 import cn.edu.haut.campus.feature.grades.ui.components.AcademicPlanProgressSection
@@ -918,11 +919,11 @@ private fun GradesLegacyContent(
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Text(
-                                                text = if (historicalTermExams.isNotEmpty()) {
-                                                    "本学期暂未发布或尚未同步考试安排；下方保留历史学期考试归档供查阅"
-                                                } else {
-                                                    "本学期暂未发布或尚未同步考试安排，教务公布后可点击同步获取"
-                                                },
+                                                text = examEmptySubtitleForTerm(
+                                                    targetTermId = targetExamTerm,
+                                                    naturalTermId = naturalTermId,
+                                                    hasHistoricalArchive = historicalTermExams.isNotEmpty()
+                                                ),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )

@@ -58,3 +58,17 @@ fun examEmptyTitleForTerm(
 } else {
     targetTermId + " 暂无考试安排"
 }
+
+/** 空考试列表说明；只有目标学期是自然本学期时才说「本学期」，历史学期目标不得被再次自然化。 */
+fun examEmptySubtitleForTerm(
+    targetTermId: String,
+    naturalTermId: String,
+    hasHistoricalArchive: Boolean
+): String {
+    val subject = if (targetTermId == naturalTermId) "本学期" else "该学期"
+    return if (hasHistoricalArchive) {
+        subject + "暂未发布或尚未同步考试安排；下方保留历史学期考试归档供查阅"
+    } else {
+        subject + "暂未发布或尚未同步考试安排，教务公布后可点击同步获取"
+    }
+}

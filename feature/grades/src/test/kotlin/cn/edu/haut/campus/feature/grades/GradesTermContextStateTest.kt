@@ -2,6 +2,7 @@ package cn.edu.haut.campus.feature.grades
 
 import cn.edu.haut.campus.core.database.TermContext
 import cn.edu.haut.campus.core.model.ExamScheduleItem
+import cn.edu.haut.campus.feature.grades.state.examEmptySubtitleForTerm
 import cn.edu.haut.campus.feature.grades.state.examEmptyTitleForTerm
 import cn.edu.haut.campus.feature.grades.state.projectExamSchedulesForTerm
 import cn.edu.haut.campus.feature.grades.state.termMismatchBannerFor
@@ -83,6 +84,26 @@ class GradesTermContextStateTest {
                 targetTermId = "2025-2026-2",
                 naturalTermId = "2026-2027-1",
                 explicitTermFilter = "2025-2026-2"
+            )
+        )
+    }
+
+    @Test
+    fun emptyExamSubtitleDoesNotCallHistoricalTargetNaturalCurrentTerm() {
+        assertEquals(
+            "该学期暂未发布或尚未同步考试安排，教务公布后可点击同步获取",
+            examEmptySubtitleForTerm(
+                targetTermId = "2025-2026-2",
+                naturalTermId = "2026-2027-1",
+                hasHistoricalArchive = false
+            )
+        )
+        assertEquals(
+            "本学期暂未发布或尚未同步考试安排；下方保留历史学期考试归档供查阅",
+            examEmptySubtitleForTerm(
+                targetTermId = "2026-2027-1",
+                naturalTermId = "2026-2027-1",
+                hasHistoricalArchive = true
             )
         )
     }
