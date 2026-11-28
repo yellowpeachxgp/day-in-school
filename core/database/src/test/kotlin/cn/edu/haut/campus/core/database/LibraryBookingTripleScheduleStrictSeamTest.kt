@@ -159,6 +159,38 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         assertEquals("PRECHECK_OK", result.status)
         assertEquals("PRECHECK_OK", result.precheckStatus)
         assertEquals(plan.stateVersion + 1, result.stateVersion)
+
+        val repeated = repo.advanceBookingPlanStage(
+            planId = plan.id,
+            stage = TripleScheduleStage.PRECHECK,
+            nowEpochMillis = plan.precheckAtEpochMillis + 1L
+        ).getOrThrow()
+        assertEquals(result, repeated)
+        assertEquals(result.stateVersion, persisted(plan.id).stateVersion)
+    }
+
+    @Test
+    fun finalCheckAtWindowOpenAdvancesExactlyOnce() = runBlocking {
+        val plan = coherentPlan("plan_w011_final_check_due")
+        bookingDao.upsertLibraryBookingPlan(plan)
+
+        val result = repo.advanceBookingPlanStage(
+            planId = plan.id,
+            stage = TripleScheduleStage.FINAL_CHECK,
+            nowEpochMillis = plan.finalCheckAtEpochMillis
+        ).getOrThrow()
+
+        assertEquals("FINAL_CHECK_OK", result.status)
+        assertEquals("FINAL_CHECK_OK", result.finalCheckStatus)
+        assertEquals(plan.stateVersion + 1, result.stateVersion)
+
+        val repeated = repo.advanceBookingPlanStage(
+            planId = plan.id,
+            stage = TripleScheduleStage.FINAL_CHECK,
+            nowEpochMillis = plan.finalCheckAtEpochMillis + 1L
+        ).getOrThrow()
+        assertEquals(result, repeated)
+        assertEquals(result.stateVersion, persisted(plan.id).stateVersion)
     }
 
     @Test

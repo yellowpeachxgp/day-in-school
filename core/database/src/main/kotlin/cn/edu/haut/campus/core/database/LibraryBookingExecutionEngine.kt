@@ -131,6 +131,15 @@ class LibraryBookingExecutionEngine internal constructor(
         ) {
             return@runCatching current
         }
+        // 阶段推进幂等：闹钟补发、页面重试与恢复入口可能重复到达；已完成的预检/临检
+        // 必须在任何学校会话预热或通知副作用前零副作用返回。
+        when (stage) {
+            TripleScheduleStage.PRECHECK ->
+                if (current.precheckStatus == "PRECHECK_OK") return@runCatching current
+            TripleScheduleStage.FINAL_CHECK ->
+                if (current.finalCheckStatus == "FINAL_CHECK_OK") return@runCatching current
+            TripleScheduleStage.FIRE -> Unit
+        }
         if (stage != TripleScheduleStage.FIRE &&
             current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName
         ) {
@@ -587,6 +596,16 @@ class LibraryBookingExecutionEngine internal constructor(
                         latestInDb.executionMode != current.executionMode ||
                         latestInDb.status !in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
                     ) {
+                        return@withTransaction latestInDb
+                    }
+                    // 与并发闹钟/恢复入口交错时只允许首个调用落库；第二个调用在事务内
+                    // 读到已完成阶段后原样返回，不得再次增加 stateVersion 或触发完成通知。
+                    val stageAlreadyCompleted = when (stage) {
+                        TripleScheduleStage.PRECHECK -> latestInDb.precheckStatus == "PRECHECK_OK"
+                        TripleScheduleStage.FINAL_CHECK -> latestInDb.finalCheckStatus == "FINAL_CHECK_OK"
+                        TripleScheduleStage.FIRE -> false
+                    }
+                    if (stageAlreadyCompleted) {
                         return@withTransaction latestInDb
                     }
                     val stageUpdated = updated.copy(
