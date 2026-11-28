@@ -85,7 +85,9 @@ object CourseSandboxPlanner {
         requirementMatches: List<OfferingRequirementMatch> = matchRequirements(input.offerings, input.auditReport)
     ): SelectionProblem {
         val offeringById = input.offerings.associateBy { it.id }
-        val pinnedClassByOffering = resolvedDraftClasses(input).associate { it.entry.offeringId to it.teachingClass.id }
+        val resolvedDraft = resolvedDraftClasses(input)
+        val pinnedClassByOffering = resolvedDraft.associate { it.entry.offeringId to it.teachingClass.id }
+        val resolvedByOffering = resolvedDraft.associateBy { it.entry.offeringId }
         val candidates = ArrayList<TeachingClassOption>()
         for (offering in input.offerings) {
             val pinnedClassId = pinnedClassByOffering[offering.id]
@@ -96,7 +98,8 @@ object CourseSandboxPlanner {
             }
             for (teachingClass in classes) {
                 if (teachingClass.slots.isEmpty()) continue
-                candidates += teachingClass.toSolverOption(offering.name, offering.credits ?: BigDecimal.ZERO, input.locationResolver)
+                val draftSlots = resolvedByOffering[offering.id]?.let { resolved -> slotsFor(resolved.entry, teachingClass) }
+                candidates += teachingClass.toSolverOption(offering.name, offering.credits ?: BigDecimal.ZERO, input.locationResolver, draftSlots)
             }
         }
 
@@ -261,18 +264,19 @@ object CourseSandboxPlanner {
     }
 
     private fun slotsFor(entry: DraftEntry, teachingClass: TeachingClass): List<ClassSlot> =
-        teachingClass.slots.ifEmpty { entry.slots }
+        entry.slots.ifEmpty { teachingClass.slots }
 
     private fun TeachingClass.toSolverOption(
         courseName: String,
         credits: BigDecimal,
-        locationResolver: SandboxLocationResolver
+        locationResolver: SandboxLocationResolver,
+        slotsOverride: List<ClassSlot>? = null
     ): TeachingClassOption = TeachingClassOption(
         id = id,
         offeringId = offeringId,
         courseName = courseName,
         credits = credits,
-        slots = slots.map { slot -> SolverClassSlot(slot, locationResolver.resolve(slot.location)) },
+        slots = (slotsOverride ?: slots).map { slot -> SolverClassSlot(slot, locationResolver.resolve(slot.location)) },
         capacity = capacity,
         provenance = null
     )

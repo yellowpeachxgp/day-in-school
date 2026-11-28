@@ -41,15 +41,15 @@ class CourseSandboxPlannerTest {
 
     @Test
     fun draftSelectionsAreValidatedAndMappedToDegreeGapsWithCommuteMetrics() {
-        val input = input(draftEntries = listOf(draftEntry("off-cs101", "cs101-a", "程序设计基础"), draftEntry("off-mus101", "mus101-a", "音乐欣赏")))
+        val input = input(draftEntries = listOf(draftEntry("off-cs101", "cs101-a", "程序设计基础"), draftEntry("off-mus101", "mus101-a", "音乐欣赏", weekday = 1, start = 3, end = 4)))
         val evaluation = CourseSandboxPlanner.evaluate(input)
 
         assertTrue("固定草稿必须可行：" + evaluation.infeasibleExplanation, evaluation.solveResult is SolveResult.Solutions)
         assertEquals(1, evaluation.generatedPlans.size)
         val plan = evaluation.generatedPlans.single()
-        assertEquals(BigDecimal("4"), plan.metrics.totalCredits)
+        assertCreditsEqual("4", plan.metrics.totalCredits)
         assertEquals(2, plan.metrics.coveredRequirementCount)
-        assertEquals(BigDecimal("4"), plan.metrics.estimatedCoveredCredits)
+        assertCreditsEqual("4", plan.metrics.estimatedCoveredCredits)
         assertEquals(4, plan.metrics.early8Count)
         assertEquals(40L, plan.metrics.gapMinutes)
         assertEquals(16L, plan.metrics.travelMinutes)
@@ -113,7 +113,7 @@ class CourseSandboxPlannerTest {
 
     @Test
     fun scenarioCodecRoundTripsAndExportRemainsLocalDraftOnly() = runTest {
-        val input = input(draftEntries = listOf(draftEntry("off-cs101", "cs101-a", "程序设计基础"), draftEntry("off-mus101", "mus101-a", "音乐欣赏")))
+        val input = input(draftEntries = listOf(draftEntry("off-cs101", "cs101-a", "程序设计基础"), draftEntry("off-mus101", "mus101-a", "音乐欣赏", weekday = 1, start = 3, end = 4)))
         val evaluation = CourseSandboxPlanner.evaluate(input)
         val scenario = CourseSandboxPlanner.scenarioFromPlan(
             input = input,
@@ -132,6 +132,10 @@ class CourseSandboxPlannerTest {
         assertEquals(2, exported.entries.size)
         assertEquals(termId, exported.scope.termId)
         assertTrue(exported.entries.all { it.action == cn.edu.haut.campus.core.selection.SelectionAction.ENROLL })
+    }
+
+    private fun assertCreditsEqual(expected: String, actual: BigDecimal) {
+        assertEquals("学分数值不等，expected=" + expected + " actual=" + actual.toPlainString(), 0, BigDecimal(expected).compareTo(actual))
     }
 
     private fun input(draftEntries: List<DraftEntry>): CourseSandboxInput {
