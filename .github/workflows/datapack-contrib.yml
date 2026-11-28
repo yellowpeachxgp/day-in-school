@@ -83,7 +83,11 @@ jobs:
       - name: 渲染数据包差异
         run: |
           mkdir -p review-artifacts
-          node tools/datapack-contrib/render-diff.mjs             --base "${{ steps.range.outputs.base }}"             --head "${{ steps.range.outputs.head }}"             --output review-artifacts/datapack-diff.md             --summary-output review-artifacts/datapack-diff-summary.md
+          node tools/datapack-contrib/render-diff.mjs \
+            --base "${{ steps.range.outputs.base }}" \
+            --head "${{ steps.range.outputs.head }}" \
+            --output review-artifacts/datapack-diff.md \
+            --summary-output review-artifacts/datapack-diff-summary.md
           cat review-artifacts/datapack-diff-summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: 上传人工核对 artifact
@@ -146,7 +150,9 @@ jobs:
         if: steps.changed.outputs.count != '0'
         run: |
           mkdir -p review-artifacts
-          node tools/datapack-contrib/check-links.mjs             --files-from changed-sources.txt             --json-output review-artifacts/link-results.json
+          node tools/datapack-contrib/check-links.mjs \
+            --files-from changed-sources.txt \
+            --json-output review-artifacts/link-results.json
 
       - name: 记录未变更时的跳过原因
         if: steps.changed.outputs.count == '0'
