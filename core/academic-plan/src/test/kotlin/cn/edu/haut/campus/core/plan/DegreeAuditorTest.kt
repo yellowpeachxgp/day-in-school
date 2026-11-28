@@ -951,4 +951,135 @@ class DegreeAuditorTest {
         PlanFixtures.assertAmount("6", report.totalEarnedCredits)
     }
 
+    @Test
+    fun conflictingIntermediateCodeCannotRideRenameChain() {
+        val group = PlanFixtures.group(
+            id = "g-chain-target-revalidation",
+            credits = "3",
+            courses = listOf(PlanCourseRef("C301", "Final")),
+            title = "链上目标复核组"
+        )
+        val plan = PlanFixtures.plan(listOf(group)).copy(
+            renames = listOf(
+                CourseRename(
+                    was = PlanCourseRef("C101", "Old"),
+                    now = PlanCourseRef(null, "Intermediate")
+                ),
+                CourseRename(
+                    was = PlanCourseRef("C201", "Intermediate"),
+                    now = PlanCourseRef("C301", "Final")
+                )
+            )
+        )
+        val report = DegreeAuditor.audit(
+            plan,
+            listOf(
+                PlanFixtures.attempt("C101", name = "Old", credits = "3", id = "valid-chain-source"),
+                PlanFixtures.attempt("X201", name = "Intermediate", credits = "3", id = "conflicting-chain-target")
+            ),
+            emptyList(),
+            now
+        )
+        PlanFixtures.assertAmount("3", report.totalEarnedCredits, "只有原始来源课可沿链入账；不同码同名中间课不得搭链")
+        assertEquals(1, report.unclassified.size)
+        assertEquals("X201", report.unclassified.single().courseKey)
+    }
+
+    @Test
+    fun codedRenameChainSurvivesIntermediateTitleVariant() {
+        val group = PlanFixtures.group(
+            id = "g-chain-title-variant",
+            credits = "3",
+            courses = listOf(PlanCourseRef("C301", "Final Math")),
+            title = "中间标题变体组"
+        )
+        val plan = PlanFixtures.plan(listOf(group)).copy(
+            renames = listOf(
+                CourseRename(
+                    was = PlanCourseRef("C101", "Old Math"),
+                    now = PlanCourseRef("C201", "Applied Maths")
+                ),
+                CourseRename(
+                    was = PlanCourseRef("C201", "Applied Mathematics"),
+                    now = PlanCourseRef("C301", "Final Math")
+                )
+            )
+        )
+        val report = DegreeAuditor.audit(
+            plan,
+            listOf(PlanFixtures.attempt("C101", name = "Old Math", credits = "3", id = "title-variant-chain-source")),
+            emptyList(),
+            now
+        )
+        PlanFixtures.assertAmount("3", report.groupById("g-chain-title-variant")!!.earnedCredits)
+        assertTrue(report.representativeAttemptIds.containsKey("C301"))
+        assertTrue(report.unclassified.isEmpty())
+    }
+
+    @Test
+    fun exactCodedSuccessorContinuesAfterNameOnlyCanonicalStart() {
+        val group = PlanFixtures.group(
+            id = "g-name-only-start-chain",
+            credits = "3",
+            courses = listOf(PlanCourseRef("HIST301", "Advanced Survey")),
+            title = "name-only 起点链式组"
+        )
+        val plan = PlanFixtures.plan(listOf(group)).copy(
+            renames = listOf(
+                CourseRename(
+                    was = PlanCourseRef(null, "Survey"),
+                    now = PlanCourseRef("HIST201", "Survey")
+                ),
+                CourseRename(
+                    was = PlanCourseRef("HIST201", "Survey"),
+                    now = PlanCourseRef("HIST301", "Advanced Survey")
+                )
+            )
+        )
+        val report = DegreeAuditor.audit(
+            plan,
+            listOf(PlanFixtures.attempt("HIST101", name = "Survey", credits = "3", id = "name-only-start-pass")),
+            emptyList(),
+            now
+        )
+        PlanFixtures.assertAmount("3", report.groupById("g-name-only-start-chain")!!.earnedCredits)
+        assertTrue(report.representativeAttemptIds.containsKey("HIST301"))
+        assertTrue(report.unclassified.isEmpty())
+    }
+
+    @Test
+    fun noncyclicEntryIntoEarlierClosingCycleIsRejected() {
+        val group = PlanFixtures.group(
+            id = "g-cycle-entry",
+            credits = "3",
+            courses = listOf(PlanCourseRef("C301", "Final")),
+            title = "循环入口组"
+        )
+        val plan = PlanFixtures.plan(listOf(group)).copy(
+            renames = listOf(
+                CourseRename(
+                    was = PlanCourseRef("C301", "Final"),
+                    now = PlanCourseRef("C201", "Intermediate")
+                ),
+                CourseRename(
+                    was = PlanCourseRef("C101", "Old"),
+                    now = PlanCourseRef(null, "Intermediate")
+                ),
+                CourseRename(
+                    was = PlanCourseRef("C201", "Intermediate"),
+                    now = PlanCourseRef("C301", "Final")
+                )
+            )
+        )
+        val report = DegreeAuditor.audit(
+            plan,
+            listOf(PlanFixtures.attempt("C101", name = "Old", credits = "3", id = "acyclic-entry-pass")),
+            emptyList(),
+            now
+        )
+        PlanFixtures.assertAmount("0", report.totalEarnedCredits, "非循环入口不得借用已禁用的循环后继入账")
+        assertEquals(1, report.unclassified.size)
+        assertEquals("C101", report.unclassified.single().courseKey)
+    }
+
 }

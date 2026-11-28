@@ -205,6 +205,18 @@ object DegreeAuditor {
             val blankSourceKey: Boolean
         )
 
+        data class RenameMatch(
+            val rule: CourseRename,
+            val score: Int,
+            val matchedTarget: Boolean,
+            val targetRefAtMatch: PlanCourseRef
+        )
+
+        data class RenameResolution(
+            val terminal: CourseRename,
+            val suppliedTargetCodes: Map<Int, String>
+        )
+
         // 方案课程清单与替代规则中同名课程若唯一声明 code，可把它作为 name-only
         // 改名目标的稳定身份；多个不同 code 是歧义，必须禁用该 name-only 改名而不是猜测。
         val declaredCodesByCourseName = mutableMapOf<String, MutableMap<String, String>>()
@@ -241,15 +253,14 @@ object DegreeAuditor {
         }
 
         /**
-         * 链式端点是否可能指向同一课程。名称必须一致；两侧都有显式 code 时，
-         * 不同 code 是硬冲突。只有一侧缺 code 时，另一侧可为其提供更精确身份。
+         * 链式端点是否可能指向同一课程。两侧都有显式 code 时以 code 为唯一身份，
+         * 标题变体不影响同一 code 链接，不同 code 是硬冲突；至少一侧缺 code 时才用标题。
          */
         fun refsChainMatch(source: PlanCourseRef, target: PlanCourseRef): Boolean {
-            if (normalize(source.name) != normalize(target.name)) return false
             val sourceCode = normalizedNonBlank(source.code)
             val targetCode = normalizedNonBlank(target.code)
             if (sourceCode != null && targetCode != null) return sourceCode == targetCode
-            return true
+            return normalize(source.name) == normalize(target.name)
         }
 
         // 先在全量有向端点图上找循环。改名链本身按声明顺序前进，但互为前后端点的
@@ -280,22 +291,26 @@ object DegreeAuditor {
         }
 
         /**
-         * 沿声明顺序把 A→B、B→C 解析到末端。候选链若回碰之前端点，说明它是
-         * 循环或覆盖原起点的 broad/name-only 规则，而不是课程身份的继续前进；
-         * 目标码歧义、链分叉或这种回碰都保守禁用本次改名解析。
+         * 沿声明顺序把 A→B、B→C 解析到末端。候选链若进入循环、目标码歧义或分叉，
+         * 保守禁用本次改名；覆盖原起点的 name-only broad 规则不是前进链，保留当前
+         * 更精确目标并停止，而 exact coded successor 仍可继续。返回的 suppliedTargetCodes
+         * 记录后继规则为缺码中间目标补出的 code，用于复核 target-only 成绩匹配。
          */
-        fun terminalRename(initial: CourseRename): CourseRename? {
+        fun terminalRename(initial: CourseRename): RenameResolution? {
             var currentIndex = plan.renames.indexOf(initial)
             if (currentIndex < 0 || currentIndex in cyclicRuleIndexes) return null
             var current = plan.renames[currentIndex]
             var currentTarget = effectiveTargetRef(current) ?: return null
             val priorEndpoints = mutableListOf(initial.was)
+            val suppliedTargetCodes = mutableMapOf<Int, String>()
             while (true) {
                 val nextIndexes = plan.renames.mapIndexedNotNull { index, candidate ->
                     if (index > currentIndex && refsChainMatch(candidate.was, currentTarget)) index else null
                 }
                 if (nextIndexes.size > 1) return null
-                val nextIndex = nextIndexes.singleOrNull() ?: return current
+                val nextIndex = nextIndexes.singleOrNull()
+                    ?: return RenameResolution(current, suppliedTargetCodes)
+                if (nextIndex in cyclicRuleIndexes) return null
                 val candidate = plan.renames[nextIndex]
                 val candidateTarget = effectiveTargetRef(candidate) ?: return null
                 val sourceTouchesEarlierEndpoint = priorEndpoints.any { prior ->
@@ -304,10 +319,13 @@ object DegreeAuditor {
                 val targetTouchesEarlierEndpoint = priorEndpoints.any { prior ->
                     refsChainMatch(candidateTarget, prior)
                 }
-                // 回到先前目标端点是循环，必须让本轮改名整体失效；候选 source 只是
-                // 覆盖原起点的 broad 规则时则不是前进链，保留当前更精确目标并停止。
                 if (targetTouchesEarlierEndpoint) return null
-                if (sourceTouchesEarlierEndpoint) return current
+                if (sourceTouchesEarlierEndpoint && normalizedNonBlank(candidate.was.code) == null) {
+                    return RenameResolution(current, suppliedTargetCodes)
+                }
+                candidate.was.code?.trim()?.takeIf { it.isNotEmpty() }?.let { code ->
+                    suppliedTargetCodes[currentIndex] = code
+                }
                 priorEndpoints += currentTarget
                 currentIndex = nextIndex
                 current = candidate
@@ -320,16 +338,16 @@ object DegreeAuditor {
          * name-only 端点才可按名称命中。来源/目标两端都参与身份解析，目标端让新名称成绩
          * 与旧名称成绩落入同一逻辑课程；显式 code 命中优先于 name-only 命中。
          */
-        fun renameMatchScore(rule: CourseRename, attempt: GradeAttempt): Int {
-            val effectiveTarget = effectiveTargetRef(rule) ?: return 0
+        fun renameMatch(rule: CourseRename, attempt: GradeAttempt): RenameMatch? {
+            val effectiveTarget = effectiveTargetRef(rule) ?: return null
             val wasScore = endpointMatchScore(rule.was, attempt)
             val nowScore = endpointMatchScore(effectiveTarget, attempt)
             return when {
-                wasScore == 2 -> 40
-                nowScore == 2 -> 30
-                wasScore == 1 -> 20
-                nowScore == 1 -> 10
-                else -> 0
+                wasScore == 2 -> RenameMatch(rule, 40, matchedTarget = false, targetRefAtMatch = effectiveTarget)
+                nowScore == 2 -> RenameMatch(rule, 30, matchedTarget = true, targetRefAtMatch = effectiveTarget)
+                wasScore == 1 -> RenameMatch(rule, 20, matchedTarget = false, targetRefAtMatch = effectiveTarget)
+                nowScore == 1 -> RenameMatch(rule, 10, matchedTarget = true, targetRefAtMatch = effectiveTarget)
+                else -> null
             }
         }
 
@@ -348,23 +366,40 @@ object DegreeAuditor {
                     blankSourceKey = true
                 )
             }
-            var rename: CourseRename? = null
-            var bestScore = 0
+            fun rawIdentity(): Identity = Identity(
+                logicalKey = rawKey,
+                logicalName = rawName,
+                renamed = false,
+                rename = null,
+                blankSourceKey = false
+            )
+
+            var bestMatch: RenameMatch? = null
+            var tiedBest = false
             plan.renames.forEach { rule ->
-                val score = renameMatchScore(rule, attempt)
-                if (score > bestScore) {
-                    bestScore = score
-                    rename = rule
+                val candidate = renameMatch(rule, attempt) ?: return@forEach
+                val current = bestMatch
+                if (current == null || candidate.score > current.score) {
+                    bestMatch = candidate
+                    tiedBest = false
+                } else if (candidate.score == current.score && candidate.rule != current.rule) {
+                    tiedBest = true
                 }
             }
-            if (rename == null) {
-                return Identity(rawKey, rawName, renamed = false, rename = null, blankSourceKey = false)
+            val match = bestMatch
+            if (match == null || tiedBest) return rawIdentity()
+            val resolution = terminalRename(match.rule) ?: return rawIdentity()
+            val terminal = resolution.terminal
+            val effectiveTarget = effectiveTargetRef(terminal) ?: return rawIdentity()
+            val initialIndex = plan.renames.indexOf(match.rule)
+            if (match.matchedTarget && normalizedNonBlank(match.targetRefAtMatch.code) == null) {
+                val suppliedCode = resolution.suppliedTargetCodes[initialIndex]
+                if (suppliedCode != null && normalizedNonBlank(attempt.courseKey) != normalizedNonBlank(suppliedCode)) {
+                    // target 端一开始只能按名称命中；后继既然为中间课程补出唯一 code，
+                    // 不同码成绩就不得搭链进入最终要求。
+                    return rawIdentity()
+                }
             }
-            val matchedRename = rename!!
-            val terminal = terminalRename(matchedRename)
-                ?: return Identity(rawKey, rawName, renamed = false, rename = null, blankSourceKey = false)
-            val effectiveTarget = effectiveTargetRef(terminal)
-                ?: return Identity(rawKey, rawName, renamed = false, rename = null, blankSourceKey = false)
             // 目标声明/可唯一推断 code 时使用该 code；否则使用目标名生成稳定内部身份。
             // 多个旧码指向同一 name-only 目标时也必须同一身份，避免被当作两门课重复入账。
             val key = effectiveTarget.code?.trim()?.takeIf { it.isNotEmpty() }
