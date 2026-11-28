@@ -48,7 +48,7 @@ data class AiNoticeParserAvailability(
                 AiNoticeUnavailableReason.INVALID_CONFIGURATION -> "AI 配置或 Key 不可用；AI 解析不可用，规则解析仍可用。"
                 AiNoticeUnavailableReason.INPUT_TOO_LARGE -> "通知文本超出 AI 解析上限；规则解析仍可用。"
                 AiNoticeUnavailableReason.CONTEXT_TOO_LARGE -> "课程上下文超出 AI 解析上限；规则解析仍可用。"
-                AiNoticeUnavailableReason.INVALID_INPUT -> "通知包含 AI 解析不支持的控制字符；规则解析仍可用。"
+                AiNoticeUnavailableReason.INVALID_INPUT -> "通知为空或包含 AI 解析不支持的控制字符；规则解析仍可用。"
             }
             return AiNoticeParserAvailability(reason = reason, explanation = explanation)
         }

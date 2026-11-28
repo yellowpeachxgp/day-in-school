@@ -19,6 +19,7 @@ import cn.edu.haut.campus.core.timeline.TimelineKind
 import cn.edu.haut.campus.core.timeline.TimelineTimeSemantics
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.Locale
 
 /** strict JSON + 原文证据反查 + 共用候选验证。AI 输出的任何实体 id 都不会被信任。 */
 class AiNoticeResponseDecoder(
@@ -168,7 +169,12 @@ class AiNoticeResponseDecoder(
         val title = requiredString(obj, "title", 256)
         val dueDate = requiredDate(obj, "dueDate")
         val dueTime = optionalTime(obj, "dueTime")
-        val checklistValue = obj.arr("checklist") ?: emptyList()
+        val rawChecklist = obj.obj("checklist")
+        val checklistValue = when {
+            rawChecklist == null -> emptyList()
+            rawChecklist == JsonValue.Null -> invalidCandidate("字段 checklist 必须是 string array")
+            else -> rawChecklist.asArrOrNull?.items ?: invalidCandidate("字段 checklist 必须是 string array")
+        }
         if (checklistValue.size > 100) invalidCandidate("任务清单数量超限")
         val checklist = checklistValue.map { item ->
             val text = (item as? JsonValue.Str)?.value ?: invalidCandidate("任务清单项必须是字符串")
@@ -271,7 +277,7 @@ class AiNoticeResponseDecoder(
                 invalidCandidate("confidence 字段名非法")
             }
             val raw = (value as? JsonValue.Str)?.value ?: invalidCandidate("confidence 值必须是字符串")
-            decoded[key] = when (raw.lowercase()) {
+            decoded[key] = when (raw.lowercase(Locale.ROOT)) {
                 // 模型自评 HIGH 不等于规则解析的确定性 HIGH；进入候选管道前统一降一档。
                 "high" -> Confidence.MEDIUM
                 "medium" -> Confidence.MEDIUM

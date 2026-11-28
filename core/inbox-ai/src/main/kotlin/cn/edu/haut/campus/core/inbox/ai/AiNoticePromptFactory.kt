@@ -9,6 +9,7 @@ import cn.edu.haut.campus.core.inbox.InboxCourseCandidate
 import cn.edu.haut.campus.core.inbox.ParseContext
 import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.model.json.JsonValue
+import java.util.Locale
 
 /**
  * 构造 INBOX_PARSE 的确定性 prompt。
@@ -65,10 +66,11 @@ class AiNoticePromptFactory(
         }
         val ambiguousNameKeys = ambiguousCourseNameKeys(ctx.courses)
         val catalogChars = ctx.courses.sumOf { course ->
-            val teacherChars = course.teacher
-                .takeIf { courseNameKeys(course).any { key -> key in ambiguousNameKeys } }
-                ?.length
-                ?: 0
+            val teacherChars = if (course.teacher != null && courseNameKeys(course).any { key -> key in ambiguousNameKeys }) {
+                course.teacher?.length ?: 0
+            } else {
+                0
+            }
             course.name.length + course.aliases.sumOf { it.length } + teacherChars
         }
         if (catalogChars > maxCourseCatalogChars) {
@@ -136,7 +138,7 @@ class AiNoticePromptFactory(
 
     private fun courseNameKeys(course: InboxCourseCandidate): Set<String> =
         (listOf(course.name) + course.aliases)
-            .map { it.lowercase().replace(Regex("\\s+"), " ").trim() }
+            .map { it.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim() }
             .toSet()
 
     companion object {

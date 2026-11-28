@@ -445,6 +445,21 @@ class AiNoticeParserTest {
     }
 
     @Test
+    fun wrongTypeChecklistIsRejectedInsteadOfSilentlyDropped() = runTest {
+        val input = ExtractedText.fromPlainText("实验报告后天前提交")
+        val response = """
+{"actions":[{"type":"create_task","title":"提交实验报告","dueDate":"2026-11-27","dueTime":null,"checklist":{"unexpected":"object"},"evidence":[{"lineIndex":0,"text":"实验报告后天前提交"}],"confidence":{"title":"medium","date":"high","action":"medium"}}]}
+""".trimIndent()
+        val provider = RecordingProvider(initialSendResult = successJson(response))
+        val parser = consentedParser(input, provider)
+
+        val report = parser.parseReport(input, context)
+
+        assertEquals(AiNoticeParseStatus.INVALID_RESPONSE, report.status)
+        assertTrue(report.actions.isEmpty())
+    }
+
+    @Test
     fun realByokProviderConsumesSingleUseConsentExactlyOnceBeforeTransport() = runTest {
         val input = ExtractedText.fromPlainText("高等数学本周五第3-4节停课")
         val consentCenter = AiConsentCenter(
