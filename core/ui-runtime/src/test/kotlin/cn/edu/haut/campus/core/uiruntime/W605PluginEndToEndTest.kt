@@ -45,13 +45,13 @@ class W605PluginEndToEndTest {
             assertTrue(contribution.card?.nodes.orEmpty().any { it is FeatureUiNode.KeyValueNode && it.value?.contains("W111") == true })
             assertTrue(contribution.card?.nodes.orEmpty().any { it is FeatureUiNode.MetricNode && it.value?.contains("3 人") == true })
 
-            val openDecision = resolveCommand(contribution, "openSignup")
+            val openDecision = resolveCommand(contribution, "open-signup")
             assertTrue(openDecision is DeclarativeCommandDecision.Allowed)
             val openCommand = (openDecision as DeclarativeCommandDecision.Allowed).command
             assertEquals("open_url", openCommand.type)
             assertEquals("https://repair-club.example.cn/appointment", openCommand.target)
 
-            val showDecision = resolveCommand(contribution, "showServiceData")
+            val showDecision = resolveCommand(contribution, "show-service-data")
             assertTrue(showDecision is DeclarativeCommandDecision.Allowed)
             val data = VerifiedShowDataExecutor.readUtf8(
                 installer,
@@ -108,7 +108,7 @@ class W605PluginEndToEndTest {
             val contribution = loader.loadContributions().single { it.pluginId == UNOFFICIAL_PLUGIN }
             assertEquals(ExtensionContributionStatus.READY, contribution.status)
             assertEquals("第三方自习室互助卡片", contribution.card?.title)
-            val decision = resolveCommand(contribution, "openSignup")
+            val decision = resolveCommand(contribution, "open-signup")
             assertTrue(decision is DeclarativeCommandDecision.Allowed)
             assertEquals("open_url", (decision as DeclarativeCommandDecision.Allowed).command.type)
 
@@ -150,7 +150,7 @@ class W605PluginEndToEndTest {
             installer.revokePermission(SCHOOL_ID, UNOFFICIAL_PLUGIN, "network.request")
             val denied = DeclarativeCommandGate.resolve(
                 pluginId = UNOFFICIAL_PLUGIN,
-                commandName = "openSignup",
+                commandName = "open-signup",
                 declarations = contribution.commands,
                 grantedPermissions = installer.installation(SCHOOL_ID, UNOFFICIAL_PLUGIN)?.grantedPermissions.orEmpty().toSet(),
                 allowedOrigins = contribution.allowedOrigins,
@@ -205,7 +205,7 @@ class W605PluginEndToEndTest {
             val contribution = ExtensionUiPackageLoader(installer, SCHOOL_ID).loadContributions()
                 .single { it.pluginId == OFFICIAL_PLUGIN }
             assertEquals(ExtensionContributionStatus.ERROR, contribution.status)
-            val showDecision = resolveCommand(contribution, "showServiceData")
+            val showDecision = resolveCommand(contribution, "show-service-data")
             if (showDecision is DeclarativeCommandDecision.Allowed) {
                 assertEquals(null, VerifiedShowDataExecutor.readUtf8(installer, SCHOOL_ID, showDecision.command))
             }
