@@ -403,13 +403,10 @@ class KnowledgeQaService(
 
     /**
      * 方向 a：自然语言 locator 一律禁止。这里不做数字解析；只要出现位置表达就保守降级，
-     * 因为答案位置只允许由结构化 citations/evidence 承载。中文“行”必须带序数/数字邻近，避免把“行向量”误判为 locator。
+     * 因为答案位置只允许由结构化 citations/evidence 承载。中文“行”也一律命中，宁可误伤散文也不能放过“行号”类注入。
      */
     private val naturalLanguageLocatorRegex = Regex(
-        "(?:第\\s*\\S+\\s*[页頁行]|" +
-            "[0-9零〇一二两兩三四五六七八九十百千万壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬]+\\s*[页頁行]|" +
-            "[页頁行]\\s*[0-9零〇一二两兩三四五六七八九十百千万壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬]+|" +
-            "\\bp\\.?\\s*\\d|\\b(?:page|pages|pg|line|lines|ln|row)\\b)",
+        "(?:[页頁行]|\\bp\\.?\\s*\\d|\\b(?:page|pages|pg|line|lines|ln|row)\\b)",
         RegexOption.IGNORE_CASE
     )
 

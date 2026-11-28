@@ -138,7 +138,7 @@ class KnowledgeQaServiceTest {
         provider.result = AiResult.Success(
             text = """
                 {"segments":[
-                  {"text":"矩阵的秩是行向量组极大无关组的个数。","citations":["E1"]},
+                  {"text":"矩阵的秩是极大无关组个数。","citations":["E1"]},
                   {"text":"也可以把它理解为行阶梯形的非零行数。","citations":["E99"]},
                   {"text":"建议结合课堂例题核对定义。","citations":[]}
                 ],"insufficient_evidence":false}
@@ -193,7 +193,7 @@ class KnowledgeQaServiceTest {
         archiveNote()
         val provider = FakeAiProvider()
         provider.result = AiResult.Success(
-            text = "矩阵的秩是行向量组极大无关组的个数。[E1]\n这是记忆上的补充建议。[E99]",
+            text = "矩阵的秩是极大无关组个数。[E1]\n这是记忆上的补充建议。[E99]",
             model = "fixture-model",
             finishReason = "stop",
             usage = null
@@ -228,11 +228,13 @@ class KnowledgeQaServiceTest {
             return (service.answer(preparation, consentToken()) as KnowledgeQaResult.Success).answer
         }
 
-        val locatedOnlyByCitation = answerWith("矩阵的秩是行向量组的极大无关组个数。")
+        val locatedOnlyByCitation = answerWith("矩阵的秩是极大无关组个数。")
         assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, locatedOnlyByCitation.segments.single().kind)
         assertEquals(listOf("E1"), locatedOnlyByCitation.segments.single().citationIds)
 
         listOf(
+            "页码99写着矩阵的秩定义。" to "page label probe",
+            "行号5给出了矩阵的秩定义。" to "line label probe",
             "第 99 页写着矩阵的秩定义。" to "wrong page",
             "99页写着矩阵的秩定义。" to "compact wrong page",
             "行5给出了矩阵的秩定义。" to "compact line",

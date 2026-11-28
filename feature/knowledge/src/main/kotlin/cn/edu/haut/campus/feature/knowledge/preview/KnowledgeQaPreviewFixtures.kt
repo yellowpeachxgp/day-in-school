@@ -52,7 +52,7 @@ object KnowledgeQaPreviewFixtures {
     private val sampleAnswer = KnowledgeQaAnswerUi(
         segments = listOf(
             KnowledgeQaSegmentUi(
-                text = "矩阵的秩是行向量组极大无关组的个数。",
+                text = "矩阵的秩是极大无关组个数。",
                 kindLabel = "资料依据",
                 isModelSupplement = false,
                 citationIds = listOf("E1")

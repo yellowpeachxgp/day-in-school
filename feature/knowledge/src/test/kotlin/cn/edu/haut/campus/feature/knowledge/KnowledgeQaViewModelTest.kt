@@ -314,7 +314,7 @@ class KnowledgeQaViewModelTest {
             sentRequests += req
             sendGate?.await()
             return AiResult.Success(
-                text = """{"segments":[{"text":"矩阵的秩是行向量组极大无关组的个数。","citations":["E1"]},{"text":"复习时可结合行阶梯形理解。","citations":[]}],"insufficient_evidence":false}""",
+                text = """{"segments":[{"text":"矩阵的秩是极大无关组个数。","citations":["E1"]},{"text":"复习时可结合行阶梯形理解。","citations":[]}],"insufficient_evidence":false}""",
                 model = "fixture-chat",
                 finishReason = "stop",
                 usage = null
