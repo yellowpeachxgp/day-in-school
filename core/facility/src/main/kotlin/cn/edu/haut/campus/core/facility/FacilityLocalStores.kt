@@ -161,8 +161,8 @@ class FileFacilityTimerStore internal constructor(
             "started_at_epoch_ms" to JsonValue.Num(timer.startedAtEpochMs.toString()),
             "due_at_epoch_ms" to JsonValue.Num(timer.dueAtEpochMs.toString()),
             "status" to JsonValue.Str(timer.status.wireName),
-            "completed_at_epoch_ms" to timer.completedAtEpochMs?.let { JsonValue.Num(it.toString()) } ?: JsonValue.Null,
-            "cancelled_at_epoch_ms" to timer.cancelledAtEpochMs?.let { JsonValue.Num(it.toString()) } ?: JsonValue.Null,
+            "completed_at_epoch_ms" to (timer.completedAtEpochMs?.let { JsonValue.Num(it.toString()) } ?: JsonValue.Null),
+            "cancelled_at_epoch_ms" to (timer.cancelledAtEpochMs?.let { JsonValue.Num(it.toString()) } ?: JsonValue.Null),
         ),
     )
 

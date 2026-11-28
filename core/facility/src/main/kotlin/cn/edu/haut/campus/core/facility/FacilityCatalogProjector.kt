@@ -119,7 +119,7 @@ class FacilityCatalogProjector {
 
     private fun splitCapabilities(raw: String?): Set<String> {
         if (raw.isNullOrBlank()) return emptySet()
-        return raw.split(Regex("[,，;；\s]+"))
+        return raw.split(Regex("[,，;；\\s]+"))
             .map { it.trim().lowercase(Locale.ROOT).replace('_', '-') }
             .filter { it.isNotBlank() }
             .toSet()
@@ -161,17 +161,16 @@ class FacilityCatalogProjector {
             var index = 0
             while (index < raw.length) {
                 val ch = raw[index]
-                if (ch != '\' || index + 1 >= raw.length) {
+                if (ch != '\\' || index + 1 >= raw.length) {
                     out.append(ch)
                     index++
                     continue
                 }
                 when (raw[index + 1]) {
-                    '\' -> { out.append('\'); index += 2 }
-                    'n' -> { out.append('
-'); index += 2 }
-                    'r' -> { out.append(''); index += 2 }
-                    't' -> { out.append('	'); index += 2 }
+                    '\\' -> { out.append('\\'); index += 2 }
+                    'n' -> { out.append('\n'); index += 2 }
+                    'r' -> { out.append('\r'); index += 2 }
+                    't' -> { out.append('\t'); index += 2 }
                     'u' -> {
                         if (index + 5 < raw.length) {
                             val hex = raw.substring(index + 2, index + 6)
@@ -180,11 +179,11 @@ class FacilityCatalogProjector {
                                 out.append(code.toChar())
                                 index += 6
                             } else {
-                                out.append("\u")
+                                out.append("\\u")
                                 index += 2
                             }
                         } else {
-                            out.append("\u")
+                            out.append("\\u")
                             index += 2
                         }
                     }
@@ -193,5 +192,3 @@ class FacilityCatalogProjector {
             }
             return out.toString()
         }
-    }
-}
