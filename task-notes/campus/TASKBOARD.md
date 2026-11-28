@@ -55,7 +55,7 @@
 | W2-04 | `:core:textextract`：端侧 OCR 与 PDF 文本抽取 | Android | R02、INF-00 | — | C09 | 已合并 | s7-w204 等 | feat/cis-w2-04-textextract | PR#78 | — | cddfb54 | — |
 | W2-05 | `:core:inbox`：分享入口、相对日期、规则解析器、指纹去重、改课预览与应用 | Android | W1-02b、W1-03、W2-04 | Room v14 | C09 | 进行中：切片一（日期/规则/去重/v14）已合并 PR#155；分享入口/预览应用未开始 | — | feat/cis-w2-05-inbox | PR#155 | — | 438fa000（切片一） | — |
 | W2-06 | `:core:ai` BYOK 通道（§6.8） | Android | W1-04 | — | C10 C27 | 进行中：切片一（Key 存储+Port）已合并 PR#150；切片二预览 UI 未开始 | — | feat/cis-w2-06-byok | PR#150 | — | ccda0234（切片一） | — |
-| W2-07 | 收件箱的 AI 解析器（可选路径，需预览和单次同意） | Android | W2-05、W2-06 | — | C09 C10 | 进行中：AI parser 核心与 BYOK 单次同意管线已推送，待 android/secrets 门禁 | m-w207 | feat/cis-w2-07-ai-parser | — | — | — | — |
+| W2-07 | 收件箱的 AI 解析器（可选路径，需预览和单次同意） | Android | W2-05、W2-06 | — | C09 C10 | 待审阅：AI parser 核心、BYOK 单次同意与规则 fallback 已开 PR，quick/android/secrets 已绿 | m-w207 | feat/cis-w2-07-ai-parser | PR#176 | 921d9e16（quick/android/secrets） | — | 建议 2 独立审阅（BYOK 边界） |
 | W3-01 | 培养方案导入、`DegreeAuditor`、人工认定、依据追踪 | Android | W0-05 | Room v15（过渡 AUTO-042） | C11 | 第二轮修复中（PR#153） | m-w301fix3 | feat/cis-w3-01-degree-audit | PR#153 | — | — | — |
 | W3-02 | `:core:solver` 与 `TravelTimeMatrix`、无解解释 | Android | R04、W1-02a | — | C12 | 已合并 | w302-solver 等 | feat/cis-w3-02-solver | PR#87 | — | 240eb54 | — |
 | W3-03 | 选课沙盘：求解器 ↔ 选课草稿 ↔ 培养方案 | Android | W3-01、W3-02 | — | C12 | 未开始 | — | — | — | — | — | — |
