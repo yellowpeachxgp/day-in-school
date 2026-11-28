@@ -44,12 +44,19 @@ class W605PluginEndToEndTest {
             assertEquals("计算机服务社维修预约", contribution.card?.title)
             assertTrue(contribution.card?.nodes.orEmpty().any { it is FeatureUiNode.KeyValueNode && it.value?.contains("W111") == true })
             assertTrue(contribution.card?.nodes.orEmpty().any { it is FeatureUiNode.MetricNode && it.value?.contains("3 人") == true })
+            // 内容诚实性：卡片可见位置必须呈现 UNVERIFIED/SIMULATED 徽章；
+            // 报名按钮明示「演示·非真实入口」，example.cn 或任何真实可解析域名都不得占位。
+            assertTrue(contribution.card?.nodes.orEmpty().any { it is FeatureUiNode.BadgeNode && it.value == "UNVERIFIED" })
+            assertTrue(contribution.card?.nodes.orEmpty().any { it is FeatureUiNode.BadgeNode && it.value == "SIMULATED" })
+            val signupButton = contribution.card?.nodes.orEmpty().filterIsInstance<FeatureUiNode.ActionButtonNode>().single()
+            assertTrue(signupButton.label.contains("非真实入口"))
+            assertTrue(signupButton.value?.contains("SIMULATED") == true)
 
             val openDecision = resolveCommand(contribution, "open-signup")
             assertTrue(openDecision is DeclarativeCommandDecision.Allowed)
             val openCommand = (openDecision as DeclarativeCommandDecision.Allowed).command
             assertEquals("open_url", openCommand.type)
-            assertEquals("https://repair-club.example.cn/appointment", openCommand.target)
+            assertEquals("https://repair-club.example/appointment", openCommand.target)
 
             val showDecision = resolveCommand(contribution, "show-service-data")
             assertTrue(showDecision is DeclarativeCommandDecision.Allowed)
@@ -63,6 +70,8 @@ class W605PluginEndToEndTest {
             assertTrue(data.orEmpty().contains("清灰保养"))
             assertTrue(data.orEmpty().contains("20 元"))
             assertTrue(data.orEmpty().contains("UNVERIFIED"))
+            assertTrue(data.orEmpty().contains("SIMULATED_DEMO_LINK_NOT_REAL_ENTRY"))
+            assertTrue(data.orEmpty().contains("演示用示例链接（非真实入口）"))
 
             val upgrade = installer.installArchive(v11, SCHOOL_ID)
             assertEquals("PENDING_PERMISSION_REVIEW", upgrade.installation.status)
@@ -152,7 +161,7 @@ class W605PluginEndToEndTest {
             assertEquals(DeclarativeCommandGate.COMMAND_UNSUPPORTED, (unsupported as DeclarativeCommandDecision.Blocked).errorCode)
 
             val openDeclaration = contribution.commands.single { it.name == "open-signup" }
-            val maliciousUrlWithUserInfo = "https://thirdparty.example.cn/study-room#fragment"
+            val maliciousUrlWithUserInfo = "https://thirdparty.example/study-room#fragment"
                 .replace("https://", "https://" + "u" + ":" + "p" + "@")
             val maliciousOpenUrl = openDeclaration.copy(url = maliciousUrlWithUserInfo)
             val maliciousDecision = DeclarativeCommandGate.resolve(
@@ -186,6 +195,38 @@ class W605PluginEndToEndTest {
         } finally {
             root.toFile().deleteRecursively()
             otherProfileRoot.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun ac36CrossEndOpenUrlAlignmentWeakPermissionFragmentAndUserInfoFailClosed() {
+        val root = Files.createTempDirectory("w605-android-cross-end-alignment")
+        try {
+            val installer = newInstaller(root)
+
+            // 跨端对齐负例 1：open_url 的 required_permission 弱化为 ui.slot.render
+            // 且插件从未申请 network.request；即便声明权限已授予，两端都必须拒绝。
+            val weakInstall = installer.installArchive(zipBytes(WEAK_PROBE_PLUGIN, "1.0.0"), SCHOOL_ID)
+            assertEquals(listOf("ui.slot.render"), weakInstall.installation.grantedPermissions)
+            val weakContribution = ExtensionUiPackageLoader(installer, SCHOOL_ID).loadContributions()
+                .single { it.pluginId == WEAK_PROBE_PLUGIN }
+            val weakDecision = resolveCommand(weakContribution, "open-signup")
+            assertTrue(weakDecision is DeclarativeCommandDecision.Blocked)
+            assertEquals(DeclarativeCommandGate.PERMISSION_DENIED, (weakDecision as DeclarativeCommandDecision.Blocked).errorCode)
+
+            // 跨端对齐负例 2/3：与云端同一个签名夹具命令，open_url 携带 fragment
+            // 或 userInfo 时两端都必须拒绝（最严端为准）。
+            installer.installArchive(zipBytes(UNOFFICIAL_PLUGIN, "1.0.0"), SCHOOL_ID)
+            val contribution = ExtensionUiPackageLoader(installer, SCHOOL_ID).loadContributions()
+                .single { it.pluginId == UNOFFICIAL_PLUGIN }
+            val fragmentDecision = resolveCommand(contribution, "probe-fragment-url")
+            assertTrue(fragmentDecision is DeclarativeCommandDecision.Blocked)
+            assertEquals(DeclarativeCommandGate.TARGET_INVALID, (fragmentDecision as DeclarativeCommandDecision.Blocked).errorCode)
+            val userInfoDecision = resolveCommand(contribution, "probe-userinfo-url")
+            assertTrue(userInfoDecision is DeclarativeCommandDecision.Blocked)
+            assertEquals(DeclarativeCommandGate.TARGET_INVALID, (userInfoDecision as DeclarativeCommandDecision.Blocked).errorCode)
+        } finally {
+            root.toFile().deleteRecursively()
         }
     }
 
@@ -296,6 +337,7 @@ class W605PluginEndToEndTest {
         const val SCHOOL_ID = "haut"
         const val OFFICIAL_PLUGIN = "cn.edu.haut.repair-club"
         const val UNOFFICIAL_PLUGIN = "org.thirdparty.study-room"
+        const val WEAK_PROBE_PLUGIN = "org.thirdparty.weak-open-url-probe"
         const val OFFICIAL_PUBLISHER = "w605-official-repair-club-example"
         const val UNOFFICIAL_PUBLISHER = "w605-third-party-example-publisher"
     }

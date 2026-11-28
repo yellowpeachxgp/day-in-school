@@ -112,8 +112,9 @@ build_tree() {
 
 untracked_audit() {
   # Full-coverage audit of non-ignored working-tree changes. Build outputs are
-  # gitignored, so anything listed here is source-tree interference.
-  git -C "$1" status --porcelain | LC_ALL=C sort
+  # gitignored, so anything listed here is source-tree interference. -uall
+  # expands untracked directories so no file can hide inside a collapsed entry.
+  git -C "$1" status --porcelain -uall | LC_ALL=C sort
 }
 
 echo "[zero-host-proof] main_sha=$main_sha"
@@ -158,6 +159,22 @@ if [ "$whole_equal" != "True" ]; then
   build_tree "$tree_a2" "control"
   python3 "$compare_py" "$evidence_dir/app-debug-clean.apk" "$evidence_dir/app-debug-control.apk"     "$evidence_dir/compare-clean-vs-control.json" | sed 's/^/[zero-host-proof] compare A-A2: /'
 fi
+
+# E3 zero host special-casing scan: no production source file (any module's
+# src/main) in the clean host tree may reference the plugin ids or publisher
+# ids of the W6-05 examples. A hit would mean the host carries plugin-specific
+# adaptation, which is exactly what zero-modification forbids.
+echo "[zero-host-proof] scanning clean host production sources for plugin-specific markers"
+special_casing_hits=$(
+  cd "$tree_a" && grep -rIl     -e 'cn.edu.haut.repair-club'     -e 'org.thirdparty.study-room'     -e 'org.thirdparty.weak-open-url-probe'     -e 'w605-official-repair-club-example'     -e 'w605-third-party-example-publisher'     --include='*.kt' --include='*.kts' --include='*.xml' --include='*.json'     . 2>/dev/null | grep '/src/main/' || true
+)
+if [ -n "$special_casing_hits" ]; then
+  echo "[zero-host-proof] FAIL: host production sources reference plugin-specific markers:" >&2
+  printf '%s
+' "$special_casing_hits" >&2
+  exit 1
+fi
+echo "[zero-host-proof] special-casing scan clean (0 hits in */src/main/)"
 
 echo "[zero-host-proof] untracked audit after build (tree A):"
 audit_a_after=$(untracked_audit "$tree_a")
@@ -208,8 +225,7 @@ else:
 
 with open(evidence_dir + "/zero-host-proof-evidence.json", "w", encoding="utf-8") as handle:
     json.dump(result, handle, indent=2, ensure_ascii=False)
-    handle.write("
-")
+    handle.write("\n")
 print("[zero-host-proof] verdict=" + result["verdict"] + " detail=" + result.get("verdict_detail", ""))
 PYEOF
 

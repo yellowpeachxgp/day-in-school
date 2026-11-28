@@ -145,19 +145,3 @@ dependencies {
     testImplementation(libs.roborazzi.core)
     testImplementation(libs.roborazzi.compose)
 }
-
-// W6-05 AC-35: the zero-host proof test must see the exact Debug APK produced by
-// the normal host build. Depending on assembleDebug here keeps the proof inside
-// the ordinary testDebugUnitTest/CI path rather than a devbox-only post-step.
-tasks.matching { it.name == "testDebugUnitTest" }.configureEach {
-    dependsOn("assembleDebug")
-    val proofFile = file("build/outputs/plugin-zero-host-proof.txt")
-    doFirst {
-        proofFile.delete()
-    }
-    doLast {
-        if (proofFile.isFile) {
-            logger.lifecycle(proofFile.readText().trim())
-        }
-    }
-}
