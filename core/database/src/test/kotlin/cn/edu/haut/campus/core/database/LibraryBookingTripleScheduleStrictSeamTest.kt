@@ -300,6 +300,35 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         )
         assertTrue(malformedDenied.isFailure)
         assertEquals(malformedZone, persisted(malformedZone.id))
+
+        val nonCanonicalCase = coherentPlan("plan_w011_lowercase_mode", executionMode = "local_device")
+        bookingDao.upsertLibraryBookingPlan(nonCanonicalCase)
+        val nonCanonicalDenied = repo.advanceBookingPlanStage(
+            planId = nonCanonicalCase.id,
+            stage = TripleScheduleStage.FIRE,
+            nowEpochMillis = nonCanonicalCase.fireAtEpochMillis
+        )
+        assertTrue(nonCanonicalDenied.isFailure)
+        assertEquals(nonCanonicalCase, persisted(nonCanonicalCase.id))
+        assertNull(LibraryBookingTripleScheduleStrictSeam.factsOrNull(nonCanonicalCase))
+    }
+
+    @Test
+    fun fireInstantMustMatchPersistedTargetDateTimeAndZone() = runBlocking {
+        val drifted = coherentPlan("plan_w011_fire_instant_drift").copy(
+            fireAtEpochMillis = coherentPlan("plan_w011_fire_instant_drift_reference").fireAtEpochMillis + 1L
+        )
+        bookingDao.upsertLibraryBookingPlan(drifted)
+
+        assertNull(LibraryBookingTripleScheduleStrictSeam.factsOrNull(drifted))
+        val denied = repo.advanceBookingPlanStage(
+            planId = drifted.id,
+            stage = TripleScheduleStage.FIRE,
+            nowEpochMillis = drifted.fireAtEpochMillis
+        )
+
+        assertTrue(denied.isFailure)
+        assertEquals(drifted, persisted(drifted.id))
     }
 
     @Test

@@ -8,6 +8,7 @@ import cn.edu.haut.campus.core.campusservices.LibraryBookingTripleSchedulePolicy
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 
 /**
  * W0-11 剩余接缝：把持久化预约行严格转换为三阶段纯语义事实。
@@ -31,6 +32,12 @@ internal object LibraryBookingTripleScheduleStrictSeam {
             BookingExecutionMode.CLOUD_HOSTED.wireName -> BookingExecutionMode.CLOUD_HOSTED
             else -> return null
         }
+        // targetLocalDate/targetLocalTime/timezoneId 与 fireAtEpochMillis 是同一份预约事实的两种持久化形态；
+        // 任一漂移都说明行已损坏或被非 planner 路径改写。严格接缝不得自行选择一个版本继续执行。
+        val coherentFireAt = runCatching {
+            ZonedDateTime.of(date, time, zone).toInstant().toEpochMilli()
+        }.getOrNull() ?: return null
+        if (coherentFireAt != plan.fireAtEpochMillis) return null
         return LibraryBookingTripleScheduleFacts(
             executionMode = executionMode,
             targetLocalDate = date,
