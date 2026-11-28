@@ -4,22 +4,29 @@ import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.Course
 import cn.edu.haut.campus.core.model.CourseScheduleRule
 import cn.edu.haut.campus.core.model.DataProvenance
+import cn.edu.haut.campus.core.model.EntityRef
+import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.PeriodTime
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.Term
+import cn.edu.haut.campus.core.model.SourceRef
 import cn.edu.haut.campus.core.model.TimeEvidence
 import cn.edu.haut.campus.core.timeline.BusyLevel
 import cn.edu.haut.campus.core.timeline.CourseOccurrenceTimelineMetadata
 import cn.edu.haut.campus.core.timeline.CourseScheduleTimelineSnapshot
+import cn.edu.haut.campus.core.timeline.EventStatus
 import cn.edu.haut.campus.core.timeline.ExamTimelineSnapshot
 import cn.edu.haut.campus.core.timeline.PersonalEventTimelineInputProvider
 import cn.edu.haut.campus.core.timeline.TimelineEvent
+import cn.edu.haut.campus.core.timeline.TimelineEventId
+import cn.edu.haut.campus.core.timeline.TimelineSource
 import cn.edu.haut.campus.core.timeline.TimelineKind
 import cn.edu.haut.campus.core.timeline.TimelineTimeSemantics
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -131,7 +138,8 @@ class TodayTimelineProjectionTest {
     )
 
     private fun projection(
-        courseSnapshots: MutableStateFlow<CourseScheduleTimelineSnapshot>
+        courseSnapshots: MutableStateFlow<CourseScheduleTimelineSnapshot>,
+        additionalSources: List<TimelineSource> = emptyList()
     ): RepositoryTodayTimelineProjection = RepositoryTodayTimelineProjection(
         accountScope = scope,
         zone = zone,
@@ -139,6 +147,7 @@ class TodayTimelineProjectionTest {
         courseSnapshots = courseSnapshots,
         examSnapshots = MutableStateFlow(examSnapshot()),
         personalInputProvider = PersonalEventTimelineInputProvider { _, _ -> flowOf(emptyList()) },
+        additionalSources = additionalSources,
         nowDate = { fixedNowDate }
     )
 
@@ -199,5 +208,43 @@ class TodayTimelineProjectionTest {
             received.last().any { it.kind == TimelineKind.COURSE && it.title == "高等数学（更新）" }
         )
         collectJob.cancel()
+    }
+
+    @Test
+    fun additionalGuideSourceDeadlineIsMergedIntoTodayTimeline() = runTest {
+        val entity = EntityRef(EntityType.OPPORTUNITY, "opportunity/test", scope)
+        val eventProvenance = provenance()
+        val deadlineEvent = TimelineEvent(
+            id = TimelineEventId("guide:opportunity/test/deadline"),
+            scope = scope,
+            kind = TimelineKind.OPPORTUNITY_MILESTONE,
+            title = "测试机会 截止",
+            start = Instant.parse("2026-09-08T09:00:00Z"),
+            end = null,
+            timeSemantics = TimelineTimeSemantics.DEADLINE,
+            zone = zone,
+            place = null,
+            source = SourceRef(entity, eventProvenance),
+            provenance = eventProvenance,
+            status = EventStatus.SCHEDULED,
+            busy = BusyLevel.FREE,
+            revision = 1L
+        )
+        val guideSource = object : TimelineSource {
+            override val id: String = "guide"
+            override val kinds: Set<TimelineKind> = setOf(TimelineKind.OPPORTUNITY_MILESTONE)
+            override fun observe(scope: SchoolAccountScope, window: cn.edu.haut.campus.core.timeline.TimeWindow) =
+                flowOf(listOf(deadlineEvent))
+        }
+
+        val events = projection(
+            MutableStateFlow(courseSnapshot(revision = 1L)),
+            additionalSources = listOf(guideSource)
+        ).observeEvents().first()
+
+        val opportunity = events.single { it.kind == TimelineKind.OPPORTUNITY_MILESTONE }
+        assertEquals(TimelineTimeSemantics.DEADLINE, opportunity.timeSemantics)
+        assertNull(opportunity.end)
+        assertEquals("guide", opportunity.id.sourceId)
     }
 }

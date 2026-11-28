@@ -1,0 +1,87 @@
+package cn.edu.haut.campus.feature.opportunities.state
+
+import cn.edu.haut.campus.core.guide.EligibilityState
+import cn.edu.haut.campus.core.guide.OpportunityApplicationStatus
+import cn.edu.haut.campus.core.guide.RequirementFactSource
+import cn.edu.haut.campus.core.guide.RequirementSatisfaction
+import cn.edu.haut.campus.core.model.VerificationLevel
+import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
+import cn.edu.haut.campus.core.packages.datapack.DataPackSource
+import cn.edu.haut.campus.core.packages.datapack.OpportunityCategory
+import java.time.Instant
+
+enum class OpportunitiesStatus {
+    LOADING,
+    READY,
+    ERROR
+}
+
+data class OpportunityRequirementUi(
+    val id: String,
+    val text: String,
+    val computable: Boolean,
+    val satisfaction: RequirementSatisfaction,
+    val automaticSatisfaction: RequirementSatisfaction,
+    val factSource: RequirementFactSource?,
+    val factNote: String?
+)
+
+data class OpportunityMaterialUi(
+    val index: Int,
+    val name: String,
+    val required: Boolean,
+    val note: String?,
+    val validDays: Int?,
+    val completedAt: Instant?,
+    val expiresAt: Instant?,
+    val expired: Boolean,
+    val effectivelyCompleted: Boolean
+)
+
+data class OpportunityItemUi(
+    val id: String,
+    val title: String,
+    val summary: String?,
+    val category: OpportunityCategory,
+    val organizer: String?,
+    val deadlineAt: String?,
+    val deadlinePassed: Boolean,
+    val applicationUrl: String?,
+    val verificationLevel: VerificationLevel,
+    val freshness: DataPackFreshness,
+    val sources: List<DataPackSource>,
+    val packVersion: String,
+    val artifactSha256Short: String,
+    val tracked: Boolean,
+    val applicationStatus: OpportunityApplicationStatus?,
+    val baseEligibility: EligibilityState,
+    val effectiveEligibility: EligibilityState,
+    val manuallyOverridden: Boolean,
+    val manualOverrideReason: String?,
+    val missingRequirementIds: List<String>,
+    val requirements: List<OpportunityRequirementUi>,
+    val materials: List<OpportunityMaterialUi>
+) {
+    val requiredMaterialCount: Int get() = materials.count { it.required }
+    val completedRequiredMaterialCount: Int get() = materials.count { it.required && it.effectivelyCompleted }
+}
+
+data class ManualOverrideDraft(
+    val itemId: String,
+    val state: EligibilityState,
+    val reason: String = ""
+)
+
+data class OpportunitiesUiState(
+    val status: OpportunitiesStatus = OpportunitiesStatus.LOADING,
+    val errorMessage: String? = null,
+    val query: String = "",
+    val categoryFilter: OpportunityCategory? = null,
+    val trackedOnly: Boolean = false,
+    val totalCount: Int = 0,
+    val items: List<OpportunityItemUi> = emptyList(),
+    val selectedItemId: String? = null,
+    val notice: String? = null,
+    val overrideDraft: ManualOverrideDraft? = null,
+    val busyItemId: String? = null
+)
