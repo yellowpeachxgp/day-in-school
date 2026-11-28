@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -258,6 +259,29 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         assertEquals("EXPIRED", result.status)
         assertEquals("EXPIRED", result.fireStatus)
         assertEquals("预约目标时刻不在学校允许窗口内，已停止本地执行", result.lastDiagnosticMessage)
+    }
+
+    @Test
+    fun unknownExecutionModeOrMalformedTimeFactsFailClosed() = runBlocking {
+        val unknownMode = coherentPlan("plan_w011_unknown_mode", executionMode = "LOCAL_UNKNOWN")
+        bookingDao.upsertLibraryBookingPlan(unknownMode)
+        val denied = repo.advanceBookingPlanStage(
+            planId = unknownMode.id,
+            stage = TripleScheduleStage.FIRE,
+            nowEpochMillis = unknownMode.fireAtEpochMillis
+        )
+        assertTrue(denied.isFailure)
+        assertEquals(unknownMode, persisted(unknownMode.id))
+
+        val malformedZone = coherentPlan("plan_w011_bad_zone").copy(timezoneId = "Not/AZone")
+        bookingDao.upsertLibraryBookingPlan(malformedZone)
+        val malformedDenied = repo.advanceBookingPlanStage(
+            planId = malformedZone.id,
+            stage = TripleScheduleStage.FIRE,
+            nowEpochMillis = malformedZone.fireAtEpochMillis
+        )
+        assertTrue(malformedDenied.isFailure)
+        assertEquals(malformedZone, persisted(malformedZone.id))
     }
 
     @Test

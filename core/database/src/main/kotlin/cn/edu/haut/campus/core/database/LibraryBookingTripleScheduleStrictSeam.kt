@@ -23,8 +23,16 @@ internal object LibraryBookingTripleScheduleStrictSeam {
         }.getOrNull() ?: return null
         val zone = runCatching { ZoneId.of(plan.timezoneId) }.getOrNull() ?: return null
         if (plan.fireAtEpochMillis <= 0L) return null
+        val executionMode = when (plan.executionMode) {
+            BookingExecutionMode.LOCAL_DEVICE.wireName,
+            // 升级前库中曾使用的本机执行 wireName；显式枚举，不让未知字符串被宽松解释为可本机写入。
+            "LOCAL_ASSISTED" -> BookingExecutionMode.LOCAL_DEVICE
+            BookingExecutionMode.MANUAL_REMINDER.wireName -> BookingExecutionMode.MANUAL_REMINDER
+            BookingExecutionMode.CLOUD_HOSTED.wireName -> BookingExecutionMode.CLOUD_HOSTED
+            else -> return null
+        }
         return LibraryBookingTripleScheduleFacts(
-            executionMode = BookingExecutionMode.fromWire(plan.executionMode),
+            executionMode = executionMode,
             targetLocalDate = date,
             targetLocalTime = time,
             timezoneId = zone,
