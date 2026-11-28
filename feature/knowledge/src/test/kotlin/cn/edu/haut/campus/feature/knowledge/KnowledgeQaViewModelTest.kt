@@ -1,0 +1,287 @@
+package cn.edu.haut.campus.feature.knowledge
+
+import cn.edu.haut.campus.core.ai.AiConsentToken
+import cn.edu.haut.campus.core.ai.AiEndpoint
+import cn.edu.haut.campus.core.ai.AiKeyStatus
+import cn.edu.haut.campus.core.ai.AiProviderPort
+import cn.edu.haut.campus.core.ai.AiRequest
+import cn.edu.haut.campus.core.ai.AiResult
+import cn.edu.haut.campus.core.ai.AiSendPreview
+import cn.edu.haut.campus.core.ai.AiSettings
+import cn.edu.haut.campus.core.ai.HttpsUrl
+import cn.edu.haut.campus.core.knowledge.ArchiveMaterialRequest
+import cn.edu.haut.campus.core.knowledge.CourseAssociation
+import cn.edu.haut.campus.core.knowledge.CourseMaterial
+import cn.edu.haut.campus.core.knowledge.CourseMaterialKind
+import cn.edu.haut.campus.core.knowledge.KnowledgeExportSummary
+import cn.edu.haut.campus.core.knowledge.KnowledgeRepository
+import cn.edu.haut.campus.core.knowledge.KnowledgeSearchHit
+import cn.edu.haut.campus.core.knowledge.KnowledgeTextLine
+import cn.edu.haut.campus.core.knowledge.KnowledgeCoordinateSpace
+import cn.edu.haut.campus.core.knowledge.KnowledgeQaService
+import cn.edu.haut.campus.core.knowledge.ReviewTask
+import cn.edu.haut.campus.core.knowledge.ReviewTaskState
+import cn.edu.haut.campus.core.model.AccountId
+import cn.edu.haut.campus.core.model.Actor
+import cn.edu.haut.campus.core.model.DataProvenance
+import cn.edu.haut.campus.core.model.ProfileId
+import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.core.model.SchoolId
+import cn.edu.haut.campus.core.model.SnapshotCompleteness
+import cn.edu.haut.campus.core.model.VerificationLevel
+import cn.edu.haut.campus.core.textextract.ExtractionConfirmationState
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaStatus
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiAction
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiState
+import java.io.OutputStream
+import java.time.Instant
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** ViewModel 级 BYOK 交互测试：预览前不能发送，未开启 BYOK 不产生任何 Provider 调用。 */
+class KnowledgeQaViewModelTest {
+    private val now: Instant = Instant.parse("2026-03-01T08:00:00Z")
+    private val scope = SchoolAccountScope(
+        schoolId = SchoolId("haut"),
+        accountId = AccountId("acct_qa_vm"),
+        profileId = ProfileId("prof_qa_vm")
+    )
+    private val course = CourseAssociation(
+        courseId = "linear-algebra",
+        courseName = "线性代数",
+        courseCode = "MATH201",
+        termId = "2025-autumn",
+        teachingWeek = 7
+    )
+    private val endpoint = AiEndpoint(HttpsUrl("https://provider.example/v1"), "fixture-chat", supportsVision = false)
+
+    @Test
+    fun previewThenSingleConsentProducesAnswerAndNoReplayPath() = runBlocking {
+        val repository = FakeQaRepository()
+        val provider = FakeProvider()
+        val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
+        var issueCount = 0
+        val viewModel = KnowledgeQaViewModel(
+            serviceFactory = { service },
+            scope = scope,
+            aiSettings = flowOf(settings(enabled = true)),
+            issueConsent = { _, _ ->
+                issueCount++
+                consentToken()
+            }
+        )
+        awaitState(viewModel) { it.status == KnowledgeQaStatus.CONTENT && it.byokEnabled }
+
+        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked)
+        assertEquals(0, provider.sentRequests.size)
+        viewModel.onAction(KnowledgeQaUiAction.QuestionChanged("矩阵的秩是什么"))
+        viewModel.onAction(KnowledgeQaUiAction.PreparePreviewClicked)
+        val previewed = awaitState(viewModel) { it.preview != null }
+
+        assertEquals(1, provider.previewRequests.size)
+        assertTrue(previewed.previewEvidence.isNotEmpty())
+        assertTrue(previewed.preview!!.messages.joinToString("\n") { it.text }.contains("[E1]"))
+
+        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked)
+        val answered = awaitState(viewModel) { it.answer != null }
+
+        assertEquals(1, issueCount)
+        assertEquals(1, provider.sentRequests.size)
+        assertNull(answered.preview)
+        assertTrue(answered.answer!!.segments.any { !it.isModelSupplement && it.citationIds == listOf("E1") })
+    }
+
+    @Test
+    fun disabledByokKeepsQaUnavailableAndSkipsProvider() = runBlocking {
+        val repository = FakeQaRepository()
+        val provider = FakeProvider()
+        val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
+        val viewModel = KnowledgeQaViewModel(
+            serviceFactory = { service },
+            scope = scope,
+            aiSettings = flowOf(settings(enabled = false)),
+            issueConsent = { _, _ -> consentToken() }
+        )
+        awaitState(viewModel) { it.status == KnowledgeQaStatus.CONTENT && it.byokConfigured }
+
+        viewModel.onAction(KnowledgeQaUiAction.QuestionChanged("矩阵的秩是什么"))
+        viewModel.onAction(KnowledgeQaUiAction.PreparePreviewClicked)
+        val noticed = awaitState(viewModel) { it.notice?.contains("BYOK") == true }
+
+        assertTrue(provider.previewRequests.isEmpty())
+        assertTrue(provider.sentRequests.isEmpty())
+        assertNull(noticed.preview)
+    }
+
+    private suspend fun awaitState(
+        viewModel: KnowledgeQaViewModel,
+        timeoutMs: Long = 3_000,
+        predicate: (KnowledgeQaUiState) -> Boolean
+    ): KnowledgeQaUiState {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val state = viewModel.uiState.value
+            if (predicate(state)) return state
+            delay(20)
+        }
+        error("等待课程问答状态超时：" + viewModel.uiState.value)
+    }
+
+    private fun settings(enabled: Boolean) = AiSettings(
+        endpoint = endpoint,
+        keyStatus = AiKeyStatus.CONFIGURED,
+        enabled = enabled,
+        configurationGeneration = 1L
+    )
+
+    private fun consentToken() = AiConsentToken(
+        tokenId = "consent-" + "0".repeat(64),
+        scopeFingerprint = "1".repeat(64),
+        requestFingerprint = "2".repeat(64),
+        expiresAt = Instant.parse("2026-03-01T08:02:00Z")
+    )
+
+    private fun material(): CourseMaterial {
+        val provenance = DataProvenance(
+            providerId = "fixture",
+            schoolId = scope.schoolId,
+            accountId = scope.accountId,
+            sourceSystem = "fixture",
+            sourceRecordId = "mat-vm",
+            fetchedAt = now,
+            completeness = SnapshotCompleteness.COMPLETE,
+            trust = VerificationLevel.MOCK_TESTED,
+            schemaVersion = 1,
+            contentRevision = "fixture"
+        )
+        return CourseMaterial(
+            id = "mat-vm",
+            scope = scope,
+            course = course,
+            kind = CourseMaterialKind.NOTE,
+            title = "线代第七周笔记",
+            note = null,
+            fileName = "week7.txt",
+            mimeType = "text/plain",
+            contentBlobId = "blob-content",
+            contentSha256 = "0".repeat(64),
+            byteCount = 16,
+            extraction = null,
+            assignment = null,
+            provenance = provenance,
+            revision = 1,
+            createdAt = now,
+            updatedAt = now
+        )
+    }
+
+    private inner class FakeQaRepository : KnowledgeRepository {
+        override fun close() = Unit
+
+        override suspend fun archiveMaterial(request: ArchiveMaterialRequest, actor: Actor): CourseMaterial =
+            throw UnsupportedOperationException("not used")
+
+        override suspend fun getMaterial(scope: SchoolAccountScope, materialId: String): CourseMaterial? =
+            material().takeIf { it.id == materialId }
+
+        override suspend fun listMaterials(scope: SchoolAccountScope, courseId: String?, teachingWeek: Int?): List<CourseMaterial> =
+            listOf(material()).filter { courseId == null || it.course.courseId == courseId }
+
+        override suspend fun searchMaterials(
+            scope: SchoolAccountScope,
+            text: String,
+            courseId: String?,
+            teachingWeek: Int?,
+            limit: Int
+        ): List<KnowledgeSearchHit> {
+            if (courseId != null && courseId != course.courseId) return emptyList()
+            return listOf(
+                KnowledgeSearchHit(
+                    materialId = "mat-vm",
+                    title = "线代第七周笔记",
+                    course = course,
+                    kind = CourseMaterialKind.NOTE,
+                    pageIndex = 0,
+                    lineIndex = 0,
+                    snippet = "矩阵的秩是行向量组的极大无关组个数。",
+                    bounds = null,
+                    coordinateSpace = KnowledgeCoordinateSpace.TEXT_LINE,
+                    confirmationState = ExtractionConfirmationState.USER_CONFIRMED,
+                    updatedAt = now
+                )
+            )
+        }
+
+        override suspend fun readExtractionLines(
+            scope: SchoolAccountScope,
+            materialId: String,
+            pageIndex: Int?
+        ): List<KnowledgeTextLine> = listOf(
+            KnowledgeTextLine(
+                lineIndex = 0,
+                pageIndex = 0,
+                text = "矩阵的秩是行向量组的极大无关组个数。",
+                confidence = null,
+                bounds = null,
+                coordinateSpace = KnowledgeCoordinateSpace.TEXT_LINE
+            )
+        ).filter { pageIndex == null || it.pageIndex == pageIndex }
+
+        override suspend fun setExtractionConfirmed(
+            scope: SchoolAccountScope,
+            materialId: String,
+            confirmed: Boolean,
+            actor: Actor
+        ): CourseMaterial = material()
+
+        override suspend fun upsertReviewTask(task: ReviewTask, actor: Actor): ReviewTask = task
+
+        override suspend fun listReviewTasks(scope: SchoolAccountScope, courseId: String?, state: ReviewTaskState?): List<ReviewTask> =
+            emptyList()
+
+        override suspend fun exportCoursePackage(
+            scope: SchoolAccountScope,
+            courseId: String,
+            output: OutputStream,
+            teachingWeeks: Set<Int>
+        ): KnowledgeExportSummary = KnowledgeExportSummary("fixture", 0, 0, courseId)
+    }
+
+    private class FakeProvider : AiProviderPort {
+        val previewRequests = mutableListOf<AiRequest>()
+        val sentRequests = mutableListOf<AiRequest>()
+
+        override suspend fun preview(scope: SchoolAccountScope, req: AiRequest): AiSendPreview {
+            previewRequests += req
+            return AiSendPreview(
+                endpointHost = "provider.example",
+                model = "fixture-chat",
+                textChars = req.messages.sumOf { it.text.length },
+                attachmentCount = 0,
+                redactions = emptyList(),
+                outboundMessages = req.messages,
+                estimatedRequestBytes = req.messages.sumOf { it.text.length.toLong() },
+                purpose = req.purpose,
+                maxTokens = req.maxTokens,
+                attachmentSha256 = emptyList(),
+                configurationGeneration = 1L
+            )
+        }
+
+        override suspend fun send(scope: SchoolAccountScope, req: AiRequest, consent: AiConsentToken): AiResult {
+            sentRequests += req
+            return AiResult.Success(
+                text = """{"segments":[{"text":"矩阵的秩是行向量组极大无关组的个数。","citations":["E1"]},{"text":"复习时可结合行阶梯形理解。","citations":[]}],"insufficient_evidence":false}""",
+                model = "fixture-chat",
+                finishReason = "stop",
+                usage = null
+            )
+        }
+    }
+}
