@@ -12,7 +12,6 @@ import cn.edu.haut.campus.core.inbox.NoticeFingerprintFactory
 import cn.edu.haut.campus.core.inbox.NoticeParser
 import cn.edu.haut.campus.core.inbox.NoticeProposalValidator
 import cn.edu.haut.campus.core.inbox.ParseContext
-import cn.edu.haut.campus.core.inbox.ParseIssue
 import cn.edu.haut.campus.core.inbox.ProposedAction
 import cn.edu.haut.campus.core.inbox.RuleNoticeParser
 import cn.edu.haut.campus.core.model.SchoolAccountScope

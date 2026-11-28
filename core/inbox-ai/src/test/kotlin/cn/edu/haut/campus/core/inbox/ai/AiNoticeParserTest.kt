@@ -7,7 +7,6 @@ import cn.edu.haut.campus.core.ai.AiError
 import cn.edu.haut.campus.core.ai.AiKeyMaterialAccess
 import cn.edu.haut.campus.core.ai.AiKeyStatus
 import cn.edu.haut.campus.core.ai.AiLocalRedactor
-import cn.edu.haut.campus.core.ai.AiMessage
 import cn.edu.haut.campus.core.ai.AiProviderPort
 import cn.edu.haut.campus.core.ai.AiRequest
 import cn.edu.haut.campus.core.ai.AiResult
@@ -42,7 +41,6 @@ import cn.edu.haut.campus.core.timeline.TimelineTimeSemantics
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test

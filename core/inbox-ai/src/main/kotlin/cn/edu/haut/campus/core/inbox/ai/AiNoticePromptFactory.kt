@@ -63,8 +63,13 @@ class AiNoticePromptFactory(
         if (ctx.courses.size > maxCourses) {
             throw AiNoticeInputException(AiNoticeInputRejectReason.COURSE_CONTEXT_TOO_LARGE)
         }
+        val ambiguousNameKeys = ambiguousCourseNameKeys(ctx.courses)
         val catalogChars = ctx.courses.sumOf { course ->
-            course.name.length + course.aliases.sumOf { it.length } + (course.teacher?.length ?: 0)
+            val teacherChars = course.teacher
+                .takeIf { courseNameKeys(course).any { key -> key in ambiguousNameKeys } }
+                ?.length
+                ?: 0
+            course.name.length + course.aliases.sumOf { it.length } + teacherChars
         }
         if (catalogChars > maxCourseCatalogChars) {
             throw AiNoticeInputException(AiNoticeInputRejectReason.COURSE_CONTEXT_TOO_LARGE)
