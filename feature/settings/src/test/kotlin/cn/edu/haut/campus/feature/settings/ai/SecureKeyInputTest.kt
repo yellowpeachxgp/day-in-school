@@ -18,21 +18,21 @@ class SecureKeyInputTest {
     @Test
     fun fragmentsAccumulateAndCopySecretMatchesTypedOrder() {
         val holder = SecureKeyInput()
-        holder.appendFragment("sk-")
+        holder.appendFragment("kk-")
         holder.appendFragment("ab")
         holder.appendFragment("123")
         assertEquals(8, holder.length)
-        assertArrayEquals("sk-ab123".toCharArray(), holder.copySecret())
+        assertArrayEquals("kk-ab123".toCharArray(), holder.copySecret())
     }
 
     @Test
     fun maskContainsNoSecretCharacters() {
         val holder = SecureKeyInput()
-        holder.appendFragment("sk-secret")
+        holder.appendFragment("secret-canary")
         val mask = SecureKeyInput.mask(holder.length)
         assertEquals(holder.length, mask.length)
         assertTrue(mask.all { it == SecureKeyInput.MASK_CHAR })
-        assertFalse(mask.contains("sk-secret"))
+        assertFalse(mask.contains("secret-canary"))
     }
 
     @Test
@@ -50,7 +50,7 @@ class SecureKeyInputTest {
     @Test
     fun clearWipesEverythingAndCopySecretIsEmpty() {
         val holder = SecureKeyInput()
-        holder.appendFragment("sk-canary-should-vanish")
+        holder.appendFragment("canary-should-vanish")
         holder.clear()
         assertEquals(0, holder.length)
         assertTrue(holder.isEmpty)

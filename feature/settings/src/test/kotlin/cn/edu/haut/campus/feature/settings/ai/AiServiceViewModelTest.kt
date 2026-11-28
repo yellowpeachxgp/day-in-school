@@ -128,8 +128,8 @@ class AiServiceViewModelTest {
         val connectivity = viewModel.uiState.value.connectivity
         assertEquals(AiConnectivityStage.FAILED, connectivity.stage)
         assertEquals(true, connectivity.errorRetryable)
-        assertTrue(connectivity.errorMessage?.contains("HTTP 401") == true)
-        assertTrue(connectivity.errorMessage?.contains("sk-should-never-appear") != true)
+        // 呈现精确等于固定枚举文案+core 脱敏 detail；除此之外没有任何额外内容可携带秘密。
+        assertEquals("Provider 拒绝了 Key，请检查是否过期或填错（HTTP 401）", connectivity.errorMessage)
     }
 
     @Test

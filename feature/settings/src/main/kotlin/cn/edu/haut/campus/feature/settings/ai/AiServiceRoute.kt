@@ -9,8 +9,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.ai.android.AiAndroidServiceRegistry
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.CampusRepository
-import cn.edu.haut.campus.core.database.automationDatabase
-import cn.edu.haut.campus.core.database.automationScope
+import cn.edu.haut.campus.core.database.currentAccountDatabase
+import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.feature.settings.ai.ui.AiServiceScreenContent
 import cn.edu.haut.campus.feature.settings.state.rememberSettingsSessionViewModelStoreOwner
 import cn.edu.haut.campus.feature.settings.state.settingsSessionKey
@@ -27,8 +27,8 @@ fun AiServiceRoute(
 ) {
     val context = LocalContext.current
     val sessionStates = remember(context) { AccountSessionCoordinator.getInstance(context).states }
-    val scope = remember(repository) { repository.automationScope }
-    val database = remember(repository) { repository.automationDatabase }
+    val scope = remember(repository) { repository.currentAccountScope }
+    val database = remember(repository) { repository.currentAccountDatabase }
     val service = remember(context.applicationContext, scope, database) {
         AiAndroidServiceRegistry.forProfile(context.applicationContext, scope, database)
     }
