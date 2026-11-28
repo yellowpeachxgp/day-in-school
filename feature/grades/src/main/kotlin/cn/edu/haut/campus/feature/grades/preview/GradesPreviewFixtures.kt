@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.grades.preview
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.database.AppPreferencesState
+import cn.edu.haut.campus.core.database.TermContext
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
 import cn.edu.haut.campus.core.model.AttemptType
 import cn.edu.haut.campus.core.model.CourseCategory
@@ -12,6 +13,7 @@ import cn.edu.haut.campus.core.model.StudentProfile
 import cn.edu.haut.campus.core.model.Term
 import cn.edu.haut.campus.feature.grades.state.GradesScreenStatus
 import cn.edu.haut.campus.feature.grades.state.GradesUiState
+import cn.edu.haut.campus.feature.grades.state.termMismatchBannerFor
 import cn.edu.haut.campus.feature.grades.ui.GradesScreen
 import java.math.BigDecimal
 import java.time.Instant
@@ -138,6 +140,18 @@ object GradesPreviewFixtures {
         prefs = AppPreferencesState()
     )
 
+    private val mismatchTermContext = TermContext(
+        viewingTermId = previewTerm.id,
+        naturalTermId = "2026-2027-1",
+        isLockedByUser = true
+    )
+
+    /** 正交于统一状态矩阵的学期错配骨架：供 banner 预览、截图与文案回归复用。 */
+    val termMismatchContentState: GradesUiState = contentState.copy(
+        termContext = mismatchTermContext,
+        termMismatchBanner = termMismatchBannerFor(mismatchTermContext)
+    )
+
     /** 统一矩阵：Loading/Empty/Content/Partial/Stale/Error×2/NeedsPermission/NeedsLogin/Offline/Unsupported。 */
     val states: Map<GradesScreenStatus, GradesUiState> = mapOf(
         GradesScreenStatus.LOADING to emptyState.copy(status = GradesScreenStatus.LOADING),
@@ -192,6 +206,12 @@ private fun GradesContentPreview() {
 @Composable
 private fun GradesEmptyPreview() {
     GradesPreviewHarness(GradesPreviewFixtures.stateFor(GradesScreenStatus.EMPTY))
+}
+
+@Preview(name = "Grades Term Mismatch", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun GradesTermMismatchPreview() {
+    GradesPreviewHarness(GradesPreviewFixtures.termMismatchContentState)
 }
 
 @Preview(name = "Grades Retryable Error", showBackground = true, widthDp = 393, heightDp = 852)

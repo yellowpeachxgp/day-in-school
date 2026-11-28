@@ -76,8 +76,11 @@ class GradesViewModel(
             GradesUiAction.OpenEmptyClassrooms -> emit(GradesUiEffect.NavigateToEmptyClassrooms)
             GradesUiAction.OpenCompetitions -> emit(GradesUiEffect.NavigateToCompetitions)
             GradesUiAction.SwitchToNaturalTerm -> {
-                val naturalTermId = _uiState.value.termContext?.naturalTermId ?: return
-                scope.launch { termRepository.selectCurrentTerm(naturalTermId) }
+                scope.launch {
+                    // 点击边界重新读取学校时区当天，避免跨午夜后沿用 UI 中过期的 naturalTermId。
+                    val naturalTermId = termRepository.currentTermContext().naturalTermId
+                    termRepository.selectCurrentTerm(naturalTermId)
+                }
             }
         }
     }

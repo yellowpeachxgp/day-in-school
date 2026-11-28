@@ -92,6 +92,18 @@ class TermContextRepositoryTest {
     }
 
     @Test
+    fun snapshotUsesSameNewestTermFallbackAsCurrentTermFlow() = runBlocking {
+        upsertTerm(id = "2025-2026-2", current = false)
+
+        val context = fixture.repository.termRepository.currentTermContext(LocalDate.of(2026, 10, 15))
+
+        assertEquals("2025-2026-2", context.viewingTermId)
+        assertEquals("2026-2027-1", context.naturalTermId)
+        assertFalse(context.isLockedByUser)
+        assertTrue(context.mismatchesNaturalTerm)
+    }
+
+    @Test
     fun termContextFlowExposesCurrentRepositoryFact() = runBlocking {
         val today = LocalDate.now(fixture.repository.timeZone)
         val naturalTermId = AcademicTermResolver.defaultTermId(today)

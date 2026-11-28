@@ -72,8 +72,10 @@ class TermRepository internal constructor(
     /** 当前学期上下文的即时快照；today 可注入以便回归测试固定季节边界。 */
     suspend fun currentTermContext(today: LocalDate = LocalDate.now(timeZone)): TermContext {
         val prefs = preferences.data.first()
+        val terms = dao.observeTerms().first().map { it.toDomain() }
+        val viewingTerm = terms.firstOrNull { it.current } ?: terms.firstOrNull()
         return resolveTermContext(
-            currentTermId = dao.getCurrentTerm()?.id,
+            currentTermId = viewingTerm?.id,
             naturalTermId = AcademicTermResolver.defaultTermId(today),
             manualLockSeason = prefs[CampusRepositoryPrefKeys.USER_MANUAL_TERM_SEASON]
         )
