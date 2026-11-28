@@ -19,6 +19,7 @@ import cn.edu.haut.campus.core.solver.SelectionProblem
 import cn.edu.haut.campus.core.solver.SolveResult
 import cn.edu.haut.campus.core.solver.SolverClassSlot
 import cn.edu.haut.campus.core.solver.TeachingClassOption
+import cn.edu.haut.campus.core.solver.TimelineOccupancyProjector
 import cn.edu.haut.campus.core.solver.TimetableSolver
 import cn.edu.haut.campus.core.solver.TravelTimeEstimate
 import cn.edu.haut.campus.core.solver.UnknownTravelPolicy
@@ -39,20 +40,39 @@ object CourseSandboxPlanner {
     ): CourseSandboxEvaluation {
         val matches = matchRequirements(input.offerings, input.auditReport)
         val problem = buildProblem(input, matches)
-        val result = solver.solve(problem, maxSolutions = input.constraints.maxSolutions, budget = budget)
+        // 空方案（一门都不选，成本恒为 0）在学分下限为 0 且无必选约束时永远可行且排名最前。
+        // 若按用户请求的 k 求解，空方案会占用 top-k 名额，过滤后用户少看到一个非空方案；
+        // 空方案在解空间中至多存在一个（签名去重），因此统一多取一名再过滤恰好补齐。
+        val result = solver.solve(problem, maxSolutions = input.constraints.maxSolutions + 1, budget = budget)
         val draftReports = analyzeDraftConflicts(input)
         val unresolved = unresolvedDraftEntries(input)
+        val dropped = droppedDraftEntries(input)
+        val unknownCreditOfferingIds = input.offerings.filter { it.credits == null }.map { it.id }.toSet()
+        val fixedProjected = input.fixedOccupancy + TimelineOccupancyProjector.project(input.fixedEvents, input.timeGrid)
         val plans = when (result) {
-            is SolveResult.Solutions -> result.ranked.filter { it.selections.isNotEmpty() }.map { solution ->
-                val coverages = requirementCoverages(solution, matches, input.auditReport)
-                GeneratedCoursePlan(
-                    solution = solution,
-                    completion = result.completion,
-                    metrics = metricsFor(solution, input, coverages),
-                    requirementCoverages = coverages
-                )
-            }
+            is SolveResult.Solutions -> result.ranked
+                .filter { it.selections.isNotEmpty() }
+                .take(input.constraints.maxSolutions)
+                .map { rawSolution ->
+                    val solution = withCreditUncertainty(restoreOriginalClassIds(rawSolution), unknownCreditOfferingIds)
+                    val coverages = requirementCoverages(solution, matches, input.auditReport)
+                    GeneratedCoursePlan(
+                        solution = solution,
+                        completion = result.completion,
+                        metrics = metricsFor(solution, input, coverages, fixedProjected, unknownCreditOfferingIds),
+                        requirementCoverages = coverages
+                    )
+                }
             is SolveResult.Infeasible -> emptyList()
+        }
+        val emptyOutcome = when {
+            result !is SolveResult.Solutions -> null
+            plans.isNotEmpty() -> null
+            // 空方案至多一个；generatedPlans 为空说明 ranked 至多含一个空方案、远未占满 top-k，
+            // 成本剪枝与截断从未触发。此时若搜索完备，解空间已被完整枚举——空方案是唯一可行解。
+            result.completion == cn.edu.haut.campus.core.solver.SolveCompletion.PROVEN_COST_TOP_K &&
+                result.ranked.any { it.selections.isEmpty() } -> SandboxEmptyOutcome.PROVEN_NO_NONEMPTY_PLAN
+            else -> SandboxEmptyOutcome.UNKNOWN_WITHIN_BUDGET
         }
         val explanation = (result as? SolveResult.Infeasible)?.let { infeasible ->
             SandboxInfeasibleExplanation(
@@ -66,7 +86,8 @@ object CourseSandboxPlanner {
                     cn.edu.haut.campus.core.solver.ExplanationStatus.EXPLANATION_UNKNOWN -> "预算内无法确认最小解释"
                     cn.edu.haut.campus.core.solver.ExplanationStatus.VERIFICATION_FAILED -> "解释校验失败，按未知处理"
                 },
-                draftConflictSummaries = draftReports.flatMap { report -> report.details.map { it.message } }.distinct()
+                draftConflictSummaries = draftReports.flatMap { report -> report.details.map { it.message } }.distinct(),
+                explanationStatus = infeasible.explanationStatus
             )
         }
         return CourseSandboxEvaluation(
@@ -75,21 +96,83 @@ object CourseSandboxPlanner {
             generatedPlans = plans,
             draftConflictReports = draftReports,
             unresolvedDraftEntries = unresolved,
-            infeasibleExplanation = explanation
+            infeasibleExplanation = explanation,
+            emptyOutcome = emptyOutcome,
+            droppedDraftEntries = dropped
         )
     }
 
-    /** 编译求解问题。草稿中已指定的教学班是该 offering 的唯一候选，并作为必选约束验证可行性。 */
+    /**
+     * 求解器要求候选 ID 全局唯一，但教学班 ID 只保证同一 offering 内唯一。
+     * 桥接层统一合成长度前缀复合键（"<offeringId 长度>:<offeringId>/<classId>"）：
+     * 长度前缀保证即使 ID 含分隔符也不会跨课程碰撞；求解完成后全部还原为原始教学班 ID，
+     * 复合键永不泄漏到界面、导出草稿或持久化方案（solutionSignature 除外——它只是
+     * 求解内部身份的确定摘要，语义不透明）。
+     */
+    private fun solverClassKey(offeringId: String, classId: String): String =
+        offeringId.length.toString() + ":" + offeringId + "/" + classId
+
+    private fun originalClassId(option: cn.edu.haut.campus.core.solver.TeachingClassOption): String {
+        val prefix = option.offeringId.length.toString() + ":" + option.offeringId + "/"
+        return if (option.id.startsWith(prefix)) option.id.removePrefix(prefix) else option.id
+    }
+
+    private fun stripSolverClassKey(key: String): String {
+        val colon = key.indexOf(':')
+        if (colon <= 0) return key
+        val length = key.substring(0, colon).toIntOrNull() ?: return key
+        val start = colon + 1
+        if (start + length >= key.length) return key
+        if (key.getOrNull(start + length) != '/') return key
+        val classId = key.substring(start + length + 1)
+        return classId.ifEmpty { key }
+    }
+
+    private fun restoreOriginalClassIds(solution: ScheduleSolution): ScheduleSolution = solution.copy(
+        selections = solution.selections.map { selected ->
+            selected.copy(option = selected.option.copy(id = originalClassId(selected.option)))
+        },
+        uncertainties = solution.uncertainties.map { uncertainty ->
+            uncertainty.copy(candidateIds = uncertainty.candidateIds.map(::stripSolverClassKey))
+        }
+    )
+
+    /** 学分未知的课程按 0 参与求解约束（求解器需要确定数值），但必须显式声明，不得静默。 */
+    private fun withCreditUncertainty(solution: ScheduleSolution, unknownCreditOfferingIds: Set<String>): ScheduleSolution {
+        if (unknownCreditOfferingIds.isEmpty()) return solution
+        val affected = solution.selections
+            .filter { it.option.offeringId in unknownCreditOfferingIds }
+            .map { it.option.id }
+        if (affected.isEmpty()) return solution
+        if (solution.uncertainties.any { it.kind == cn.edu.haut.campus.core.solver.UncertaintyKind.CREDITS }) return solution
+        return solution.copy(
+            uncertainties = solution.uncertainties + cn.edu.haut.campus.core.solver.SolverUncertainty(
+                kind = cn.edu.haut.campus.core.solver.UncertaintyKind.CREDITS,
+                message = "学分未知，按 0 计入学分约束；实际总学分与学分下限判定以学校认定为准",
+                candidateIds = affected
+            )
+        )
+    }
+
+    /**
+     * 编译求解问题。草稿中已指定（ENROLL）的教学班是该 offering 的唯一候选，并作为必选约束验证可行性；
+     * DROP 条目按用户退课意图既不固定也不作为候选参与求解。
+     * 候选 ID 一律使用 [solverClassKey] 复合键，跨课程重复的教学班 ID 不会撞键。
+     */
     fun buildProblem(
         input: CourseSandboxInput,
         requirementMatches: List<OfferingRequirementMatch> = matchRequirements(input.offerings, input.auditReport)
     ): SelectionProblem {
         val offeringById = input.offerings.associateBy { it.id }
         val resolvedDraft = resolvedDraftClasses(input)
+        val droppedOfferingIds = input.draft.entries.filter { it.action == cn.edu.haut.campus.core.selection.SelectionAction.DROP }
+            .map { it.offeringId }
+            .toSet()
         val pinnedClassByOffering = resolvedDraft.associate { it.entry.offeringId to it.teachingClass.id }
         val resolvedByOffering = resolvedDraft.associateBy { it.entry.offeringId }
         val candidates = ArrayList<TeachingClassOption>()
         for (offering in input.offerings) {
+            if (offering.id in droppedOfferingIds) continue
             val pinnedClassId = pinnedClassByOffering[offering.id]
             val classes = if (pinnedClassId == null) {
                 offering.classes
@@ -100,6 +183,8 @@ object CourseSandboxPlanner {
                 val draftSlots = resolvedByOffering[offering.id]?.let { resolved -> slotsFor(resolved.entry, teachingClass) }
                 val effectiveSlots = draftSlots ?: teachingClass.slots
                 if (effectiveSlots.isEmpty()) continue
+                // 学分未知（null）按 0 传入求解器——求解数学需要确定数值；
+                // 该静默降级在 evaluate 中以 CREDITS uncertainty 显式声明并计入指标。
                 candidates += teachingClass.toSolverOption(offering.name, offering.credits ?: BigDecimal.ZERO, input.locationResolver, draftSlots)
             }
         }
@@ -171,7 +256,11 @@ object CourseSandboxPlanner {
         )
     }
 
-    /** 培养方案缺口匹配：课程代码优先，名称必须精确一致；跨专业/方案外课程不会被猜测归组。 */
+    /**
+     * 培养方案缺口匹配：复用 [cn.edu.haut.campus.core.plan.DegreeAuditor.matchesCourseRef]
+     * 的唯一权威身份规则——两侧都有显式课程代码时同名不同码是硬冲突，不得按名称命中；
+     * 跨专业/方案外课程不会被猜测归组。
+     */
     fun matchRequirements(
         offerings: List<cn.edu.haut.campus.core.selection.CourseOffering>,
         auditReport: AuditReport?
@@ -181,10 +270,9 @@ object CourseSandboxPlanner {
             val matches = LinkedHashMap<String, RequirementGapMatch>()
             for (gap in auditReport.gaps) {
                 for (pending in gap.pendingCourses) {
+                    if (!cn.edu.haut.campus.core.plan.DegreeAuditor.matchesCourseRef(pending, offering.courseCode.orEmpty(), offering.name)) continue
                     val codeMatch = normalizeCode(offering.courseCode) != null &&
                         normalizeCode(offering.courseCode) == normalizeCode(pending.code)
-                    val nameMatch = normalizeName(offering.name) == normalizeName(pending.name)
-                    if (!codeMatch && !nameMatch) continue
                     val key = gap.groupId + "\u001f" + pending.name + "\u001f" + codeMatch
                     matches[key] = RequirementGapMatch(
                         groupId = gap.groupId,
@@ -244,20 +332,26 @@ object CourseSandboxPlanner {
         }
     }
 
-    /** 目录中已不存在或缺少明确时间的草稿条目；这些条目不会被静默当成可排班。 */
+    /** 目录中已不存在或缺少明确时间的 ENROLL 草稿条目；这些条目不会被静默当成可排班。DROP 条目按退课意图不参与求解，无需判定。 */
     fun unresolvedDraftEntries(input: CourseSandboxInput): List<DraftEntry> {
         val offeringById = input.offerings.associateBy { it.id }
         return input.draft.entries.filter { entry ->
+            if (entry.action == cn.edu.haut.campus.core.selection.SelectionAction.DROP) return@filter false
             val teachingClass = offeringById[entry.offeringId]?.classById(entry.teachingClassId)
             teachingClass == null || slotsFor(entry, teachingClass).isEmpty()
         }
     }
+
+    /** 草稿中显式退课（DROP）的条目；求解与冲突分析按用户意图把它们排除在外。 */
+    fun droppedDraftEntries(input: CourseSandboxInput): List<DraftEntry> =
+        input.draft.entries.filter { it.action == cn.edu.haut.campus.core.selection.SelectionAction.DROP }
 
     internal data class ResolvedDraftClass(val entry: DraftEntry, val teachingClass: TeachingClass)
 
     internal fun resolvedDraftClasses(input: CourseSandboxInput): List<ResolvedDraftClass> {
         val offeringById = input.offerings.associateBy { it.id }
         return input.draft.entries.mapNotNull { entry ->
+            if (entry.action == cn.edu.haut.campus.core.selection.SelectionAction.DROP) return@mapNotNull null
             val teachingClass = offeringById[entry.offeringId]?.classById(entry.teachingClassId) ?: return@mapNotNull null
             if (slotsFor(entry, teachingClass).isEmpty()) return@mapNotNull null
             ResolvedDraftClass(entry, teachingClass)
@@ -273,7 +367,7 @@ object CourseSandboxPlanner {
         locationResolver: SandboxLocationResolver,
         slotsOverride: List<ClassSlot>? = null
     ): TeachingClassOption = TeachingClassOption(
-        id = id,
+        id = solverClassKey(offeringId, id),
         offeringId = offeringId,
         courseName = courseName,
         credits = credits,
@@ -323,7 +417,10 @@ object CourseSandboxPlanner {
     internal fun metricsFor(
         solution: ScheduleSolution,
         input: CourseSandboxInput,
-        coverages: List<SelectionRequirementCoverage>
+        coverages: List<SelectionRequirementCoverage>,
+        fixedProjected: List<cn.edu.haut.campus.core.solver.FixedOccupancy> =
+            input.fixedOccupancy + TimelineOccupancyProjector.project(input.fixedEvents, input.timeGrid),
+        unknownCreditOfferingIds: Set<String> = input.offerings.filter { it.credits == null }.map { it.id }.toSet()
     ): ScenarioMetrics {
         data class Occurrence(
             val week: Int,
@@ -337,16 +434,22 @@ object CourseSandboxPlanner {
         fun minuteOf(time: LocalTime): Long = Duration.between(LocalTime.MIDNIGHT, time).toMinutes()
         val occurrences = ArrayList<Occurrence>()
         var early8Count = 0
-        for (selected in solution.selections) {
-            for (slot in selected.option.slots) {
-                val weeks = if (slot.weeks.isKnown) slot.weeks.weeks else (1..input.timeGrid.weekCount).toSet()
-                for (week in weeks) {
-                    val start = minuteOf(input.timeGrid.period(slot.startSection).start)
-                    val end = minuteOf(input.timeGrid.period(slot.endSection).end)
-                    occurrences += Occurrence(week, slot.weekday, start, end, slot.startSection, slot.endSection, slot)
-                    if (slot.startSection == 1) early8Count++
-                }
+        fun expand(slot: SolverClassSlot) {
+            val weeks = if (slot.weeks.isKnown) slot.weeks.weeks else (1..input.timeGrid.weekCount).toSet()
+            for (week in weeks) {
+                val start = minuteOf(input.timeGrid.period(slot.startSection).start)
+                val end = minuteOf(input.timeGrid.period(slot.endSection).end)
+                occurrences += Occurrence(week, slot.weekday, start, end, slot.startSection, slot.endSection, slot)
+                if (slot.startSection == 1) early8Count++
             }
+        }
+        for (selected in solution.selections) {
+            for (slot in selected.option.slots) expand(slot)
+        }
+        // 既有固定占用同样占据真实教学周：不计入方案学分，但必须计入早八/空档/通勤/每日负担，
+        // 否则指标会把「加上既有课后的一周」粉饰成只有方案 selections 的轻负一周。
+        for (fixed in fixedProjected) {
+            for (slot in fixed.slots) expand(slot)
         }
         var gapMinutes = 0L
         var travelMinutes = 0L
@@ -392,7 +495,8 @@ object CourseSandboxPlanner {
             unknownCapacityClassCount = solution.selections.count { it.option.capacity == ClassCapacity.Unknown },
             unknownWeeksClassCount = solution.selections.count { selected -> selected.option.slots.any { !it.weeks.isKnown } },
             coveredRequirementCount = coverages.map { it.groupId }.distinct().size,
-            estimatedCoveredCredits = coverages.fold(BigDecimal.ZERO) { acc, coverage -> acc.add(coverage.estimatedCredits) }
+            estimatedCoveredCredits = coverages.fold(BigDecimal.ZERO) { acc, coverage -> acc.add(coverage.estimatedCredits) },
+            unknownCreditsClassCount = solution.selections.count { it.option.offeringId in unknownCreditOfferingIds }
         )
     }
 
@@ -445,7 +549,4 @@ object CourseSandboxPlanner {
 
     private fun normalizeCode(value: String?): String? =
         value?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
-
-    private fun normalizeName(value: String): String =
-        value.trim().lowercase(Locale.ROOT)
 }

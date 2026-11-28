@@ -107,9 +107,11 @@ class CourseSandboxViewModel(
                         savedScenarios = scenarios.map { it.toUi(state.compareScenarioIds) },
                         draftConflictMessages = emptyList(),
                         unresolvedDraftMessages = emptyList(),
+                        droppedDraftMessages = emptyList(),
                         infeasibleStatusLabel = null,
                         conflictCoreLabels = emptyList(),
                         relaxationHints = emptyList(),
+                        emptyOutcomeLabel = null,
                         working = false
                     )
                 }
@@ -147,13 +149,40 @@ class CourseSandboxViewModel(
                         savedScenarios = scenarios.map { it.toUi(state.compareScenarioIds) },
                         draftConflictMessages = evaluation.draftConflictReports.flatMap { report -> report.details.map { it.message } }.distinct(),
                         unresolvedDraftMessages = evaluation.unresolvedDraftEntries.map { "草稿课程《" + it.courseName + "》的教学班不在当前目录或缺少明确时间" },
+                        droppedDraftMessages = evaluation.droppedDraftEntries.map { "草稿课程《" + it.courseName + "》已标记退课，按你的意图未参与本次求解" },
                         infeasibleStatusLabel = evaluation.infeasibleExplanation?.explanationStatusLabel,
                         conflictCoreLabels = evaluation.infeasibleExplanation?.conflictCoreLabels.orEmpty(),
                         relaxationHints = evaluation.infeasibleExplanation?.relaxationHints.orEmpty(),
+                        emptyOutcomeLabel = when (evaluation.emptyOutcome) {
+                            cn.edu.haut.campus.core.selectionsandbox.SandboxEmptyOutcome.PROVEN_NO_NONEMPTY_PLAN ->
+                                "已完整搜索解空间：除「一门都不选」外不存在可行方案；请放松约束或调整草稿"
+                            cn.edu.haut.campus.core.selectionsandbox.SandboxEmptyOutcome.UNKNOWN_WITHIN_BUDGET ->
+                                "求解预算耗尽：既不能确认存在可行方案，也不能证明无解（预算内未知）；可放松约束后重试"
+                            null -> null
+                        },
                         working = false,
-                        notice = when (evaluation.solveResult) {
-                            is SolveResult.Solutions -> "已生成 " + evaluation.generatedPlans.size + " 个本地候选方案；不会自动保存或提交"
-                            is SolveResult.Infeasible -> "当前约束无解；请查看最小冲突集与可放松条件"
+                        notice = when (val result = evaluation.solveResult) {
+                            is SolveResult.Solutions -> {
+                                if (evaluation.generatedPlans.isEmpty()) {
+                                    // 空结果由 emptyOutcomeLabel 卡片显式声明，notice 不重复也不粉饰。
+                                    null
+                                } else {
+                                    val base = "已生成 " + evaluation.generatedPlans.size + " 个本地候选方案；不会自动保存或提交"
+                                    if (result.completion == cn.edu.haut.campus.core.solver.SolveCompletion.BEST_FOUND_BUDGET_EXHAUSTED) {
+                                        base + "；求解预算耗尽，未验证已穷尽全部更优方案"
+                                    } else {
+                                        base
+                                    }
+                                }
+                            }
+                            is SolveResult.Infeasible -> {
+                                val explanation = evaluation.infeasibleExplanation
+                                if (explanation?.minimalVerified == true) {
+                                    "当前约束无解；请查看最小冲突集与可放松条件"
+                                } else {
+                                    "当前约束无解（" + (explanation?.explanationStatusLabel ?: "解释状态未知") + "）；未验证最小冲突集，所列信息仅供参考"
+                                }
+                            }
                         }
                     )
                 }

@@ -202,7 +202,8 @@ object CourseSandboxScenarioCodec {
         "unknownCapacityClassCount" to num(metrics.unknownCapacityClassCount.toLong()),
         "unknownWeeksClassCount" to num(metrics.unknownWeeksClassCount.toLong()),
         "coveredRequirementCount" to num(metrics.coveredRequirementCount.toLong()),
-        "estimatedCoveredCredits" to str(metrics.estimatedCoveredCredits.toPlainString())
+        "estimatedCoveredCredits" to str(metrics.estimatedCoveredCredits.toPlainString()),
+        "unknownCreditsClassCount" to num(metrics.unknownCreditsClassCount.toLong())
     )
 
     private fun decodeMetrics(obj: JsonValue.Obj): ScenarioMetrics = ScenarioMetrics(
@@ -216,7 +217,8 @@ object CourseSandboxScenarioCodec {
         unknownCapacityClassCount = requireLong(obj, "unknownCapacityClassCount").toInt(),
         unknownWeeksClassCount = requireLong(obj, "unknownWeeksClassCount").toInt(),
         coveredRequirementCount = requireLong(obj, "coveredRequirementCount").toInt(),
-        estimatedCoveredCredits = decimal(obj, "estimatedCoveredCredits")
+        estimatedCoveredCredits = decimal(obj, "estimatedCoveredCredits"),
+        unknownCreditsClassCount = optionalLong(obj, "unknownCreditsClassCount")?.toInt() ?: 0
     )
 
     private fun encodeScope(scope: SchoolAccountScope): JsonValue.Obj {

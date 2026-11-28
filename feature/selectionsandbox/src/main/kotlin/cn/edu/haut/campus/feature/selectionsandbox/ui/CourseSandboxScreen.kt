@@ -97,6 +97,7 @@ private fun SandboxContent(state: CourseSandboxUiState, onAction: (CourseSandbox
     ConstraintEditorCard(state, onAction)
     DraftEvidenceCard(state)
     if (state.generatedPlans.isNotEmpty()) GeneratedPlansCard(state, onAction)
+    if (state.emptyOutcomeLabel != null) EmptyOutcomeCard(state.emptyOutcomeLabel)
     if (state.infeasibleStatusLabel != null) InfeasibleCard(state)
     SavedScenariosCard(state, onAction)
     if (state.comparisonScenarios.size >= 2) ComparisonCard(state)
@@ -181,12 +182,24 @@ private fun ToggleChip(label: String, selected: Boolean, enabled: Boolean, onCli
 
 @Composable
 private fun DraftEvidenceCard(state: CourseSandboxUiState) {
-    if (state.draftConflictMessages.isEmpty() && state.unresolvedDraftMessages.isEmpty()) return
+    if (state.draftConflictMessages.isEmpty() && state.unresolvedDraftMessages.isEmpty() && state.droppedDraftMessages.isEmpty()) return
     Card {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text("草稿冲突与失效证据", style = MaterialTheme.typography.titleMedium)
             state.draftConflictMessages.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             state.unresolvedDraftMessages.forEach { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+            state.droppedDraftMessages.forEach { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+/** 空结果诚实卡片：区分「已证明无非空方案」与「预算内未知」，绝不含糊为零方案。 */
+@Composable
+private fun EmptyOutcomeCard(label: String) {
+    Card {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("求解结果说明", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(label, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -223,7 +236,8 @@ private fun InfeasibleCard(state: CourseSandboxUiState) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("无解解释", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(state.infeasibleStatusLabel.orEmpty(), style = MaterialTheme.typography.bodyMedium)
-            state.conflictCoreLabels.forEach { Text("冲突核心：" + it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            // conflictCoreLabels 仅在求解器验证最小冲突集后非空；未验证时 solver 返回空 core，此处自然不显示。
+            state.conflictCoreLabels.forEach { Text("最小冲突集：" + it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             state.relaxationHints.forEach { Text("可放松：" + it, style = MaterialTheme.typography.bodySmall) }
         }
     }

@@ -114,7 +114,14 @@ data class SelectionRequirementCoverage(
     val matchedByCode: Boolean
 )
 
-/** 方案对比指标；时间类指标按显式教学周网格展开，未知周次与未知通勤不隐藏。 */
+/**
+ * 方案对比指标；时间类指标按显式教学周网格展开，未知周次与未知通勤不隐藏。
+ *
+ * 早八/空档/通勤/每日负担反映用户完整一周：除方案 selections 外还计入 fixedOccupancy
+ * 与 fixedEvents 投影出的既有占用，否则「每日 4 节」会掩盖加上既有课后的真实负担；
+ * totalCredits 只统计本次方案 selections（学分未知的教学班按 0 计入并显式计数），
+ * 既有占用的学分不在沙盘目录内，不做猜测。
+ */
 data class ScenarioMetrics(
     val totalCredits: BigDecimal,
     val early8Count: Int,
@@ -126,7 +133,8 @@ data class ScenarioMetrics(
     val unknownCapacityClassCount: Int,
     val unknownWeeksClassCount: Int,
     val coveredRequirementCount: Int,
-    val estimatedCoveredCredits: BigDecimal
+    val estimatedCoveredCredits: BigDecimal,
+    val unknownCreditsClassCount: Int = 0
 )
 
 enum class CourseSandboxScenarioStatus(val label: String) {
@@ -191,13 +199,33 @@ data class CourseSandboxScenario(
     }
 }
 
-/** 求解器不可行解释的用户级投影；只含约束标签与放松建议，不泄露内部搜索节点。 */
+/**
+ * 求解器不可行解释的用户级投影；只含约束标签与放松建议，不泄露内部搜索节点。
+ *
+ * [explanationStatus] 是求解器原始解释状态：只有 MINIMAL_VERIFIED 时 conflictCore 才是
+ * 已验证的最小冲突集，其余状态下 core 为空或未经最小性验证，呈现层不得使用「最小冲突集」
+ * 字样误导用户。
+ */
 data class SandboxInfeasibleExplanation(
     val conflictCoreLabels: List<String>,
     val relaxationHints: List<String>,
     val explanationStatusLabel: String,
-    val draftConflictSummaries: List<String>
-)
+    val draftConflictSummaries: List<String>,
+    val explanationStatus: cn.edu.haut.campus.core.solver.ExplanationStatus =
+        cn.edu.haut.campus.core.solver.ExplanationStatus.EXPLANATION_UNKNOWN
+) {
+    val minimalVerified: Boolean
+        get() = explanationStatus == cn.edu.haut.campus.core.solver.ExplanationStatus.MINIMAL_VERIFIED
+}
+
+/** generatedPlans 为空时求解结果的两态诚实投影；非空方案存在或结果不可行时为 null。 */
+enum class SandboxEmptyOutcome {
+    /** 求解器已完整搜索整个解空间：除「一门都不选」外不存在可行方案。 */
+    PROVEN_NO_NONEMPTY_PLAN,
+
+    /** 求解预算耗尽：既不能确认有可行方案，也不能证明无解（预算内未知）。 */
+    UNKNOWN_WITHIN_BUDGET
+}
 
 data class GeneratedCoursePlan(
     val solution: ScheduleSolution,
@@ -213,5 +241,9 @@ data class CourseSandboxEvaluation(
     val generatedPlans: List<GeneratedCoursePlan>,
     val draftConflictReports: List<ConflictReport>,
     val unresolvedDraftEntries: List<DraftEntry>,
-    val infeasibleExplanation: SandboxInfeasibleExplanation?
+    val infeasibleExplanation: SandboxInfeasibleExplanation?,
+    /** generatedPlans 为空且结果非 Infeasible 时的诚实空结果投影；其余情况为 null。 */
+    val emptyOutcome: SandboxEmptyOutcome? = null,
+    /** 草稿中显式标记退课的条目：按用户意图不参与 pinning、不作为候选、不参与冲突分析。 */
+    val droppedDraftEntries: List<DraftEntry> = emptyList()
 )

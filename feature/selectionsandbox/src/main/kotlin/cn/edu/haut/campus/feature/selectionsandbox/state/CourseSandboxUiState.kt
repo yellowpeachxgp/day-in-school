@@ -77,9 +77,12 @@ data class CourseSandboxUiState(
     val compareScenarioIds: Set<String> = emptySet(),
     val draftConflictMessages: List<String> = emptyList(),
     val unresolvedDraftMessages: List<String> = emptyList(),
+    val droppedDraftMessages: List<String> = emptyList(),
     val infeasibleStatusLabel: String? = null,
     val conflictCoreLabels: List<String> = emptyList(),
     val relaxationHints: List<String> = emptyList(),
+    /** 求解结果为空时的诚实声明（已证明无非空方案 / 预算内未知）；非空或不可行时为 null。 */
+    val emptyOutcomeLabel: String? = null,
     val working: Boolean = false,
     val errorMessage: String? = null,
     val notice: String? = null
