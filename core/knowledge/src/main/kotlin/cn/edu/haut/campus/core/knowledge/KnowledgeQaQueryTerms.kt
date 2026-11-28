@@ -6,13 +6,13 @@ import cn.edu.haut.campus.core.vault.SearchTextNormalizer
  * 面向课程资料 FTS 的保守查询词抽取器。
  *
  * Vault 搜索要求一个查询的全部词元命中，直接搜索完整中文疑问句几乎必然无结果。
- * 这里只产生较短的内容词/短语候选；疑问词、礼貌前缀和填空式虚词不参与检索。
- * 该器不做语义推断，宁可用多个碎片候选合并证据，也不编造用户没有写出的概念。
+ * 这里优先保留原内容短语，再拆分连接词覆盖并列概念，最后才用 n-gram 兜底；
+ * 不做语义推断，也不编造用户没有写出的概念。
  */
 internal object KnowledgeQaQueryTerms {
     private val questionPhrases = listOf(
         "请问一下", "告诉我一下", "解释一下", "说明一下", "帮我解释", "帮我说明",
-        "是什么", "什么是", "为什么", "怎么样", "怎样", "如何", "怎么", "哪些", "哪里",
+        "有什么关系", "有什么区别", "是什么", "什么是", "为什么", "怎么样", "怎样", "如何", "怎么", "哪些", "哪里",
         "哪个", "谁", "吗", "呢", "啊", "吧", "请问", "告诉我", "给我讲讲", "讲讲",
         "意思", "定义", "答案", "一下", "好不好", "对吗", "是不是", "有没有", "能否"
     ).sortedByDescending { it.length }
@@ -24,6 +24,10 @@ internal object KnowledgeQaQueryTerms {
     )
 
     private val fillerCharacters = setOf('的', '了', '着', '过', '嘛', '哦', '呀', '呃')
+    private val separatorPhrases = listOf(
+        "没有", "是不是", "和", "与", "或", "及", "在", "是", "有", "对", "为", "把", "被", "让",
+        "吗", "呢", "的", "了", "着", "过"
+    ).sortedByDescending { it.length }
 
     fun derive(question: String, maxTerms: Int = 8): List<String> {
         require(maxTerms in 1..16) { "检索词数量非法" }
@@ -40,28 +44,32 @@ internal object KnowledgeQaQueryTerms {
             if (!candidates.containsKey(term)) candidates[term] = order++
         }
 
-        fun addCjkFragment(fragment: String) {
-            if (fragment.length < 2) return
-            val compact = fragment.filterNot { it in fillerCharacters }
-            if (fragment.length in 2..12) add(fragment)
-            if (compact.length >= 2 && compact != fragment) add(compact)
-            val ngramSource = when {
-                compact.length >= 2 -> compact
-                else -> fragment
-            }
-            if (ngramSource.length < 2) return
-            val maxN = minOf(6, ngramSource.length)
+        fun addNgrams(piece: String, maxNgram: Int) {
+            val maxN = minOf(maxNgram, piece.length)
             var produced = 0
             for (size in maxN downTo 2) {
                 var index = 0
-                while (index + size <= ngramSource.length && produced < 24) {
-                    val piece = ngramSource.substring(index, index + size)
-                    if (piece !in stopwords) {
-                        add(piece)
-                        produced++
-                    }
+                while (index + size <= piece.length && produced < 10) {
+                    add(piece.substring(index, index + size))
+                    produced++
                     index++
                 }
+            }
+        }
+
+        fun addCjkFragment(fragment: String) {
+            if (fragment.length < 2) return
+            val pieces = splitContentPieces(fragment)
+            val compact = fragment.filterNot { it in fillerCharacters }
+            if (fragment.length in 2..10) add(fragment)
+            if (compact.length in 2..10 && compact != fragment) add(compact)
+            if (pieces.size >= 2) {
+                val joined = pieces.joinToString("")
+                if (joined.length in 2..10) add(joined)
+            }
+            pieces.sortedByDescending { it.length }.take(5).forEach(::add)
+            pieces.filter { it.length >= 3 }.sortedByDescending { it.length }.take(3).forEach { piece ->
+                addNgrams(piece, maxNgram = 4)
             }
         }
 
@@ -77,11 +85,15 @@ internal object KnowledgeQaQueryTerms {
             }
         }
 
-        return candidates.entries
-            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.key.length }.thenBy { it.value })
-            .map { it.key }
-            .distinct()
-            .take(maxTerms)
+        return candidates.keys.take(maxTerms)
+    }
+
+    private fun splitContentPieces(fragment: String): List<String> {
+        var spaced = fragment
+        separatorPhrases.forEach { separator -> spaced = spaced.replace(separator, " ") }
+        return spaced.split(' ')
+            .map { it.trim() }
+            .filter { it.length >= 2 && it !in stopwords }
     }
 
     private data class ScriptRun(val text: String, val isCjk: Boolean)

@@ -85,6 +85,10 @@ class KnowledgeQaServiceTest {
         assertTrue(terms.contains("矩阵秩"))
         assertFalse(terms.contains("是什么"))
         assertFalse(terms.contains("请问"))
+
+        val parallelTerms = KnowledgeQaQueryTerms.derive("矩阵的秩和特征值有什么关系")
+        assertTrue(parallelTerms.contains("矩阵"))
+        assertTrue(parallelTerms.contains("特征值"))
     }
 
     @Test
