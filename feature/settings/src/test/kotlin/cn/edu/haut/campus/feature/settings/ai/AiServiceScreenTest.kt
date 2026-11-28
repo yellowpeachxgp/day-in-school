@@ -58,17 +58,17 @@ class AiServiceScreenTest {
     @Test
     fun connectivitySendIsUnreachableBeforePreviewAndConfirmedFromPreview() {
         val actions = RecordingActions()
+        val state = androidx.compose.runtime.mutableStateOf(AiServicePreviewFixtures.content)
         composeRule.setContent {
-            AiServiceScreenContent(state = AiServicePreviewFixtures.content, onBack = {}, actions = actions)
+            AiServiceScreenContent(state = state.value, onBack = {}, actions = actions)
         }
 
         composeRule.onNodeWithTag("ai-connectivity-start").performScrollTo().performClick()
         assertEquals(listOf("start-test"), actions.events)
         assertTrue(composeRule.onAllNodesWithText("发送前预览").fetchSemanticsNodes().isEmpty())
 
-        composeRule.setContent {
-            AiServiceScreenContent(state = AiServicePreviewFixtures.previewReady, onBack = {}, actions = actions)
-        }
+        state.value = AiServicePreviewFixtures.previewReady
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("发送前预览").assertIsDisplayed()
         composeRule.onNodeWithTag("ai-preview-send").performClick()
 
@@ -89,15 +89,15 @@ class AiServiceScreenTest {
 
     @Test
     fun usageAndErrorRenderAsNonSecretMetadata() {
+        val state = androidx.compose.runtime.mutableStateOf(AiServicePreviewFixtures.connectivitySuccess)
         composeRule.setContent {
-            AiServiceScreenContent(state = AiServicePreviewFixtures.connectivitySuccess, onBack = {}, actions = RecordingActions())
+            AiServiceScreenContent(state = state.value, onBack = {}, actions = RecordingActions())
         }
         composeRule.onNodeWithTag("ai-connectivity-result").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("ai-connectivity-usage").performScrollTo().assertIsDisplayed()
 
-        composeRule.setContent {
-            AiServiceScreenContent(state = AiServicePreviewFixtures.connectivityFailed, onBack = {}, actions = RecordingActions())
-        }
+        state.value = AiServicePreviewFixtures.connectivityFailed
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("ai-connectivity-error").performScrollTo().assertIsDisplayed()
     }
 
