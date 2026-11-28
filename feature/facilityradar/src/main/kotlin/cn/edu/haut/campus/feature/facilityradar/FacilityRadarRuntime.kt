@@ -1,0 +1,87 @@
+package cn.edu.haut.campus.feature.facilityradar
+
+import android.content.Context
+import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
+import cn.edu.haut.campus.core.community.CommunityCacheIdentity
+import cn.edu.haut.campus.core.community.CommunityClientFactory
+import cn.edu.haut.campus.core.community.CommunityFeatureGate
+import cn.edu.haut.campus.core.community.CommunitySessionSnapshot
+import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.CloudIdentityRepository
+import cn.edu.haut.campus.core.database.automationScope
+import cn.edu.haut.campus.core.facility.FacilityCatalogProjector
+import cn.edu.haut.campus.core.facility.FacilityLocalStores
+import cn.edu.haut.campus.core.model.NetworkProxyConfig
+import java.time.Clock
+import kotlinx.coroutines.flow.first
+
+/** feature 侧窄身份 port：UI/Repository 只能按快照取一次请求令牌，不能接触 vault 或 refresh token。 */
+internal interface FacilityRadarCloudIdentityPort {
+    suspend fun snapshot(): CampusRepository.CloudIdentitySessionSnapshot?
+    suspend fun resolveAccessToken(snapshot: CampusRepository.CloudIdentitySessionSnapshot): String
+}
+
+internal class CloudIdentityFacilityRadarPort(
+    private val repository: CloudIdentityRepository,
+) : FacilityRadarCloudIdentityPort {
+    override suspend fun snapshot(): CampusRepository.CloudIdentitySessionSnapshot? =
+        repository.snapshotCloudIdentitySession()
+
+    override suspend fun resolveAccessToken(snapshot: CampusRepository.CloudIdentitySessionSnapshot): String =
+        repository.resolveCommunityAccessToken(snapshot)
+}
+
+/**
+ * W4-10 组合根。每次组合会话重新装配；access token 只存在于 CommunityClient 单次请求闭包内。
+ * 目录来自 W1-07 legacy Campus Graph 迁移基线；W5 数据包Decoder 合入后可在同一接缝合并。
+ */
+internal suspend fun createCommunityFacilityRadarRepository(
+    context: Context,
+    activeSession: ActiveSession,
+    identityPort: FacilityRadarCloudIdentityPort = CloudIdentityFacilityRadarPort(activeSession.repository.cloudIdentityRepository),
+    clock: Clock = Clock.systemUTC(),
+): CommunityFacilityRadarRepository {
+    val repository = activeSession.repository
+    val scope = repository.automationScope
+    val initialIdentity = identityPort.snapshot()
+    val baseUrl = initialIdentity?.apiBaseUrl ?: NetworkProxyConfig.normalizeCloudApiBaseUrl(
+        repository.preferencesFlow.first().networkProxyConfig.customCloudApiBaseUrl,
+    )
+    val sessionSnapshotProvider: suspend () -> CommunitySessionSnapshot = {
+        val identity = identityPort.snapshot()
+        if (identity == null) {
+            CommunitySessionSnapshot(accessToken = null, cacheIdentity = null)
+        } else {
+            val token = identityPort.resolveAccessToken(identity)
+            CommunitySessionSnapshot(
+                accessToken = token.takeIf { it.isNotBlank() },
+                cacheIdentity = CommunityCacheIdentity(
+                    cloudUserId = identity.cloudUserId,
+                    identityGeneration = identity.generation,
+                ),
+            )
+        }
+    }
+    val assembly = CommunityClientFactory.createFileBacked(
+        filesDir = context.filesDir,
+        baseUrl = baseUrl,
+        scope = scope,
+        sessionSnapshotProvider = sessionSnapshotProvider,
+        featureGate = CommunityFeatureGate.ENABLED,
+        clock = clock,
+    )
+    val catalog = if (scope.schoolId == LegacyCampusGraphMigration.HAUT_SCHOOL_ID) {
+        FacilityCatalogProjector().project(LegacyCampusGraphMigration.migrateHautLegacySnapshot())
+    } else {
+        emptyList()
+    }
+    return CommunityFacilityRadarRepository(
+        client = assembly.client,
+        catalog = catalog,
+        localStores = FacilityLocalStores.fileBacked(context.filesDir, activeSession.profileId),
+        scope = scope,
+        zone = repository.timeZone,
+        clock = clock,
+    )
+}
