@@ -211,7 +211,7 @@ class KnowledgeQaServiceTest {
     }
 
     @Test
-    fun hallucinatedNaturalLanguageLocatorDropsCitationButExactLocatorSurvives() = runBlocking {
+    fun naturalLanguageLocatorsAlwaysDropCitations() = runBlocking {
         archiveNote()
         val provider = FakeAiProvider()
         val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
@@ -228,20 +228,32 @@ class KnowledgeQaServiceTest {
             return (service.answer(preparation, consentToken()) as KnowledgeQaResult.Success).answer
         }
 
+        val locatedOnlyByCitation = answerWith("矩阵的秩是行向量组的极大无关组个数。")
+        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, locatedOnlyByCitation.segments.single().kind)
+        assertEquals(listOf("E1"), locatedOnlyByCitation.segments.single().citationIds)
+
         listOf(
             "第 99 页写着矩阵的秩定义。" to "wrong page",
+            "99页写着矩阵的秩定义。" to "compact wrong page",
+            "行5给出了矩阵的秩定义。" to "compact line",
             "第 0 页写着矩阵的秩定义。" to "zero page",
             "第 10000 页写着矩阵的秩定义。" to "out of range page",
             "第 1000000000000 页写着矩阵的秩定义。" to "long out of range page",
             "第 x 页写着矩阵的秩定义。" to "unparseable page",
             "第 99 頁写着矩阵的秩定义。" to "traditional wrong page",
-            "p. 99 says the definition is here." to "English abbreviated page",
+            "p.12 says the definition is here." to "English abbreviated page",
+            "p. 99 says the definition is here." to "English abbreviated spaced page",
             "page x says the definition is here." to "English unparseable page",
+            "eleventh page says the definition is here." to "English eleventh page",
             "第 1.5 页写着矩阵的秩定义。" to "malformed decimal page",
             "page number 99 says the definition is here." to "English long page",
             "99th page says the definition is here." to "English digit ordinal",
             "third page says the definition is here." to "English word ordinal",
-            "line number 99 says the definition is here." to "English line"
+            "line number 99 says the definition is here." to "English line",
+            "第一页第二行给出了矩阵的秩定义。" to "exact Chinese still forbidden",
+            "第一頁第二行给出了矩阵的秩定义。" to "exact traditional still forbidden",
+            "page 1 line number 2 gives the definition." to "exact English still forbidden",
+            "first page line number 2 gives the definition." to "exact ordinal still forbidden"
         ).forEach { (segmentText, label) ->
             val answer = answerWith(segmentText)
             assertEquals(label, KnowledgeQaSegmentKind.MODEL_SUPPLEMENT, answer.segments.single().kind)
@@ -249,22 +261,6 @@ class KnowledgeQaServiceTest {
             assertEquals(label, 1, answer.invalidCitationCount)
             assertTrue(label, answer.parseDegraded)
         }
-
-        val exactChinese = answerWith("第一页第二行给出了矩阵的秩定义。")
-        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, exactChinese.segments.single().kind)
-        assertEquals(listOf("E1"), exactChinese.segments.single().citationIds)
-
-        val exactTraditional = answerWith("第一頁第二行给出了矩阵的秩定义。")
-        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, exactTraditional.segments.single().kind)
-        assertEquals(listOf("E1"), exactTraditional.segments.single().citationIds)
-
-        val exactEnglish = answerWith("page 1 line number 2 gives the definition.")
-        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, exactEnglish.segments.single().kind)
-        assertEquals(listOf("E1"), exactEnglish.segments.single().citationIds)
-
-        val exactOrdinal = answerWith("first page line number 2 gives the definition.")
-        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, exactOrdinal.segments.single().kind)
-        assertEquals(listOf("E1"), exactOrdinal.segments.single().citationIds)
     }
 
     @Test
