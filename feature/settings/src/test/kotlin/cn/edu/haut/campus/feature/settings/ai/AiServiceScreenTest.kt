@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import cn.edu.haut.campus.feature.settings.ai.preview.AiServicePreviewFixtures
 import cn.edu.haut.campus.feature.settings.ai.state.AiServiceUiAction
@@ -61,7 +62,7 @@ class AiServiceScreenTest {
             AiServiceScreenContent(state = AiServicePreviewFixtures.content, onBack = {}, actions = actions)
         }
 
-        composeRule.onNodeWithTag("ai-connectivity-start").performClick()
+        composeRule.onNodeWithTag("ai-connectivity-start").performScrollTo().performClick()
         assertEquals(listOf("start-test"), actions.events)
         assertTrue(composeRule.onAllNodesWithText("发送前预览").fetchSemanticsNodes().isEmpty())
 
@@ -82,7 +83,7 @@ class AiServiceScreenTest {
 
         composeRule.onNodeWithText("· 手机号 × 1").assertIsDisplayed()
         composeRule.onNodeWithText("连通性测试：请只回复 ok。[已脱敏:手机号]").assertIsDisplayed()
-        composeRule.onNodeWithText("provider.example", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("目标：provider.example · 模型：chat-vision-test").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText("13812345678").fetchSemanticsNodes().isEmpty())
     }
 
@@ -91,13 +92,13 @@ class AiServiceScreenTest {
         composeRule.setContent {
             AiServiceScreenContent(state = AiServicePreviewFixtures.connectivitySuccess, onBack = {}, actions = RecordingActions())
         }
-        composeRule.onNodeWithTag("ai-connectivity-result").assertIsDisplayed()
-        composeRule.onNodeWithTag("ai-connectivity-usage").assertIsDisplayed()
+        composeRule.onNodeWithTag("ai-connectivity-result").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("ai-connectivity-usage").performScrollTo().assertIsDisplayed()
 
         composeRule.setContent {
             AiServiceScreenContent(state = AiServicePreviewFixtures.connectivityFailed, onBack = {}, actions = RecordingActions())
         }
-        composeRule.onNodeWithTag("ai-connectivity-error").assertIsDisplayed()
+        composeRule.onNodeWithTag("ai-connectivity-error").performScrollTo().assertIsDisplayed()
     }
 
     @Test
