@@ -41,27 +41,42 @@ object InboxActionEditor {
                 }
             }
             is OccurrenceChange.Reschedule -> {
-                var updated = change
+                var targetDate = change.targetDate
+                var startPeriod = change.startPeriod
+                var endPeriod = change.endPeriod
+                var room = change.room
+                var touched = false
                 edits["date"]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
-                    updated = updated.copy(targetDate = parseDate(raw))
+                    targetDate = parseDate(raw)
+                    touched = true
                 }
                 edits["period"]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
-                    val (start, end) = parsePeriodRange(raw)
-                    updated = updated.copy(startPeriod = start, endPeriod = end)
+                    val range = parsePeriodRange(raw)
+                    startPeriod = range.first
+                    endPeriod = range.second
+                    touched = true
                 }
                 edits["room"]?.trim()?.let { raw ->
-                    updated = updated.copy(room = raw.ifBlank { null })
+                    room = raw.ifBlank { null }
+                    touched = true
                 }
-                updated
+                if (touched) {
+                    OccurrenceChange.Reschedule(
+                        targetDate = targetDate,
+                        startTime = change.startTime,
+                        endTime = change.endTime,
+                        startPeriod = startPeriod,
+                        endPeriod = endPeriod,
+                        room = room
+                    )
+                } else {
+                    change
+                }
             }
             is OccurrenceChange.ChangeRoom -> {
                 val room = edits["room"]?.trim()
                 if (!room.isNullOrEmpty()) change.copy(room = room) else change
             }
-        }
-        if (newChange === change) {
-            // copy 一定产生新对象；引用相同说明没有任何有效编辑。
-            return action
         }
         return action.copy(
             change = newChange,
