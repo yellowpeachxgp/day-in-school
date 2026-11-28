@@ -203,18 +203,50 @@ class RoomSearchIndexTest {
         assertEquals("当前账号", page.hits[0].document.body)
     }
 
+    @Test
+    fun typeTermAndEntityTimeFiltersUseExactIndexedColumns() = runBlocking {
+        val at = Instant.parse("2026-01-10T09:00:00Z")
+        index.upsert(document("course-term", EntityType.COURSE, "离散数学", "李老师", termId = "2025-2026-1", at = at))
+        index.upsert(document("course-other-term", EntityType.COURSE, "离散数学", "王老师", termId = "2024-2025-2", at = at))
+        index.upsert(document("exam-term", EntityType.EXAM, "离散数学考试", "W111", termId = "2025-2026-1", at = at))
+        index.upsert(document("event-no-time", EntityType.PERSONAL_EVENT, "离散数学复习", "个人日程", termId = "2025-2026-1", at = null))
+
+        val typed = index.query(scope, SearchQuery(scope, "离散", types = setOf(EntityType.EXAM)))
+        assertEquals(listOf("exam-term"), typed.hits.map { it.document.ref.id })
+
+        val termed = index.query(scope, SearchQuery(scope, "离散", termId = "2025-2026-1"))
+        assertEquals(listOf("course-term", "exam-term", "event-no-time").sorted(), termed.hits.map { it.document.ref.id }.sorted())
+
+        val timed = index.query(
+            scope,
+            SearchQuery(
+                scope,
+                "离散",
+                termId = "2025-2026-1",
+                atFrom = Instant.parse("2026-01-10T00:00:00Z"),
+                atToExclusive = Instant.parse("2026-01-11T00:00:00Z")
+            )
+        )
+        assertEquals(listOf("course-term", "exam-term").sorted(), timed.hits.map { it.document.ref.id }.sorted())
+        assertEquals(2, timed.totalCount)
+    }
+
     private fun document(
         id: String,
         type: EntityType,
         title: String,
         body: String,
-        aliases: List<String> = emptyList()
+        aliases: List<String> = emptyList(),
+        termId: String? = null,
+        at: Instant? = null
     ): SearchDocument = SearchDocument(
         ref = EntityRef(type, id, scope),
         type = type,
         title = title,
         body = body,
         aliases = aliases,
+        termId = termId,
+        at = at,
         deeplink = "dayinschool://test/" + id
     )
 }

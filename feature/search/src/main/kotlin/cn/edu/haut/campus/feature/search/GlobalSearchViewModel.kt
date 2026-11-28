@@ -501,7 +501,7 @@ class GlobalSearchViewModel(
             EntityType.PERSONAL_EVENT,
         )
 
-        fun factory(
+        internal fun factory(
             runtime: GlobalSearchRuntime,
             clock: Clock = Clock.systemUTC(),
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
