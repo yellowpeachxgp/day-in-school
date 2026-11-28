@@ -32,12 +32,24 @@ internal object LibraryBookingTripleScheduleStrictSeam {
             BookingExecutionMode.CLOUD_HOSTED.wireName -> BookingExecutionMode.CLOUD_HOSTED
             else -> return null
         }
-        // targetLocalDate/targetLocalTime/timezoneId 与 fireAtEpochMillis 是同一份预约事实的两种持久化形态；
-        // 任一漂移都说明行已损坏或被非 planner 路径改写。严格接缝不得自行选择一个版本继续执行。
-        val coherentFireAt = runCatching {
+        // planner 对已经过了原 FIRE 有效期的当天计划允许“迟到重建”：targetLocalTime 仍记录用户目标，
+        // fireAtEpochMillis 则被推迟到原始 FIRE expiry 之后、当日学校窗口结束之前。严格接缝只允许
+        // 这两种 planner 可产生的形态；提前 fire、轻微漂移或跨出当日窗口的脏数据一律 fail-closed。
+        val targetFireAt = runCatching {
             ZonedDateTime.of(date, time, zone).toInstant().toEpochMilli()
         }.getOrNull() ?: return null
-        if (coherentFireAt != plan.fireAtEpochMillis) return null
+        if (plan.fireAtEpochMillis < targetFireAt) return null
+        if (plan.fireAtEpochMillis != targetFireAt) {
+            val originalFireExpiry = LibraryBookingTripleSchedulePolicy.expiresAtEpochMillis(
+                targetLocalDate = date,
+                timezoneId = zone,
+                fireAtEpochMillis = targetFireAt
+            )
+            val schoolWindowEnd = LibraryBookingTripleSchedulePolicy.schoolWindowEndAtEpochMillis(date, zone)
+            if (plan.fireAtEpochMillis <= originalFireExpiry || plan.fireAtEpochMillis >= schoolWindowEnd) {
+                return null
+            }
+        }
         return LibraryBookingTripleScheduleFacts(
             executionMode = executionMode,
             targetLocalDate = date,

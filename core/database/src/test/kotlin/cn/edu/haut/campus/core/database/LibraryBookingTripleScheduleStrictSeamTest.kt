@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
 import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
+import cn.edu.haut.campus.core.campusservices.LibraryBookingStageGateDecision
 import cn.edu.haut.campus.core.campusservices.LibraryBookingTripleSchedulePolicy
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import java.time.LocalDate
@@ -362,7 +363,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
     }
 
     @Test
-    fun fireInstantMustMatchPersistedTargetDateTimeAndZone() = runBlocking {
+    fun smallFireInstantDriftBeforeOriginalExpiryFailsClosed() = runBlocking {
         val drifted = coherentPlan("plan_w011_fire_instant_drift").copy(
             fireAtEpochMillis = coherentPlan("plan_w011_fire_instant_drift_reference").fireAtEpochMillis + 1L
         )
@@ -377,6 +378,31 @@ class LibraryBookingTripleScheduleStrictSeamTest {
 
         assertTrue(denied.isFailure)
         assertEquals(drifted, persisted(drifted.id))
+    }
+
+    @Test
+    fun plannerLateRebuiltFireInstantRemainsAcceptedInsideSameSchoolWindow() {
+        val base = coherentPlan("plan_w011_late_rebuild_reference")
+        val originalExpiry = LibraryBookingTripleSchedulePolicy.expiresAtEpochMillis(
+            targetLocalDate = LocalDate.parse(base.targetLocalDate),
+            timezoneId = ZoneId.of(base.timezoneId),
+            fireAtEpochMillis = base.fireAtEpochMillis
+        )
+        val lateFireAt = originalExpiry + 301_000L
+        val lateRebuilt = base.copy(
+            precheckAtEpochMillis = lateFireAt - 1_800_000L,
+            finalCheckAtEpochMillis = lateFireAt - 300_000L,
+            fireAtEpochMillis = lateFireAt
+        )
+
+        val facts = LibraryBookingTripleScheduleStrictSeam.factsOrNull(lateRebuilt)
+        assertNotNull(facts)
+        val evaluation = LibraryBookingTripleScheduleStrictSeam.evaluate(
+            plan = lateRebuilt,
+            stage = TripleScheduleStage.FIRE,
+            atEpochMillis = lateRebuilt.fireAtEpochMillis
+        )
+        assertEquals(LibraryBookingStageGateDecision.DUE, evaluation?.decision)
     }
 
     @Test
