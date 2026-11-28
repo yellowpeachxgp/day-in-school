@@ -41,8 +41,8 @@ class AiNoticePrivacyContractTest {
         assertTrue(buildFile.isFile)
         val source = buildFile.readText()
 
-        assertTrue(source.contains("project(":core:inbox")"))
-        assertTrue(source.contains("project(":core:ai")"))
+        assertTrue(source.contains("project(\":core:inbox\")"))
+        assertTrue(source.contains("project(\":core:ai\")"))
         assertFalse(source.contains("core:database"))
         assertFalse(source.contains("core:automation"))
         assertFalse(source.contains("core:vault"))

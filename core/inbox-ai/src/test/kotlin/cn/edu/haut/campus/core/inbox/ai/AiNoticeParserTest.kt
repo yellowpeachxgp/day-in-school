@@ -126,8 +126,7 @@ class AiNoticeParserTest {
     fun previewShowsRedactedOutboundAndNeverSendsWhenUserRefuses() = runTest {
         val provider = RecordingProvider()
         val factory = enabledFactory(provider)
-        val input = ExtractedText.fromPlainText("联系老师 13812345678。
-今晚7点在A203举办就业讲座")
+        val input = ExtractedText.fromPlainText("联系老师 13812345678。" + 10.toChar().toString() + "今晚7点在A203举办就业讲座")
 
         val result = factory.preview(input, context)
 
@@ -245,8 +244,7 @@ class AiNoticeParserTest {
 
     @Test
     fun decoderCreatesEventAndTaskWithOriginalOffsetsAndConservativeTimeSemantics() = runTest {
-        val rawText = "今晚7点在A203举办就业讲座
-实验报告后天前提交"
+        val rawText = "今晚7点在A203举办就业讲座" + 10.toChar().toString() + "实验报告后天前提交"
         val input = ExtractedText.fromPlainText(rawText)
         val response = """
 {
