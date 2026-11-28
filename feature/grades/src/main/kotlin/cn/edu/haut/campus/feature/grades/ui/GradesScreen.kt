@@ -60,6 +60,7 @@ import cn.edu.haut.campus.core.domain.GpaCalculator
 import cn.edu.haut.campus.feature.grades.state.GradesScreenStatus
 import cn.edu.haut.campus.feature.grades.state.GradesUiAction
 import cn.edu.haut.campus.feature.grades.state.GradesUiState
+import cn.edu.haut.campus.feature.grades.state.examEmptyTitleForTerm
 import cn.edu.haut.campus.feature.grades.state.projectExamSchedulesForTerm
 import cn.edu.haut.campus.feature.grades.ui.components.AcademicPlanProgressSection
 import cn.edu.haut.campus.feature.grades.ui.components.ExamScheduleRowItem
@@ -904,11 +905,11 @@ private fun GradesLegacyContent(
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Text(
-                                                text = if (selectedTermFilter == null || selectedTermFilter == activeTermId) {
-                                                    "当前学期暂无考试安排"
-                                                } else {
-                                                    "$targetExamTerm 暂无考试安排"
-                                                },
+                                                text = examEmptyTitleForTerm(
+                                                    targetTermId = targetExamTerm,
+                                                    viewingTermId = activeTermId,
+                                                    explicitTermFilter = selectedTermFilter
+                                                ),
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSurface

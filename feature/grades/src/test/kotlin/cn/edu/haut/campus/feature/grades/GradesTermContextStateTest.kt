@@ -2,6 +2,7 @@ package cn.edu.haut.campus.feature.grades
 
 import cn.edu.haut.campus.core.database.TermContext
 import cn.edu.haut.campus.core.model.ExamScheduleItem
+import cn.edu.haut.campus.feature.grades.state.examEmptyTitleForTerm
 import cn.edu.haut.campus.feature.grades.state.projectExamSchedulesForTerm
 import cn.edu.haut.campus.feature.grades.state.termMismatchBannerFor
 import java.time.Instant
@@ -56,6 +57,26 @@ class GradesTermContextStateTest {
 
         assertTrue("本学期无考试时 primary 必须为空，旧学期考试不得冒充本学期考试", projection.primaryTermExams.isEmpty())
         assertEquals(listOf(historicalExam), projection.historicalArchivedExams)
+    }
+
+    @Test
+    fun emptyExamTitleUsesExactCurrentTermTextOnlyForViewingTerm() {
+        assertEquals(
+            "当前学期暂无考试安排",
+            examEmptyTitleForTerm(
+                targetTermId = "2026-2027-1",
+                viewingTermId = "2026-2027-1",
+                explicitTermFilter = null
+            )
+        )
+        assertEquals(
+            "2025-2026-2 暂无考试安排",
+            examEmptyTitleForTerm(
+                targetTermId = "2025-2026-2",
+                viewingTermId = "2026-2027-1",
+                explicitTermFilter = "2025-2026-2"
+            )
+        )
     }
 
     @Test
