@@ -193,6 +193,10 @@ class FacilityRadarViewModelTest {
         val afterAllExpired = viewModel.uiState.value.entries.single { it.placeRef == studyRef }
         assertTrue(afterAllExpired.primaryUnknown)
         assertTrue(afterAllExpired.primaryStatusLabel.contains("未知"))
+
+        // 让其他 metric 的未来到期任务也全部耗尽，避免 ViewModelScope 延迟 job 挂在 runTest 尾部。
+        mutableClock.now = Instant.parse("2026-11-30T00:00:00Z")
+        advanceUntilIdle()
     }
 
     @Test
