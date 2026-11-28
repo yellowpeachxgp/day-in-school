@@ -72,11 +72,15 @@ class PluginZeroHostProofTest {
         assertEquals("tracked host diff must be unchanged", before.trackedDiff, after.trackedDiff)
         assertEquals("staged host diff must be unchanged", before.stagedDiff, after.stagedDiff)
         assertEquals("Debug APK SHA-256 must be unchanged", before.apkSha256, after.apkSha256)
-        println("[W6-05 AC-35 Android zero-host-proof] git_tree=" + after.gitTree +
+        val proofLine = "[W6-05 AC-35 Android zero-host-proof] git_tree=" + after.gitTree +
             " apk_sha256=" + after.apkSha256 +
             " plugin_id=" + UNOFFICIAL_PLUGIN +
             " publisher_id=" + UNOFFICIAL_PUBLISHER +
-            " result=UNCHANGED")
+            " result=UNCHANGED"
+        println(proofLine)
+        val proofOut = File(repoRoot, "app/build/outputs/plugin-zero-host-proof.txt")
+        proofOut.parentFile.mkdirs()
+        proofOut.writeText(proofLine + "\n", Charsets.UTF_8)
     }
 
     private fun newInstaller(root: java.nio.file.Path): ExtensionPluginInstaller {
