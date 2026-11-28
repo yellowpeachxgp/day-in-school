@@ -247,6 +247,7 @@ interface CloudAndParcelDao {
           AND LENGTH(TRIM(:attemptId)) > 0
           AND executionMode = :expectedExecutionMode
           AND generation = :expectedGeneration
+          AND fireAtEpochMillis = :expectedFireAtEpochMillis
           AND status IN ('ARMED', 'PRECHECK_OK', 'FINAL_CHECK_OK')
           AND fireStatus NOT LIKE 'DISPATCH_INTENT%'
         """
@@ -255,6 +256,7 @@ interface CloudAndParcelDao {
         planId: String,
         expectedExecutionMode: String,
         expectedGeneration: Int,
+        expectedFireAtEpochMillis: Long,
         attemptId: String,
         nowEpochMillis: Long
     ): Int
@@ -268,6 +270,7 @@ interface CloudAndParcelDao {
           AND LENGTH(TRIM(:attemptId)) > 0
           AND executionMode = :expectedExecutionMode
           AND generation = :expectedGeneration
+          AND fireAtEpochMillis = :expectedFireAtEpochMillis
           AND status = 'EXECUTING'
           AND fireStatus = 'DISPATCH_INTENT:' || :attemptId
         """
@@ -276,6 +279,7 @@ interface CloudAndParcelDao {
         planId: String,
         expectedExecutionMode: String,
         expectedGeneration: Int,
+        expectedFireAtEpochMillis: Long,
         attemptId: String,
         nowEpochMillis: Long
     ): Int
@@ -287,6 +291,7 @@ interface CloudAndParcelDao {
           AND LENGTH(TRIM(:attemptId)) > 0
           AND executionMode = :expectedExecutionMode
           AND generation = :expectedGeneration
+          AND fireAtEpochMillis = :expectedFireAtEpochMillis
           AND status = 'EXECUTING'
           AND fireStatus = 'DISPATCH_INTENT:' || :attemptId
         """
@@ -295,6 +300,7 @@ interface CloudAndParcelDao {
         planId: String,
         expectedExecutionMode: String,
         expectedGeneration: Int,
+        expectedFireAtEpochMillis: Long,
         attemptId: String
     ): Int
 

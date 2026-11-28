@@ -294,6 +294,78 @@ class LibraryBookingTripleScheduleStrictSeamTest {
     }
 
     @Test
+    fun dispatchClaimRetryAndOwnershipRequireSameFireInstant() = runBlocking {
+        val plan = coherentPlan(
+            "plan_w011_dispatch_fire_cas",
+            executionMode = BookingExecutionMode.LOCAL_DEVICE.wireName
+        )
+        bookingDao.upsertLibraryBookingPlan(plan)
+
+        val wrongFireClaim = bookingDao.claimBookingPlanForDispatch(
+            planId = plan.id,
+            expectedExecutionMode = plan.executionMode,
+            expectedGeneration = plan.generation,
+            expectedFireAtEpochMillis = plan.fireAtEpochMillis + 1L,
+            attemptId = "attempt_wrong_fire",
+            nowEpochMillis = plan.fireAtEpochMillis
+        )
+        assertEquals(0, wrongFireClaim)
+        assertEquals(plan, persisted(plan.id))
+
+        val claim = bookingDao.claimBookingPlanForDispatch(
+            planId = plan.id,
+            expectedExecutionMode = plan.executionMode,
+            expectedGeneration = plan.generation,
+            expectedFireAtEpochMillis = plan.fireAtEpochMillis,
+            attemptId = "attempt_correct_fire",
+            nowEpochMillis = plan.fireAtEpochMillis
+        )
+        assertEquals(1, claim)
+        assertEquals(
+            0,
+            bookingDao.retryBookingPlanDispatchForAttempt(
+                planId = plan.id,
+                expectedExecutionMode = plan.executionMode,
+                expectedGeneration = plan.generation,
+                expectedFireAtEpochMillis = plan.fireAtEpochMillis + 1L,
+                attemptId = "attempt_correct_fire",
+                nowEpochMillis = plan.fireAtEpochMillis + 1L
+            )
+        )
+        assertEquals(
+            0,
+            bookingDao.isBookingPlanOwnedByAttempt(
+                planId = plan.id,
+                expectedExecutionMode = plan.executionMode,
+                expectedGeneration = plan.generation,
+                expectedFireAtEpochMillis = plan.fireAtEpochMillis + 1L,
+                attemptId = "attempt_correct_fire"
+            )
+        )
+        assertEquals(
+            1,
+            bookingDao.retryBookingPlanDispatchForAttempt(
+                planId = plan.id,
+                expectedExecutionMode = plan.executionMode,
+                expectedGeneration = plan.generation,
+                expectedFireAtEpochMillis = plan.fireAtEpochMillis,
+                attemptId = "attempt_correct_fire",
+                nowEpochMillis = plan.fireAtEpochMillis + 2L
+            )
+        )
+        assertEquals(
+            1,
+            bookingDao.isBookingPlanOwnedByAttempt(
+                planId = plan.id,
+                expectedExecutionMode = plan.executionMode,
+                expectedGeneration = plan.generation,
+                expectedFireAtEpochMillis = plan.fireAtEpochMillis,
+                attemptId = "attempt_correct_fire"
+            )
+        )
+    }
+
+    @Test
     fun targetOutsideSchoolWindowExpiresFailClosed() = runBlocking {
         val fireZdt = ZonedDateTime.of(2026, 11, 30, 21, 30, 0, 0, ZoneId.of("Asia/Shanghai"))
         val plan = coherentPlan("plan_w011_target_outside", fireZdt = fireZdt)

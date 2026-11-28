@@ -289,6 +289,7 @@ class LibraryBookingExecutionEngine internal constructor(
                                 planId = current.id,
                                 expectedExecutionMode = current.executionMode,
                                 expectedGeneration = current.generation,
+                                expectedFireAtEpochMillis = current.fireAtEpochMillis,
                                 attemptId = attemptId,
                                 nowEpochMillis = nowEpochMillis
                             )
@@ -387,6 +388,7 @@ class LibraryBookingExecutionEngine internal constructor(
                                             planId = current.id,
                                             expectedExecutionMode = current.executionMode,
                                             expectedGeneration = current.generation,
+                                            expectedFireAtEpochMillis = current.fireAtEpochMillis,
                                             attemptId = attemptId
                                         ) > 0
                                         ownedByAttempt && LibraryBookingTripleScheduleStrictSeam.isFireWindowDue(
@@ -415,6 +417,7 @@ class LibraryBookingExecutionEngine internal constructor(
                                                     planId = current.id,
                                                     expectedExecutionMode = current.executionMode,
                                                     expectedGeneration = current.generation,
+                                                    expectedFireAtEpochMillis = current.fireAtEpochMillis,
                                                     attemptId = attemptId,
                                                     nowEpochMillis = System.currentTimeMillis()
                                                 )

@@ -249,11 +249,8 @@ class CampusRepository internal constructor(
         override suspend fun notifyScheduleOrPolicyChanged(reason: String) =
             this@CampusRepository.notifyScheduleOrPolicyChanged(reason)
 
-        override val activeSessionGeneration: Long?
-            get() = this@CampusRepository.activeSessionGeneration
-
-        override fun requireActiveSession() =
-            this@CampusRepository.requireActiveSession()
+        override val activeSessionGeneration: Long? get() = this@CampusRepository.activeSessionGeneration
+        override fun requireActiveSession() = this@CampusRepository.requireActiveSession()
     }
     private val syncOrchestrator = SyncOrchestrator(
         environment = repositoryEnvironment,
@@ -1490,11 +1487,8 @@ class CampusRepository internal constructor(
         override val isSessionActive: Boolean
             get() = this@CampusRepository.isSessionActive
 
-        override val activeSessionGeneration: Long?
-            get() = this@CampusRepository.activeSessionGeneration
-
-        override fun requireActiveSession() =
-            this@CampusRepository.requireActiveSession()
+        override val activeSessionGeneration: Long? get() = this@CampusRepository.activeSessionGeneration
+        override fun requireActiveSession() = this@CampusRepository.requireActiveSession()
 
         override fun cloudHttpTransportForTest(): CloudHttpTransportForTest? =
             this@CampusRepository.cloudHttpTransportForTest
@@ -1590,25 +1584,16 @@ class CampusRepository internal constructor(
         librarySeatRepository.fetchLibraryRegionSeats(regionId, bookingDate)
 
     suspend fun advanceBookingPlanStage(
-        planId: String,
-        stage: TripleScheduleStage,
-        nowEpochMillis: Long = System.currentTimeMillis(),
-        expectedPlanGeneration: Int? = null,
-        expectedFireAtEpochMillis: Long? = null,
-        expectedExecutionMode: String? = null
+        planId: String, stage: TripleScheduleStage, nowEpochMillis: Long = System.currentTimeMillis(),
+        expectedPlanGeneration: Int? = null, expectedFireAtEpochMillis: Long? = null, expectedExecutionMode: String? = null
     ): Result<LibraryBookingPlanEntity> =
         libraryBookingExecutionEngine.advanceBookingPlanStage(
-            planId = planId,
-            stage = stage,
-            nowEpochMillis = nowEpochMillis,
-            expectedPlanGeneration = expectedPlanGeneration,
-            expectedFireAtEpochMillis = expectedFireAtEpochMillis,
+            planId = planId, stage = stage, nowEpochMillis = nowEpochMillis,
+            expectedPlanGeneration = expectedPlanGeneration, expectedFireAtEpochMillis = expectedFireAtEpochMillis,
             expectedExecutionMode = expectedExecutionMode
         )
 
-    /** 闹钟 receiver 的严格只读预检；不暴露为领域写入 API。 */
-    internal suspend fun peekLibraryBookingPlanForStrictAlarm(planId: String): LibraryBookingPlanEntity? =
-        cloudAndParcelDao.getLibraryBookingPlanById(planId)
+    internal suspend fun peekLibraryBookingPlanForStrictAlarm(planId: String): LibraryBookingPlanEntity? = cloudAndParcelDao.getLibraryBookingPlanById(planId)
 
     /**
      * 用户显式"现在执行"入口（与定时 stage API 分离）：仅接受 CLOUD_HOSTED 计划，
@@ -1654,9 +1639,7 @@ class CampusRepository internal constructor(
             bookingId = bookingId
         )
 
-    suspend fun rescheduleActiveLocalBookingPlans(
-        nowEpochMillis: Long = System.currentTimeMillis()
-    ) =
+    suspend fun rescheduleActiveLocalBookingPlans(nowEpochMillis: Long = System.currentTimeMillis()) =
         libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans(nowEpochMillis)
 
     // --- Parcel Hub (Multi-Source Express Aggregation, OTP Filter & Provenance Merge) ---

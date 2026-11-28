@@ -74,7 +74,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         val alarmClaim = dao.claimBookingPlanForDispatch(
             planId = planId,
             expectedExecutionMode = "LOCAL_ASSISTED",
-            expectedGeneration = 1,
+            expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
             attemptId = "att_alarm_001",
             nowEpochMillis = 3_001L
         )
@@ -84,7 +84,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         val uiDuplicateClaim = dao.claimBookingPlanForDispatch(
             planId = planId,
             expectedExecutionMode = "LOCAL_ASSISTED",
-            expectedGeneration = 1,
+            expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
             attemptId = "att_ui_002",
             nowEpochMillis = 3_002L
         )
@@ -94,7 +94,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         val repeatInitialClaim = dao.claimBookingPlanForDispatch(
             planId = planId,
             expectedExecutionMode = "LOCAL_ASSISTED",
-            expectedGeneration = 1,
+            expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
             attemptId = "att_alarm_001",
             nowEpochMillis = 3_003L
         )
@@ -106,7 +106,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             dao.retryBookingPlanDispatchForAttempt(
                 planId = planId,
                 expectedExecutionMode = "LOCAL_ASSISTED",
-                expectedGeneration = 1,
+                expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
                 attemptId = "att_ui_002",
                 nowEpochMillis = 3_004L
             )
@@ -116,7 +116,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             dao.retryBookingPlanDispatchForAttempt(
                 planId = planId,
                 expectedExecutionMode = "LOCAL_ASSISTED",
-                expectedGeneration = 1,
+                expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
                 attemptId = "att_alarm_001",
                 nowEpochMillis = 3_005L
             )
@@ -126,7 +126,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             dao.isBookingPlanOwnedByAttempt(
                 planId = planId,
                 expectedExecutionMode = "LOCAL_ASSISTED",
-                expectedGeneration = 1,
+                expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
                 attemptId = "att_alarm_001"
             )
         )
@@ -135,7 +135,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             dao.isBookingPlanOwnedByAttempt(
                 planId = planId,
                 expectedExecutionMode = "LOCAL_ASSISTED",
-                expectedGeneration = 1,
+                expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
                 attemptId = "att_ui_002"
             )
         )
@@ -163,7 +163,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             dao.retryBookingPlanDispatchForAttempt(
                 planId = planId,
                 expectedExecutionMode = "LOCAL_ASSISTED",
-                expectedGeneration = 1,
+                expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
                 attemptId = "att_alarm_001",
                 nowEpochMillis = 3_007L
             )
