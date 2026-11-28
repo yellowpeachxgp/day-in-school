@@ -176,7 +176,7 @@ create_task 字段：title、dueDate、dueTime(nullable)、checklist(string arra
 modify_course_occurrence 字段：courseIndex、sourceDate、change。change.kind 只能是 cancel、reschedule、change_room。
 - cancel：reason(nullable)。
 - reschedule：targetDate、startTime(nullable)、endTime(nullable)、startPeriod(nullable int)、endPeriod(nullable int)、room(nullable)。
-- change_room：room、buildingId(nullable)。
+- change_room：room。不要输出 buildingId；楼栋实体映射只能由本地可信数据完成。
 """.trim()
     }
 }

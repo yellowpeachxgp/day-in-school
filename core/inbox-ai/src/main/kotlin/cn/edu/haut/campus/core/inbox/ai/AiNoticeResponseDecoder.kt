@@ -219,7 +219,9 @@ class AiNoticeResponseDecoder(
             )
             "change_room" -> OccurrenceChange.ChangeRoom(
                 room = requiredString(changeObj, "room", 128),
-                buildingId = optionalString(changeObj, "buildingId", 128)
+                // buildingId 是实体/图数据标识，绝不能信任模型输出；只有后续本地 campus graph
+                // 白名单映射能填它。这里显式丢弃模型给出的任何 buildingId。
+                buildingId = null
             )
             else -> invalidCandidate("未知课程变更类型")
         }

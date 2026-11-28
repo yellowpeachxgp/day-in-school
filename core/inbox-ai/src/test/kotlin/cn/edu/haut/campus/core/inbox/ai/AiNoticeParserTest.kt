@@ -132,7 +132,7 @@ class AiNoticeParserTest {
     fun previewShowsRedactedOutboundAndNeverSendsWhenUserRefuses() = runTest {
         val provider = RecordingProvider()
         val factory = enabledFactory(provider)
-        val input = ExtractedText.fromPlainText("联系老师 13812345678。" + 10.toChar().toString() + "今晚7点在A203举办就业讲座")
+        val input = ExtractedText.fromPlainText("联系老师 +86 138 1234 5678。" + 10.toChar().toString() + "今晚7点在A203举办就业讲座")
 
         val result = factory.preview(input, context)
 
@@ -140,6 +140,8 @@ class AiNoticeParserTest {
         assertEquals("拒绝发送时不创建 parser，因此不能产生网络请求", 0, provider.sendCalls)
         val ready = result as AiNoticePreviewResult.Ready
         val outbound = ready.preview.sendPreview.outboundMessages.joinToString("\n") { it.role.name + ":" + it.text }
+        assertFalse(outbound.contains("+86 138 1234 5678"))
+        assertFalse(outbound.contains("8613812345678"))
         assertFalse(outbound.contains("13812345678"))
         assertTrue(outbound.contains("[已脱敏:手机号]"))
         assertTrue(outbound.contains("高等数学"))
@@ -372,6 +374,24 @@ class AiNoticeParserTest {
 
         assertEquals(AiNoticeParseStatus.INVALID_RESPONSE, report.status)
         assertTrue(report.actions.isEmpty())
+    }
+
+    @Test
+    fun forgedBuildingIdIsDiscardedInsteadOfEnteringCandidate() = runTest {
+        val input = ExtractedText.fromPlainText("下周三大学物理改到B302")
+        val response = """
+{"actions":[{"type":"modify_course_occurrence","courseIndex":2,"sourceDate":"2026-12-02","change":{"kind":"change_room","room":"B302","buildingId":"forged-building-id"},"evidence":[{"lineIndex":0,"text":"下周三大学物理改到B302"}],"confidence":{"course":"high","date":"high","room":"high","action":"high"}}]}
+""".trimIndent()
+        val provider = RecordingProvider(initialSendResult = successJson(response))
+        val parser = consentedParser(input, provider)
+
+        val report = parser.parseReport(input, context)
+
+        assertEquals(AiNoticeParseStatus.SUCCESS, report.status)
+        val action = report.actions.single() as ProposedAction.ModifyCourseOccurrence
+        val change = action.change as OccurrenceChange.ChangeRoom
+        assertEquals("B302", change.room)
+        assertNull("AI 伪造的 buildingId 不得进入候选", change.buildingId)
     }
 
     @Test

@@ -63,6 +63,44 @@ class AiModelsAndRedactorTest {
     }
 
     @Test
+    fun redactorMasksSeparatedAndInternationalPhoneForms() {
+        val variants = listOf(
+            "138-1234-5678",
+            "138 1234 5678",
+            "138.1234.5678",
+            "+8613812345678",
+            "+86 138 1234 5678",
+            "+86-138-1234-5678",
+            "008613812345678",
+            "0086 138 1234 5678",
+            "8613812345678"
+        )
+
+        variants.forEach { phone ->
+            val redacted = AiLocalRedactor.redact(
+                listOf(AiMessage(AiMessageRole.USER, "联系电话：" + phone))
+            )
+            val outbound = redacted.messages.single().text
+            val digitsOnly = phone.filter { it.isDigit() }
+
+            assertFalse("原形态不得出站：$phone", outbound.contains(phone))
+            assertFalse("归一化数字串不得出站：$digitsOnly", outbound.contains(digitsOnly))
+            assertTrue(outbound.contains("[已脱敏:手机号]"))
+            assertEquals(1, redacted.redactions.single { it.kind == RedactionKind.PHONE_NUMBER }.count)
+        }
+    }
+
+    @Test
+    fun redactorDoesNotTreatIsoDateAsSeparatedPhone() {
+        val benign = "日期 2026-11-29，时间 07:30"
+
+        val redacted = AiLocalRedactor.redact(listOf(AiMessage(AiMessageRole.USER, benign)))
+
+        assertEquals(benign, redacted.messages.single().text)
+        assertTrue(redacted.redactions.none { it.kind == RedactionKind.PHONE_NUMBER })
+    }
+
+    @Test
     fun redactionPreviewStoresOnlyKindsAndCounts() {
         val redacted = AiLocalRedactor.redact(
             listOf(AiMessage(AiMessageRole.USER, "电话 13812345678，再写一次 13812345678"))
