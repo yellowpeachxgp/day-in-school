@@ -45,14 +45,15 @@ sealed interface InboxIngestOutcome {
  */
 class InboxIngestService(
     private val database: HautDatabase,
-    private val repository: CampusRepository,
+    private val repository: CampusRepository?,
     private val store: RoomInboxStore,
     private val blobStore: VaultBlobStore,
     private val extractionAdapter: InboxTextExtractionAdapter?,
     private val scope: SchoolAccountScope,
     private val clock: () -> Instant = Instant::now,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
-    private val parser: RuleNoticeParser = RuleNoticeParser()
+    private val parser: RuleNoticeParser = RuleNoticeParser(),
+    private val parseContextOverride: (suspend (referenceDate: LocalDate, now: Instant) -> ParseContext?)? = null
 ) {
     private val ingestMutex = Mutex()
 
@@ -220,9 +221,10 @@ class InboxIngestService(
     ): InboxIngestOutcome {
         val now = clock()
         val item = store.getItem(itemId) ?: return InboxIngestOutcome.Rejected("item-missing")
+        val fallbackZone = repository?.timeZone ?: java.time.ZoneId.systemDefault()
         val effectiveReferenceDate = referenceDate
             ?: item.referenceDateIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-            ?: Instant.ofEpochMilli(item.receivedAtEpochMs).atZone(repository.timeZone).toLocalDate()
+            ?: Instant.ofEpochMilli(item.receivedAtEpochMs).atZone(fallbackZone).toLocalDate()
         if (referenceDate != null && item.referenceDateIso != referenceDate.toString()) {
             store.updateItemReferenceDate(itemId, referenceDate.toString(), now)
         }
@@ -280,7 +282,8 @@ class InboxIngestService(
     }
 
     private suspend fun buildParseContext(referenceDate: LocalDate, now: Instant): ParseContext? {
-        val data = repository.getDirectScheduleDataSnapshot()
+        parseContextOverride?.let { return it(referenceDate, now) }
+        val data = repository?.getDirectScheduleDataSnapshot() ?: return null
         val term = data.term ?: return null
         val termContext = TermContext(
             termId = term.id,
@@ -299,7 +302,7 @@ class InboxIngestService(
             scope = scope,
             referenceDate = referenceDate,
             term = termContext,
-            zone = repository.timeZone,
+            zone = repository?.timeZone ?: java.time.ZoneId.systemDefault(),
             provenance = DataProvenance(
                 providerId = "core.inbox",
                 schoolId = scope.schoolId,
