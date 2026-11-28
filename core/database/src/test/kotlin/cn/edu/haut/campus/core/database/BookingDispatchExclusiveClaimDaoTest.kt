@@ -427,7 +427,8 @@ class BookingDispatchExclusiveClaimDaoTest {
         // MANUAL_REMINDER fires as REMINDER_SENT, NOT CONFIRMED!
         val firedReminder = repo.advanceBookingPlanStage(
             planId = "plan_manual_reminder_01",
-            stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE
+            stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE,
+            nowEpochMillis = 3_000L
         ).getOrThrow()
         assertEquals("REMINDER_SENT", firedReminder.status)
 
@@ -1865,9 +1866,9 @@ class BookingDispatchExclusiveClaimDaoTest {
                 targetLocalDate = "2026-11-29",
                 targetLocalTime = "07:00:00",
                 timezoneId = "Asia/Shanghai",
-                precheckAtEpochMillis = 1_000L,
-                finalCheckAtEpochMillis = 2_000L,
-                fireAtEpochMillis = 3_000L,
+                precheckAtEpochMillis = nowMs - 1_800_000L,
+                finalCheckAtEpochMillis = nowMs - 300_000L,
+                fireAtEpochMillis = nowMs,
                 precheckStatus = "PRECHECK_OK",
                 finalCheckStatus = "FINAL_CHECK_OK",
                 fireStatus = "ARMED",
@@ -1913,9 +1914,9 @@ class BookingDispatchExclusiveClaimDaoTest {
                 targetLocalDate = "2026-11-29",
                 targetLocalTime = "07:00:00",
                 timezoneId = "Asia/Shanghai",
-                precheckAtEpochMillis = 1_000L,
-                finalCheckAtEpochMillis = 2_000L,
-                fireAtEpochMillis = 3_000L,
+                precheckAtEpochMillis = nowMs - 1_800_000L,
+                finalCheckAtEpochMillis = nowMs - 300_000L,
+                fireAtEpochMillis = nowMs,
                 precheckStatus = "PRECHECK_OK",
                 finalCheckStatus = "FINAL_CHECK_OK",
                 fireStatus = "ARMED",

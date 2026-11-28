@@ -910,8 +910,10 @@ class LibraryBookingExecutionEngine internal constructor(
         stopInFlightOrQueuedDelegation(planId)
     }
 
-    suspend fun rescheduleActiveLocalBookingPlans() {
-        val now = System.currentTimeMillis()
+    suspend fun rescheduleActiveLocalBookingPlans(
+        nowEpochMillis: Long = System.currentTimeMillis()
+    ) {
+        val now = nowEpochMillis
         val activeBinding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
         val activeStudentId = runCatching { preferencesFlow.first().savedStudentId }.getOrNull()
         bookingPlanStateMutex.withLock {

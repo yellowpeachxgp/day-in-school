@@ -1652,8 +1652,10 @@ class CampusRepository internal constructor(
             bookingId = bookingId
         )
 
-    suspend fun rescheduleActiveLocalBookingPlans() =
-        libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans()
+    suspend fun rescheduleActiveLocalBookingPlans(
+        nowEpochMillis: Long = System.currentTimeMillis()
+    ) =
+        libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans(nowEpochMillis)
 
     // --- Parcel Hub (Multi-Source Express Aggregation, OTP Filter & Provenance Merge) ---
     val parcelItemsFlow: Flow<List<ParcelItemEntity>> =

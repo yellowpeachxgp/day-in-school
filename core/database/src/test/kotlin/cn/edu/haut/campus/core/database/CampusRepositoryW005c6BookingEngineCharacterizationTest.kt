@@ -144,7 +144,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
         val precheck = repo.advanceBookingPlanStage(
             planId = created.id,
             stage = TripleScheduleStage.PRECHECK,
-            nowEpochMillis = 2_000L
+            nowEpochMillis = created.precheckAtEpochMillis
         ).getOrThrow()
         assertEquals("PRECHECK_OK", precheck.status)
         assertEquals("已检查抢座时间配置（建议先保存学校账号密码以便自动登录）", precheck.lastDiagnosticMessage)
@@ -152,7 +152,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
         val finalCheck = repo.advanceBookingPlanStage(
             planId = created.id,
             stage = TripleScheduleStage.FINAL_CHECK,
-            nowEpochMillis = 3_000L
+            nowEpochMillis = created.finalCheckAtEpochMillis
         ).getOrThrow()
         assertEquals("FINAL_CHECK_OK", finalCheck.status)
         assertEquals("倒计时已就绪，等待 08:30:00 准点开抢", finalCheck.lastDiagnosticMessage)
@@ -160,7 +160,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
         val fired = repo.advanceBookingPlanStage(
             planId = created.id,
             stage = TripleScheduleStage.FIRE,
-            nowEpochMillis = 4_000L
+            nowEpochMillis = created.fireAtEpochMillis
         ).getOrThrow()
         assertEquals("REMINDER_SENT", fired.status)
         assertEquals("REMINDER_SENT", fired.fireStatus)
