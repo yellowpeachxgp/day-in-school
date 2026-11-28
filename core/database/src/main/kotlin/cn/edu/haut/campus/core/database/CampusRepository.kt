@@ -522,15 +522,7 @@ class CampusRepository internal constructor(
             libraryBookingPlanRepository.liveSeatCancelObserverForTest = value
         }
 
-    // --- Parcel Hub (Multi-Source Express Aggregation, OTP Filter & Provenance Merge) ---
-
-    // --- Xiaomi Smart Assistant Account, Phone Number SMS Binding & Express Sync ---
-
-    // --- Unified Extension Plugins (dis-extension/v2 + dis-campus-plugin/v1) ---
-
     companion object {
-        private const val LOG_TAG = "CampusRepository"
-
         /** 考试学期修复规则版本：审计行按 (ruleVersion, examRowId) 幂等。 */
         internal val EXAM_TERM_REPAIR_RULE_V2 = ExamRepository.EXAM_TERM_REPAIR_RULE_V2
 
