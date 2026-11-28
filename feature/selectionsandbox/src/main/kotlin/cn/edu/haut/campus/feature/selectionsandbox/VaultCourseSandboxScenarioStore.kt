@@ -59,7 +59,8 @@ class VaultCourseSandboxScenarioStore internal constructor(
 
     override suspend fun save(scenario: CourseSandboxScenario) {
         require(scenario.scope == scope) { "选课方案 scope 与存储 scope 不一致" }
-        if (load(scenario.id) == scenario) return
+        val existing = load(scenario.id)
+        if (existing != null && semanticContent(existing) == semanticContent(scenario)) return
         val ref = EntityRef(EntityType.SELECTION_SCENARIO, scenario.id, scope)
         writer.write(
             ref = ref,
@@ -105,8 +106,18 @@ class VaultCourseSandboxScenarioStore internal constructor(
     private fun decodeScenarioDocument(document: JsonValue.Obj): CourseSandboxScenario? {
         if (document.str("format") != CourseSandboxScenarioCodec.FORMAT) return null
         if ((document.obj("deleted") as? JsonValue.Bool)?.value == true) return null
-        return runCatching { CourseSandboxScenarioCodec.fromCanonicalText(Json.canonical(document)) }.getOrNull()
+        return CourseSandboxScenarioCodec.fromCanonicalText(Json.canonical(document))
     }
+
+    /** 更新时间/显示名不参与求解内容幂等；同一签名或同一组选择重复保存不产生 journal 噪声。 */
+    private fun semanticContent(scenario: CourseSandboxScenario): List<Any?> = listOf(
+        scenario.name,
+        scenario.status,
+        scenario.selections,
+        scenario.metrics,
+        scenario.requirementCoverages,
+        scenario.solutionSignature
+    )
 
     private fun deletedDocument(id: String, revision: Long): JsonValue.Obj = jsonObjectOf(
         "format" to JsonValue.Str(CourseSandboxScenarioCodec.FORMAT),

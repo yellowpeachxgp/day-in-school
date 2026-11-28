@@ -61,8 +61,8 @@ class VaultCourseSandboxScenarioStoreTest {
         assertEquals(listOf("scenario-b", "scenario-a"), store.list().map { it.id })
         assertTrue(database.vaultDao().countEntityJournal() >= 2)
         val journalBeforeIdempotentSave = database.vaultDao().countEntityJournal()
-        store.save(first)
-        assertEquals("重复保存同一方案不得制造 journal 噪声", journalBeforeIdempotentSave, database.vaultDao().countEntityJournal())
+        store.save(first.copy(updatedAt = Instant.parse("2026-03-01T08:01:30Z")))
+        assertEquals("同一求解内容重复保存不得制造 journal 噪声", journalBeforeIdempotentSave, database.vaultDao().countEntityJournal())
 
         val updated = first.copy(name = "方案 A 改", updatedAt = Instant.parse("2026-03-01T08:02:00Z"))
         store.save(updated)
