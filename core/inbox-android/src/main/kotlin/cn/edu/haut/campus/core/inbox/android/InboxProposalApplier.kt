@@ -1,7 +1,6 @@
 package cn.edu.haut.campus.core.inbox.android
 
 import cn.edu.haut.campus.core.database.CampusRepository
-import cn.edu.haut.campus.core.database.EntityWriter
 import cn.edu.haut.campus.core.database.inboxEntityWritePort
 import cn.edu.haut.campus.core.inbox.ApplyPreview
 import cn.edu.haut.campus.core.inbox.ApplyPreviewItem

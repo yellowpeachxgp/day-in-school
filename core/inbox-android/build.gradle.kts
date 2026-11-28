@@ -36,6 +36,7 @@ dependencies {
     api(project(":core:vault"))
     api(project(":core:textextract"))
     implementation(project(":core:timeline"))
+    implementation(project(":core:reminder"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.room.runtime)
