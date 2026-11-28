@@ -60,9 +60,12 @@ object FacilityPlaceStatusContract {
             expiresAt = obj.nullableString("expires_at")?.let(::parseInstant),
             ttlSeconds = obj.requiredInt("ttl_seconds"),
             aggregationRevision = obj.requiredLong("aggregation_revision"),
+            aggregationAlgorithm = obj.requiredString("aggregation_algorithm"),
             unknownReason = obj.nullableString("unknown_reason")?.let(FacilityUnknownReason::fromWire),
             provenanceKind = FacilityStatusProvenanceKind.fromWire(provenance.requiredString("kind")),
             provenanceFreshness = FacilityStatusFreshness.fromWire(provenance.requiredString("freshness")),
+            provenanceSourceCount = provenance.requiredInt("source_count"),
+            provenanceLatestReportedAt = provenance.requiredNullableString("latest_reported_at")?.let(::parseInstant),
             officialRealtimeStatus = false,
         )
     }
@@ -74,6 +77,9 @@ object FacilityPlaceStatusContract {
         return FacilityPlaceReport(
             reportId = obj.requiredString("report_id"),
             placeRef = obj.requiredString("place_ref"),
+            schoolId = obj.requiredString("school_id"),
+            campusId = obj.requiredString("campus_id"),
+            placeType = obj.requiredString("place_type"),
             metric = metric,
             state = state,
             observedAt = parseInstant(obj.requiredString("observed_at")),
@@ -103,6 +109,7 @@ object FacilityPlaceStatusContract {
             schoolId = obj.requiredString("school_id"),
             placeRef = target.nullableString("place_ref"),
             metrics = metrics,
+            deliveryChannel = obj.requiredString("delivery_channel"),
             status = status,
             createdAt = parseInstant(obj.requiredString("created_at")),
             updatedAt = parseInstant(obj.requiredString("updated_at")),
@@ -127,6 +134,12 @@ object FacilityPlaceStatusContract {
 
     private fun JsonValue.Obj.nullableString(key: String): String? =
         fields[key]?.stringOrNull()?.takeIf { it.isNotBlank() }
+
+    private fun JsonValue.Obj.requiredNullableString(key: String): String? {
+        val value = fields[key] ?: throw IllegalArgumentException("缺少可空字符串字段: " + key)
+        if (value == JsonValue.Null) return null
+        return value.stringOrNull()?.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("可空字符串字段类型错误: " + key)
+    }
 
     private fun JsonValue.Obj.requiredInt(key: String): Int =
         (fields[key] as? JsonValue.Num)?.literal?.toIntOrNull() ?: throw IllegalArgumentException("缺少整数字段: " + key)

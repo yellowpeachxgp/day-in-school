@@ -131,15 +131,20 @@ data class FacilityPlaceStatus(
     val expiresAt: Instant?,
     val ttlSeconds: Int,
     val aggregationRevision: Long,
+    val aggregationAlgorithm: String,
     val unknownReason: FacilityUnknownReason?,
     val provenanceKind: FacilityStatusProvenanceKind,
     val provenanceFreshness: FacilityStatusFreshness,
+    val provenanceSourceCount: Int,
+    val provenanceLatestReportedAt: Instant?,
     val officialRealtimeStatus: Boolean = false,
 ) {
     init {
         require(!officialRealtimeStatus) { "设施雷达 v1 不允许声称官方实时状态" }
-        require(activeReportCount >= 0 && reporterCount >= 0) { "聚合计数不能为负" }
+        require(activeReportCount >= 0 && reporterCount >= 0 && provenanceSourceCount >= 0) { "聚合计数不能为负" }
         require(ttlSeconds == metric.ttlSeconds) { "TTL 必须等于契约固定值" }
+        require(aggregationAlgorithm == "LATEST_PER_REPORTER_ANY_DIVERGENCE_CONTESTED_V1") { "未知设施聚合算法" }
+        require(placeType in setOf("campus", "building", "floor", "room", "facility", "entrance", "indoor_node")) { "未知契约地点类型" }
         if (effectiveState == FacilityEffectiveState.CONTESTED) {
             require(divergentStates.size >= 2) { "CONTESTED 必须保留至少两个分歧状态" }
         }
@@ -195,6 +200,9 @@ enum class FacilityModerationState(val wireName: String, val label: String) {
 data class FacilityPlaceReport(
     val reportId: String,
     val placeRef: String,
+    val schoolId: String,
+    val campusId: String,
+    val placeType: String,
     val metric: FacilityStatusMetric,
     val state: FacilityObservationState,
     val observedAt: Instant,
@@ -212,6 +220,7 @@ data class FacilityPlaceReport(
 ) {
     init {
         require(reportId.isNotBlank()) { "reportId 不能为空" }
+        require(placeType in setOf("campus", "building", "floor", "room", "facility", "entrance", "indoor_node")) { "未知契约地点类型" }
         require(ttlSeconds == metric.ttlSeconds) { "上报 TTL 与 metric 不一致" }
         if (reportKind == FacilityReportKind.CORRECTION) {
             require(!correctsReportId.isNullOrBlank()) { "CORRECTION 必须链接被纠正上报" }
@@ -228,12 +237,17 @@ data class FacilityStatusSubscription(
     val schoolId: String,
     val placeRef: String?,
     val metrics: Set<FacilityStatusMetric>,
+    val deliveryChannel: String,
     val status: String,
     val createdAt: Instant,
     val updatedAt: Instant,
     val cancelledAt: Instant?,
 ) {
     val active: Boolean get() = status == "ACTIVE"
+
+    init {
+        require(deliveryChannel == "IN_APP_NOTIFICATION") { "未知设施订阅投递通道" }
+    }
 }
 
 /** 从 Campus Graph/数据包投影出的设施目录卡片。 */

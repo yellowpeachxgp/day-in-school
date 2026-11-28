@@ -1,0 +1,123 @@
+package cn.edu.haut.campus.core.facility
+
+import java.time.Instant
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FacilityRadarModelsTest {
+    private val baseStatus = FacilityPlaceStatus(
+        placeRef = "haut/lianhuajie/facility/washer-1",
+        schoolId = "haut",
+        campusId = "lianhuajie",
+        placeType = "facility",
+        metric = FacilityStatusMetric.OPERATION,
+        effectiveState = FacilityEffectiveState.WORKING,
+        divergentStates = emptyList(),
+        activeReportCount = 2,
+        reporterCount = 2,
+        latestReportedAt = Instant.parse("2026-11-28T10:00:00Z"),
+        expiresAt = Instant.parse("2026-11-29T10:00:00Z"),
+        ttlSeconds = FacilityStatusMetric.OPERATION.ttlSeconds,
+        aggregationRevision = 7L,
+        aggregationAlgorithm = "LATEST_PER_REPORTER_ANY_DIVERGENCE_CONTESTED_V1",
+        unknownReason = null,
+        provenanceKind = FacilityStatusProvenanceKind.USER_REPORTED,
+        provenanceFreshness = FacilityStatusFreshness.FRESH,
+        provenanceSourceCount = 2,
+        provenanceLatestReportedAt = Instant.parse("2026-11-28T10:00:00Z"),
+    )
+
+    @Test
+    fun ttlExpiryProjectsCurrentTruthToUnknownWithoutForgingNewAggregation() {
+        val expired = baseStatus.projectedAt(Instant.parse("2026-11-29T10:00:00Z"))
+        assertEquals(FacilityEffectiveState.UNKNOWN, expired.effectiveState)
+        assertEquals(FacilityUnknownReason.ALL_EXPIRED, expired.unknownReason)
+        assertEquals(FacilityStatusFreshness.UNKNOWN, expired.provenanceFreshness)
+        assertEquals(0, expired.activeReportCount)
+        assertEquals(0, expired.reporterCount)
+        assertTrue(expired.divergentStates.isEmpty())
+        assertEquals(7L, expired.aggregationRevision)
+        assertFalse(expired.officialRealtimeStatus)
+    }
+
+    @Test
+    fun contestedMustKeepAtLeastTwoSimultaneousStates() {
+        assertThrows(IllegalArgumentException::class.java) {
+            baseStatus.copy(
+                effectiveState = FacilityEffectiveState.CONTESTED,
+                divergentStates = listOf(
+                    FacilityStatusDivergence(FacilityObservationState.WORKING, 1, 1, Instant.parse("2026-11-28T09:00:00Z")),
+                ),
+            )
+        }
+        val contested = baseStatus.copy(
+            metric = FacilityStatusMetric.OCCUPANCY,
+            ttlSeconds = FacilityStatusMetric.OCCUPANCY.ttlSeconds,
+            effectiveState = FacilityEffectiveState.CONTESTED,
+            divergentStates = listOf(
+                FacilityStatusDivergence(FacilityObservationState.QUIET, 1, 1, Instant.parse("2026-11-28T09:00:00Z")),
+                FacilityStatusDivergence(FacilityObservationState.CROWDED, 2, 2, Instant.parse("2026-11-28T09:10:00Z")),
+            ),
+        )
+        assertEquals(2, contested.divergentStates.size)
+    }
+
+    @Test
+    fun officialRealtimeClaimIsImpossibleInV1() {
+        assertThrows(IllegalArgumentException::class.java) {
+            baseStatus.copy(officialRealtimeStatus = true)
+        }
+    }
+
+    @Test
+    fun correctionMustAppendLinkAndObservationMustNotRewriteHistory() {
+        val correction = FacilityPlaceReport(
+            reportId = "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            placeRef = "haut/lianhuajie/facility/washer-1",
+            schoolId = "haut",
+            campusId = "lianhuajie",
+            placeType = "facility",
+            metric = FacilityStatusMetric.OPERATION,
+            state = FacilityObservationState.OUT_OF_SERVICE,
+            observedAt = Instant.parse("2026-11-28T11:00:00Z"),
+            reportedAt = Instant.parse("2026-11-28T11:01:00Z"),
+            expiresAt = Instant.parse("2026-11-29T11:00:00Z"),
+            ttlSeconds = FacilityStatusMetric.OPERATION.ttlSeconds,
+            reportKind = FacilityReportKind.CORRECTION,
+            correctsReportId = "0f7b8b5c-6de9-4f5d-a94f-f27dff5d1111",
+            correctedByReportIds = emptyList(),
+            reporterAlias = "校园同学A",
+            isOwnReport = true,
+            note = "机器显示故障",
+            moderationState = FacilityModerationState.VISIBLE,
+            aggregationEligible = true,
+        )
+        assertEquals("0f7b8b5c-6de9-4f5d-a94f-f27dff5d1111", correction.correctsReportId)
+        assertThrows(IllegalArgumentException::class.java) {
+            correction.copy(reportKind = FacilityReportKind.OBSERVATION)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            correction.copy(correctsReportId = null)
+        }
+    }
+
+    @Test
+    fun manualTimerIsNeverDevicePredictionAndDueOnlyWhenActive() {
+        val timer = FacilityTimer(
+            timerId = "timer-1",
+            placeRef = "haut/lianhuajie/facility/washer-1",
+            facilityName = "洗衣房 1 号机",
+            kind = FacilityTimerKind.WASHING,
+            durationMinutes = 35,
+            startedAtEpochMs = 1_000L,
+            dueAtEpochMs = 2_101_000L,
+            status = FacilityTimerStatus.ACTIVE,
+        )
+        assertTrue(timer.isDue(2_101_000L))
+        assertFalse(timer.copy(status = FacilityTimerStatus.COMPLETED).isDue(2_101_000L))
+        assertThrows(IllegalArgumentException::class.java) { timer.copy(durationMinutes = 0) }
+    }
+}
