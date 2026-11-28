@@ -97,8 +97,9 @@ object CourseSandboxPlanner {
                 offering.classes.filter { it.id == pinnedClassId }
             }
             for (teachingClass in classes) {
-                if (teachingClass.slots.isEmpty()) continue
                 val draftSlots = resolvedByOffering[offering.id]?.let { resolved -> slotsFor(resolved.entry, teachingClass) }
+                val effectiveSlots = draftSlots ?: teachingClass.slots
+                if (effectiveSlots.isEmpty()) continue
                 candidates += teachingClass.toSolverOption(offering.name, offering.credits ?: BigDecimal.ZERO, input.locationResolver, draftSlots)
             }
         }
