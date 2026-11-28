@@ -303,6 +303,31 @@ class LibraryBookingTripleScheduleStrictSeamTest {
     }
 
     @Test
+    fun expireConditionalUpdateNeverOverwritesConcurrentCancellationOrNewGeneration() = runBlocking {
+        val original = coherentPlan("plan_w011_expire_cas", generation = 1)
+        val concurrentlyCancelled = original.copy(
+            status = "CANCELLED",
+            fireStatus = "CANCELLED",
+            generation = 2,
+            stateVersion = original.stateVersion + 1,
+            remainingDays = 0
+        )
+        bookingDao.upsertLibraryBookingPlan(concurrentlyCancelled)
+
+        val rows = bookingDao.expireBookingPlanIfStillActiveForGeneration(
+            planId = original.id,
+            expectedExecutionMode = original.executionMode,
+            expectedGeneration = original.generation,
+            expectedFireAtEpochMillis = original.fireAtEpochMillis,
+            diagnosticMessage = "不应覆盖并发取消",
+            nowEpochMillis = original.fireAtEpochMillis + 1L
+        )
+
+        assertEquals(0, rows)
+        assertEquals(concurrentlyCancelled, persisted(original.id))
+    }
+
+    @Test
     fun crashRecoveryUsesSameExpiryGateInsteadOfRearmingLateAlarm() = runBlocking {
         val plan = coherentPlan("plan_w011_restore_expired")
         bookingDao.upsertLibraryBookingPlan(plan)
