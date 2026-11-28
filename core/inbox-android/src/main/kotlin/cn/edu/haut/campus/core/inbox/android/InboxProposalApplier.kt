@@ -55,6 +55,10 @@ class InboxProposalApplier(
 
     override suspend fun preview(p: List<ProposedAction>): ApplyPreview = planner.buildPreview(p)
 
+    /** 确认页按候选 id 键控构建预览；UI 逐项展示/编辑后用同一 key 回写应用。 */
+    suspend fun previewForProposal(proposalId: String, action: ProposedAction): ApplyPreviewItem =
+        planner.buildItem(proposalId, action)
+
     /** MASTER_PLAN 接口形状的动作级应用；生产路径应走 applyProposals 以同步候选状态。 */
     override suspend fun apply(confirmed: ApplyPreview): List<EntityRef> {
         val results = applyItems(confirmed.items, proposalIdByKey = emptyMap(), itemRef = null)

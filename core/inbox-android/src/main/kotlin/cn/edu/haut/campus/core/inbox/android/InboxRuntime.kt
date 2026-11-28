@@ -74,8 +74,26 @@ class InboxRuntime private constructor(
     /** 抽取适配始终可构造；OCR 模型缺失/校验失败在首次抽取时以 extraction-failed 体现，不连网降级。 */
     val extractionAvailable: Boolean get() = true
 
+    /** 当前账号时区；逐字段修正的本地时间解析统一使用，不用系统默认时区。 */
+    fun zone(): java.time.ZoneId = repository.timeZone
+
     suspend fun ingestText(text: String, origin: InboxOrigin, referenceDate: LocalDate? = null) =
         ingest.ingestText(text, origin, referenceDate)
+
+    /** 详情页原文对照用的完整抽取文本；只读 extraction blob，不含原件二进制。 */
+    suspend fun extractedTextForItem(itemId: String): String? {
+        val item = store.getItem(itemId) ?: return null
+        val blobId = item.extractionBlobId ?: return null
+        return blobStore.get(blobId, scope)?.content()?.toString(Charsets.UTF_8)
+    }
+
+    /** 原件 blob 的 mime 清单，用于详情页说明原件类型（图片/PDF/文本）。 */
+    suspend fun originalMimeTypesForItem(itemId: String): List<String> {
+        val item = store.getItem(itemId) ?: return emptyList()
+        return InboxIngestService.decodeStringList(item.originalBlobIdsJson).mapNotNull { blobId ->
+            blobStore.get(blobId, scope)?.ref?.mimeType
+        }
+    }
 
     companion object {
         @Volatile private var instance: InboxRuntime? = null
