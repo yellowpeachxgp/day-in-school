@@ -1,0 +1,5 @@
+# W5-01 云端 packages/datapack/src 的逐字节复制摘要（W5-07 钉住防漂移）。
+# 更新规则：只有云端 packages/datapack 或契约线先合并变更后，才能同步刷新本文件。
+f5653946db55fb4f281dc4aa78a0f61bcd7c2ceeaf90a86d78f601e8c1097174  errors.mjs
+393b5b5e7468f56cb0603a54814e51e09e8c36045e07631e832e3838b069629d  rfc8785.mjs
+3142ad2d151a6b270bb806992403581100f0a02876ce98cb1a095f27a0188299  schema.mjs

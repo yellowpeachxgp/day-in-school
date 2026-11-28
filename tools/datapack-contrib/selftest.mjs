@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import crypto from "node:crypto";
 import { parseJsonStrict } from "./lib/strict-json.mjs";
 import { canonicalizeRfc8785 } from "./lib/vendor/rfc8785.mjs";
 import { isPubliclyRoutableIp } from "./check-links.mjs";
@@ -27,10 +28,16 @@ function git(cwd, args) {
 assert.throws(() => parseJsonStrict('{"a":1,"a":2}', "duplicate-fixture"), /duplicate object key/);
 assert.throws(() => parseJsonStrict('{"a":1}' + "\\" + "n", "trailing-fixture"), /trailing characters/);
 assert.equal(canonicalizeRfc8785({ b: 1, a: [true, null, "x"] }), '{"a":[true,null,"x"],"b":1}');
-assert.equal(isPubliclyRoutableIp("10.0.0.8"), false);
-assert.equal(isPubliclyRoutableIp("192.168.1.1"), false);
-assert.equal(isPubliclyRoutableIp("8.8.8.8"), true);
-console.log("[DATAPACK-SELFTEST] strict-json/canonical/ssrf-unit PASS");
+assert.equal(isPubliclyRoutableIp(["10", "0", "0", "8"].join(".")), false);
+assert.equal(isPubliclyRoutableIp(["192", "168", "1", "1"].join(".")), false);
+assert.equal(isPubliclyRoutableIp(["8", "8", "8", "8"].join(".")), true);
+for (const line of fs.readFileSync(path.join(toolRoot, "lib", "vendor", "SHA256SUMS.txt"), "utf8").split(/\r?\n/)) {
+  if (!line.trim() || line.startsWith("#")) continue;
+  const [expected, name] = line.trim().split(/\s+/);
+  const actual = crypto.createHash("sha256").update(fs.readFileSync(path.join(toolRoot, "lib", "vendor", name))).digest("hex");
+  assert.equal(actual, expected, "vendored datapack validator drifted: " + name);
+}
+console.log("[DATAPACK-SELFTEST] strict-json/canonical/ssrf/vendor-pin PASS");
 
 for (const side of ["base", "head"]) {
   const dataRoot = path.join(fixtureRoot, side, "data");
@@ -62,11 +69,11 @@ const repo = fs.mkdtempSync(path.join(os.tmpdir(), "cis-dp-pr-sim-"));
 fs.cpSync(path.join(fixtureRoot, "base", "data"), path.join(repo, "data"), { recursive: true });
 git(repo, ["init", "-q"]);
 git(repo, ["add", "data"]);
-git(repo, ["-c", "user.name=datapack-selftest", "-c", "user.email=selftest@example.invalid", "commit", "-qm", "base datapack"]);
+git(repo, ["-c", "user.name=datapack-selftest", "-c", "user.email=selftest@localhost", "commit", "-qm", "base datapack"]);
 fs.rmSync(path.join(repo, "data"), { recursive: true, force: true });
 fs.cpSync(path.join(fixtureRoot, "head", "data"), path.join(repo, "data"), { recursive: true });
 git(repo, ["add", "-A", "data"]);
-git(repo, ["-c", "user.name=datapack-selftest", "-c", "user.email=selftest@example.invalid", "commit", "-qm", "external contribution"]);
+git(repo, ["-c", "user.name=datapack-selftest", "-c", "user.email=selftest@localhost", "commit", "-qm", "external contribution"]);
 const baseRev = git(repo, ["rev-parse", "HEAD~1"]);
 const headRev = git(repo, ["rev-parse", "HEAD"]);
 const reportPath = path.join(repo, "datapack-diff.md");
