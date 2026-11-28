@@ -75,12 +75,16 @@ class FacilityRadarModelsTest {
                 FacilityStatusDivergence(FacilityObservationState.QUIET, 1, 1, Instant.parse("2026-11-28T09:00:00Z")),
                 FacilityStatusDivergence(FacilityObservationState.CROWDED, 2, 2, Instant.parse("2026-11-28T10:00:00Z")),
             ),
+            activeReportCount = 3,
+            reporterCount = 3,
             expiresAt = Instant.parse("2026-11-28T10:30:00Z"),
         )
         val afterQuietExpired = contested.projectedAt(Instant.parse("2026-11-28T09:30:00Z"))
         assertEquals(FacilityEffectiveState.CROWDED, afterQuietExpired.effectiveState)
         assertTrue(afterQuietExpired.divergentStates.isEmpty())
-        assertEquals(2, afterQuietExpired.activeReportCount)
+        // 计数不得被客户端重算成“当前精确值”；只能作为云端聚合快照峰值保留并由 UI 显式标注。
+        assertEquals(3, afterQuietExpired.activeReportCount)
+        assertEquals(3, afterQuietExpired.reporterCount)
         assertEquals(Instant.parse("2026-11-28T10:30:00Z"), afterQuietExpired.expiresAt)
 
         val allExpired = contested.projectedAt(Instant.parse("2026-11-28T10:30:00Z"))

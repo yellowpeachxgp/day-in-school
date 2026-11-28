@@ -71,6 +71,8 @@ class FacilityRadarViewModelTest {
         assertTrue(contested.primaryContested)
         assertTrue(contested.statuses.single().divergenceLabel?.contains("空闲") == true)
         assertTrue(contested.statuses.single().divergenceLabel?.contains("拥挤") == true)
+        assertTrue(contested.statuses.single().divergenceLabel?.contains("云端快照") == true)
+        assertTrue(contested.statuses.single().reportCountLabel.contains("云端快照峰值"))
         assertTrue(contested.statuses.single().provenanceLabel.contains("非官方实时"))
     }
 
@@ -162,6 +164,7 @@ class FacilityRadarViewModelTest {
         advanceUntilIdle()
         assertEquals(2, fake.subscribeKeys.size)
         assertEquals(fake.subscribeKeys[0], fake.subscribeKeys[1])
+        assertEquals(fake.committedSubscriptionIdByKey[fake.subscribeKeys[0]], fake.successfulSubscriptionIds.single())
 
         viewModel.dispatch(FacilityRadarUiAction.UnsubscribeClicked)
         advanceUntilIdle()
@@ -169,6 +172,8 @@ class FacilityRadarViewModelTest {
         advanceUntilIdle()
         assertEquals(3, fake.subscribeKeys.size)
         assertTrue(fake.subscribeKeys[2] != fake.subscribeKeys[1])
+        assertEquals(2, fake.successfulSubscriptionIds.size)
+        assertTrue(fake.successfulSubscriptionIds[0] != fake.successfulSubscriptionIds[1])
     }
 
     @Test
@@ -228,6 +233,10 @@ class FacilityRadarViewModelTest {
         var lastSubscribePlaceRef: String? = null
         var lastSubscribeMetrics: Set<FacilityStatusMetric> = emptySet()
         val subscribeKeys = mutableListOf<String>()
+        val successfulSubscriptionIds = mutableListOf<String>()
+        val committedSubscriptionIdByKey = mutableMapOf<String, String>()
+        private val subscriptionsByIdempotencyKey = mutableMapOf<String, FacilityStatusSubscription>()
+        private var subscriptionSequence = 0
         var lastFlaggedReportId: String? = null
         var lastFlagReason: String? = null
         private val graphProvenance = LegacyCampusGraphMigration.migrateHautLegacySnapshot().facilities().first().provenance
@@ -266,11 +275,20 @@ class FacilityRadarViewModelTest {
         }
         override suspend fun subscribe(placeRef: String, metrics: Set<FacilityStatusMetric>, idempotencyKey: String): CommunityResult<FacilityStatusSubscription> {
             lastSubscribePlaceRef = placeRef; lastSubscribeMetrics = metrics; subscribeKeys += idempotencyKey
+            val subscription = subscriptionsByIdempotencyKey.getOrPut(idempotencyKey) {
+                subscriptionSequence += 1
+                val suffix = if (subscriptionSequence == 1) "" else "-" + subscriptionSequence
+                val id = "subscription-test" + suffix
+                committedSubscriptionIdByKey[idempotencyKey] = id
+                FacilityStatusSubscription(id, "haut", placeRef, metrics, "IN_APP_NOTIFICATION", "ACTIVE", clock.instant(), clock.instant(), null)
+            }
             if (failNextSubscribe) {
                 failNextSubscribe = false
+                // 服务端已提交但响应丢失的 replay 形态：同键重试必须拿回同一条订阅。
                 return CommunityResult.Failure(cn.edu.haut.campus.core.community.CommunityError(cn.edu.haut.campus.core.community.CommunityErrorKind.NETWORK, "NETWORK_UNAVAILABLE", "网络失败，结果未知", retryable = true))
             }
-            return success(FacilityStatusSubscription("subscription-test", "haut", placeRef, metrics, "IN_APP_NOTIFICATION", "ACTIVE", clock.instant(), clock.instant(), null))
+            successfulSubscriptionIds += subscription.subscriptionId
+            return success(subscription)
         }
         override suspend fun unsubscribe(subscriptionId: String): CommunityResult<Unit> = success(Unit)
         override suspend fun flagReport(reportId: String, reason: String, detail: String?): CommunityResult<Unit> {

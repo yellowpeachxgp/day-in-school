@@ -161,26 +161,23 @@ data class FacilityPlaceStatus(
     /**
      * 缓存或页面停留期间跨过 expires_at 后，旧证据立即失去当前性。
      * 本地投影只把当前真相降为 UNKNOWN，不改写历史观测，也不伪造服务端新聚合 revision。
+     * 部分分歧过期时，状态可以按各状态自身 TTL 剪枝；但 reportCount/reporterCount 仍是云端快照峰值，
+     * 不得被客户端伪装成剪枝后的实时精确计数。
      */
     fun projectedAt(now: Instant): FacilityPlaceStatus {
         if (effectiveState == FacilityEffectiveState.CONTESTED) {
             val active = divergentStates.filter { it.expiresAt(metric).isAfter(now) }
             if (active.size == divergentStates.size) return this
             if (active.size >= 2) {
-                return copy(
-                    divergentStates = active,
-                    activeReportCount = active.sumOf { it.reportCount },
-                    reporterCount = active.sumOf { it.reporterCount },
-                )
+                // 只剪枝状态；计数保持云端聚合快照，因为契约没有每个底层报告的逐一过期时间，
+                // 客户端无法把旧 report_count/reporter_count 重算成当前精确值。
+                return copy(divergentStates = active)
             }
             if (active.size == 1) {
                 val sole = active.single()
                 return copy(
                     effectiveState = FacilityEffectiveState.fromWire(sole.state.wireName),
                     divergentStates = emptyList(),
-                    activeReportCount = sole.reportCount,
-                    reporterCount = sole.reporterCount,
-                    latestReportedAt = sole.latestObservedAt,
                     expiresAt = sole.expiresAt(metric),
                     unknownReason = null,
                     provenanceFreshness = FacilityStatusFreshness.FRESH,

@@ -167,7 +167,7 @@ class CommunityFacilityRadarRepository(
                 bbox = bbox,
                 placeTypes = listOf("facility"),
                 metrics = FacilityStatusMetric.entries.map { it.wireName },
-                includeExpired = false,
+                includeExpired = true,
                 cursor = cursor,
                 limit = 100,
             ).mapEnvelopePage(FacilityPlaceStatusContract::parseStatusViews)
