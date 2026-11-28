@@ -304,7 +304,7 @@
         {
           "id": "consume-balance",
           "title": "尽量消费余额",
-          "instruction": "在实体卡和虚拟码停用前尽量消费完毕；通知示例中校园实体卡6月30日停用、校园虚拟码5月31日停用。"
+          "instruction": "在实体卡和虚拟码停用前尽量消费完毕；2024年通知示例中校园实体卡6月30日停用、校园虚拟码5月31日停用。"
         },
         {
           "id": "register-refund",
@@ -621,7 +621,7 @@
         {
           "id": "open-portal",
           "title": "打开服务门户",
-          "instruction": "访问学校服务门户 https://portal.haut.edu.cn/ ，找到“忘记密码”链接。",
+          "instruction": "访问公开说明中写明的服务门户 http://portal.haut.edu.cn/ ，找到“忘记密码”链接。",
           "placeRef": "haut/lianhuajie/campus/lianhuajie"
         },
         {
