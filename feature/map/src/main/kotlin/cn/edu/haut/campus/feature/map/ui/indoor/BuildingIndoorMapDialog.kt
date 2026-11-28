@@ -108,20 +108,20 @@ internal fun BuildingIndoorMapDialog(
 
     val pilotSupported = remember(building.id) { PilotIndoorNavigation.supports(building) }
     val context = LocalContext.current
-    val pilotLoad by produceState(
-        initialValue = PilotIndoorGraphLoad(
-            loading = pilotSupported,
-            graph = null,
-            error = if (pilotSupported) null else "not-supported"
-        ),
-        building.id
-    ) {
-        value = if (pilotSupported) {
-            PilotIndoorNavigation.load(context)
-        } else {
-            PilotIndoorGraphLoad(loading = false, graph = null, error = "not-supported")
+    val pilotLoadState = if (pilotSupported) {
+        produceState(
+            initialValue = PilotIndoorGraphLoad(loading = true, graph = null, error = null),
+            building.id
+        ) {
+            value = PilotIndoorNavigation.load(context)
+        }
+    } else {
+        // 非试点楼不启动任何数据包协程； Preview/Roborazzi 中也不能引入额外 trampoline。
+        remember(building.id) {
+            mutableStateOf(PilotIndoorGraphLoad(loading = false, graph = null, error = "not-supported"))
         }
     }
+    val pilotLoad by pilotLoadState
     var manualStartNodeId by remember(building.id) { mutableStateOf<String?>(null) }
     val pilotTargetNode = remember(pilotLoad.graph, selectedRoom) {
         val graph = pilotLoad.graph
