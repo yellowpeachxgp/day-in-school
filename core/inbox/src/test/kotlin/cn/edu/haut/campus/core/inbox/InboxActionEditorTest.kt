@@ -88,7 +88,10 @@ class InboxActionEditorTest {
             confidence = confidence,
             sourceSpans = listOf(span)
         )
-        val cleared = InboxActionEditor.applyEdits(action, mapOf("due" to ""), zone) as ProposedAction.CreateTask
+        val blankIsNoOp = InboxActionEditor.applyEdits(action, mapOf("due" to ""), zone) as ProposedAction.CreateTask
+        assertEquals(action.due, blankIsNoOp.due)
+
+        val cleared = InboxActionEditor.applyEdits(action, mapOf("due" to "无"), zone) as ProposedAction.CreateTask
         assertNull(cleared.due)
 
         val set = InboxActionEditor.applyEdits(action, mapOf("due" to "2026-12-05 18:30"), zone) as ProposedAction.CreateTask

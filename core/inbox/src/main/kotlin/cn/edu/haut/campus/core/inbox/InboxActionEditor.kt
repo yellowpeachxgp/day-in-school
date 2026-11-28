@@ -10,7 +10,8 @@ import java.time.format.DateTimeParseException
 /**
  * 确认页逐字段修正的唯一入口。edits 只包含用户真正改过的字段；
  * 修正后的字段置信度升为 HIGH（用户确认是最强证据），sourceSpans 保持不变。
- * 所有解析失败都以中文消息 fail-closed，绝不用猜测值静默替换。
+ * 与确认页「留空保持预览值」的承诺一致：空白输入一律视为未修正；
+ * 待办截止时间可用显式「无」清除。所有解析失败都以中文消息 fail-closed，绝不用猜测值静默替换。
  */
 object InboxActionEditor {
     private val dateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
@@ -33,9 +34,9 @@ object InboxActionEditor {
         val change = action.change
         val newChange = when (change) {
             is OccurrenceChange.Cancel -> {
-                val reason = edits["reason"]?.trim()
+                val reason = edits["reason"]?.trim()?.takeIf { it.isNotEmpty() }
                 if (reason != null) {
-                    change.copy(reason = reason.ifBlank { null })
+                    change.copy(reason = reason)
                 } else {
                     change
                 }
@@ -56,8 +57,9 @@ object InboxActionEditor {
                     endPeriod = range.second
                     touched = true
                 }
-                edits["room"]?.trim()?.let { raw ->
-                    room = raw.ifBlank { null }
+                edits["room"]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+                    // 与确认页「留空保持预览值」的承诺一致：空白一律不改动，不清空已有教室。
+                    room = raw
                     touched = true
                 }
                 if (touched) {
@@ -74,8 +76,8 @@ object InboxActionEditor {
                 }
             }
             is OccurrenceChange.ChangeRoom -> {
-                val room = edits["room"]?.trim()
-                if (!room.isNullOrEmpty()) change.copy(room = room) else change
+                val room = edits["room"]?.trim()?.takeIf { it.isNotEmpty() }
+                if (room != null) change.copy(room = room) else change
             }
         }
         return action.copy(
@@ -95,23 +97,15 @@ object InboxActionEditor {
             val local = parseDateTime(raw)
             draft = draft.copy(start = local.atZone(zone).toInstant())
         }
-        edits["end"]?.trim()?.let { raw ->
-            if (raw.isEmpty()) {
-                // 清空结束时间意味着改为截止点语义；TIMED 不允许 null end，需同步调整。
-                draft = draft.copy(
-                    end = null,
-                    timeSemantics = TimelineTimeSemanticsSafe.deadlineOrKeep(draft.timeSemantics)
-                )
-            } else {
-                val local = parseDateTime(raw)
-                draft = draft.copy(end = local.atZone(zone).toInstant())
-            }
+        edits["end"]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            val local = parseDateTime(raw)
+            draft = draft.copy(end = local.atZone(zone).toInstant())
         }
-        edits["place"]?.trim()?.let { raw ->
-            draft = draft.copy(placeText = raw.ifBlank { null })
+        edits["place"]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            draft = draft.copy(placeText = raw)
         }
-        edits["note"]?.trim()?.let { raw ->
-            draft = draft.copy(note = raw.ifBlank { null })
+        edits["note"]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            draft = draft.copy(note = raw)
         }
         return action.copy(
             draft = draft,
@@ -128,8 +122,8 @@ object InboxActionEditor {
         var due = action.due
         var checklist = action.checklist
         edits["title"]?.trim()?.takeIf { it.isNotEmpty() }?.let { title = it }
-        edits["due"]?.trim()?.let { raw ->
-            due = if (raw.isEmpty()) {
+        edits["due"]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            due = if (raw == "无") {
                 null
             } else {
                 parseDateTime(raw).atZone(zone).toInstant()
@@ -178,16 +172,5 @@ object InboxActionEditor {
         }
         if (start !in 1..30 || end !in 1..30 || end < start) throw IllegalArgumentException("节次范围非法")
         return start to end
-    }
-}
-
-/** TIMED 语义下清空 end 是非法组合；转 DEADLINE，其他语义保持。 */
-private object TimelineTimeSemanticsSafe {
-    fun deadlineOrKeep(current: cn.edu.haut.campus.core.timeline.TimelineTimeSemantics): cn.edu.haut.campus.core.timeline.TimelineTimeSemantics {
-        return when (current) {
-            cn.edu.haut.campus.core.timeline.TimelineTimeSemantics.TIMED ->
-                cn.edu.haut.campus.core.timeline.TimelineTimeSemantics.DEADLINE
-            else -> current
-        }
     }
 }
