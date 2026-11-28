@@ -136,6 +136,80 @@ class CourseSandboxFixRegressionTest {
         )
     }
 
+    @Test
+    fun nestedOverlappingOccupancyMetricsUseUnionActiveEnd() {
+        // 固定占用 A 08:00-10:45（节 1-3）嵌套占用 B 08:55-09:40（节 2），选课 11:00 开始：
+        // 正确空档是并集最晚结束 10:45 → 15 分钟；朴素相邻算法会错算 80 分钟。
+        val course = courseOffering("off-c", "c-1", "操作系统", "CS201", "3", setOf(1), 4, 4, "A201")
+        val input = input(
+            offerings = listOf(course),
+            draftEntries = listOf(
+                DraftEntry("off-c", "操作系统", "c-1", slots = listOf(ClassSlot(1, 4, 4, TeachingWeeks.of(setOf(1)), "A201")))
+            ),
+            fixed = listOf(
+                FixedOccupancy(
+                    id = "fixed-long",
+                    label = "长占用",
+                    slots = listOf(
+                        SolverClassSlot(
+                            ClassSlot(1, 1, 3, TeachingWeeks.of(setOf(1)), "A101"),
+                            SolverLocation(CampusId("main"), "A", "A101")
+                        )
+                    )
+                ),
+                FixedOccupancy(
+                    id = "fixed-nested",
+                    label = "嵌套占用",
+                    slots = listOf(
+                        SolverClassSlot(
+                            ClassSlot(1, 2, 2, TeachingWeeks.of(setOf(1)), "B201"),
+                            SolverLocation(CampusId("main"), "B", "B201")
+                        )
+                    )
+                )
+            )
+        )
+        val evaluation = CourseSandboxPlanner.evaluate(input)
+
+        assertTrue("嵌套占用下选课应可行：" + evaluation.infeasibleExplanation, evaluation.solveResult is SolveResult.Solutions)
+        val metrics = evaluation.generatedPlans.single().metrics
+        assertEquals("空档必须从占用并集最晚结束（10:45）起算", 15L, metrics.gapMinutes)
+        assertEquals("通勤必须从并集活跃端点（长占用 A）而非嵌套占用出发", 3L, metrics.travelMinutes)
+    }
+
+    @Test
+    fun multipleMutualExclusionGroupsDoNotCrashAndStayExclusive() {
+        val input = input(
+            offerings = listOf(
+                courseOffering("off-a", "a-1", "课程甲", "CA101", "2", setOf(1), 1, 2, "A101", weekday = 1),
+                courseOffering("off-b", "b-1", "课程乙", "CB101", "2", setOf(1), 1, 2, "A101", weekday = 2),
+                courseOffering("off-c", "c-1", "课程丙", "CC101", "2", setOf(1), 1, 2, "B201", weekday = 3),
+                courseOffering("off-d", "d-1", "课程丁", "CD101", "2", setOf(1), 1, 2, "B201", weekday = 4)
+            ),
+            draftEntries = emptyList(),
+            fixed = emptyList()
+        ).let { base ->
+            base.copy(
+                constraints = base.constraints.copy(
+                    mutuallyExclusiveOfferingGroups = listOf(setOf("off-a", "off-b"), setOf("off-c", "off-d")),
+                    allowUnknownTravel = true
+                )
+            )
+        }
+
+        val evaluation = CourseSandboxPlanner.evaluate(input)
+
+        assertTrue(
+            "多个互斥组不得触发硬约束 ID 唯一校验崩溃",
+            evaluation.solveResult is SolveResult.Solutions
+        )
+        evaluation.generatedPlans.forEach { plan ->
+            val selected = plan.solution.selections.map { it.option.offeringId }.toSet()
+            assertTrue("off-a/off-b 互斥不得同选", !(selected.contains("off-a") && selected.contains("off-b")))
+            assertTrue("off-c/off-d 互斥不得同选", !(selected.contains("off-c") && selected.contains("off-d")))
+        }
+    }
+
     private fun input(
         offerings: List<CourseOffering>,
         draftEntries: List<DraftEntry>,
@@ -173,7 +247,8 @@ class CourseSandboxFixRegressionTest {
         weeks: Set<Int>,
         startSection: Int,
         endSection: Int,
-        room: String
+        room: String,
+        weekday: Int = 1
     ): CourseOffering = CourseOffering(
         id = id,
         name = name,
@@ -188,7 +263,7 @@ class CourseSandboxFixRegressionTest {
                 name = name + " 1 班",
                 capacity = ClassCapacity.Known(total = 60, selected = 10),
                 teachers = emptyList(),
-                slots = listOf(ClassSlot(1, startSection, endSection, TeachingWeeks.of(weeks), room))
+                slots = listOf(ClassSlot(weekday, startSection, endSection, TeachingWeeks.of(weeks), room))
             )
         )
     )
@@ -209,8 +284,13 @@ class CourseSandboxFixRegressionTest {
     private fun travel(): PrecomputedTravelTimeMatrix {
         val a = SolverLocation(CampusId("main"), "A", "A101")
         val b = SolverLocation(CampusId("main"), "B", "B201")
+        val a201 = SolverLocation(CampusId("main"), "A", "A201")
         return PrecomputedTravelTimeMatrix(
-            entries = mapOf(TravelPair(a, b) to TravelTimeEstimate.Reachable(8)),
+            entries = mapOf(
+                TravelPair(a, b) to TravelTimeEstimate.Reachable(8),
+                TravelPair(a, a201) to TravelTimeEstimate.Reachable(3),
+                TravelPair(b, a201) to TravelTimeEstimate.Reachable(30)
+            ),
             missing = TravelTimeEstimate.Unknown
         )
     }

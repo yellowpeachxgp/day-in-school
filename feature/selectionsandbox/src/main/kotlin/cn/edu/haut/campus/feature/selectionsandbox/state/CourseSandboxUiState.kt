@@ -60,6 +60,8 @@ data class SavedScenarioUi(
     val dailyLoadLabel: String,
     val requirementLabel: String,
     val updatedLabel: String,
+    /** 数据质量计数（学分/容量/周次未知教学班数）；对比与列表都显式展示，不藏在成本里。 */
+    val unknownLabel: String,
     val selectedForCompare: Boolean
 )
 

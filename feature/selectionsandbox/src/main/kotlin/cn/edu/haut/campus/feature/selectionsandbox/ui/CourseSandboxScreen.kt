@@ -268,6 +268,7 @@ private fun SavedScenarioRow(scenario: SavedScenarioUi, working: Boolean, onActi
         Text((if (scenario.selectedForCompare) "☑ " else "☐ ") + scenario.title + " · " + scenario.statusLabel, fontWeight = FontWeight.SemiBold)
         Text(scenario.creditsLabel + " · " + scenario.early8Label + " · " + scenario.gapLabel, style = MaterialTheme.typography.bodySmall)
         Text(scenario.travelLabel + " · " + scenario.dailyLoadLabel + " · " + scenario.requirementLabel, style = MaterialTheme.typography.bodySmall)
+        Text(scenario.unknownLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("更新：" + scenario.updatedLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { onAction(CourseSandboxUiAction.ExportScenarioClicked(scenario.id)) }, enabled = !working) { Text("导出为草稿") }
@@ -286,6 +287,7 @@ private fun ComparisonCard(state: CourseSandboxUiState) {
                 Text(scenario.title, fontWeight = FontWeight.SemiBold)
                 Text(scenario.creditsLabel + " / " + scenario.early8Label + " / " + scenario.gapLabel, style = MaterialTheme.typography.bodySmall)
                 Text(scenario.travelLabel + " / " + scenario.dailyLoadLabel + " / " + scenario.requirementLabel, style = MaterialTheme.typography.bodySmall)
+                Text(scenario.unknownLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("指标按同一显式教学周网格展开；未知通勤与未知周次不会被当成零成本。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

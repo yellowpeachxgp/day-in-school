@@ -209,7 +209,16 @@ object CourseSandboxPlanner {
             )
         }
         input.constraints.mutuallyExclusiveOfferingGroups.forEach { group ->
-            hard += HardConstraint.MutualExclusion(group)
+            // 默认 ref 全部同名，多组会触发硬约束 ID 唯一校验崩溃；按组内容派生确定唯一 ref。
+            val groupKey = group.sorted().joinToString("+")
+            hard += HardConstraint.MutualExclusion(
+                offeringIds = group,
+                ref = cn.edu.haut.campus.core.solver.ConstraintRef(
+                    id = "mutual-exclusion:" + groupKey,
+                    kind = cn.edu.haut.campus.core.solver.ConstraintKind.MUTUAL_EXCLUSION,
+                    label = "课程互斥（" + groupKey + "）"
+                )
+            )
         }
         hard += HardConstraint.CommutePolicy(
             bufferMinutes = input.constraints.commuteBufferMinutes,
@@ -292,11 +301,12 @@ object CourseSandboxPlanner {
         }.filter { it.gaps.isNotEmpty() }
     }
 
-    /** 草稿逐条冲突分析，用已有固定占用与其他草稿条目解释具体撞课来源。 */
+    /** 草稿逐条冲突分析，用已有固定占用（含 fixedEvents 投影）与其他草稿条目解释具体撞课来源。 */
     fun analyzeDraftConflicts(input: CourseSandboxInput): List<ConflictReport> {
         val resolved = resolvedDraftClasses(input)
         if (resolved.isEmpty()) return emptyList()
-        val fixed = input.fixedOccupancy.flatMap { occupancy ->
+        val fixedProjected = input.fixedOccupancy + TimelineOccupancyProjector.project(input.fixedEvents, input.timeGrid)
+        val fixed = fixedProjected.flatMap { occupancy ->
             occupancy.slots.map { slot ->
                 OccupiedSlot(
                     source = OccupiedSource.TIMETABLE,
@@ -466,21 +476,30 @@ object CourseSandboxPlanner {
             val daySectionCount = usedSections.count { it }
             maxDailySections = maxOf(maxDailySections, daySectionCount)
             if (daySectionCount > input.constraints.maxSectionsPerDay) overloadedDays++
-            for (index in 1 until sorted.size) {
-                val previous = sorted[index - 1]
-                val current = sorted[index]
-                if (current.startMinute < previous.endMinute) continue
-                gapMinutes += current.startMinute - previous.endMinute
-                val from = previous.slot.location
-                val to = current.slot.location
-                if (from == null || to == null) {
-                    unknownTravelPairs++
-                } else {
-                    when (val estimate = input.travel.estimate(from, to)) {
-                        is TravelTimeEstimate.Reachable -> travelMinutes += estimate.minutes.toLong()
-                        TravelTimeEstimate.NotWithinBreak -> unknownTravelPairs++
-                        TravelTimeEstimate.Unknown -> unknownTravelPairs++
+            // 区间并集活跃端点：嵌套/重叠占用（如固定占用 08:00-10:45 嵌套课程 08:55-09:40）下，
+            // 空档与通勤必须从并集最晚结束起算，而不是机械取相邻上一条——后者会把仍被长占用
+            // 覆盖的时间误算成空档。与 solver SolutionCostEvaluator.adjacentPairs 语义一致。
+            var activeEnd: Long? = null
+            var activeSlot: SolverClassSlot? = null
+            for (current in sorted) {
+                val end = activeEnd
+                if (end != null && current.startMinute >= end) {
+                    gapMinutes += current.startMinute - end
+                    val from = activeSlot?.location
+                    val to = current.slot.location
+                    if (from == null || to == null) {
+                        unknownTravelPairs++
+                    } else {
+                        when (val estimate = input.travel.estimate(from, to)) {
+                            is TravelTimeEstimate.Reachable -> travelMinutes += estimate.minutes.toLong()
+                            TravelTimeEstimate.NotWithinBreak -> unknownTravelPairs++
+                            TravelTimeEstimate.Unknown -> unknownTravelPairs++
+                        }
                     }
+                }
+                if (end == null || current.endMinute > end) {
+                    activeEnd = current.endMinute
+                    activeSlot = current.slot
                 }
             }
         }

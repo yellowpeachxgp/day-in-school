@@ -30,7 +30,8 @@ object CourseSandboxPreviewFixtures {
         id = "scs-a", title = "候选方案 1", statusLabel = "可行", selectionCount = 2,
         creditsLabel = "4 学分", early8Label = "早八 2 次", gapLabel = "空档 40 分钟",
         travelLabel = "通勤 16 分钟", dailyLoadLabel = "最高每日 4 节",
-        requirementLabel = "覆盖 2 个缺口 / 估算 4 学分", updatedLabel = "2026-03-01 08:00", selectedForCompare = true
+        requirementLabel = "覆盖 2 个缺口 / 估算 4 学分", updatedLabel = "2026-03-01 08:00",
+        unknownLabel = "未知证据：学分未知 0 门 / 容量未知 1 门 / 周次未知 0 门", selectedForCompare = true
     )
     private val savedTwo = savedOne.copy(
         id = "scs-b", title = "候选方案 2", early8Label = "早八 0 次", gapLabel = "空档 90 分钟",

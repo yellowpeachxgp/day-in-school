@@ -353,6 +353,9 @@ class CourseSandboxViewModel(
             dailyLoadLabel = metric?.let { "最高每日 " + it.maxDailySections + " 节" } ?: "每日负担未知",
             requirementLabel = metric?.let { "覆盖 " + it.coveredRequirementCount + " 个缺口 / 估算 " + it.estimatedCoveredCredits.stripTrailingZeros().toPlainString() + " 学分" } ?: "缺口未知",
             updatedLabel = updatedAt.toString().replace('T', ' ').take(16),
+            unknownLabel = metric?.let {
+                "未知证据：学分未知 " + it.unknownCreditsClassCount + " 门 / 容量未知 " + it.unknownCapacityClassCount + " 门 / 周次未知 " + it.unknownWeeksClassCount + " 门"
+            } ?: "未知证据：指标缺失",
             selectedForCompare = id in compareIds
         )
     }
