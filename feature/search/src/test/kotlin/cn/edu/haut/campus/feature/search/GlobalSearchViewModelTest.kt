@@ -71,6 +71,42 @@ class GlobalSearchViewModelTest {
     }
 
     @Test
+    fun initialIndexBackfillCompletesBeforeFirstVaultQuery() = runTest {
+        val events = mutableListOf<String>()
+        val search = FakeCampusSearch(listOf(courseHit("course-1")))
+        search.onQuery = { events += "query" }
+        val viewModel = newViewModel(
+            search = search,
+            journal = FakeChangeJournal(),
+            backfillIndex = { events += "backfill" },
+        )
+
+        viewModel.dispatch(GlobalSearchUiAction.QueryChanged("高数"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("backfill", "query"), events)
+        assertEquals(GlobalSearchStatus.CONTENT, viewModel.uiState.value.status)
+    }
+
+    @Test
+    fun backfillFailureDegradesButDoesNotBlockExistingIndexSearch() = runTest {
+        val search = FakeCampusSearch(listOf(courseHit("course-1")))
+        val viewModel = newViewModel(
+            search = search,
+            journal = FakeChangeJournal(),
+            backfillIndex = { throw IllegalStateException("backfill failed") },
+        )
+
+        viewModel.dispatch(GlobalSearchUiAction.QueryChanged("高数"))
+        advanceUntilIdle()
+        val state = viewModel.uiState.value
+
+        assertEquals(GlobalSearchStatus.PARTIAL, state.status)
+        assertEquals(1, state.results.size)
+        assertTrue(state.errorMessage?.contains("索引回填失败") == true)
+    }
+
+    @Test
     fun queryUsesVaultSearchApiAndMapsResultPositioning() = runTest {
         val search = FakeCampusSearch(listOf(courseHit("course-1")))
         val journal = FakeChangeJournal()
@@ -255,6 +291,7 @@ class GlobalSearchViewModelTest {
         search: CampusSearch,
         journal: ChangeJournal?,
         knowledgeNavigationAvailable: Boolean = true,
+        backfillIndex: suspend () -> Unit = {},
     ): GlobalSearchViewModel = GlobalSearchViewModel(
         campusSearch = search,
         changeJournal = journal,
@@ -262,6 +299,7 @@ class GlobalSearchViewModelTest {
         zone = ZoneOffset.UTC,
         knowledgeNavigationAvailable = knowledgeNavigationAvailable,
         clock = clock,
+        backfillIndex = backfillIndex,
     )
 
     private fun courseHit(
@@ -292,8 +330,10 @@ class GlobalSearchViewModelTest {
     ) : CampusSearch {
         val queries = mutableListOf<SearchQuery>()
         var failure: Throwable? = null
+        var onQuery: (() -> Unit)? = null
 
         override suspend fun query(scope: SchoolAccountScope, q: SearchQuery): SearchPage {
+            onQuery?.invoke()
             queries += q
             failure?.let { throw it }
             if (!paging) return SearchPage(hits = allHits, totalCount = allHits.size, nextOffset = null)

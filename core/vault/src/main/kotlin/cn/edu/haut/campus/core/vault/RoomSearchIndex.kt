@@ -40,33 +40,36 @@ class RoomSearchIndex(
             accountId = document.ref.scope.accountId.value,
             profileId = document.ref.scope.profileId.value
         )
-        dao.upsertSearchDoc(
-            SearchDocEntity(
-                rowId = existing?.rowId ?: 0,
-                entityType = document.type.name,
-                entityId = document.ref.id,
-                scopeSchoolId = document.ref.scope.schoolId.value,
-                scopeAccountId = document.ref.scope.accountId.value,
-                scopeProfileId = document.ref.scope.profileId.value,
-                scopeCampusId = document.ref.scope.campusId?.value,
-                title = document.title,
-                body = document.body,
-                code = document.code,
-                aliasesJson = encodeStringList(document.aliases),
-                normalizedText = normalized,
-                tokenStream = tokenStream,
-                tokenStreamTitle = titleStream,
-                tokenStreamBody = bodyStream,
-                tokenStreamCode = codeStream,
-                tokenStreamAlias = aliasStream,
-                termId = document.termId,
-                atEpochMs = document.at?.toEpochMilli(),
-                deeplink = document.deeplink,
-                facetsJson = encodeFacets(document.facets),
-                updatedAtEpochMs = clock().toEpochMilli(),
-                deleted = false
-            )
+        val next = SearchDocEntity(
+            rowId = existing?.rowId ?: 0,
+            entityType = document.type.name,
+            entityId = document.ref.id,
+            scopeSchoolId = document.ref.scope.schoolId.value,
+            scopeAccountId = document.ref.scope.accountId.value,
+            scopeProfileId = document.ref.scope.profileId.value,
+            scopeCampusId = document.ref.scope.campusId?.value,
+            title = document.title,
+            body = document.body,
+            code = document.code,
+            aliasesJson = encodeStringList(document.aliases),
+            normalizedText = normalized,
+            tokenStream = tokenStream,
+            tokenStreamTitle = titleStream,
+            tokenStreamBody = bodyStream,
+            tokenStreamCode = codeStream,
+            tokenStreamAlias = aliasStream,
+            termId = document.termId,
+            atEpochMs = document.at?.toEpochMilli(),
+            deeplink = document.deeplink,
+            facetsJson = encodeFacets(document.facets),
+            updatedAtEpochMs = clock().toEpochMilli(),
+            deleted = false
         )
+        if (existing != null && !existing.deleted && existing.semanticEquals(next)) {
+            // backfill/幂等修复不能每次刷新 updatedAt，否则仅打开搜索页就会重写全部索引行并扰乱排序。
+            return
+        }
+        dao.upsertSearchDoc(next)
     }
 
     suspend fun delete(ref: EntityRef): Int = dao.deleteSearchDoc(
@@ -379,6 +382,9 @@ class RoomSearchIndex(
             return if (cursor.moveToFirst()) cursor.getLong(0) else 0L
         }
     }
+
+    private fun SearchDocEntity.semanticEquals(other: SearchDocEntity): Boolean =
+        copy(rowId = 0L, updatedAtEpochMs = 0L) == other.copy(rowId = 0L, updatedAtEpochMs = 0L)
 
     private fun SearchDocEntity.toDocument(): SearchDocument = SearchDocument(
         ref = EntityRef(

@@ -29,6 +29,7 @@ import org.robolectric.annotation.Config
 class RoomSearchIndexTest {
     private lateinit var database: HautDatabase
     private lateinit var index: RoomSearchIndex
+    private var clockNow: Instant = Instant.parse("2026-01-02T03:04:05Z")
     private val scope = SchoolAccountScope(
         schoolId = SchoolId("haut"),
         accountId = AccountId("acct_search"),
@@ -42,7 +43,8 @@ class RoomSearchIndexTest {
             RuntimeEnvironment.getApplication(),
             HautDatabase::class.java
         ).allowMainThreadQueries().build()
-        index = RoomSearchIndex(database, clock = { Instant.parse("2026-01-02T03:04:05Z") })
+        clockNow = Instant.parse("2026-01-02T03:04:05Z")
+        index = RoomSearchIndex(database, clock = { clockNow })
     }
 
     @After
@@ -201,6 +203,46 @@ class RoomSearchIndexTest {
         val page = index.query(scope, SearchQuery(scope, "离散"))
         assertEquals(1, page.totalCount)
         assertEquals("当前账号", page.hits[0].document.body)
+    }
+
+    @Test
+    fun upsertSameCanonicalDocumentSkipsRewriteAndTimestampRefresh() = runBlocking {
+        index.upsert(document("course-idem", EntityType.COURSE, "离散数学", "李老师"))
+        val first = index.query(scope, SearchQuery(scope, "离散")).hits.single().updatedAt
+
+        clockNow = clockNow.plusSeconds(600L)
+        index.upsert(document("course-idem", EntityType.COURSE, "离散数学", "李老师"))
+        val second = index.query(scope, SearchQuery(scope, "离散")).hits.single().updatedAt
+        assertEquals(first, second)
+
+        index.upsert(document("course-idem", EntityType.COURSE, "离散数学", "王老师"))
+        val third = index.query(scope, SearchQuery(scope, "离散")).hits.single().updatedAt
+        assertTrue(third.isAfter(second))
+    }
+
+    @Test
+    fun backfillIndexesExistingRowsWithoutDeletingUnregisteredMaterialDocs() = runBlocking {
+        database.campusDao().upsertCourse(
+            CourseEntity(
+                id = "course-backfill",
+                externalId = "MATH102",
+                name = "离散数学",
+                teacher = "李老师",
+                colorArgb = 1L,
+                creditPlain = "4.0",
+                source = "OFFICIAL_JW",
+                userModified = false,
+                lastSyncEpochMilli = 1L
+            )
+        )
+        index.upsert(document("material-keep", EntityType.COURSE_MATERIAL, "离散数学课件", "第三章"))
+
+        val report = VaultSearchIndexBackfill(database = database, searchIndex = index).backfill(scope)
+
+        assertEquals(1, report.contributorDocumentCount)
+        assertTrue(report.integrity.isConsistent)
+        assertTrue(index.query(scope, SearchQuery(scope, "离散", types = setOf(EntityType.COURSE))).hits.any { it.document.ref.id == "course-backfill" })
+        assertTrue(index.query(scope, SearchQuery(scope, "离散", types = setOf(EntityType.COURSE_MATERIAL))).hits.any { it.document.ref.id == "material-keep" })
     }
 
     @Test

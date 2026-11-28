@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import cn.edu.haut.campus.core.events.CanonicalJson
 import cn.edu.haut.campus.core.model.Actor
 import cn.edu.haut.campus.core.model.ChangeKind
-import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.json.Json
@@ -32,6 +31,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -40,6 +40,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 全局搜索状态边界。只通过 CampusSearch/ChangeJournal 读取 Vault；撤销必须先经用户显式确认，
@@ -52,6 +54,7 @@ class GlobalSearchViewModel(
     private val zone: ZoneId,
     private val knowledgeNavigationAvailable: Boolean,
     private val clock: Clock = Clock.systemUTC(),
+    private val backfillIndex: suspend () -> Unit = {},
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(GlobalSearchUiState(status = GlobalSearchStatus.EMPTY))
     val uiState = mutableState.asStateFlow()
@@ -61,6 +64,30 @@ class GlobalSearchViewModel(
     private var searchJob: Job? = null
     private var historyJob: Job? = null
     private var revertJob: Job? = null
+    private val indexMutex = Mutex()
+    private val indexBackfillComplete = CompletableDeferred<Unit>()
+    @Volatile
+    private var indexBackfillDegraded = false
+
+    init {
+        viewModelScope.launch {
+            try {
+                indexMutex.withLock { backfillIndex() }
+            } catch (error: CancellationException) {
+                indexBackfillComplete.complete(Unit)
+                throw error
+            } catch (error: Throwable) {
+                indexBackfillDegraded = true
+                mutableState.update {
+                    it.copy(
+                        notice = "Vault 索引回填失败：仍可搜索现有索引，但旧数据或未索引实体可能缺失",
+                        errorMessage = error.message?.takeIf(String::isNotBlank) ?: error::class.simpleName,
+                    )
+                }
+            }
+            indexBackfillComplete.complete(Unit)
+        }
+    }
 
     fun dispatch(action: GlobalSearchUiAction) {
         when (action) {
@@ -136,7 +163,10 @@ class GlobalSearchViewModel(
             )
         }
         try {
-            val page = campusSearch.query(scope, buildQuery(text = text, offset = offset))
+            indexBackfillComplete.await()
+            val page = indexMutex.withLock {
+                campusSearch.query(scope, buildQuery(text = text, offset = offset))
+            }
             mutableState.update { current ->
                 if (current.query.trim() != text) return@update current
                 val incoming = page.hits.map { hit -> hit.toUi() }
@@ -145,11 +175,11 @@ class GlobalSearchViewModel(
                 } else {
                     (current.results + incoming).distinctBy { it.key }
                 }
-                val journalDegraded = changeJournal == null
+                val degraded = changeJournal == null || indexBackfillDegraded
                 current.copy(
                     status = when {
                         merged.isEmpty() -> GlobalSearchStatus.EMPTY
-                        journalDegraded -> GlobalSearchStatus.PARTIAL
+                        degraded -> GlobalSearchStatus.PARTIAL
                         else -> GlobalSearchStatus.CONTENT
                     },
                     results = merged,
@@ -157,8 +187,16 @@ class GlobalSearchViewModel(
                     nextOffset = page.nextOffset,
                     searching = false,
                     loadingMore = false,
-                    errorMessage = if (journalDegraded) "Vault journal 未装配：可搜索，但不能查看或撤销变更历史" else null,
-                    notice = if (journalDegraded) "搜索仍为本机 FTS 结果；历史抽屉不可用" else current.notice,
+                    errorMessage = when {
+                        changeJournal == null -> "Vault journal 未装配：可搜索，但不能查看或撤销变更历史"
+                        indexBackfillDegraded -> "Vault 索引回填失败：结果可能缺失旧数据"
+                        else -> null
+                    },
+                    notice = when {
+                        changeJournal == null -> "搜索仍为本机 FTS 结果；历史抽屉不可用"
+                        indexBackfillDegraded -> "搜索仍可使用现有 FTS 索引；索引回填失败已记录为降级状态"
+                        else -> current.notice
+                    },
                 )
             }
         } catch (error: CancellationException) {
@@ -324,7 +362,12 @@ class GlobalSearchViewModel(
             },
             snippet = snippet,
             termLabel = document.termId,
-            timeLabel = semanticTime?.let(::formatInstant) ?: ("索引更新 " + formatInstant(updatedAt)),
+            timeLabel = when {
+                semanticTime == null -> "索引更新 " + formatInstant(updatedAt)
+                document.type == EntityType.PERSONAL_EVENT || document.type == EntityType.TIMELINE_EVENT -> "开始 " + formatInstant(semanticTime)
+                document.type == EntityType.COURSE_MATERIAL || document.type == EntityType.COURSE_MATERIAL_PAGE -> "更新 " + formatInstant(semanticTime)
+                else -> "记录 " + formatInstant(semanticTime)
+            },
             locationLabel = locationLabel(document.type, pageIndex),
             deeplink = document.deeplink,
             destination = destination,
@@ -515,6 +558,7 @@ class GlobalSearchViewModel(
                     zone = runtime.zone,
                     knowledgeNavigationAvailable = runtime.knowledgeNavigationAvailable,
                     clock = clock,
+                    backfillIndex = runtime.backfillIndex,
                 ) as T
             }
         }

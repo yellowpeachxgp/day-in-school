@@ -20,7 +20,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -53,7 +52,6 @@ import cn.edu.haut.campus.feature.search.state.GlobalSearchHitUi
 import cn.edu.haut.campus.feature.search.state.GlobalSearchStatus
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiAction
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiState
-import cn.edu.haut.campus.feature.search.state.SearchHitDestination
 import cn.edu.haut.campus.feature.search.state.SearchTimeFilter
 import cn.edu.haut.campus.feature.search.state.SearchTypeFilter
 
@@ -216,7 +214,7 @@ private fun FilterSection(
                 }
             }
             Text(
-                "时间筛选按实体自身时间匹配；没有实体时间的索引行不会被误认为命中。",
+                "时间筛选按 Vault 文档登记时间匹配；没有该时间的索引行不会被误认为命中。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
