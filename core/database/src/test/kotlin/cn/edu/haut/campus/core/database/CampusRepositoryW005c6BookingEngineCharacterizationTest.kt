@@ -84,34 +84,9 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
 
     @Test
     fun w005c6_booking_facade_api_shape_snapshot() {
-        val declaredNames = CampusRepository::class.java.declaredMethods.map { it.name }.toSet()
-        fun hasSourceApiName(sourceName: String): Boolean =
-            declaredNames.any { it == sourceName || it.startsWith(sourceName + "-") }
-
-        val missingMethods = listOf(
-            "getAllLibraryBookingPlansForAuditSnapshot",
-            "snapshotBookingSubmissionIdentity",
-            "createDualEngineBookingPlan",
-            "loadLibraryPlanningRegions",
-            "loadLibraryPlanningSeats",
-            "fetchLibraryStudyRegions",
-            "fetchLibraryRegionSeats",
-            "advanceBookingPlanStage",
-            "executeCloudBookingPlanNow",
-            "stopInFlightOrQueuedDelegation",
-            "cancelDualEngineBookingPlan",
-            "cancelActiveLibrarySeatBooking",
-            "rescheduleActiveLocalBookingPlans"
-        ).filterNot(::hasSourceApiName)
-        assertEquals("booking 公开实例方法不得减少", emptyList<String>(), missingMethods)
-
-        val missingAccessors = listOf(
-            "getAllLibraryBookingPlansForAuditFlow",
-            "getUnattributedLegacyBookingPlansFlow",
-            "getLibraryBookingPlansFlow"
-        ).filterNot { it in declaredNames }
-        assertEquals("booking 公开 Flow 访问器不得减少", emptyList<String>(), missingAccessors)
-
+        // W0-05 压缩批：booking 纯委托已从门面删除（调用方直连 libraryBookingPlanRepository/
+        // libraryBookingExecutionEngine），原「公开实例方法/访问器不得减少」冻结脚手架随压缩退役。
+        // 保留共享词汇类型形状断言，防止嵌套类型被意外改动。
         val identityCtor = CampusRepository.BookingSubmissionIdentity::class.java.constructors.single()
         assertEquals(5, identityCtor.parameterCount)
     }

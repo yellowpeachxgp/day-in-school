@@ -33,11 +33,11 @@ class CampusMomentsViewModel(
         launchSessionCollect(repository.campusServicesRepository.preferencesFlow) { value -> mutableUiState.update { it.copy(prefs = value) } }
         launchSessionCollect(repository.timetableRepository.coursesFlow) { value -> mutableUiState.update { it.copy(courses = value) } }
         launchSessionCollect(repository.gradesRepository.studentProfileFlow) { value -> mutableUiState.update { it.copy(studentProfile = value) } }
-        launchSessionCollect(repository.cloudIdentityBindingFlow) { value -> mutableUiState.update { it.copy(cloudBinding = value) } }
+        launchSessionCollect(repository.cloudIdentityRepository.cloudIdentityBindingFlow) { value -> mutableUiState.update { it.copy(cloudBinding = value) } }
     }
 
     override suspend fun currentCloudUserId(): String =
-        repository.cloudIdentityBindingFlow.first()?.cloudUserId.orEmpty()
+        repository.cloudIdentityRepository.cloudIdentityBindingFlow.first()?.cloudUserId.orEmpty()
     override suspend fun refreshCampusMomentsSnapshot(): Result<CampusMomentsSnapshot> = repository.momentsRepository.refreshCampusMomentsSnapshot()
     override suspend fun publishMomentsPost(
         type: MomentsPostType,

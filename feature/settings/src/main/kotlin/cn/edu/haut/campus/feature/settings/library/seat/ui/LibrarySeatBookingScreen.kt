@@ -228,7 +228,7 @@ internal fun LibrarySeatBookingScreenContent(
         val repo = actions ?: return
         scope.launch {
             isRefreshingOverview = true
-            repo.librarySeatRepository.fetchLibrarySeatOverview().onSuccess { snapshot ->
+            repo.fetchLibrarySeatOverview().onSuccess { snapshot ->
                 seatOverview = snapshot
             }
             isRefreshingOverview = false
@@ -256,7 +256,7 @@ internal fun LibrarySeatBookingScreenContent(
         scope.launch {
             sessionState = LibrarySeatSessionState.Refreshing(reasonHint)
             val previousToken = activeToken
-            val resultState = repo.librarySeatRepository.ensureLibrarySeatSession(forceRefresh = forceRefresh)
+            val resultState = repo.ensureLibrarySeatSession(forceRefresh = forceRefresh)
             sessionState = resultState
             when (resultState) {
                 is LibrarySeatSessionState.Authenticated -> {
@@ -283,7 +283,7 @@ internal fun LibrarySeatBookingScreenContent(
         val repo = actions ?: return
         scope.launch {
             isExecutingSeatAction = true
-            val result = repo.librarySeatRepository.executeLibrarySeatAction(
+            val result = repo.executeLibrarySeatAction(
                 action = request.action,
                 bookingId = request.booking?.bookingId
             )

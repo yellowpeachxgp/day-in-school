@@ -37,7 +37,7 @@ class LibrarySeatViewModel(
     init {
         launchSessionCollect(repository.campusServicesRepository.preferencesFlow) { value -> mutableUiState.update { it.copy(prefs = value) } }
         launchSessionCollect(repository.libraryBookingPlanRepository.libraryBookingPlansFlow) { value -> mutableUiState.update { it.copy(bookingPlans = value) } }
-        launchSessionCollect(repository.cloudIdentityBindingFlow) { value -> mutableUiState.update { it.copy(cloudBinding = value) } }
+        launchSessionCollect(repository.cloudIdentityRepository.cloudIdentityBindingFlow) { value -> mutableUiState.update { it.copy(cloudBinding = value) } }
     }
 
     override fun readCachedLibrarySeatSession(): LibrarySeatSessionSnapshot? = repository.librarySeatRepository.readCachedLibrarySeatSession()
@@ -78,9 +78,9 @@ class LibrarySeatViewModel(
     override suspend fun cancelActiveLibrarySeatBooking(planId: String?, bookingId: String?): Result<String> =
         repository.libraryBookingPlanRepository.cancelActiveLibrarySeatBooking(planId, bookingId)
     override suspend fun rescheduleActiveLocalBookingPlans() = repository.libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans()
-    override suspend fun reconfirmAndRestoreCloudBookingPlans(): Result<CloudSyncSnapshotResult> = repository.reconfirmAndRestoreCloudBookingPlans()
-    override suspend fun refreshXpeachWalletBalance(): Double? = repository.refreshXpeachWalletBalance()
-    override suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = repository.syncWithCampusCloud()
+    override suspend fun reconfirmAndRestoreCloudBookingPlans(): Result<CloudSyncSnapshotResult> = repository.syncOrchestrator.reconfirmAndRestoreCloudBookingPlans()
+    override suspend fun refreshXpeachWalletBalance(): Double? = repository.cloudIdentityRepository.refreshXpeachWalletBalance()
+    override suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = repository.syncOrchestrator.syncWithCampusCloud()
 
     override fun resetStateForInvalidSession() {
         mutableUiState.value = LibrarySeatUiState()

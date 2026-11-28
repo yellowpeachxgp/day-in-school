@@ -66,7 +66,7 @@ class ReminderCoordinator internal constructor(
             }
         }
 
-        repository.onBeforeWipePersonalDataHook = {
+        repository.profileDataWiper.onBeforeWipePersonalDataHook = {
             cancelAllActiveAlarmsAndNotifications()
         }
 
@@ -1011,7 +1011,7 @@ class ReminderCoordinator internal constructor(
     suspend fun deactivate() {
         active = false
         repository.onScheduleOrPolicyChangedListener = null
-        repository.onBeforeWipePersonalDataHook = null
+        repository.profileDataWiper.onBeforeWipePersonalDataHook = null
         coordinatorScope.cancel()
         ReminderReconcileWorker.cancelPeriodicAndImmediate(appContext, accountScope)
         reconcileMutex.withLock {

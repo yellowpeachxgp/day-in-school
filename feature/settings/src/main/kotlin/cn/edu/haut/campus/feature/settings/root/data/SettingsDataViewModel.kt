@@ -45,10 +45,10 @@ class SettingsDataViewModel(
         showTodayFocusQuickPill,
         timetableInterchangeEnabled
     )
-    override suspend fun setAutoSyncEnabled(enabled: Boolean) = repository.setAutoSyncEnabled(enabled)
+    override suspend fun setAutoSyncEnabled(enabled: Boolean) = repository.syncOrchestrator.setAutoSyncEnabled(enabled)
     override suspend fun setGpaPrivacyShield(enabled: Boolean) = repository.gradesRepository.setGpaPrivacyShield(enabled)
     override suspend fun resetOnboardingForGuide() = repository.campusServicesRepository.resetOnboardingForGuide()
-    override suspend fun wipeAllPersonalData() = repository.wipeAllPersonalData()
+    override suspend fun wipeAllPersonalData() = repository.profileDataWiper.wipeAllPersonalData()
 
     companion object {
         fun factory(repository: CampusRepository): ViewModelProvider.Factory = viewModelFactory {

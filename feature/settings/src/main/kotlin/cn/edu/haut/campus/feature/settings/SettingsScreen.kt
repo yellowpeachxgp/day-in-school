@@ -244,7 +244,7 @@ fun SettingsScreen(
         }
     }
 
-    val importAudits by repository.importAuditsFlow.collectAsState(initial = emptyList())
+    val importAudits by repository.timetableRepository.importAuditsFlow.collectAsState(initial = emptyList())
     val currentTerm by repository.termRepository.currentTermFlow.collectAsState(initial = null)
     val calendarOverrides by repository.termRepository.calendarOverridesFlow.collectAsState(initial = emptyList())
 

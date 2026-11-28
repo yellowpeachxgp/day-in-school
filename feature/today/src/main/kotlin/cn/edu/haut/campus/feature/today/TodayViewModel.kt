@@ -121,7 +121,7 @@ class TodayViewModel internal constructor(
             TodayUiAction.SyncParcels -> launchOperation {
                 _uiState.update { it.copy(dynamicSyncBanner = "正在同步快递…") }
                 runCatching { repository.parcelHubRepository.syncXiaomiExpressPackages() }
-                runCatching { repository.syncWithCampusCloud() }
+                runCatching { repository.syncOrchestrator.syncWithCampusCloud() }
                 ensureSessionCurrent()
                 emit(TodayUiEffect.RefreshWidgets)
                 _uiState.update { it.copy(dynamicSyncBanner = "快递已更新") }
@@ -287,7 +287,7 @@ class TodayViewModel internal constructor(
         if (_uiState.value.isDynamicSyncing) return
         launchOperation {
             _uiState.update { it.copy(isDynamicSyncing = true, dynamicSyncBanner = "正在同步…") }
-            val result = repository.performDynamicAcademicSync(force = true)
+            val result = repository.syncOrchestrator.performDynamicAcademicSync(force = true)
             ensureSessionCurrent()
             _uiState.update { it.copy(isDynamicSyncing = false) }
             if (result == null) {

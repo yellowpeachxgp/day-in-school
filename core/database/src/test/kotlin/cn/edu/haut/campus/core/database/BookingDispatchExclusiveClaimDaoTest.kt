@@ -251,7 +251,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         """.trimIndent()
 
         // 1. Account A logs in and caches Moments snapshot with unlocked ON_REQUEST contact
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_A",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -280,7 +280,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         org.junit.Assert.assertTrue(secretPostForA.isOwner)
 
         // 2. Account A logs out -> offline guest opens Moments: restricted contact & owner role MUST be scrubbed!
-        repo.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
         val guestStateOffline = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
         val secretPostForGuest = guestStateOffline.posts.first { it.id == "mp_on_request_secret" }
         val publicPostForGuest = guestStateOffline.posts.first { it.id == "mp_public_open" }
@@ -298,7 +298,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         org.junit.Assert.assertFalse(storedJsonAfterLogout.contains("13900009999"))
 
         // 3. Account A logs back in, caches unlocked contact again, then switches directly to Account B while offline!
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_A",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -319,7 +319,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         }
 
         // Switch directly to Account B (no logout in between, offline!)
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_B",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -409,7 +409,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             )
         )
 
-        repo.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
         val stoppedAfterUnlink = dao.getLibraryBookingPlanById("plan_cloud_stopped_confirmed")!!
         assertEquals("DELEGATION_STOPPED_SCHOOL_CONFIRMED", stoppedAfterUnlink.status)
         assertEquals("88776655", stoppedAfterUnlink.externalBookingId)
@@ -432,7 +432,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals("REMINDER_SENT", firedReminder.status)
 
         // Wipe removes all Moments snapshot & personal keys from DataStore
-        repo.wipeAllPersonalData()
+        repo.profileDataWiper.wipeAllPersonalData()
         org.junit.Assert.assertEquals(null, testDataStore.data.first()[rawMomentsKey])
     }
 
@@ -642,7 +642,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         val jwtA = fakeJwt("cloud_user_A")
         val jwtB = fakeJwt("cloud_user_B")
 
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_A",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -727,7 +727,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // Switch directly from User A to User B!
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_B",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -1207,8 +1207,8 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // Login Account A (20240001) and seed A's plans (CONFIRMED, NEEDS_RECONFIRMATION, CANCELLED)
-        repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_A",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -1319,8 +1319,8 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // Switch A -> B (cloud_user_B + student 20240002)
-        repo.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_B",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -1443,7 +1443,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         }
 
         // Reconfirm ONLY B -> must NOT send A's plans/cancellations, must NOT arm A's NEEDS_RECONFIRMATION row, and must NOT merge into plan_null_owner_legacy!
-        val reconfRes = repo.reconfirmAndRestoreCloudBookingPlans()
+        val reconfRes = repo.syncOrchestrator.reconfirmAndRestoreCloudBookingPlans()
         org.junit.Assert.assertTrue("B reconfirm should succeed: ${reconfRes.exceptionOrNull()}", reconfRes.isSuccess)
         org.junit.Assert.assertFalse("Must NOT send A's cancelled job", lastSyncPostBody.contains("job_A_cancelled_1"))
         org.junit.Assert.assertFalse("Must NOT send A's plan", lastSyncPostBody.contains("plan_A_reconfirm"))
@@ -1460,8 +1460,8 @@ class BookingDispatchExclusiveClaimDaoTest {
         repo.cloudHttpTransportForTest = { method, url, _, _, _ ->
             if (method == "POST" && url.endsWith("/api/v1/sync/snapshot")) {
                 kotlinx.coroutines.runBlocking {
-                    repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
-                    repo.saveVerifiedXpeachCloudAccount(
+                    repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+                    repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
                         cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                             cloudUserId = "cloud_user_A",
                             ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -1480,7 +1480,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 """{"ok":true,"data":{"auth_version":2,"user":{"cloud_user_id":"cloud_user_B"}}}"""
             }
         }
-        val midSwitchSync = repo.syncWithCampusCloud()
+        val midSwitchSync = repo.syncOrchestrator.syncWithCampusCloud()
         org.junit.Assert.assertTrue("Mid-sync switch must reject stale write", midSwitchSync.isFailure)
         org.junit.Assert.assertTrue(
             dao.getLibraryBookingPlansSnapshot().none { it.cloudJobId == "job_B_late" }
@@ -1552,8 +1552,8 @@ class BookingDispatchExclusiveClaimDaoTest {
     fun engineSwitchCoordinatesStaleFailedChildWithActiveParent() = runBlocking {
         val repo = buildInMemoryTestRepo("switch_stale_failed_parent")
         val jwtA = testCloudJwt("cloud_user_A")
-        repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_A",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -1691,8 +1691,8 @@ class BookingDispatchExclusiveClaimDaoTest {
         val repo = buildInMemoryTestRepo("cas_restore_handoff")
         val jwtA = testCloudJwt("cloud_user_A")
         val jwtB = testCloudJwt("cloud_user_B")
-        repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_A",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -1777,8 +1777,8 @@ class BookingDispatchExclusiveClaimDaoTest {
                 method == "POST" && url.endsWith("/api/v1/reservation-plans") -> {
                     // User switches A -> B while waiting for Cloud response!
                     kotlinx.coroutines.runBlocking {
-                        repo.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
-                        repo.saveVerifiedXpeachCloudAccount(
+                        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
+                        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
                             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                                 cloudUserId = "cloud_user_B",
                                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -1856,7 +1856,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         // 8a: Independent Student B (20240002) runs LOCAL_DEVICE FIRE on 2026-11-29 (with no library token so it reaches token check AFTER conflictSameDay!)
         // If A's record falsely blocked B, B would become RESULT_UNKNOWN with "检测到同一学号/账号在同日存在另一笔有效或待核对的预约任务"!
         // Because B is isolated from A, B passes conflictSameDay and fails pre-dispatch as FAILED (no library session), NEVER RESULT_UNKNOWN!
-        repo.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
         dao.upsertLibraryBookingPlan(
             LibraryBookingPlanEntity(
                 id = "plan_fire_B_local",
@@ -1904,7 +1904,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // 8b: SAME Student (20240001) under a different cloud account (cloud_user_B) runs LOCAL_DEVICE FIRE on 2026-11-29 -> MUST be blocked by conflictSameDay!
-        repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
         dao.upsertLibraryBookingPlan(
             LibraryBookingPlanEntity(
                 id = "plan_fire_same_stu_cross_cloud",
@@ -1986,8 +1986,8 @@ class BookingDispatchExclusiveClaimDaoTest {
         val repo = buildInMemoryTestRepo("same_cloud_stu_switch_p1")
         val jwtC = testCloudJwt("cloud_user_C")
 
-        repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_C",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -2037,7 +2037,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // Switch school student A -> B while keeping Cloud account C unchanged!
-        repo.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
 
         // Seed B's own unsynced plan on 2026-11-30 so we also test same-date A vs B coexistence
         dao.upsertLibraryBookingPlan(
@@ -2160,7 +2160,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             """.trimIndent()
         }
 
-        val syncRes = repo.syncWithCampusCloud()
+        val syncRes = repo.syncOrchestrator.syncWithCampusCloud()
         org.junit.Assert.assertTrue("Sync on C+B should succeed: ${syncRes.exceptionOrNull()}", syncRes.isSuccess)
 
         // 1) A's existing row MUST keep ownerStudentId = "20240001" (NEVER re-attributed to "20240002"!)
@@ -2187,7 +2187,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         org.junit.Assert.assertTrue(visibleWhileB.any { it.cloudJobId == "job_C_sameDate_B" })
 
         // 4) Switch back B -> A on same Cloud account C: A sees its preserved jobs ("job_C_stuA_01" & "job_C_sameDate_A") intact!
-        repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
         val visibleBackOnA = repo.libraryBookingPlanRepository.libraryBookingPlansFlow.first()
         org.junit.Assert.assertTrue(visibleBackOnA.any { it.cloudJobId == jobIdA && it.externalBookingId == "bk_C_A_01" })
         org.junit.Assert.assertTrue(visibleBackOnA.any { it.cloudJobId == "job_C_sameDate_A" && it.externalBookingId == "bk_sameDate_A" })
@@ -2397,8 +2397,8 @@ class BookingDispatchExclusiveClaimDaoTest {
             dao.getLibraryBookingPlansSnapshot().forEach { dao.deleteLibraryBookingPlan(it.id) }
             val repo = buildInMemoryTestRepo("multi_job_1to1_$orderIdx")
             val jwt = testCloudJwt("cloud_user_same")
-            repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
-            repo.saveVerifiedXpeachCloudAccount(
+            repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+            repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
                 cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                     cloudUserId = "cloud_user_same",
                     ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -2602,7 +2602,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             }
 
             // First sync
-            val sync1 = repo.syncWithCampusCloud()
+            val sync1 = repo.syncOrchestrator.syncWithCampusCloud()
             org.junit.Assert.assertTrue("Sync 1 (reverse=$reverseOrder) failed: ${sync1.exceptionOrNull()}", sync1.isSuccess)
 
             val snapAfter1 = dao.getLibraryBookingPlansSnapshot()
@@ -2622,7 +2622,7 @@ class BookingDispatchExclusiveClaimDaoTest {
 
             // Repeated sync idempotency: row IDs and total count remain identical!
             val idsAfter1 = snapAfter1.map { it.id to it.cloudJobId }.toSet()
-            val sync2 = repo.syncWithCampusCloud()
+            val sync2 = repo.syncOrchestrator.syncWithCampusCloud()
             org.junit.Assert.assertTrue(sync2.isSuccess)
             val snapAfter2 = dao.getLibraryBookingPlansSnapshot()
             assertEquals(idsAfter1, snapAfter2.map { it.id to it.cloudJobId }.toSet())
@@ -2973,7 +2973,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             .encodeToString("""{"sub":"cloud_user_topup","exp":4102444800}""".toByteArray())
         val jwt = "ctseal1:$header.$payload.sig"
 
-        repo.saveAuthorizedSyncCredentials("20240088", "pw_88", "2026", "3")
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240088", "pw_88", "2026", "3")
         var walletQueried = 0
         repo.cloudHttpTransportForTest = { method, url, _, _, _ ->
             when {
@@ -2997,7 +2997,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         }
 
         // Initial local binding has cached balance = 0L (e.g. before user topped up on XPeach SSO)
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_topup",
                 ssoIssuer = "https://sso.xpeach.codes",
@@ -3038,7 +3038,7 @@ class BookingDispatchExclusiveClaimDaoTest {
     fun cloudPlanPriceDrift409SurfacesReconfirmExceptionAndRestoresLocalPlan() = runBlocking {
         val repo = buildInMemoryTestRepo("price_drift_reconfirm")
         val jwtA = testCloudJwt("cloud_user_A")
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_A",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -3125,7 +3125,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         balanceMicropeach: Long = 50_000L,
         accessToken: String? = null
     ) = runBlocking {
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = cloudUserId,
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -3571,7 +3571,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             }
         }
 
-        val syncRes = repo.syncWithCampusCloud()
+        val syncRes = repo.syncOrchestrator.syncWithCampusCloud()
         org.junit.Assert.assertTrue("sync must succeed: ${syncRes.exceptionOrNull()}", syncRes.isSuccess)
         val merged = dao.getLibraryBookingPlanById(created.id)!!
         assertEquals(
@@ -3748,7 +3748,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             }
         }
         saveTestCloudAccount(repo, "cloud_user_A", accessToken = expiredTestCloudJwt("cloud_user_A"))
-        val result = repo.syncWithCampusCloud()
+        val result = repo.syncOrchestrator.syncWithCampusCloud()
         org.junit.Assert.assertTrue("隔离同步应成功：${result.exceptionOrNull()}", result.isSuccess)
         org.junit.Assert.assertTrue("必须实际触发登录刷新", refreshUrls.isNotEmpty())
         org.junit.Assert.assertTrue("不能把刷新凭据发往默认云地址：$refreshUrls",
@@ -3783,7 +3783,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 else -> """{"ok":true,"data":{"auth_version":1,"user":{"cloud_user_id":"cloud_user_A"},"school_bindings":[],"consents":[]}}"""
             }
         }
-        org.junit.Assert.assertTrue(repo.syncWithCampusCloud().isFailure)
+        org.junit.Assert.assertTrue(repo.syncOrchestrator.syncWithCampusCloud().isFailure)
         assertEquals("换址后旧同步不得进入新会话的刷新", 0, refreshCalls)
         assertEquals("不能携新会话令牌重发旧地址请求", 1, syncPosts)
     }

@@ -264,7 +264,7 @@ class AutomationRuntime private constructor(
             instance?.takeIf { AccountBackgroundScope.from(it.session) == expected }?.let { return@synchronized it }
             AutomationRuntime(context.applicationContext, session, homeRefreshPort).also {
                 instance = it
-                session.repository.registerBeforeWipeHook("automation_runtime_wipe") {
+                session.repository.profileDataWiper.registerBeforeWipeHook("automation_runtime_wipe") {
                     AutomationRuntimeCoordinator.cancelAll(context.applicationContext, expected)
                 }
                 AutomationRuntimeCoordinator.schedulePeriodic(context.applicationContext, expected)
@@ -324,7 +324,7 @@ private class RepositoryDataFreshnessPort(
         return resolveAcademicDataFreshnessEpochMs(
             prefs = prefs,
             currentTermId = currentTermId,
-            importAudits = repository.importAuditsFlow.first()
+            importAudits = repository.timetableRepository.importAuditsFlow.first()
         )
     }
 }

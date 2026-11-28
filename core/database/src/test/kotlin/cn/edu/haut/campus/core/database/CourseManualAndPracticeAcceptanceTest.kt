@@ -222,7 +222,7 @@ class CourseManualAndPracticeAcceptanceTest {
         val ruleCount = dao.getRulesSnapshot().size
 
         // 模拟权威重同步返回同一门待定实践课：已排课的 sourceKey 不得再次进入待定列表
-        repo.applyLiveSyncData(
+        repo.syncOrchestrator.applyLiveSyncData(
             HautLiveSyncResult(
                 termId = term.id,
                 studentProfile = null,
@@ -361,7 +361,7 @@ class CourseManualAndPracticeAcceptanceTest {
             occurrences = listOf(valid, OccurrenceRule(DayOfWeek.THURSDAY, 5, 8, setOf(15), "工程中心B"))
         )
         val ruleCount = dao.getRulesSnapshot().size
-        repo.applyLiveSyncData(
+        repo.syncOrchestrator.applyLiveSyncData(
             HautLiveSyncResult(
                 termId = term.id,
                 studentProfile = null,

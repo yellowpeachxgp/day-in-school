@@ -162,32 +162,17 @@ class CampusRepositoryW005c7AcademicSyncCharacterizationTest {
     )
 
     @Test
-    fun w005c7_academic_sync_facade_api_shape_snapshot() {
-        val declaredNames = CampusRepository::class.java.declaredMethods.map { it.name }.toSet()
-        fun hasSourceApiName(sourceName: String): Boolean =
-            declaredNames.any { it == sourceName || it.startsWith(sourceName + "-") }
-
-        val missing = listOf(
-            "setAutoSyncEnabled",
-            "saveAuthorizedSyncCredentials",
-            "applyLiveSyncData",
-            "performDynamicAcademicSync"
-        ).filterNot(::hasSourceApiName)
-        assertEquals("教务同步公开实例方法不得减少", emptyList<String>(), missing)
-    }
-
-    @Test
     fun w005c7_credential_rotation_isolates_previous_student_local_plan() = runBlocking {
         val fixture = buildRepo("credential_rotation")
         try {
             val repo = fixture.repository
             val dao = database.cloudAndParcelDao()
-            repo.saveAuthorizedSyncCredentials("20240001", "pw-a", "2026", "3")
+            repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw-a", "2026", "3")
             val firstAccountId = fixture.dataStore.data.first()[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]
             assertNotNull(firstAccountId)
             dao.upsertLibraryBookingPlan(bookingPlan("20240001"))
 
-            repo.saveAuthorizedSyncCredentials("20240002", "pw-b", "2026", "3")
+            repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240002", "pw-b", "2026", "3")
             val prefs = fixture.dataStore.data.first()
             val secondAccountId = prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]
             assertNotNull(secondAccountId)
@@ -251,7 +236,7 @@ class CampusRepositoryW005c7AcademicSyncCharacterizationTest {
                 prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] = System.currentTimeMillis()
             }
 
-            val skipped = repo.performDynamicAcademicSync(force = false)
+            val skipped = repo.syncOrchestrator.performDynamicAcademicSync(force = false)
             assertNull("近窗口内 force=false 必须在迁移后按原门禁跳过", skipped)
 
             val prefs = fixture.dataStore.data.first()
@@ -290,7 +275,7 @@ class CampusRepositoryW005c7AcademicSyncCharacterizationTest {
                 rawRoom = "W111"
             )
 
-            repo.applyLiveSyncData(
+            repo.syncOrchestrator.applyLiveSyncData(
                 HautLiveSyncResult(
                     termId = targetTermId,
                     studentProfile = null,
@@ -325,10 +310,10 @@ class CampusRepositoryW005c7AcademicSyncCharacterizationTest {
         val fixture = buildRepo("auto_sync_disabled")
         try {
             val repo = fixture.repository
-            repo.saveAuthorizedSyncCredentials("20240001", "pw-a", "2026", "3")
-            repo.setAutoSyncEnabled(false)
+            repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw-a", "2026", "3")
+            repo.syncOrchestrator.setAutoSyncEnabled(false)
 
-            val result = repo.performDynamicAcademicSync(force = false)
+            val result = repo.syncOrchestrator.performDynamicAcademicSync(force = false)
             assertNull(result)
             val prefs = fixture.dataStore.data.first()
             assertEquals(false, prefs[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED])

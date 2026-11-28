@@ -58,7 +58,7 @@ class LegacyRestoreReviewJournalStoreTest {
                 fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first().map { it.id }
             )
 
-            fixture.repository.wipeAllPersonalData()
+            fixture.repository.profileDataWiper.wipeAllPersonalData()
 
             assertNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.LEGACY_RESTORE_REVIEW_JOURNAL_JSON])
             assertTrue(fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first().isEmpty())

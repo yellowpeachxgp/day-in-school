@@ -28,7 +28,7 @@ internal class CloudIdentityDormPort(
     private val repository: CloudIdentityRepository,
 ) : DormCloudIdentityPort {
     override suspend fun snapshot(): CampusRepository.CloudIdentitySessionSnapshot? =
-        repository.snapshotCloudIdentitySession()
+        repository.cloudIdentityRepository.snapshotCloudIdentitySession()
 
     override suspend fun resolveAccessToken(snapshot: CampusRepository.CloudIdentitySessionSnapshot): String =
         repository.resolveCommunityAccessToken(snapshot)

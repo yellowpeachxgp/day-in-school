@@ -178,8 +178,8 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
     fun `unbound identity snapshot is null and wallet refresh is null`() = runBlocking {
         val repo = buildInMemoryTestRepo("unbound")
         inertTransport(repo)
-        assertNull(repo.snapshotCloudIdentitySession())
-        assertNull(repo.refreshXpeachWalletBalance())
+        assertNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
+        assertNull(repo.cloudIdentityRepository.refreshXpeachWalletBalance())
         assertNull(dao.getCloudIdentityBindingSnapshot())
         repo.cloudHttpTransportForTest = null
     }
@@ -189,7 +189,7 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
         val repo = buildInMemoryTestRepo("save_binding")
         inertTransport(repo)
         val jwt = testCloudJwt("cloud_user_A")
-        val entity = repo.saveVerifiedXpeachCloudAccount(
+        val entity = repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             loginProfile("cloud_user_A", jwt, displayName = "   ")
         )
         assertEquals("空白 displayName 必须回退 ssoSubject", "sub_cloud_user_A", entity.displayName)
@@ -203,11 +203,11 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
         val sealedRt = prefs[CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN].orEmpty()
         assertTrue("访问令牌必须密封落盘", sealedAt.startsWith("ctseal1:"))
         assertTrue("刷新令牌必须密封落盘", sealedRt.startsWith("ctseal1:"))
-        val snapshot = repo.snapshotCloudIdentitySession()!!
+        val snapshot = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!
         assertEquals("cloud_user_A", snapshot.cloudUserId)
         assertEquals("sub_cloud_user_A", snapshot.ssoSubject)
         assertTrue(snapshot.generation > 0L)
-        assertTrue(repo.isCloudIdentitySnapshotCurrent(snapshot))
+        assertTrue(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(snapshot))
         repo.cloudHttpTransportForTest = null
     }
 
@@ -216,10 +216,10 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
         val repo = buildInMemoryTestRepo("relogin_bump")
         inertTransport(repo)
         val jwt = testCloudJwt("cloud_user_A")
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwt))
-        val g1 = repo.snapshotCloudIdentitySession()!!.generation
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwt, peach = 70_000L))
-        val g2 = repo.snapshotCloudIdentitySession()!!.generation
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwt))
+        val g1 = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwt, peach = 70_000L))
+        val g2 = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation
         assertTrue("同号重登必须推进世代: g1=$g1 g2=$g2", g2 > g1)
         repo.cloudHttpTransportForTest = null
     }
@@ -229,7 +229,7 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
         val repo = buildInMemoryTestRepo("unlink_scrub")
         inertTransport(repo)
         val jwt = testCloudJwt("cloud_user_A")
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwt))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwt))
         dataStore.edit {
             it[CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS] = "p1,p2"
             it[CampusRepositoryPrefKeys.MOMENTS_MY_BOOK_IDS] = "b1"
@@ -237,9 +237,9 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
             it[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS] = "f1"
             it[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_BOOK_IDS] = "fb1"
         }
-        repo.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
         assertNull(dao.getCloudIdentityBindingSnapshot())
-        assertNull(repo.snapshotCloudIdentitySession())
+        assertNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
         val after = dataStore.data.first()
         assertNull(after[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN])
         assertNull(after[CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN])
@@ -256,13 +256,13 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
         val repo = buildInMemoryTestRepo("unlink_plans")
         inertTransport(repo)
         val jwt = testCloudJwt("cloud_user_A")
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwt))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwt))
         dao.upsertLibraryBookingPlan(cloudPlan("plan_armed", "cloud_user_A", "ARMED"))
         dao.upsertLibraryBookingPlan(cloudPlan("plan_executing", "cloud_user_A", "EXECUTING"))
         dao.upsertLibraryBookingPlan(cloudPlan("plan_confirmed", "cloud_user_A", "CONFIRMED"))
         dao.upsertLibraryBookingPlan(cloudPlan("plan_foreign", "cloud_user_B", "ARMED"))
 
-        repo.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
 
         val armed = dao.getLibraryBookingPlanById("plan_armed")!!
         assertEquals("CANCELLED", armed.status)
@@ -291,12 +291,12 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
         val repo = buildInMemoryTestRepo("unlink_offline")
         inertTransport(repo)
         val jwt = testCloudJwt("cloud_user_A")
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwt))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwt))
         repo.cloudHttpTransportForTest = { _, _, _, _, _ -> throw java.io.IOException("offline") }
         dao.upsertLibraryBookingPlan(cloudPlan("plan_real_job", "cloud_user_A", "ARMED", cloudJobId = "srv_job_9"))
         dao.upsertLibraryBookingPlan(cloudPlan("plan_cjob", "cloud_user_A", "ARMED", cloudJobId = "cjob_local"))
 
-        repo.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
 
         val realJob = dao.getLibraryBookingPlanById("plan_real_job")!!
         assertEquals("RESULT_UNKNOWN", realJob.status)
@@ -315,13 +315,13 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
         inertTransport(repo)
         val jwtA = testCloudJwt("cloud_user_A")
         val jwtB = testCloudJwt("cloud_user_B")
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA))
         dao.upsertLibraryBookingPlan(cloudPlan("plan_a_armed", "cloud_user_A", "ARMED"))
         dao.upsertLibraryBookingPlan(cloudPlan("plan_a_cjob", "cloud_user_A", "ARMED", cloudJobId = "cjob_loc"))
         dao.upsertLibraryBookingPlan(cloudPlan("plan_a_executing", "cloud_user_A", "EXECUTING"))
         dao.upsertLibraryBookingPlan(cloudPlan("plan_a_confirmed", "cloud_user_A", "CONFIRMED"))
 
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_B", jwtB))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_B", jwtB))
 
         // 测试装配下假传输跳过联网登出确认：真实云端排队任务按"离线切换"分支隔离待核对
         val armed = dao.getLibraryBookingPlanById("plan_a_armed")!!
@@ -349,13 +349,13 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
     fun `student switch isolates local plans with exact diagnostic messages`() = runBlocking {
         val repo = buildInMemoryTestRepo("switch_student")
         inertTransport(repo)
-        repo.saveAuthorizedSyncCredentials("2021001", "pw-a", "2021", "1")
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("2021001", "pw-a", "2021", "1")
         dao.upsertLibraryBookingPlan(localPlan("local_armed", "2021001", "ARMED"))
         dao.upsertLibraryBookingPlan(localPlan("local_executing", "2021001", "EXECUTING"))
         dao.upsertLibraryBookingPlan(localPlan("local_confirmed", "2021001", "CONFIRMED"))
         dao.upsertLibraryBookingPlan(localPlan("local_other", "2021999", "ARMED"))
 
-        repo.saveAuthorizedSyncCredentials("2021002", "pw-b", "2021", "1")
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("2021002", "pw-b", "2021", "1")
 
         val armed = dao.getLibraryBookingPlanById("local_armed")!!
         assertEquals("CANCELLED", armed.status)
@@ -379,8 +379,8 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
         val repo = buildInMemoryTestRepo("visibility")
         inertTransport(repo)
         val jwtA = testCloudJwt("cloud_user_A")
-        repo.saveAuthorizedSyncCredentials("2021001", "pw-a", "2021", "1")
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA))
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("2021001", "pw-a", "2021", "1")
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA))
         dao.upsertLibraryBookingPlan(cloudPlan("vis_mine", "cloud_user_A", "ARMED", ownerStudentId = "2021001"))
         dao.upsertLibraryBookingPlan(cloudPlan("vis_other_stu", "cloud_user_A", "ARMED", ownerStudentId = "2021999"))
         dao.upsertLibraryBookingPlan(cloudPlan("vis_foreign", "cloud_user_B", "ARMED", ownerStudentId = "2021001"))

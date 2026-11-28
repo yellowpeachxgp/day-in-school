@@ -494,7 +494,7 @@ class FocusCoordinator private constructor(
 
     init {
         FocusNotificationFactory.ensureChannel(appContext)
-        repository.registerBeforeWipeHook("focus_coordinator_hook") {
+        repository.profileDataWiper.registerBeforeWipeHook("focus_coordinator_hook") {
             clearAllFocusData()
         }
     }

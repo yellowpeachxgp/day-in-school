@@ -26,7 +26,7 @@ internal class CloudIdentityFacilityRadarPort(
     private val repository: CloudIdentityRepository,
 ) : FacilityRadarCloudIdentityPort {
     override suspend fun snapshot(): CampusRepository.CloudIdentitySessionSnapshot? =
-        repository.snapshotCloudIdentitySession()
+        repository.cloudIdentityRepository.snapshotCloudIdentitySession()
 
     override suspend fun resolveAccessToken(snapshot: CampusRepository.CloudIdentitySessionSnapshot): String =
         repository.resolveCommunityAccessToken(snapshot)

@@ -3,67 +3,23 @@ package cn.edu.haut.campus.core.database
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import cn.edu.haut.campus.core.academic.HautLiveSyncResult
-import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
-import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.CloudSyncSnapshotResult
 import cn.edu.haut.campus.core.campusservices.CloudTokenSecureVault
-import cn.edu.haut.campus.core.campusservices.LibraryRegionSeatsSnapshot
-import cn.edu.haut.campus.core.campusservices.LibrarySeatActionOutcome
-import cn.edu.haut.campus.core.campusservices.LibrarySeatActionType
-import cn.edu.haut.campus.core.campusservices.LibrarySeatOverviewSnapshot
-import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionSnapshot
-import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionVault
-import cn.edu.haut.campus.core.campusservices.LibraryStudyRegionItem
-import cn.edu.haut.campus.core.campusservices.OnlineUtilityRoomSnapshot
 import cn.edu.haut.campus.core.campusservices.SchoolWebSessionManager
-import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
-import cn.edu.haut.campus.core.campusservices.UtilityAccountReadResult
 import cn.edu.haut.campus.core.campusservices.UtilityAccountSecureStore
-import cn.edu.haut.campus.core.campusservices.UtilityDailySample
 import cn.edu.haut.campus.core.campusservices.WanxiaoUtilityClient
-import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
 import cn.edu.haut.campus.core.campusservices.XiaomiAccountSecureVault
-import cn.edu.haut.campus.core.campusservices.XiaomiApiSimpleResult
-import cn.edu.haut.campus.core.campusservices.XiaomiSyncSummary
-import cn.edu.haut.campus.core.campusservices.XiaomiTrackPoint
 import cn.edu.haut.campus.core.domain.SchoolDirectory
-import cn.edu.haut.campus.core.model.Building
-import cn.edu.haut.campus.core.model.BuildingAlias
-import cn.edu.haut.campus.core.model.CalendarOverride
-import cn.edu.haut.campus.core.model.Course
-import cn.edu.haut.campus.core.model.CourseScheduleRule
-import cn.edu.haut.campus.core.model.CourseSource
-import cn.edu.haut.campus.core.model.ExamScheduleItem
-import cn.edu.haut.campus.core.model.FocusSessionDomain
-import cn.edu.haut.campus.core.model.GradeAttempt
-import cn.edu.haut.campus.core.model.ImportAudit
-import cn.edu.haut.campus.core.model.ImportCourseCandidate
-import cn.edu.haut.campus.core.model.ImportDiffPreview
-import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.core.model.OccurrenceOverride
-import cn.edu.haut.campus.core.model.PeriodTime
-import cn.edu.haut.campus.core.model.ReminderEventOverride
-import cn.edu.haut.campus.core.model.ReminderGlobalConfig
-import cn.edu.haut.campus.core.model.ReminderTaskDomain
 import cn.edu.haut.campus.core.model.StudentProfile
-import cn.edu.haut.campus.core.model.Term
-import cn.edu.haut.campus.core.model.UtilityMeterDomain
-import cn.edu.haut.campus.core.model.UtilityOnlineRoomDomain
-import cn.edu.haut.campus.core.model.UtilityReadingDomain
-import cn.edu.haut.campus.core.model.WidgetInstanceConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.math.BigDecimal
-import java.time.DayOfWeek
-import java.time.LocalDate
 import java.time.ZoneId
 
 @Deprecated(
@@ -173,7 +129,7 @@ class CampusRepository internal constructor(
     )
     private val parcelHubRuntimePort = object : ParcelHubRuntimePort {
         override fun launchCloudSync() {
-            repoScope.launch { runCatching { syncWithCampusCloud() } }
+            repoScope.launch { runCatching { syncOrchestrator.syncWithCampusCloud() } }
         }
     }
     val parcelHubRepository = ParcelHubRepository(
@@ -198,7 +154,7 @@ class CampusRepository internal constructor(
             passwordPlain: String,
             xnm: String,
             xqm: String
-        ) = this@CampusRepository.saveAuthorizedSyncCredentials(
+        ) = syncOrchestrator.saveAuthorizedSyncCredentials(
             studentId = studentId,
             passwordPlain = passwordPlain,
             xnm = xnm,
@@ -218,10 +174,10 @@ class CampusRepository internal constructor(
             get() = this@CampusRepository.campusServicesRepository.preferencesFlow
 
         override fun launchCloudSync() {
-            repoScope.launch { runCatching { syncWithCampusCloud() } }
+            repoScope.launch { runCatching { syncOrchestrator.syncWithCampusCloud() } }
         }
 
-        override suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = this@CampusRepository.syncWithCampusCloud()
+        override suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = syncOrchestrator.syncWithCampusCloud()
         override fun cloudHttpTransportForTest(): CloudHttpTransportForTest? = this@CampusRepository.cloudHttpTransportForTest
         override suspend fun wipeCommunityCacheForCloudIdentityChange() =
             CommunityCacheWipeRegistration.wipeProfile(appContext.filesDir, accountProfile.id)
@@ -252,7 +208,7 @@ class CampusRepository internal constructor(
         override fun requireActiveSession() =
             this@CampusRepository.requireActiveSession()
     }
-    internal val syncOrchestrator: SyncOrchestrator = SyncOrchestrator(
+    val syncOrchestrator: SyncOrchestrator = SyncOrchestrator(
         environment = repositoryEnvironment,
         appContext = appContext,
         cloudIdentityRepository = cloudIdentityRepository,
@@ -326,16 +282,7 @@ class CampusRepository internal constructor(
             timetableRepository.occurrenceWriteContext.occurrenceCommandWriteProgressHook = value
         }
 
-    var onBeforeWipePersonalDataHook: (suspend () -> Unit)?
-        get() = profileDataWiper.onBeforeWipePersonalDataHook
-        set(value) {
-            profileDataWiper.onBeforeWipePersonalDataHook = value
-        }
-
-    fun registerBeforeWipeHook(key: String, hook: suspend () -> Unit) =
-        profileDataWiper.registerBeforeWipeHook(key, hook)
-
-    private val profileDataWiper = ProfileDataWiper(
+    val profileDataWiper = ProfileDataWiper(
         appContext = appContext,
         accountProfileId = accountProfile.id,
         database = database,
@@ -354,7 +301,7 @@ class CampusRepository internal constructor(
     )
 
     init {
-        registerBeforeWipeHook("campus_services_account_and_web_wipe") {
+        profileDataWiper.registerBeforeWipeHook("campus_services_account_and_web_wipe") {
             runCatching { utilityAccountStore.wipeAll() }
             runCatching { librarySeatSessionVault.clear() }
             runCatching { xiaomiAccountVault.saveAccounts(emptyList()) }
@@ -364,9 +311,6 @@ class CampusRepository internal constructor(
             runCatching { profileDataWiper.sanitizePersistedNullLiteralsForFacade(sanitizeBookingPlanWriteHookForTest) }
         }
     }
-
-    val importAuditsFlow: Flow<List<ImportAudit>> =
-        dao.observeImportAudits().map { list -> list.map { it.toDomain() } }
 
     private suspend fun notifyScheduleOrPolicyChanged(reason: String) {
         runCatching { onScheduleOrPolicyChangedListener?.invoke(reason) }
@@ -485,51 +429,7 @@ class CampusRepository internal constructor(
         val selectedMoves: List<SelectedMove> = emptyList()
     )
 
-    /**
-     * 旧兼容适配器（R5 起保守 no-op）；行为委托 TimetableRepository，语义不变。
-     */
-    @Deprecated(
-        "模糊选择已于 R5 废止：改用 executeRestoreCommand(RestoreCommand) 提交点击时冻结的完整不可变命令"
-    )
-
-    suspend fun setAutoSyncEnabled(enabled: Boolean) =
-        syncOrchestrator.setAutoSyncEnabled(enabled)
-
-    suspend fun saveAuthorizedSyncCredentials(
-        studentId: String,
-        passwordPlain: String,
-        xnm: String,
-        xqm: String
-    ) = syncOrchestrator.saveAuthorizedSyncCredentials(
-        studentId = studentId,
-        passwordPlain = passwordPlain,
-        xnm = xnm,
-        xqm = xqm
-    )
-
-    /**
-     * 应用全部实时教务同步数据。实现已迁至 SyncOrchestrator，门面仅立即委托。
-     */
-    suspend fun applyLiveSyncData(
-        syncData: HautLiveSyncResult,
-        overwriteUserConflicts: Boolean = false
-    ) = syncOrchestrator.applyLiveSyncData(syncData, overwriteUserConflicts)
-
-    /**
-     * 后台或一键动态刷新。实现已迁至 SyncOrchestrator，门面仅立即委托。
-     */
-    suspend fun performDynamicAcademicSync(force: Boolean = false): Result<HautLiveSyncResult>? =
-        syncOrchestrator.performDynamicAcademicSync(force)
-
-    /**
-     * 完全清除本地个人课程、成绩、导入审计、水电账号与历史、自习专注及学校网页会话（保留公开的校区建筑字典与节次模板）。
-     */
-    suspend fun wipeAllPersonalData() =
-        profileDataWiper.wipeAllPersonalData()
-
     // --- XPEACH SSO Cloud Account & Wallet Binding (Optional; Zero-SSO Local Mode Preserved) ---
-    val cloudIdentityBindingFlow: Flow<CloudIdentityBindingEntity?> =
-        cloudAndParcelDao.observeCloudIdentityBinding()
 
     /**
      * 云身份会话快照：请求开始时捕获 (profileId, cloudUserId, generation, apiBase, token subject)，
@@ -542,14 +442,6 @@ class CampusRepository internal constructor(
         val apiBaseUrl: String,
         val ssoSubject: String
     )
-
-    /** 统一快照读取入口：身份锁内原子读取 (binding, generation, apiBase)。实现已迁至 CloudIdentityRepository，门面仅委托。 */
-    suspend fun snapshotCloudIdentitySession(): CloudIdentitySessionSnapshot? =
-        cloudIdentityRepository.snapshotCloudIdentitySession()
-
-    /** 提交云委托/写回前的即时复核：切号、解绑、同号重登、换 base-url 一律视为已失效。实现已迁至 CloudIdentityRepository，门面仅委托。 */
-    suspend fun isCloudIdentitySnapshotCurrent(snapshot: CloudIdentitySessionSnapshot): Boolean =
-        cloudIdentityRepository.isCloudIdentitySnapshotCurrent(snapshot)
 
     @Volatile
     internal var cloudHttpTransportForTest: ((String, String, String?, String?, Map<String, String>) -> String)? = null
@@ -576,27 +468,6 @@ class CampusRepository internal constructor(
             libraryBookingPlanRepository.cloudSubmitRetryBarrierHookForTest = value
         }
 
-    suspend fun saveVerifiedXpeachCloudAccount(
-        profile: cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
-    ): CloudIdentityBindingEntity =
-        cloudIdentityRepository.saveVerifiedXpeachCloudAccount(profile)
-
-    suspend fun refreshXpeachWalletBalance(): Double? =
-        cloudIdentityRepository.refreshXpeachWalletBalance()
-
-    /**
-     * 与 https://campus.yellowpeachxgp.com 双向同步。实现已迁至 SyncOrchestrator，门面仅立即委托。
-     */
-    suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> =
-        syncOrchestrator.syncWithCampusCloud()
-
-    /** 显式重新确认学校绑定并恢复云端预约计划。实现已迁至 SyncOrchestrator，门面仅立即委托。 */
-    suspend fun reconfirmAndRestoreCloudBookingPlans(): Result<CloudSyncSnapshotResult> =
-        syncOrchestrator.reconfirmAndRestoreCloudBookingPlans()
-
-    suspend fun unlinkXpeachCloudAccountAndRevokeCloudPlans() =
-        cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
-
     // --- Dual-Engine Library Reservation Plans (ADR-005 Dynamic Target T: T-30m / T-5m / T) ---
     private val libraryBookingRuntimePort = object : LibraryBookingRuntimePort {
         override val preferencesFlow: Flow<AppPreferencesState>
@@ -615,7 +486,7 @@ class CampusRepository internal constructor(
             this@CampusRepository.cloudHttpTransportForTest
 
         override suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> =
-            this@CampusRepository.syncWithCampusCloud()
+            syncOrchestrator.syncWithCampusCloud()
     }
 
     val libraryBookingPlanRepository = LibraryBookingPlanRepository(

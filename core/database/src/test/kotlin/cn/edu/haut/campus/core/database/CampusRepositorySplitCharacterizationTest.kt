@@ -59,23 +59,13 @@ class CampusRepositorySplitCharacterizationTest {
             .toSet()
         fun hasSourceApiName(sourceName: String): Boolean =
             declaredNames.any { it == sourceName || it.startsWith(sourceName + "-") }
+        // W0-05 压缩批终态：纯委托全部删除后的压缩公开表面。
+        // 本清单从「拆分期冻结脚手架」转为「压缩表面回归守卫」——
+        // 门面剩余公开实例方法只有会话守卫，其余能力一律直连领域 Repository。
         val expectedPublicMethods = listOf(
-            "requireActiveSession",
-            "registerBeforeWipeHook",
-            "setAutoSyncEnabled",
-            "saveAuthorizedSyncCredentials",
-            "applyLiveSyncData",
-            "performDynamicAcademicSync",
-            "wipeAllPersonalData",
-            "snapshotCloudIdentitySession",
-            "isCloudIdentitySnapshotCurrent",
-            "saveVerifiedXpeachCloudAccount",
-            "refreshXpeachWalletBalance",
-            "syncWithCampusCloud",
-            "reconfirmAndRestoreCloudBookingPlans",
-            "unlinkXpeachCloudAccountAndRevokeCloudPlans"
+            "requireActiveSession"
         )
-        assertEquals(14, expectedPublicMethods.distinct().size)
+        assertEquals(1, expectedPublicMethods.distinct().size)
         val missingMethods = expectedPublicMethods.filterNot { hasSourceApiName(it) }
         assertEquals("CampusRepository 公开实例方法不得减少", emptyList<String>(), missingMethods)
 
@@ -89,10 +79,19 @@ class CampusRepositorySplitCharacterizationTest {
             "getSessionGeneration",
             "getOnScheduleOrPolicyChangedListener",
             "setOnScheduleOrPolicyChangedListener",
-            "getOnBeforeWipePersonalDataHook",
-            "setOnBeforeWipePersonalDataHook",
-            "getImportAuditsFlow",
-            "getCloudIdentityBindingFlow"
+            "getExamRepository",
+            "getGradesRepository",
+            "getTermRepository",
+            "getTimetableRepository",
+            "getMomentsRepository",
+            "getCampusServicesRepository",
+            "getParcelHubRepository",
+            "getLibrarySeatRepository",
+            "getCloudIdentityRepository",
+            "getSyncOrchestrator",
+            "getLibraryBookingPlanRepository",
+            "getLibraryBookingExecutionEngine",
+            "getProfileDataWiper"
         )
         val missingAccessors = expectedAccessors.filterNot { it in declaredNames }
         assertEquals("CampusRepository 公开实例属性访问器不得减少", emptyList<String>(), missingAccessors)

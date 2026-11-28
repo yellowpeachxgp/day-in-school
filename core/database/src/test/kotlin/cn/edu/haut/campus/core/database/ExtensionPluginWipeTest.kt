@@ -51,7 +51,7 @@ class ExtensionPluginWipeTest {
         }
 
         ExtensionPluginWipeRegistration.register(fixture.repository, root)
-        fixture.repository.wipeAllPersonalData()
+        fixture.repository.profileDataWiper.wipeAllPersonalData()
 
         db.query("SELECT COUNT(*) FROM installed_extension_plugins").use { cursor ->
             cursor.moveToFirst()

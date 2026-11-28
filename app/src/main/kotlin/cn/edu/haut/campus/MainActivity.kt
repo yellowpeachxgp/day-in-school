@@ -429,7 +429,7 @@ fun HautCampusRootApp(
     // 打开应用时若已绑定教务凭据且开启了自动同步，后台自动静默更新最新课表、期初/期中/期末考试与成绩
     LaunchedEffect(prefs.hasCompletedOnboarding, prefs.autoSyncEnabled, prefs.hasSavedCredentials) {
         if (isHautCampus && prefs.hasCompletedOnboarding && prefs.autoSyncEnabled && prefs.hasSavedCredentials) {
-            val res = repository.performDynamicAcademicSync(force = false)
+            val res = repository.syncOrchestrator.performDynamicAcademicSync(force = false)
             res?.onSuccess {
                 WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
             }
@@ -449,7 +449,7 @@ fun HautCampusRootApp(
                 repository.campusServicesRepository.refreshCampusCommunityContent()
             }
             runCatching {
-                repository.syncWithCampusCloud()
+                repository.syncOrchestrator.syncWithCampusCloud()
             }
             runCatching {
                 repository.campusServicesRepository.performPeriodicUtilitySampleIfEligible()

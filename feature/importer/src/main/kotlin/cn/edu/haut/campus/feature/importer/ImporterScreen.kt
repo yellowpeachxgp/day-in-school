@@ -118,7 +118,7 @@ fun ImporterScreen(
     val rules by repository.timetableRepository.rulesFlow.collectAsState(initial = emptyList())
     val periodTimes by repository.termRepository.periodTimesFlow.collectAsState(initial = emptyList())
     val unscheduledCourses by repository.timetableRepository.unscheduledCoursesFlow.collectAsState(initial = emptyList())
-    val audits by repository.importAuditsFlow.collectAsState(initial = emptyList())
+    val audits by repository.timetableRepository.importAuditsFlow.collectAsState(initial = emptyList())
     val prefs by repository.campusServicesRepository.preferencesFlow.collectAsState(initial = AppPreferencesState())
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0: 统一认证, 1: 网页登录, 2: 文件与 CSV
@@ -324,7 +324,7 @@ fun ImporterScreen(
                                         isSyncing = true
                                         repository.termRepository.selectCurrentTerm(selectedTermId)
                                         statusBanner = "正在同步 $selectedTermId…"
-                                        val res = repository.performDynamicAcademicSync(force = true)
+                                        val res = repository.syncOrchestrator.performDynamicAcademicSync(force = true)
                                         isSyncing = false
                                         res?.onSuccess { syncData ->
                                             WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
@@ -349,7 +349,7 @@ fun ImporterScreen(
 
                                         result.onSuccess { syncData ->
                                             val applied = runCatching {
-                                                repository.applyLiveSyncData(syncData, overwriteUserConflicts = overwriteUserEdits)
+                                                repository.syncOrchestrator.applyLiveSyncData(syncData, overwriteUserConflicts = overwriteUserEdits)
                                             }
                                             if (applied.isFailure) {
                                                 statusBanner = "保存失败，请重试"
@@ -357,11 +357,11 @@ fun ImporterScreen(
                                             }
                                             val credentialFailure = if (rememberForAutoSync) {
                                                 val saved = runCatching {
-                                                    repository.saveAuthorizedSyncCredentials(
+                                                    repository.syncOrchestrator.saveAuthorizedSyncCredentials(
                                                         studentIdInput, plainPwd, selectedXnm, selectedXqm
                                                     )
                                                 }
-                                                repository.setAutoSyncEnabled(saved.isSuccess)
+                                                repository.syncOrchestrator.setAutoSyncEnabled(saved.isSuccess)
                                                 saved.isFailure
                                             } else false
                                             WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
@@ -718,7 +718,7 @@ fun ImporterScreen(
                                                             completedExamTermIds = if (targetExamsComplete) setOf(termId) else emptySet(),
                                                             unscheduledCourses = unscheduled
                                                         )
-                                                        repository.applyLiveSyncData(
+                                                        repository.syncOrchestrator.applyLiveSyncData(
                                                             syncData = syncData,
                                                             overwriteUserConflicts = overwriteUserEdits
                                                         )

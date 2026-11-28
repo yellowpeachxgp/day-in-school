@@ -1522,7 +1522,7 @@ private fun OnboardingAcademicDataSetupStep(
 
                         result.onSuccess { syncData ->
                             val applied = runCatching {
-                                repository.applyLiveSyncData(syncData, overwriteUserConflicts = false)
+                                repository.syncOrchestrator.applyLiveSyncData(syncData, overwriteUserConflicts = false)
                             }
                             if (applied.isFailure) {
                                 isErrorStatus = true
@@ -1530,14 +1530,14 @@ private fun OnboardingAcademicDataSetupStep(
                                 return@onSuccess
                             }
                             val saved = runCatching {
-                                repository.saveAuthorizedSyncCredentials(
+                                repository.syncOrchestrator.saveAuthorizedSyncCredentials(
                                     studentIdInput.trim(),
                                     plainPwd,
                                     selectedXnm,
                                     selectedXqm,
                                 )
                             }
-                            repository.setAutoSyncEnabled(saved.isSuccess)
+                            repository.syncOrchestrator.setAutoSyncEnabled(saved.isSuccess)
                             syncStatusMessage = syncData.syncSummaryText() +
                                 if (saved.isFailure) "\n密码保存失败，已关闭自动同步" else ""
                             repository.campusServicesRepository.completeOnboarding()

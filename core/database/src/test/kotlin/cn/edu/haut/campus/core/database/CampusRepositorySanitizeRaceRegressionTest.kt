@@ -210,8 +210,8 @@ class CampusRepositorySanitizeRaceRegressionTest {
                 "before_write" -> {
                     beforeWrite.complete(Unit)
                     val repo = repoReady.await()
-                    repo.saveAuthorizedSyncCredentials("20240001", "pw-a", "2026", "3")
-                    repo.saveAuthorizedSyncCredentials("20240002", "pw-b", "2026", "3")
+                    repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw-a", "2026", "3")
+                    repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240002", "pw-b", "2026", "3")
                 }
                 "after_write" -> afterWrite.complete(Unit)
             }
