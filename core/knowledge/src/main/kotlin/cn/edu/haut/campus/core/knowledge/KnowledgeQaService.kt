@@ -280,12 +280,16 @@ class KnowledgeQaService(
                     citationIds = emptyList()
                 )
             )
-            insufficient = evidence.isEmpty()
+            insufficient = evidence.none {
+                it.confirmationState == cn.edu.haut.campus.core.textextract.ExtractionConfirmationState.USER_CONFIRMED
+            }
             degraded = true
             invalidCount = 0
         } else {
             segments = parsed.segments
-            insufficient = parsed.insufficientEvidence
+            insufficient = parsed.insufficientEvidence || evidence.none {
+                it.confirmationState == cn.edu.haut.campus.core.textextract.ExtractionConfirmationState.USER_CONFIRMED
+            }
             degraded = parsed.invalidCitationCount > 0
             invalidCount = parsed.invalidCitationCount
         }

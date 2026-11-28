@@ -250,7 +250,7 @@ class KnowledgeQaServiceTest {
         assertTrue(preparation.aiRequest.messages[1].text.contains("待用户确认"))
 
         provider.result = AiResult.Success(
-            text = """{"segments":[{"text":"特征值满足特征方程。","citations":["E1"]}],"insufficient_evidence":true}""",
+            text = """{"segments":[{"text":"特征值满足特征方程。","citations":["E1"]}],"insufficient_evidence":false}""",
             model = "fixture-model",
             finishReason = "stop",
             usage = null
@@ -259,6 +259,7 @@ class KnowledgeQaServiceTest {
         assertEquals(KnowledgeQaSegmentKind.MODEL_SUPPLEMENT, result.answer.segments.single().kind)
         assertTrue(result.answer.segments.single().citationIds.isEmpty())
         assertEquals(1, result.answer.invalidCitationCount)
+        assertTrue("没有已确认证据时必须由客户端强制标不足", result.answer.insufficientEvidence)
     }
 
     @Test
