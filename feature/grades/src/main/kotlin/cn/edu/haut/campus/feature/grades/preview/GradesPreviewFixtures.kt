@@ -121,9 +121,16 @@ object GradesPreviewFixtures {
         officialGpaNote = "预览教务汇总口径"
     )
 
+    private val alignedTermContext = TermContext(
+        viewingTermId = previewTerm.id,
+        naturalTermId = previewTerm.id,
+        isLockedByUser = false
+    )
+
     private val contentState = GradesUiState(
         status = GradesScreenStatus.CONTENT,
         currentTerm = previewTerm,
+        termContext = alignedTermContext,
         attempts = previewAttempts,
         examSchedules = previewExams,
         courses = emptyList(),
