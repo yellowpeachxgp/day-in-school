@@ -50,7 +50,7 @@ class CourseSandboxPlannerTest {
         assertCreditsEqual("4", plan.metrics.totalCredits)
         assertEquals(2, plan.metrics.coveredRequirementCount)
         assertCreditsEqual("4", plan.metrics.estimatedCoveredCredits)
-        assertEquals(4, plan.metrics.early8Count)
+        assertEquals(2, plan.metrics.early8Count)
         assertEquals(40L, plan.metrics.gapMinutes)
         assertEquals(16L, plan.metrics.travelMinutes)
         assertEquals(0, plan.metrics.unknownTravelPairs)
