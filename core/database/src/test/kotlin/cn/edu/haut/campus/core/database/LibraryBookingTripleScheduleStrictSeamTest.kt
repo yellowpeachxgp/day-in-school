@@ -270,12 +270,24 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         assertEquals(before, wrongFireAt)
         assertEquals(before, persisted(plan.id))
 
+        val wrongMode = repo.advanceBookingPlanStage(
+            planId = plan.id,
+            stage = TripleScheduleStage.FIRE,
+            nowEpochMillis = plan.fireAtEpochMillis,
+            expectedPlanGeneration = plan.generation,
+            expectedFireAtEpochMillis = plan.fireAtEpochMillis,
+            expectedExecutionMode = BookingExecutionMode.CLOUD_HOSTED.wireName
+        ).getOrThrow()
+        assertEquals(before, wrongMode)
+        assertEquals(before, persisted(plan.id))
+
         val correct = repo.advanceBookingPlanStage(
             planId = plan.id,
             stage = TripleScheduleStage.FIRE,
             nowEpochMillis = plan.fireAtEpochMillis,
             expectedPlanGeneration = plan.generation,
-            expectedFireAtEpochMillis = plan.fireAtEpochMillis
+            expectedFireAtEpochMillis = plan.fireAtEpochMillis,
+            expectedExecutionMode = plan.executionMode
         ).getOrThrow()
         assertEquals("REMINDER_SENT", correct.status)
     }

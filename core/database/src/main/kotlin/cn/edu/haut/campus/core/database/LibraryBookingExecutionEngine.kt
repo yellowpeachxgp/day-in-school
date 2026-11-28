@@ -64,7 +64,8 @@ class LibraryBookingExecutionEngine internal constructor(
         stage: TripleScheduleStage,
         nowEpochMillis: Long = System.currentTimeMillis(),
         expectedPlanGeneration: Int? = null,
-        expectedFireAtEpochMillis: Long? = null
+        expectedFireAtEpochMillis: Long? = null,
+        expectedExecutionMode: String? = null
     ): Result<LibraryBookingPlanEntity> =
         advanceBookingPlanStageInternal(
             planId = planId,
@@ -72,7 +73,8 @@ class LibraryBookingExecutionEngine internal constructor(
             allowCloudExecuteNow = false,
             nowEpochMillis = nowEpochMillis,
             expectedPlanGeneration = expectedPlanGeneration,
-            expectedFireAtEpochMillis = expectedFireAtEpochMillis
+            expectedFireAtEpochMillis = expectedFireAtEpochMillis,
+            expectedExecutionMode = expectedExecutionMode
         )
 
     /**
@@ -102,7 +104,8 @@ class LibraryBookingExecutionEngine internal constructor(
         allowCloudExecuteNow: Boolean,
         nowEpochMillis: Long = System.currentTimeMillis(),
         expectedPlanGeneration: Int? = null,
-        expectedFireAtEpochMillis: Long? = null
+        expectedFireAtEpochMillis: Long? = null,
+        expectedExecutionMode: String? = null
     ): Result<LibraryBookingPlanEntity> = runCatching {
         // repository strict seam：旧 Profile/旧会话持有的仓库对象不得继续推进预约阶段；
         // receiver 另用 withActiveSession 原子校验 profile+generation，二者互为纵深防线。
@@ -110,7 +113,8 @@ class LibraryBookingExecutionEngine internal constructor(
         val current = cloudAndParcelDao.getLibraryBookingPlanById(planId)
             ?: throw IllegalArgumentException("未找到预约计划 $planId")
         if ((expectedPlanGeneration != null && current.generation != expectedPlanGeneration) ||
-            (expectedFireAtEpochMillis != null && current.fireAtEpochMillis != expectedFireAtEpochMillis)
+            (expectedFireAtEpochMillis != null && current.fireAtEpochMillis != expectedFireAtEpochMillis) ||
+            (expectedExecutionMode != null && current.executionMode != expectedExecutionMode)
         ) {
             // 旧 PendingIntent / 旧代次恢复入口：严格 fail-closed，且不得把过期闹钟伪装成有效阶段推进。
             return@runCatching current

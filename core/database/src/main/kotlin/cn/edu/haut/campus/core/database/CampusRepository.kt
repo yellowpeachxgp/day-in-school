@@ -1594,14 +1594,16 @@ class CampusRepository internal constructor(
         stage: TripleScheduleStage,
         nowEpochMillis: Long = System.currentTimeMillis(),
         expectedPlanGeneration: Int? = null,
-        expectedFireAtEpochMillis: Long? = null
+        expectedFireAtEpochMillis: Long? = null,
+        expectedExecutionMode: String? = null
     ): Result<LibraryBookingPlanEntity> =
         libraryBookingExecutionEngine.advanceBookingPlanStage(
             planId = planId,
             stage = stage,
             nowEpochMillis = nowEpochMillis,
             expectedPlanGeneration = expectedPlanGeneration,
-            expectedFireAtEpochMillis = expectedFireAtEpochMillis
+            expectedFireAtEpochMillis = expectedFireAtEpochMillis,
+            expectedExecutionMode = expectedExecutionMode
         )
 
     /** 闹钟 receiver 的严格只读预检；不暴露为领域写入 API。 */

@@ -481,7 +481,8 @@ internal suspend fun executeStrictStageAlarm(
         stage = command.stage,
         nowEpochMillis = nowEpochMillis,
         expectedPlanGeneration = command.planGeneration,
-        expectedFireAtEpochMillis = command.fireAtEpochMillis
+        expectedFireAtEpochMillis = command.fireAtEpochMillis,
+        expectedExecutionMode = command.executionMode
     ).getOrNull() ?: return@withSession null
     StrictStageAlarmExecution(before = before, updated = updated)
 }
