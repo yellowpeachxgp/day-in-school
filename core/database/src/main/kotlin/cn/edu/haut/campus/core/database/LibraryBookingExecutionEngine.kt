@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.DualEngineReservationPlanner
 import cn.edu.haut.campus.core.campusservices.HautLibrarySeatAuthClient
+import cn.edu.haut.campus.core.campusservices.LibraryBookingStageGateDecision
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionExpiredException
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
@@ -62,13 +63,17 @@ class LibraryBookingExecutionEngine internal constructor(
     suspend fun advanceBookingPlanStage(
         planId: String,
         stage: TripleScheduleStage,
-        nowEpochMillis: Long = System.currentTimeMillis()
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        expectedPlanGeneration: Int? = null,
+        expectedFireAtEpochMillis: Long? = null
     ): Result<LibraryBookingPlanEntity> =
         advanceBookingPlanStageInternal(
             planId = planId,
             stage = stage,
             allowCloudExecuteNow = false,
-            nowEpochMillis = nowEpochMillis
+            nowEpochMillis = nowEpochMillis,
+            expectedPlanGeneration = expectedPlanGeneration,
+            expectedFireAtEpochMillis = expectedFireAtEpochMillis
         )
 
     /**
@@ -96,10 +101,18 @@ class LibraryBookingExecutionEngine internal constructor(
         planId: String,
         stage: TripleScheduleStage,
         allowCloudExecuteNow: Boolean,
-        nowEpochMillis: Long = System.currentTimeMillis()
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        expectedPlanGeneration: Int? = null,
+        expectedFireAtEpochMillis: Long? = null
     ): Result<LibraryBookingPlanEntity> = runCatching {
         val current = cloudAndParcelDao.getLibraryBookingPlanById(planId)
             ?: throw IllegalArgumentException("未找到预约计划 $planId")
+        if ((expectedPlanGeneration != null && current.generation != expectedPlanGeneration) ||
+            (expectedFireAtEpochMillis != null && current.fireAtEpochMillis != expectedFireAtEpochMillis)
+        ) {
+            // 旧 PendingIntent / 旧代次恢复入口：严格 fail-closed，且不得把过期闹钟伪装成有效阶段推进。
+            return@runCatching current
+        }
         if (current.status in setOf(
                 "CONFIRMED",
                 "DELEGATION_STOPPED_SCHOOL_CONFIRMED",
@@ -148,6 +161,37 @@ class LibraryBookingExecutionEngine internal constructor(
             (current.status == "EXECUTING" || current.fireStatus.startsWith("DISPATCH_INTENT"))
         ) {
             return@runCatching current
+        }
+
+        // W0-11 strict seam：所有本地三阶段入口（系统闹钟、页面重试、开机/升级恢复）
+        // 都必须通过同一个纯语义窗口门禁。未到期或阶段已关闭一律零副作用返回；
+        // FIRE 已超过 expiresAt 或目标时间本身越界时，按代次/FIRE 毫秒条件原子落 EXPIRED，
+        // 避免迟到 alarm 在 21:30 后补写学校请求。
+        if (current.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName) {
+            val gate = LibraryBookingTripleScheduleStrictSeam.evaluate(
+                plan = current,
+                stage = stage,
+                atEpochMillis = nowEpochMillis
+            ) ?: throw IllegalStateException("预约计划时间事实不可验证，已停止本地执行")
+            when (gate.decision) {
+                LibraryBookingStageGateDecision.DUE -> Unit
+                LibraryBookingStageGateDecision.NOT_DUE,
+                LibraryBookingStageGateDecision.STAGE_WINDOW_CLOSED,
+                LibraryBookingStageGateDecision.CLOUD_HOSTED_NOT_LOCAL ->
+                    return@runCatching current
+                LibraryBookingStageGateDecision.FIRE_WINDOW_CLOSED ->
+                    return@runCatching expireActivePlanIfStillCurrent(
+                        snapshot = current,
+                        nowEpochMillis = nowEpochMillis,
+                        diagnosticMessage = "已超过本日预约执行截止时刻，已停止迟到闹钟与后续自动续期"
+                    )
+                LibraryBookingStageGateDecision.TARGET_OUTSIDE_SCHOOL_WINDOW ->
+                    return@runCatching expireActivePlanIfStillCurrent(
+                        snapshot = current,
+                        nowEpochMillis = nowEpochMillis,
+                        diagnosticMessage = "预约目标时刻不在学校允许窗口内，已停止本地执行"
+                    )
+            }
         }
         val activeFireAttemptIdHolder = arrayOfNulls<String>(1)
         try {
@@ -324,12 +368,16 @@ class LibraryBookingExecutionEngine internal constructor(
                                 } else {
                                 val checkStillActive: () -> Boolean = {
                                     kotlinx.coroutines.runBlocking {
-                                        cloudAndParcelDao.isBookingPlanOwnedByAttempt(
+                                        val ownedByAttempt = cloudAndParcelDao.isBookingPlanOwnedByAttempt(
                                             planId = current.id,
                                             expectedExecutionMode = current.executionMode,
                                             expectedGeneration = current.generation,
                                             attemptId = attemptId
                                         ) > 0
+                                        ownedByAttempt && LibraryBookingTripleScheduleStrictSeam.isFireWindowDue(
+                                            plan = current,
+                                            atEpochMillis = System.currentTimeMillis()
+                                        )
                                     }
                                 }
                                 val beforeWriteGuard: () -> Unit = {
@@ -339,6 +387,13 @@ class LibraryBookingExecutionEngine internal constructor(
                                 }
                                 val onBeforeWriteIntent: () -> Unit = {
                                     kotlinx.coroutines.runBlocking {
+                                        if (!LibraryBookingTripleScheduleStrictSeam.isFireWindowDue(
+                                                plan = current,
+                                                atEpochMillis = System.currentTimeMillis()
+                                            )
+                                        ) {
+                                            throw java.util.concurrent.CancellationException("已超过 FIRE 可执行窗口，已在学校写入前终止")
+                                        }
                                         bookingPlanStateMutex.withLock {
                                             database.withTransaction {
                                                 val owned = cloudAndParcelDao.retryBookingPlanDispatchForAttempt(
@@ -643,12 +698,17 @@ class LibraryBookingExecutionEngine internal constructor(
                             updatedAtEpochMillis = nowEpochMillis
                         )
                         cloudAndParcelDao.upsertLibraryBookingPlan(rolledOver)
-                        LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, rolledOver)
+                        LibrarySeatAlarmSubsystem.schedulePlanAlarms(
+                            context = appContext,
+                            plan = rolledOver,
+                            profileId = environment.accountProfile.id,
+                            sessionGeneration = runtimePort.activeSessionGeneration ?: -1L
+                        )
                         rolledOver
                     } else {
                         val halted = reconciledUpdated.copy(remainingDays = 0)
                         cloudAndParcelDao.upsertLibraryBookingPlan(halted)
-                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, halted.id)
+                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, halted.id, knownGeneration = halted.generation)
                         halted
                     }
                 } else {
@@ -659,7 +719,7 @@ class LibraryBookingExecutionEngine internal constructor(
                     }
                     cloudAndParcelDao.upsertLibraryBookingPlan(halted)
                     if (halted.status !in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")) {
-                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, halted.id)
+                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, halted.id, knownGeneration = halted.generation)
                     }
                     halted
                 }
@@ -679,13 +739,40 @@ class LibraryBookingExecutionEngine internal constructor(
     }
 
     /**
+     * 将仍与门禁读取快照完全一致（代次、执行模式、FIRE 毫秒、活跃状态）的计划原子标记为 EXPIRED。
+     * 若并发取消/派发/续期先发生，条件 UPDATE 返回 0，本函数只回读最新行，绝不用旧快照覆盖。
+     */
+    private suspend fun expireActivePlanIfStillCurrent(
+        snapshot: LibraryBookingPlanEntity,
+        nowEpochMillis: Long,
+        diagnosticMessage: String
+    ): LibraryBookingPlanEntity {
+        val rows = cloudAndParcelDao.expireBookingPlanIfStillActiveForGeneration(
+            planId = snapshot.id,
+            expectedExecutionMode = snapshot.executionMode,
+            expectedGeneration = snapshot.generation,
+            expectedFireAtEpochMillis = snapshot.fireAtEpochMillis,
+            diagnosticMessage = diagnosticMessage,
+            nowEpochMillis = nowEpochMillis
+        )
+        if (rows > 0) {
+            LibrarySeatAlarmSubsystem.cancelPlanAlarms(
+                appContext,
+                snapshot.id,
+                knownGeneration = snapshot.generation
+            )
+        }
+        return cloudAndParcelDao.getLibraryBookingPlanById(snapshot.id) ?: snapshot
+    }
+
+    /**
      * 停止排队中或正在执行中的抢座委托（仅停止后续尝试与多日续期，绝不伪造学校已退座，也不自动取消已确认座位）：
      * - 若在未向学校发出外部写请求前停止，转入 CANCELLED；
      * - 若外部请求已发出或处于云端执行/未知状态，转入 DELEGATION_STOPPED_RESULT_UNKNOWN 保留待核对证据。
      */
     suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity? {
         val current = cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: return null
-        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, planId)
+        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, planId, knownGeneration = current.generation)
         val nowMs = System.currentTimeMillis()
         var cloudStopSent = false
         if (current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) {
@@ -839,7 +926,7 @@ class LibraryBookingExecutionEngine internal constructor(
                 }
                 // 崩溃恢复：若进程中断前计划遗留在 EXECUTING 或 DISPATCH_INTENT，立即恢复为 RESULT_UNKNOWN 并取消重复闹钟（完整保留原账号归属与证据）
                 if (plan.status == "EXECUTING" || plan.fireStatus.startsWith("DISPATCH_INTENT")) {
-                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id)
+                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, knownGeneration = plan.generation)
                     cloudAndParcelDao.upsertLibraryBookingPlan(
                         plan.copy(
                             status = "RESULT_UNKNOWN",
@@ -857,15 +944,45 @@ class LibraryBookingExecutionEngine internal constructor(
                     activeCloudUserId = activeBinding?.cloudUserId,
                     activeStudentId = activeStudentId
                 )
-                // 恢复入口与定时入口同规则：CLOUD_HOSTED 绝不本地重排闹钟（schedulePlanAlarms 入口
-                // 亦自带拦截），仅撤销旧 pending intent；本机三阶段闹钟仅限非云端计划
+                // 恢复入口与定时入口同规则：CLOUD_HOSTED 绝不本地重排闹钟；本机计划
+                // 先过同一 FIRE 窗口门禁。仍在窗口内的迟到任务立即补排，超过 expiresAt 的
+                // 任务原子落 EXPIRED，绝不靠开机/升级恢复补写过期学校请求。
                 if (belongsToActiveAccount &&
                     plan.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName &&
                     plan.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
                 ) {
-                    LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, plan)
+                    val fireGate = LibraryBookingTripleScheduleStrictSeam.evaluate(
+                        plan = plan,
+                        stage = TripleScheduleStage.FIRE,
+                        atEpochMillis = now
+                    )
+                    when {
+                        fireGate == null -> expireActivePlanIfStillCurrent(
+                            snapshot = plan,
+                            nowEpochMillis = now,
+                            diagnosticMessage = "预约计划时间事实不可验证，已停止恢复本地闹钟"
+                        )
+                        fireGate.decision == LibraryBookingStageGateDecision.FIRE_WINDOW_CLOSED ->
+                            expireActivePlanIfStillCurrent(
+                                snapshot = plan,
+                                nowEpochMillis = now,
+                                diagnosticMessage = "已超过本日预约执行截止时刻，已停止迟到闹钟与后续自动续期"
+                            )
+                        fireGate.decision == LibraryBookingStageGateDecision.TARGET_OUTSIDE_SCHOOL_WINDOW ->
+                            expireActivePlanIfStillCurrent(
+                                snapshot = plan,
+                                nowEpochMillis = now,
+                                diagnosticMessage = "预约目标时刻不在学校允许窗口内，已停止本地执行"
+                            )
+                        else -> LibrarySeatAlarmSubsystem.schedulePlanAlarms(
+                            context = appContext,
+                            plan = plan,
+                            profileId = environment.accountProfile.id,
+                            sessionGeneration = runtimePort.activeSessionGeneration ?: -1L
+                        )
+                    }
                 } else {
-                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id)
+                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, knownGeneration = plan.generation)
                 }
             }
         }

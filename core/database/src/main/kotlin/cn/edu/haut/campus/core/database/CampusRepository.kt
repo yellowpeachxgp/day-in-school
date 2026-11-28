@@ -249,6 +249,9 @@ class CampusRepository internal constructor(
         override suspend fun notifyScheduleOrPolicyChanged(reason: String) =
             this@CampusRepository.notifyScheduleOrPolicyChanged(reason)
 
+        override val activeSessionGeneration: Long?
+            get() = this@CampusRepository.activeSessionGeneration
+
         override fun requireActiveSession() =
             this@CampusRepository.requireActiveSession()
     }
@@ -1487,6 +1490,9 @@ class CampusRepository internal constructor(
         override val isSessionActive: Boolean
             get() = this@CampusRepository.isSessionActive
 
+        override val activeSessionGeneration: Long?
+            get() = this@CampusRepository.activeSessionGeneration
+
         override fun requireActiveSession() =
             this@CampusRepository.requireActiveSession()
 
@@ -1586,13 +1592,21 @@ class CampusRepository internal constructor(
     suspend fun advanceBookingPlanStage(
         planId: String,
         stage: TripleScheduleStage,
-        nowEpochMillis: Long = System.currentTimeMillis()
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        expectedPlanGeneration: Int? = null,
+        expectedFireAtEpochMillis: Long? = null
     ): Result<LibraryBookingPlanEntity> =
         libraryBookingExecutionEngine.advanceBookingPlanStage(
             planId = planId,
             stage = stage,
-            nowEpochMillis = nowEpochMillis
+            nowEpochMillis = nowEpochMillis,
+            expectedPlanGeneration = expectedPlanGeneration,
+            expectedFireAtEpochMillis = expectedFireAtEpochMillis
         )
+
+    /** 闹钟 receiver 的严格只读预检；不暴露为领域写入 API。 */
+    internal suspend fun peekLibraryBookingPlanForStrictAlarm(planId: String): LibraryBookingPlanEntity? =
+        cloudAndParcelDao.getLibraryBookingPlanById(planId)
 
     /**
      * 用户显式"现在执行"入口（与定时 stage API 分离）：仅接受 CLOUD_HOSTED 计划，

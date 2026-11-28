@@ -48,6 +48,9 @@ internal interface SyncOrchestratorRuntimePort {
 
     suspend fun notifyScheduleOrPolicyChanged(reason: String)
 
+    /** 当前 Profile 会话世代；云端合并恢复本地闹钟时也必须绑定，防止跨会话唤醒。 */
+    val activeSessionGeneration: Long?
+
     fun requireActiveSession()
 }
 
@@ -618,9 +621,14 @@ class SyncOrchestrator internal constructor(
                         mergedPlan.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName &&
                         mergedPlan.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
                     ) {
-                        LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, mergedPlan)
+                        LibrarySeatAlarmSubsystem.schedulePlanAlarms(
+                            context = appContext,
+                            plan = mergedPlan,
+                            profileId = environment.accountProfile.id,
+                            sessionGeneration = runtimePort.activeSessionGeneration ?: -1L
+                        )
                     } else {
-                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, mergedPlan.id)
+                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, mergedPlan.id, knownGeneration = mergedPlan.generation)
                     }
                 }
 
@@ -638,7 +646,7 @@ class SyncOrchestrator internal constructor(
                                 (verifiedSnapshot.needsReconfirmationBindingStudentNos.isNotEmpty() &&
                                     lp.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")))
                         ) {
-                            LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, lp.id)
+                            LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, lp.id, knownGeneration = lp.generation)
                             cloudAndParcelDao.upsertLibraryBookingPlan(
                                 lp.copy(
                                     status = "NEEDS_RECONFIRMATION",

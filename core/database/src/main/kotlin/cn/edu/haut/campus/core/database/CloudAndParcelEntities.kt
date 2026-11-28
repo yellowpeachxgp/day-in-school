@@ -298,6 +298,37 @@ interface CloudAndParcelDao {
         attemptId: String
     ): Int
 
+    /**
+     * 三阶段窗口 fail-closed 过期落库：只有计划代次、执行模式、FIRE 毫秒与活跃状态
+     * 仍与门禁读取快照完全一致时才允许写入 EXPIRED；返回 0 表示并发状态已变化，
+     * 调用方必须回读最新行且不得用旧快照覆盖。
+     */
+    @Query(
+        """
+        UPDATE library_booking_plans
+        SET status = 'EXPIRED',
+            fireStatus = 'EXPIRED',
+            stateVersion = stateVersion + 1,
+            remainingDays = 0,
+            lastDiagnosticMessage = :diagnosticMessage,
+            updatedAtEpochMillis = :nowEpochMillis
+        WHERE id = :planId
+          AND executionMode = :expectedExecutionMode
+          AND generation = :expectedGeneration
+          AND fireAtEpochMillis = :expectedFireAtEpochMillis
+          AND status IN ('ARMED', 'PRECHECK_OK', 'FINAL_CHECK_OK')
+          AND fireStatus NOT LIKE 'DISPATCH_INTENT%'
+        """
+    )
+    suspend fun expireBookingPlanIfStillActiveForGeneration(
+        planId: String,
+        expectedExecutionMode: String,
+        expectedGeneration: Int,
+        expectedFireAtEpochMillis: Long,
+        diagnosticMessage: String,
+        nowEpochMillis: Long
+    ): Int
+
     @Query(
         """
         UPDATE library_booking_plans

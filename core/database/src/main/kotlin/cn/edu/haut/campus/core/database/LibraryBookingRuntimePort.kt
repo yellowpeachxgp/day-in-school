@@ -17,6 +17,9 @@ internal interface LibraryBookingRuntimePort {
 
     val isSessionActive: Boolean
 
+    /** 当前 Profile 会话世代；闹钟 PendingIntent 必须绑定它，账号切换后旧唤醒 fail-closed。 */
+    val activeSessionGeneration: Long?
+
     fun requireActiveSession()
 
     fun cloudHttpTransportForTest(): CloudHttpTransportForTest?

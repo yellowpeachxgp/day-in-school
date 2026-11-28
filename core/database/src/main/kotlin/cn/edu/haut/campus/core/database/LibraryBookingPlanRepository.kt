@@ -501,13 +501,18 @@ class LibraryBookingPlanRepository internal constructor(
                         latestVerify.stateVersion == rereadPlan.stateVersion &&
                         latestVerify.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
                     ) {
-                        LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, latestVerify)
+                        LibrarySeatAlarmSubsystem.schedulePlanAlarms(
+                            context = appContext,
+                            plan = latestVerify,
+                            profileId = environment.accountProfile.id,
+                            sessionGeneration = runtimePort.activeSessionGeneration ?: -1L
+                        )
                     }
                 }
             }
 
             for (localPlan in queuedLocalPlans) {
-                LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, localPlan.id)
+                LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, localPlan.id, knownGeneration = localPlan.generation)
                 var stopFailedReason: String? = null
                 bookingPlanStateMutex.withLock {
                     database.withTransaction {
@@ -786,10 +791,15 @@ class LibraryBookingPlanRepository internal constructor(
             cloudAndParcelDao.upsertLibraryBookingPlan(entity)
         }
         if (executionMode == BookingExecutionMode.CLOUD_HOSTED) {
-            LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, entity.id)
+            LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, entity.id, knownGeneration = entity.generation)
             repoScope.launch { runCatching { syncWithCampusCloud() } }
         } else {
-            LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, entity)
+            LibrarySeatAlarmSubsystem.schedulePlanAlarms(
+                context = appContext,
+                plan = entity,
+                profileId = environment.accountProfile.id,
+                sessionGeneration = runtimePort.activeSessionGeneration ?: -1L
+            )
             if (executionMode == BookingExecutionMode.LOCAL_DEVICE) {
                 repoScope.launch {
                     runCatching {

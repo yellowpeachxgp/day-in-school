@@ -17,6 +17,8 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import cn.edu.haut.campus.core.campusservices.DualEngineReservationPlanner
+import cn.edu.haut.campus.core.campusservices.LibraryBookingStageGateDecision
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +44,10 @@ object LibrarySeatAlarmSubsystem {
     const val EXTRA_AREA_NAME = "extra_area_name"
     const val EXTRA_SEAT_LABEL = "extra_seat_label"
     const val EXTRA_EXECUTION_MODE = "extra_execution_mode"
+    const val EXTRA_PROFILE_ID = "extra_profile_id"
+    const val EXTRA_SESSION_GENERATION = "extra_session_generation"
+    const val EXTRA_PLAN_GENERATION = "extra_plan_generation"
+    const val EXTRA_FIRE_AT_EPOCH_MILLIS = "extra_fire_at_epoch_millis"
 
     private const val CHANNEL_ID = "library_seat_booking_channel"
     private const val CHANNEL_NAME = "图书馆抢座准点唤醒与结果通知"
@@ -125,24 +131,46 @@ object LibrarySeatAlarmSubsystem {
         }
     }
 
-    fun schedulePlanAlarms(context: Context, plan: LibraryBookingPlanEntity) {
+    fun schedulePlanAlarms(
+        context: Context,
+        plan: LibraryBookingPlanEntity,
+        profileId: String,
+        sessionGeneration: Long
+    ) {
         val appContext = context.applicationContext
         // 云端托管计划的定时派发权威在服务端：公共入口对 CLOUD_HOSTED 一律仅撤销本机旧 pending
         // intent（含旧版本曾排好的 FIRE+9s、PRECHECK、FINAL_CHECK）后立即返回，绝不本地重排或续期。
         if (plan.executionMode.equals("CLOUD_HOSTED", ignoreCase = true)) {
-            cancelPlanAlarms(appContext, plan.id)
+            cancelPlanAlarms(appContext, plan.id, knownGeneration = plan.generation)
             return
         }
-        if (plan.status !in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")) {
-            cancelPlanAlarms(appContext, plan.id)
+        if (plan.status !in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK") ||
+            profileId.isBlank() ||
+            sessionGeneration <= 0L
+        ) {
+            cancelPlanAlarms(appContext, plan.id, knownGeneration = plan.generation)
+            return
+        }
+        if (LibraryBookingTripleScheduleStrictSeam.factsOrNull(plan) == null) {
+            cancelPlanAlarms(appContext, plan.id, knownGeneration = plan.generation)
             return
         }
 
         ensureNotificationChannel(appContext)
         val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val nowMs = System.currentTimeMillis()
-        if (plan.fireAtEpochMillis <= nowMs - 15 * 60_000L) {
-            cancelPlanAlarms(appContext, plan.id)
+        val fireGate = LibraryBookingTripleScheduleStrictSeam.evaluate(
+            plan = plan,
+            stage = TripleScheduleStage.FIRE,
+            atEpochMillis = nowMs
+        )
+        if (fireGate == null || fireGate.decision in setOf(
+                LibraryBookingStageGateDecision.TARGET_OUTSIDE_SCHOOL_WINDOW,
+                LibraryBookingStageGateDecision.FIRE_WINDOW_CLOSED,
+                LibraryBookingStageGateDecision.CLOUD_HOSTED_NOT_LOCAL
+            )
+        ) {
+            cancelPlanAlarms(appContext, plan.id, knownGeneration = plan.generation)
             return
         }
         val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -151,35 +179,53 @@ object LibrarySeatAlarmSubsystem {
             true
         }
 
-        // 到达此处已排除 CLOUD_HOSTED（上方公共入口已拦截）：本机三阶段 FIRE 按原计划到点触发
-        val fireTriggerMs = plan.fireAtEpochMillis
         val stages = listOf(
-            "PRECHECK" to plan.precheckAtEpochMillis,
-            "FINAL_CHECK" to plan.finalCheckAtEpochMillis,
-            "FIRE" to fireTriggerMs
+            TripleScheduleStage.PRECHECK to plan.precheckAtEpochMillis,
+            TripleScheduleStage.FINAL_CHECK to plan.finalCheckAtEpochMillis,
+            TripleScheduleStage.FIRE to plan.fireAtEpochMillis
         )
 
-        for ((stage, triggerAtMs) in stages) {
-            if (triggerAtMs <= nowMs - 60_000L && stage != "FIRE") continue
-            val effectiveTriggerMs = maxOf(triggerAtMs, nowMs + 1_500L)
+        for ((stage, persistedTriggerAtMs) in stages) {
+            val gate = LibraryBookingTripleScheduleStrictSeam.evaluate(
+                plan = plan,
+                stage = stage,
+                atEpochMillis = nowMs
+            ) ?: continue
+            if (gate.decision !in setOf(
+                    LibraryBookingStageGateDecision.DUE,
+                    LibraryBookingStageGateDecision.NOT_DUE
+                )
+            ) {
+                continue
+            }
+            // 迟到但仍处于合法窗口内的闹钟立即补发；未到期的闹钟不得早于纯语义窗口 opensAt。
+            val effectiveTriggerMs = if (gate.decision == LibraryBookingStageGateDecision.DUE) {
+                nowMs + 1_500L
+            } else {
+                maxOf(persistedTriggerAtMs, gate.window.opensAtEpochMillis)
+            }
             val pendingIntent = buildStagePendingIntent(
                 context = appContext,
                 planId = plan.id,
-                stage = stage,
+                stage = stage.wireName,
                 areaName = plan.preferredAreaName,
                 seatLabel = plan.preferredSeatLabel,
-                executionMode = plan.executionMode
+                executionMode = plan.executionMode,
+                profileId = profileId,
+                sessionGeneration = sessionGeneration,
+                planGeneration = plan.generation,
+                fireAtEpochMillis = plan.fireAtEpochMillis
             )
             runCatching {
                 if (canExact) {
-                    if (stage == "FIRE") {
+                    if (stage == TripleScheduleStage.FIRE) {
                         val launchIntent = Intent(Intent.ACTION_MAIN).apply {
                             component = android.content.ComponentName(appContext.packageName, "cn.edu.haut.campus.MainActivity")
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                         }
                         val showPending = PendingIntent.getActivity(
                             appContext,
-                            requestCodeFor(plan.id, "SHOW"),
+                            requestCodeFor(plan.id, "SHOW", plan.generation),
                             launchIntent,
                             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                         )
@@ -205,23 +251,39 @@ object LibrarySeatAlarmSubsystem {
         }
     }
 
-    fun cancelPlanAlarms(context: Context, planId: String) {
+    fun cancelPlanAlarms(context: Context, planId: String, knownGeneration: Int? = null) {
         val appContext = context.applicationContext
         val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        for (stage in listOf("PRECHECK", "FINAL_CHECK", "FIRE")) {
-            val intent = Intent(appContext, LibrarySeatAlarmReceiver::class.java).apply {
-                action = ACTION_EXECUTE_STAGE
+        for (stage in TripleScheduleStage.entries) {
+            cancelPendingAlarmIfPresent(appContext, alarmManager, planId, stage, generation = null)
+            // generation 化 requestCode 会让过期闹钟天然失效；这里按已知代次做最佳努力清理，
+            // receiver 的严格 extras 校验保证来不及清理的旧闹钟也只唤醒、不执行写操作。
+            val upperGeneration = knownGeneration?.plus(1) ?: 0
+            for (generation in 1..upperGeneration) {
+                cancelPendingAlarmIfPresent(appContext, alarmManager, planId, stage, generation)
             }
-            val pending = PendingIntent.getBroadcast(
-                appContext,
-                requestCodeFor(planId, stage),
-                intent,
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-            )
-            if (pending != null) {
-                runCatching { alarmManager.cancel(pending) }
-                pending.cancel()
-            }
+        }
+    }
+
+    private fun cancelPendingAlarmIfPresent(
+        appContext: Context,
+        alarmManager: AlarmManager,
+        planId: String,
+        stage: TripleScheduleStage,
+        generation: Int?
+    ) {
+        val intent = Intent(appContext, LibrarySeatAlarmReceiver::class.java).apply {
+            action = ACTION_EXECUTE_STAGE
+        }
+        val pending = PendingIntent.getBroadcast(
+            appContext,
+            requestCodeFor(planId, stage.wireName, generation),
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pending != null) {
+            runCatching { alarmManager.cancel(pending) }
+            pending.cancel()
         }
     }
 
@@ -287,44 +349,113 @@ object LibrarySeatAlarmSubsystem {
         }
     }
 
+    internal data class StrictStageAlarmCommand(
+        val planId: String,
+        val stage: TripleScheduleStage,
+        val profileId: String,
+        val sessionGeneration: Long,
+        val planGeneration: Int,
+        val fireAtEpochMillis: Long,
+        val executionMode: String
+    )
+
+    internal fun decodeStrictStageAlarmCommand(intent: Intent?): StrictStageAlarmCommand? {
+        if (intent?.action != ACTION_EXECUTE_STAGE) return null
+        val planId = intent.getStringExtra(EXTRA_PLAN_ID).orEmpty()
+        val stageRaw = intent.getStringExtra(EXTRA_STAGE).orEmpty()
+        val stage = runCatching { TripleScheduleStage.valueOf(stageRaw) }.getOrNull() ?: return null
+        val profileId = intent.getStringExtra(EXTRA_PROFILE_ID).orEmpty()
+        val sessionGeneration = intent.getLongExtra(EXTRA_SESSION_GENERATION, -1L)
+        val planGeneration = intent.getIntExtra(EXTRA_PLAN_GENERATION, -1)
+        val fireAtEpochMillis = intent.getLongExtra(EXTRA_FIRE_AT_EPOCH_MILLIS, -1L)
+        val executionMode = intent.getStringExtra(EXTRA_EXECUTION_MODE).orEmpty()
+        if (planId.isBlank() || profileId.isBlank() || executionMode.isBlank()) return null
+        if (sessionGeneration <= 0L || planGeneration <= 0 || fireAtEpochMillis <= 0L) return null
+        return StrictStageAlarmCommand(
+            planId = planId,
+            stage = stage,
+            profileId = profileId,
+            sessionGeneration = sessionGeneration,
+            planGeneration = planGeneration,
+            fireAtEpochMillis = fireAtEpochMillis,
+            executionMode = executionMode
+        )
+    }
+
     private fun buildStagePendingIntent(
         context: Context,
         planId: String,
         stage: String,
         areaName: String,
         seatLabel: String,
-        executionMode: String
+        executionMode: String,
+        profileId: String,
+        sessionGeneration: Long,
+        planGeneration: Int,
+        fireAtEpochMillis: Long
     ): PendingIntent {
-        val intent = Intent(context, LibrarySeatAlarmReceiver::class.java).apply {
-            action = ACTION_EXECUTE_STAGE
-            putExtra(EXTRA_PLAN_ID, planId)
-            putExtra(EXTRA_STAGE, stage)
-            putExtra(EXTRA_AREA_NAME, areaName)
-            putExtra(EXTRA_SEAT_LABEL, seatLabel)
-            putExtra(EXTRA_EXECUTION_MODE, executionMode)
-        }
+        val intent = buildStageIntent(
+            context = context,
+            planId = planId,
+            stage = stage,
+            areaName = areaName,
+            seatLabel = seatLabel,
+            executionMode = executionMode,
+            profileId = profileId,
+            sessionGeneration = sessionGeneration,
+            planGeneration = planGeneration,
+            fireAtEpochMillis = fireAtEpochMillis
+        )
         return PendingIntent.getBroadcast(
             context,
-            requestCodeFor(planId, stage),
+            requestCodeFor(planId, stage, planGeneration),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
 
-    private fun requestCodeFor(planId: String, stage: String): Int {
-        return ("$planId|$stage").hashCode() and 0x7FFFFFFF
+    internal fun buildStageIntent(
+        context: Context,
+        planId: String,
+        stage: String,
+        areaName: String,
+        seatLabel: String,
+        executionMode: String,
+        profileId: String,
+        sessionGeneration: Long,
+        planGeneration: Int,
+        fireAtEpochMillis: Long
+    ): Intent = Intent(context, LibrarySeatAlarmReceiver::class.java).apply {
+        action = ACTION_EXECUTE_STAGE
+        putExtra(EXTRA_PLAN_ID, planId)
+        putExtra(EXTRA_STAGE, stage)
+        putExtra(EXTRA_AREA_NAME, areaName)
+        putExtra(EXTRA_SEAT_LABEL, seatLabel)
+        putExtra(EXTRA_EXECUTION_MODE, executionMode)
+        putExtra(EXTRA_PROFILE_ID, profileId)
+        putExtra(EXTRA_SESSION_GENERATION, sessionGeneration)
+        putExtra(EXTRA_PLAN_GENERATION, planGeneration)
+        putExtra(EXTRA_FIRE_AT_EPOCH_MILLIS, fireAtEpochMillis)
+    }
+
+    internal fun requestCodeFor(planId: String, stage: String, generation: Int?): Int {
+        if (generation == null) {
+            return ("$planId|$stage").hashCode() and 0x7FFFFFFF
+        }
+        val parsedStage = runCatching { TripleScheduleStage.valueOf(stage) }.getOrNull()
+            ?: return ("$planId|$stage").hashCode() and 0x7FFFFFFF
+        return DualEngineReservationPlanner.computeDeterministicRequestCode(planId, parsedStage, generation)
     }
 }
 
+private data class StrictStageAlarmExecution(
+    val before: LibraryBookingPlanEntity,
+    val updated: LibraryBookingPlanEntity
+)
+
 class LibrarySeatAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != LibrarySeatAlarmSubsystem.ACTION_EXECUTE_STAGE) return
-        val planId = intent.getStringExtra(LibrarySeatAlarmSubsystem.EXTRA_PLAN_ID).orEmpty()
-        val stage = intent.getStringExtra(LibrarySeatAlarmSubsystem.EXTRA_STAGE).orEmpty()
-        val areaName = intent.getStringExtra(LibrarySeatAlarmSubsystem.EXTRA_AREA_NAME).orEmpty()
-        val seatLabel = intent.getStringExtra(LibrarySeatAlarmSubsystem.EXTRA_SEAT_LABEL).orEmpty()
-        val executionMode = intent.getStringExtra(LibrarySeatAlarmSubsystem.EXTRA_EXECUTION_MODE).orEmpty()
-        if (planId.isBlank() || stage.isBlank()) return
+        val command = LibrarySeatAlarmSubsystem.decodeStrictStageAlarmCommand(intent) ?: return
 
         val appContext = context.applicationContext
         val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -339,14 +470,45 @@ class LibrarySeatAlarmReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                val parsedStage = runCatching { TripleScheduleStage.valueOf(stage) }.getOrNull() ?: return@launch
-                val repo = CampusRepository.getInstance(appContext)
-                val updated = repo.advanceBookingPlanStage(planId = planId, stage = parsedStage).getOrNull()
-                if (updated != null && updated.status != "CANCELLED") {
-                    val (title, body) = when (stage) {
-                        "PRECHECK" -> "图书馆抢座 T-30m 预检完成" to (updated.lastDiagnosticMessage ?: "已验证登录态与选座会话")
-                        "FINAL_CHECK" -> "图书馆抢座 T-5m 临战就绪" to (updated.lastDiagnosticMessage ?: "距离准点抢座还有 5 分钟")
-                        "FIRE" -> when (updated.status) {
+                // withActiveSession 与账号切换共享同一把锁：profile/session generation 任一不匹配，
+                // 或校验后账号已开始切换，旧闹钟都不能跨入新会话执行。
+                val execution = AccountSessionCoordinator.getInstance(appContext).withActiveSession(
+                    profileId = command.profileId,
+                    generation = command.sessionGeneration
+                ) { session ->
+                    val repo = session.repository
+                    val before = repo.peekLibraryBookingPlanForStrictAlarm(command.planId)
+                        ?: return@withActiveSession null
+                    if (before.generation != command.planGeneration ||
+                        before.fireAtEpochMillis != command.fireAtEpochMillis ||
+                        before.executionMode != command.executionMode
+                    ) {
+                        return@withActiveSession null
+                    }
+                    val updated = repo.advanceBookingPlanStage(
+                        planId = command.planId,
+                        stage = command.stage,
+                        expectedPlanGeneration = command.planGeneration,
+                        expectedFireAtEpochMillis = command.fireAtEpochMillis
+                    ).getOrNull() ?: return@withActiveSession null
+                    StrictStageAlarmExecution(before = before, updated = updated)
+                } ?: return@launch
+
+                val transitioned = execution.updated.stateVersion != execution.before.stateVersion ||
+                    execution.updated.status != execution.before.status ||
+                    execution.updated.precheckStatus != execution.before.precheckStatus ||
+                    execution.updated.finalCheckStatus != execution.before.finalCheckStatus ||
+                    execution.updated.fireStatus != execution.before.fireStatus
+                val updated = execution.updated
+                if (transitioned && updated.status != "CANCELLED" && updated.status != "EXPIRED") {
+                    val areaName = updated.preferredAreaName
+                    val seatLabel = updated.preferredSeatLabel
+                    val (title, body) = when (command.stage) {
+                        TripleScheduleStage.PRECHECK ->
+                            "图书馆抢座 T-30m 预检完成" to (updated.lastDiagnosticMessage ?: "已验证登录态与选座会话")
+                        TripleScheduleStage.FINAL_CHECK ->
+                            "图书馆抢座 T-5m 临战就绪" to (updated.lastDiagnosticMessage ?: "距离准点抢座还有 5 分钟")
+                        TripleScheduleStage.FIRE -> when (updated.status) {
                             "REMINDER_SENT" ->
                                 "⏰ 图书馆抢座时间已到" to "目标座位：$areaName · $seatLabel，点击立即打开「日在校园」一键选座！"
                             "CONFIRMED" ->
@@ -354,12 +516,11 @@ class LibrarySeatAlarmReceiver : BroadcastReceiver() {
                             else ->
                                 "⚠️ 图书馆抢座结果提醒" to (updated.lastDiagnosticMessage ?: "请打开 App 查看选座详情")
                         }
-                        else -> "图书馆抢座状态更新" to (updated.lastDiagnosticMessage ?: "")
                     }
                     if (body.isNotBlank()) {
                         LibrarySeatAlarmSubsystem.postNotification(
                             context = appContext,
-                            notificationId = ((planId + stage).hashCode() and 0x7FFFFFFF),
+                            notificationId = ((command.planId + command.stage.wireName).hashCode() and 0x7FFFFFFF),
                             title = title,
                             body = body
                         )
