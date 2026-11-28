@@ -66,6 +66,36 @@ class FacilityRadarModelsTest {
     }
 
     @Test
+    fun contestedProjectionUsesEachDivergenceOwnTtl() {
+        val contested = baseStatus.copy(
+            metric = FacilityStatusMetric.OCCUPANCY,
+            ttlSeconds = FacilityStatusMetric.OCCUPANCY.ttlSeconds,
+            effectiveState = FacilityEffectiveState.CONTESTED,
+            divergentStates = listOf(
+                FacilityStatusDivergence(FacilityObservationState.QUIET, 1, 1, Instant.parse("2026-11-28T09:00:00Z")),
+                FacilityStatusDivergence(FacilityObservationState.CROWDED, 2, 2, Instant.parse("2026-11-28T10:00:00Z")),
+            ),
+            expiresAt = Instant.parse("2026-11-28T10:30:00Z"),
+        )
+        val afterQuietExpired = contested.projectedAt(Instant.parse("2026-11-28T09:30:00Z"))
+        assertEquals(FacilityEffectiveState.CROWDED, afterQuietExpired.effectiveState)
+        assertTrue(afterQuietExpired.divergentStates.isEmpty())
+        assertEquals(2, afterQuietExpired.activeReportCount)
+        assertEquals(Instant.parse("2026-11-28T10:30:00Z"), afterQuietExpired.expiresAt)
+
+        val allExpired = contested.projectedAt(Instant.parse("2026-11-28T10:30:00Z"))
+        assertEquals(FacilityEffectiveState.UNKNOWN, allExpired.effectiveState)
+        assertEquals(FacilityUnknownReason.ALL_EXPIRED, allExpired.unknownReason)
+    }
+
+    @Test
+    fun unknownWithoutExplicitReasonFailsClosed() {
+        assertThrows(IllegalArgumentException::class.java) {
+            baseStatus.copy(effectiveState = FacilityEffectiveState.UNKNOWN, unknownReason = null)
+        }
+    }
+
+    @Test
     fun officialRealtimeClaimIsImpossibleInV1() {
         assertThrows(IllegalArgumentException::class.java) {
             baseStatus.copy(officialRealtimeStatus = true)

@@ -111,6 +111,9 @@ data class FacilityStatusDivergence(
         require(reportCount > 0) { "分歧状态 reportCount 必须为正" }
         require(reporterCount > 0) { "分歧状态 reporterCount 必须为正" }
     }
+
+    /** 该分歧状态自身最晚仍可支持当前真相的时刻；不得使用聚合一刀切的最晚 expires_at。 */
+    fun expiresAt(metric: FacilityStatusMetric): Instant = latestObservedAt.plusSeconds(metric.ttlSeconds.toLong())
 }
 
 /**
@@ -148,7 +151,9 @@ data class FacilityPlaceStatus(
         if (effectiveState == FacilityEffectiveState.CONTESTED) {
             require(divergentStates.size >= 2) { "CONTESTED 必须保留至少两个分歧状态" }
         }
-        if (effectiveState != FacilityEffectiveState.UNKNOWN) {
+        if (effectiveState == FacilityEffectiveState.UNKNOWN) {
+            require(unknownReason != null) { "UNKNOWN 必须显式携带 unknownReason，禁止静默未知" }
+        } else {
             require(unknownReason == null) { "非 UNKNOWN 不得携带 unknownReason" }
         }
     }
@@ -158,18 +163,45 @@ data class FacilityPlaceStatus(
      * 本地投影只把当前真相降为 UNKNOWN，不改写历史观测，也不伪造服务端新聚合 revision。
      */
     fun projectedAt(now: Instant): FacilityPlaceStatus {
+        if (effectiveState == FacilityEffectiveState.CONTESTED) {
+            val active = divergentStates.filter { it.expiresAt(metric).isAfter(now) }
+            if (active.size == divergentStates.size) return this
+            if (active.size >= 2) {
+                return copy(
+                    divergentStates = active,
+                    activeReportCount = active.sumOf { it.reportCount },
+                    reporterCount = active.sumOf { it.reporterCount },
+                )
+            }
+            if (active.size == 1) {
+                val sole = active.single()
+                return copy(
+                    effectiveState = FacilityEffectiveState.fromWire(sole.state.wireName),
+                    divergentStates = emptyList(),
+                    activeReportCount = sole.reportCount,
+                    reporterCount = sole.reporterCount,
+                    latestReportedAt = sole.latestObservedAt,
+                    expiresAt = sole.expiresAt(metric),
+                    unknownReason = null,
+                    provenanceFreshness = FacilityStatusFreshness.FRESH,
+                )
+            }
+            return expiredProjection()
+        }
         val expiry = expiresAt ?: return this
         if (expiry.isAfter(now)) return this
         if (effectiveState == FacilityEffectiveState.UNKNOWN && unknownReason == FacilityUnknownReason.ALL_EXPIRED) return this
-        return copy(
-            effectiveState = FacilityEffectiveState.UNKNOWN,
-            divergentStates = emptyList(),
-            activeReportCount = 0,
-            reporterCount = 0,
-            unknownReason = FacilityUnknownReason.ALL_EXPIRED,
-            provenanceFreshness = FacilityStatusFreshness.UNKNOWN,
-        )
+        return expiredProjection()
     }
+
+    private fun expiredProjection(): FacilityPlaceStatus = copy(
+        effectiveState = FacilityEffectiveState.UNKNOWN,
+        divergentStates = emptyList(),
+        activeReportCount = 0,
+        reporterCount = 0,
+        unknownReason = FacilityUnknownReason.ALL_EXPIRED,
+        provenanceFreshness = FacilityStatusFreshness.UNKNOWN,
+    )
 }
 
 enum class FacilityReportKind(val wireName: String) {
