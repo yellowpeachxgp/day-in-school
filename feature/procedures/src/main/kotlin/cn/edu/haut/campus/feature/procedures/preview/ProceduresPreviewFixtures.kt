@@ -175,9 +175,7 @@ object ProceduresPreviewFixtures {
             itemTitle = "转外门诊或急诊医疗费报销（示例）",
             kind = ProcedureFeedbackKind.CONTACT_INVALID,
             note = "公开电话无法接通（示例）",
-            generatedText = "# 办事流程数据纠错草稿
-
-- 问题类型：联系电话或入口失效（示例）"
+            generatedText = "# 办事流程数据纠错草稿\n\n- 问题类型：联系电话或入口失效（示例）"
         )
     )
 

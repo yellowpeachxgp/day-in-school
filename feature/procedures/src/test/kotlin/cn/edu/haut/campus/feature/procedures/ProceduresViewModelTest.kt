@@ -1,0 +1,208 @@
+package cn.edu.haut.campus.feature.procedures
+
+import cn.edu.haut.campus.core.guide.FlowRunner
+import cn.edu.haut.campus.core.guide.GuideItemMetadata
+import cn.edu.haut.campus.core.guide.GuidePackage
+import cn.edu.haut.campus.core.guide.GuideRunStatus
+import cn.edu.haut.campus.core.guide.GuideTimelineSource
+import cn.edu.haut.campus.core.guide.InMemoryGuideProgressStore
+import cn.edu.haut.campus.core.model.AccountId
+import cn.edu.haut.campus.core.model.ProfileId
+import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.core.model.SchoolId
+import cn.edu.haut.campus.core.model.VerificationLevel
+import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
+import cn.edu.haut.campus.core.packages.datapack.DataPackMaterial
+import cn.edu.haut.campus.core.packages.datapack.DataPackSource
+import cn.edu.haut.campus.core.packages.datapack.DisDatapackItem
+import cn.edu.haut.campus.core.packages.datapack.DisDatapackKind
+import cn.edu.haut.campus.core.packages.datapack.ProcedureQuestion
+import cn.edu.haut.campus.core.packages.datapack.ProcedureQuestionOption
+import cn.edu.haut.campus.core.packages.datapack.ProcedureStep
+import cn.edu.haut.campus.core.timeline.TimelineKind
+import cn.edu.haut.campus.core.timeline.TimeWindow
+import cn.edu.haut.campus.feature.procedures.state.ProcedureFeedbackKind
+import cn.edu.haut.campus.feature.procedures.state.ProceduresStatus
+import cn.edu.haut.campus.feature.procedures.state.ProceduresUiAction
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** ViewModel 级端到端：目录搜索、分支答案、个人材料/步骤清单、显式提醒进入 Timeline、反馈草稿。 */
+class ProceduresViewModelTest {
+    private val clock = Clock.fixed(Instant.parse("2026-11-28T12:00:00Z"), ZoneOffset.UTC)
+    private val zone: ZoneId = ZoneOffset.UTC
+    private val scope = SchoolAccountScope(
+        schoolId = SchoolId("haut"),
+        accountId = AccountId("account-procedures-test"),
+        profileId = ProfileId("profile-procedures-test")
+    )
+    private val source = DataPackSource("https://example.com/hospital-notice", "校医院公开通知（测试）", "2026-11-20")
+    private val item = DisDatapackItem.ProcedureGuide(
+        id = "medical-expense-reimbursement",
+        title = "转外门诊或急诊医疗费报销",
+        summary = "测试用合成流程",
+        steps = listOf(
+            ProcedureStep("confirm-scope", "确认报销范围", "确认费用属于公开通知范围", "haut/lianhuajie/building/b_hospital", 10),
+            ProcedureStep("regular-referral", "普通转外先取得转诊证明", "普通门诊需转诊证明", "haut/lianhuajie/building/b_hospital", 20),
+            ProcedureStep("emergency-no-referral", "急诊无需转诊证明", "急诊先垫付后报销", null, 5),
+            ProcedureStep("submit-review", "提交审核", "按通知时间地点提交", "haut/lianhuajie/building/b_hospital", 30)
+        ),
+        questions = listOf(
+            ProcedureQuestion(
+                id = "reimbursement-kind",
+                question = "要报销的是普通转外门诊还是急诊？",
+                options = listOf(
+                    ProcedureQuestionOption("regular-referral", "普通转外门诊", nextStepId = "regular-referral"),
+                    ProcedureQuestionOption("emergency", "急诊", nextStepId = "emergency-no-referral")
+                )
+            )
+        ),
+        materials = listOf(
+            DataPackMaterial("门诊收费票据", required = true),
+            DataPackMaterial("转诊证明", required = false, note = "急诊不需要")
+        ),
+        placeRef = "haut/lianhuajie/building/b_hospital",
+        officeHours = "每周二下午（测试）"
+    )
+    private val pack = GuidePackage(
+        packId = "haut.procedures",
+        schoolId = "haut",
+        kind = DisDatapackKind.PROCEDURE_GUIDE,
+        version = "2026.11.28",
+        artifactSha256 = "a".repeat(64),
+        payloadSha256 = "b".repeat(64),
+        signerFingerprint = "c".repeat(64),
+        freshness = DataPackFreshness.CURRENT,
+        verificationLevel = VerificationLevel.UNVERIFIED,
+        sources = listOf(source),
+        items = listOf(item),
+        itemMetadata = mapOf(
+            item.id to GuideItemMetadata(
+                sources = listOf(source),
+                verifiedAt = LocalDate.parse("2026-11-20"),
+                reviewBy = LocalDate.parse("2027-05-20"),
+                verificationLevel = VerificationLevel.UNVERIFIED,
+                freshness = DataPackFreshness.CURRENT
+            )
+        )
+    )
+
+    @Test
+    fun conditionalBranchEndToEndMaterialProgressAndReminderTimeline() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val vm = createViewModel(store)
+        try {
+            waitFor { vm.uiState.value.status == ProceduresStatus.READY }
+            vm.onAction(ProceduresUiAction.Start(item.id))
+            waitFor { vm.uiState.value.items.single().tracked }
+
+            vm.onAction(ProceduresUiAction.Answer(item.id, "reimbursement-kind", "regular-referral"))
+            waitFor { vm.uiState.value.items.single().steps.map { it.id }.contains("regular-referral") }
+            var uiItem = vm.uiState.value.items.single()
+            assertEquals(listOf("confirm-scope", "regular-referral", "submit-review"), uiItem.steps.map { it.id })
+            assertTrue(uiItem.pathComplete)
+
+            vm.onAction(ProceduresUiAction.SetMaterialCompleted(item.id, 0, true))
+            vm.onAction(ProceduresUiAction.SetMaterialNote(item.id, 1, "急诊不需要；普通转外需要"))
+            waitFor {
+                val snapshot = store.loadProcedureRun(scope, pack.packId, item.id)
+                snapshot?.completedMaterials?.containsKey(0) == true && snapshot.materialNotes[1] != null
+            }
+
+            vm.onAction(ProceduresUiAction.OpenSchedule(item.id, "regular-referral"))
+            vm.onAction(ProceduresUiAction.ScheduleDateTimeChanged("2026-12-01 09:00"))
+            vm.onAction(ProceduresUiAction.ScheduleDurationChanged("30"))
+            vm.onAction(ProceduresUiAction.SubmitSchedule)
+            waitFor {
+                store.loadProcedureRun(scope, pack.packId, item.id)?.scheduledSteps?.containsKey("regular-referral") == true
+            }
+
+            vm.onAction(ProceduresUiAction.CompleteCurrentStep(item.id, "confirm-scope"))
+            waitFor { vm.uiState.value.items.single().currentStepId == "regular-referral" }
+            vm.onAction(ProceduresUiAction.CompleteCurrentStep(item.id, "regular-referral"))
+            waitFor { vm.uiState.value.items.single().currentStepId == "submit-review" }
+            vm.onAction(ProceduresUiAction.CompleteCurrentStep(item.id, "submit-review"))
+            waitFor { vm.uiState.value.items.single().runStatus == GuideRunStatus.COMPLETED }
+
+            uiItem = vm.uiState.value.items.single()
+            assertEquals(3, uiItem.completedCount)
+            assertEquals(1, uiItem.materials.count { it.completed })
+            assertEquals("急诊不需要；普通转外需要", uiItem.materials[1].userNote)
+
+            val events = GuideTimelineSource(listOf(pack), store, zone)
+                .observe(scope, TimeWindow(Instant.parse("2026-12-01T00:00:00Z"), Instant.parse("2026-12-02T00:00:00Z")))
+                .first()
+            val reminder = events.singleOrNull { it.kind == TimelineKind.PROCEDURE_STEP }
+            assertNotNull(reminder)
+            assertEquals("regular-referral", reminder!!.sourceMetadata["stepId"])
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
+    @Test
+    fun catalogSearchCoversTitleMaterialsStepsAndContacts() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val vm = createViewModel(store)
+        try {
+            waitFor { vm.uiState.value.status == ProceduresStatus.READY }
+            vm.onAction(ProceduresUiAction.QueryChanged("转诊证明"))
+            waitFor { vm.uiState.value.items.size == 1 && vm.uiState.value.query == "转诊证明" }
+            assertEquals(item.id, vm.uiState.value.items.single().id)
+
+            vm.onAction(ProceduresUiAction.QueryChanged("不存在的窗口"))
+            waitFor { vm.uiState.value.items.isEmpty() && vm.uiState.value.query == "不存在的窗口" }
+            assertEquals(1, vm.uiState.value.totalCount)
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
+    @Test
+    fun feedbackDraftIncludesSourceArtifactAndNeverClaimsAutomaticUpload() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val vm = createViewModel(store)
+        try {
+            waitFor { vm.uiState.value.status == ProceduresStatus.READY }
+            vm.onAction(ProceduresUiAction.OpenFeedback(item.id))
+            vm.onAction(ProceduresUiAction.FeedbackKindSelected(ProcedureFeedbackKind.CONTACT_INVALID))
+            vm.onAction(ProceduresUiAction.FeedbackNoteChanged("联系电话无法接通"))
+            vm.onAction(ProceduresUiAction.GenerateFeedback)
+            waitFor { vm.uiState.value.feedbackDraft?.generatedText != null }
+
+            val generated = vm.uiState.value.feedbackDraft!!.generatedText!!
+            assertTrue(generated.contains(item.id))
+            assertTrue(generated.contains("artifact aaaa"))
+            assertTrue(generated.contains(source.url))
+            assertTrue(generated.contains("没有自动上传"))
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
+    private fun createViewModel(store: InMemoryGuideProgressStore): ProceduresViewModel = ProceduresViewModel(
+        accountScope = scope,
+        guidePackage = pack,
+        flowRunner = FlowRunner(store, clock),
+        progressStore = store,
+        zone = zone,
+        clock = clock
+    )
+
+    private suspend fun waitFor(condition: suspend () -> Boolean) {
+        withTimeout(3_000) {
+            while (!condition()) delay(10)
+        }
+    }
+}

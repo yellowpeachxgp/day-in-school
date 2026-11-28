@@ -425,7 +425,7 @@ class ProceduresViewModel internal constructor(
         }
         item.materials.forEach { material ->
             add(material.name)
-            material.note?.let(::add)
+            material.sourceNote?.let(::add)
         }
         item.steps.forEach { step ->
             add(step.title)
@@ -457,7 +457,7 @@ class ProceduresViewModel internal constructor(
 
     companion object {
         private const val CONTRIBUTING_URL = "https://github.com/yellowpeachxgp/day-in-school/blob/main/CONTRIBUTING.md"
-        private val DATE_TIME_SHAPE = Regex("^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
+        private val DATE_TIME_SHAPE = Regex("^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$")
         private val INPUT_PARSER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
         fun factory(

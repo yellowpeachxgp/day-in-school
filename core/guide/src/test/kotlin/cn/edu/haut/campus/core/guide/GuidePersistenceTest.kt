@@ -33,6 +33,70 @@ class GuidePersistenceTest {
     }
 
     @Test
+    fun procedure_snapshot_codec_roundtrip_preserves_material_completion_and_notes() {
+        val snapshot = ProcedureRunSnapshot(
+            scope = GuideTestFixtures.scope,
+            packId = "haut.procedures",
+            itemId = "student-certificate",
+            packVersion = "2026.11.1",
+            artifactSha256 = "a".repeat(64),
+            completedMaterials = mapOf(0 to created),
+            materialNotes = mapOf(1 to "照片需在月底前准备\n示例备注"),
+            createdAt = created,
+            updatedAt = updated,
+            revision = 3
+        )
+
+        val encoded = GuideProgressCodec.encodeProcedureRun(snapshot)
+        val decoded = GuideProgressCodec.decodeProcedureRun(encoded)
+
+        assertEquals(snapshot, decoded)
+        assertTrue(encoded.contains("\"completedMaterials\""))
+        assertTrue(encoded.contains("\"materialNotes\""))
+    }
+
+    @Test
+    fun procedure_codec_accepts_legacy_shape_without_material_progress_fields() {
+        val snapshot = ProcedureRunSnapshot(
+            scope = GuideTestFixtures.scope,
+            packId = "haut.procedures",
+            itemId = "student-certificate",
+            packVersion = "2026.11.1",
+            artifactSha256 = "a".repeat(64),
+            createdAt = created,
+            updatedAt = updated,
+            revision = 1
+        )
+        val encoded = GuideProgressCodec.encodeProcedureRun(snapshot)
+
+        assertTrue(!encoded.contains("\"completedMaterials\""))
+        assertTrue(!encoded.contains("\"materialNotes\""))
+        assertEquals(snapshot, GuideProgressCodec.decodeProcedureRun(encoded))
+    }
+
+    @Test
+    fun evaluator_rejects_material_progress_index_outside_current_artifact_definition() {
+        val item = GuideTestFixtures.branchProcedure()
+
+        assertFailsWith<GuidePersistenceException> {
+            ProcedurePathEvaluator.evaluate(
+                item,
+                emptyMap(),
+                emptyList(),
+                completedMaterials = mapOf(99 to created)
+            )
+        }
+        assertFailsWith<GuidePersistenceException> {
+            ProcedurePathEvaluator.evaluate(
+                item,
+                emptyMap(),
+                emptyList(),
+                materialNotes = mapOf(99 to "越界")
+            )
+        }
+    }
+
+    @Test
     fun procedure_schedule_codec_preserves_subsecond_and_fractional_second_durations() {
         val snapshot = ProcedureRunSnapshot(
             scope = GuideTestFixtures.scope,
