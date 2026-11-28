@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.core.campusgraph
 
 import cn.edu.haut.campus.core.model.CampusId
+import cn.edu.haut.campus.core.model.GeoPoint
 import cn.edu.haut.campus.core.model.PlaceRef
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.packages.bundle.PackageBundle
@@ -8,10 +9,17 @@ import cn.edu.haut.campus.core.packages.datapack.DisDatapack
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackItem
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackKind
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackLoader
+import cn.edu.haut.campus.core.packages.datapack.IndoorGraphNodeKind
 import cn.edu.haut.campus.core.packages.datapack.VerifiedDataPack
 import cn.edu.haut.campus.core.packages.datapack.DataPackSource
 import cn.edu.haut.campus.core.packages.manifest.PackageManifest
 import java.time.LocalDate
+
+/** indoor-graph 的无损投影结果：实体层用于 Campus Graph 索引，routeGraph 保留全部连接边语义。 */
+data class CampusGraphIndoorProjection(
+    val entities: List<CampusGraphEntity>,
+    val routeGraph: IndoorRouteGraph
+)
 
 /**
  * dis-datapack/v1 → Campus Graph 实体解码器。
@@ -40,9 +48,9 @@ class DisDatapackCampusGraphDecoder(
     /**
      * 把已验证 datapack 投影为 Campus Graph 实体。
      *
-     * v1 schema 中 opportunity-catalog、period-preset 与 pharmacy-catalog 不是图实体；indoor-graph 的
-     * edge/level 语义还不能被当前 FloorNode/IndoorNode 模型承接。以上输入在此 fail-closed，
-     * 待 W6-03/契约线明确映射后再开放。
+     * v1 schema 中 opportunity-catalog、period-preset 与 pharmacy-catalog 不是图实体；indoor-graph
+     * 因通用返回类型无法承载 edge 语义仍在此 fail-closed。室内图必须使用 decodeIndoorProjection，
+     * 同时获得 Floor/Room/Entrance/IndoorNode 投影和完整 IndoorRouteGraph。
      */
     fun decode(pack: DisDatapack): List<CampusGraphEntity> {
         val projected = when (pack.kind) {
@@ -62,6 +70,152 @@ class DisDatapackCampusGraphDecoder(
         }
         return projected
     }
+
+    /** 独立分发 indoor-graph 的推荐入口：签名校验结果显式传入，实体与路由边一并返回。 */
+    fun decodeIndoorVerified(verified: VerifiedDataPack): CampusGraphIndoorProjection =
+        decodeIndoorProjection(verified.pack)
+
+    /**
+     * indoor-graph 专用无损投影。通用 decode(pack) 只返回实体，无法承载 edge 语义，因此仍对
+     * indoor-graph fail-closed；调用方必须选择这个显式 API 来证明没有丢弃连接边。
+     */
+    fun decodeIndoorProjection(pack: DisDatapack): CampusGraphIndoorProjection {
+        val routeGraph = IndoorGraphDatapackDecoder.decode(pack)
+        val entities = projectIndoorEntities(pack, routeGraph)
+        val duplicated = entities.groupingBy { it.ref }.eachCount().filterValues { it > 1 }.keys
+        require(duplicated.isEmpty()) {
+            "indoor-graph 投影包含重复 Campus Graph 稳定 ID：" + duplicated.joinToString { it.id }
+        }
+        return CampusGraphIndoorProjection(entities = entities, routeGraph = routeGraph)
+    }
+
+    private fun projectIndoorEntities(pack: DisDatapack, graph: IndoorRouteGraph): List<CampusGraphEntity> {
+        val school = SchoolId(pack.schoolId)
+        val buildingRef = parseGraphRef(graph.buildingRef, school)
+        require(CampusGraphIds.typeOf(buildingRef) == CampusGraphEntityType.BUILDING) {
+            "indoor-graph buildingRef 必须是 building 稳定 ID：" + buildingRef.id
+        }
+        val campusId = buildingRef.campusId
+        val itemsById = pack.items.filterIsInstance<DisDatapackItem.IndoorGraph>().associateBy { it.id }
+        val entities = mutableListOf<CampusGraphEntity>()
+        val floorRefs = linkedMapOf<String, PlaceRef>()
+
+        for (level in graph.levels) {
+            val item = requireNotNull(itemsById[level.id]) { "indoor level 缺少原始 item：" + level.id }
+            val floorRef = parseGraphRef(level.levelRef, school)
+            require(CampusGraphIds.typeOf(floorRef) == CampusGraphEntityType.FLOOR) {
+                "indoor levelRef 必须是 floor 稳定 ID：" + floorRef.id
+            }
+            floorRefs[level.id] = floorRef
+            entities += FloorNode(
+                ref = floorRef,
+                name = level.title,
+                buildingRef = buildingRef,
+                levelIndex = level.floorIndex,
+                floorLabel = level.title,
+                provenance = provenance(pack, item, item.id),
+                attributes = indoorAttributes(pack, "level", null, level.summary)
+            )
+        }
+
+        val roomRefs = mutableMapOf<String, PlaceRef>()
+        val entranceRefs = mutableMapOf<String, PlaceRef>()
+        for (node in graph.nodes) {
+            val item = requireNotNull(itemsById[node.id]) { "indoor node 缺少原始 item：" + node.id }
+            val floorRef = requireNotNull(floorRefs[node.levelId]) { "indoor node 楼层未投影：" + node.id }
+            val baseAttributes = indoorAttributes(pack, "node", node.kind, node.summary)
+            when (node.kind) {
+                IndoorGraphNodeKind.ROOM -> {
+                    val roomRef = CampusGraphIds.buildDatapackEntity(
+                        school,
+                        campusId,
+                        CampusGraphEntityType.ROOM,
+                        node.id
+                    )
+                    roomRefs[node.id] = roomRef
+                    entities += RoomNode(
+                        ref = roomRef,
+                        name = node.title,
+                        buildingRef = buildingRef,
+                        floorRef = floorRef,
+                        roomNumber = roomNumberFor(node.title),
+                        roomKind = CampusGraphRoomKind.CLASSROOM,
+                        location = GeoPoint(node.latitude, node.longitude),
+                        provenance = provenance(pack, item, item.id),
+                        attributes = baseAttributes + mapOf("coordinatePrecision" to "official-gis-room-centroid-derived")
+                    )
+                }
+                IndoorGraphNodeKind.ENTRANCE -> {
+                    val entranceRef = CampusGraphIds.buildDatapackEntity(
+                        school,
+                        campusId,
+                        CampusGraphEntityType.ENTRANCE,
+                        node.id
+                    )
+                    entranceRefs[node.id] = entranceRef
+                    entities += EntranceNode(
+                        ref = entranceRef,
+                        name = node.title,
+                        buildingRef = buildingRef,
+                        label = node.title,
+                        location = GeoPoint(node.latitude, node.longitude),
+                        provenance = provenance(pack, item, item.id),
+                        attributes = baseAttributes + mapOf("coordinatePrecision" to "official-gis-corridor-edge-derived")
+                    )
+                }
+                else -> Unit
+            }
+        }
+
+        for (node in graph.nodes) {
+            val item = requireNotNull(itemsById[node.id]) { "indoor node 缺少原始 item：" + node.id }
+            val floorRef = requireNotNull(floorRefs[node.levelId]) { "indoor node 楼层未投影：" + node.id }
+            val roomRef = roomRefs[node.id]
+            val graphNodeKind = when (node.kind) {
+                IndoorGraphNodeKind.ROOM -> CampusGraphIndoorNodeKind.ROOM_CENTER
+                IndoorGraphNodeKind.CORRIDOR, IndoorGraphNodeKind.JUNCTION -> CampusGraphIndoorNodeKind.CORRIDOR
+                IndoorGraphNodeKind.STAIRS -> CampusGraphIndoorNodeKind.STAIRS
+                IndoorGraphNodeKind.ELEVATOR -> CampusGraphIndoorNodeKind.ELEVATOR
+                IndoorGraphNodeKind.ENTRANCE -> CampusGraphIndoorNodeKind.ENTRANCE
+            }
+            val extra = entranceRefs[node.id]?.let { mapOf("entranceRef" to it.id) } ?: emptyMap()
+            entities += IndoorNode(
+                ref = CampusGraphIds.buildDatapackEntity(
+                    school,
+                    campusId,
+                    CampusGraphEntityType.INDOOR_NODE,
+                    node.id
+                ),
+                name = node.title,
+                buildingRef = buildingRef,
+                floorRef = floorRef,
+                roomRef = roomRef,
+                nodeKind = graphNodeKind,
+                parent = roomRef ?: floorRef,
+                location = GeoPoint(node.latitude, node.longitude),
+                provenance = provenance(pack, item, item.id),
+                attributes = indoorAttributes(pack, "node", node.kind, node.summary) + extra
+            )
+        }
+        return entities
+    }
+
+    private fun indoorAttributes(
+        pack: DisDatapack,
+        itemType: String,
+        nodeKind: IndoorGraphNodeKind?,
+        summary: String?
+    ): Map<String, String> {
+        val attributes = LinkedHashMap<String, String>()
+        summary?.let { attributes["summary"] = graphSafeText(it) }
+        attributes["indoorGraphItemType"] = itemType
+        nodeKind?.let { attributes["indoorNodeKind"] = it.wireId }
+        putPackAttributes(attributes, pack)
+        return attributes
+    }
+
+    private fun roomNumberFor(title: String): String =
+        Regex("([A-Za-z]?\\d{3,5})").find(title)?.value ?: title.take(64)
 
     private fun procedureEntity(pack: DisDatapack, item: DisDatapackItem.ProcedureGuide): ProcedureNode {
         val school = SchoolId(pack.schoolId)
