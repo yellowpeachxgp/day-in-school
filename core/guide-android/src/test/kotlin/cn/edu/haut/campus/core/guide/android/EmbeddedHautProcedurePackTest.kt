@@ -30,7 +30,8 @@ class EmbeddedHautProcedurePackTest {
         assertEquals("haut.procedures", pack.packId)
         assertEquals(DisDatapackKind.PROCEDURE_GUIDE, pack.kind)
         assertEquals(10, pack.items.size)
-        assertEquals("8f03cfc9f424ef3e1bcd9c7d0c393d30517fd7b4f28e808eb4a69b5b47f2966d", pack.artifactSha256)
+        assertEquals("e500477c292f3f736b70895b95659ff89a32a6d70043b524eac3535ea984bc2a", pack.artifactSha256)
+        assertEquals("2026.11.29", pack.version)
         assertTrue(pack.items.all { pack.metadataFor(it.id).verificationLevel == VerificationLevel.UNVERIFIED })
         assertTrue(pack.signerFingerprint.isNotBlank())
     }
