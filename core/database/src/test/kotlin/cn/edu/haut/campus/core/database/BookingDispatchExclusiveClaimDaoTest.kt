@@ -201,7 +201,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             database = database,
             preferences = testDataStore,
             accountProfile = profileEntity
-        )
+        ).also { it.activateSession(1L) }
 
         val unlockedSnapshotForAccountA = """
             {
