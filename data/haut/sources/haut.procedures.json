@@ -379,7 +379,7 @@
           "note": "参保学生在校医院门诊就诊、扫码直接报销结算时使用"
         }
       ],
-      "placeRef": "haut/lianhuajie/building/b_hospital",
+      "placeRef": "haut/lianhuajie/campus/lianhuajie",
       "contacts": [
         {
           "kind": "phone",
@@ -488,7 +488,7 @@
           "note": "电子发票打印在A4纸上，一张发票一页"
         }
       ],
-      "placeRef": "haut/lianhuajie/building/b_hospital",
+      "placeRef": "haut/lianhuajie/campus/lianhuajie",
       "contacts": [
         {
           "kind": "phone",
@@ -690,7 +690,7 @@
         }
       ],
       "materials": [],
-      "placeRef": "haut/lianhuajie/building/b_lib",
+      "placeRef": "haut/lianhuajie/campus/lianhuajie",
       "contacts": [
         {
           "kind": "website",
