@@ -1,7 +1,6 @@
 package cn.edu.haut.campus.feature.selectionsandbox
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import cn.edu.haut.campus.core.selection.SelectionDraftStore
 import cn.edu.haut.campus.core.selectionsandbox.CourseSandboxEvaluation
 import cn.edu.haut.campus.core.selectionsandbox.CourseSandboxInput
@@ -28,6 +27,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -45,6 +47,7 @@ class CourseSandboxViewModel(
     private val solver: TimetableSolver = BranchAndBoundTimetableSolver.create(),
     private val nowProvider: () -> Instant = Instant::now
 ) : ViewModel() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutableState = MutableStateFlow(CourseSandboxUiState())
     val uiState = mutableState.asStateFlow()
 
@@ -85,7 +88,7 @@ class CourseSandboxViewModel(
     }
 
     private fun refresh() {
-        viewModelScope.launch {
+        scope.launch {
             mutableState.update { it.copy(status = CourseSandboxStatus.LOADING, errorMessage = null) }
             try {
                 val loaded = withContext(Dispatchers.Default) { contextProvider() }
@@ -130,7 +133,7 @@ class CourseSandboxViewModel(
         val constraints = parseConstraints() ?: return
         val solvingInput = base.copy(constraints = constraints)
         input = solvingInput
-        viewModelScope.launch {
+        scope.launch {
             mutableState.update { it.copy(working = true, notice = null, errorMessage = null) }
             try {
                 val evaluation = withContext(Dispatchers.Default) { CourseSandboxPlanner.evaluate(solvingInput, solver) }
@@ -171,7 +174,7 @@ class CourseSandboxViewModel(
             mutableState.update { it.copy(notice = "该求解结果已过期，请重新求解后再保存") }
             return
         }
-        viewModelScope.launch {
+        scope.launch {
             try {
                 val existing = scenarioStore.list()
                 val scenario = CourseSandboxPlanner.scenarioFromPlan(
@@ -206,7 +209,7 @@ class CourseSandboxViewModel(
     }
 
     private fun exportScenario(id: String) {
-        viewModelScope.launch {
+        scope.launch {
             try {
                 val scenario = scenarioStore.load(id) ?: run {
                     mutableState.update { it.copy(notice = "方案不存在或已删除") }
@@ -226,7 +229,7 @@ class CourseSandboxViewModel(
     }
 
     private fun deleteScenario(id: String) {
-        viewModelScope.launch {
+        scope.launch {
             try {
                 scenarioStore.delete(id)
                 val scenarios = scenarioStore.list()
@@ -326,6 +329,13 @@ class CourseSandboxViewModel(
     }
 
     override fun onCleared() {
+        scope.cancel()
+        (scenarioStore as? AutoCloseable)?.close()
+    }
+
+    /** 会话结束（含组合 owner 测试）统一清理入口。 */
+    internal fun closeForSessionEnd() {
+        scope.cancel()
         (scenarioStore as? AutoCloseable)?.close()
     }
 }

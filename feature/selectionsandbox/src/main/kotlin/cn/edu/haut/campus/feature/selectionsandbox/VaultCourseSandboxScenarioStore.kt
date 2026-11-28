@@ -59,6 +59,7 @@ class VaultCourseSandboxScenarioStore internal constructor(
 
     override suspend fun save(scenario: CourseSandboxScenario) {
         require(scenario.scope == scope) { "选课方案 scope 与存储 scope 不一致" }
+        if (load(scenario.id) == scenario) return
         val ref = EntityRef(EntityType.SELECTION_SCENARIO, scenario.id, scope)
         writer.write(
             ref = ref,
