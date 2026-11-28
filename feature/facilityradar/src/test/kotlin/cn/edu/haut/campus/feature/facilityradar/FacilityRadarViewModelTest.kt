@@ -119,6 +119,24 @@ class FacilityRadarViewModelTest {
     }
 
     @Test
+    fun subscribeAndFlagAreExplicitUserActions() = runTest {
+        val fake = FakeFacilityRadarRepository()
+        val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock)
+        advanceUntilIdle()
+
+        viewModel.dispatch(FacilityRadarUiAction.SubscribeClicked)
+        advanceUntilIdle()
+        assertEquals("haut/lianhuajie/facility/washer-a", fake.lastSubscribePlaceRef)
+        assertEquals(FacilityStatusMetric.entries.toSet(), fake.lastSubscribeMetrics)
+        assertTrue(viewModel.uiState.value.detail?.subscriptionId == "subscription-test")
+
+        viewModel.dispatch(FacilityRadarUiAction.FlagReportClicked("report-original"))
+        advanceUntilIdle()
+        assertEquals("report-original", fake.lastFlaggedReportId)
+        assertEquals("INCORRECT", fake.lastFlagReason)
+    }
+
+    @Test
     fun authenticationRequiredMapsToNeedsLogin() = runTest {
         val fake = FakeFacilityRadarRepository().apply { authenticationRequired = true }
         val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock)
@@ -136,6 +154,10 @@ class FacilityRadarViewModelTest {
         var lastReportState: FacilityObservationState? = null
         var favoriteSet = emptySet<String>()
         var timerList = emptyList<FacilityTimer>()
+        var lastSubscribePlaceRef: String? = null
+        var lastSubscribeMetrics: Set<FacilityStatusMetric> = emptySet()
+        var lastFlaggedReportId: String? = null
+        var lastFlagReason: String? = null
         private val graphProvenance = LegacyCampusGraphMigration.migrateHautLegacySnapshot().facilities().first().provenance
         private val entries = listOf(
             entry("haut/lianhuajie/facility/washer-a", "洗衣房 A", "washer", 34.830, 113.540),
@@ -166,9 +188,15 @@ class FacilityRadarViewModelTest {
             lastReportPlaceRef = placeRef; lastReportState = state; lastCorrectsReportId = correctsReportId
             return success(originalReport.copy(reportId = "report-new", state = state, reportKind = if (correctsReportId == null) FacilityReportKind.OBSERVATION else FacilityReportKind.CORRECTION, correctsReportId = correctsReportId, note = note))
         }
-        override suspend fun subscribe(placeRef: String, metrics: Set<FacilityStatusMetric>): CommunityResult<FacilityStatusSubscription> = error("not needed")
-        override suspend fun unsubscribe(subscriptionId: String): CommunityResult<Unit> = error("not needed")
-        override suspend fun flagReport(reportId: String, reason: String, detail: String?): CommunityResult<Unit> = success(Unit)
+        override suspend fun subscribe(placeRef: String, metrics: Set<FacilityStatusMetric>): CommunityResult<FacilityStatusSubscription> {
+            lastSubscribePlaceRef = placeRef; lastSubscribeMetrics = metrics
+            return success(FacilityStatusSubscription("subscription-test", "haut", placeRef, metrics, "IN_APP_NOTIFICATION", "ACTIVE", clock.instant(), clock.instant(), null))
+        }
+        override suspend fun unsubscribe(subscriptionId: String): CommunityResult<Unit> = success(Unit)
+        override suspend fun flagReport(reportId: String, reason: String, detail: String?): CommunityResult<Unit> {
+            lastFlaggedReportId = reportId; lastFlagReason = reason
+            return success(Unit)
+        }
         override suspend fun favorites(): Set<String> = favoriteSet
         override suspend fun writeFavorites(favorites: Set<String>) { favoriteSet = favorites }
         override suspend fun timers(): List<FacilityTimer> = timerList
