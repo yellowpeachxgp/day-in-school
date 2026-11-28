@@ -73,6 +73,19 @@ class TeamTimeViewModelTest {
     }
 
     @Test
+    fun notEnabledRendersUnsupportedHonestState() = runTest {
+        val fake = FakeTeamTimeRepository().apply { listGroupsNotEnabled = true }
+        val viewModel = TeamTimeViewModel(repositoryFactory = { fake }, clock = clock)
+
+        advanceUntilIdle()
+        val state = viewModel.uiState.value
+
+        assertEquals(TeamTimeStatus.UNSUPPORTED, state.status)
+        assertEquals("社区协作能力尚未启用；组队找时间不可用", state.errorMessage)
+        assertTrue(state.groups.isEmpty())
+    }
+
+    @Test
     fun explicitShareTtlEndsAtQueryWindowEndAndUsesThirtyMinuteBusyBlocks() = runTest {
         val fake = FakeTeamTimeRepository()
         val viewModel = TeamTimeViewModel(repositoryFactory = { fake }, clock = clock)
@@ -199,10 +212,12 @@ class TeamTimeViewModelTest {
         var shareExpiresAt: Instant = Instant.parse("2026-12-08T12:30:00Z")
         var lastSharedBlocks: List<BusyBlock> = emptyList()
         var createdPollCandidates: Int = 0
+        var listGroupsNotEnabled: Boolean = false
         private var createdPoll: TeamTimePoll? = null
 
         override suspend fun currentCloudUserId(): String? = "cloud-a"
-        override suspend fun listGroups(): CommunityResult<List<TeamTimeGroup>> = success(listOf(group))
+        override suspend fun listGroups(): CommunityResult<List<TeamTimeGroup>> =
+            if (listGroupsNotEnabled) CommunityResult.NotEnabled else success(listOf(group))
         override suspend fun createGroup(name: String, type: String): CommunityResult<TeamTimeGroup> = success(group.copy(name = name, type = type))
         override suspend fun listMembers(groupId: String): CommunityResult<List<TeamTimeMember>> = success(memberList)
         override suspend fun myBusyBlocks(window: TimeWindow): List<BusyBlock> = busy
