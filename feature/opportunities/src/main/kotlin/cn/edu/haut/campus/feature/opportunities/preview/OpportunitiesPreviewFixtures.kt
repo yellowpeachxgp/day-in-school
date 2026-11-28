@@ -54,16 +54,16 @@ object OpportunitiesPreviewFixtures {
         }
     )
 
-    private fun material(expired: Boolean = false) = OpportunityMaterialUi(
+    private fun material(expired: Boolean = false, completed: Boolean = false) = OpportunityMaterialUi(
         index = 0,
         name = "申请审批表",
         required = true,
         note = "需签字盖章",
         validDays = 30,
-        completedAt = Instant.parse("2026-10-01T00:00:00Z"),
-        expiresAt = Instant.parse("2026-10-31T00:00:00Z"),
+        completedAt = if (completed) Instant.parse("2026-10-01T00:00:00Z") else null,
+        expiresAt = if (completed) Instant.parse("2026-10-31T00:00:00Z") else null,
         expired = expired,
-        effectivelyCompleted = !expired
+        effectivelyCompleted = completed && !expired
     )
 
     fun item(
@@ -100,7 +100,7 @@ object OpportunitiesPreviewFixtures {
             requirement("gpa-3", computable = true, satisfaction = RequirementSatisfaction.SATISFIED, source = requirementSource),
             requirement("materials", computable = false, satisfaction = RequirementSatisfaction.UNKNOWN, source = null)
         ),
-        materials = listOf(material(expiredMaterial))
+        materials = listOf(material(expiredMaterial, completed = expiredMaterial))
     )
 
     fun loading() = OpportunitiesUiState(status = OpportunitiesStatus.LOADING)

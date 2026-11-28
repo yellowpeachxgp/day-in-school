@@ -7,6 +7,8 @@ import cn.edu.haut.campus.core.guide.RequirementSatisfaction
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.feature.opportunities.preview.OpportunitiesPreviewFixtures
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,7 +20,13 @@ class OpportunitiesPreviewFixturesTest {
         assertTrue(OpportunitiesPreviewFixtures.error().errorMessage!!.isNotBlank())
         assertTrue(OpportunitiesPreviewFixtures.needsVerification().items.single().missingRequirementIds.isNotEmpty())
         assertTrue(OpportunitiesPreviewFixtures.manualOverride().items.single().manuallyOverridden)
-        assertTrue(OpportunitiesPreviewFixtures.trackedProgressExpiredMaterial().items.single().materials.single().expired)
+        val defaultMaterial = OpportunitiesPreviewFixtures.item().materials.single()
+        assertEquals(null, defaultMaterial.completedAt)
+        assertEquals(null, defaultMaterial.expiresAt)
+        assertFalse(defaultMaterial.effectivelyCompleted)
+        val expiredMaterial = OpportunitiesPreviewFixtures.trackedProgressExpiredMaterial().items.single().materials.single()
+        assertTrue(expiredMaterial.expired)
+        assertNotNull(expiredMaterial.completedAt)
         assertEquals(EligibilityState.NEEDS_VERIFICATION, OpportunitiesPreviewFixtures.trackedProgressExpiredMaterial().items.single().effectiveEligibility)
     }
 
