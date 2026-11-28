@@ -19,6 +19,7 @@ import cn.edu.haut.campus.core.vault.RoomVaultJournal
 import cn.edu.haut.campus.core.vault.VaultBlobStore
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** core:selectionsandbox 的显式持久化组合入口；不新增 Room 表，复用既有 blob_store 并随 Profile 擦除。 */
 object SelectionSandboxRuntimeFactory {
@@ -49,6 +50,7 @@ class VaultCourseSandboxScenarioStore internal constructor(
     private val writeGroupIdGenerator: () -> String = { UUID.randomUUID().toString() },
     private val ownedCloseables: List<AutoCloseable> = emptyList()
 ) : CourseSandboxScenarioStore, AutoCloseable {
+    private val closeOnce = AtomicBoolean(false)
 
     override suspend fun list(): List<CourseSandboxScenario> =
         documents.listDocuments().values.mapNotNull(::decodeScenarioDocument)
@@ -90,7 +92,7 @@ class VaultCourseSandboxScenarioStore internal constructor(
     }
 
     override fun close() {
-        ownedCloseables.forEach { it.close() }
+        if (closeOnce.compareAndSet(false, true)) ownedCloseables.forEach { it.close() }
     }
 
     private fun encodeScenarioDocument(scenario: CourseSandboxScenario, revision: Long): JsonValue.Obj {
