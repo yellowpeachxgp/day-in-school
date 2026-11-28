@@ -35,8 +35,8 @@ A==B（整文件 SHA-256 相等）证明的是封闭实验边界内的事实：�
 
 - 设计执行环境只有 devbox；本机 Mac 不执行 Gradle/证明构建。脚本自身只是 bash/python/git，
   但两次（必要时三次）APK 构建必须走 campus 构建槽与 `cis-gradle` 资源护栏。
-- 必须显式传入 `--work-dir` 与 `--evidence-dir` 时，二者应位于 campus 专用 build/artifacts
-  区域；脚本在其中创建并清理 git worktree，写出 APK、逐 entry 比较报告和
+- `--evidence-dir` 为必填；campus 验收还应显式传入 `--work-dir`，二者都应位于 campus 专用
+  build/artifacts 区域；脚本在其中创建并清理 git worktree，写出 APK、逐 entry 比较报告和
   `zero-host-proof-evidence.json`；运行日志由调用方用 tee/重定向捕获，不是脚本主动写文件。
   不写入被审分支源码树；tree A 全量 untracked 审计必须为空，
   tree B 只允许注入 zip。
