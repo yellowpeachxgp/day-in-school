@@ -210,6 +210,36 @@ class CourseSandboxFixRegressionTest {
         }
     }
 
+    @Test
+    fun mutualExclusionRefEncodingIsInjectiveForSeparatorCollidingIds() {
+        // {a+b, c} 与 {a, b+c} 在 "+" 拼接下同为 "a+b+c"：长度前缀编码必须区分，
+        // 否则两组派生出相同 ConstraintRef 触发硬约束 ID 唯一校验崩溃。
+        val input = input(
+            offerings = listOf(
+                courseOffering("a+b", "x-1", "拼接课程甲", "CX101", "2", setOf(1), 1, 2, "A101", weekday = 1),
+                courseOffering("c", "x-2", "拼接课程乙", "CX102", "2", setOf(1), 1, 2, "A101", weekday = 2),
+                courseOffering("a", "x-3", "拼接课程丙", "CX103", "2", setOf(1), 1, 2, "B201", weekday = 3),
+                courseOffering("b+c", "x-4", "拼接课程丁", "CX104", "2", setOf(1), 1, 2, "B201", weekday = 4)
+            ),
+            draftEntries = emptyList(),
+            fixed = emptyList()
+        ).let { base ->
+            base.copy(
+                constraints = base.constraints.copy(
+                    mutuallyExclusiveOfferingGroups = listOf(setOf("a+b", "c"), setOf("a", "b+c")),
+                    allowUnknownTravel = true
+                )
+            )
+        }
+
+        val evaluation = CourseSandboxPlanner.evaluate(input)
+
+        assertTrue(
+            "分隔符碰撞的互斥组不得因 ref 非单射而崩溃",
+            evaluation.solveResult is SolveResult.Solutions
+        )
+    }
+
     private fun input(
         offerings: List<CourseOffering>,
         draftEntries: List<DraftEntry>,

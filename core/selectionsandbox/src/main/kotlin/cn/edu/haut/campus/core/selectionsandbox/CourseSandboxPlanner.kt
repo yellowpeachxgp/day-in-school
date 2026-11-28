@@ -208,13 +208,17 @@ object CourseSandboxPlanner {
                 }
             )
         }
-        input.constraints.mutuallyExclusiveOfferingGroups.forEach { group ->
+        input.constraints.mutuallyExclusiveOfferingGroups.distinct().forEach { group ->
             // 默认 ref 全部同名，多组会触发硬约束 ID 唯一校验崩溃；按组内容派生确定唯一 ref。
-            val groupKey = group.sorted().joinToString("+")
+            // 简单分隔符拼接非单射（{a+b,c} 与 {a,b+c} 碰撞），逐元素长度前缀编码保证单射；
+            // 完全相同的重复组语义等价，distinct 去重后共享同一约束。
+            val sortedIds = group.sorted()
+            val groupKey = sortedIds.joinToString("+")
+            val injectiveKey = sortedIds.joinToString("") { it.length.toString() + ":" + it }
             hard += HardConstraint.MutualExclusion(
                 offeringIds = group,
                 ref = cn.edu.haut.campus.core.solver.ConstraintRef(
-                    id = "mutual-exclusion:" + groupKey,
+                    id = "mutual-exclusion:" + injectiveKey,
                     kind = cn.edu.haut.campus.core.solver.ConstraintKind.MUTUAL_EXCLUSION,
                     label = "课程互斥（" + groupKey + "）"
                 )
