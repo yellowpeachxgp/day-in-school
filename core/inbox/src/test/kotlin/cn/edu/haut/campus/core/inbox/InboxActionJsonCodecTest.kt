@@ -172,9 +172,9 @@ class InboxActionJsonCodecTest {
     fun updateExistingRoundTripsDiffWithAbsentSlots() {
         val diff = FieldDiff(
             listOf(
-                FieldChange("title", FieldChangeKind.MODIFIED, JsonValue.Str("旧"), JsonValue.Str("新")),
-                FieldChange("note", FieldChangeKind.ADDED, null, JsonValue.Str("补充")),
-                FieldChange("placeText", FieldChangeKind.REMOVED, JsonValue.Str("A203"), null)
+                FieldChange("/title", FieldChangeKind.MODIFIED, JsonValue.Str("旧"), JsonValue.Str("新")),
+                FieldChange("/note", FieldChangeKind.ADDED, null, JsonValue.Str("补充")),
+                FieldChange("/placeText", FieldChangeKind.REMOVED, JsonValue.Str("A203"), null)
             )
         )
         val action = ProposedAction.UpdateExisting(
