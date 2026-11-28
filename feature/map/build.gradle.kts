@@ -28,7 +28,9 @@ android {
     }
 
     sourceSets {
-        getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/assets/indoor-datapacks"))
+        // 直接登记 Copy task provider，Gradle 才能把生成 assets 的隐式任务依赖
+        // 传播到 merge/package/lint model 等所有 Android 资产消费任务。
+        getByName("main").assets.srcDir(packageIndoorDatapackAssets)
     }
 
     compileOptions {
@@ -66,14 +68,6 @@ roborazzi {
     outputDir.set(file("src/test/roborazzi/debug"))
     compare {
         outputDir.set(file("build/outputs/roborazzi-compare/debug"))
-    }
-}
-
-tasks.configureEach {
-    if (name == "mergeDebugAssets" || name == "mergeReleaseAssets" ||
-        name == "packageDebugAssets" || name == "packageReleaseAssets"
-    ) {
-        dependsOn(packageIndoorDatapackAssets)
     }
 }
 
