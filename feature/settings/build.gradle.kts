@@ -31,6 +31,10 @@ android {
         unitTests.all {
             it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            // 单 JVM 连续跑完全部 Robolectric 测试类会在约 20 个类后出现累积退化
+            // （compose 测试 60s 不 idle；小范围过滤运行与逐类隔离均全绿）。
+            // 限制单 fork 复用次数，把退化约束在可复现边界之外。
+            it.forkEvery = 10
         }
     }
 }
