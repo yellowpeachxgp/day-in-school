@@ -79,7 +79,7 @@ tasks.configureEach {
 
 dependencies {
     api(project(":core:model"))
-    api(project(":core:campus-graph"))
+    implementation(project(":core:campus-graph"))
     api(project(":core:domain"))
     api(project(":core:database"))
     api(project(":core:location"))
