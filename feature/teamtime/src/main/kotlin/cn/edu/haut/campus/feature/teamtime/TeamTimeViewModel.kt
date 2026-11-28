@@ -567,7 +567,6 @@ class TeamTimeViewModel(
         val status = when (result) {
             CommunityResult.AuthenticationRequired -> TeamTimeStatus.NEEDS_LOGIN
             is CommunityResult.Disabled -> TeamTimeStatus.UNSUPPORTED
-            CommunityResult.NotEnabled -> TeamTimeStatus.UNSUPPORTED
             is CommunityResult.Failure -> statusForError(result.error)
             is CommunityResult.Success -> TeamTimeStatus.ERROR_TERMINAL
         }
@@ -590,7 +589,6 @@ class TeamTimeViewModel(
     private fun resultMessage(result: CommunityResult<*>, prefix: String): String = when (result) {
         CommunityResult.AuthenticationRequired -> "需要登录校园云账号后才能使用组队找时间"
         is CommunityResult.Disabled -> "当前群组云能力未开启：" + result.reason
-        CommunityResult.NotEnabled -> "当前群组云能力未启用"
         is CommunityResult.Failure -> prefix + "：" + result.error.message + "（" + result.error.code + "）"
         is CommunityResult.Success -> prefix
     }
