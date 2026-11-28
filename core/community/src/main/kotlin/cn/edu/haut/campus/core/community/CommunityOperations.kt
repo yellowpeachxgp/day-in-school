@@ -29,6 +29,7 @@ enum class CommunityOperation(
     DELETE_MY_GROUP_AVAILABILITY("deleteMyGroupAvailability", "DELETE", "/api/v1/groups/{groupId}/availability/me", CommunityFeature.AVAILABILITY, successEnvelope = "ActionAckEnvelope", idempotencyRequired = true),
     QUERY_GROUP_AVAILABILITY("queryGroupAvailability", "POST", "/api/v1/groups/{groupId}/availability/query", CommunityFeature.AVAILABILITY, requestSchema = "GroupAvailabilityQueryRequest", successEnvelope = "GroupAvailabilityQueryEnvelope", readOnly = true, idempotencyRequired = true),
 
+    LIST_GROUP_POLLS("listGroupPolls", "GET", "/api/v1/groups/{groupId}/polls", CommunityFeature.POLLS, successEnvelope = "GroupPollListEnvelope", readOnly = true),
     CREATE_GROUP_POLL("createGroupPoll", "POST", "/api/v1/groups/{groupId}/polls", CommunityFeature.POLLS, requestSchema = "CreateGroupPollRequest", successEnvelope = "GroupPollEnvelope", idempotencyRequired = true),
     GET_GROUP_POLL("getGroupPoll", "GET", "/api/v1/polls/{pollId}", CommunityFeature.POLLS, successEnvelope = "GroupPollEnvelope", readOnly = true),
     UPSERT_GROUP_POLL_VOTE("upsertGroupPollVote", "POST", "/api/v1/polls/{pollId}/votes", CommunityFeature.POLLS, requestSchema = "UpsertGroupPollVoteRequest", successEnvelope = "GroupPollVoteEnvelope", idempotencyRequired = true),

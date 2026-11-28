@@ -4,7 +4,7 @@
 
 ## 边界
 
-- 手写客户端：`CommunityOperation` 逐项声明 54 个 operation 的 method、path、请求 schema、成功 envelope 与幂等要求；`CommunityContractParityTest` 直接读取仓库内同步副本 `contracts/openapi/cloud-v1.yaml` 做**结构 parity**（operation/method/path/schema 名称/envelope/幂等），不夸大为字段级 schema exact parity。
+- 手写客户端：`CommunityOperation` 逐项声明 55 个 operation 的 method、path、请求 schema、成功 envelope 与幂等要求；`CommunityContractParityTest` 直接读取仓库内同步副本 `contracts/openapi/cloud-v1.yaml` 做**结构 parity**（operation/method/path/schema 名称/envelope/幂等），不夸大为字段级 schema exact parity。
 - 响应保持 `CommunityEnvelope` + 契约 JSON。通用层不把 `operationId` 冒充记录 ID，也不伪造未生成的领域类型；后续 feature 卡在自己的边界做类型映射。
 - 传输默认只允许 HTTPS（本机 loopback 测试可用 HTTP），写操作按契约强制 `Idempotency-Key`，401 显式映射为 `AuthenticationRequired`。`execute` 仅为模块内部入口，外部只能使用类型化 API，不能注入任意 raw body 绕过校验。
 - `CommunityFeatureGate` 是必须注入的功能开关 Port；每个领域独立返回 enabled/disabled，禁用时不触网、不写缓存。
@@ -28,7 +28,7 @@ MASTER_PLAN §7 规定 W4「以云端为主，本地只缓存群组快照」；A
 
 - 只有 `listGroups`、`getGroup` 允许离线缓存；`listGroupMembers` 因成员信封含 `cloud_user_id/display_name/sharing_level` 一律不落地，离线显式失败；
 - 离线或 408/429/5xx 时命中缓存会返回 `Staleness.STALE`、`cachedAtEpochMillis` 与明确 fallback reason，绝不伪装为云端新数据；
-- 忙闲、账本、值日/报修、地点状态等协作/众包读结果不长期保留；离线时显式 `NETWORK_UNAVAILABLE` 失败，避免绕过 TTL、撤回共享或成员移除语义；
+- 忙闲、投票、账本、值日/报修、地点状态等协作/众包读结果不长期保留；离线时显式 `NETWORK_UNAVAILABLE` 失败，避免绕过 TTL、撤回共享或成员移除语义；
 - 写请求发出前即保守清空快照，覆盖网络失败但服务端可能已提交的 `STORAGE_COMMIT_UNKNOWN` 类竞态；写成功后再次清理；普通纯 GET/查询成功不会误清缓存；
 - 任一 community operation 返回 403/404 权威失权/删除信号时，群组列表与详情因内容重叠而保守清空整个小型群组元数据缓存分区；清理失败返回 `CACHE_INVALIDATION_FAILED`，不让失权数据后续复活；
 - 并发回归覆盖确定性门控构造：在途读 × mutation、在途读 × 403/404、403 清理失败后的离线/5xx 残留阻断，以及在途 A→B 与 A→B→A 云身份切换后的旧响应不可读。
