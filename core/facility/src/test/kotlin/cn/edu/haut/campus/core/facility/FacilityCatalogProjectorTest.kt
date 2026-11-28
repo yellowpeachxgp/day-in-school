@@ -21,10 +21,9 @@ class FacilityCatalogProjectorTest {
 
     @Test
     fun graphTextUnescapeIsExplicitAndDoesNotMutatePlainText() {
-        assertEquals("line
-next	tab", FacilityCatalogProjector.unescapeGraphText("line\nnext\ttab"))
+        assertEquals("line\nnext\ttab", FacilityCatalogProjector.unescapeGraphText("line\\nnext\\ttab"))
         assertEquals("plain text", FacilityCatalogProjector.unescapeGraphText("plain text"))
-        assertEquals("\u0041", FacilityCatalogProjector.unescapeGraphText("\\u0041"))
+        assertEquals("\\u0041", FacilityCatalogProjector.unescapeGraphText("\\\\u0041"))
     }
 
     @Test

@@ -45,7 +45,7 @@ class FacilityLocalStoresTest {
             kotlinx.coroutines.runBlocking { stores.favorites.read() }
         }
 
-        File(storeRoot, "favorites.json").writeText("{"schema_version":2,"favorites":[]}")
+        File(storeRoot, "favorites.json").writeText("{\"schema_version\":2,\"favorites\":[]}")
         assertThrows(IOException::class.java) {
             kotlinx.coroutines.runBlocking { stores.favorites.read() }
         }

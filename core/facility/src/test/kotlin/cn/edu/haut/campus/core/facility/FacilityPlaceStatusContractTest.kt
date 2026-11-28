@@ -49,7 +49,7 @@ class FacilityPlaceStatusContractTest {
         assertThrows(IllegalArgumentException::class.java) {
             FacilityPlaceStatusContract.parseStatusViews(envelope(JsonValue.Arr(listOf(wrongAlgorithm))))
         }
-        val missingSourceCount = Json.parse(valid.replace(""source_count":1,", ""))
+        val missingSourceCount = Json.parse(valid.replace("\"source_count\":1,", ""))
         assertThrows(IllegalArgumentException::class.java) {
             FacilityPlaceStatusContract.parseStatusViews(envelope(JsonValue.Arr(listOf(missingSourceCount))))
         }
