@@ -1,0 +1,217 @@
+package cn.edu.haut.campus.core.selectionsandbox
+
+import cn.edu.haut.campus.core.model.AccountId
+import cn.edu.haut.campus.core.model.CampusId
+import cn.edu.haut.campus.core.model.ProfileId
+import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.core.model.SchoolId
+import cn.edu.haut.campus.core.selection.ClassCapacity
+import cn.edu.haut.campus.core.selection.ClassSlot
+import cn.edu.haut.campus.core.selection.CourseOffering
+import cn.edu.haut.campus.core.selection.DraftEntry
+import cn.edu.haut.campus.core.selection.SelectionAction
+import cn.edu.haut.campus.core.selection.SelectionDraft
+import cn.edu.haut.campus.core.selection.SelectionScope
+import cn.edu.haut.campus.core.selection.TeachingClass
+import cn.edu.haut.campus.core.selection.TeachingWeeks
+import cn.edu.haut.campus.core.solver.FixedOccupancy
+import cn.edu.haut.campus.core.solver.PeriodTime
+import cn.edu.haut.campus.core.solver.PrecomputedTravelTimeMatrix
+import cn.edu.haut.campus.core.solver.SolveResult
+import cn.edu.haut.campus.core.solver.SolverClassSlot
+import cn.edu.haut.campus.core.solver.SolverLocation
+import cn.edu.haut.campus.core.solver.TeachingTimeGrid
+import cn.edu.haut.campus.core.solver.TravelPair
+import cn.edu.haut.campus.core.solver.TravelTimeEstimate
+import cn.edu.haut.campus.core.solver.UncertaintyKind
+import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** PR#169 审阅修复回归：学分未知诚实化、固定占用计入指标、DROP 语义与空结果两态。 */
+class CourseSandboxFixRegressionTest {
+    private val scope = SchoolAccountScope(SchoolId("fix-school"), AccountId("fix-acct"), ProfileId("fix-prof"))
+    private val termId = "2026-spring"
+
+    @Test
+    fun nullCreditsAreSolvedAsZeroButNeverSilently() {
+        val input = input(
+            offerings = listOf(courseOffering("off-a", "a-1", "程序设计基础", "CS101", null, setOf(1), 1, 2, "A101")),
+            draftEntries = emptyList(),
+            fixed = emptyList()
+        )
+        val evaluation = CourseSandboxPlanner.evaluate(input)
+
+        assertTrue(evaluation.solveResult is SolveResult.Solutions)
+        val plan = evaluation.generatedPlans.firstOrNull { it.solution.selections.isNotEmpty() }
+            ?: error("应至少生成一个非空方案")
+        assertEquals("学分未知教学班必须显式计数", 1, plan.metrics.unknownCreditsClassCount)
+        assertTrue(
+            "学分未知必须产生 CREDITS 不确定证据，不得静默当 0",
+            plan.solution.uncertainties.any { it.kind == UncertaintyKind.CREDITS }
+        )
+        assertEquals("按 0 计入学分约束时总学分不伪装成真实学分", 0, plan.metrics.totalCredits.compareTo(BigDecimal.ZERO))
+    }
+
+    @Test
+    fun fixedOccupancyCountsTowardsWeeklyMetricsButNotCredits() {
+        val base = input(
+            offerings = listOf(courseOffering("off-a", "a-1", "程序设计基础", "CS101", "3", setOf(1), 1, 2, "A101")),
+            draftEntries = emptyList(),
+            fixed = emptyList()
+        )
+        val withFixed = base.copy(
+            fixedOccupancy = listOf(
+                FixedOccupancy(
+                    id = "fixed-1",
+                    label = "既有课程",
+                    slots = listOf(
+                        SolverClassSlot(
+                            ClassSlot(1, 3, 4, TeachingWeeks.of(setOf(1)), "B201"),
+                            SolverLocation(CampusId("main"), "B", "B201")
+                        )
+                    )
+                )
+            )
+        )
+        val withoutFixedMetrics = CourseSandboxPlanner.evaluate(
+            base.copy(constraints = base.constraints.copy(creditMinimum = BigDecimal("3"), maxSolutions = 1))
+        ).generatedPlans.first().metrics
+        val withFixedMetrics = CourseSandboxPlanner.evaluate(
+            withFixed.copy(constraints = withFixed.constraints.copy(creditMinimum = BigDecimal("3"), maxSolutions = 1))
+        ).generatedPlans.first().metrics
+
+        assertEquals(0L, withoutFixedMetrics.gapMinutes)
+        assertEquals("固定占用与选中课之间的空档必须计入", 20L, withFixedMetrics.gapMinutes)
+        assertEquals("固定占用与选中课之间的通勤必须计入", 8L, withFixedMetrics.travelMinutes)
+        assertEquals("每日负担必须含固定占用", 4, withFixedMetrics.maxDailySections)
+        assertEquals("固定占用不得计入方案学分", withFixedMetrics.totalCredits, withoutFixedMetrics.totalCredits)
+    }
+
+    @Test
+    fun dropDraftEntriesNeitherPinNorAppearAsCandidates() {
+        val input = input(
+            offerings = listOf(
+                courseOffering("off-a", "a-1", "程序设计基础", "CS101", "3", setOf(1), 1, 2, "A101"),
+                courseOffering("off-b", "b-1", "音乐欣赏", "MUS101", "1", setOf(1), 3, 4, "B201")
+            ),
+            draftEntries = listOf(
+                DraftEntry("off-a", "程序设计基础", "a-1", action = SelectionAction.DROP, slots = emptyList())
+            ),
+            fixed = emptyList()
+        )
+        val evaluation = CourseSandboxPlanner.evaluate(input)
+
+        assertEquals(1, evaluation.droppedDraftEntries.size)
+        assertTrue(evaluation.solveResult is SolveResult.Solutions)
+        assertTrue(
+            "DROP 课程不得在生成的方案中复活",
+            evaluation.generatedPlans.flatMap { it.solution.selections }.none { it.option.offeringId == "off-a" }
+        )
+        assertTrue("DROP 条目不参与草稿冲突分析", evaluation.draftConflictReports.isEmpty())
+        assertTrue("DROP 条目不进入未解析草稿", evaluation.unresolvedDraftEntries.isEmpty())
+    }
+
+    @Test
+    fun onlyEmptySelectionFeasibleIsSurfacedAsProvenNoNonemptyPlan() {
+        // 目录只有满员教学班且排除满员：唯一可行解是一门都不选。
+        val full = courseOffering("off-a", "a-1", "程序设计基础", "CS101", "3", setOf(1), 1, 2, "A101")
+            .let { offering ->
+                offering.copy(
+                    classes = offering.classes.map { it.copy(capacity = ClassCapacity.Known(total = 60, selected = 60)) }
+                )
+            }
+        val input = input(offerings = listOf(full), draftEntries = emptyList(), fixed = emptyList())
+        val evaluation = CourseSandboxPlanner.evaluate(input)
+
+        assertTrue(evaluation.generatedPlans.isEmpty())
+        assertEquals(
+            "完备搜索下只有空方案可行时必须显式声明，不得含糊",
+            SandboxEmptyOutcome.PROVEN_NO_NONEMPTY_PLAN,
+            evaluation.emptyOutcome
+        )
+    }
+
+    private fun input(
+        offerings: List<CourseOffering>,
+        draftEntries: List<DraftEntry>,
+        fixed: List<FixedOccupancy>
+    ): CourseSandboxInput = CourseSandboxInput(
+        scope = scope,
+        termId = termId,
+        offerings = offerings,
+        draft = SelectionDraft(
+            scope = SelectionScope(scope.schoolId, scope.accountId, termId),
+            revision = 0,
+            entries = draftEntries
+        ),
+        auditReport = null,
+        timeGrid = grid(),
+        travel = travel(),
+        constraints = SandboxConstraints(creditMinimum = BigDecimal.ZERO, creditMaximum = BigDecimal("30"), maxSolutions = 3),
+        locationResolver = SandboxLocationResolver { raw ->
+            when {
+                raw == null -> null
+                raw.startsWith("A") -> SolverLocation(CampusId("main"), "A", raw)
+                raw.startsWith("B") -> SolverLocation(CampusId("main"), "B", raw)
+                else -> null
+            }
+        },
+        fixedOccupancy = fixed
+    )
+
+    private fun courseOffering(
+        id: String,
+        classId: String,
+        name: String,
+        courseCode: String,
+        credits: String?,
+        weeks: Set<Int>,
+        startSection: Int,
+        endSection: Int,
+        room: String
+    ): CourseOffering = CourseOffering(
+        id = id,
+        name = name,
+        termId = termId,
+        roundId = "round-1",
+        courseCode = courseCode,
+        credits = credits?.let(::BigDecimal),
+        classes = listOf(
+            TeachingClass(
+                id = classId,
+                offeringId = id,
+                name = name + " 1 班",
+                capacity = ClassCapacity.Known(total = 60, selected = 10),
+                teachers = emptyList(),
+                slots = listOf(ClassSlot(1, startSection, endSection, TeachingWeeks.of(weeks), room))
+            )
+        )
+    )
+
+    private fun grid(): TeachingTimeGrid = TeachingTimeGrid(
+        weekCount = 1,
+        sectionsPerDay = 4,
+        firstWeekMonday = LocalDate.of(2026, 3, 2),
+        zone = ZoneId.of("Asia/Shanghai"),
+        periodTimes = mapOf(
+            1 to PeriodTime(1, LocalTime.of(8, 0), LocalTime.of(8, 45)),
+            2 to PeriodTime(2, LocalTime.of(8, 55), LocalTime.of(9, 40)),
+            3 to PeriodTime(3, LocalTime.of(10, 0), LocalTime.of(10, 45)),
+            4 to PeriodTime(4, LocalTime.of(11, 0), LocalTime.of(11, 45))
+        )
+    )
+
+    private fun travel(): PrecomputedTravelTimeMatrix {
+        val a = SolverLocation(CampusId("main"), "A", "A101")
+        val b = SolverLocation(CampusId("main"), "B", "B201")
+        return PrecomputedTravelTimeMatrix(
+            entries = mapOf(TravelPair(a, b) to TravelTimeEstimate.Reachable(8)),
+            missing = TravelTimeEstimate.Unknown
+        )
+    }
+}
