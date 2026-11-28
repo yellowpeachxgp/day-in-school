@@ -410,10 +410,10 @@ class KnowledgeQaService(
     }
 
     // 中文 locator 先按“第…页/行”宽匹配；解析失败也必须 fail-closed，不能静默忽略。
-    private val chinesePageLocatorRegex = Regex("第\\s*([^\\s，。；;,]+)\\s*[页頁]")
-    private val chineseLineLocatorRegex = Regex("第\\s*([^\\s，。；;,页頁]+)\\s*行")
+    private val chinesePageLocatorRegex = Regex("第\\s*([^\\s页頁]+?)\\s*[页頁]")
+    private val chineseLineLocatorRegex = Regex("第\\s*([^\\s页頁行]+?)\\s*行")
     private val chinesePairedLocatorRegex = Regex(
-        "第\\s*([^\\s，。；;,页頁行]+?)\\s*[页頁]\\s*(?:第\\s*)?([^\\s，。；;,页頁行]+?)\\s*行"
+        "第\\s*([^\\s页頁行]+?)\\s*[页頁]\\s*(?:第\\s*)?([^\\s页頁行]+?)\\s*行"
     )
     private val englishPageLocatorRegex = Regex(
         "\\b(?:page(?:\\s+(?:number|no\\.?))?|p(?:g)?\\.?)\\s*([+-]?(?:[0-9][0-9,.]*|[A-Za-z]))\\b",
@@ -421,6 +421,14 @@ class KnowledgeQaService(
     )
     private val englishLineLocatorRegex = Regex(
         "\\b(?:line(?:\\s+(?:number|no\\.?))?|ln\\.?|row)\\s*([+-]?(?:[0-9][0-9,.]*|[A-Za-z]))\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val englishOrdinalPageLocatorRegex = Regex(
+        "\\b([0-9]+(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\\s+page\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val englishOrdinalLineLocatorRegex = Regex(
+        "\\b([0-9]+(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\\s+(?:line|row)\\b",
         RegexOption.IGNORE_CASE
     )
 
@@ -458,13 +466,15 @@ class KnowledgeQaService(
 
         val pairedPages = collectRawLocatorNumbers(pairedMatches.map { it.groupValues[1] }.asSequence())
         val independentPages = collectLocatorNumbers(
-            chinesePageLocatorRegex.findAll(unpaired) + englishPageLocatorRegex.findAll(normalized)
+            chinesePageLocatorRegex.findAll(unpaired) + englishPageLocatorRegex.findAll(normalized) +
+                englishOrdinalPageLocatorRegex.findAll(normalized)
         )
         val (pages, invalidPages) = mergeLocatorNumbers(pairedPages, independentPages)
 
         val pairedLines = collectRawLocatorNumbers(pairedMatches.map { it.groupValues[2] }.asSequence())
         val independentLines = collectLocatorNumbers(
-            chineseLineLocatorRegex.findAll(unpaired) + englishLineLocatorRegex.findAll(normalized)
+            chineseLineLocatorRegex.findAll(unpaired) + englishLineLocatorRegex.findAll(normalized) +
+                englishOrdinalLineLocatorRegex.findAll(normalized)
         )
         val (lines, invalidLines) = mergeLocatorNumbers(pairedLines, independentLines)
         return DeclaredLocators(
@@ -503,6 +513,21 @@ class KnowledgeQaService(
 
     private fun parseLocatorNumber(raw: String): Int? {
         raw.toIntOrNull()?.takeIf { it in 1..MAX_LOCATOR_NUMBER }?.let { return it }
+        val lower = raw.lowercase(java.util.Locale.ROOT)
+        when (lower) {
+            "first" -> return 1
+            "second" -> return 2
+            "third" -> return 3
+            "fourth" -> return 4
+            "fifth" -> return 5
+            "sixth" -> return 6
+            "seventh" -> return 7
+            "eighth" -> return 8
+            "ninth" -> return 9
+            "tenth" -> return 10
+        }
+        val ordinalMatch = Regex("([+-]?\\d+)(?:st|nd|rd|th)").matchEntire(lower)
+        ordinalMatch?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..MAX_LOCATOR_NUMBER }?.let { return it }
         val digits = mapOf(
             '零' to 0, '〇' to 0,
             '一' to 1, '壹' to 1,

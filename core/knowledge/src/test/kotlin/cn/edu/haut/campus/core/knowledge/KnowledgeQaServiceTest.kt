@@ -239,6 +239,8 @@ class KnowledgeQaServiceTest {
             "page x says the definition is here." to "English unparseable page",
             "第 1.5 页写着矩阵的秩定义。" to "malformed decimal page",
             "page number 99 says the definition is here." to "English long page",
+            "99th page says the definition is here." to "English digit ordinal",
+            "third page says the definition is here." to "English word ordinal",
             "line number 99 says the definition is here." to "English line"
         ).forEach { (segmentText, label) ->
             val answer = answerWith(segmentText)
@@ -259,6 +261,10 @@ class KnowledgeQaServiceTest {
         val exactEnglish = answerWith("page 1 line number 2 gives the definition.")
         assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, exactEnglish.segments.single().kind)
         assertEquals(listOf("E1"), exactEnglish.segments.single().citationIds)
+
+        val exactOrdinal = answerWith("first page line number 2 gives the definition.")
+        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, exactOrdinal.segments.single().kind)
+        assertEquals(listOf("E1"), exactOrdinal.segments.single().citationIds)
     }
 
     @Test
