@@ -31,7 +31,7 @@ object GuideProgressCodec {
                 } ?: JsonValue.Null)
             ))
         }
-        return Json.canonical(JsonValue.Obj(linkedMapOf(
+        val fields = linkedMapOf(
             "schema" to JsonValue.Str(SCHEMA),
             "kind" to JsonValue.Str("procedure-run"),
             "scope" to JsonValue.Obj(scopeFields(snapshot.scope)),
@@ -45,15 +45,36 @@ object GuideProgressCodec {
             "createdAt" to JsonValue.Str(snapshot.createdAt.toString()),
             "updatedAt" to JsonValue.Str(snapshot.updatedAt.toString()),
             "revision" to JsonValue.Num(snapshot.revision.toString())
-        )))
+        )
+        // v1 的可选后向兼容扩展：空材料进度不写字段，使未使用该能力的快照保持旧形状；
+        // 解码端同时接受旧形状和带这两个白名单字段的形状。
+        if (snapshot.completedMaterials.isNotEmpty()) {
+            fields["completedMaterials"] = JsonValue.Obj(LinkedHashMap<String, JsonValue>().also { materials ->
+                snapshot.completedMaterials.forEach { (index, at) -> materials[index.toString()] = JsonValue.Str(at.toString()) }
+            })
+        }
+        if (snapshot.materialNotes.isNotEmpty()) {
+            fields["materialNotes"] = JsonValue.Obj(LinkedHashMap<String, JsonValue>().also { notes ->
+                snapshot.materialNotes.forEach { (index, note) -> notes[index.toString()] = JsonValue.Str(note) }
+            })
+        }
+        return Json.canonical(JsonValue.Obj(fields))
     }
 
     fun decodeProcedureRun(text: String): ProcedureRunSnapshot {
         val root = expectObj(parse(text), "$")
-        expectExactKeys(root, "$", setOf(
-            "schema", "kind", "scope", "packId", "itemId", "packVersion", "artifactSha256",
-            "answers", "completedStepIds", "scheduledSteps", "createdAt", "updatedAt", "revision"
-        ))
+        run {
+            val required = setOf(
+                "schema", "kind", "scope", "packId", "itemId", "packVersion", "artifactSha256",
+                "answers", "completedStepIds", "scheduledSteps", "createdAt", "updatedAt", "revision"
+            )
+            val optional = setOf("completedMaterials", "materialNotes")
+            val missing = required - root.fields.keys
+            val unknown = root.fields.keys - required - optional
+            if (missing.isNotEmpty() || unknown.isNotEmpty()) {
+                throw GuidePersistenceException("procedure 进度根字段集合不匹配；缺少=" + missing.sorted() + "，未知=" + unknown.sorted())
+            }
+        }
         expectFixedString(root.fields["schema"], "$.schema", SCHEMA)
         expectFixedString(root.fields["kind"], "$.kind", "procedure-run")
         val answersObject = expectObj(root.fields["answers"], "$.answers")
@@ -82,6 +103,8 @@ object GuideProgressCodec {
                 }
             )
         }
+        val completedMaterials = decodeMaterialInstants(root.fields["completedMaterials"])
+        val materialNotes = decodeMaterialNotes(root.fields["materialNotes"])
         return try {
             ProcedureRunSnapshot(
                 scope = decodeScope(expectObj(root.fields["scope"], "$.scope")),
@@ -92,6 +115,8 @@ object GuideProgressCodec {
                 answers = answers,
                 completedStepIds = completed,
                 scheduledSteps = scheduled,
+                completedMaterials = completedMaterials,
+                materialNotes = materialNotes,
                 createdAt = expectInstant(root.fields["createdAt"], "$.createdAt"),
                 updatedAt = expectInstant(root.fields["updatedAt"], "$.updatedAt"),
                 revision = expectLong(root.fields["revision"], "$.revision")
@@ -99,6 +124,41 @@ object GuideProgressCodec {
         } catch (error: IllegalArgumentException) {
             throw GuidePersistenceException("procedure 进度快照 invariant 不满足：" + error.message)
         }
+    }
+
+    private fun decodeMaterialInstants(value: JsonValue?): Map<Int, Instant> {
+        if (value == null) return emptyMap()
+        val obj = expectObj(value, "$.completedMaterials")
+        val result = LinkedHashMap<Int, Instant>()
+        obj.fields.forEach { (indexRaw, instantValue) ->
+            val index = expectMaterialIndex(indexRaw, "$.completedMaterials")
+            if (result.put(index, expectInstant(instantValue, "$.completedMaterials." + indexRaw)) != null) {
+                throw GuidePersistenceException("procedure 材料完成记录下标重复：" + indexRaw)
+            }
+        }
+        return result
+    }
+
+    private fun decodeMaterialNotes(value: JsonValue?): Map<Int, String> {
+        if (value == null) return emptyMap()
+        val obj = expectObj(value, "$.materialNotes")
+        val result = LinkedHashMap<Int, String>()
+        obj.fields.forEach { (indexRaw, noteValue) ->
+            val index = expectMaterialIndex(indexRaw, "$.materialNotes")
+            if (result.put(index, expectString(noteValue, "$.materialNotes." + indexRaw)) != null) {
+                throw GuidePersistenceException("procedure 材料备注下标重复：" + indexRaw)
+            }
+        }
+        return result
+    }
+
+    private fun expectMaterialIndex(raw: String, path: String): Int {
+        val index = raw.toIntOrNull()
+            ?: throw GuidePersistenceException(path + " 材料下标不是非负整数：" + raw)
+        if (index < 0 || raw != index.toString()) {
+            throw GuidePersistenceException(path + " 材料下标必须是非负规范整数：" + raw)
+        }
+        return index
     }
 
     fun encodeOpportunityProgress(snapshot: OpportunityProgressSnapshot): String {

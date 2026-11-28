@@ -70,7 +70,7 @@ class FlowRunner(
     ): ProcedureRunState {
         val item = requireProcedure(guidePackage, itemId)
         ensureCompatible(snapshot, guidePackage, itemId)
-        val evaluation = ProcedurePathEvaluator.evaluate(item, snapshot.answers, snapshot.completedStepIds)
+        val evaluation = ProcedurePathEvaluator.evaluate(item, snapshot.answers, snapshot.completedStepIds, snapshot.completedMaterials, snapshot.materialNotes)
         return ProcedureRunState(
             snapshot = snapshot,
             path = evaluation.path,
@@ -121,6 +121,60 @@ class FlowRunner(
             throw GuideOperationException("流程步骤必须按个人路径顺序完成；当前步骤是 " + current.id)
         }
         val updated = touch(snapshot.copy(completedStepIds = snapshot.completedStepIds + stepId))
+        store.saveProcedureRun(updated)
+        return evaluate(guidePackage, itemId, updated)
+    }
+
+    /** 用户显式勾选/取消材料；材料下标只在同一 artifact 内有效，包变化时整份进度冻结。 */
+    suspend fun setMaterialCompleted(
+        scope: SchoolAccountScope,
+        guidePackage: GuidePackage,
+        itemId: String,
+        materialIndex: Int,
+        completed: Boolean
+    ): ProcedureRunState {
+        val snapshot = loadCompatible(scope, guidePackage, itemId)
+        val item = requireProcedure(guidePackage, itemId)
+        if (materialIndex !in item.materials.indices) {
+            throw GuideOperationException("材料下标不属于当前流程定义：" + materialIndex)
+        }
+        val alreadyCompleted = snapshot.completedMaterials.containsKey(materialIndex)
+        if (alreadyCompleted == completed) return evaluate(guidePackage, itemId, snapshot)
+        val updatedMaterials = if (completed) {
+            snapshot.completedMaterials + (materialIndex to clock.instant())
+        } else {
+            snapshot.completedMaterials - materialIndex
+        }
+        val updated = touch(snapshot.copy(completedMaterials = updatedMaterials))
+        store.saveProcedureRun(updated)
+        return evaluate(guidePackage, itemId, updated)
+    }
+
+    /** 记录材料本地备注；空白备注表示清除。备注只属用户本人进度，不写回数据包事实。 */
+    suspend fun setMaterialNote(
+        scope: SchoolAccountScope,
+        guidePackage: GuidePackage,
+        itemId: String,
+        materialIndex: Int,
+        note: String?
+    ): ProcedureRunState {
+        val snapshot = loadCompatible(scope, guidePackage, itemId)
+        val item = requireProcedure(guidePackage, itemId)
+        if (materialIndex !in item.materials.indices) {
+            throw GuideOperationException("材料下标不属于当前流程定义：" + materialIndex)
+        }
+        val normalized = note?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalized != null && normalized.length > 500) {
+            throw GuideOperationException("材料备注不能超过 500 字符")
+        }
+        val existing = snapshot.materialNotes[materialIndex]
+        if (existing == normalized) return evaluate(guidePackage, itemId, snapshot)
+        val updatedNotes = if (normalized == null) {
+            snapshot.materialNotes - materialIndex
+        } else {
+            snapshot.materialNotes + (materialIndex to normalized)
+        }
+        val updated = touch(snapshot.copy(materialNotes = updatedNotes))
         store.saveProcedureRun(updated)
         return evaluate(guidePackage, itemId, updated)
     }
@@ -217,7 +271,7 @@ class FlowRunner(
         snapshot: ProcedureRunSnapshot
     ): ProcedureRunSnapshot {
         val item = requireProcedure(guidePackage, itemId)
-        val evaluation = ProcedurePathEvaluator.evaluate(item, snapshot.answers, snapshot.completedStepIds)
+        val evaluation = ProcedurePathEvaluator.evaluate(item, snapshot.answers, snapshot.completedStepIds, snapshot.completedMaterials, snapshot.materialNotes)
         if (!evaluation.path.complete) return snapshot
         val routeStepIds = evaluation.path.steps.mapTo(hashSetOf()) { it.id }
         val pruned = snapshot.scheduledSteps.filterKeys { it in routeStepIds }

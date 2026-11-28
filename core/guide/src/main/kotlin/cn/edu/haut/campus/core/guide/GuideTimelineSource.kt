@@ -67,7 +67,7 @@ class GuideTimelineSource(
         requireArtifact(pack, run.packVersion, run.artifactSha256, "procedure")
         val item = pack.procedureOrNull(run.itemId)
             ?: throw GuideTimelineProjectionException("procedure 进度引用的条目不在当前已验签包中：" + run.itemId)
-        val evaluation = ProcedurePathEvaluator.evaluate(item, run.answers, run.completedStepIds)
+        val evaluation = ProcedurePathEvaluator.evaluate(item, run.answers, run.completedStepIds, run.completedMaterials, run.materialNotes)
         val routeSteps = evaluation.path.steps.associateBy { it.id }
         val provenance = provenance(scope, pack, item.id)
         val entity = EntityRef(EntityType.PROCEDURE, stableEntityId("procedure", run.packId, run.itemId), scope)

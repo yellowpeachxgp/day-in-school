@@ -28,10 +28,13 @@ object ProcedurePathEvaluator {
     fun evaluate(
         item: DisDatapackItem.ProcedureGuide,
         answers: Map<String, String>,
-        completedStepIds: List<String>
+        completedStepIds: List<String>,
+        completedMaterials: Map<Int, java.time.Instant> = emptyMap(),
+        materialNotes: Map<Int, String> = emptyMap()
     ): ProcedureEvaluation {
         validateAnswers(item, answers)
         validateCompletedSteps(item, completedStepIds)
+        validateMaterialProgress(item, completedMaterials, materialNotes)
         val stepIndex = item.steps.mapIndexed { index, step -> step.id to index }.toMap()
         val triggers = triggerQuestions(item, stepIndex)
         val route = mutableListOf<cn.edu.haut.campus.core.packages.datapack.ProcedureStep>()
@@ -140,6 +143,19 @@ object ProcedurePathEvaluator {
         completedStepIds.forEach { stepId ->
             if (stepId !in stepIds) {
                 throw GuidePersistenceException("持久化进度引用不存在的步骤：" + stepId)
+            }
+        }
+    }
+
+    private fun validateMaterialProgress(
+        item: DisDatapackItem.ProcedureGuide,
+        completedMaterials: Map<Int, java.time.Instant>,
+        materialNotes: Map<Int, String>
+    ) {
+        val validRange = item.materials.indices
+        (completedMaterials.keys + materialNotes.keys).forEach { index ->
+            if (index !in validRange) {
+                throw GuidePersistenceException("持久化材料进度引用不存在的材料下标：" + index)
             }
         }
     }
