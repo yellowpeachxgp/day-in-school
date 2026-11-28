@@ -162,17 +162,20 @@ class InboxShareReceiverActivity : ComponentActivity() {
         // 借助应用内 overlay 路由回到收件箱；账号 scope 校验由 MainActivity 既有逻辑执行，
         // 必须携带 AccountBackgroundScope，否则 intent 会被按跨账号回调丢弃。
         val session = AccountSessionCoordinator.getInstance(applicationContext).currentSnapshot()
-        val launch = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+        // 启动 intent 必须直达 MainActivity 本体组件（A5 守卫）：显式 ComponentName，
+        // 绝不经过可被禁用的 activity-alias 或包级 launch intent。
+        val launch = Intent().apply {
+            component = android.content.ComponentName(packageName, "cn.edu.haut.campus.MainActivity")
             putExtra("extra_overlay_route", "inbox")
             if (session != null) {
                 cn.edu.haut.campus.core.reminder.AccountBackgroundScope.from(session).attach(this)
             }
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
-        if (launch != null) {
+        runCatching {
             startActivity(launch)
             finish()
-        } else {
+        }.onFailure {
             uiState.value = ShareReceiverState.DONE
             detailText.value = message
         }
