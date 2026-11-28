@@ -244,6 +244,17 @@ class KnowledgeQaServiceTest {
         assertEquals(2, preparation.evidence.single().pageIndex)
         assertEquals(ExtractionConfirmationState.UNCONFIRMED, preparation.evidence.single().confirmationState)
         assertTrue(preparation.aiRequest.messages[1].text.contains("待用户确认"))
+
+        provider.result = AiResult.Success(
+            text = """{"segments":[{"text":"特征值满足特征方程。","citations":["E1"]}],"insufficient_evidence":true}""",
+            model = "fixture-model",
+            finishReason = "stop",
+            usage = null
+        )
+        val result = service.answer(preparation, consentToken()) as KnowledgeQaResult.Success
+        assertEquals(KnowledgeQaSegmentKind.MODEL_SUPPLEMENT, result.answer.segments.single().kind)
+        assertTrue(result.answer.segments.single().citationIds.isEmpty())
+        assertEquals(1, result.answer.invalidCitationCount)
     }
 
     @Test

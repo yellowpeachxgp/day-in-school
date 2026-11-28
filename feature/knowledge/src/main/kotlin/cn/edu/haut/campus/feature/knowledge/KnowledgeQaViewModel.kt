@@ -228,8 +228,7 @@ class KnowledgeQaViewModel(
             clearPendingRequest()
             return
         }
-        if (_uiState.value.sending) return
-        sendJob?.cancel()
+        if (_uiState.value.sending || sendJob?.isActive == true) return
         sendJob = coroutineScope.launch {
             _uiState.update { it.copy(sending = true, notice = null, errorMessage = null) }
             try {

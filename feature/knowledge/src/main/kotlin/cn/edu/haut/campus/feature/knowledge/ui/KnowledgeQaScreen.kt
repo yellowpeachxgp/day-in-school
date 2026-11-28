@@ -102,7 +102,7 @@ fun KnowledgeQaScreen(
                 KnowledgeQaStatus.OFFLINE -> KnowledgeQaContent(state, onAction)
             }
             Text(
-                "隐私边界：AI 使用用户自带 Key，默认关闭；每次发送前展示完整出站文本，点击发送只对这一次生效。Key、同意 token 与网络请求体不进入界面状态、日志或备份。",
+                "隐私边界：AI 使用用户自带 Key，默认关闭；每次发送前展示完整出站文本，点击发送只对这一次生效。Key 与同意 token 不进入界面状态；出站文本只用于本次预览，不写入日志或备份。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 12.dp)

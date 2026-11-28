@@ -317,7 +317,9 @@ class KnowledgeQaService(
             return null
         }
         val rawSegments = root.arr("segments") ?: root.arr("answer") ?: return null
-        val validIds = evidence.map { it.id }.toSet()
+        val validIds = evidence.filter {
+            it.confirmationState == cn.edu.haut.campus.core.textextract.ExtractionConfirmationState.USER_CONFIRMED
+        }.map { it.id }.toSet()
         var invalidCount = 0
         val segments = rawSegments.mapNotNull { item ->
             val obj = item.asObjOrNull ?: return@mapNotNull null
@@ -348,7 +350,9 @@ class KnowledgeQaService(
 
     /** 兼容把答案写成纯文本并在句尾附 [E1] 的模型；仍然没有有效出处的行保守标为模型补充。 */
     private fun parseInlineCitationSegments(responseText: String, evidence: List<KnowledgeQaEvidence>): ParsedSegments? {
-        val validIds = evidence.map { it.id }.toSet()
+        val validIds = evidence.filter {
+            it.confirmationState == cn.edu.haut.campus.core.textextract.ExtractionConfirmationState.USER_CONFIRMED
+        }.map { it.id }.toSet()
         var invalidCount = 0
         var sawValidCitation = false
         val segments = responseText.lineSequence()

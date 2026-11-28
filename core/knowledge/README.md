@@ -39,3 +39,9 @@ KnowledgeRuntimeFactory.create(database, scope, textExtractor) 返回 KnowledgeR
 5. **重排与幂等**：重跑只替换未来 PLANNED 块；DONE/MISSED 历史块保留，且历史块不占 32 个未来 PLANNED 块配额，连续漏做仍可重排。过期未完成块先落库为 MISSED 并增加 lapseCount，再生成替代块，因此「重新安排不丢任务」。相同实际系列/序号/start/end 下重跑复用原 planRevision 与 TimelineEventId；targetStart 的时钟漂移本身不改变身份，也不制造重复 personal_events。
 
 主导航、课程空间 UI 触发器与完成打卡交互不在本切片内；本切片交付的是可组合核心与 Timeline 投影。
+
+## W3-06 课程资料问答（BYOK）
+
+`KnowledgeQaService` 先在本机 FTS/行级 payload 中检索证据并生成 `KnowledgeQaPreparation`，再经 W2-06 `AiProviderPort` 预览与单次 consent 发送；它不会接触或保存 Key。答案协议要求模型只引用 E1..En，客户端只接受 `USER_CONFIRMED` 抽取证据中的 ID；无效、编造或 UNCONFIRMED 引用一律丢弃，相关句子保守标为「模型补充」。证据保留零基 pageIndex/lineIndex，UI 展示时才转成一基页/行。
+
+问答 UI 的组合 owner 在 app 模块按 Profile 注入 `KnowledgeRuntimeFactory`、懒加载 TextExtractPort 与 `AiAndroidService`；组合销毁关闭 repository/outbox 与抽取资源。问答切片不包含资料详情阅读器与课程资料导入器。
