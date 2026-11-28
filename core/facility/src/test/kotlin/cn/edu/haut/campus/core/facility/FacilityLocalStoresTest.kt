@@ -30,8 +30,10 @@ class FacilityLocalStoresTest {
 
         assertEquals(setOf(placeRef), stores.favorites.read())
         assertEquals(listOf(timer), stores.timers.read())
-        assertTrue(FacilityRadarLocalDirectories.rootForProfile(root, "profile-a").absolutePath.contains("profile-a"))
-        assertTrue(FacilityRadarLocalDirectories.rootForProfile(root, "profile-b").absolutePath.contains("profile-b"))
+        val profileA = FacilityRadarLocalDirectories.rootForProfile(root, "profile-a").absolutePath
+        val profileB = FacilityRadarLocalDirectories.rootForProfile(root, "profile-b").absolutePath
+        assertTrue(profileA != profileB)
+        assertTrue(!profileA.contains("profile-a") && !profileB.contains("profile-b"))
     }
 
     @Test
