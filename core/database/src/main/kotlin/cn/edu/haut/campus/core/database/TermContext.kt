@@ -3,7 +3,8 @@ package cn.edu.haut.campus.core.database
 /**
  * 学业页与同步入口共享的学期上下文事实。
  *
- * viewingTermId 是当前持久化激活学期；naturalTermId 是按学校时区从当天日期推导的自然学期。
+ * viewingTermId 是当前生效查看学期（优先持久化激活学期；缺失时沿用 currentTermFlow 的最新学期/自然学期 fallback）；
+ * naturalTermId 是按学校时区从当天日期推导的自然学期。
  * isLockedByUser 只表示「用户在当前自然学期内显式选择查看非自然学期」；升级遗留的旧学期
  * 或同步 fallback 造成的错配不是手动锁定，仍由 seasonal rollover 自动纠正。
  */
