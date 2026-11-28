@@ -82,7 +82,7 @@ class KnowledgeQaViewModel(
             is KnowledgeQaUiAction.QuestionChanged -> updateQuestion(action.value)
             is KnowledgeQaUiAction.CourseSelected -> selectCourse(action.courseId)
             KnowledgeQaUiAction.PreparePreviewClicked -> preparePreview()
-            KnowledgeQaUiAction.CancelPreviewClicked -> cancelPendingRequest()
+            KnowledgeQaUiAction.CancelPreviewClicked -> clearPendingRequest()
             KnowledgeQaUiAction.SendWithConsentClicked -> sendWithConsent()
             is KnowledgeQaUiAction.EvidenceOpened -> openEvidence(action.evidenceId)
             KnowledgeQaUiAction.RetryClicked -> refresh()
@@ -225,7 +225,7 @@ class KnowledgeQaViewModel(
         val preview = currentPreview ?: return
         val endpoint = currentSettings.endpoint ?: run {
             _uiState.update { it.copy(notice = "AI endpoint 已失效，请重新配置后再次预览。") }
-            cancelPendingRequest()
+            clearPendingRequest()
             return
         }
         if (_uiState.value.sending) return
@@ -288,7 +288,7 @@ class KnowledgeQaViewModel(
         }
     }
 
-    private fun cancelPendingRequest() {
+    private fun clearPendingRequest() {
         currentPreparation = null
         currentPreview = null
         _uiState.update { it.copy(preview = null, previewEvidence = emptyList(), sending = false) }

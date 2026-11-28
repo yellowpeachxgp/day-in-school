@@ -327,7 +327,8 @@ class MainActivity : ComponentActivity() {
                     "dorm",
                     "xpeach_cloud",
                     "school_center",
-                    "automation"
+                    "automation",
+                    "knowledge_qa"
                 )
             ) {
                 deepLinkOverlayRoute = tab
@@ -638,6 +639,13 @@ fun HautCampusRootApp(
                     onBack = { overlayScreen = null }
                 )
             }
+            "knowledge_qa" -> {
+                KnowledgeQaOverlayRoute(
+                    repository = repository,
+                    activeSession = activeSession,
+                    onBack = { overlayScreen = null }
+                )
+            }
             "dorm" -> {
                 DormRoute(
                     activeSession = activeSession,
@@ -830,6 +838,7 @@ fun HautCampusRootApp(
                                 onNavigateToParcelHub = { overlayScreen = "parcel_hub" },
                                 onNavigateToXpeachCloud = { overlayScreen = "xpeach_cloud" },
                                 onNavigateToAutomation = { overlayScreen = "automation" },
+                                onNavigateToKnowledgeQa = { overlayScreen = "knowledge_qa" },
                                 onNavigateToDorm = { overlayScreen = "dorm" },
                                 onNavigateToTeamTime = { overlayScreen = "teamtime" },
                                 onNavigateToFacilityRadar = { overlayScreen = "facility_radar" },
