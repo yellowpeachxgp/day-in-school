@@ -33,10 +33,11 @@ internal fun PilotIndoorRouteSection(
     route: PilotRoutePresentation?,
     onUseOutdoorStart: () -> Unit,
     onUseEntranceStart: (String) -> Unit,
-    onSetSelectedRoomAsStart: () -> Unit
+    onSetSelectedRoomAsStart: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(

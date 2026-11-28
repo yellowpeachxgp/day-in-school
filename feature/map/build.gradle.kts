@@ -8,7 +8,7 @@ plugins {
 val packageIndoorDatapackAssets = tasks.register<Copy>("packageIndoorDatapackAssets") {
     // data/haut/packs 是数据草稿的唯一事实源；Android 只把 canonical artifact
     // 原字节复制进生成 assets，避免仓库内保存第二份会漂移的室内路网副本。
-    from(rootProject.dir("data/haut/packs")) {
+    from(rootProject.file("data/haut/packs")) {
         include("haut.indoor.b-t5.json")
         into("datapacks")
     }
