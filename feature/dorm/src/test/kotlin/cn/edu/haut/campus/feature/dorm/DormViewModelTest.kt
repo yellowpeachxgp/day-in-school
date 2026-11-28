@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.dorm
 import cn.edu.haut.campus.feature.dorm.preview.DormPreviewFixtures
 import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
 import cn.edu.haut.campus.feature.dorm.state.DormUiAction
+import cn.edu.haut.campus.feature.dorm.state.LedgerEntryDraft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -95,6 +96,27 @@ class DormViewModelTest {
     }
 
     @Test
+    fun ledgerSubmissionFreezesOccurredAtInDraftForSamePayloadRetry() = runTest {
+        val port = FakeDormCollaborationPort(DormPreviewFixtures.contentSnapshot)
+        val viewModel = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        viewModel.dispatch(
+            DormUiAction.UpdateLedgerDraft(
+                LedgerEntryDraft(title = "公共垃圾袋", amountYuan = "10.00"),
+            ),
+        )
+        advanceUntilIdle()
+
+        viewModel.dispatch(DormUiAction.SubmitLedgerEntry)
+        advanceUntilIdle()
+
+        val input = port.createLedgerInputs.single()
+        assertEquals(1000L, input.amountFen)
+        assertEquals(viewModel.uiState.value.ledgerDraft.occurredAtIso, input.occurredAt)
+        assertTrue(input.occurredAt.isNotBlank())
+    }
+
+    @Test
     fun reverseEntryAppendsNegativeCorrectionAndSwapUsesExplicitTarget() = runTest {
         val port = FakeDormCollaborationPort(DormPreviewFixtures.contentSnapshot)
         val viewModel = DormViewModel(port, FakeUtilityPort, "haut")
@@ -127,6 +149,7 @@ class DormViewModelTest {
         val settlementInputs = mutableListOf<DormSettlementInput>()
         val amendInputs = mutableListOf<TupleAmendInput>()
         val swapRequests = mutableListOf<Pair<String, String>>()
+        val createLedgerInputs = mutableListOf<DormLedgerEntryInput>()
 
         override suspend fun loadSnapshot(schoolId: String, preferredGroupId: String?): DormSnapshot {
             loadError?.let { throw it }
@@ -134,7 +157,10 @@ class DormViewModelTest {
         }
 
         override suspend fun createDormGroup(schoolId: String, name: String, description: String?, idempotencyKey: String): DormGroupSummary = unsupported()
-        override suspend fun createLedgerEntry(groupId: String, input: DormLedgerEntryInput, idempotencyKey: String): DormLedgerEntry = unsupported()
+        override suspend fun createLedgerEntry(groupId: String, input: DormLedgerEntryInput, idempotencyKey: String): DormLedgerEntry {
+            createLedgerInputs += input
+            return snapshot.ledgerEntries.first { it.amountFen == 1000L }
+        }
 
         override suspend fun amendLedgerEntry(groupId: String, entryId: String, reason: String, input: DormLedgerEntryInput, idempotencyKey: String): DormLedgerEntry {
             amendInputs += TupleAmendInput(groupId, entryId, input)

@@ -34,6 +34,8 @@ data class LedgerEntryDraft(
     val selectedParticipantIds: Set<String> = emptySet(),
     val ratioWeightTexts: Map<String, String> = emptyMap(),
     val stayDayTexts: Map<String, String> = emptyMap(),
+    /** 首次提交时冻结；网络结果未知后的同 payload 重试必须使用同一时间戳。 */
+    val occurredAtIso: String? = null,
 )
 
 data class DutyRotaDraft(

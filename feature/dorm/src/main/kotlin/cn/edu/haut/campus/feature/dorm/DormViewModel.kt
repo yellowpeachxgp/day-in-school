@@ -166,8 +166,16 @@ class DormViewModel(
         val state = mutableState.value
         val snapshot = state.snapshot ?: return
         val groupId = snapshot.selectedGroupId ?: return
+        val preparedDraft = if (state.ledgerDraft.occurredAtIso == null) {
+            state.ledgerDraft.copy(occurredAtIso = Instant.now(clock).toString())
+        } else {
+            state.ledgerDraft
+        }
+        if (preparedDraft != state.ledgerDraft) {
+            mutableState.update { it.copy(ledgerDraft = preparedDraft) }
+        }
         val input = try {
-            buildLedgerInput(state.ledgerDraft, snapshot.members)
+            buildLedgerInput(preparedDraft, snapshot.members)
         } catch (error: IllegalArgumentException) {
             mutableState.update { it.copy(notice = error.message) }
             return
@@ -378,7 +386,7 @@ class DormViewModel(
             title = draft.title.trim(),
             amountFen = amountFen,
             paidByMemberId = payer,
-            occurredAt = Instant.now(clock).toString(),
+            occurredAt = draft.occurredAtIso ?: Instant.now(clock).toString(),
             splitRule = rule,
             entryKind = if (amountFen < 0L) DormLedgerEntryKind.REFUND else DormLedgerEntryKind.EXPENSE,
             note = draft.note.trim().takeIf { it.isNotEmpty() },
