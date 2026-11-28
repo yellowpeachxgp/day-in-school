@@ -45,7 +45,7 @@ internal class CloudIdentityTeamTimePort(
     private val repository: CloudIdentityRepository,
 ) : TeamTimeCloudIdentityPort {
     override suspend fun snapshot(): CampusRepository.CloudIdentitySessionSnapshot? =
-        repository.cloudIdentityRepository.snapshotCloudIdentitySession()
+        repository.snapshotCloudIdentitySession()
 
     override suspend fun resolveAccessToken(snapshot: CampusRepository.CloudIdentitySessionSnapshot): String =
         repository.resolveCommunityAccessToken(snapshot)
