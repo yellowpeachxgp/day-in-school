@@ -155,18 +155,16 @@ modify_course_occurrence 字段：courseIndex、sourceDate、change。change.kin
 
 /** 无依赖的确定性 pretty JSON，只用于 prompt 可读性；字符串转义语义与 CanonicalJson 相同。 */
 private fun prettyJson(value: JsonValue, indent: Int = 0): String {
+    val newline = 10.toChar().toString()
     val pad = "  ".repeat(indent)
     val childPad = "  ".repeat(indent + 1)
     return when (value) {
         is JsonValue.Obj -> {
             if (value.fields.isEmpty()) return "{}"
             value.fields.keys.sorted().joinToString(
-                separator = ",
-",
-                prefix = "{
-",
-                postfix = "
-" + pad + "}"
+                separator = "," + newline,
+                prefix = "{" + newline,
+                postfix = newline + pad + "}"
             ) { key ->
                 childPad + Json.canonical(JsonValue.Str(key)) + ": " + prettyJson(value.fields.getValue(key), indent + 1)
             }
@@ -174,12 +172,9 @@ private fun prettyJson(value: JsonValue, indent: Int = 0): String {
         is JsonValue.Arr -> {
             if (value.items.isEmpty()) return "[]"
             value.items.joinToString(
-                separator = ",
-",
-                prefix = "[
-",
-                postfix = "
-" + pad + "]"
+                separator = "," + newline,
+                prefix = "[" + newline,
+                postfix = newline + pad + "]"
             ) { item -> childPad + prettyJson(item, indent + 1) }
         }
         else -> Json.canonical(value)
