@@ -48,6 +48,23 @@ class CommunityContractParityTest {
     }
 
     @Test
+    fun pollListPlannedContractIsExplicitlyContractOnly() {
+        val plannedOperations = extractCommunityOperations(
+            Files.readString(Path.of("contracts/openapi/cloud-v1.yaml")),
+            includedStatuses = setOf("planned"),
+        )
+
+        assertEquals(setOf("listGroupPolls"), plannedOperations.keys)
+        val operation = plannedOperations.getValue("listGroupPolls")
+        assertEquals("GET", operation.method)
+        assertEquals("/api/v1/groups/{groupId}/polls", operation.path)
+        assertEquals(null, operation.requestSchema)
+        assertEquals(setOf("GroupPollListEnvelope"), operation.successEnvelopes)
+        assertTrue(!operation.idempotencyRequired)
+        assertEquals(null, CommunityOperation.byOperationId("listGroupPolls"))
+    }
+
+    @Test
     fun offlineCacheWhitelistIsExactlyGroupMetadataSnapshots() {
         assertEquals(
             setOf("listGroups", "getGroup"),
@@ -68,7 +85,10 @@ class CommunityContractParityTest {
         }
     }
 
-    private fun extractCommunityOperations(yaml: String): Map<String, ContractOperation> {
+    private fun extractCommunityOperations(
+        yaml: String,
+        includedStatuses: Set<String> = setOf("active"),
+    ): Map<String, ContractOperation> {
         val operations = linkedMapOf<String, ContractOperation>()
         var currentPath: String? = null
         var currentMethod: String? = null
@@ -96,7 +116,10 @@ class CommunityContractParityTest {
             val oid = operationId
             val method = currentMethod
             val path = currentPath
-            if (oid != null && method != null && path != null && isCommunityPath(path)) {
+            if (
+                oid != null && method != null && path != null &&
+                isCommunityPath(path) && (status ?: "") in includedStatuses
+            ) {
                 operations[oid] = ContractOperation(
                     operationId = oid,
                     method = method.uppercase(),
