@@ -109,8 +109,7 @@ private fun InboxListContent(state: InboxUiState, onAction: (InboxUiAction) -> U
             state.visibleItems.isEmpty() -> {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        if (state.tab == InboxTab.PENDING) "暂无待确认通知
-从其他应用分享文本、截图或 PDF 即可导入" else "暂无记录",
+                        if (state.tab == InboxTab.PENDING) "暂无待确认通知\n从其他应用分享文本、截图或 PDF 即可导入" else "暂无记录",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
