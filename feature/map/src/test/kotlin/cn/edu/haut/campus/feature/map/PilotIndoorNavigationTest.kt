@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.location.GisIndoorRoomCategory
 import cn.edu.haut.campus.core.packages.datapack.IndoorGraphNodeKind
 import cn.edu.haut.campus.feature.map.ui.indoor.PilotIndoorNavigation
 import kotlinx.coroutines.runBlocking
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -23,6 +24,18 @@ import org.robolectric.annotation.Config
 class PilotIndoorNavigationTest {
 
     private val context: Context = RuntimeEnvironment.getApplication()
+
+    @Test
+    fun packagedAssetIsByteIdenticalToRepositoryCanonicalArtifact() {
+        val assetBytes = context.assets.open("datapacks/haut.indoor.b-t5.json").use { it.readBytes() }
+        val repoFile = listOf(
+            File("data/haut/packs/haut.indoor.b-t5.json"),
+            File("../../data/haut/packs/haut.indoor.b-t5.json")
+        ).firstOrNull { it.isFile }
+            ?: error("repository canonical artifact not found")
+
+        assertTrue(assetBytes.contentEquals(repoFile.readBytes()))
+    }
 
     @Test
     fun bundledPilotArtifactLoadsThroughExactDatapackValidation() = runBlocking {

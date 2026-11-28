@@ -5,16 +5,6 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
-val packageIndoorDatapackAssets = tasks.register<Copy>("packageIndoorDatapackAssets") {
-    // data/haut/packs 是数据草稿的唯一事实源；Android 只把 canonical artifact
-    // 原字节复制进生成 assets，避免仓库内保存第二份会漂移的室内路网副本。
-    from(rootProject.file("data/haut/packs")) {
-        include("haut.indoor.b-t5.json")
-        into("datapacks")
-    }
-    into(layout.buildDirectory.dir("generated/assets/indoor-datapacks"))
-}
-
 android {
     namespace = "cn.edu.haut.campus.feature.map"
     compileSdk = rootProject.extra["compileSdkVersion"] as Int
@@ -25,12 +15,6 @@ android {
 
     buildFeatures {
         compose = true
-    }
-
-    sourceSets {
-        // 直接登记 Copy task provider，Gradle 才能把生成 assets 的隐式任务依赖
-        // 传播到 merge/package/lint model 等所有 Android 资产消费任务。
-        getByName("main").assets.srcDir(packageIndoorDatapackAssets.map { it.destinationDir })
     }
 
     compileOptions {

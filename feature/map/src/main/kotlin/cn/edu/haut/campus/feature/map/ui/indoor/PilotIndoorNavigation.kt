@@ -35,8 +35,8 @@ internal data class PilotRoutePresentation(
 /**
  * W6-03 5号楼试点室内路网加载、GIS 房间映射与路线计算。
  *
- * artifact 由 feature/map 构建时从 data/haut/packs 原字节打包；运行时仍用
- * DisDatapackLoader 做 exact-canonical 与 schema fail-closed 校验。
+ * artifact 是 data/haut/packs canonical 文件的字节级 Android assets 副本；单元测试防止漂移，
+ * 运行时仍用 DisDatapackLoader 做 exact-canonical 与 schema fail-closed 校验。
  */
 internal object PilotIndoorNavigation {
     const val PILOT_BUILDING_ID = "b_t5"
