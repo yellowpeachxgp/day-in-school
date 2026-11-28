@@ -124,6 +124,7 @@ import cn.edu.haut.campus.feature.dorm.DormRoute
 import cn.edu.haut.campus.feature.grades.GradesScreen
 import cn.edu.haut.campus.feature.importer.ImporterScreen
 import cn.edu.haut.campus.feature.map.CampusMapScreen
+import cn.edu.haut.campus.feature.opportunities.OpportunitiesRoute
 import cn.edu.haut.campus.feature.settings.CampusCommunityScreen
 import cn.edu.haut.campus.feature.settings.CampusMomentsScreen
 import cn.edu.haut.campus.feature.settings.DormElectricityScreen
@@ -327,7 +328,8 @@ class MainActivity : ComponentActivity() {
                     "dorm",
                     "xpeach_cloud",
                     "school_center",
-                    "automation"
+                    "automation",
+                    "opportunities"
                 )
             ) {
                 deepLinkOverlayRoute = tab
@@ -652,6 +654,12 @@ fun HautCampusRootApp(
                     onNavigateToCloudLogin = { overlayScreen = "xpeach_cloud" }
                 )
             }
+            "opportunities" -> {
+                OpportunitiesRoute(
+                    activeSession = activeSession,
+                    onBack = { overlayScreen = null }
+                )
+            }
             "facility_radar" -> {
                 FacilityRadarRoute(
                     activeSession = activeSession,
@@ -832,6 +840,7 @@ fun HautCampusRootApp(
                                 onNavigateToAutomation = { overlayScreen = "automation" },
                                 onNavigateToDorm = { overlayScreen = "dorm" },
                                 onNavigateToTeamTime = { overlayScreen = "teamtime" },
+                                onNavigateToOpportunities = { overlayScreen = "opportunities" },
                                 onNavigateToFacilityRadar = { overlayScreen = "facility_radar" },
                                 activeSchool = activeSession.school,
                                 activeProfileLabel = activeSession.label,

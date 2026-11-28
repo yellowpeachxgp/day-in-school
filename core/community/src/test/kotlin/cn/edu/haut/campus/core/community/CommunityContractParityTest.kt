@@ -48,20 +48,20 @@ class CommunityContractParityTest {
     }
 
     @Test
-    fun pollListPlannedContractIsExplicitlyContractOnly() {
-        val plannedOperations = extractCommunityOperations(
-            Files.readString(Path.of("contracts/openapi/cloud-v1.yaml")),
-            includedStatuses = setOf("planned"),
-        )
+    fun pollListActiveContractIsInHandwrittenClient() {
+        val activeOperations = extractCommunityOperations(Files.readString(Path.of("contracts/openapi/cloud-v1.yaml")))
 
-        assertEquals(setOf("listGroupPolls"), plannedOperations.keys)
-        val operation = plannedOperations.getValue("listGroupPolls")
+        val operation = activeOperations.getValue("listGroupPolls")
         assertEquals("GET", operation.method)
         assertEquals("/api/v1/groups/{groupId}/polls", operation.path)
         assertEquals(null, operation.requestSchema)
         assertEquals(setOf("GroupPollListEnvelope"), operation.successEnvelopes)
         assertTrue(!operation.idempotencyRequired)
-        assertEquals(null, CommunityOperation.byOperationId("listGroupPolls"))
+
+        val local = requireNotNull(CommunityOperation.byOperationId("listGroupPolls"))
+        assertEquals(CommunityOperation.LIST_GROUP_POLLS, local)
+        assertTrue(local.readOnly)
+        assertTrue(!local.offlineCacheAllowed)
     }
 
     @Test

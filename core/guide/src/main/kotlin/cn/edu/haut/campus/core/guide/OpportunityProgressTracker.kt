@@ -7,6 +7,8 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** 材料 checklist 项；validDays 从用户标记完成时刻起算，到期后不再视为有效完成。 */
 data class MaterialChecklistItem(
@@ -32,12 +34,13 @@ class OpportunityProgressTracker(
     private val store: GuideProgressStore,
     private val clock: Clock = Clock.systemUTC()
 ) {
+    private val writeMutex = Mutex()
 
     suspend fun track(
         scope: SchoolAccountScope,
         guidePackage: GuidePackage,
         itemId: String
-    ): OpportunityProgressState {
+    ): OpportunityProgressState = writeMutex.withLock {
         val item = requireOpportunity(guidePackage, itemId)
         requireScopeSchool(scope, guidePackage)
         val existing = store.loadOpportunityProgress(scope, guidePackage.packId, itemId)
@@ -57,7 +60,7 @@ class OpportunityProgressTracker(
             ensureCompatible(existing, guidePackage, item.id)
             existing
         }
-        return evaluate(guidePackage, itemId, snapshot)
+        evaluate(guidePackage, itemId, snapshot)
     }
 
     suspend fun load(
@@ -118,7 +121,7 @@ class OpportunityProgressTracker(
         satisfaction: RequirementSatisfaction,
         source: RequirementFactSource,
         note: String? = null
-    ): OpportunityProgressState {
+    ): OpportunityProgressState = writeMutex.withLock {
         val snapshot = loadCompatible(scope, guidePackage, itemId)
         val item = requireOpportunity(guidePackage, itemId)
         val requirement = item.requirements.firstOrNull { it.id == requirementId }
@@ -129,7 +132,7 @@ class OpportunityProgressTracker(
         val fact = OpportunityRequirementFact(satisfaction, source, note, clock.instant())
         val updated = touch(snapshot.copy(facts = snapshot.facts + (requirementId to fact)))
         store.saveOpportunityProgress(updated)
-        return evaluate(guidePackage, itemId, updated)
+        evaluate(guidePackage, itemId, updated)
     }
 
     suspend fun clearFact(
@@ -137,14 +140,14 @@ class OpportunityProgressTracker(
         guidePackage: GuidePackage,
         itemId: String,
         requirementId: String
-    ): OpportunityProgressState {
+    ): OpportunityProgressState = writeMutex.withLock {
         val snapshot = loadCompatible(scope, guidePackage, itemId)
         if (!snapshot.facts.containsKey(requirementId)) {
             throw GuideOperationException("资格事实不存在：" + requirementId)
         }
         val updated = touch(snapshot.copy(facts = snapshot.facts - requirementId))
         store.saveOpportunityProgress(updated)
-        return evaluate(guidePackage, itemId, updated)
+        evaluate(guidePackage, itemId, updated)
     }
 
     suspend fun setMaterialCompleted(
@@ -153,7 +156,7 @@ class OpportunityProgressTracker(
         itemId: String,
         materialIndex: Int,
         completed: Boolean
-    ): OpportunityProgressState {
+    ): OpportunityProgressState = writeMutex.withLock {
         val snapshot = loadCompatible(scope, guidePackage, itemId)
         val item = requireOpportunity(guidePackage, itemId)
         if (materialIndex !in item.materials.indices) {
@@ -166,7 +169,7 @@ class OpportunityProgressTracker(
         }
         val updated = touch(snapshot.copy(completedMaterials = updatedMaterials))
         store.saveOpportunityProgress(updated)
-        return evaluate(guidePackage, itemId, updated)
+        evaluate(guidePackage, itemId, updated)
     }
 
     suspend fun setOverride(
@@ -175,24 +178,24 @@ class OpportunityProgressTracker(
         itemId: String,
         state: EligibilityState,
         reason: String
-    ): OpportunityProgressState {
+    ): OpportunityProgressState = writeMutex.withLock {
         val snapshot = loadCompatible(scope, guidePackage, itemId)
         val manualOverride = ManualEligibilityOverride(state, reason, clock.instant())
         val updated = touch(snapshot.copy(eligibilityOverride = manualOverride))
         store.saveOpportunityProgress(updated)
-        return evaluate(guidePackage, itemId, updated)
+        evaluate(guidePackage, itemId, updated)
     }
 
     suspend fun clearOverride(
         scope: SchoolAccountScope,
         guidePackage: GuidePackage,
         itemId: String
-    ): OpportunityProgressState {
+    ): OpportunityProgressState = writeMutex.withLock {
         val snapshot = loadCompatible(scope, guidePackage, itemId)
         if (snapshot.eligibilityOverride == null) throw GuideOperationException("资格人工修正不存在")
         val updated = touch(snapshot.copy(eligibilityOverride = null))
         store.saveOpportunityProgress(updated)
-        return evaluate(guidePackage, itemId, updated)
+        evaluate(guidePackage, itemId, updated)
     }
 
     suspend fun setApplicationStatus(
@@ -200,11 +203,11 @@ class OpportunityProgressTracker(
         guidePackage: GuidePackage,
         itemId: String,
         status: OpportunityApplicationStatus
-    ): OpportunityProgressState {
+    ): OpportunityProgressState = writeMutex.withLock {
         val snapshot = loadCompatible(scope, guidePackage, itemId)
         val updated = touch(snapshot.copy(applicationStatus = status))
         store.saveOpportunityProgress(updated)
-        return evaluate(guidePackage, itemId, updated)
+        evaluate(guidePackage, itemId, updated)
     }
 
     private suspend fun loadCompatible(

@@ -10,20 +10,24 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.currentAccountDatabase
+import cn.edu.haut.campus.core.guide.android.GuideAndroidRuntimeRegistry
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.feature.today.state.TodayUiEffect
 import cn.edu.haut.campus.feature.today.ui.TodayScreen as TodayUiScreen
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
+import kotlinx.coroutines.CoroutineScope
 
 private class TodayViewModelFactory(
     private val repository: CampusRepository,
     private val reminderCoordinator: ReminderCoordinator,
-    private val writeExecutor: TodayWriteExecutor
+    private val writeExecutor: TodayWriteExecutor,
+    private val timelineProjectionFactory: (CoroutineScope) -> TodayTimelineProjection
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         require(modelClass.isAssignableFrom(TodayViewModel::class.java))
-        return TodayViewModel(repository, reminderCoordinator, writeExecutor) as T
+        return TodayViewModel(repository, reminderCoordinator, writeExecutor, timelineProjectionFactory) as T
     }
 }
 
@@ -54,8 +58,29 @@ fun TodayRoute(
     val writeExecutor = remember(context.applicationContext) {
         TodayWriteExecutor.android(context.applicationContext)
     }
-    val factory = remember(repository, reminderCoordinator, writeExecutor) {
-        TodayViewModelFactory(repository, reminderCoordinator, writeExecutor)
+    val guideRuntime = remember(context.applicationContext, repository.profileId, repository.sessionGeneration) {
+        if (repository.supportsHautServices) {
+            GuideAndroidRuntimeRegistry.hautOpportunities(
+                context = context.applicationContext,
+                database = repository.currentAccountDatabase,
+                zone = repository.timeZone
+            )
+        } else {
+            null
+        }
+    }
+    val timelineProjectionFactory = remember(repository, guideRuntime) {
+        val projectionFactory: (CoroutineScope) -> TodayTimelineProjection = { projectionScope ->
+            repositoryTodayTimelineProjection(
+                repository = repository,
+                sharingScope = projectionScope,
+                additionalSources = listOfNotNull(guideRuntime?.timelineSource)
+            )
+        }
+        projectionFactory
+    }
+    val factory = remember(repository, reminderCoordinator, writeExecutor, timelineProjectionFactory) {
+        TodayViewModelFactory(repository, reminderCoordinator, writeExecutor, timelineProjectionFactory)
     }
     val viewModel: TodayViewModel = viewModel(
         viewModelStoreOwner = viewModelStoreOwner,

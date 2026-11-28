@@ -53,6 +53,7 @@ dependencies {
     api(project(":core:ui-runtime"))
     api(project(":widget:common"))
     implementation(project(":core:vault"))
+    implementation(project(":core:guide-android"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
