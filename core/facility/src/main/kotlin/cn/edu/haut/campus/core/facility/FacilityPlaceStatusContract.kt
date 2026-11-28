@@ -56,12 +56,12 @@ object FacilityPlaceStatusContract {
             },
             activeReportCount = obj.requiredInt("active_report_count"),
             reporterCount = obj.requiredInt("reporter_count"),
-            latestReportedAt = obj.nullableString("latest_reported_at")?.let(::parseInstant),
-            expiresAt = obj.nullableString("expires_at")?.let(::parseInstant),
+            latestReportedAt = obj.requiredNullableString("latest_reported_at")?.let(::parseInstant),
+            expiresAt = obj.requiredNullableString("expires_at")?.let(::parseInstant),
             ttlSeconds = obj.requiredInt("ttl_seconds"),
             aggregationRevision = obj.requiredLong("aggregation_revision"),
             aggregationAlgorithm = obj.requiredString("aggregation_algorithm"),
-            unknownReason = obj.nullableString("unknown_reason")?.let(FacilityUnknownReason::fromWire),
+            unknownReason = obj.requiredNullableString("unknown_reason")?.let(FacilityUnknownReason::fromWire),
             provenanceKind = FacilityStatusProvenanceKind.fromWire(provenance.requiredString("kind")),
             provenanceFreshness = FacilityStatusFreshness.fromWire(provenance.requiredString("freshness")),
             provenanceSourceCount = provenance.requiredInt("source_count"),
@@ -87,11 +87,11 @@ object FacilityPlaceStatusContract {
             expiresAt = parseInstant(obj.requiredString("expires_at")),
             ttlSeconds = obj.requiredInt("ttl_seconds"),
             reportKind = FacilityReportKind.fromWire(obj.requiredString("report_kind")),
-            correctsReportId = obj.nullableString("corrects_report_id"),
+            correctsReportId = obj.requiredNullableString("corrects_report_id"),
             correctedByReportIds = obj.requiredArray("corrected_by_report_ids").map { it.stringOrNull() ?: throw IllegalArgumentException("corrected_by_report_ids 必须是字符串数组") },
             reporterAlias = obj.requiredString("reporter_alias"),
             isOwnReport = obj.requiredBoolean("is_own_report"),
-            note = obj.nullableString("note"),
+            note = obj.requiredNullableString("note"),
             moderationState = FacilityModerationState.fromWire(obj.requiredString("moderation_state")),
             aggregationEligible = obj.requiredBoolean("aggregation_eligible"),
         )
@@ -99,6 +99,15 @@ object FacilityPlaceStatusContract {
 
     private fun parseSubscription(obj: JsonValue.Obj): FacilityStatusSubscription {
         val target = obj.requiredObj("target")
+        val targetType = target.requiredString("type")
+        require(targetType == "PLACE" || targetType == "AREA") { "未知订阅目标类型: " + targetType }
+        if (targetType == "PLACE") {
+            target.requiredString("place_ref")
+            require(!target.fields.containsKey("bbox")) { "PLACE 订阅目标不允许 bbox" }
+        } else {
+            target.requiredObj("bbox")
+            require(!target.fields.containsKey("place_ref")) { "AREA 订阅目标不允许 place_ref" }
+        }
         val metrics = obj.requiredArray("metrics").map { item ->
             FacilityStatusMetric.fromWire(item.stringOrNull() ?: throw IllegalArgumentException("metrics 必须是字符串数组"))
         }.toSet()
@@ -113,7 +122,7 @@ object FacilityPlaceStatusContract {
             status = status,
             createdAt = parseInstant(obj.requiredString("created_at")),
             updatedAt = parseInstant(obj.requiredString("updated_at")),
-            cancelledAt = obj.nullableString("cancelled_at")?.let(::parseInstant),
+            cancelledAt = obj.requiredNullableString("cancelled_at")?.let(::parseInstant),
         )
     }
 

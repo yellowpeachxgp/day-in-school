@@ -53,6 +53,10 @@ class FacilityPlaceStatusContractTest {
         assertThrows(IllegalArgumentException::class.java) {
             FacilityPlaceStatusContract.parseStatusViews(envelope(JsonValue.Arr(listOf(missingSourceCount))))
         }
+        val missingRequiredNullable = Json.parse(valid.replace("\"unknown_reason\":null,", ""))
+        assertThrows(IllegalArgumentException::class.java) {
+            FacilityPlaceStatusContract.parseStatusViews(envelope(JsonValue.Arr(listOf(missingRequiredNullable))))
+        }
     }
 
     @Test
@@ -74,6 +78,8 @@ class FacilityPlaceStatusContractTest {
         assertThrows(IllegalArgumentException::class.java) { FacilityPlaceStatusContract.parseReport(envelope(report)) }
         val subscription = Json.parse("""{"subscription_id":"7fa85f64-5717-4562-b3fc-2c963f66afa6","school_id":"haut","target":{"type":"PLACE","place_ref":"haut/lianhuajie/facility/washer-1"},"metrics":["OPERATION"],"delivery_channel":"PUSH_TO_UNKNOWN","status":"ACTIVE","created_at":"2026-11-28T10:00:00Z","updated_at":"2026-11-28T10:00:00Z","cancelled_at":null}""")
         assertThrows(IllegalArgumentException::class.java) { FacilityPlaceStatusContract.parseSubscription(envelope(subscription)) }
+        val missingPlaceRef = Json.parse("""{"subscription_id":"7fa85f64-5717-4562-b3fc-2c963f66afa6","school_id":"haut","target":{"type":"PLACE"},"metrics":["OPERATION"],"delivery_channel":"IN_APP_NOTIFICATION","status":"ACTIVE","created_at":"2026-11-28T10:00:00Z","updated_at":"2026-11-28T10:00:00Z","cancelled_at":null}""")
+        assertThrows(IllegalArgumentException::class.java) { FacilityPlaceStatusContract.parseSubscription(envelope(missingPlaceRef)) }
     }
 
     @Test
