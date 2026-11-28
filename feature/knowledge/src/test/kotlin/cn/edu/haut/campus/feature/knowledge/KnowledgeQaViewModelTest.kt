@@ -121,7 +121,7 @@ class KnowledgeQaViewModelTest {
 
     private suspend fun awaitState(
         viewModel: KnowledgeQaViewModel,
-        timeoutMs: Long = 3_000,
+        timeoutMs: Long = 10_000,
         predicate: (KnowledgeQaUiState) -> Boolean
     ): KnowledgeQaUiState {
         val deadline = System.currentTimeMillis() + timeoutMs

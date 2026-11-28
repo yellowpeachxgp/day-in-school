@@ -7,7 +7,6 @@ sealed interface KnowledgeQaUiAction {
     data object PreparePreviewClicked : KnowledgeQaUiAction
     data object CancelPreviewClicked : KnowledgeQaUiAction
     data object SendWithConsentClicked : KnowledgeQaUiAction
-    data class EvidenceOpened(val evidenceId: String) : KnowledgeQaUiAction
     data object RetryClicked : KnowledgeQaUiAction
     data object PermissionRequested : KnowledgeQaUiAction
     data object LoginRequested : KnowledgeQaUiAction

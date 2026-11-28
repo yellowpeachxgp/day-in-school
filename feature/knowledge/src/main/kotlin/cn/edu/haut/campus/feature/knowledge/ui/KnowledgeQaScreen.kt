@@ -156,7 +156,7 @@ private fun KnowledgeQaContent(state: KnowledgeQaUiState, onAction: (KnowledgeQa
         QaPreviewBlock(preview, state.previewEvidence, state.sending, onAction)
     }
     state.answer?.let { answer ->
-        QaAnswerBlock(answer, onAction)
+        QaAnswerBlock(answer)
     }
 }
 
@@ -237,7 +237,7 @@ private fun QaPreviewBlock(
             }
             if (evidence.isNotEmpty()) {
                 Text("将发送的资料证据", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                evidence.forEach { item -> EvidenceSummaryRow(item, onAction) }
+                evidence.forEach { item -> EvidenceSummaryRow(item) }
             }
             Text("完整出站内容", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             Column(
@@ -273,11 +273,8 @@ private fun QaPreviewBlock(
 }
 
 @Composable
-private fun EvidenceSummaryRow(item: KnowledgeQaEvidenceUi, onAction: (KnowledgeQaUiAction) -> Unit) {
-    XPeachCard(
-        modifier = Modifier.fillMaxWidth(),
-        onClick = { onAction(KnowledgeQaUiAction.EvidenceOpened(item.id)) }
-    ) {
+private fun EvidenceSummaryRow(item: KnowledgeQaEvidenceUi) {
+    XPeachCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(item.id + " · " + item.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -292,7 +289,7 @@ private fun EvidenceSummaryRow(item: KnowledgeQaEvidenceUi, onAction: (Knowledge
 }
 
 @Composable
-private fun QaAnswerBlock(answer: KnowledgeQaAnswerUi, onAction: (KnowledgeQaUiAction) -> Unit) {
+private fun QaAnswerBlock(answer: KnowledgeQaAnswerUi) {
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -326,10 +323,7 @@ private fun QaAnswerBlock(answer: KnowledgeQaAnswerUi, onAction: (KnowledgeQaUiA
             if (answer.evidence.isNotEmpty()) {
                 Text("资料原文出处", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 answer.evidence.forEach { item ->
-                    XPeachCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { onAction(KnowledgeQaUiAction.EvidenceOpened(item.id)) }
-                    ) {
+                    XPeachCard(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(item.id + " · " + item.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -47,7 +47,6 @@ fun KnowledgeQaRoute(
     aiSettings: Flow<AiSettings>,
     issueConsent: (endpoint: AiEndpoint, preview: AiSendPreview) -> AiConsentToken,
     sessionGeneration: Long?,
-    onOpenMaterial: (String) -> Unit,
     onNavigateToLogin: () -> Unit,
     onRequestFilePermission: () -> Unit,
     onBack: () -> Unit
@@ -72,7 +71,6 @@ fun KnowledgeQaRoute(
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
             when (effect) {
-                is KnowledgeQaUiEffect.OpenMaterial -> onOpenMaterial(effect.materialId)
                 KnowledgeQaUiEffect.NavigateToLogin -> onNavigateToLogin()
                 KnowledgeQaUiEffect.RequestFilePermission -> onRequestFilePermission()
             }

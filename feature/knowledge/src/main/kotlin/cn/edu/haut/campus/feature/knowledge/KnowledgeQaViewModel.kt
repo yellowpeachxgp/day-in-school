@@ -84,7 +84,6 @@ class KnowledgeQaViewModel(
             KnowledgeQaUiAction.PreparePreviewClicked -> preparePreview()
             KnowledgeQaUiAction.CancelPreviewClicked -> clearPendingRequest()
             KnowledgeQaUiAction.SendWithConsentClicked -> sendWithConsent()
-            is KnowledgeQaUiAction.EvidenceOpened -> openEvidence(action.evidenceId)
             KnowledgeQaUiAction.RetryClicked -> refresh()
             KnowledgeQaUiAction.PermissionRequested -> emit(KnowledgeQaUiEffect.RequestFilePermission)
             KnowledgeQaUiAction.LoginRequested -> emit(KnowledgeQaUiEffect.NavigateToLogin)
@@ -291,13 +290,6 @@ class KnowledgeQaViewModel(
         currentPreparation = null
         currentPreview = null
         _uiState.update { it.copy(preview = null, previewEvidence = emptyList(), sending = false) }
-    }
-
-    private fun openEvidence(evidenceId: String) {
-        val state = _uiState.value
-        val evidence = state.answer?.evidence?.firstOrNull { it.id == evidenceId }
-            ?: state.previewEvidence.firstOrNull { it.id == evidenceId }
-        if (evidence != null) emit(KnowledgeQaUiEffect.OpenMaterial(evidence.materialId))
     }
 
     private fun toPreviewUi(preview: AiSendPreview): KnowledgeQaPreviewUi = KnowledgeQaPreviewUi(
