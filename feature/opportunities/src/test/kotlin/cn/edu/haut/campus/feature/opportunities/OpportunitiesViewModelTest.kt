@@ -1,0 +1,209 @@
+package cn.edu.haut.campus.feature.opportunities
+
+import cn.edu.haut.campus.core.guide.EligibilityState
+import cn.edu.haut.campus.core.guide.GuideItemMetadata
+import cn.edu.haut.campus.core.guide.GuidePackage
+import cn.edu.haut.campus.core.guide.InMemoryGuideProgressStore
+import cn.edu.haut.campus.core.guide.OpportunityApplicationStatus
+import cn.edu.haut.campus.core.guide.OpportunityProgressTracker
+import cn.edu.haut.campus.core.guide.RequirementFactSource
+import cn.edu.haut.campus.core.guide.RequirementSatisfaction
+import cn.edu.haut.campus.core.model.AccountId
+import cn.edu.haut.campus.core.model.AttemptType
+import cn.edu.haut.campus.core.model.CourseCategory
+import cn.edu.haut.campus.core.model.GradeAttempt
+import cn.edu.haut.campus.core.model.ProfileId
+import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.core.model.SchoolId
+import cn.edu.haut.campus.core.model.VerificationLevel
+import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
+import cn.edu.haut.campus.core.packages.datapack.DataPackMaterial
+import cn.edu.haut.campus.core.packages.datapack.DataPackSource
+import cn.edu.haut.campus.core.packages.datapack.DisDatapackItem
+import cn.edu.haut.campus.core.packages.datapack.DisDatapackKind
+import cn.edu.haut.campus.core.packages.datapack.OpportunityCategory
+import cn.edu.haut.campus.core.packages.datapack.OpportunityRequirement
+import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesStatus
+import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiAction
+import java.math.BigDecimal
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** ViewModel 级回归：成绩事实、用户线索、人工修正、材料与申请状态闭环。 */
+class OpportunitiesViewModelTest {
+    private val clock = Clock.fixed(Instant.parse("2026-11-28T12:00:00Z"), ZoneOffset.UTC)
+    private val scope = SchoolAccountScope(
+        schoolId = SchoolId("haut"),
+        accountId = AccountId("account-opportunities-test"),
+        profileId = ProfileId("profile-opportunities-test")
+    )
+    private val source = DataPackSource("https://example.com/notice", "公开来源", "2026-11-20")
+    private val item = DisDatapackItem.OpportunityCatalog(
+        id = "demo-scholarship",
+        title = "测试奖学金",
+        summary = "合成机会",
+        category = OpportunityCategory.SCHOLARSHIP,
+        organizer = "测试单位",
+        deadlineAt = "2026-12-05T17:00:00+08:00",
+        requirements = listOf(
+            OpportunityRequirement("no-failed-course", "评选年度内无不及格科目", computable = true),
+            OpportunityRequirement("mentor", "有指导教师或学院确认", computable = false)
+        ),
+        materials = listOf(DataPackMaterial("申请审批表", required = true, validDays = 30)),
+        applicationUrl = "https://example.com/apply"
+    )
+    private val pack = GuidePackage(
+        packId = "haut.opportunities",
+        schoolId = "haut",
+        kind = DisDatapackKind.OPPORTUNITY_CATALOG,
+        version = "2026.11.28",
+        artifactSha256 = "a".repeat(64),
+        payloadSha256 = "b".repeat(64),
+        signerFingerprint = "c".repeat(64),
+        freshness = DataPackFreshness.CURRENT,
+        verificationLevel = VerificationLevel.UNVERIFIED,
+        sources = listOf(source),
+        items = listOf(item),
+        itemMetadata = mapOf(
+            item.id to GuideItemMetadata(
+                sources = listOf(source),
+                verifiedAt = LocalDate.parse("2026-11-20"),
+                reviewBy = LocalDate.parse("2027-05-20"),
+                verificationLevel = VerificationLevel.UNVERIFIED,
+                freshness = DataPackFreshness.CURRENT
+            )
+        )
+    )
+
+    @Test
+    fun catalogComputesGradeEvidenceWithoutTurningMissingInformationIntoEligible() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val vm = createViewModel(store, listOf(passingGrade()))
+        try {
+            waitFor { vm.uiState.value.status == OpportunitiesStatus.READY }
+            val uiItem = vm.uiState.value.items.single()
+
+            assertEquals(EligibilityState.NEEDS_VERIFICATION, uiItem.effectiveEligibility)
+            val gradeRequirement = uiItem.requirements.first { it.id == "no-failed-course" }
+            assertEquals(RequirementFactSource.COMPUTED, gradeRequirement.factSource)
+            assertEquals(RequirementSatisfaction.SATISFIED, gradeRequirement.automaticSatisfaction)
+            assertTrue(uiItem.missingRequirementIds.contains("mentor"))
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
+    @Test
+    fun trackingPersistsComputedFactsAndUserAttestationStillNeedsVerification() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val vm = createViewModel(store, listOf(passingGrade()))
+        try {
+            waitFor { vm.uiState.value.status == OpportunitiesStatus.READY }
+            vm.onAction(OpportunitiesUiAction.Track(item.id))
+            waitFor {
+                store.loadOpportunityProgress(scope, pack.packId, item.id)
+                    ?.facts?.get("no-failed-course")?.source == RequirementFactSource.COMPUTED
+            }
+
+            vm.onAction(
+                OpportunitiesUiAction.RecordUserFact(
+                    item.id,
+                    "mentor",
+                    RequirementSatisfaction.SATISFIED
+                )
+            )
+            waitFor {
+                store.loadOpportunityProgress(scope, pack.packId, item.id)
+                    ?.facts?.get("mentor")?.source == RequirementFactSource.USER_ATTESTATION
+            }
+            waitFor { vm.uiState.value.items.single().requirements.first { it.id == "mentor" }.factSource == RequirementFactSource.USER_ATTESTATION }
+
+            val uiItem = vm.uiState.value.items.single()
+            val mentor = uiItem.requirements.first { it.id == "mentor" }
+            assertEquals(RequirementSatisfaction.SATISFIED, mentor.satisfaction)
+            assertEquals(RequirementSatisfaction.UNKNOWN, mentor.automaticSatisfaction)
+            assertEquals(EligibilityState.NEEDS_VERIFICATION, uiItem.effectiveEligibility)
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
+    @Test
+    fun manualOverrideMaterialAndApplicationStatusRoundTrip() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val vm = createViewModel(store, listOf(passingGrade()))
+        try {
+            waitFor { vm.uiState.value.status == OpportunitiesStatus.READY }
+            vm.onAction(OpportunitiesUiAction.Track(item.id))
+            waitFor { store.loadOpportunityProgress(scope, pack.packId, item.id) != null }
+
+            vm.onAction(OpportunitiesUiAction.SetMaterialCompleted(item.id, 0, true))
+            waitFor { store.loadOpportunityProgress(scope, pack.packId, item.id)?.completedMaterials?.containsKey(0) == true }
+            vm.onAction(OpportunitiesUiAction.SetApplicationStatus(item.id, OpportunityApplicationStatus.SUBMITTED))
+            waitFor { store.loadOpportunityProgress(scope, pack.packId, item.id)?.applicationStatus == OpportunityApplicationStatus.SUBMITTED }
+
+            vm.onAction(OpportunitiesUiAction.OpenOverride(item.id))
+            vm.onAction(OpportunitiesUiAction.OverrideStateChanged(EligibilityState.ELIGIBLE))
+            vm.onAction(OpportunitiesUiAction.OverrideReasonChanged("学院书面确认可申报"))
+            vm.onAction(OpportunitiesUiAction.SubmitOverride)
+            waitFor { vm.uiState.value.items.single().effectiveEligibility == EligibilityState.ELIGIBLE }
+
+            val uiItem = vm.uiState.value.items.single()
+            assertEquals(EligibilityState.NEEDS_VERIFICATION, uiItem.baseEligibility)
+            assertEquals(EligibilityState.ELIGIBLE, uiItem.effectiveEligibility)
+            assertTrue(uiItem.manuallyOverridden)
+            assertTrue(uiItem.materials.single().effectivelyCompleted)
+            assertNotNull(uiItem.materials.single().expiresAt)
+            assertEquals(OpportunityApplicationStatus.SUBMITTED, uiItem.applicationStatus)
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
+    private fun createViewModel(
+        store: InMemoryGuideProgressStore,
+        attempts: List<GradeAttempt>,
+        officialGpa: BigDecimal? = null
+    ): OpportunitiesViewModel = OpportunitiesViewModel(
+        accountScope = scope,
+        guidePackage = pack,
+        tracker = OpportunityProgressTracker(store, clock),
+        progressStore = store,
+        gradeAttemptsFlow = MutableStateFlow(attempts),
+        officialGpaFlow = MutableStateFlow(officialGpa),
+        clock = clock
+    )
+
+    private fun passingGrade() = GradeAttempt(
+        id = "ga-math",
+        termId = "2025-2026-1",
+        academicYear = "2025-2026",
+        termNumber = 1,
+        courseKey = "MATH",
+        name = "高等数学",
+        category = CourseCategory.COMPULSORY,
+        credits = BigDecimal("3.0"),
+        rawGrade = "85",
+        numericScore = BigDecimal("85"),
+        gradePoint = BigDecimal("3.5"),
+        attemptType = AttemptType.NORMAL,
+        passed = true,
+        syncedAt = Instant.parse("2026-11-01T00:00:00Z")
+    )
+
+    private suspend fun waitFor(condition: suspend () -> Boolean) {
+        withTimeout(3_000) {
+            while (!condition()) delay(10)
+        }
+    }
+}
