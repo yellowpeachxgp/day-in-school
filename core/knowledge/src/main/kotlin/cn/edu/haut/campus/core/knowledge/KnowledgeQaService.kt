@@ -42,6 +42,13 @@ class KnowledgeQaService(
         )
     }
 
+    /** 课程筛选只按稳定 courseId 去重；教学周仍留在 CourseAssociation 中供证据卡片展示。 */
+    suspend fun listCourses(scope: SchoolAccountScope): List<CourseAssociation> =
+        repository.listMaterials(scope)
+            .map { it.course }
+            .distinctBy { it.courseId }
+            .sortedWith(compareBy<CourseAssociation> { it.courseName }.thenBy { it.courseId })
+
     suspend fun preview(preparation: KnowledgeQaPreparation): AiSendPreview =
         aiProvider.preview(preparation.scope, preparation.aiRequest)
 

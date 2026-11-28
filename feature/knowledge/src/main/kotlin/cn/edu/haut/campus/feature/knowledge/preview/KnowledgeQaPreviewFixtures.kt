@@ -1,0 +1,132 @@
+package cn.edu.haut.campus.feature.knowledge.preview
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.tooling.preview.Preview
+import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaAnswerUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaCourseUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaEvidenceUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaPreviewMessageUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaPreviewUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaSegmentUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaStatus
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiState
+import cn.edu.haut.campus.feature.knowledge.ui.KnowledgeQaScreen
+
+/** 课程问答 11 态 PreviewFixtures；全部文字为合成样例，不包含真实 endpoint、Key 或个人资料。 */
+object KnowledgeQaPreviewFixtures {
+    private val sampleCourses = listOf(
+        KnowledgeQaCourseUi("linear-algebra", "线性代数", "第 7 周"),
+        KnowledgeQaCourseUi("operating-system", "操作系统", "第 5 周")
+    )
+    private val sampleEvidence = listOf(
+        KnowledgeQaEvidenceUi(
+            id = "E1",
+            materialId = "mat-fixture-note",
+            title = "线代第七周笔记",
+            courseName = "线性代数",
+            locationLabel = "第 1 页 第 2 行",
+            excerpt = "矩阵的秩是行向量组的极大无关组个数。",
+            needsConfirmation = false
+        ),
+        KnowledgeQaEvidenceUi(
+            id = "E2",
+            materialId = "mat-fixture-pdf",
+            title = "第五章课件",
+            courseName = "线性代数",
+            locationLabel = "第 3 页 第 1 行",
+            excerpt = "特征值与特征向量",
+            needsConfirmation = true
+        )
+    )
+    private val samplePreview = KnowledgeQaPreviewUi(
+        endpointHost = "provider.example",
+        model = "fixture-chat",
+        textChars = 1280,
+        redactionSummary = "学号×1",
+        messages = listOf(
+            KnowledgeQaPreviewMessageUi("系统约束", "只能根据给定资料证据作答；无证据句标为模型补充。"),
+            KnowledgeQaPreviewMessageUi("用户与资料", "用户问题：矩阵的秩是什么\n[E1] 线代第七周笔记…")
+        )
+    )
+    private val sampleAnswer = KnowledgeQaAnswerUi(
+        segments = listOf(
+            KnowledgeQaSegmentUi(
+                text = "矩阵的秩是行向量组极大无关组的个数。",
+                kindLabel = "资料依据",
+                isModelSupplement = false,
+                citationIds = listOf("E1")
+            ),
+            KnowledgeQaSegmentUi(
+                text = "可以把行阶梯形中的非零行数作为理解入口，但考试作答仍以课件定义为准。",
+                kindLabel = "模型补充",
+                isModelSupplement = true,
+                citationIds = emptyList()
+            )
+        ),
+        evidence = sampleEvidence,
+        insufficientEvidence = false,
+        parseDegraded = false,
+        modelLabel = "fixture-chat"
+    )
+
+    private val base = KnowledgeQaUiState(
+        status = KnowledgeQaStatus.CONTENT,
+        question = "矩阵的秩是什么",
+        courses = sampleCourses,
+        selectedCourseId = null,
+        byokConfigured = true,
+        byokEnabled = true,
+        endpointHost = "provider.example",
+        preview = samplePreview,
+        previewEvidence = sampleEvidence.take(1),
+        answer = sampleAnswer
+    )
+
+    val states: Map<KnowledgeQaStatus, KnowledgeQaUiState> = linkedMapOf(
+        KnowledgeQaStatus.LOADING to base.copy(status = KnowledgeQaStatus.LOADING, preview = null, answer = null),
+        KnowledgeQaStatus.EMPTY to base.copy(status = KnowledgeQaStatus.EMPTY, courses = emptyList(), preview = null, answer = null),
+        KnowledgeQaStatus.CONTENT to base.copy(status = KnowledgeQaStatus.CONTENT),
+        KnowledgeQaStatus.PARTIAL to base.copy(status = KnowledgeQaStatus.PARTIAL),
+        KnowledgeQaStatus.STALE to base.copy(status = KnowledgeQaStatus.STALE),
+        KnowledgeQaStatus.ERROR_RETRYABLE to base.copy(status = KnowledgeQaStatus.ERROR_RETRYABLE, errorMessage = "索引暂时不可用（预览）", preview = null, answer = null),
+        KnowledgeQaStatus.ERROR_TERMINAL to base.copy(status = KnowledgeQaStatus.ERROR_TERMINAL, errorMessage = "资料库快照损坏（预览）", preview = null, answer = null),
+        KnowledgeQaStatus.NEEDS_PERMISSION to base.copy(status = KnowledgeQaStatus.NEEDS_PERMISSION, preview = null, answer = null),
+        KnowledgeQaStatus.NEEDS_LOGIN to base.copy(status = KnowledgeQaStatus.NEEDS_LOGIN, preview = null, answer = null),
+        KnowledgeQaStatus.OFFLINE to base.copy(status = KnowledgeQaStatus.OFFLINE, errorMessage = "网络离线（预览）", preview = null),
+        KnowledgeQaStatus.UNSUPPORTED to base.copy(status = KnowledgeQaStatus.UNSUPPORTED, preview = null, answer = null)
+    )
+
+    fun stateFor(status: KnowledgeQaStatus): KnowledgeQaUiState = states.getValue(status)
+}
+
+@Composable
+internal fun KnowledgeQaPreviewHarness(state: KnowledgeQaUiState) {
+    HautCampusTheme(
+        darkTheme = false,
+        themeMode = "LIGHT",
+        uiDesignStyleKey = "FLUTTER_M3",
+        dynamicColor = false,
+        themePaletteKey = "HAUT_BLUE"
+    ) {
+        KnowledgeQaScreen(state = state, onAction = {}, onBack = {})
+    }
+}
+
+@Preview(name = "课程问答 Content", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun KnowledgeQaContentPreview() {
+    KnowledgeQaPreviewHarness(KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.CONTENT))
+}
+
+@Preview(name = "课程问答 Empty", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun KnowledgeQaEmptyPreview() {
+    KnowledgeQaPreviewHarness(KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.EMPTY))
+}
+
+@Preview(name = "课程问答 Offline", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun KnowledgeQaOfflinePreview() {
+    KnowledgeQaPreviewHarness(KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.OFFLINE))
+}
