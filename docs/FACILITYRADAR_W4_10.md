@@ -12,7 +12,7 @@
 
 1. official_realtime_status 在 v1 永远为 false；UI 文案必须写清「用户上报 · 非官方实时」。
 2. 当前真相以服务端 CT-04 聚合为准；客户端在页面停留时按各分歧状态自身 latest_observed_at + metric TTL 做本地过期投影，全部过期后显示 UNKNOWN/ALL_EXPIRED，不保留旧状态冒充现状，也不伪造新 aggregation revision。
-3. CONTESTED 必须同时展示 divergent_states 中每个仍有效的状态；计数只能标注为云端聚合快照峰值，因为契约不携带每个底层报告的逐一过期分布，客户端不得重算成当前精确计数。禁止多数决或伪共识。云端 bbox 回退必须使用 include_expired=true；已登记但全过期显示 UNKNOWN/ALL_EXPIRED，仍未返回的设施才显式标为「云端未返回/未登记，状态不可核验」。
+3. CONTESTED 必须同时展示 divergent_states 中每个仍有效的状态；计数只能标注为云端聚合快照计数（非当前精确值），因为契约不携带每个底层报告的逐一过期分布，客户端不得重算成当前精确计数。禁止多数决或伪共识。云端 bbox 回退必须使用 include_expired=true；已登记但全过期显示 UNKNOWN/ALL_EXPIRED，仍未返回的设施才显式标为「云端未返回/未登记，状态不可核验」。
 4. 无近期数据、全部过期、全部被排除都显示未知原因；目录本身存在不等于设施状态已知。
 5. 手动计时只是用户自己启动的本地计时骨架；当前不调度系统通知/闹钟，绝不是设备真实剩余时间、排队预测或官方运行数据。
 

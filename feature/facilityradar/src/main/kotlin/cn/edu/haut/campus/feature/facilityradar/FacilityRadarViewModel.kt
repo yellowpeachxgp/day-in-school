@@ -422,7 +422,7 @@ class FacilityRadarViewModel(
 
     private fun metricStatusUi(status: FacilityPlaceStatus): FacilityMetricStatusUi {
         val divergence = if (status.effectiveState == FacilityEffectiveState.CONTESTED) {
-            status.divergentStates.joinToString("；") { it.state.label + "（云端快照 " + it.reportCount + " 条/" + it.reporterCount + " 人）" }
+            status.divergentStates.joinToString("；") { it.state.label + "（云端快照计数 " + it.reportCount + " 条/" + it.reporterCount + " 人，非当前精确值）" }
         } else null
         return FacilityMetricStatusUi(
             metric = status.metric.wireName,
@@ -433,7 +433,7 @@ class FacilityRadarViewModel(
                 cn.edu.haut.campus.core.facility.FacilityStatusFreshness.STALE -> "可能陈旧"
                 cn.edu.haut.campus.core.facility.FacilityStatusFreshness.UNKNOWN -> "未知"
             },
-            reportCountLabel = "云端快照峰值 " + status.activeReportCount + " 条 / " + status.reporterCount + " 人",
+            reportCountLabel = "云端快照计数 " + status.activeReportCount + " 条 / " + status.reporterCount + " 人（非当前精确值）",
             expiryLabel = status.expiresAt?.let { "有效至 " + timeFmt(it) } ?: "无未过期上报",
             divergenceLabel = divergence,
             unknownReasonLabel = status.unknownReason?.label,
