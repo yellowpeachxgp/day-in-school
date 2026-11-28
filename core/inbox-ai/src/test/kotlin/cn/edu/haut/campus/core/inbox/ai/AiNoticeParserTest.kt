@@ -145,10 +145,33 @@ class AiNoticeParserTest {
         assertFalse(outbound.contains("13812345678"))
         assertTrue(outbound.contains("[已脱敏:手机号]"))
         assertTrue(outbound.contains("高等数学"))
+        assertFalse("课程名唯一时教师名不得因 AI 解析额外出站", outbound.contains("王老师"))
         assertFalse("课程 EntityRef id 不得进入 prompt", outbound.contains("course-math"))
         assertFalse("accountId 不得进入 prompt", outbound.contains(scope.accountId.value))
         assertFalse("schoolId 不得进入 prompt", outbound.contains(scope.schoolId.value))
         assertFalse("profileId 不得进入 prompt", outbound.contains(scope.profileId.value))
+    }
+
+    @Test
+    fun teacherIsIncludedOnlyWhenCourseNamesAreAmbiguous() = runTest {
+        val provider = RecordingProvider()
+        val factory = enabledFactory(provider)
+        val duplicatedContext = context.copy(
+            courses = listOf(
+                InboxCourseCandidate(mathRef, "高等数学", teacher = "王老师"),
+                InboxCourseCandidate(physicsRef, "高等数学", teacher = "李老师")
+            )
+        )
+        val input = ExtractedText.fromPlainText("今晚7点在A203举办就业讲座")
+
+        val result = factory.preview(input, duplicatedContext)
+
+        val ready = result as AiNoticePreviewResult.Ready
+        val outbound = ready.preview.sendPreview.outboundMessages.joinToString("\n") { it.text }
+        assertTrue(outbound.contains("王老师"))
+        assertTrue(outbound.contains("李老师"))
+        assertFalse(outbound.contains("course-math"))
+        assertEquals(0, provider.sendCalls)
     }
 
     @Test

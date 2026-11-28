@@ -5,10 +5,10 @@ import cn.edu.haut.campus.core.ai.AiMessageRole
 import cn.edu.haut.campus.core.ai.AiPurpose
 import cn.edu.haut.campus.core.ai.AiRequest
 import cn.edu.haut.campus.core.inbox.ExtractedText
+import cn.edu.haut.campus.core.inbox.InboxCourseCandidate
 import cn.edu.haut.campus.core.inbox.ParseContext
 import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.model.json.JsonValue
-import java.time.LocalDate
 
 /**
  * 构造 INBOX_PARSE 的确定性 prompt。
@@ -80,13 +80,19 @@ class AiNoticePromptFactory(
                 "weekCount" to JsonValue.Num(ctx.term.weekCount.toString())
             )
         )
+        val ambiguousNameKeys = ambiguousCourseNameKeys(ctx.courses)
         val courses = JsonValue.Arr(
             ctx.courses.mapIndexed { index, course ->
                 val fields = LinkedHashMap<String, JsonValue>()
                 fields["courseIndex"] = JsonValue.Num((index + 1).toString())
                 fields["name"] = JsonValue.Str(course.name)
                 fields["aliases"] = JsonValue.Arr(course.aliases.map { JsonValue.Str(it) })
-                course.teacher?.let { fields["teacher"] = JsonValue.Str(it) }
+                course.teacher?.let { teacher ->
+                    if (courseNameKeys(course).any { it in ambiguousNameKeys }) {
+                        // 数据最小化：只有课程名/别名本身无法区分候选时才发送教师名。
+                        fields["teacher"] = JsonValue.Str(teacher)
+                    }
+                }
                 JsonValue.Obj(fields)
             }
         )
@@ -112,6 +118,21 @@ class AiNoticePromptFactory(
             )
         )
     }
+
+    private fun ambiguousCourseNameKeys(courses: List<InboxCourseCandidate>): Set<String> {
+        val ownersByKey = LinkedHashMap<String, MutableSet<Int>>()
+        courses.forEachIndexed { index, course ->
+            courseNameKeys(course).forEach { key ->
+                ownersByKey.getOrPut(key) { mutableSetOf() }.add(index)
+            }
+        }
+        return ownersByKey.filterValues { it.size > 1 }.keys
+    }
+
+    private fun courseNameKeys(course: InboxCourseCandidate): Set<String> =
+        (listOf(course.name) + course.aliases)
+            .map { it.lowercase().replace(Regex("\\s+"), " ").trim() }
+            .toSet()
 
     companion object {
         const val MAX_NOTICE_CHARS = 32_000
