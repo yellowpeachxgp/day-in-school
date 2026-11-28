@@ -1,0 +1,88 @@
+package cn.edu.haut.campus.feature.selectionsandbox.state
+
+import androidx.compose.runtime.Immutable
+
+/** 阶段 S 统一 11 态矩阵。 */
+enum class CourseSandboxStatus {
+    LOADING,
+    EMPTY,
+    CONTENT,
+    PARTIAL,
+    STALE,
+    ERROR_RETRYABLE,
+    ERROR_TERMINAL,
+    NEEDS_PERMISSION,
+    NEEDS_LOGIN,
+    OFFLINE,
+    UNSUPPORTED
+}
+
+@Immutable
+data class SandboxConstraintUi(
+    val creditMinimumInput: String = "0",
+    val creditMaximumInput: String = "30",
+    val excludeFullClasses: Boolean = true,
+    val allowUnknownCapacity: Boolean = true,
+    val excludeFirstSection: Boolean = false,
+    val allowUnknownTravel: Boolean = false,
+    val maxSectionsPerDay: Int = 8,
+    val preferDegreeRequirements: Boolean = true,
+    val maxSolutions: Int = 3
+)
+
+@Immutable
+data class GeneratedPlanUi(
+    val index: Int,
+    val title: String,
+    val selectionCount: Int,
+    val creditsLabel: String,
+    val early8Label: String,
+    val gapLabel: String,
+    val travelLabel: String,
+    val dailyLoadLabel: String,
+    val requirementLabel: String,
+    val costLabel: String,
+    val warnings: List<String>,
+    val coverages: List<String>,
+    val selections: List<String>
+)
+
+@Immutable
+data class SavedScenarioUi(
+    val id: String,
+    val title: String,
+    val statusLabel: String,
+    val selectionCount: Int,
+    val creditsLabel: String,
+    val early8Label: String,
+    val gapLabel: String,
+    val travelLabel: String,
+    val dailyLoadLabel: String,
+    val requirementLabel: String,
+    val updatedLabel: String,
+    val selectedForCompare: Boolean
+)
+
+/** 选课沙盘不可变渲染快照；UI 不接触 solver、draft store 或 vault 类型。 */
+@Immutable
+data class CourseSandboxUiState(
+    val status: CourseSandboxStatus = CourseSandboxStatus.LOADING,
+    val termLabel: String = "",
+    val constraints: SandboxConstraintUi = SandboxConstraintUi(),
+    val draftEntryCount: Int = 0,
+    val degreeGapCount: Int = 0,
+    val requirementMatchCount: Int = 0,
+    val generatedPlans: List<GeneratedPlanUi> = emptyList(),
+    val savedScenarios: List<SavedScenarioUi> = emptyList(),
+    val compareScenarioIds: Set<String> = emptySet(),
+    val draftConflictMessages: List<String> = emptyList(),
+    val unresolvedDraftMessages: List<String> = emptyList(),
+    val infeasibleStatusLabel: String? = null,
+    val conflictCoreLabels: List<String> = emptyList(),
+    val relaxationHints: List<String> = emptyList(),
+    val working: Boolean = false,
+    val errorMessage: String? = null,
+    val notice: String? = null
+) {
+    val comparisonScenarios: List<SavedScenarioUi> get() = savedScenarios.filter { it.id in compareScenarioIds }
+}
