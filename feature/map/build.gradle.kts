@@ -70,7 +70,9 @@ roborazzi {
 }
 
 tasks.configureEach {
-    if (name == "mergeDebugAssets" || name == "mergeReleaseAssets") {
+    if (name == "mergeDebugAssets" || name == "mergeReleaseAssets" ||
+        name == "packageDebugAssets" || name == "packageReleaseAssets"
+    ) {
         dependsOn(packageIndoorDatapackAssets)
     }
 }
