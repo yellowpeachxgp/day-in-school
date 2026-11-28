@@ -13,6 +13,8 @@ import cn.edu.haut.campus.core.model.PeriodTime
 import cn.edu.haut.campus.core.model.PeriodTimeScheme
 import cn.edu.haut.campus.core.model.Term
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.time.DayOfWeek
@@ -41,6 +43,19 @@ class TermRepository internal constructor(
     val currentTermFlow: Flow<Term?> =
         termsFlow.map { terms -> terms.firstOrNull { it.current } ?: terms.firstOrNull() }
 
+    /**
+     * 对外暴露的学期上下文：激活查看学期、自然学期与「本学期内用户手动锁定」事实。
+     * 日期本身不生产新 Flow 事件；每次 terms/DataStore 变更或调用方重新进入页面时会重新计算。
+     */
+    val termContextFlow: Flow<TermContext> =
+        combine(currentTermFlow, preferences.data) { currentTerm, prefs ->
+            resolveTermContext(
+                currentTermId = currentTerm?.id,
+                naturalTermId = AcademicTermResolver.defaultTermId(LocalDate.now(timeZone)),
+                manualLockSeason = prefs[CampusRepositoryPrefKeys.USER_MANUAL_TERM_SEASON]
+            )
+        }.distinctUntilChanged()
+
     val periodTimesFlow: Flow<List<PeriodTime>> =
         dao.observePeriodTimes().map { list -> list.map { it.toDomain() } }
 
@@ -52,6 +67,18 @@ class TermRepository internal constructor(
 
     private suspend fun notifyScheduleOrPolicyChanged(reason: String) {
         environment.notifyScheduleOrPolicyChanged(reason)
+    }
+
+    /** 当前学期上下文的即时快照；today 可注入以便回归测试固定季节边界。 */
+    suspend fun currentTermContext(today: LocalDate = LocalDate.now(timeZone)): TermContext {
+        val prefs = preferences.data.first()
+        val terms = dao.observeTerms().first().map { it.toDomain() }
+        val viewingTerm = terms.firstOrNull { it.current } ?: terms.firstOrNull()
+        return resolveTermContext(
+            currentTermId = viewingTerm?.id,
+            naturalTermId = AcademicTermResolver.defaultTermId(today),
+            manualLockSeason = prefs[CampusRepositoryPrefKeys.USER_MANUAL_TERM_SEASON]
+        )
     }
 
     private suspend fun ensureExamTermRepairV2IfNeeded() {
@@ -407,10 +434,14 @@ class TermRepository internal constructor(
         }
     }
 
-    suspend fun selectCurrentTerm(termId: String) {
+    suspend fun selectCurrentTerm(termId: String) =
+        selectCurrentTermForDate(termId, LocalDate.now(timeZone))
+
+    /** selectCurrentTerm 的可注入日期实现；测试用它固定自然学期边界，生产公开入口仍使用学校时区当天。 */
+    internal suspend fun selectCurrentTermForDate(termId: String, today: LocalDate) {
         ensureTermExistsAndUpdateCalendar(termId = termId, setCurrent = true)
         val (xnm, xqm) = HautAcademicEndpoints.fromTermId(termId)
-        val seasonalTermId = AcademicTermResolver.defaultTermId(LocalDate.now(timeZone))
+        val seasonalTermId = AcademicTermResolver.defaultTermId(today)
         preferences.edit { prefs ->
             prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM] = xnm
             prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] = xqm
