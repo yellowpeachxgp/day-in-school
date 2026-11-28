@@ -609,8 +609,9 @@ class DegreeAuditorTest {
         val report = DegreeAuditor.audit(
             plan,
             listOf(
-                PlanFixtures.attempt("M101", name = "Applied Math", credits = "3", id = "old-code-a", academicYear = "2023-2024"),
-                PlanFixtures.attempt("M102", name = "Applied Math", credits = "3", id = "old-code-b", academicYear = "2024-2025", attemptType = AttemptType.RETAKE)
+                PlanFixtures.attempt("M101", name = "Applied Math", credits = "3", id = "old-code-a", academicYear = "2022-2023"),
+                PlanFixtures.attempt("M102", name = "Applied Math", credits = "3", id = "old-code-b", academicYear = "2023-2024", attemptType = AttemptType.RETAKE),
+                PlanFixtures.attempt("M201", name = "Engineering Math", credits = "3", id = "new-title-retake", academicYear = "2024-2025", attemptType = AttemptType.RETAKE)
             ),
             emptyList(),
             now
@@ -1080,6 +1081,41 @@ class DegreeAuditorTest {
         PlanFixtures.assertAmount("0", report.totalEarnedCredits, "非循环入口不得借用已禁用的循环后继入账")
         assertEquals(1, report.unclassified.size)
         assertEquals("C101", report.unclassified.single().courseKey)
+    }
+
+    @Test
+    fun sameCodeTitleTransitionDoesNotCreateFalseChainFork() {
+        val group = PlanFixtures.group(
+            id = "g-chain-title-transition",
+            credits = "3",
+            courses = listOf(PlanCourseRef("C301", "Advanced Math")),
+            title = "同码标题演进链式组"
+        )
+        val plan = PlanFixtures.plan(listOf(group)).copy(
+            renames = listOf(
+                CourseRename(
+                    was = PlanCourseRef("C101", "Old Math"),
+                    now = PlanCourseRef("C201", "Applied Math")
+                ),
+                CourseRename(
+                    was = PlanCourseRef("C201", "Applied Math"),
+                    now = PlanCourseRef("C201", "Applied Mathematics")
+                ),
+                CourseRename(
+                    was = PlanCourseRef("C201", "Applied Mathematics"),
+                    now = PlanCourseRef("C301", "Advanced Math")
+                )
+            )
+        )
+        val report = DegreeAuditor.audit(
+            plan,
+            listOf(PlanFixtures.attempt("C101", name = "Old Math", credits = "3", id = "same-code-title-chain")),
+            emptyList(),
+            now
+        )
+        PlanFixtures.assertAmount("3", report.groupById("g-chain-title-transition")!!.earnedCredits)
+        assertTrue(report.representativeAttemptIds.containsKey("C301"))
+        assertTrue(report.unclassified.isEmpty())
     }
 
 }
