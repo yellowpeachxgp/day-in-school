@@ -187,16 +187,31 @@ function arrayDiff(pathExpression, before, after, state) {
   }
   const beforeKeys = before.map(stableKey);
   const afterKeys = after.map(stableKey);
-  const beforeMap = new Map();
-  const afterMap = new Map();
-  before.forEach((item, index) => { if (!beforeMap.has(beforeKeys[index])) beforeMap.set(beforeKeys[index], item); });
-  after.forEach((item, index) => { if (!afterMap.has(afterKeys[index])) afterMap.set(afterKeys[index], item); });
+  const groupByKey = (items, keys) => {
+    const out = new Map();
+    items.forEach((item, index) => {
+      const key = keys[index];
+      if (!out.has(key)) out.set(key, []);
+      out.get(key).push({ item, index });
+    });
+    return out;
+  };
+  const beforeMap = groupByKey(before, beforeKeys);
+  const afterMap = groupByKey(after, afterKeys);
   for (const key of [...new Set([...beforeMap.keys(), ...afterMap.keys()])].sort()) {
+    const oldEntries = beforeMap.get(key) ?? [];
+    const newEntries = afterMap.get(key) ?? [];
     const childPath = pathExpression + "[" + key + "]";
-    if (!beforeMap.has(key)) pushLine(state, "- " + childPath + ": 新增 " + displayScalar(afterMap.get(key)));
-    else if (!afterMap.has(key)) pushLine(state, "- " + childPath + ": 移除 " + displayScalar(beforeMap.get(key)));
-    else diffAny(childPath, beforeMap.get(key), afterMap.get(key), state, 0);
+    const shared = Math.min(oldEntries.length, newEntries.length);
+    for (let index = 0; index < shared; index += 1) {
+      const suffix = oldEntries.length > 1 || newEntries.length > 1 ? "#" + index : "";
+      diffAny(childPath + suffix, oldEntries[index].item, newEntries[index].item, state, 0);
+    }
+    for (let index = shared; index < newEntries.length; index += 1) pushLine(state, "- " + childPath + ": 新增 " + displayScalar(newEntries[index].item));
+    for (let index = shared; index < oldEntries.length; index += 1) pushLine(state, "- " + childPath + ": 移除 " + displayScalar(oldEntries[index].item));
   }
+  const sameKeyCounts = beforeKeys.length === afterKeys.length && [...new Set(beforeKeys)].every((key) => beforeKeys.filter((candidate) => candidate === key).length === afterKeys.filter((candidate) => candidate === key).length);
+  if (sameKeyCounts && beforeKeys.join("\0") !== afterKeys.join("\0")) pushLine(state, "- " + pathExpression + ": 数组顺序变化（对象键集合不变；对 steps/questions 等有序数组必须人工确认）");
   if (before.length !== after.length) pushLine(state, "- " + pathExpression + ": 数组长度 " + before.length + " → " + after.length);
 }
 
@@ -320,22 +335,24 @@ function renderGroup(group, before, after, maxLinesPerItem) {
       }
     }
   }
-  if (!before.source.value || !after.source.value) {
-    lines.push("本包任一端 source 无法解析；请结合原始 diff 人工核对。");
+  const beforeComparable = before.source.value ?? (!before.source.exists ? { items: [] } : null);
+  const afterComparable = after.source.value ?? (!after.source.exists ? { items: [] } : null);
+  if (!beforeComparable || !afterComparable) {
+    lines.push("本包任一端已存在的 source 无法解析；请结合原始 diff 人工核对。新增或删除包的缺失侧会按空 items 渲染，但损坏文件不会静默视为空。");
     lines.push("");
     return lines.join("\n");
   }
   lines.push("### 元数据变化");
   const metadataState = { lines: [], count: 0, maxLines: 120 };
-  for (const key of ["format", "packId", "schoolId", "kind", "version", "sources", "verifiedAt", "reviewBy", "maintainers", "verificationLevel"]) diffAny(key, before.source.value[key], after.source.value[key], metadataState);
+  for (const key of ["format", "packId", "schoolId", "kind", "version", "sources", "verifiedAt", "reviewBy", "maintainers", "verificationLevel"]) diffAny(key, beforeComparable[key], afterComparable[key], metadataState);
   lines.push(...(metadataState.lines.length ? metadataState.lines : ["- 无元数据变化"]));
   lines.push("");
   lines.push("### 来源链接变化");
-  const urlLines = renderSourceUrlDiff(before.source.value, after.source.value);
+  const urlLines = renderSourceUrlDiff(beforeComparable, afterComparable);
   lines.push(...(urlLines.length ? urlLines : ["- 无来源 URL 增删或元数据变化"]));
   lines.push("");
-  const beforeItems = itemMap(before.source.value);
-  const afterItems = itemMap(after.source.value);
+  const beforeItems = itemMap(beforeComparable);
+  const afterItems = itemMap(afterComparable);
   const added = [...afterItems.map.keys()].filter((id) => !beforeItems.map.has(id)).sort();
   const removed = [...beforeItems.map.keys()].filter((id) => !afterItems.map.has(id)).sort();
   const changed = [...afterItems.map.keys()].filter((id) => beforeItems.map.has(id) && canonicalizeRfc8785(beforeItems.map.get(id)) !== canonicalizeRfc8785(afterItems.map.get(id))).sort();

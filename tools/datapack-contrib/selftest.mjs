@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
 import { parseJsonStrict } from "./lib/strict-json.mjs";
 import { canonicalizeRfc8785 } from "./lib/vendor/rfc8785.mjs";
+import { DATAPACK_KINDS, DATAPACK_VERIFICATION_LEVELS, validateDisDatapack } from "./lib/vendor/schema.mjs";
 import { isPubliclyRoutableIp } from "./check-links.mjs";
 
 const toolRoot = path.dirname(fileURLToPath(import.meta.url));
@@ -37,7 +38,46 @@ for (const line of fs.readFileSync(path.join(toolRoot, "lib", "vendor", "SHA256S
   const actual = crypto.createHash("sha256").update(fs.readFileSync(path.join(toolRoot, "lib", "vendor", name))).digest("hex");
   assert.equal(actual, expected, "vendored datapack validator drifted: " + name);
 }
-console.log("[DATAPACK-SELFTEST] strict-json/canonical/ssrf/vendor-pin PASS");
+const repoRoot = path.resolve(toolRoot, "..", "..");
+const contractSchema = JSON.parse(fs.readFileSync(path.join(repoRoot, "contracts", "schemas", "dis-datapack-v1.schema.json"), "utf8"));
+assert.deepEqual(contractSchema.required, ["format", "packId", "schoolId", "kind", "version", "sources", "verifiedAt", "reviewBy", "maintainers", "items"]);
+assert.deepEqual([...DATAPACK_KINDS], contractSchema.properties.kind.enum);
+assert.deepEqual([...DATAPACK_VERIFICATION_LEVELS], contractSchema.properties.verificationLevel.enum);
+for (const defName of ["procedureGuideItem", "opportunityCatalogItem", "facilityCatalogItem", "indoorGraphItem", "periodPresetItem", "pharmacyCatalogItem"]) {
+  assert.ok(contractSchema.$defs[defName], "contract schema missing " + defName);
+}
+
+const vectorBytes = fs.readFileSync(path.join(repoRoot, "core", "school-packages", "src", "test", "resources", "datapack-fixtures", "cross-end-vectors.json"));
+assert.equal(crypto.createHash("sha256").update(vectorBytes).digest("hex"), "b82b419cd697de3914937ed08b82289c900f0e89494352bfc307da3c27b6c464");
+const vectors = JSON.parse(vectorBytes.toString("utf8"));
+const procedureFixture = JSON.parse(fs.readFileSync(path.join(repoRoot, "core", "school-packages", "src", "test", "resources", "datapack-fixtures", "valid-procedure.json"), "utf8"));
+function opportunityVectorRoot() {
+  const root = structuredClone(procedureFixture);
+  root.kind = "opportunity-catalog";
+  root.items = [{ id: "certification-example", title: "示例证书", category: "certification", requirements: [{ id: "eligible", text: "在校学生" }], materials: [] }];
+  return root;
+}
+function applyVector(root, vectorCase) {
+  const copy = structuredClone(root);
+  if (vectorCase.target === "root.verifiedAt") copy.verifiedAt = vectorCase.value;
+  else if (vectorCase.target === "source.url") copy.sources[0].url = vectorCase.value;
+  else if (vectorCase.target === "opportunity.deadlineAt") copy.items[0].deadlineAt = vectorCase.value;
+  else if (vectorCase.target === "opportunity.applicationUrl") copy.items[0].applicationUrl = vectorCase.value;
+  else throw new Error("unknown cross-end vector target: " + vectorCase.target);
+  return copy;
+}
+assert.ok(vectors.schema_cases.length >= 20);
+for (const vectorCase of vectors.schema_cases) {
+  const base = vectorCase.target.startsWith("opportunity.") ? opportunityVectorRoot() : procedureFixture;
+  let failure = null;
+  try {
+    validateDisDatapack(applyVector(base, vectorCase));
+  } catch (error) {
+    failure = error;
+  }
+  assert.equal(failure === null, vectorCase.valid, vectorCase.name + ": " + (failure?.message || "unexpected acceptance"));
+}
+console.log("[DATAPACK-SELFTEST] strict-json/canonical/ssrf/vendor-pin/schema-vectors PASS");
 
 for (const side of ["base", "head"]) {
   const dataRoot = path.join(fixtureRoot, side, "data");
@@ -68,6 +108,8 @@ console.log("[DATAPACK-SELFTEST] complete item provenance negative PASS");
 const repo = fs.mkdtempSync(path.join(os.tmpdir(), "cis-dp-pr-sim-"));
 fs.cpSync(path.join(fixtureRoot, "base", "data"), path.join(repo, "data"), { recursive: true });
 git(repo, ["init", "-q"]);
+git(repo, ["-c", "user.name=datapack-selftest", "-c", "user.email=selftest@localhost", "commit", "-q", "--allow-empty", "-m", "empty baseline"]);
+const emptyRev = git(repo, ["rev-parse", "HEAD"]);
 git(repo, ["add", "data"]);
 git(repo, ["-c", "user.name=datapack-selftest", "-c", "user.email=selftest@localhost", "commit", "-qm", "base datapack"]);
 fs.rmSync(path.join(repo, "data"), { recursive: true, force: true });
@@ -89,6 +131,17 @@ for (const needle of [
   "校园卡挂失说明"
 ]) {
   assert.ok(report.includes(needle), "rendered report must include " + needle);
+}
+const additionReportPath = path.join(repo, "datapack-addition-diff.md");
+runNode(path.join(toolRoot, "render-diff.mjs"), ["--base", emptyRev, "--head", baseRev, "--data-root", "data", "--output", additionReportPath], repo);
+const additionReport = fs.readFileSync(additionReportPath, "utf8");
+for (const needle of [
+  "新增条目（1）",
+  "校园卡补办（外部贡献示例）",
+  "新增来源：<https://example.org/campus/student-card>",
+  "exact canonical：缺失 → 一致"
+]) {
+  assert.ok(additionReport.includes(needle), "added-pack report must include " + needle);
 }
 console.log("[DATAPACK-SELFTEST] simulated external contribution PR diff rendering PASS");
 console.log("[DATAPACK-SELFTEST PASS] all contribution pipeline self-checks passed");

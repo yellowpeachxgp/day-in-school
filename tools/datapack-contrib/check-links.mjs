@@ -173,7 +173,7 @@ async function fetchFollowingPublicRedirects(rawUrl, timeoutMs) {
     try {
       await assertPublicHttpsTarget(current);
     } catch (error) {
-      return { ok: false, error: error.message, finalUrl: current, redirectCount };
+      return { ok: false, error: error.message, finalUrl: current, redirectCount, deterministic: true };
     }
     const response = await fetchNoRedirect(current, timeoutMs);
     if (!response.ok) return { ...response, finalUrl: current, redirectCount };
@@ -192,14 +192,17 @@ async function fetchFollowingPublicRedirects(rawUrl, timeoutMs) {
 }
 
 function retryable(result) {
+  if (result?.deterministic) return false;
   if (!result.ok && !result.status) return true;
   return result.status === 408 || result.status === 425 || result.status === 429 || (result.status >= 500 && result.status <= 599);
 }
 
 async function checkOne(record, options) {
   let last = null;
+  let attempts = 0;
   for (let attempt = 0; attempt <= options.retries; attempt += 1) {
     if (attempt) await sleep(400 * attempt);
+    attempts += 1;
     last = await fetchFollowingPublicRedirects(record.url, options.timeoutMs);
     if (last.ok && last.status >= 200 && last.status <= 299) {
       return {
@@ -226,7 +229,7 @@ async function checkOne(record, options) {
     finalUrl: last?.finalUrl ?? record.url,
     redirectCount: last?.redirectCount ?? 0,
     durationMs: last?.durationMs ?? 0,
-    attempts: Math.min(options.retries + 1, Math.max(1, last ? options.retries + 1 : 1)),
+    attempts,
     error: detail,
     locations: record.locations
   };
