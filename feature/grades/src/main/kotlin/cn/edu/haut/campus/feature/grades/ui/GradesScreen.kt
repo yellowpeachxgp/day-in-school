@@ -60,6 +60,7 @@ import cn.edu.haut.campus.core.domain.GpaCalculator
 import cn.edu.haut.campus.feature.grades.state.GradesScreenStatus
 import cn.edu.haut.campus.feature.grades.state.GradesUiAction
 import cn.edu.haut.campus.feature.grades.state.GradesUiState
+import cn.edu.haut.campus.feature.grades.state.projectExamSchedulesForTerm
 import cn.edu.haut.campus.feature.grades.ui.components.AcademicPlanProgressSection
 import cn.edu.haut.campus.feature.grades.ui.components.ExamScheduleRowItem
 import cn.edu.haut.campus.feature.grades.ui.components.GpaCompactStat
@@ -132,8 +133,12 @@ private fun GradesLegacyContent(
     val activeFocusSession = state.activeFocusSession
     val completedFocusSessions = state.completedFocusSessions
     val todayDate = remember { ZonedDateTime.now(HAUT_ZONE_ID).toLocalDate() }
-    val activeTermId = remember(currentTerm?.id) {
-        currentTerm?.id?.takeIf { it.isNotBlank() } ?: AcademicTermResolver.defaultTermId()
+    val termContext = state.termContext
+    val activeTermId = remember(currentTerm?.id, termContext?.viewingTermId, termContext?.naturalTermId) {
+        termContext?.viewingTermId?.takeIf { it.isNotBlank() }
+            ?: currentTerm?.id?.takeIf { it.isNotBlank() }
+            ?: termContext?.naturalTermId?.takeIf { it.isNotBlank() }
+            ?: AcademicTermResolver.defaultTermId()
     }
 
     // 纯界面交互状态随组合存活：底栏切换/账号切换离开组合即重置，与拆分前一致
@@ -225,6 +230,41 @@ private fun GradesLegacyContent(
                 status = state.status,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            state.termMismatchBanner?.let { banner ->
+                XPeachCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    onClick = { onAction(GradesUiAction.SwitchToNaturalTerm) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = banner.text,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "自然学期：" + banner.naturalTermId + if (banner.isLockedByUser) "；已按你的选择保留" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        XPeachStatusDotText(text = "点按切换")
+                    }
+                }
+            }
 
             if (attempts.isEmpty()) {
                 XPeachCard {
@@ -836,16 +876,15 @@ private fun GradesLegacyContent(
                                 }
                             }
                             val targetExamTerm = selectedTermFilter ?: activeTermId
-                            val primaryTermExams = remember(examSchedules, targetExamTerm) {
-                                examSchedules.filter { it.termId == targetExamTerm }
+                            val examProjection = remember(examSchedules, targetExamTerm, selectedTermFilter) {
+                                projectExamSchedulesForTerm(
+                                    examSchedules = examSchedules,
+                                    targetTermId = targetExamTerm,
+                                    includeHistoricalArchive = selectedTermFilter == null
+                                )
                             }
-                            val historicalTermExams = remember(examSchedules, activeTermId, selectedTermFilter) {
-                                if (selectedTermFilter == null) {
-                                    examSchedules.filter { it.termId != activeTermId }
-                                } else {
-                                    emptyList()
-                                }
-                            }
+                            val primaryTermExams = examProjection.primaryTermExams
+                            val historicalTermExams = examProjection.historicalArchivedExams
 
                             if (primaryTermExams.isEmpty()) {
                                 XPeachCard(modifier = Modifier.fillMaxWidth()) {
@@ -862,7 +901,7 @@ private fun GradesLegacyContent(
                                         ) {
                                             Text(
                                                 text = if (selectedTermFilter == null || selectedTermFilter == activeTermId) {
-                                                    "当前学期（$targetExamTerm）暂无考试安排"
+                                                    "当前学期暂无考试安排"
                                                 } else {
                                                     "$targetExamTerm 暂无考试安排"
                                                 },

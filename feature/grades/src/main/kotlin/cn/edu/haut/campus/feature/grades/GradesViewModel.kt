@@ -10,6 +10,7 @@ import cn.edu.haut.campus.feature.grades.state.GradesUiAction
 import cn.edu.haut.campus.feature.grades.state.GradesUiEffect
 import cn.edu.haut.campus.feature.grades.state.GradesUiState
 import cn.edu.haut.campus.feature.grades.state.buildGradesCsv
+import cn.edu.haut.campus.feature.grades.state.termMismatchBannerFor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,6 +40,16 @@ class GradesViewModel(
 
     init {
         scope.launch { termRepository.currentTermFlow.collect { value -> _uiState.update { it.copy(currentTerm = value) } } }
+        scope.launch {
+            termRepository.termContextFlow.collect { value ->
+                _uiState.update {
+                    it.copy(
+                        termContext = value,
+                        termMismatchBanner = termMismatchBannerFor(value)
+                    )
+                }
+            }
+        }
         scope.launch { gradesRepository.gradeAttemptsFlow.collect { value -> _uiState.update { it.copy(attempts = value) } } }
         scope.launch { examRepository.examSchedulesFlow.collect { value -> _uiState.update { it.copy(examSchedules = value) } } }
         scope.launch { examRepository.examTermReviewAuditsFlow.collect { value -> _uiState.update { it.copy(examTermReviewAudits = value) } } }
@@ -64,6 +75,10 @@ class GradesViewModel(
             GradesUiAction.OpenFocus -> emit(GradesUiEffect.NavigateToFocus)
             GradesUiAction.OpenEmptyClassrooms -> emit(GradesUiEffect.NavigateToEmptyClassrooms)
             GradesUiAction.OpenCompetitions -> emit(GradesUiEffect.NavigateToCompetitions)
+            GradesUiAction.SwitchToNaturalTerm -> {
+                val naturalTermId = _uiState.value.termContext?.naturalTermId ?: return
+                scope.launch { termRepository.selectCurrentTerm(naturalTermId) }
+            }
         }
     }
 

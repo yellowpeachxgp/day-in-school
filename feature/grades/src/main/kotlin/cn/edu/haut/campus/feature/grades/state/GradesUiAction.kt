@@ -11,4 +11,5 @@ sealed interface GradesUiAction {
     data object OpenFocus : GradesUiAction
     data object OpenEmptyClassrooms : GradesUiAction
     data object OpenCompetitions : GradesUiAction
+    data object SwitchToNaturalTerm : GradesUiAction
 }

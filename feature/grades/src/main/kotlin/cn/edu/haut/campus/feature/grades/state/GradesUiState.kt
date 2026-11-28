@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.grades.state
 import androidx.compose.runtime.Immutable
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.ExamTermRepairAuditEntity
+import cn.edu.haut.campus.core.database.TermContext
 import cn.edu.haut.campus.core.model.Course
 import cn.edu.haut.campus.core.model.CourseScheduleRule
 import cn.edu.haut.campus.core.model.ExamScheduleItem
@@ -31,6 +32,8 @@ enum class GradesScreenStatus {
 data class GradesUiState(
     val status: GradesScreenStatus = GradesScreenStatus.CONTENT,
     val currentTerm: Term? = null,
+    val termContext: TermContext? = null,
+    val termMismatchBanner: TermMismatchBanner? = null,
     val attempts: List<GradeAttempt> = emptyList(),
     val examSchedules: List<ExamScheduleItem> = emptyList(),
     val examTermReviewAudits: List<ExamTermRepairAuditEntity> = emptyList(),
