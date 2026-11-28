@@ -217,7 +217,7 @@ class KnowledgeQaServiceTest {
         val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
         val preparation = service.prepare(KnowledgeQaRequest(scope, "矩阵的秩是什么"))
 
-        fun answerWith(segmentText: String): KnowledgeQaAnswer {
+        suspend fun answerWith(segmentText: String): KnowledgeQaAnswer {
             val escaped = segmentText.replace("\\", "\\\\").replace("\"", "\\\"")
             provider.result = AiResult.Success(
                 text = """{"segments":[{"text":"$escaped","citations":["E1"]}],"insufficient_evidence":false}""",
