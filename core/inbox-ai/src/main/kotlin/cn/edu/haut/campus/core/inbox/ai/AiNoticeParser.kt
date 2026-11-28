@@ -168,11 +168,14 @@ class AiNoticeParser internal constructor(
             decoded.rejectedCandidateCount > 0 -> AiNoticeParseStatus.PARTIAL_SUCCESS
             else -> AiNoticeParseStatus.SUCCESS
         }
+        val safeModel = result.model.takeIf { model ->
+            model.isNotBlank() && model.length <= 256 && model.none { it.isISOControl() }
+        }
         return AiNoticeParseReport(
             status = status,
             actions = decoded.actions,
             issues = decoded.issues,
-            model = result.model,
+            model = safeModel,
             rejectedCandidateCount = decoded.rejectedCandidateCount
         )
     }

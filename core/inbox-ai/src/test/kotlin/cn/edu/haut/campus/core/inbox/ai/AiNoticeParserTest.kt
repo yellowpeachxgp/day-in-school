@@ -228,6 +228,19 @@ class AiNoticeParserTest {
     }
 
     @Test
+    fun untrustedRemoteModelMetadataIsDroppedInsteadOfCrashing() = runTest {
+        val input = ExtractedText.fromPlainText("高等数学本周五第3-4节停课")
+        val response = successJson("""{"actions":[]}""").copy(model = "bad\nmodel")
+        val provider = RecordingProvider(initialSendResult = response)
+        val parser = consentedParser(input, provider)
+
+        val report = parser.parseReport(input, context)
+
+        assertEquals(AiNoticeParseStatus.NO_ACTION, report.status)
+        assertNull(report.model)
+    }
+
+    @Test
     fun hallucinatedEvidenceIsRejectedWithoutCopyingItIntoDiagnostics() = runTest {
         val input = ExtractedText.fromPlainText("高等数学本周五第3-4节停课")
         val response = """
