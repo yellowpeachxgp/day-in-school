@@ -264,7 +264,7 @@ class DayReplayEngineTest {
         // 间隙 580..600，步行 6 分钟 → walkStart = 594，walkEnd = 600；中点 597 进度 0.5
         val position = DayReplayEngine.playbackPosition(plan, 597f)
         assertEquals(DayReplayPhase.WALKING, position.phase)
-        assertEquals(0.5f, position.legProgress!!, 1e-3)
+        assertEquals(0.5f, position.legProgress!!, 1e-3f)
         val midLat = (bA.latitude + bB.latitude) / 2.0
         assertEquals(midLat, position.latitude!!, 1e-4)
     }
