@@ -235,8 +235,8 @@ class CampusRepositoryW005bCharacterizationTest {
         val notifications = mutableListOf<String>()
         repo.onScheduleOrPolicyChangedListener = { reason -> notifications += reason }
 
-        repo.toggleMomentsPostFavorite("post_w005b")
-        repo.toggleMomentsBookFavorite("book_w005b")
+        repo.momentsRepository.toggleMomentsPostFavorite("post_w005b")
+        repo.momentsRepository.toggleMomentsBookFavorite("book_w005b")
         val afterAdd = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
 
         assertEquals(setOf("post_w005b"), afterAdd.favoritePostIds)
@@ -256,7 +256,7 @@ class CampusRepositoryW005bCharacterizationTest {
         fixture.dataStore.edit { prefs ->
             prefs[stringPreferencesKey("cloud_access_token_v1")] = "test-cloud-token"
         }
-        repo.toggleMomentsPostFavorite("post_w005b")
+        repo.momentsRepository.toggleMomentsPostFavorite("post_w005b")
         val afterRemove = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
 
         assertTrue(afterRemove.favoritePostIds.isEmpty())
@@ -336,7 +336,7 @@ class CampusRepositoryW005bCharacterizationTest {
             prefs[CampusRepositoryPrefKeys.MOMENTS_MY_TAG_CODES] = "HAUT-TAG-W005B"
         }
 
-        val result = repo.refreshCampusMomentsSnapshot()
+        val result = repo.momentsRepository.refreshCampusMomentsSnapshot()
 
         assertTrue(result.isSuccess)
         val snapshot = result.getOrThrow()
@@ -403,10 +403,10 @@ class CampusRepositoryW005bCharacterizationTest {
         val before = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
 
         val outcomes = listOf(
-            repo.toggleMomentsPostResolved("mp_w005b_guarded"),
-            repo.deleteMomentsPost("mp_w005b_guarded"),
-            repo.toggleMomentsBookSold("mb_w005b_guarded"),
-            repo.deleteMomentsBookListing("mb_w005b_guarded")
+            repo.momentsRepository.toggleMomentsPostResolved("mp_w005b_guarded"),
+            repo.momentsRepository.deleteMomentsPost("mp_w005b_guarded"),
+            repo.momentsRepository.toggleMomentsBookSold("mb_w005b_guarded"),
+            repo.momentsRepository.deleteMomentsBookListing("mb_w005b_guarded")
         )
 
         assertTrue(outcomes.all { it.isFailure })

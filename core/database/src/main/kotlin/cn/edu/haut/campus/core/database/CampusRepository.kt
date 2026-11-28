@@ -134,7 +134,7 @@ class CampusRepository internal constructor(
         override fun cloudHttpTransportForTest(): CloudHttpTransportForTest? =
             this@CampusRepository.cloudHttpTransportForTest
     }
-    private val momentsRepository = MomentsRepository(repositoryEnvironment, momentsRuntimePort)
+    val momentsRepository = MomentsRepository(repositoryEnvironment, momentsRuntimePort)
     private val campusServicesRuntimePort = object : CampusServicesRuntimePort {
         override val preferencesFlow: Flow<AppPreferencesState>
             get() = this@CampusRepository.campusServicesRepository.preferencesFlow
@@ -165,7 +165,7 @@ class CampusRepository internal constructor(
         override suspend fun currentCloudUserIdInBarrier(): String? =
             this@CampusRepository.cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId
     }
-    val campusServicesRepository = CampusServicesRepository(
+    val campusServicesRepository: CampusServicesRepository = CampusServicesRepository(
         environment = repositoryEnvironment,
         appContext = appContext,
         utilityAccountStore = utilityAccountStore,
@@ -252,7 +252,7 @@ class CampusRepository internal constructor(
         override fun requireActiveSession() =
             this@CampusRepository.requireActiveSession()
     }
-    private val syncOrchestrator = SyncOrchestrator(
+    internal val syncOrchestrator: SyncOrchestrator = SyncOrchestrator(
         environment = repositoryEnvironment,
         appContext = appContext,
         cloudIdentityRepository = cloudIdentityRepository,
@@ -570,186 +570,6 @@ class CampusRepository internal constructor(
         bookingId: Long? = null
     ): Result<LibrarySeatActionOutcome> =
         librarySeatRepository.executeLibrarySeatAction(action, bookingId)
-
-    /**
-     * 刷新校园互助广场云端快照；行为委托 MomentsRepository，语义不变。
-     */
-    suspend fun refreshCampusMomentsSnapshot(): Result<cn.edu.haut.campus.core.model.CampusMomentsSnapshot> =
-        momentsRepository.refreshCampusMomentsSnapshot()
-
-    suspend fun publishMomentsPost(
-        type: cn.edu.haut.campus.core.model.MomentsPostType,
-        title: String,
-        category: String,
-        campus: String,
-        location: String,
-        description: String,
-        contact: String,
-        rewardNote: String = "",
-        contactVisibility: String = "PUBLIC"
-    ): Result<cn.edu.haut.campus.core.model.MomentsPostItem> =
-        momentsRepository.publishMomentsPost(
-            type = type,
-            title = title,
-            category = category,
-            campus = campus,
-            location = location,
-            description = description,
-            contact = contact,
-            rewardNote = rewardNote,
-            contactVisibility = contactVisibility
-        )
-
-    suspend fun addMomentsComment(
-        postId: String,
-        content: String,
-        contactHint: String = "",
-        clientMessageId: String? = null
-    ): Result<cn.edu.haut.campus.core.model.MomentsPostItem> =
-        momentsRepository.addMomentsComment(
-            postId = postId,
-            content = content,
-            contactHint = contactHint,
-            clientMessageId = clientMessageId
-        )
-
-    suspend fun submitMomentsContactRequest(
-        postId: String,
-        message: String,
-        contactInfo: String,
-        clientMessageId: String? = null
-    ): Result<CampusCloudOidcHelper.MomentsContactRequestDto> =
-        momentsRepository.submitMomentsContactRequest(
-            postId = postId,
-            message = message,
-            contactInfo = contactInfo,
-            clientMessageId = clientMessageId
-        )
-
-    suspend fun fetchMomentsContactRequestsResult(
-        postId: String
-    ): CampusCloudOidcHelper.MomentsContactRequestsListResult =
-        momentsRepository.fetchMomentsContactRequestsResult(postId)
-
-    suspend fun fetchMomentsContactRequests(
-        postId: String
-    ): List<CampusCloudOidcHelper.MomentsContactRequestDto> =
-        momentsRepository.fetchMomentsContactRequests(postId)
-
-    suspend fun claimLegacyMomentsPostOwnership(
-        postId: String,
-        claimToken: String
-    ): Result<cn.edu.haut.campus.core.model.MomentsPostItem> =
-        momentsRepository.claimLegacyMomentsPostOwnership(
-            postId = postId,
-            claimToken = claimToken
-        )
-
-    suspend fun handleMomentsContactRequestAction(
-        postId: String,
-        requestId: String,
-        action: String,
-        replyMessage: String? = null,
-        reason: String? = null,
-        clientMessageId: String? = null
-    ): Result<CampusCloudOidcHelper.MomentsContactRequestDto> =
-        momentsRepository.handleMomentsContactRequestAction(
-            postId = postId,
-            requestId = requestId,
-            action = action,
-            replyMessage = replyMessage,
-            reason = reason,
-            clientMessageId = clientMessageId
-        )
-
-    suspend fun reportMomentsPost(
-        postId: String,
-        reason: String = "用户举报不良或虚假失物招领信息"
-    ): Result<Boolean> = momentsRepository.reportMomentsPost(
-        postId = postId,
-        reason = reason
-    )
-
-    suspend fun toggleMomentsPostLike(postId: String) =
-        momentsRepository.toggleMomentsPostLike(postId)
-
-    suspend fun toggleMomentsPostFavorite(postId: String) =
-        momentsRepository.toggleMomentsPostFavorite(postId)
-
-    suspend fun toggleMomentsPostResolved(postId: String): Result<Boolean> =
-        momentsRepository.toggleMomentsPostResolved(postId)
-
-    suspend fun deleteMomentsPost(postId: String): Result<Boolean> =
-        momentsRepository.deleteMomentsPost(postId)
-
-    suspend fun publishMomentsBookListing(
-        title: String,
-        isbn: String,
-        authorPublisher: String,
-        courseName: String,
-        majorTrack: cn.edu.haut.campus.core.model.CampusMajorTrack,
-        campus: String,
-        conditionLabel: String,
-        priceYuan: Int,
-        originalPriceYuan: Int,
-        deliveryMode: String,
-        contact: String
-    ): Result<cn.edu.haut.campus.core.model.MomentsTextbookListing> =
-        momentsRepository.publishMomentsBookListing(
-            title = title,
-            isbn = isbn,
-            authorPublisher = authorPublisher,
-            courseName = courseName,
-            majorTrack = majorTrack,
-            campus = campus,
-            conditionLabel = conditionLabel,
-            priceYuan = priceYuan,
-            originalPriceYuan = originalPriceYuan,
-            deliveryMode = deliveryMode,
-            contact = contact
-        )
-
-    suspend fun toggleMomentsBookFavorite(bookId: String) =
-        momentsRepository.toggleMomentsBookFavorite(bookId)
-
-    suspend fun toggleMomentsBookSold(bookId: String): Result<Boolean> =
-        momentsRepository.toggleMomentsBookSold(bookId)
-
-    suspend fun deleteMomentsBookListing(bookId: String): Result<Boolean> =
-        momentsRepository.deleteMomentsBookListing(bookId)
-
-    suspend fun upsertAntiLostTag(
-        tagCode: String = "",
-        itemName: String,
-        category: String,
-        campus: String,
-        ownerContact: String,
-        returnNote: String,
-        status: String = "NORMAL"
-    ): Result<cn.edu.haut.campus.core.model.AntiLostTagItem> =
-        momentsRepository.upsertAntiLostTag(
-            tagCode = tagCode,
-            itemName = itemName,
-            category = category,
-            campus = campus,
-            ownerContact = ownerContact,
-            returnNote = returnNote,
-            status = status
-        )
-
-    suspend fun reportAntiLostTagFound(
-        tagCode: String,
-        finderName: String,
-        foundLocation: String,
-        finderContact: String,
-        message: String
-    ): Result<Boolean> = momentsRepository.reportAntiLostTagFound(
-        tagCode = tagCode,
-        finderName = finderName,
-        foundLocation = foundLocation,
-        finderContact = finderContact,
-        message = message
-    )
 
     /**
      * 完全清除本地个人课程、成绩、导入审计、水电账号与历史、自习专注及学校网页会话（保留公开的校区建筑字典与节次模板）。

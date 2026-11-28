@@ -38,7 +38,7 @@ class CampusMomentsViewModel(
 
     override suspend fun currentCloudUserId(): String =
         repository.cloudIdentityBindingFlow.first()?.cloudUserId.orEmpty()
-    override suspend fun refreshCampusMomentsSnapshot(): Result<CampusMomentsSnapshot> = repository.refreshCampusMomentsSnapshot()
+    override suspend fun refreshCampusMomentsSnapshot(): Result<CampusMomentsSnapshot> = repository.momentsRepository.refreshCampusMomentsSnapshot()
     override suspend fun publishMomentsPost(
         type: MomentsPostType,
         title: String,
@@ -49,15 +49,15 @@ class CampusMomentsViewModel(
         contact: String,
         rewardNote: String,
         contactVisibility: String
-    ): Result<MomentsPostItem> = repository.publishMomentsPost(type, title, category, campus, location, description, contact, rewardNote, contactVisibility)
+    ): Result<MomentsPostItem> = repository.momentsRepository.publishMomentsPost(type, title, category, campus, location, description, contact, rewardNote, contactVisibility)
     override suspend fun addMomentsComment(postId: String, content: String, contactHint: String, clientMessageId: String?): Result<MomentsPostItem> =
-        repository.addMomentsComment(postId, content, contactHint, clientMessageId)
+        repository.momentsRepository.addMomentsComment(postId, content, contactHint, clientMessageId)
     override suspend fun submitMomentsContactRequest(postId: String, message: String, contactInfo: String, clientMessageId: String?): Result<CampusCloudOidcHelper.MomentsContactRequestDto> =
-        repository.submitMomentsContactRequest(postId, message, contactInfo, clientMessageId)
+        repository.momentsRepository.submitMomentsContactRequest(postId, message, contactInfo, clientMessageId)
     override suspend fun fetchMomentsContactRequestsResult(postId: String): CampusCloudOidcHelper.MomentsContactRequestsListResult =
-        repository.fetchMomentsContactRequestsResult(postId)
+        repository.momentsRepository.fetchMomentsContactRequestsResult(postId)
     override suspend fun claimLegacyMomentsPostOwnership(postId: String, claimToken: String): Result<MomentsPostItem> =
-        repository.claimLegacyMomentsPostOwnership(postId, claimToken)
+        repository.momentsRepository.claimLegacyMomentsPostOwnership(postId, claimToken)
     override suspend fun handleMomentsContactRequestAction(
         postId: String,
         requestId: String,
@@ -66,12 +66,12 @@ class CampusMomentsViewModel(
         reason: String?,
         clientMessageId: String?
     ): Result<CampusCloudOidcHelper.MomentsContactRequestDto> =
-        repository.handleMomentsContactRequestAction(postId, requestId, action, replyMessage, reason, clientMessageId)
-    override suspend fun reportMomentsPost(postId: String, reason: String): Result<Boolean> = repository.reportMomentsPost(postId, reason)
-    override suspend fun toggleMomentsPostLike(postId: String) = repository.toggleMomentsPostLike(postId)
-    override suspend fun toggleMomentsPostFavorite(postId: String) = repository.toggleMomentsPostFavorite(postId)
-    override suspend fun toggleMomentsPostResolved(postId: String): Result<Boolean> = repository.toggleMomentsPostResolved(postId)
-    override suspend fun deleteMomentsPost(postId: String): Result<Boolean> = repository.deleteMomentsPost(postId)
+        repository.momentsRepository.handleMomentsContactRequestAction(postId, requestId, action, replyMessage, reason, clientMessageId)
+    override suspend fun reportMomentsPost(postId: String, reason: String): Result<Boolean> = repository.momentsRepository.reportMomentsPost(postId, reason)
+    override suspend fun toggleMomentsPostLike(postId: String) = repository.momentsRepository.toggleMomentsPostLike(postId)
+    override suspend fun toggleMomentsPostFavorite(postId: String) = repository.momentsRepository.toggleMomentsPostFavorite(postId)
+    override suspend fun toggleMomentsPostResolved(postId: String): Result<Boolean> = repository.momentsRepository.toggleMomentsPostResolved(postId)
+    override suspend fun deleteMomentsPost(postId: String): Result<Boolean> = repository.momentsRepository.deleteMomentsPost(postId)
     override suspend fun publishMomentsBookListing(
         title: String,
         isbn: String,
@@ -84,12 +84,12 @@ class CampusMomentsViewModel(
         originalPriceYuan: Int,
         deliveryMode: String,
         contact: String
-    ): Result<MomentsTextbookListing> = repository.publishMomentsBookListing(
+    ): Result<MomentsTextbookListing> = repository.momentsRepository.publishMomentsBookListing(
         title, isbn, authorPublisher, courseName, majorTrack, campus, conditionLabel, priceYuan, originalPriceYuan, deliveryMode, contact
     )
-    override suspend fun toggleMomentsBookFavorite(bookId: String) = repository.toggleMomentsBookFavorite(bookId)
-    override suspend fun toggleMomentsBookSold(bookId: String): Result<Boolean> = repository.toggleMomentsBookSold(bookId)
-    override suspend fun deleteMomentsBookListing(bookId: String): Result<Boolean> = repository.deleteMomentsBookListing(bookId)
+    override suspend fun toggleMomentsBookFavorite(bookId: String) = repository.momentsRepository.toggleMomentsBookFavorite(bookId)
+    override suspend fun toggleMomentsBookSold(bookId: String): Result<Boolean> = repository.momentsRepository.toggleMomentsBookSold(bookId)
+    override suspend fun deleteMomentsBookListing(bookId: String): Result<Boolean> = repository.momentsRepository.deleteMomentsBookListing(bookId)
     override suspend fun upsertAntiLostTag(
         tagCode: String,
         itemName: String,
@@ -98,14 +98,14 @@ class CampusMomentsViewModel(
         ownerContact: String,
         returnNote: String,
         status: String
-    ): Result<AntiLostTagItem> = repository.upsertAntiLostTag(tagCode, itemName, category, campus, ownerContact, returnNote, status)
+    ): Result<AntiLostTagItem> = repository.momentsRepository.upsertAntiLostTag(tagCode, itemName, category, campus, ownerContact, returnNote, status)
     override suspend fun reportAntiLostTagFound(
         tagCode: String,
         finderName: String,
         foundLocation: String,
         finderContact: String,
         message: String
-    ): Result<Boolean> = repository.reportAntiLostTagFound(tagCode, finderName, foundLocation, finderContact, message)
+    ): Result<Boolean> = repository.momentsRepository.reportAntiLostTagFound(tagCode, finderName, foundLocation, finderContact, message)
 
     override fun resetStateForInvalidSession() {
         mutableUiState.value = CampusMomentsUiState()

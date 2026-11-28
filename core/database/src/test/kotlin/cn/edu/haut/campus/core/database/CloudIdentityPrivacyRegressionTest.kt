@@ -432,16 +432,16 @@ class CloudIdentityPrivacyRegressionTest {
         repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
 
         // 同一条消息正文用户主动发送两次：幂等键必须不同（不能用正文 hash 去重）
-        repo.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user", clientMessageId = "uuid_send_1")
-        repo.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user", clientMessageId = "uuid_send_2")
+        repo.momentsRepository.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user", clientMessageId = "uuid_send_1")
+        repo.momentsRepository.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user", clientMessageId = "uuid_send_2")
         val submitBodies = bodies.filter { it.contains("/contact-requests") && !it.contains("/action") }
         assertEquals(2, submitBodies.size)
         assertTrue(submitBodies[0].contains("mcr_post_x_uuid_send_1"))
         assertTrue(submitBodies[1].contains("mcr_post_x_uuid_send_2"))
 
         // 不传 clientMessageId 时每次自动生成新键
-        repo.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user")
-        repo.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user")
+        repo.momentsRepository.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user")
+        repo.momentsRepository.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user")
         val allSubmits = bodies.filter { it.contains("/contact-requests") && !it.contains("/action") }
         assertEquals(4, allSubmits.size)
         val keys = allSubmits.map {
@@ -452,7 +452,7 @@ class CloudIdentityPrivacyRegressionTest {
 
         // REPLY 携带 client_message_id
         bodies.clear()
-        repo.handleMomentsContactRequestAction(
+        repo.momentsRepository.handleMomentsContactRequestAction(
             postId = "post_x",
             requestId = "req_srv_1",
             action = "REPLY",
@@ -463,7 +463,7 @@ class CloudIdentityPrivacyRegressionTest {
 
         // 公开留言端点请求体只含公开字段：私密联系方式/幂等键结构上无法进入公开 API
         bodies.clear()
-        repo.addMomentsComment("post_x", "公开线索：在 3 教服务台", "")
+        repo.momentsRepository.addMomentsComment("post_x", "公开线索：在 3 教服务台", "")
         val commentCall = bodies.single()
         assertTrue(commentCall.contains("/comments"))
         val commentBody = org.json.JSONObject(commentCall.substringAfter(" :: "))
