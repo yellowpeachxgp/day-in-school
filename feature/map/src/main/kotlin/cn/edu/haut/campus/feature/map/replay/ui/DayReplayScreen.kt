@@ -147,8 +147,8 @@ internal fun DayReplayScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             DayReplayPlaybackControls(state = state, onAction = onAction)
-            DayReplayDateSection(state = state, onAction = onAction)
             DayReplayStatsSection(state = state)
+            DayReplayDateSection(state = state, onAction = onAction)
             DayReplayStopsSection(state = state)
             Spacer(modifier = Modifier.height(6.dp))
         }
@@ -161,7 +161,7 @@ private fun DayReplayMapArea(state: DayReplayUiState, modifier: Modifier = Modif
     val initialGcj = remember(initialWgs) { CampusMapNavigator.wgs84ToGcj02(initialWgs.first, initialWgs.second) }
     var centerLatGcj by remember(state.primaryDate) { mutableStateOf(initialGcj.first) }
     var centerLonGcj by remember(state.primaryDate) { mutableStateOf(initialGcj.second) }
-    var zoom by remember(state.primaryDate) { mutableFloatStateOf(15.9f) }
+    var zoom by remember(state.primaryDate) { mutableFloatStateOf(16.25f) }
 
     Box(modifier = modifier) {
         RealCampusTileMap(
@@ -234,7 +234,7 @@ private fun DayReplayPlaybackControls(state: DayReplayUiState, onAction: (DayRep
                     onClick = { onAction(DayReplayUiAction.TogglePlay) },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(if (state.playing) "⏸ 暂停" else "▶ 播放")
+                    Text(if (state.playing) "暂停" else "播放")
                 }
                 OutlinedButton(onClick = { onAction(DayReplayUiAction.StepForward) }) {
                     Text("下一站 ›")
