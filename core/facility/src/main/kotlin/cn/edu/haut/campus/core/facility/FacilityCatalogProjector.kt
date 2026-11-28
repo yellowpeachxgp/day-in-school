@@ -192,3 +192,5 @@ class FacilityCatalogProjector {
             }
             return out.toString()
         }
+    }
+}
