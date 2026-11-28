@@ -48,12 +48,12 @@ fun projectExamSchedulesForTerm(
     }
 )
 
-/** 空考试列表标题。只有默认查看/显式选中当前激活学期时才可使用任务卡要求的「当前学期」措辞。 */
+/** 空考试列表标题。只有目标学期就是自然本学期时才可使用任务卡要求的「当前学期」措辞。 */
 fun examEmptyTitleForTerm(
     targetTermId: String,
-    viewingTermId: String,
+    naturalTermId: String,
     explicitTermFilter: String?
-): String = if (explicitTermFilter == null || explicitTermFilter == viewingTermId) {
+): String = if (targetTermId == naturalTermId && (explicitTermFilter == null || explicitTermFilter == naturalTermId)) {
     "当前学期暂无考试安排"
 } else {
     targetTermId + " 暂无考试安排"

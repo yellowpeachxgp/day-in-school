@@ -141,6 +141,9 @@ private fun GradesLegacyContent(
             ?: termContext?.naturalTermId?.takeIf { it.isNotBlank() }
             ?: AcademicTermResolver.defaultTermId()
     }
+    val naturalTermId = remember(termContext?.naturalTermId) {
+        termContext?.naturalTermId?.takeIf { it.isNotBlank() } ?: AcademicTermResolver.defaultTermId()
+    }
 
     // 纯界面交互状态随组合存活：底栏切换/账号切换离开组合即重置，与拆分前一致
     val interactionState = rememberGradesInteractionState()
@@ -907,7 +910,7 @@ private fun GradesLegacyContent(
                                             Text(
                                                 text = examEmptyTitleForTerm(
                                                     targetTermId = targetExamTerm,
-                                                    viewingTermId = activeTermId,
+                                                    naturalTermId = naturalTermId,
                                                     explicitTermFilter = selectedTermFilter
                                                 ),
                                                 style = MaterialTheme.typography.titleSmall,
