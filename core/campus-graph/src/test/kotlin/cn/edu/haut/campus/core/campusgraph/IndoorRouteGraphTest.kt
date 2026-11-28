@@ -35,7 +35,7 @@ class IndoorRouteGraphTest {
     fun decoderFailsClosedForUnknownLevelMissingEndpointAndBadFloorRef() {
         val baseItems = sampleItems()
         val missingLevel = baseItems.map { item ->
-            if (item.id == "node/room4101") item.copy(levelRef = "haut/lianhuajie/floor/b-t4-level-9") else item
+            if (item.id == "node/room4101") item.copy(levelRef = "haut/lianhuajie/floor/b_t4-f9") else item
         }
         assertThrowsIllegalArgument { IndoorGraphDatapackDecoder.decode(samplePack(missingLevel)) }
 
@@ -45,7 +45,7 @@ class IndoorRouteGraphTest {
         assertThrowsIllegalArgument { IndoorGraphDatapackDecoder.decode(samplePack(unknownEndpoint)) }
 
         val badFloorRef = baseItems.map { item ->
-            if (item.id == "level/1") item.copy(levelRef = "haut/lianhuajie/floor/b-t4-f1") else item
+            if (item.id == "level/1") item.copy(levelRef = "haut/lianhuajie/floor/wrong-prefix-f1") else item
         }
         assertThrowsIllegalArgument { IndoorGraphDatapackDecoder.decode(samplePack(badFloorRef)) }
     }
@@ -120,6 +120,18 @@ class IndoorRouteGraphTest {
     }
 
     @Test
+    fun queryHelpersFindExactRoomAndVerticalNodesWithoutGuessing() {
+        val graph = IndoorGraphDatapackDecoder.decode(samplePack())
+
+        val exact = graph.findNodes("4201", kinds = setOf(IndoorGraphNodeKind.ROOM))
+        assertEquals(listOf("node/room4201"), exact.map { it.id })
+        assertEquals(2, graph.findNodes("楼梯").size)
+        assertEquals(2, graph.roomNodes().size)
+        assertEquals(2, graph.verticalNodes().size)
+        assertTrue(graph.findNodes("不存在的房间").isEmpty())
+    }
+
+    @Test
     fun campusProjectionKeepsEntitiesAndCompleteRouteGraphTogether() {
         val pack = samplePack()
         val projection = DisDatapackCampusGraphDecoder().decodeIndoorProjection(pack)
@@ -164,7 +176,7 @@ class IndoorRouteGraphTest {
         title = floor.toString() + "F",
         itemType = IndoorGraphItemType.LEVEL,
         placeRef = "haut/lianhuajie/building/b_t4",
-        levelRef = "haut/lianhuajie/floor/b-t4-level-" + floor
+        levelRef = "haut/lianhuajie/floor/b_t4-f" + floor
     )
 
     private fun node(
@@ -181,7 +193,7 @@ class IndoorRouteGraphTest {
         title = title,
         itemType = IndoorGraphItemType.NODE,
         placeRef = placeRef,
-        levelRef = "haut/lianhuajie/floor/b-t4-level-" + floor,
+        levelRef = "haut/lianhuajie/floor/b_t4-f" + floor,
         nodeKind = kind,
         latitude = lat,
         longitude = lon,

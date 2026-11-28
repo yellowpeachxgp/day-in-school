@@ -9,7 +9,7 @@ import cn.edu.haut.campus.core.packages.datapack.IndoorGraphItemType
  * dis-datapack/v1 indoor-graph item → W6-03 运行时室内路网。
  *
  * CT-06 schema 只定义宽泛字段；这里固定无损语义并 fail-closed：
- * - level：placeRef=building 稳定 ID，levelRef=floor 稳定 ID，floor slug 必须以 level-<floor-number> 结尾（与 FloorNode.levelIndex 一致，1F=1）；
+ * - level：placeRef=building 稳定 ID，levelRef=floor 稳定 ID，floor slug 必须采用 W1-07 迁移约定的 <building-slug>-f<floor-number>（与 FloorNode.levelIndex 一致，1F=1）；
  * - node：nodeKind/levelRef/latitude/longitude 必填，placeRef 可指向更具体 room/entrance，缺省时使用 building；
  * - edge：fromNodeId/toNodeId/distanceMeters 必填，端点必须引用本包 node；
  * - 不允许把字段缺失、跨包引用或未知楼层静默丢弃。
@@ -125,7 +125,7 @@ object IndoorGraphDatapackDecoder {
             title = item.title,
             buildingRef = buildingRef,
             levelRef = levelRef,
-            floorIndex = parseFloorIndex(levelRef, item.id),
+            floorIndex = parseFloorIndex(levelRef, buildingRef, item.id),
             summary = item.summary
         )
     }
@@ -145,12 +145,16 @@ object IndoorGraphDatapackDecoder {
         }
     }
 
-    private fun parseFloorIndex(levelRef: String, itemId: String): Int {
+    private fun parseFloorIndex(levelRef: String, buildingRef: String, itemId: String): Int {
         val slug = levelRef.substringAfterLast('/')
-        val match = Regex("level-(\\d{1,2})$").find(slug)
-            ?: throw IllegalArgumentException(
-                "indoor level levelRef slug 必须以 level-<floor-number> 结尾：" + itemId + " -> " + levelRef
-            )
-        return match.groupValues[1].toInt()
+        val buildingSlug = buildingRef.substringAfterLast('/')
+        val prefix = buildingSlug + "-f"
+        require(slug.startsWith(prefix)) {
+            "indoor level levelRef slug 必须采用 <building-slug>-f<floor-number>：" + itemId + " -> " + levelRef
+        }
+        val floor = slug.removePrefix(prefix).toIntOrNull()
+            ?: throw IllegalArgumentException("indoor level floor number 非法：" + itemId + " -> " + levelRef)
+        require(floor in 1..99) { "indoor level floor number 必须在 1..99：" + itemId + " -> " + levelRef }
+        return floor
     }
 }

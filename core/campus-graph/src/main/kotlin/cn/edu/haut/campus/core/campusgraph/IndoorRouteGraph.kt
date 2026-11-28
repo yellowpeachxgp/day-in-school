@@ -6,7 +6,7 @@ import cn.edu.haut.campus.core.packages.datapack.IndoorGraphNodeKind
 
 /**
  * W6-03 室内路网楼层。dis-datapack/v1 没有独立 floorIndex 字段；
- * 本运行时模型只接受 levelRef 为 Campus Graph floor 稳定 ID 且 slug 以 level-<floor-number> 结尾的显式映射；floor number 与 FloorNode.levelIndex 一致（1F=1）。
+ * 本运行时模型只接受 levelRef 为 Campus Graph floor 稳定 ID 且 slug 采用 W1-07 <building-slug>-f<floor-number> 约定；floor number 与 FloorNode.levelIndex 一致（1F=1）。
  */
 data class IndoorGraphLevel(
     val id: String,
@@ -105,6 +105,35 @@ data class IndoorRouteGraph(
     fun entrances(): List<IndoorGraphNode> = nodes.filter { it.kind == IndoorGraphNodeKind.ENTRANCE }
     fun nodesOnLevel(levelId: String): List<IndoorGraphNode> = nodes.filter { it.levelId == levelId }
     fun floorLabel(levelId: String): String = levelById[levelId]?.title ?: levelId
+
+    /** 基础室内查询：按标题做大小写不敏感包含匹配，精确命中优先；不静默猜测跨楼或跨校区。 */
+    fun findNodes(
+        query: String,
+        kinds: Set<IndoorGraphNodeKind>? = null,
+        levelId: String? = null,
+        limit: Int = 24
+    ): List<IndoorGraphNode> {
+        val q = query.trim()
+        require(limit in 1..200) { "室内查询 limit 必须在 1..200" }
+        if (q.isEmpty()) return emptyList()
+        return nodes.asSequence()
+            .filter { (levelId == null || it.levelId == levelId) && (kinds == null || it.kind in kinds) }
+            .filter { it.title.contains(q, ignoreCase = true) }
+            .sortedWith(
+                compareBy<IndoorGraphNode> { if (it.title.equals(q, ignoreCase = true)) 0 else 1 }
+                    .thenBy { it.title.length }
+                    .thenBy { it.title }
+                    .thenBy { it.id }
+            )
+            .take(limit)
+            .toList()
+    }
+
+    fun roomNodes(): List<IndoorGraphNode> = nodes.filter { it.kind == IndoorGraphNodeKind.ROOM }
+
+    fun verticalNodes(): List<IndoorGraphNode> = nodes.filter {
+        it.kind == IndoorGraphNodeKind.STAIRS || it.kind == IndoorGraphNodeKind.ELEVATOR
+    }
 
     fun isVerticalEdge(edge: IndoorGraphEdge): Boolean {
         val from = nodeById[edge.fromNodeId] ?: return false
