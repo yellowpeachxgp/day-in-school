@@ -33,6 +33,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -43,6 +45,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * 全局搜索状态边界。只通过 CampusSearch/ChangeJournal 读取 Vault；撤销必须先经用户显式确认，
@@ -56,6 +59,7 @@ class GlobalSearchViewModel(
     private val knowledgeNavigationAvailable: Boolean,
     private val clock: Clock = Clock.systemUTC(),
     private val backfillIndex: suspend () -> Unit = {},
+    private val workDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(GlobalSearchUiState(status = GlobalSearchStatus.EMPTY))
     val uiState = mutableState.asStateFlow()
@@ -73,7 +77,9 @@ class GlobalSearchViewModel(
     init {
         viewModelScope.launch {
             try {
-                indexMutex.withLock { backfillIndex() }
+                withContext(workDispatcher) {
+                    indexMutex.withLock { backfillIndex() }
+                }
             } catch (error: CancellationException) {
                 indexBackfillComplete.complete(Unit)
                 throw error
@@ -165,8 +171,10 @@ class GlobalSearchViewModel(
         }
         try {
             indexBackfillComplete.await()
-            val page = indexMutex.withLock {
-                campusSearch.query(scope, buildQuery(text = text, offset = offset))
+            val page = withContext(workDispatcher) {
+                indexMutex.withLock {
+                    campusSearch.query(scope, buildQuery(text = text, offset = offset))
+                }
             }
             mutableState.update { current ->
                 if (current.query.trim() != text) return@update current

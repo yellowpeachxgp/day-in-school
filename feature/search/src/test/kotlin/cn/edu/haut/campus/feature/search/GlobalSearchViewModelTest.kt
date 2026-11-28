@@ -307,6 +307,7 @@ class GlobalSearchViewModelTest {
         knowledgeNavigationAvailable = knowledgeNavigationAvailable,
         clock = clock,
         backfillIndex = backfillIndex,
+        workDispatcher = dispatcher,
     )
 
     private fun courseHit(
