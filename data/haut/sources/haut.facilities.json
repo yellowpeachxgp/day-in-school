@@ -1,0 +1,390 @@
+{
+  "format": "dis-datapack/v1",
+  "packId": "haut.facilities",
+  "schoolId": "haut",
+  "kind": "facility-catalog",
+  "version": "2026.11.28",
+  "sources": [
+    {
+      "url": "https://lib.haut.edu.cn/gk/kgsj.htm",
+      "title": "开馆时间-河南工业大学图书馆",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://lib.haut.edu.cn/gk/gzfb.htm",
+      "title": "馆藏分布-河南工业大学图书馆",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://lib.haut.edu.cn/info/1146/13075.htm",
+      "title": "入馆须知-河南工业大学图书馆",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://hospital.haut.edu.cn/yygk/yyjj.htm",
+      "title": "医院简介-河南工业大学医院",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://hospital.haut.edu.cn/yygk/jzsj.htm",
+      "title": "急诊时间-河南工业大学医院",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://hospital.haut.edu.cn/yygk/jzlc.htm",
+      "title": "就诊流程-河南工业大学医院",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://cwc.haut.edu.cn/info/1259/7446.htm",
+      "title": "毕业生离校注意财务事项",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://xxb.haut.edu.cn/zcgk1/bmld.htm",
+      "title": "部门领导-河南工业大学信息化办公室",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://xxb.haut.edu.cn/info/1032/4942.htm",
+      "title": "关于核心教学区新一代校园无线网开通试运行的通知",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://hqjt.haut.edu.cn/info/1073/11967.htm",
+      "title": "关于2026年10月份电梯维保的通知",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://www.haut.edu.cn/info/1120/1030.htm",
+      "title": "学校地图-河南工业大学",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://xxb.haut.edu.cn/info/1032/16559.htm",
+      "title": "关于网上“一站式”学生事务服务大厅上线试运行的通知",
+      "retrievedAt": "2026-11-28"
+    }
+  ],
+  "verifiedAt": "2026-11-28",
+  "reviewBy": "2027-05-28",
+  "maintainers": [
+    "github:yellowpeachxgp"
+  ],
+  "verificationLevel": "UNVERIFIED",
+  "items": [
+    {
+      "id": "lianhuajie-library",
+      "title": "莲花街校区图书馆",
+      "summary": "莲花街校区三至十楼书库公开开放时间为7:30—22:00；馆藏分布页列明二楼借还书处、三至十楼书库与报刊阅览/特藏空间。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://lib.haut.edu.cn/gk/kgsj.htm",
+            "title": "开馆时间-河南工业大学图书馆",
+            "retrievedAt": "2026-11-28"
+          },
+          {
+            "url": "https://lib.haut.edu.cn/gk/gzfb.htm",
+            "title": "馆藏分布-河南工业大学图书馆",
+            "retrievedAt": "2026-11-28"
+          },
+          {
+            "url": "https://lib.haut.edu.cn/info/1146/13075.htm",
+            "title": "入馆须知-河南工业大学图书馆",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "facilityType": "library",
+      "placeRef": "haut/lianhuajie/building/b_lib",
+      "capabilities": [
+        "book-lending",
+        "reading",
+        "self-study",
+        "wifi"
+      ],
+      "openingHours": "三至十楼书库 7:30—22:00（来源页数据更新至2025-02-28）",
+      "accessNotes": "地下一层密集书库因维修暂停开放；外单位人员来访需提前联系并由馆内工作人员引领；入馆须遵守座位预约和图书馆规章制度。"
+    },
+    {
+      "id": "songshanlu-library",
+      "title": "嵩山路校区图书馆",
+      "summary": "嵩山路校区一楼至二楼书库和阅览室公开开放时间为8:30—22:00。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://lib.haut.edu.cn/gk/kgsj.htm",
+            "title": "开馆时间-河南工业大学图书馆",
+            "retrievedAt": "2026-11-28"
+          },
+          {
+            "url": "https://lib.haut.edu.cn/gk/gzfb.htm",
+            "title": "馆藏分布-河南工业大学图书馆",
+            "retrievedAt": "2026-11-28"
+          },
+          {
+            "url": "https://www.haut.edu.cn/info/1120/1030.htm",
+            "title": "学校地图-河南工业大学",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "facilityType": "library",
+      "placeRef": "haut/songshanlu/building/b_ss_lib",
+      "capabilities": [
+        "book-lending",
+        "reading",
+        "self-study"
+      ],
+      "openingHours": "一楼至二楼书库和阅览室 8:30—22:00（来源页数据更新至2025-02-28）",
+      "accessNotes": "嵩山路校区地址公开为郑州市中原区嵩山南路140号；设施细节以图书馆现场公告为准。"
+    },
+    {
+      "id": "lianhuajie-library-borrowing-desk",
+      "title": "莲花街图书馆借还书处",
+      "summary": "馆藏分布页确认莲花街图书馆二楼设借还书处，办理图书借还并解答读者一般咨询。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://lib.haut.edu.cn/gk/gzfb.htm",
+            "title": "馆藏分布-河南工业大学图书馆",
+            "retrievedAt": "2026-11-28"
+          },
+          {
+            "url": "https://lib.haut.edu.cn/info/1146/13075.htm",
+            "title": "入馆须知-河南工业大学图书馆",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "facilityType": "service-desk",
+      "placeRef": "haut/lianhuajie/building/b_lib",
+      "capabilities": [
+        "borrowing-service",
+        "reader-consultation",
+        "lost-card-report"
+      ],
+      "accessNotes": "一卡通丢失时，入馆须知要求尽快到图书馆借还台办理图书馆侧挂失，再到学校校园卡管理中心挂失、补办新卡。"
+    },
+    {
+      "id": "lianhuajie-campus-hospital",
+      "title": "莲花街校区校医院",
+      "summary": "校医院承担基本医疗、公共卫生、医保管理等工作；莲花街校区医生、护士、药房公开为24小时值班。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://hospital.haut.edu.cn/yygk/yyjj.htm",
+            "title": "医院简介-河南工业大学医院",
+            "retrievedAt": "2026-11-28"
+          },
+          {
+            "url": "https://hospital.haut.edu.cn/yygk/jzsj.htm",
+            "title": "急诊时间-河南工业大学医院",
+            "retrievedAt": "2026-11-28"
+          },
+          {
+            "url": "https://hospital.haut.edu.cn/yygk/jzlc.htm",
+            "title": "就诊流程-河南工业大学医院",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "facilityType": "medical",
+      "placeRef": "haut/lianhuajie/building/b_hospital",
+      "capabilities": [
+        "outpatient",
+        "emergency",
+        "pharmacy",
+        "medical-insurance",
+        "laboratory",
+        "radiology"
+      ],
+      "openingHours": "医生、护士、药房24小时值班；普通门诊8:30—12:00、14:30—18:00；VCT门诊、医保办公室等工作日8:30—12:00、14:30—18:00",
+      "accessNotes": "普通门诊时间、急诊时间、换药室/化验室及部分科室时间在公开页分项列出；联系电话公开为(0371)67756398。"
+    },
+    {
+      "id": "songshanlu-campus-hospital",
+      "title": "嵩山路校区校医院服务点",
+      "summary": "急诊时间公开页列明嵩山路校区医生、护士、药房值班时间为8:00—21:00；更细科室与房间信息未在公开页确认。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://hospital.haut.edu.cn/yygk/jzsj.htm",
+            "title": "急诊时间-河南工业大学医院",
+            "retrievedAt": "2026-11-28"
+          },
+          {
+            "url": "https://www.haut.edu.cn/info/1120/1030.htm",
+            "title": "学校地图-河南工业大学",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "facilityType": "medical",
+      "placeRef": "haut/songshanlu/campus/songshanlu",
+      "capabilities": [
+        "outpatient",
+        "pharmacy"
+      ],
+      "openingHours": "医生、护士、药房 8:00—21:00",
+      "accessNotes": "公开页未给出嵩山路校区独立楼宇稳定标识，本草稿挂到 campus 级 placeRef，不编造房间或楼宇。"
+    },
+    {
+      "id": "lianhuajie-one-stop-service-center",
+      "title": "莲花街校区一站式服务中心",
+      "summary": "财务处公开页确认莲花街校区“一站式服务中心”可办理毕业生校园卡注销和退费登记，并公开联系电话。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://cwc.haut.edu.cn/info/1259/7446.htm",
+            "title": "毕业生离校注意财务事项",
+            "retrievedAt": "2026-11-28"
+          },
+          {
+            "url": "https://xxb.haut.edu.cn/info/1032/16559.htm",
+            "title": "关于网上“一站式”学生事务服务大厅上线试运行的通知",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "facilityType": "service-desk",
+      "placeRef": "haut/lianhuajie/campus/lianhuajie",
+      "capabilities": [
+        "campus-card-refund",
+        "student-service"
+      ],
+      "accessNotes": "公开页只确认服务事项与电话67756591，未确认独立房间号或办公时间；网上一站式学生事务服务大厅为单独线上入口。"
+    },
+    {
+      "id": "information-office-user-service",
+      "title": "信息化办公室用户服务点",
+      "summary": "信息化办公室公开办公地点为图书馆二楼东侧，部门领导页列出用户服务部、网络管理科分管办公室E212等公开信息。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://xxb.haut.edu.cn/zcgk1/bmld.htm",
+            "title": "部门领导-河南工业大学信息化办公室",
+            "retrievedAt": "2026-11-28"
+          },
+          {
+            "url": "https://xxb.haut.edu.cn/info/1032/4942.htm",
+            "title": "关于核心教学区新一代校园无线网开通试运行的通知",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "facilityType": "service-desk",
+      "placeRef": "haut/lianhuajie/building/b_lib",
+      "capabilities": [
+        "network-support",
+        "campus-wifi-support",
+        "unified-identity-support"
+      ],
+      "accessNotes": "公开联系地址为郑州高新区莲花街100号图书馆二楼东侧；莲花街办公区服务电话67756951，网络服务投诉67756100。"
+    },
+    {
+      "id": "lianhuajie-first-dining-hall",
+      "title": "第一餐厅",
+      "summary": "后勤电梯维保通知与信息化办公室无线网通知均公开提及第一餐厅；无线网通知说明一餐厅此前已部署无线网。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://hqjt.haut.edu.cn/info/1073/11967.htm",
+            "title": "关于2026年10月份电梯维保的通知",
+            "retrievedAt": "2026-11-28"
+          },
+          {
+            "url": "https://xxb.haut.edu.cn/info/1032/4942.htm",
+            "title": "关于核心教学区新一代校园无线网开通试运行的通知",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "facilityType": "dining",
+      "placeRef": "haut/lianhuajie/building/b_canteen1",
+      "capabilities": [
+        "dining",
+        "wifi"
+      ],
+      "accessNotes": "公开来源未提供营业时间、窗口或餐品实时信息，本草稿不编造；电梯维保时间属临时通知，不表示餐厅开放状态。"
+    },
+    {
+      "id": "sports-training-center",
+      "title": "体育训练中心与田径场区域",
+      "summary": "信息化办公室无线网通知公开提及田径场、体育训练中心已部署无线网；后勤电梯维保通知公开提及体育馆。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://xxb.haut.edu.cn/info/1032/4942.htm",
+            "title": "关于核心教学区新一代校园无线网开通试运行的通知",
+            "retrievedAt": "2026-11-28"
+          },
+          {
+            "url": "https://hqjt.haut.edu.cn/info/1073/11967.htm",
+            "title": "关于2026年10月份电梯维保的通知",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "facilityType": "sports",
+      "placeRef": "haut/lianhuajie/building/b_stadium",
+      "capabilities": [
+        "sports",
+        "wifi"
+      ],
+      "accessNotes": "公开来源未提供场馆开放时间、预约规则或收费标准，本草稿不编造。"
+    },
+    {
+      "id": "student-affairs-center-25",
+      "title": "25号楼学生事务中心公共区域",
+      "summary": "信息化办公室无线网通知确认25号楼学生事务中心公共区域属于WiFi6开通范围；具体入驻窗口与办公时间未在公开页确认。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://xxb.haut.edu.cn/info/1032/4942.htm",
+            "title": "关于核心教学区新一代校园无线网开通试运行的通知",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "facilityType": "service-desk",
+      "placeRef": "haut/lianhuajie/building/b_t25",
+      "capabilities": [
+        "student-service",
+        "wifi"
+      ],
+      "accessNotes": "本条只确认学生事务中心公共区域存在及无线网络覆盖；不据此推断具体部门窗口。"
+    }
+  ]
+}
