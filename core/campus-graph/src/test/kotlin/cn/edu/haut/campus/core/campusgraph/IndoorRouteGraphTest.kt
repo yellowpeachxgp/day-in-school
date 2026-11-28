@@ -48,6 +48,11 @@ class IndoorRouteGraphTest {
             if (item.id == "level/1") item.copy(levelRef = "haut/lianhuajie/floor/wrong-prefix-f1") else item
         }
         assertThrowsIllegalArgument { IndoorGraphDatapackDecoder.decode(samplePack(badFloorRef)) }
+
+        val badRoomRef = baseItems.map { item ->
+            if (item.id == "node/room4101") item.copy(placeRef = "haut/lianhuajie/building/b_t4") else item
+        }
+        assertThrowsIllegalArgument { IndoorGraphDatapackDecoder.decode(samplePack(badRoomRef)) }
     }
 
     @Test
