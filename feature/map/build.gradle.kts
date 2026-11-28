@@ -5,6 +5,16 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
+val packageIndoorDatapackAssets = tasks.register<Copy>("packageIndoorDatapackAssets") {
+    // data/haut/packs 是数据草稿的唯一事实源；Android 只把 canonical artifact
+    // 原字节复制进生成 assets，避免仓库内保存第二份会漂移的室内路网副本。
+    from(rootProject.dir("data/haut/packs")) {
+        include("haut.indoor.b-t5.json")
+        into("datapacks")
+    }
+    into(layout.buildDirectory.dir("generated/assets/indoor-datapacks"))
+}
+
 android {
     namespace = "cn.edu.haut.campus.feature.map"
     compileSdk = rootProject.extra["compileSdkVersion"] as Int
@@ -15,6 +25,10 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    sourceSets {
+        getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/assets/indoor-datapacks"))
     }
 
     compileOptions {
@@ -55,8 +69,15 @@ roborazzi {
     }
 }
 
+tasks.configureEach {
+    if (name == "mergeDebugAssets" || name == "mergeReleaseAssets") {
+        dependsOn(packageIndoorDatapackAssets)
+    }
+}
+
 dependencies {
     api(project(":core:model"))
+    api(project(":core:campus-graph"))
     api(project(":core:domain"))
     api(project(":core:database"))
     api(project(":core:location"))

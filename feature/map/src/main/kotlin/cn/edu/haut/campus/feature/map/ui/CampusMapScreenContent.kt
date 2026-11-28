@@ -169,6 +169,8 @@ internal fun CampusMapScreenContent(
             isLoadingFloorPlan = isLoadingIndoorFloorPlan,
             selectedFloorIndex = selectedIndoorFloorIndex,
             selectedRoom = selectedIndoorRoom,
+            outdoorLatitude = userLocation?.latitude,
+            outdoorLongitude = userLocation?.longitude,
             onSelectFloor = { floorIdx ->
                 onAction(MapUiAction.SelectIndoorFloor(floorIdx))
             },

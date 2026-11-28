@@ -43,10 +43,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +87,8 @@ internal fun BuildingIndoorMapDialog(
     isLoadingFloorPlan: Boolean,
     selectedFloorIndex: Int,
     selectedRoom: GisIndoorRoom?,
+    outdoorLatitude: Double?,
+    outdoorLongitude: Double?,
     onSelectFloor: (Int) -> Unit,
     onSelectRoom: (GisIndoorRoom?) -> Unit,
     onConfirmRoomForOutdoorRoute: (GisIndoorRoom) -> Unit,
@@ -99,6 +104,51 @@ internal fun BuildingIndoorMapDialog(
         onSelectFloor = onSelectFloor,
         onSelectRoom = onSelectRoom
     )
+
+    val pilotSupported = remember(building.id) { PilotIndoorNavigation.supports(building) }
+    val context = LocalContext.current
+    val pilotLoad by produceState(
+        initialValue = PilotIndoorGraphLoad(
+            loading = pilotSupported,
+            graph = null,
+            error = if (pilotSupported) null else "not-supported"
+        ),
+        building.id
+    ) {
+        value = if (pilotSupported) {
+            PilotIndoorNavigation.load(context)
+        } else {
+            PilotIndoorGraphLoad(loading = false, graph = null, error = "not-supported")
+        }
+    }
+    var manualStartNodeId by remember(building.id) { mutableStateOf<String?>(null) }
+    val pilotTargetNode = remember(pilotLoad.graph, selectedRoom) {
+        val graph = pilotLoad.graph
+        val room = selectedRoom
+        if (graph != null && room != null) {
+            PilotIndoorNavigation.resolveRoomNode(graph, room)
+        } else {
+            null
+        }
+    }
+    val pilotManualStartNode = remember(pilotLoad.graph, manualStartNodeId) {
+        manualStartNodeId?.let { id -> pilotLoad.graph?.node(id) }
+    }
+    val pilotRoute = remember(pilotLoad.graph, pilotTargetNode, manualStartNodeId, outdoorLatitude, outdoorLongitude) {
+        val graph = pilotLoad.graph
+        val target = pilotTargetNode
+        if (graph != null && target != null) {
+            PilotIndoorNavigation.planRoute(
+                graph = graph,
+                target = target,
+                manualStartNodeId = manualStartNodeId,
+                outdoorLatitude = outdoorLatitude,
+                outdoorLongitude = outdoorLongitude
+            )
+        } else {
+            null
+        }
+    }
 
     val currentFloorRooms = remember(floorPlan, interaction.selectedCategoryFilter, interaction.searchQuery) {
         val all = floorPlan?.rooms.orEmpty()
@@ -564,6 +614,22 @@ internal fun BuildingIndoorMapDialog(
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    if (pilotSupported) {
+                        PilotIndoorRouteSection(
+                            load = pilotLoad,
+                            selectedRoom = selectedRoom,
+                            targetNode = pilotTargetNode,
+                            manualStartNode = pilotManualStartNode,
+                            route = pilotRoute,
+                            onUseOutdoorStart = { manualStartNodeId = null },
+                            onUseEntranceStart = { manualStartNodeId = it },
+                            onSetSelectedRoomAsStart = {
+                                pilotTargetNode?.let { manualStartNodeId = it.id }
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
                     }
 
                     // 本层房间门牌快速点选条
