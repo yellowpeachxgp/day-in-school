@@ -142,6 +142,21 @@ suspend fun CommunityClient.queryGroupAvailability(
     idempotencyKey = idempotencyKey,
 )
 
+suspend fun CommunityClient.listGroupPolls(
+    groupId: String,
+    status: String? = null,
+    cursor: String? = null,
+    limit: Int? = null,
+): CommunityResult<CommunityEnvelope> = execute(
+    CommunityOperation.LIST_GROUP_POLLS,
+    pathParams = mapOf("groupId" to requireUuid(groupId, "groupId")),
+    queryParams = communityQueryParams(
+        "status" to status?.let { requireWireEnum(it, setOf("OPEN", "CLOSED", "CONFIRMED"), "status") },
+        "cursor" to cursor,
+        "limit" to requireLimit(limit),
+    ),
+)
+
 suspend fun CommunityClient.createGroupPoll(
     groupId: String,
     request: CreateGroupPollRequest,

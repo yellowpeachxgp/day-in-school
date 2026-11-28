@@ -60,6 +60,45 @@ class CommunityClientDomainWireTest {
     }
 
     @Test
+    fun pollListBuildsContractQueryAndRejectsInvalidInputBeforeTransport() = runTest {
+        val transport = RecordingCommunityTransport(jsonResponse(successBody("[]", requestId = "req-poll-list")))
+        val result = client(transport).listGroupPolls(
+            groupId = groupId,
+            status = "OPEN",
+            cursor = "opaque cursor+/=",
+            limit = 20,
+        )
+
+        assertTrue(result is CommunityResult.Success)
+        val request = transport.requests.single()
+        assertEquals("GET", request.method)
+        assertEquals(
+            "https://cloud.example.test/api/v1/groups/" + groupId + "/polls?status=OPEN&cursor=opaque%20cursor%2B%2F%3D&limit=20",
+            request.url,
+        )
+        assertEquals(null, request.body)
+        assertEquals(null, request.headers["Idempotency-Key"])
+
+        val invalidTransport = RecordingCommunityTransport()
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                client(invalidTransport).listGroupPolls(groupId, status = "open")
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                client(invalidTransport).listGroupPolls(groupId, limit = 0)
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                client(invalidTransport).listGroupPolls("not-a-uuid")
+            }
+        }
+        assertEquals(0, invalidTransport.requests.size)
+    }
+
+    @Test
     fun availabilityLedgerAndPlaceReadsFailExplicitlyOfflineWithoutPrivacyUnsafeCache() = runTest {
         for (operationCall in listOf<suspend (CommunityClient) -> CommunityResult<CommunityEnvelope>>(
             { subject ->
@@ -75,6 +114,7 @@ class CommunityClientDomainWireTest {
                 )
             },
             { subject -> subject.getLedgerBalances(groupId) },
+            { subject -> subject.listGroupPolls(groupId) },
             { subject -> subject.queryPlaceStatus("haut", placeRefs = listOf("haut/lianhuajie/room/5-111")) },
         )) {
             val cache = InMemoryCommunityCacheStore()
