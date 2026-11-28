@@ -228,7 +228,7 @@ function arrayDiff(pathExpression, before, after, state) {
   for (const key of [...new Set([...beforeMap.keys(), ...afterMap.keys()])].sort()) {
     const oldEntries = beforeMap.get(key) ?? [];
     const newEntries = afterMap.get(key) ?? [];
-    const childPath = pathExpression + "[" + key + "]";
+    const childPath = pathExpression + "[" + sanitizeInlineText(key, 80) + "]";
     const shared = Math.min(oldEntries.length, newEntries.length);
     for (let index = 0; index < shared; index += 1) {
       const suffix = oldEntries.length > 1 || newEntries.length > 1 ? "#" + index : "";
@@ -257,7 +257,8 @@ function diffAny(pathExpression, before, after, state, depth = 0) {
   }
   if (isObjectLike(before) && isObjectLike(after)) {
     for (const key of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
-      diffAny(pathExpression ? pathExpression + "." + key : key, before[key], after[key], state, depth + 1);
+      const safeKey = sanitizeInlineText(key, 80);
+      diffAny(pathExpression ? pathExpression + "." + safeKey : safeKey, before[key], after[key], state, depth + 1);
     }
     return;
   }
