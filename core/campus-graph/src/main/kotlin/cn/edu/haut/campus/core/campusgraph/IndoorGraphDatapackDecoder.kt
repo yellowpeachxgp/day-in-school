@@ -50,15 +50,16 @@ object IndoorGraphDatapackDecoder {
             require(item.fromNodeId == null && item.toNodeId == null && item.distanceMeters == null) {
                 "indoor node 不得携带 edge 字段：" + item.id
             }
-            if (item.placeRef != null) {
+            val explicitPlaceRef = item.placeRef
+            if (explicitPlaceRef != null) {
                 val expectedTypes = when (item.nodeKind) {
                     cn.edu.haut.campus.core.packages.datapack.IndoorGraphNodeKind.ROOM -> setOf("room")
                     cn.edu.haut.campus.core.packages.datapack.IndoorGraphNodeKind.ENTRANCE -> setOf("entrance")
                     else -> setOf("building", "room", "entrance")
                 }
-                requireReferenceType(item.placeRef, expectedTypes, "indoor node placeRef")
+                requireReferenceType(explicitPlaceRef, expectedTypes, "indoor node placeRef")
             }
-            val placeRef = item.placeRef ?: buildingRef
+            val placeRef = explicitPlaceRef ?: buildingRef
             requireReferenceType(placeRef, setOf("building", "room", "entrance"), "indoor node placeRef")
             requireSameSchoolAndCampus(placeRef, buildingRef, "indoor node placeRef")
             IndoorGraphNode(
