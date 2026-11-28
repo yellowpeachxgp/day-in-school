@@ -46,8 +46,9 @@ object GuideProgressCodec {
             "updatedAt" to JsonValue.Str(snapshot.updatedAt.toString()),
             "revision" to JsonValue.Num(snapshot.revision.toString())
         )
-        // v1 的可选后向兼容扩展：空材料进度不写字段，使未使用该能力的快照保持旧形状；
-        // 解码端同时接受旧形状和带这两个白名单字段的形状。
+        // v1 的可选扩展：空材料进度不写字段，使未使用该能力的快照保持旧形状；
+        // 本解码端同时接受旧形状和带这两个白名单字段的形状。旧实现遇到非空扩展字段会
+        // 按未知字段明确拒绝，绝不会把材料进度静默丢弃。
         if (snapshot.completedMaterials.isNotEmpty()) {
             fields["completedMaterials"] = JsonValue.Obj(LinkedHashMap<String, JsonValue>().also { materials ->
                 snapshot.completedMaterials.forEach { (index, at) -> materials[index.toString()] = JsonValue.Str(at.toString()) }
