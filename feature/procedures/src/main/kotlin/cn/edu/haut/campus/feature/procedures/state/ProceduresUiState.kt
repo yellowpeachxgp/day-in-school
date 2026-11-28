@@ -74,6 +74,8 @@ data class ProcedureItemUi(
     val contacts: List<ProcedureContactUi>,
     val verificationLevel: VerificationLevel,
     val freshness: DataPackFreshness,
+    val verifiedAt: String,
+    val reviewBy: String,
     val sources: List<DataPackSource>,
     val packVersion: String,
     val artifactSha256Short: String,

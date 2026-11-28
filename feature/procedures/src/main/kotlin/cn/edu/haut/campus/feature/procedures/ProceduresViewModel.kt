@@ -241,7 +241,7 @@ class ProceduresViewModel internal constructor(
             appendLine()
             appendLine("- 事项：" + item.title + "（" + item.id + "）")
             appendLine("- 问题类型：" + draft.kind.label + "（" + draft.kind.wireId + "）")
-            appendLine("- 数据包：haut.procedures " + item.packVersion + " / artifact " + item.artifactSha256Short)
+            appendLine("- 数据包：haut.procedures " + item.packVersion + " / artifact " + guidePackage.artifactSha256)
             appendLine("- 当前可信级别：" + item.verificationLevel.name + "（公开来源草稿，未由学校确认）")
             appendLine("- 观察时间：" + clock.instant().toString())
             appendLine()
@@ -356,6 +356,8 @@ class ProceduresViewModel internal constructor(
             },
             verificationLevel = metadata.verificationLevel,
             freshness = metadata.freshness,
+            verifiedAt = metadata.verifiedAt.toString(),
+            reviewBy = metadata.reviewBy.toString(),
             sources = metadata.sources,
             packVersion = guidePackage.version,
             artifactSha256Short = guidePackage.artifactSha256.take(12),

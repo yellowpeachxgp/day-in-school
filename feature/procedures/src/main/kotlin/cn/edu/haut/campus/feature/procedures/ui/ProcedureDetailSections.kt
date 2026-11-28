@@ -402,6 +402,7 @@ private fun ProcedureSourcesSection(
         Text("来源与版本", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Text(
             "可信级别 " + verificationLabel(item.verificationLevel) +
+                " · 核验 " + item.verifiedAt + " · 复核截止 " + item.reviewBy +
                 " · 新鲜度 " + freshnessLabel(item.freshness) +
                 " · 包版本 " + item.packVersion + " · artifact " + item.artifactSha256Short,
             style = MaterialTheme.typography.bodySmall,

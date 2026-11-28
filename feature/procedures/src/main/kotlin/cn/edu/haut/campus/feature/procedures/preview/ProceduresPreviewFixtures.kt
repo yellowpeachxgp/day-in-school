@@ -95,6 +95,8 @@ object ProceduresPreviewFixtures {
             contacts = listOf(ProcedureContactUi(DataPackContactKind.PHONE, "00000000000", "校医院医保科（示例）")),
             verificationLevel = VerificationLevel.UNVERIFIED,
             freshness = freshness,
+            verifiedAt = "2026-11-20",
+            reviewBy = if (freshness == DataPackFreshness.REVIEW_DUE) "2026-11-27" else "2027-05-20",
             sources = listOf(source),
             packVersion = "2026.11.28",
             artifactSha256Short = "0123456789ab",
