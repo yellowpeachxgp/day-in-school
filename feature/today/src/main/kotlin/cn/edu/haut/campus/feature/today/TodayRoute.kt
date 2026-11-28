@@ -59,18 +59,22 @@ fun TodayRoute(
         TodayWriteExecutor.android(context.applicationContext)
     }
     val guideRuntime = remember(context.applicationContext, repository.profileId, repository.sessionGeneration) {
-        GuideAndroidRuntimeRegistry.hautOpportunities(
-            context = context.applicationContext,
-            database = repository.currentAccountDatabase,
-            zone = repository.timeZone
-        )
+        if (repository.supportsHautServices) {
+            GuideAndroidRuntimeRegistry.hautOpportunities(
+                context = context.applicationContext,
+                database = repository.currentAccountDatabase,
+                zone = repository.timeZone
+            )
+        } else {
+            null
+        }
     }
     val timelineProjectionFactory = remember(repository, guideRuntime) {
         val projectionFactory: (CoroutineScope) -> TodayTimelineProjection = { projectionScope ->
             repositoryTodayTimelineProjection(
                 repository = repository,
                 sharingScope = projectionScope,
-                additionalSources = listOf(guideRuntime.timelineSource)
+                additionalSources = listOfNotNull(guideRuntime?.timelineSource)
             )
         }
         projectionFactory

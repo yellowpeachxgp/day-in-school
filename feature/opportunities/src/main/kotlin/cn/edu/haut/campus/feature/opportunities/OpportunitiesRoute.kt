@@ -7,9 +7,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.database.currentAccountDatabase
 import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.core.guide.android.GuideAndroidRuntimeRegistry
+import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesStatus
+import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiState
 import cn.edu.haut.campus.feature.opportunities.ui.OpportunitiesScreen
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.map
@@ -22,6 +25,17 @@ fun OpportunitiesRoute(
 ) {
     val context = LocalContext.current.applicationContext
     val repository = activeSession.repository
+    if (activeSession.school.id != SchoolDirectory.HAUT_SCHOOL_ID) {
+        OpportunitiesScreen(
+            state = OpportunitiesUiState(
+                status = OpportunitiesStatus.ERROR,
+                errorMessage = "当前身份不是河南工业大学；内置 HAUT 机会目录已按学校作用域停用"
+            ),
+            onAction = {},
+            onBack = onBack
+        )
+        return
+    }
     val sessionKey = opportunitiesSessionKey(activeSession.profileId, activeSession.generation)
     val viewModelStoreOwner = rememberOpportunitiesViewModelStoreOwner(sessionKey)
     val guideRuntime = remember(context, activeSession.profileId, activeSession.generation) {

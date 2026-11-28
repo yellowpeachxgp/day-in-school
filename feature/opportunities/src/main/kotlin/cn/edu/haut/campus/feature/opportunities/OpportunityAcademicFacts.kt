@@ -35,6 +35,10 @@ object OpportunityAcademicFactComputer {
                 "academic-result" -> evaluateGraduateAcademicResult(attempts)
                 else -> null
             } ?: return@mapNotNull null
+            if (evaluated.first == RequirementSatisfaction.UNKNOWN) {
+                // UNKNOWN 是缺证据，不是计算结论；绝不持久化/展示为 COMPUTED。
+                return@mapNotNull null
+            }
             requirement.id to OpportunityRequirementFact(
                 satisfaction = evaluated.first,
                 source = RequirementFactSource.COMPUTED,

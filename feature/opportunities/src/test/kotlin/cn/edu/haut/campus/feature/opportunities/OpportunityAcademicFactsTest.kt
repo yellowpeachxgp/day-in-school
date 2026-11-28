@@ -48,7 +48,7 @@ class OpportunityAcademicFactsTest {
         assertEquals(RequirementSatisfaction.NOT_SATISFIED, failedFacts.getValue("no-failed-course").satisfaction)
 
         val emptyFacts = OpportunityAcademicFactComputer.compute(item, emptyList(), null, clock)
-        assertEquals(RequirementSatisfaction.UNKNOWN, emptyFacts.getValue("no-failed-course").satisfaction)
+        assertFalse(emptyFacts.containsKey("no-failed-course"))
         val assessment = OpportunityEligibilityEvaluator.assess(item, emptyFacts)
         assertEquals(EligibilityState.NEEDS_VERIFICATION, assessment.baseState)
     }
@@ -64,7 +64,7 @@ class OpportunityAcademicFactsTest {
             grade("MATH", academicYear = "2025-2026", gradePoint = "4.0", attemptType = AttemptType.RETAKE)
         )
         val duplicated = OpportunityAcademicFactComputer.compute(item, retakes, null, clock)
-        assertEquals(RequirementSatisfaction.UNKNOWN, duplicated.getValue("gpa-3").satisfaction)
+        assertFalse(duplicated.containsKey("gpa-3"))
     }
 
     @Test
