@@ -39,6 +39,7 @@ fun SettingsHomeRouteSection(
     onNavigateToXpeachCloud: () -> Unit,
     onNavigateToAutomation: () -> Unit,
     onNavigateToTeamTime: () -> Unit,
+    onNavigateToFacilityRadar: () -> Unit,
     onFeedback: (String) -> Unit,
     onRefreshWidgets: () -> Unit,
     onShowImportHistory: () -> Unit,
@@ -106,6 +107,7 @@ fun SettingsHomeRouteSection(
         onNavigateToXpeachCloud = onNavigateToXpeachCloud,
         onNavigateToAutomation = onNavigateToAutomation,
         onNavigateToTeamTime = onNavigateToTeamTime,
+        onNavigateToFacilityRadar = onNavigateToFacilityRadar,
         onShowImportHistory = onShowImportHistory,
         settingsEntriesContent = settingsEntriesContent
     )
