@@ -171,14 +171,14 @@ class GlobalSearchViewModel(
         }
         try {
             indexBackfillComplete.await()
-            val page = withContext(workDispatcher) {
-                indexMutex.withLock {
+            val (page, incoming) = withContext(workDispatcher) {
+                val queried = indexMutex.withLock {
                     campusSearch.query(scope, buildQuery(text = text, offset = offset))
                 }
+                queried to queried.hits.map { hit -> hit.toUi() }
             }
             mutableState.update { current ->
                 if (current.query.trim() != text) return@update current
-                val incoming = page.hits.map { hit -> hit.toUi() }
                 val merged = if (reset) {
                     incoming
                 } else {
@@ -284,10 +284,13 @@ class GlobalSearchViewModel(
             try {
                 journal.history(historyRef).collect { changes ->
                     val scopedChanges = changes.filter { it.ref.scope == scope }
+                    val entries = withContext(workDispatcher) {
+                        scopedChanges.map(::toHistoryEntry)
+                    }
                     updateHistory(hitKey = hit.key) {
                         it.copy(
                             loading = false,
-                            entries = scopedChanges.map(::toHistoryEntry),
+                            entries = entries,
                             errorMessage = if (scopedChanges.isEmpty()) "该实体还没有变更记录；同步或用户写入后会出现在这里" else null,
                         )
                     }
