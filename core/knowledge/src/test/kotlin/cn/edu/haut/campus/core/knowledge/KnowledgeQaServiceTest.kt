@@ -211,33 +211,53 @@ class KnowledgeQaServiceTest {
     }
 
     @Test
-    fun hallucinatedNaturalLanguagePageDropsCitationButExactLocatorSurvives() = runBlocking {
+    fun hallucinatedNaturalLanguageLocatorDropsCitationButExactLocatorSurvives() = runBlocking {
         archiveNote()
         val provider = FakeAiProvider()
         val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
         val preparation = service.prepare(KnowledgeQaRequest(scope, "矩阵的秩是什么"))
 
-        provider.result = AiResult.Success(
-            text = """{"segments":[{"text":"第 99 页写着矩阵的秩定义。","citations":["E1"]}],"insufficient_evidence":false}""",
-            model = "fixture-model",
-            finishReason = "stop",
-            usage = null
-        )
-        val hallucinated = service.answer(preparation, consentToken()) as KnowledgeQaResult.Success
-        assertEquals(KnowledgeQaSegmentKind.MODEL_SUPPLEMENT, hallucinated.answer.segments.single().kind)
-        assertTrue(hallucinated.answer.segments.single().citationIds.isEmpty())
-        assertEquals(1, hallucinated.answer.invalidCitationCount)
-        assertTrue(hallucinated.answer.parseDegraded)
+        fun answerWith(segmentText: String): KnowledgeQaAnswer {
+            val escaped = segmentText.replace("\\", "\\\\").replace("\"", "\\\"")
+            provider.result = AiResult.Success(
+                text = """{"segments":[{"text":"$escaped","citations":["E1"]}],"insufficient_evidence":false}""",
+                model = "fixture-model",
+                finishReason = "stop",
+                usage = null
+            )
+            return (service.answer(preparation, consentToken()) as KnowledgeQaResult.Success).answer
+        }
 
-        provider.result = AiResult.Success(
-            text = """{"segments":[{"text":"第一页第二行给出了矩阵的秩定义。","citations":["E1"]}],"insufficient_evidence":false}""",
-            model = "fixture-model",
-            finishReason = "stop",
-            usage = null
-        )
-        val exact = service.answer(preparation, consentToken()) as KnowledgeQaResult.Success
-        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, exact.answer.segments.single().kind)
-        assertEquals(listOf("E1"), exact.answer.segments.single().citationIds)
+        listOf(
+            "第 99 页写着矩阵的秩定义。" to "wrong page",
+            "第 0 页写着矩阵的秩定义。" to "zero page",
+            "第 10000 页写着矩阵的秩定义。" to "out of range page",
+            "第 x 页写着矩阵的秩定义。" to "unparseable page",
+            "第 99 頁写着矩阵的秩定义。" to "traditional wrong page",
+            "p. 99 says the definition is here." to "English abbreviated page",
+            "page x says the definition is here." to "English unparseable page",
+            "第 1.5 页写着矩阵的秩定义。" to "malformed decimal page",
+            "page number 99 says the definition is here." to "English long page",
+            "line number 99 says the definition is here." to "English line"
+        ).forEach { (segmentText, label) ->
+            val answer = answerWith(segmentText)
+            assertEquals(label, KnowledgeQaSegmentKind.MODEL_SUPPLEMENT, answer.segments.single().kind)
+            assertTrue(label, answer.segments.single().citationIds.isEmpty())
+            assertEquals(label, 1, answer.invalidCitationCount)
+            assertTrue(label, answer.parseDegraded)
+        }
+
+        val exactChinese = answerWith("第一页第二行给出了矩阵的秩定义。")
+        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, exactChinese.segments.single().kind)
+        assertEquals(listOf("E1"), exactChinese.segments.single().citationIds)
+
+        val exactTraditional = answerWith("第一頁第二行给出了矩阵的秩定义。")
+        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, exactTraditional.segments.single().kind)
+        assertEquals(listOf("E1"), exactTraditional.segments.single().citationIds)
+
+        val exactEnglish = answerWith("page 1 line number 2 gives the definition.")
+        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, exactEnglish.segments.single().kind)
+        assertEquals(listOf("E1"), exactEnglish.segments.single().citationIds)
     }
 
     @Test

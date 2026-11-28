@@ -401,18 +401,33 @@ class KnowledgeQaService(
         )
     }
 
-    private data class DeclaredLocators(val pages: Set<Int>, val lines: Set<Int>) {
-        val hasAny: Boolean get() = pages.isNotEmpty() || lines.isNotEmpty()
+    private data class DeclaredLocators(
+        val pages: Set<Int>,
+        val lines: Set<Int>,
+        val hasInvalid: Boolean
+    ) {
+        val hasAny: Boolean get() = hasInvalid || pages.isNotEmpty() || lines.isNotEmpty()
     }
 
-    private val chinesePageLocatorRegex = Regex("第\\s*([0-9零〇一二两三四五六七八九十百]+)\\s*页")
-    private val chineseLineLocatorRegex = Regex("第\\s*([0-9零〇一二两三四五六七八九十百]+)\\s*行")
-    private val englishPageLocatorRegex = Regex("\\bpage\\s+(\\d{1,4})\\b", RegexOption.IGNORE_CASE)
-    private val englishLineLocatorRegex = Regex("\\bline\\s+(\\d{1,4})\\b", RegexOption.IGNORE_CASE)
+    // 中文 locator 先按“第…页/行”宽匹配；解析失败也必须 fail-closed，不能静默忽略。
+    private val chinesePageLocatorRegex = Regex("第\\s*([^\\s，。；;,]{1,12})\\s*[页頁]")
+    private val chineseLineLocatorRegex = Regex("第\\s*([^\\s，。；;,页頁]{1,12})\\s*行")
+    private val chinesePairedLocatorRegex = Regex(
+        "第\\s*([^\\s，。；;,页頁行]{1,12}?)\\s*[页頁]\\s*(?:第\\s*)?([^\\s，。；;,页頁行]{1,12}?)\\s*行"
+    )
+    private val englishPageLocatorRegex = Regex(
+        "\\b(?:page(?:\\s+(?:number|no\\.?))?|p(?:g)?\\.?)\\s*([+-]?(?:[0-9][0-9,.]*|[A-Za-z]))\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val englishLineLocatorRegex = Regex(
+        "\\b(?:line(?:\\s+(?:number|no\\.?))?|ln\\.?|row)\\s*([+-]?(?:[0-9][0-9,.]*|[A-Za-z]))\\b",
+        RegexOption.IGNORE_CASE
+    )
 
     /**
      * 句内自然语言 locator 防幻觉：只要模型明确写出页/行，就必须能映射到它引用的同一证据。
-     * 一句多个不同页或行的对照无法由 citation 精确归因，保守视为不匹配；“第 3 题/第 7 周”不属于 locator。
+     * 无法解析、为 0、为负、超过 9999 或同句多个不同页/行都按无法精确归因处理，fail-closed 降级。
+     * “第 3 题/第 7 周”不属于 locator。
      */
     private fun citationsMatchDeclaredLocators(
         text: String,
@@ -420,6 +435,7 @@ class KnowledgeQaService(
         evidence: List<KnowledgeQaEvidence>
     ): Boolean {
         val locators = declaredLocators(text)
+        if (locators.hasInvalid) return false
         if (!locators.hasAny) return true
         if (citationIds.isEmpty()) return false
         val cited = evidence.filter { it.id in citationIds }
@@ -434,20 +450,70 @@ class KnowledgeQaService(
 
     private fun declaredLocators(text: String): DeclaredLocators {
         val normalized = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
-        val pages = (chinesePageLocatorRegex.findAll(normalized) + englishPageLocatorRegex.findAll(normalized))
-            .mapNotNull { parseLocatorNumber(it.groupValues[1]) }
-            .toSet()
-        val lines = (chineseLineLocatorRegex.findAll(normalized) + englishLineLocatorRegex.findAll(normalized))
-            .mapNotNull { parseLocatorNumber(it.groupValues[1]) }
-            .toSet()
-        return DeclaredLocators(pages = pages, lines = lines)
+        val pairedMatches = chinesePairedLocatorRegex.findAll(normalized).toList()
+        var unpaired = normalized
+        pairedMatches.forEach { match ->
+            unpaired = unpaired.replace(match.value, " ")
+        }
+
+        val pairedPages = collectRawLocatorNumbers(pairedMatches.map { it.groupValues[1] }.asSequence())
+        val independentPages = collectLocatorNumbers(
+            chinesePageLocatorRegex.findAll(unpaired) + englishPageLocatorRegex.findAll(normalized)
+        )
+        val (pages, invalidPages) = mergeLocatorNumbers(pairedPages, independentPages)
+
+        val pairedLines = collectRawLocatorNumbers(pairedMatches.map { it.groupValues[2] }.asSequence())
+        val independentLines = collectLocatorNumbers(
+            chineseLineLocatorRegex.findAll(unpaired) + englishLineLocatorRegex.findAll(normalized)
+        )
+        val (lines, invalidLines) = mergeLocatorNumbers(pairedLines, independentLines)
+        return DeclaredLocators(
+            pages = pages,
+            lines = lines,
+            hasInvalid = invalidPages || invalidLines
+        )
+    }
+
+    private fun mergeLocatorNumbers(vararg parts: Pair<Set<Int>, Boolean>): Pair<Set<Int>, Boolean> {
+        val valid = linkedSetOf<Int>()
+        var invalid = false
+        parts.forEach { part ->
+            valid += part.first
+            invalid = invalid || part.second
+        }
+        return valid to invalid
+    }
+
+    private fun collectLocatorNumbers(matches: Sequence<MatchResult>): Pair<Set<Int>, Boolean> =
+        collectRawLocatorNumbers(matches.map { it.groupValues[1] })
+
+    private fun collectRawLocatorNumbers(rawTokens: Sequence<String>): Pair<Set<Int>, Boolean> {
+        val valid = linkedSetOf<Int>()
+        var invalid = false
+        rawTokens.forEach { raw ->
+            val number = parseLocatorNumber(raw)
+            if (number == null) {
+                invalid = true
+            } else {
+                valid += number
+            }
+        }
+        return valid to invalid
     }
 
     private fun parseLocatorNumber(raw: String): Int? {
-        raw.toIntOrNull()?.takeIf { it in 1..9999 }?.let { return it }
+        raw.toIntOrNull()?.takeIf { it in 1..MAX_LOCATOR_NUMBER }?.let { return it }
         val digits = mapOf(
-            '零' to 0, '〇' to 0, '一' to 1, '二' to 2, '两' to 2, '三' to 3, '四' to 4,
-            '五' to 5, '六' to 6, '七' to 7, '八' to 8, '九' to 9
+            '零' to 0, '〇' to 0,
+            '一' to 1, '壹' to 1,
+            '二' to 2, '贰' to 2, '貳' to 2, '两' to 2, '兩' to 2,
+            '三' to 3, '叁' to 3, '參' to 3,
+            '四' to 4, '肆' to 4,
+            '五' to 5, '伍' to 5,
+            '六' to 6, '陆' to 6, '陸' to 6,
+            '七' to 7, '柒' to 7,
+            '八' to 8, '捌' to 8,
+            '九' to 9, '玖' to 9
         )
         var total = 0
         var pending = 0
@@ -458,8 +524,8 @@ class KnowledgeQaService(
                     pending = digits.getValue(char)
                     sawDigitOrUnit = true
                 }
-                char == '十' || char == '百' -> {
-                    val unit = if (char == '十') 10 else 100
+                char == '十' || char == '拾' || char == '百' || char == '佰' -> {
+                    val unit = if (char == '十' || char == '拾') 10 else 100
                     total += (if (pending == 0) 1 else pending) * unit
                     pending = 0
                     sawDigitOrUnit = true
@@ -468,7 +534,7 @@ class KnowledgeQaService(
             }
         }
         total += pending
-        return if (sawDigitOrUnit && total in 1..9999) total else null
+        return if (sawDigitOrUnit && total in 1..MAX_LOCATOR_NUMBER) total else null
     }
 
     private fun boundedSegmentText(raw: String): String? {
@@ -520,5 +586,6 @@ class KnowledgeQaService(
     companion object {
         private const val SEARCH_LIMIT_PER_TERM = 8
         private const val MAX_TERM_QUERIES = 8
+        private const val MAX_LOCATOR_NUMBER = 9_999
     }
 }
