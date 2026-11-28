@@ -124,7 +124,7 @@ object LibrarySeatAlarmSubsystem {
                 CHANNEL_NAME,
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "用于 07:00 图书馆准点自动抢座唤醒、T-30m 会话预检与选座结果实时通知"
+                description = "用于图书馆预约准点唤醒、T-30m 会话预检与选座结果实时通知"
                 enableVibration(true)
             }
             manager.createNotificationChannel(channel)
@@ -448,10 +448,43 @@ object LibrarySeatAlarmSubsystem {
     }
 }
 
-private data class StrictStageAlarmExecution(
+internal data class StrictStageAlarmExecution(
     val before: LibraryBookingPlanEntity,
     val updated: LibraryBookingPlanEntity
 )
+
+/**
+ * receiver 的可测试核心：先由调用方在账号会话锁内提供当前 ActiveSession，
+ * 再严格核对 plan generation / FIRE instant / executionMode，最后才进入 repository strict seam。
+ * 任一证据不匹配都返回 null，表示闹钟只能唤醒、不得执行或通知。
+ */
+internal suspend fun executeStrictStageAlarm(
+    command: LibrarySeatAlarmSubsystem.StrictStageAlarmCommand,
+    nowEpochMillis: Long = System.currentTimeMillis(),
+    withSession: suspend (
+        String,
+        Long,
+        suspend (ActiveSession) -> StrictStageAlarmExecution?
+    ) -> StrictStageAlarmExecution?
+): StrictStageAlarmExecution? = withSession(command.profileId, command.sessionGeneration) { session ->
+    val repo = session.repository
+    val before = repo.peekLibraryBookingPlanForStrictAlarm(command.planId)
+        ?: return@withSession null
+    if (before.generation != command.planGeneration ||
+        before.fireAtEpochMillis != command.fireAtEpochMillis ||
+        before.executionMode != command.executionMode
+    ) {
+        return@withSession null
+    }
+    val updated = repo.advanceBookingPlanStage(
+        planId = command.planId,
+        stage = command.stage,
+        nowEpochMillis = nowEpochMillis,
+        expectedPlanGeneration = command.planGeneration,
+        expectedFireAtEpochMillis = command.fireAtEpochMillis
+    ).getOrNull() ?: return@withSession null
+    StrictStageAlarmExecution(before = before, updated = updated)
+}
 
 class LibrarySeatAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -472,26 +505,12 @@ class LibrarySeatAlarmReceiver : BroadcastReceiver() {
             try {
                 // withActiveSession 与账号切换共享同一把锁：profile/session generation 任一不匹配，
                 // 或校验后账号已开始切换，旧闹钟都不能跨入新会话执行。
-                val execution = AccountSessionCoordinator.getInstance(appContext).withActiveSession(
-                    profileId = command.profileId,
-                    generation = command.sessionGeneration
-                ) { session ->
-                    val repo = session.repository
-                    val before = repo.peekLibraryBookingPlanForStrictAlarm(command.planId)
-                        ?: return@withActiveSession null
-                    if (before.generation != command.planGeneration ||
-                        before.fireAtEpochMillis != command.fireAtEpochMillis ||
-                        before.executionMode != command.executionMode
-                    ) {
-                        return@withActiveSession null
-                    }
-                    val updated = repo.advanceBookingPlanStage(
-                        planId = command.planId,
-                        stage = command.stage,
-                        expectedPlanGeneration = command.planGeneration,
-                        expectedFireAtEpochMillis = command.fireAtEpochMillis
-                    ).getOrNull() ?: return@withActiveSession null
-                    StrictStageAlarmExecution(before = before, updated = updated)
+                val execution = executeStrictStageAlarm(command) { profileId, generation, block ->
+                    AccountSessionCoordinator.getInstance(appContext).withActiveSession(
+                        profileId = profileId,
+                        generation = generation,
+                        block = block
+                    )
                 } ?: return@launch
 
                 val transitioned = execution.updated.stateVersion != execution.before.stateVersion ||

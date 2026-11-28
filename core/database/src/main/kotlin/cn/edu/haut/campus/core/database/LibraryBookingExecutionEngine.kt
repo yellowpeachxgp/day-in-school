@@ -13,7 +13,6 @@ import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import java.time.LocalDate
-import java.time.LocalTime
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
@@ -652,18 +651,20 @@ class LibraryBookingExecutionEngine internal constructor(
                     val nextDate = runCatching { LocalDate.parse(current.targetLocalDate).plusDays(1) }
                         .getOrElse { LocalDate.now(DualEngineReservationPlanner.HAUT_ZONE).plusDays(1) }
                     val parsedTime = runCatching { DualEngineReservationPlanner.parseTargetLocalTime(current.targetLocalTime) }
-                        .getOrDefault(LocalTime.of(7, 0))
+                        .getOrNull()
                     val nextGen = latestInDb.generation + 1
                     val nextRem = (current.remainingDays - 1).coerceAtLeast(1)
-                    val nextSchedule = runCatching {
-                        DualEngineReservationPlanner.computeSchedule(
-                            planId = current.id,
-                            targetDate = nextDate,
-                            targetTime = parsedTime,
-                            generation = nextGen,
-                            nowEpochMillis = nowEpochMillis
-                        )
-                    }.getOrNull()
+                    val nextSchedule = parsedTime?.let { validTargetTime ->
+                        runCatching {
+                            DualEngineReservationPlanner.computeSchedule(
+                                planId = current.id,
+                                targetDate = nextDate,
+                                targetTime = validTargetTime,
+                                generation = nextGen,
+                                nowEpochMillis = nowEpochMillis
+                            )
+                        }.getOrNull()
+                    }
                     if (nextSchedule != null) {
                         val dayArchiveId = "${current.id}_d_${current.targetLocalDate.replace("-", "")}"
                         cloudAndParcelDao.upsertLibraryBookingPlan(

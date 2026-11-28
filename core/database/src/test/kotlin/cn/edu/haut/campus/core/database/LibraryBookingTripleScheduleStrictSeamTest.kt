@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -87,6 +88,28 @@ class LibraryBookingTripleScheduleStrictSeamTest {
 
     private suspend fun persisted(id: String): LibraryBookingPlanEntity =
         bookingDao.getLibraryBookingPlanById(id)!!
+
+    private suspend fun executeCommandWithFixtureSession(
+        command: LibrarySeatAlarmSubsystem.StrictStageAlarmCommand,
+        nowEpochMillis: Long
+    ): StrictStageAlarmExecution? = executeStrictStageAlarm(
+        command = command,
+        nowEpochMillis = nowEpochMillis
+    ) { profileId, generation, block ->
+        if (profileId != fixture.profile.id || generation != 1L) {
+            null
+        } else {
+            block(
+                ActiveSession(
+                    profileId = fixture.profile.id,
+                    generation = 1L,
+                    repository = repo,
+                    school = fixture.profile.school(),
+                    label = fixture.profile.label
+                )
+            )
+        }
+    }
 
     @Test
     fun precheckBeforeWindowIsZeroSideEffect() = runBlocking {
@@ -283,6 +306,37 @@ class LibraryBookingTripleScheduleStrictSeamTest {
             LibrarySeatAlarmSubsystem.requestCodeFor("plan_w011_intent", "FIRE", 3),
             LibrarySeatAlarmSubsystem.requestCodeFor("plan_w011_intent", "FIRE", 4)
         )
+    }
+
+    @Test
+    fun receiverCoreExecutesOnlyMatchingProfileSessionAndPlanGeneration() = runBlocking {
+        val plan = coherentPlan("plan_w011_receiver_core", generation = 3)
+        bookingDao.upsertLibraryBookingPlan(plan)
+        fun command(
+            sessionGeneration: Long = 1L,
+            planGeneration: Int = 3,
+            fireAt: Long = plan.fireAtEpochMillis,
+            executionMode: String = plan.executionMode
+        ) = LibrarySeatAlarmSubsystem.StrictStageAlarmCommand(
+            planId = plan.id,
+            stage = TripleScheduleStage.FIRE,
+            profileId = fixture.profile.id,
+            sessionGeneration = sessionGeneration,
+            planGeneration = planGeneration,
+            fireAtEpochMillis = fireAt,
+            executionMode = executionMode
+        )
+
+        assertNull(executeCommandWithFixtureSession(command(sessionGeneration = 2L), plan.fireAtEpochMillis))
+        assertNull(executeCommandWithFixtureSession(command(planGeneration = 4), plan.fireAtEpochMillis))
+        assertNull(executeCommandWithFixtureSession(command(fireAt = plan.fireAtEpochMillis + 1L), plan.fireAtEpochMillis))
+        assertNull(executeCommandWithFixtureSession(command(executionMode = "CLOUD_HOSTED"), plan.fireAtEpochMillis))
+        assertEquals(plan, persisted(plan.id))
+
+        val execution = executeCommandWithFixtureSession(command(), plan.fireAtEpochMillis)
+        assertNotNull(execution)
+        assertEquals("REMINDER_SENT", execution?.updated?.status)
+        assertEquals(plan.generation, execution?.updated?.generation)
     }
 
     @Test

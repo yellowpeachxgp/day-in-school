@@ -427,8 +427,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         // MANUAL_REMINDER fires as REMINDER_SENT, NOT CONFIRMED!
         val firedReminder = repo.advanceBookingPlanStage(
             planId = "plan_manual_reminder_01",
-            stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE,
-            nowEpochMillis = 3_000L
+            stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE, nowEpochMillis = 3_000L
         ).getOrThrow()
         assertEquals("REMINDER_SENT", firedReminder.status)
 
