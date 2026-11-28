@@ -38,6 +38,10 @@ class PilotIndoorDatapackTest {
         assertTrue(graph.verticalNodes().count { it.kind == IndoorGraphNodeKind.ELEVATOR } >= 8)
         assertTrue(graph.edges.count { graph.isVerticalEdge(it) } >= 20)
         assertTrue(projection.entities.isNotEmpty())
+        assertTrue(projection.entities.filterIsInstance<RoomNode>().any { it.roomKind == CampusGraphRoomKind.LABORATORY })
+        assertTrue(projection.entities.filterIsInstance<EntranceNode>().any {
+            it.ref.id == "haut/lianhuajie/entrance/b_t5-entrance-南门大厅"
+        })
 
         val target = graph.findNodes("5501", kinds = setOf(IndoorGraphNodeKind.ROOM), limit = 1).singleOrNull()
         assertNotNull(target)

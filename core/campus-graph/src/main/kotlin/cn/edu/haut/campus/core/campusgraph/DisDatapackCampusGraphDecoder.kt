@@ -126,7 +126,10 @@ class DisDatapackCampusGraphDecoder(
             val baseAttributes = indoorAttributes(pack, "node", node.kind, node.summary)
             when (node.kind) {
                 IndoorGraphNodeKind.ROOM -> {
-                    val roomRef = CampusGraphIds.buildDatapackEntity(
+                    val explicitRoomRef = node.placeRef?.let { parseGraphRef(it, school) }?.takeIf {
+                        CampusGraphIds.typeOf(it) == CampusGraphEntityType.ROOM
+                    }
+                    val roomRef = explicitRoomRef ?: CampusGraphIds.buildDatapackEntity(
                         school,
                         campusId,
                         CampusGraphEntityType.ROOM,
@@ -139,14 +142,17 @@ class DisDatapackCampusGraphDecoder(
                         buildingRef = buildingRef,
                         floorRef = floorRef,
                         roomNumber = roomNumberFor(node.title),
-                        roomKind = CampusGraphRoomKind.CLASSROOM,
+                        roomKind = indoorRoomKindFor(item.id),
                         location = GeoPoint(node.latitude, node.longitude),
                         provenance = provenance(pack, item, item.id),
                         attributes = baseAttributes + mapOf("coordinatePrecision" to "official-gis-room-centroid-derived")
                     )
                 }
                 IndoorGraphNodeKind.ENTRANCE -> {
-                    val entranceRef = CampusGraphIds.buildDatapackEntity(
+                    val explicitEntranceRef = node.placeRef?.let { parseGraphRef(it, school) }?.takeIf {
+                        CampusGraphIds.typeOf(it) == CampusGraphEntityType.ENTRANCE
+                    }
+                    val entranceRef = explicitEntranceRef ?: CampusGraphIds.buildDatapackEntity(
                         school,
                         campusId,
                         CampusGraphEntityType.ENTRANCE,
@@ -212,6 +218,24 @@ class DisDatapackCampusGraphDecoder(
         nodeKind?.let { attributes["indoorNodeKind"] = it.wireId }
         putPackAttributes(attributes, pack)
         return attributes
+    }
+
+    /**
+     * W6-03 indoor node ID 语义位：node/room/<source-category>/<polygon-id>。
+     * CT-06 v1 schema 没有房间类别字段；该前缀是数据包语义的一部分。未携带语义位的旧 fixture
+     * 继续按 CLASSROOM 兼容；携带未知类别的输入一律 OTHER，不得把办公室/实验室误报成教室。
+     */
+    private fun indoorRoomKindFor(itemId: String): CampusGraphRoomKind {
+        val segments = itemId.split('/')
+        if (segments.size < 4 || segments[0] != "node" || segments[1] != "room") return CampusGraphRoomKind.CLASSROOM
+        return when (segments[2]) {
+            "classroom", "multi_media_classroom" -> CampusGraphRoomKind.CLASSROOM
+            "laboratory" -> CampusGraphRoomKind.LABORATORY
+            "office", "management", "duty" -> CampusGraphRoomKind.OFFICE
+            "study", "reading_room", "reference" -> CampusGraphRoomKind.STUDY_ROOM
+            "conference" -> CampusGraphRoomKind.SERVICE_ROOM
+            else -> CampusGraphRoomKind.OTHER
+        }
     }
 
     private fun roomNumberFor(title: String): String =
