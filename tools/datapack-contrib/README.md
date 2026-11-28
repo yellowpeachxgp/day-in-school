@@ -45,12 +45,12 @@ validate.mjs fail-closed：
 1. pretty source 必须是严格 UTF-8/JSON；重复 key、尾随垃圾、坏 escape、非有限数字直接失败。
 2. 复用 W5-01 云端 packages/datapack 逐字节复制的手工 Schema 镜像校验六类 datapack item；vendor 文件摘要在 lib/vendor/SHA256SUMS.txt 中钉住，selftest 会防漂移。
 3. canonical artifact 必须自身 exact-canonical 且与 pretty source 生成字节完全一致。
-4. 检查 packId/schoolId/文件名/目录、item id 重复、reviewBy >= verifiedAt、item 级完整 provenance、危险控制字符。
+4. 检查 packId/schoolId/文件名/目录、item id 重复、reviewBy >= verifiedAt、item 级完整 provenance、危险控制字符；任何 HTTPS 字符串携带 userinfo（包括空 userinfo）都按贡献策略拒绝。
 
 check-links.mjs 只检查 sources 中声明的公开来源 URL：
 
 - GET 请求跟随最多 5 次重定向；最终必须仍是 HTTPS 且目标为公网地址。
-- 私网、loopback、link-local、保留/文档 IP、.local/.internal/.lan 主机名以及解析到这些地址的域名失败，避免把链接检查变成 SSRF。DNS 预检无法完全消除 rebinding 竞态，因此该检查只能运行在无秘密的 GitHub 托管 runner/开发机校园隔离环境，不得改挂自托管公开仓库 runner。
+- 私网、loopback、link-local、保留/文档 IP、.local/.internal/.lan 主机名以及解析到这些地址的域名失败；IPv4-mapped/IPv4-translated/NAT64/6to4/ISATAP/Teredo 等 IPv6 内嵌 IPv4 会递归按同一 IPv4 私网规则判定，避免把链接检查变成 SSRF。DNS 预检无法完全消除 rebinding 竞态，因此该检查只能运行在无秘密的 GitHub 托管 runner/开发机校园隔离环境，不得改挂自托管公开仓库 runner。
 - 2xx 通过；401/403 视为「不是可匿名读取的公开来源」；404/410、DNS/TLS/超时和 5xx 失败。429/5xx/网络错误有有限重试。
 - 并发默认 4、单请求超时 12 秒；不携带 Cookie、Token 或用户账号。
 

@@ -128,6 +128,30 @@ function clip(text, max = 220) {
   return chars.length <= max ? chars.join("") : chars.slice(0, max).join("") + "…";
 }
 
+function escapeHtmlText(text) {
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+const MARKDOWN_TEXT_SPECIALS = new Set([...'\\`*_{}[]()#+.!|']);
+function escapeMarkdownText(text) {
+  return [...String(text)].map((ch) => MARKDOWN_TEXT_SPECIALS.has(ch) ? "\\" + ch : ch).join("");
+}
+
+/** Single-line, bounded text safe for both Markdown headings and the HTML <summary> context. */
+function sanitizeInlineText(value, max = 160) {
+  const visible = String(value ?? "")
+    .replace(/\r/g, "\\r")
+    .replace(/\n/g, "⏎")
+    .replace(/\t/g, "⇥")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "�");
+  return escapeMarkdownText(escapeHtmlText(clip(visible, max)));
+}
+
 function displayScalar(value) {
   if (value === undefined) return "∅";
   if (value === null) return "null";
@@ -254,7 +278,7 @@ function itemMap(value) {
 function itemLabel(item) {
   if (!item) return "∅";
   const type = item.category || item.facilityType || item.itemType || item.nodeKind || null;
-  return (item.id || "<no-id>") + " — " + (item.title || "<no-title>") + (type ? " — type=" + type : "");
+  return sanitizeInlineText((item.id || "<no-id>") + " — " + (item.title || "<no-title>") + (type ? " — type=" + type : ""), 160);
 }
 
 function renderItemDiffLines(before, after, maxLines) {

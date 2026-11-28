@@ -128,6 +128,25 @@ export function findUnsafeControlCharacters(value) {
   return findings;
 }
 
+/** Locate HTTPS strings carrying any authority userinfo, including the empty-userinfo form https://@host/. */
+export function findUserinfoUrls(value) {
+  const findings = [];
+  walkStrings(value, "$", (text, where) => {
+    if (!text.startsWith("https://")) return;
+    const rest = text.slice("https://".length);
+    let authorityEnd = rest.length;
+    for (let index = 0; index < rest.length; index += 1) {
+      const ch = rest[index];
+      if (ch === "/" || ch === "?" || ch === "#") {
+        authorityEnd = index;
+        break;
+      }
+    }
+    if (rest.slice(0, authorityEnd).includes("@")) findings.push(where);
+  });
+  return findings;
+}
+
 /** Contribution-policy checks that are intentionally stricter than the wire schema. */
 export function datapackPolicyErrors(value, label) {
   const errors = [];
@@ -162,6 +181,7 @@ export function datapackPolicyErrors(value, label) {
       push(where + ".provenance.reviewBy must not be earlier than verifiedAt");
     }
   });
+  for (const finding of findUserinfoUrls(value)) push("userinfo URL is not allowed in public contribution data: " + finding);
   for (const finding of findUnsafeControlCharacters(value)) push("unsafe control character: " + finding);
   return errors;
 }

@@ -63,6 +63,84 @@ function parseIpv4(ip) {
   return numbers.every((part) => part <= 255) ? numbers : null;
 }
 
+function parseIpv6Piece(piece) {
+  if (piece.includes(".")) {
+    const ipv4 = parseIpv4(piece);
+    if (!ipv4) return null;
+    return [(ipv4[0] << 8) | ipv4[1], (ipv4[2] << 8) | ipv4[3]];
+  }
+  if (!/^[0-9A-Fa-f]{1,4}$/.test(piece)) return null;
+  return [Number.parseInt(piece, 16)];
+}
+
+function parseIpv6Side(side) {
+  if (side === "") return [];
+  const groups = [];
+  for (const piece of side.split(":")) {
+    const parsed = parseIpv6Piece(piece);
+    if (!parsed) return null;
+    groups.push(...parsed);
+  }
+  return groups;
+}
+
+/** Expand an RFC 3986 IPv6 literal into eight 16-bit groups; input is already net.isIP validated by callers. */
+function expandIpv6Groups(ip) {
+  const input = ip.replace(/^\[|\]$/g, "").toLowerCase();
+  if (!input || input.includes("%")) return null;
+  const firstCompression = input.indexOf("::");
+  if (firstCompression >= 0) {
+    if (firstCompression !== input.lastIndexOf("::")) return null;
+    const left = parseIpv6Side(input.slice(0, firstCompression));
+    const right = parseIpv6Side(input.slice(firstCompression + 2));
+    if (!left || !right || left.length + right.length > 7) return null;
+    return [...left, ...Array(8 - left.length - right.length).fill(0), ...right];
+  }
+  const groups = parseIpv6Side(input);
+  return groups && groups.length === 8 ? groups : null;
+}
+
+function ipv4At(groups, index) {
+  return [
+    (groups[index] >> 8) & 0xff,
+    groups[index] & 0xff,
+    (groups[index + 1] >> 8) & 0xff,
+    groups[index + 1] & 0xff
+  ];
+}
+
+function zeroGroups(groups, start, endExclusive) {
+  for (let index = start; index < endExclusive; index += 1) {
+    if (groups[index] !== 0) return false;
+  }
+  return true;
+}
+
+/** Return every IPv4 address embedded by the transition/translation forms understood by this validator. */
+function embeddedIpv4Candidates(ip) {
+  const groups = expandIpv6Groups(ip);
+  if (!groups) return [];
+  const candidates = [];
+  const push = (parts) => {
+    const key = parts.join(".");
+    if (!candidates.some((candidate) => candidate.join(".") === key)) candidates.push(parts);
+  };
+  // Deprecated compatible /96 and mapped IPv4 transition forms both keep IPv4 in the final 32 bits.
+  if (zeroGroups(groups, 0, 6)) push(ipv4At(groups, 6));
+  if (zeroGroups(groups, 0, 5) && groups[5] === 0xffff) push(ipv4At(groups, 6));
+  // IPv4-translated transition form writes the same final 32 bits after a zero group.
+  if (zeroGroups(groups, 0, 4) && groups[4] === 0xffff && groups[5] === 0) push(ipv4At(groups, 6));
+  // Well-known NAT64 /96 prefix.
+  if (groups[0] === 0x0064 && groups[1] === 0xff9b && zeroGroups(groups, 2, 6)) push(ipv4At(groups, 6));
+  // 6to4 embeds the IPv4 endpoint in bits 16..47.
+  if (groups[0] === 0x2002) push(ipv4At(groups, 1));
+  // ISATAP interface identifiers embed IPv4 after their marker group.
+  if ((groups[4] === 0x0000 || groups[4] === 0x0200) && groups[5] === 0x5efe) push(ipv4At(groups, 6));
+  // Teredo stores the client IPv4 in the final 32 bits inverted.
+  if (groups[0] === 0x2001 && groups[1] === 0x0000) push(ipv4At(groups, 6).map((part) => part ^ 0xff));
+  return candidates;
+}
+
 export function isPubliclyRoutableIp(ip) {
   const kind = net.isIP(ip);
   if (kind === 4) {
@@ -84,13 +162,17 @@ export function isPubliclyRoutableIp(ip) {
     return true;
   }
   if (kind === 6) {
-    const lower = ip.toLowerCase();
-    if (lower === "::" || lower === "::1") return false;
-    if (lower.startsWith("fc") || lower.startsWith("fd")) return false;
-    if (/^fe[89ab]/.test(lower)) return false;
-    if (lower.startsWith("2001:db8:") || lower === "2001:db8::") return false;
-    const mapped = lower.match(/::ffff:(?:0+:)?([0-9.]+)$/);
-    if (mapped && net.isIP(mapped[1]) === 4) return isPubliclyRoutableIp(mapped[1]);
+    const groups = expandIpv6Groups(ip);
+    if (!groups) return false;
+    if (groups.every((group) => group === 0)) return false;
+    if (zeroGroups(groups, 0, 7) && groups[7] === 1) return false;
+    if ((groups[0] & 0xfe00) === 0xfc00) return false;
+    if ((groups[0] & 0xffc0) === 0xfe80) return false;
+    if (groups[0] === 0x2001 && groups[1] === 0x0db8) return false;
+    const embedded = embeddedIpv4Candidates(ip);
+    if (embedded.length) {
+      return embedded.every((parts) => isPubliclyRoutableIp(parts.join(".")));
+    }
     return true;
   }
   return false;
@@ -100,7 +182,7 @@ function hostIsObviouslyLocal(host) {
   return host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".lan");
 }
 
-async function assertPublicHttpsTarget(rawUrl) {
+export async function assertPublicHttpsTarget(rawUrl) {
   let parsed;
   try {
     parsed = new URL(rawUrl);
@@ -108,7 +190,15 @@ async function assertPublicHttpsTarget(rawUrl) {
     throw new Error("URL is not parseable");
   }
   if (parsed.protocol !== "https:") throw new Error("redirect target must remain HTTPS");
-  if (parsed.username || parsed.password) throw new Error("URL userinfo is not allowed");
+  const afterProtocol = rawUrl.slice(rawUrl.indexOf("://") + 3);
+  let authorityEnd = afterProtocol.length;
+  for (let index = 0; index < afterProtocol.length; index += 1) {
+    if (afterProtocol[index] === "/" || afterProtocol[index] === "?" || afterProtocol[index] === "#") {
+      authorityEnd = index;
+      break;
+    }
+  }
+  if (parsed.username || parsed.password || afterProtocol.slice(0, authorityEnd).includes("@")) throw new Error("URL userinfo is not allowed");
   const host = parsed.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
   if (!host || hostIsObviouslyLocal(host)) throw new Error("local/internal hostnames are not allowed in link checks");
   const literalKind = net.isIP(host);
