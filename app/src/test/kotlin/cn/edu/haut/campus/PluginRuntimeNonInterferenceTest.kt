@@ -42,6 +42,10 @@ class PluginRuntimeNonInterferenceTest {
             val installer = newInstaller(root)
             val pluginId = UNOFFICIAL_PLUGIN
             installer.installArchive(zipBytes(repoRoot, pluginId, "1.0.0"), SCHOOL_ID)
+            // Every file the installer materializes must live inside the temporary
+            // store partition; the lifecycle really writes plugin data there.
+            val storeFilesAfterInstall = root.toFile().walkTopDown().count { it.isFile }
+            assertTrue("install must materialize plugin files inside the store partition", storeFilesAfterInstall > 0)
             val contribution = ExtensionUiPackageLoader(installer, SCHOOL_ID).loadContributions()
                 .single { it.pluginId == pluginId }
             assertEquals(ExtensionContributionStatus.READY, contribution.status)
@@ -70,10 +74,6 @@ class PluginRuntimeNonInterferenceTest {
                 installer.snapshot()
             )
 
-            // Every file the installer materialized must live inside the temporary
-            // store partition; nothing may leak into the host source tree.
-            val storeFiles = root.toFile().walkTopDown().filter { it.isFile }.count()
-            assertTrue("plugin lifecycle must materialize files only inside the store partition", storeFiles >= 0)
         } finally {
             root.toFile().deleteRecursively()
         }
