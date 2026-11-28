@@ -94,6 +94,18 @@ class GuidePackageLoaderTest {
     }
 
     @Test
+    fun loader_rejects_self_signed_signature_even_when_wrapper_claims_host_root_evidence() {
+        val pack = GuideTestFixtures.disPack(DisDatapackKind.PROCEDURE_GUIDE, listOf(GuideTestFixtures.branchProcedure()))
+        val attackerSelfSigned = GuideTestFixtures.signed(pack)
+        val hostSigned = GuideTestFixtures.signed(pack)
+        val claimsHostEvidence = attackerSelfSigned.verified.copy(trustRoot = hostSigned.verified.trustRoot)
+
+        assertFailsWith<GuideSecurityException> {
+            load(claimsHostEvidence, hostSigned.hostTrustRoot, LocalDate.parse("2026-11-28"))
+        }
+    }
+
+    @Test
     fun loader_rejects_cryptographically_forged_signature_even_when_shape_and_digests_match() {
         val pack = GuideTestFixtures.disPack(DisDatapackKind.PROCEDURE_GUIDE, listOf(GuideTestFixtures.branchProcedure()))
         val signed = GuideTestFixtures.signed(pack)
