@@ -85,7 +85,7 @@
         {
           "id": "eligible-population",
           "text": "纳入全国招生计划内、具有学校学籍并按时履行注册手续的二年级以上（含二年级）全日制在校本专科学生；超过基本修业年限者不再享受。",
-          "computable": true
+          "computable": false
         },
         {
           "id": "basic-conduct",
@@ -93,8 +93,13 @@
           "computable": false
         },
         {
-          "id": "academic-top10",
-          "text": "参评年度内平均学分绩点和综合测评排名均位于评选范围前10%以内（含10%），且无任何不及格科目（含任选课）。",
+          "id": "gpa-and-comprehensive-top10",
+          "text": "参评年度内平均学分绩点和综合测评排名均位于评选范围前10%以内（含10%）。",
+          "computable": false
+        },
+        {
+          "id": "no-failed-course",
+          "text": "参评年度内无任何不及格科目（含任选课）。",
           "computable": true
         },
         {
@@ -145,8 +150,13 @@
           "computable": false
         },
         {
-          "id": "academic-top25",
-          "text": "评选年度内平均学分绩点和综合测评均位于评选范围前25%以内，无任何不及格科目（含任选课）。",
+          "id": "gpa-and-comprehensive-top25",
+          "text": "评选年度内平均学分绩点和综合测评均位于评选范围前25%以内。",
+          "computable": false
+        },
+        {
+          "id": "no-failed-course",
+          "text": "评选年度内无任何不及格科目（含任选课）。",
           "computable": true
         },
         {
@@ -236,11 +246,16 @@
         {
           "id": "second-year-or-above",
           "text": "二年级及以上年级本专科学生方可申请。",
-          "computable": true
+          "computable": false
         },
         {
-          "id": "rank-and-gpa",
-          "text": "综合素质测评得分排序列本班前20%以内（含20%），学分平均绩点达到3.0及以上。",
+          "id": "comprehensive-top20",
+          "text": "综合素质测评得分排序列本班前20%以内（含20%）。",
+          "computable": false
+        },
+        {
+          "id": "gpa-3",
+          "text": "学分平均绩点达到3.0及以上。",
           "computable": true
         },
         {
@@ -271,8 +286,13 @@
       "organizer": "河南工业大学学生资助管理中心",
       "requirements": [
         {
-          "id": "rank-and-gpa",
-          "text": "综合素质测评得分排序列本班前50%以内（含50%），学分平均绩点达到3.0及以上。",
+          "id": "comprehensive-top50",
+          "text": "综合素质测评得分排序列本班前50%以内（含50%）。",
+          "computable": false
+        },
+        {
+          "id": "gpa-3",
+          "text": "学分平均绩点达到3.0及以上。",
           "computable": true
         },
         {
@@ -403,7 +423,7 @@
         {
           "id": "project-leader",
           "text": "项目负责人1人，须为学校在校本科生；往年已获得大创项目及本科生科研训练项目立项的项目负责人不得再主持申报。",
-          "computable": true
+          "computable": false
         },
         {
           "id": "team-size",
@@ -467,7 +487,7 @@
         {
           "id": "project-leader",
           "text": "项目负责人仅限1人，须为学校全日制在校本科生；曾经获得过大创项目及科研训练项目立项的项目负责人不得再主持申报。",
-          "computable": true
+          "computable": false
         },
         {
           "id": "team-size",
@@ -527,7 +547,7 @@
         {
           "id": "eligible-population",
           "text": "河南工业大学全体在校生可参赛。",
-          "computable": true
+          "computable": false
         },
         {
           "id": "topic-fit",
@@ -585,7 +605,7 @@
         {
           "id": "eligible-population",
           "text": "河南工业大学全日制在校本科生、硕士研究生和外籍留学生；不同组别对中国籍/非中国籍和语种有差异要求。",
-          "computable": true
+          "computable": false
         },
         {
           "id": "group-fit",
@@ -623,7 +643,7 @@
         {
           "id": "eligible-population",
           "text": "参赛人员需为河南工业大学2024级和2025级理工科专业学生。",
-          "computable": true
+          "computable": false
         },
         {
           "id": "first-stage",
