@@ -299,6 +299,62 @@ interface CloudAndParcelDao {
     ): Int
 
     /**
+     * PRECHECK 完成的单次胜者条件更新：只更新阶段字段，不用旧快照整行覆盖并发变更；
+     * 返回 0 表示另一闹钟/恢复入口已抢先完成，或计划代次、执行模式、FIRE 毫秒已漂移。
+     */
+    @Query(
+        """
+        UPDATE library_booking_plans
+        SET precheckStatus = 'PRECHECK_OK',
+            status = 'PRECHECK_OK',
+            stateVersion = stateVersion + 1,
+            lastDiagnosticMessage = :diagnosticMessage,
+            updatedAtEpochMillis = :nowEpochMillis
+        WHERE id = :planId
+          AND executionMode = :expectedExecutionMode
+          AND generation = :expectedGeneration
+          AND fireAtEpochMillis = :expectedFireAtEpochMillis
+          AND status IN ('ARMED', 'PRECHECK_OK', 'FINAL_CHECK_OK')
+          AND precheckStatus != 'PRECHECK_OK'
+        """
+    )
+    suspend fun completeBookingPrecheckIfStillPending(
+        planId: String,
+        expectedExecutionMode: String,
+        expectedGeneration: Int,
+        expectedFireAtEpochMillis: Long,
+        diagnosticMessage: String,
+        nowEpochMillis: Long
+    ): Int
+
+    /** FINAL_CHECK 完成的单次胜者条件更新；语义与 [completeBookingPrecheckIfStillPending] 相同。 */
+    @Query(
+        """
+        UPDATE library_booking_plans
+        SET precheckStatus = 'PRECHECK_OK',
+            finalCheckStatus = 'FINAL_CHECK_OK',
+            status = 'FINAL_CHECK_OK',
+            stateVersion = stateVersion + 1,
+            lastDiagnosticMessage = :diagnosticMessage,
+            updatedAtEpochMillis = :nowEpochMillis
+        WHERE id = :planId
+          AND executionMode = :expectedExecutionMode
+          AND generation = :expectedGeneration
+          AND fireAtEpochMillis = :expectedFireAtEpochMillis
+          AND status IN ('ARMED', 'PRECHECK_OK', 'FINAL_CHECK_OK')
+          AND finalCheckStatus != 'FINAL_CHECK_OK'
+        """
+    )
+    suspend fun completeBookingFinalCheckIfStillPending(
+        planId: String,
+        expectedExecutionMode: String,
+        expectedGeneration: Int,
+        expectedFireAtEpochMillis: Long,
+        diagnosticMessage: String,
+        nowEpochMillis: Long
+    ): Int
+
+    /**
      * 三阶段窗口 fail-closed 过期落库：只有计划代次、执行模式、FIRE 毫秒与活跃状态
      * 仍与门禁读取快照完全一致时才允许写入 EXPIRED；返回 0 表示并发状态已变化，
      * 调用方必须回读最新行且不得用旧快照覆盖。

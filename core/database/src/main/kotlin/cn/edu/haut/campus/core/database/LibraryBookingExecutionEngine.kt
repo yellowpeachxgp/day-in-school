@@ -602,22 +602,35 @@ class LibraryBookingExecutionEngine internal constructor(
                     ) {
                         return@withTransaction latestInDb
                     }
-                    // 与并发闹钟/恢复入口交错时只允许首个调用落库；第二个调用在事务内
-                    // 读到已完成阶段后原样返回，不得再次增加 stateVersion 或触发完成通知。
-                    val stageAlreadyCompleted = when (stage) {
-                        TripleScheduleStage.PRECHECK -> latestInDb.precheckStatus == "PRECHECK_OK"
-                        TripleScheduleStage.FINAL_CHECK -> latestInDb.finalCheckStatus == "FINAL_CHECK_OK"
-                        TripleScheduleStage.FIRE -> false
+                    // 与并发闹钟/恢复入口交错时只允许首个调用成为条件 UPDATE 胜者；
+                    // 非胜者返回本调用读取快照，使 receiver 能识别“本次零推进”而不重复通知。
+                    val winningRows = when (stage) {
+                        TripleScheduleStage.PRECHECK -> cloudAndParcelDao.completeBookingPrecheckIfStillPending(
+                            planId = current.id,
+                            expectedExecutionMode = current.executionMode,
+                            expectedGeneration = current.generation,
+                            expectedFireAtEpochMillis = current.fireAtEpochMillis,
+                            diagnosticMessage = updated.lastDiagnosticMessage.orEmpty(),
+                            nowEpochMillis = nowEpochMillis
+                        )
+                        TripleScheduleStage.FINAL_CHECK -> cloudAndParcelDao.completeBookingFinalCheckIfStillPending(
+                            planId = current.id,
+                            expectedExecutionMode = current.executionMode,
+                            expectedGeneration = current.generation,
+                            expectedFireAtEpochMillis = current.fireAtEpochMillis,
+                            diagnosticMessage = updated.lastDiagnosticMessage.orEmpty(),
+                            nowEpochMillis = nowEpochMillis
+                        )
+                        TripleScheduleStage.FIRE -> 0
                     }
-                    if (stageAlreadyCompleted) {
-                        return@withTransaction latestInDb
+                    if (winningRows <= 0) {
+                        return@withTransaction current
                     }
-                    val stageUpdated = updated.copy(
-                        generation = latestInDb.generation,
-                        stateVersion = latestInDb.stateVersion + 1
-                    )
-                    cloudAndParcelDao.upsertLibraryBookingPlan(stageUpdated)
-                    return@withTransaction stageUpdated
+                    return@withTransaction cloudAndParcelDao.getLibraryBookingPlanById(planId)
+                        ?: updated.copy(
+                            generation = latestInDb.generation,
+                            stateVersion = latestInDb.stateVersion + 1
+                        )
                 }
 
                 // FIRE 阶段完成回写：若未发起任何外部写入前计划已被取消，保持 CANCELLED 绝不回写覆盖

@@ -406,6 +406,54 @@ class LibraryBookingTripleScheduleStrictSeamTest {
     }
 
     @Test
+    fun precheckAndFinalCheckConditionalUpdatesHaveSingleWinner() = runBlocking {
+        val plan = coherentPlan("plan_w011_stage_cas")
+        bookingDao.upsertLibraryBookingPlan(plan)
+
+        val precheckWin = bookingDao.completeBookingPrecheckIfStillPending(
+            planId = plan.id,
+            expectedExecutionMode = plan.executionMode,
+            expectedGeneration = plan.generation,
+            expectedFireAtEpochMillis = plan.fireAtEpochMillis,
+            diagnosticMessage = "预检完成",
+            nowEpochMillis = plan.precheckAtEpochMillis
+        )
+        val precheckDuplicate = bookingDao.completeBookingPrecheckIfStillPending(
+            planId = plan.id,
+            expectedExecutionMode = plan.executionMode,
+            expectedGeneration = plan.generation,
+            expectedFireAtEpochMillis = plan.fireAtEpochMillis,
+            diagnosticMessage = "不应覆盖",
+            nowEpochMillis = plan.precheckAtEpochMillis + 1L
+        )
+        assertEquals(1, precheckWin)
+        assertEquals(0, precheckDuplicate)
+        assertEquals(plan.stateVersion + 1, persisted(plan.id).stateVersion)
+        assertEquals("预检完成", persisted(plan.id).lastDiagnosticMessage)
+
+        val finalWin = bookingDao.completeBookingFinalCheckIfStillPending(
+            planId = plan.id,
+            expectedExecutionMode = plan.executionMode,
+            expectedGeneration = plan.generation,
+            expectedFireAtEpochMillis = plan.fireAtEpochMillis,
+            diagnosticMessage = "临检完成",
+            nowEpochMillis = plan.finalCheckAtEpochMillis
+        )
+        val finalDuplicate = bookingDao.completeBookingFinalCheckIfStillPending(
+            planId = plan.id,
+            expectedExecutionMode = plan.executionMode,
+            expectedGeneration = plan.generation,
+            expectedFireAtEpochMillis = plan.fireAtEpochMillis,
+            diagnosticMessage = "不应覆盖",
+            nowEpochMillis = plan.finalCheckAtEpochMillis + 1L
+        )
+        assertEquals(1, finalWin)
+        assertEquals(0, finalDuplicate)
+        assertEquals(plan.stateVersion + 2, persisted(plan.id).stateVersion)
+        assertEquals("临检完成", persisted(plan.id).lastDiagnosticMessage)
+    }
+
+    @Test
     fun expireConditionalUpdateNeverOverwritesConcurrentCancellationOrNewGeneration() = runBlocking {
         val original = coherentPlan("plan_w011_expire_cas", generation = 1)
         val concurrentlyCancelled = original.copy(
