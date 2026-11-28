@@ -10,7 +10,6 @@ import cn.edu.haut.campus.feature.grades.state.GradesUiAction
 import cn.edu.haut.campus.feature.grades.state.GradesUiEffect
 import cn.edu.haut.campus.feature.grades.state.GradesUiState
 import cn.edu.haut.campus.feature.grades.state.buildGradesCsv
-import cn.edu.haut.campus.feature.grades.state.termMismatchBannerFor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,12 +41,7 @@ class GradesViewModel(
         scope.launch { termRepository.currentTermFlow.collect { value -> _uiState.update { it.copy(currentTerm = value) } } }
         scope.launch {
             termRepository.termContextFlow.collect { value ->
-                _uiState.update {
-                    it.copy(
-                        termContext = value,
-                        termMismatchBanner = termMismatchBannerFor(value)
-                    )
-                }
+                _uiState.update { it.copy(termContext = value) }
             }
         }
         scope.launch { gradesRepository.gradeAttemptsFlow.collect { value -> _uiState.update { it.copy(attempts = value) } } }

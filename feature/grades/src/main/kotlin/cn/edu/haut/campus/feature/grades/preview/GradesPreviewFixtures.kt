@@ -13,7 +13,6 @@ import cn.edu.haut.campus.core.model.StudentProfile
 import cn.edu.haut.campus.core.model.Term
 import cn.edu.haut.campus.feature.grades.state.GradesScreenStatus
 import cn.edu.haut.campus.feature.grades.state.GradesUiState
-import cn.edu.haut.campus.feature.grades.state.termMismatchBannerFor
 import cn.edu.haut.campus.feature.grades.ui.GradesScreen
 import java.math.BigDecimal
 import java.time.Instant
@@ -155,8 +154,7 @@ object GradesPreviewFixtures {
 
     /** 正交于统一状态矩阵的学期错配骨架：供 banner 预览、截图与文案回归复用。 */
     val termMismatchContentState: GradesUiState = contentState.copy(
-        termContext = mismatchTermContext,
-        termMismatchBanner = termMismatchBannerFor(mismatchTermContext)
+        termContext = mismatchTermContext
     )
 
     /** 统一矩阵：Loading/Empty/Content/Partial/Stale/Error×2/NeedsPermission/NeedsLogin/Offline/Unsupported。 */
