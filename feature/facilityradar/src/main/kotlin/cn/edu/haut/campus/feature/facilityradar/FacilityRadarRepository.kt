@@ -33,6 +33,7 @@ import cn.edu.haut.campus.core.model.json.Digests
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 import java.util.UUID
 
 /** 设施雷达应用边界。UI 不接触 CommunityClient、契约 JSON、文件路径或账号令牌。 */
@@ -92,7 +93,12 @@ class CommunityFacilityRadarRepository(
                     all += result.value
                     if (firstSuccess == null) firstSuccess = result
                 }
-                is CommunityResult.Failure -> return CommunityResult.Failure(result.error)
+                is CommunityResult.Failure -> {
+                    if (result.error.code == "PLACE_NOT_FOUND") {
+                        return queryStatusesByCampusBBox(placeRefs, result)
+                    }
+                    return CommunityResult.Failure(result.error)
+                }
                 is CommunityResult.Disabled -> return CommunityResult.Disabled(result.feature, result.reason)
                 CommunityResult.AuthenticationRequired -> return CommunityResult.AuthenticationRequired
                 CommunityResult.NotEnabled -> return CommunityResult.NotEnabled
@@ -100,6 +106,45 @@ class CommunityFacilityRadarRepository(
         }
         val template = firstSuccess ?: return CommunityResult.Success(emptyList(), provenance = emptyLocalProvenance(), staleness = cn.edu.haut.campus.core.model.Staleness.FRESH)
         return CommunityResult.Success(all.toList(), template.provenance, template.staleness, template.cachedAtEpochMillis, template.cacheFallbackReason)
+    }
+
+    /**
+     * 云端 Campus Graph 可能只登记了 Android 快照的一部分。显式 place_refs 遇 PLACE_NOT_FOUND 时，
+     * 用设施静态坐标生成的校园范围 bbox 重新查询并过滤回本目录；这不是用户定位追踪，也不能把未登记设施伪造成 UNKNOWN 云端事实。
+     */
+    private suspend fun queryStatusesByCampusBBox(
+        placeRefs: List<String>,
+        originalFailure: CommunityResult.Failure,
+    ): CommunityResult<List<FacilityPlaceStatus>> {
+        val wanted = placeRefs.toSet()
+        val points = catalog.filter { it.placeRef in wanted }.mapNotNull { it.location }
+        if (points.isEmpty()) return originalFailure
+        val pad = 0.0005
+        val minLat = points.minOf { it.latitude } - pad
+        val maxLat = points.maxOf { it.latitude } + pad
+        val minLng = points.minOf { it.longitude } - pad
+        val maxLng = points.maxOf { it.longitude } + pad
+        val bbox = listOf(minLat, minLng, maxLat, maxLng).joinToString(",") { String.format(Locale.US, "%.6f", it) }
+        return when (val result = client.queryPlaceStatus(
+            schoolId = scope.schoolId.value,
+            bbox = bbox,
+            placeTypes = listOf("facility"),
+            metrics = FacilityStatusMetric.entries.map { it.wireName },
+            includeExpired = false,
+            limit = 100,
+        ).mapEnvelopeData(FacilityPlaceStatusContract::parseStatusViews)) {
+            is CommunityResult.Success -> CommunityResult.Success(
+                value = result.value.filter { it.placeRef in wanted },
+                provenance = result.provenance,
+                staleness = result.staleness,
+                cachedAtEpochMillis = result.cachedAtEpochMillis,
+                cacheFallbackReason = result.cacheFallbackReason,
+            )
+            is CommunityResult.Failure -> result
+            is CommunityResult.Disabled -> result
+            CommunityResult.AuthenticationRequired -> CommunityResult.AuthenticationRequired
+            CommunityResult.NotEnabled -> CommunityResult.NotEnabled
+        }
     }
 
     override suspend fun listReports(placeRef: String): CommunityResult<List<FacilityPlaceReport>> =

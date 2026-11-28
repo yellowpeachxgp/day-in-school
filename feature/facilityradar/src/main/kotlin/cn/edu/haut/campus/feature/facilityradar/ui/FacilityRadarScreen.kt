@@ -35,7 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.facility.FacilityStatusMetric
-import cn.edu.haut.campus.feature.facilityradar.FacilityRadarViewModel
+import cn.edu.haut.campus.core.facility.FacilityObservationState
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarItemUi
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarStatus
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiAction
@@ -262,7 +262,7 @@ private fun DetailSection(entry: FacilityRadarItemUi, state: FacilityRadarUiStat
             }
             val metric = FacilityStatusMetric.fromWire(state.reportMetric)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FacilityRadarViewModel.statesForMetric(metric).forEach { item ->
+                FacilityObservationState.entries.filter { it.metric == metric }.forEach { item ->
                     SmallChoice(item.label, state.reportState == item.wireName) { onAction(FacilityRadarUiAction.ReportStateSelected(item.wireName)) }
                 }
             }
