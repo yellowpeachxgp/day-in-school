@@ -53,8 +53,10 @@ class VaultGuideProgressStore private constructor(
         scope: SchoolAccountScope,
         packId: String,
         itemId: String
-    ): ProcedureRunSnapshot? = loadOwnedSnapshots(scope, KIND_PROCEDURE, ownerId(KIND_PROCEDURE, scope, packId, itemId))
-        .maxByOrNull { it.revision }
+    ): ProcedureRunSnapshot? {
+        val snapshots = loadOwnedSnapshots<ProcedureRunSnapshot>(scope, KIND_PROCEDURE, ownerId(KIND_PROCEDURE, scope, packId, itemId))
+        return snapshots.maxByOrNull { it.revision }
+    }
 
     override suspend fun deleteProcedureRun(scope: SchoolAccountScope, packId: String, itemId: String) {
         deleteOwned(KIND_PROCEDURE, scope, ownerId(KIND_PROCEDURE, scope, packId, itemId))
@@ -81,8 +83,10 @@ class VaultGuideProgressStore private constructor(
         scope: SchoolAccountScope,
         packId: String,
         itemId: String
-    ): OpportunityProgressSnapshot? = loadOwnedSnapshots(scope, KIND_OPPORTUNITY, ownerId(KIND_OPPORTUNITY, scope, packId, itemId))
-        .maxByOrNull { it.revision }
+    ): OpportunityProgressSnapshot? {
+        val snapshots = loadOwnedSnapshots<OpportunityProgressSnapshot>(scope, KIND_OPPORTUNITY, ownerId(KIND_OPPORTUNITY, scope, packId, itemId))
+        return snapshots.maxByOrNull { it.revision }
+    }
 
     override suspend fun deleteOpportunityProgress(scope: SchoolAccountScope, packId: String, itemId: String) {
         deleteOwned(KIND_OPPORTUNITY, scope, ownerId(KIND_OPPORTUNITY, scope, packId, itemId))
@@ -110,7 +114,8 @@ class VaultGuideProgressStore private constructor(
                 accountId = scope.accountId.value,
                 profileId = scope.profileId.value,
                 ownerEntityType = owner.type.name,
-                ownerEntityId = owner.id
+                ownerEntityId = owner.id,
+                mimeType = MIME_TYPE
             ).filter { it.blobId != ref.blobId }.forEach { stale ->
                 dao.deleteBlob(stale.blobId)
             }
@@ -125,7 +130,8 @@ class VaultGuideProgressStore private constructor(
                 accountId = scope.accountId.value,
                 profileId = scope.profileId.value,
                 ownerEntityType = entityType(kind).name,
-                ownerEntityId = ownerId
+                ownerEntityId = ownerId,
+                mimeType = MIME_TYPE
             ).forEach { row -> blobStore.delete(row.blobId, scope) }
             localRevision.value += 1L
         }
@@ -135,7 +141,7 @@ class VaultGuideProgressStore private constructor(
 
     private fun blobStoreInvalidations(): Flow<Unit> = callbackFlow {
         val observer = object : InvalidationTracker.Observer("blob_store") {
-            override fun invalidate(tables: Set<String>) {
+            override fun onInvalidated(tables: Set<String>) {
                 trySend(Unit)
             }
         }
@@ -155,14 +161,16 @@ class VaultGuideProgressStore private constructor(
                 accountId = scope.accountId.value,
                 profileId = scope.profileId.value,
                 ownerEntityType = entityType(kind).name,
-                ownerEntityId = ownerIdPrefix
+                ownerEntityId = ownerIdPrefix,
+                mimeType = MIME_TYPE
             )
         } else {
             dao.getBlobMetadataByOwnerType(
                 schoolId = scope.schoolId.value,
                 accountId = scope.accountId.value,
                 profileId = scope.profileId.value,
-                ownerEntityType = entityType(kind).name
+                ownerEntityType = entityType(kind).name,
+                mimeType = MIME_TYPE
             )
         }
         return rows.mapNotNull { row ->
