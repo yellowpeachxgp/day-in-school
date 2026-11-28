@@ -46,6 +46,7 @@ import cn.edu.haut.campus.core.designsystem.XPeachSearchField
 import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
 import cn.edu.haut.campus.core.designsystem.XPeachTopBar
 import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.feature.search.state.EntityHistoryDrawerUi
 import cn.edu.haut.campus.feature.search.state.EntityHistoryEntryUi
 import cn.edu.haut.campus.feature.search.state.GlobalSearchHitUi
@@ -94,8 +95,10 @@ fun GlobalSearchScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
             FilterSection(state, onAction)
-            state.notice?.let {
-                XPeachFeedbackBanner(message = it, tone = XPeachFeedbackTone.INFO)
+            if (state.status != GlobalSearchStatus.STALE) {
+                state.notice?.let {
+                    XPeachFeedbackBanner(message = it, tone = XPeachFeedbackTone.INFO)
+                }
             }
             if (state.status == GlobalSearchStatus.PARTIAL) {
                 XPeachFeedbackBanner(
@@ -366,10 +369,16 @@ private fun EntityHistoryDrawer(
             }
         }
         Text(
-            "时间线按发生顺序展示谁、何时、创建/修改/删除/恢复了什么；before/after 是本地 CanonicalJson 审计摘录。",
+            "时间线按发生顺序展示谁、何时、创建/修改/删除/撤销恢复了什么；before/after 是本地 CanonicalJson 审计摘录。",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (drawer.hit.ref.type == EntityType.COURSE_MATERIAL_PAGE) {
+            XPeachFeedbackBanner(
+                message = "页级结果只是资料正文索引投影；以下展示父资料实体的 journal 历史。",
+                tone = XPeachFeedbackTone.INFO,
+            )
+        }
         when {
             drawer.loading -> Row(
                 modifier = Modifier.fillMaxWidth().padding(18.dp),

@@ -653,7 +653,8 @@ fun HautCampusRootApp(
                 GlobalSearchRoute(
                     activeSession = activeSession,
                     onBack = { overlayScreen = null },
-                    onNavigateToTimetable = {
+                    onNavigateToTimetable = { _ ->
+                        // 课表尚无公开行级高亮接缝；先做宿主级定位，不把稳定 courseId 假装成已高亮。
                         overlayScreen = null
                         currentTab = PrimaryBottomTab.TIMETABLE
                     },

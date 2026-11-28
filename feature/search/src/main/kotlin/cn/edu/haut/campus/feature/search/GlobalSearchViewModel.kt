@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cn.edu.haut.campus.core.events.CanonicalJson
 import cn.edu.haut.campus.core.model.Actor
 import cn.edu.haut.campus.core.model.ChangeKind
+import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.json.Json
@@ -269,10 +270,11 @@ class GlobalSearchViewModel(
             }
             return
         }
+        val historyRef = journalRefFor(hit)
         mutableState.update { it.copy(history = EntityHistoryDrawerUi(hit = hit)) }
         historyJob = viewModelScope.launch {
             try {
-                journal.history(hit.ref).collect { changes ->
+                journal.history(historyRef).collect { changes ->
                     val scopedChanges = changes.filter { it.ref.scope == scope }
                     updateHistory(hitKey = hit.key) {
                         it.copy(
@@ -388,7 +390,7 @@ class GlobalSearchViewModel(
             ChangeKind.CREATED -> "创建"
             ChangeKind.UPDATED -> "修改"
             ChangeKind.DELETED -> "删除"
-            ChangeKind.RESTORED -> "恢复"
+            ChangeKind.RESTORED -> "撤销恢复"
         },
         actorLabel = when (change.actor) {
             Actor.SYNC -> "同步"
@@ -471,6 +473,14 @@ class GlobalSearchViewModel(
             hit.ref.id.substringBefore("/page-", hit.ref.id)
         } else {
             hit.ref.id
+        }
+
+    /** 页级搜索结果只是材料正文的索引投影；journal 的权威实体是父材料，不能给页投影伪造空历史。 */
+    private fun journalRefFor(hit: GlobalSearchHitUi): EntityRef =
+        if (hit.ref.type == EntityType.COURSE_MATERIAL_PAGE) {
+            EntityRef(EntityType.COURSE_MATERIAL, knowledgeMaterialId(hit), hit.ref.scope)
+        } else {
+            hit.ref
         }
 
     private fun snapshotExcerpt(snapshot: CanonicalJson?): String? {

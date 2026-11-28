@@ -258,7 +258,8 @@ class GlobalSearchViewModelTest {
             )
         }
         val search = FakeCampusSearch(listOf(materialHit))
-        val viewModel = newViewModel(search, FakeChangeJournal(), knowledgeNavigationAvailable = false)
+        val journal = FakeChangeJournal()
+        val viewModel = newViewModel(search, journal, knowledgeNavigationAvailable = false)
         viewModel.dispatch(GlobalSearchUiAction.QueryChanged("离散"))
         advanceUntilIdle()
         val hit = viewModel.uiState.value.results.single()
@@ -269,6 +270,12 @@ class GlobalSearchViewModelTest {
         viewModel.dispatch(GlobalSearchUiAction.ResultLocateClicked(hit))
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.notice?.contains("资料查看器尚未接入") == true)
+
+        viewModel.dispatch(GlobalSearchUiAction.ResultHistoryClicked(hit))
+        advanceUntilIdle()
+        assertEquals(1, journal.historyRefs.size)
+        assertEquals(EntityType.COURSE_MATERIAL, journal.historyRefs.single().type)
+        assertEquals("material-1", journal.historyRefs.single().id)
     }
 
     @Test
@@ -349,10 +356,14 @@ class GlobalSearchViewModelTest {
 
     private inner class FakeChangeJournal : ChangeJournal {
         val changes = MutableStateFlow<List<EntityChange>>(emptyList())
+        val historyRefs = mutableListOf<EntityRef>()
         var revertCalls = 0
         var revertedChangeId: Long? = null
 
-        override fun history(ref: EntityRef): Flow<List<EntityChange>> = changes
+        override fun history(ref: EntityRef): Flow<List<EntityChange>> {
+            historyRefs += ref
+            return changes
+        }
 
         override fun recent(scope: SchoolAccountScope, types: Set<EntityType>, limit: Int): Flow<List<EntityChange>> =
             MutableStateFlow(emptyList())
