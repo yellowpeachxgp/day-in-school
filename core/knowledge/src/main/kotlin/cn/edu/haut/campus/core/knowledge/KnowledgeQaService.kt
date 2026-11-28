@@ -410,10 +410,10 @@ class KnowledgeQaService(
     }
 
     // 中文 locator 先按“第…页/行”宽匹配；解析失败也必须 fail-closed，不能静默忽略。
-    private val chinesePageLocatorRegex = Regex("第\\s*([^\\s，。；;,]{1,12})\\s*[页頁]")
-    private val chineseLineLocatorRegex = Regex("第\\s*([^\\s，。；;,页頁]{1,12})\\s*行")
+    private val chinesePageLocatorRegex = Regex("第\\s*([^\\s，。；;,]+)\\s*[页頁]")
+    private val chineseLineLocatorRegex = Regex("第\\s*([^\\s，。；;,页頁]+)\\s*行")
     private val chinesePairedLocatorRegex = Regex(
-        "第\\s*([^\\s，。；;,页頁行]{1,12}?)\\s*[页頁]\\s*(?:第\\s*)?([^\\s，。；;,页頁行]{1,12}?)\\s*行"
+        "第\\s*([^\\s，。；;,页頁行]+?)\\s*[页頁]\\s*(?:第\\s*)?([^\\s，。；;,页頁行]+?)\\s*行"
     )
     private val englishPageLocatorRegex = Regex(
         "\\b(?:page(?:\\s+(?:number|no\\.?))?|p(?:g)?\\.?)\\s*([+-]?(?:[0-9][0-9,.]*|[A-Za-z]))\\b",

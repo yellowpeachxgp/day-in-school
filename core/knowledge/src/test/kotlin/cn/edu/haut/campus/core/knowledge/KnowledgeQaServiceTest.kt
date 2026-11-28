@@ -232,6 +232,7 @@ class KnowledgeQaServiceTest {
             "第 99 页写着矩阵的秩定义。" to "wrong page",
             "第 0 页写着矩阵的秩定义。" to "zero page",
             "第 10000 页写着矩阵的秩定义。" to "out of range page",
+            "第 1000000000000 页写着矩阵的秩定义。" to "long out of range page",
             "第 x 页写着矩阵的秩定义。" to "unparseable page",
             "第 99 頁写着矩阵的秩定义。" to "traditional wrong page",
             "p. 99 says the definition is here." to "English abbreviated page",
