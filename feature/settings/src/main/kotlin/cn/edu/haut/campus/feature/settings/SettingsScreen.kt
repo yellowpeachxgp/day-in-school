@@ -245,8 +245,8 @@ fun SettingsScreen(
     }
 
     val importAudits by repository.importAuditsFlow.collectAsState(initial = emptyList())
-    val currentTerm by repository.currentTermFlow.collectAsState(initial = null)
-    val calendarOverrides by repository.calendarOverridesFlow.collectAsState(initial = emptyList())
+    val currentTerm by repository.termRepository.currentTermFlow.collectAsState(initial = null)
+    val calendarOverrides by repository.termRepository.calendarOverridesFlow.collectAsState(initial = emptyList())
 
     val today = remember { ZonedDateTime.now(HAUT_ZONE_ID).toLocalDate() }
     val resolvedWeekInfo = remember(today, currentTerm, calendarOverrides) {

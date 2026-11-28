@@ -225,7 +225,7 @@ class LiveCourseCoordinatorRobolectricTest {
             .getStringExtra(AndroidAlarmScheduler.EXTRA_EVENT_REVISION)
         assertEquals(fixture.eventRevision, oldRevision)
 
-        fixture.repository.saveUserCourseEdit(
+        fixture.repository.timetableRepository.saveUserCourseEdit(
             fixture.course,
             fixture.rule.copy(rawRoom = "测试楼202")
         )
@@ -318,7 +318,7 @@ class LiveCourseCoordinatorRobolectricTest {
         val now = zonedInstant(nowLocal)
         val termId = nextTermId()
         val termStart = TEST_DATE.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        repository.ensureTermExistsAndUpdateCalendar(
+        repository.termRepository.ensureTermExistsAndUpdateCalendar(
             termId = termId,
             semesterStart = termStart,
             totalWeeks = 2,
@@ -345,9 +345,9 @@ class LiveCourseCoordinatorRobolectricTest {
             customEndTime = endLocal,
             userModified = true
         )
-        repository.saveUserCourseEdit(course, rule)
+        repository.timetableRepository.saveUserCourseEdit(course, rule)
 
-        val snapshot = repository.getDirectScheduleDataSnapshot()
+        val snapshot = repository.timetableRepository.getDirectScheduleDataSnapshot()
         val projected = cn.edu.haut.campus.core.domain.ReminderPlanner.buildWindowEvents(
             now = now,
             term = snapshot.term,

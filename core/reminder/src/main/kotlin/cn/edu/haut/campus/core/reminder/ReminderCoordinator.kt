@@ -92,8 +92,8 @@ class ReminderCoordinator internal constructor(
         )
 
         // 2. 读取课表、考试、全局配置、单课程覆盖规则与已持久化任务
-        val scheduleSnapshot = repository.getDirectScheduleDataSnapshot()
-        val exams = repository.getExamSchedulesSnapshot()
+        val scheduleSnapshot = repository.timetableRepository.getDirectScheduleDataSnapshot()
+        val exams = repository.examRepository.getExamSchedulesSnapshot()
         val globalConfig = repository.getReminderConfigSnapshot()
         val overrides = repository.getReminderEventOverridesSnapshot()
             .associateBy { it.eventScopeKey }
@@ -240,8 +240,8 @@ class ReminderCoordinator internal constructor(
     ) {
         if (taskId == LIVE_COURSE_BOUNDARY_TASK_ID || taskId == LiveCourseTicker.TASK_ID) {
             runCatching {
-                val scheduleSnapshot = repository.getDirectScheduleDataSnapshot()
-                val exams = repository.getExamSchedulesSnapshot()
+                val scheduleSnapshot = repository.timetableRepository.getDirectScheduleDataSnapshot()
+                val exams = repository.examRepository.getExamSchedulesSnapshot()
                 val globalConfig = repository.getReminderConfigSnapshot()
                 val currentEvents = buildCurrentWindowEvents(now, scheduleSnapshot, exams)
                 syncLiveCourseNotification(
@@ -257,8 +257,8 @@ class ReminderCoordinator internal constructor(
         }
         if (taskId == MEAL_RECOMMEND_BOUNDARY_TASK_ID) {
             runCatching {
-                val scheduleSnapshot = repository.getDirectScheduleDataSnapshot()
-                val exams = repository.getExamSchedulesSnapshot()
+                val scheduleSnapshot = repository.timetableRepository.getDirectScheduleDataSnapshot()
+                val exams = repository.examRepository.getExamSchedulesSnapshot()
                 val globalConfig = repository.getReminderConfigSnapshot()
                 val currentEvents = buildCurrentWindowEvents(now, scheduleSnapshot, exams)
                 syncMealRecommendationNotification(
@@ -296,8 +296,8 @@ class ReminderCoordinator internal constructor(
             return
         }
 
-        val scheduleSnapshot = repository.getDirectScheduleDataSnapshot()
-        val exams = repository.getExamSchedulesSnapshot()
+        val scheduleSnapshot = repository.timetableRepository.getDirectScheduleDataSnapshot()
+        val exams = repository.examRepository.getExamSchedulesSnapshot()
         val currentEvents = buildCurrentWindowEvents(now, scheduleSnapshot, exams)
         val currentEvent = currentEvents.firstOrNull { it.eventKey == task.eventKey }
 
@@ -416,8 +416,8 @@ class ReminderCoordinator internal constructor(
 
         val globalConfig = repository.getReminderConfigSnapshot()
         val overrides = repository.getReminderEventOverridesSnapshot().associateBy { it.eventScopeKey }
-        val scheduleSnapshot = repository.getDirectScheduleDataSnapshot()
-        val exams = repository.getExamSchedulesSnapshot()
+        val scheduleSnapshot = repository.timetableRepository.getDirectScheduleDataSnapshot()
+        val exams = repository.examRepository.getExamSchedulesSnapshot()
         val currentEvents = buildCurrentWindowEvents(now, scheduleSnapshot, exams)
         val currentEvent = currentEvents.firstOrNull { it.eventKey == existing.eventKey }
 
@@ -670,8 +670,8 @@ class ReminderCoordinator internal constructor(
         )
         runCatching {
             val now = Instant.now()
-            val scheduleSnapshot = repository.getDirectScheduleDataSnapshot()
-            val exams = repository.getExamSchedulesSnapshot()
+            val scheduleSnapshot = repository.timetableRepository.getDirectScheduleDataSnapshot()
+            val exams = repository.examRepository.getExamSchedulesSnapshot()
             val events = buildCurrentWindowEvents(now, scheduleSnapshot, exams)
                 .filter { !it.isCancelled }
                 .sortedBy { it.startAt }
@@ -922,8 +922,8 @@ class ReminderCoordinator internal constructor(
 
     suspend fun triggerTestMealRecommendation(shuffleOffset: Int = 0): Boolean {
         val now = Instant.now()
-        val scheduleSnapshot = repository.getDirectScheduleDataSnapshot()
-        val exams = repository.getExamSchedulesSnapshot()
+        val scheduleSnapshot = repository.timetableRepository.getDirectScheduleDataSnapshot()
+        val exams = repository.examRepository.getExamSchedulesSnapshot()
         val currentEvents = buildCurrentWindowEvents(now, scheduleSnapshot, exams)
         val blocks = CampusDiningRecommender.resolveClassBlocksFromReminderEvents(
             events = currentEvents,

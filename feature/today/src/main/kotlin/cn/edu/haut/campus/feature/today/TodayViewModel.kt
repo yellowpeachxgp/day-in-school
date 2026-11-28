@@ -172,7 +172,7 @@ class TodayViewModel internal constructor(
                 kind = TodayWriteKind.DeleteLegacyOccurrenceOverride,
                 operationToken = action.writeToken,
                 write = {
-                    repository.deleteOccurrenceOverride(action.overrideId)
+                    repository.timetableRepository.deleteOccurrenceOverride(action.overrideId)
                     repository.timetableRepository.removeLegacyRestoreReviewTarget(action.overrideId)
                 },
                 onSuccess = {
@@ -190,7 +190,7 @@ class TodayViewModel internal constructor(
             is TodayUiAction.SelectCurrentTerm -> launchDurableOperation(
                 kind = TodayWriteKind.SelectCurrentTerm,
                 operationToken = action.writeToken,
-                write = { repository.selectCurrentTerm(action.termId) }
+                write = { repository.termRepository.selectCurrentTerm(action.termId) }
             )
             is TodayUiAction.LoadSnoozeOptions -> launchOperation {
                 loadSnoozeOptions(action.detailState, action.termId, freshDialogLoad = action.freshDialogLoad)
@@ -265,7 +265,7 @@ class TodayViewModel internal constructor(
                 kind = TodayWriteKind.CancelClassOccurrence,
                 operationToken = action.writeToken,
                 write = {
-                    repository.cancelClassOccurrenceOnDate(
+                    repository.timetableRepository.cancelClassOccurrenceOnDate(
                         occ = action.detailState.occurrence,
                         termId = action.termId,
                         reason = "单次停课"
@@ -392,7 +392,7 @@ class TodayViewModel internal constructor(
             kind = TodayWriteKind.RestoreCanceledOccurrence,
             operationToken = action.writeToken,
             write = {
-                val restoreResult = repository.executeRestoreCommand(command)
+                val restoreResult = repository.timetableRepository.executeRestoreCommand(command)
                 if (restoreResult.status == CampusRepository.OccurrenceCommandStatus.APPLIED &&
                     restoreResult.legacyReviewRequired
                 ) {

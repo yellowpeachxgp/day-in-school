@@ -31,8 +31,8 @@ class CampusMomentsViewModel(
 
     init {
         launchSessionCollect(repository.preferencesFlow) { value -> mutableUiState.update { it.copy(prefs = value) } }
-        launchSessionCollect(repository.coursesFlow) { value -> mutableUiState.update { it.copy(courses = value) } }
-        launchSessionCollect(repository.studentProfileFlow) { value -> mutableUiState.update { it.copy(studentProfile = value) } }
+        launchSessionCollect(repository.timetableRepository.coursesFlow) { value -> mutableUiState.update { it.copy(courses = value) } }
+        launchSessionCollect(repository.gradesRepository.studentProfileFlow) { value -> mutableUiState.update { it.copy(studentProfile = value) } }
         launchSessionCollect(repository.cloudIdentityBindingFlow) { value -> mutableUiState.update { it.copy(cloudBinding = value) } }
     }
 

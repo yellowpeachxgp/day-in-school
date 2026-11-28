@@ -111,7 +111,7 @@ class CampusRepositoryW005bCharacterizationTest {
         val notifications = mutableListOf<String>()
         repo.onScheduleOrPolicyChangedListener = { reason -> notifications += reason }
 
-        val result = repo.executeRestoreCommand(
+        val result = repo.timetableRepository.executeRestoreCommand(
             restoreCommand(
                 rows = listOf(selectedRow(before.single { it.id == source.id })),
                 moves = listOf(selectedMove(moveId, before))
@@ -135,7 +135,7 @@ class CampusRepositoryW005bCharacterizationTest {
         repo.onScheduleOrPolicyChangedListener = { reason -> notifications += reason }
         val stale = selectedRow(before.single()).copy(mutationToken = "stale-token")
 
-        val result = repo.executeRestoreCommand(restoreCommand(rows = listOf(stale)))
+        val result = repo.timetableRepository.executeRestoreCommand(restoreCommand(rows = listOf(stale)))
 
         assertEquals(CampusRepository.OccurrenceCommandStatus.CONFLICT, result.status)
         assertEquals(before, overrides())
@@ -154,7 +154,7 @@ class CampusRepositoryW005bCharacterizationTest {
         repo.occurrenceCommandWriteProgressHook = { _, _ -> throw IllegalStateException("injected restore write failure") }
 
         val outcome = runCatching {
-            repo.executeRestoreCommand(
+            repo.timetableRepository.executeRestoreCommand(
                 restoreCommand(
                     rows = listOf(selectedRow(before.single { it.id == source.id })),
                     moves = listOf(selectedMove(moveId, before))
@@ -175,7 +175,7 @@ class CampusRepositoryW005bCharacterizationTest {
         val notifications = mutableListOf<String>()
         repo.onScheduleOrPolicyChangedListener = { reason -> notifications += reason }
 
-        val result = repo.unpauseOccurrence(termId, row.id, expectedMoveId = "move_keep")
+        val result = repo.timetableRepository.unpauseOccurrence(termId, row.id, expectedMoveId = "move_keep")
 
         assertEquals(CampusRepository.OccurrenceCommandStatus.APPLIED, result.status)
         val after = overrides().single()
@@ -202,11 +202,11 @@ class CampusRepositoryW005bCharacterizationTest {
             reason = "普通停课"
         )
 
-        repo.saveOccurrenceOverride(row)
+        repo.timetableRepository.saveOccurrenceOverride(row)
         val first = overrides().single()
-        repo.saveOccurrenceOverride(row)
+        repo.timetableRepository.saveOccurrenceOverride(row)
         val second = overrides().single()
-        repo.deleteOccurrenceOverride(row.id)
+        repo.timetableRepository.deleteOccurrenceOverride(row.id)
 
         assertTrue(first.mutationToken.isNotBlank())
         assertNotEquals(first.mutationToken, second.mutationToken)

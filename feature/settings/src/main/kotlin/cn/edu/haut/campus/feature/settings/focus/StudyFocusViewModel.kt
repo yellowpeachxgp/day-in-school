@@ -53,13 +53,13 @@ class StudyFocusViewModel(
         }
         viewModelScope.launch { repository.activeFocusSessionFlow.collectLatest { value -> mutableUiState.update { it.copy(activeSession = value) } } }
         viewModelScope.launch { repository.completedFocusSessionsFlow.collectLatest { value -> mutableUiState.update { it.copy(completedSessions = value) } } }
-        viewModelScope.launch { repository.currentTermFlow.collectLatest { value -> mutableUiState.update { it.copy(currentTerm = value) } } }
-        viewModelScope.launch { repository.coursesFlow.collectLatest { value -> mutableUiState.update { it.copy(courses = value) } } }
-        viewModelScope.launch { repository.rulesFlow.collectLatest { value -> mutableUiState.update { it.copy(rules = value) } } }
-        viewModelScope.launch { repository.periodTimesFlow.collectLatest { value -> mutableUiState.update { it.copy(periodTimes = value) } } }
-        viewModelScope.launch { repository.calendarOverridesFlow.collectLatest { value -> mutableUiState.update { it.copy(calendarOverrides = value) } } }
-        viewModelScope.launch { repository.occurrenceOverridesFlow.collectLatest { value -> mutableUiState.update { it.copy(occurrenceOverrides = value) } } }
-        viewModelScope.launch { repository.buildingsFlow.collectLatest { value -> mutableUiState.update { it.copy(buildings = value) } } }
+        viewModelScope.launch { repository.termRepository.currentTermFlow.collectLatest { value -> mutableUiState.update { it.copy(currentTerm = value) } } }
+        viewModelScope.launch { repository.timetableRepository.coursesFlow.collectLatest { value -> mutableUiState.update { it.copy(courses = value) } } }
+        viewModelScope.launch { repository.timetableRepository.rulesFlow.collectLatest { value -> mutableUiState.update { it.copy(rules = value) } } }
+        viewModelScope.launch { repository.termRepository.periodTimesFlow.collectLatest { value -> mutableUiState.update { it.copy(periodTimes = value) } } }
+        viewModelScope.launch { repository.termRepository.calendarOverridesFlow.collectLatest { value -> mutableUiState.update { it.copy(calendarOverrides = value) } } }
+        viewModelScope.launch { repository.timetableRepository.occurrenceOverridesFlow.collectLatest { value -> mutableUiState.update { it.copy(occurrenceOverrides = value) } } }
+        viewModelScope.launch { repository.timetableRepository.buildingsFlow.collectLatest { value -> mutableUiState.update { it.copy(buildings = value) } } }
     }
 
     private fun startTicker() {

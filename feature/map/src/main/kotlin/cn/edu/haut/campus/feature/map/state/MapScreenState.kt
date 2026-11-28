@@ -72,10 +72,10 @@ internal fun rememberMapScreenAssembly(
     }
 
     val preferences by repository.preferencesFlow.collectAsState(initial = AppPreferencesState())
-    val rules by repository.rulesFlow.collectAsState(initial = emptyList())
-    val exams by repository.examSchedulesFlow.collectAsState(initial = emptyList())
-    val buildings by repository.buildingsFlow.collectAsState(initial = emptyList())
-    val aliases by repository.buildingAliasesFlow.collectAsState(initial = emptyList())
+    val rules by repository.timetableRepository.rulesFlow.collectAsState(initial = emptyList())
+    val exams by repository.examRepository.examSchedulesFlow.collectAsState(initial = emptyList())
+    val buildings by repository.timetableRepository.buildingsFlow.collectAsState(initial = emptyList())
+    val aliases by repository.timetableRepository.buildingAliasesFlow.collectAsState(initial = emptyList())
     val onlineRooms by repository.utilityOnlineRoomsFlow.collectAsState(initial = emptyList())
     val utilityMeters by repository.utilityMetersFlow.collectAsState(initial = emptyList())
     val utilityReadings by repository.utilityReadingsFlow.collectAsState(initial = emptyList())
@@ -824,7 +824,7 @@ internal fun rememberMapScreenAssembly(
             }
             is MapUiAction.ConfirmBuildingCandidate -> {
                 scope.launch {
-                    repository.confirmBuildingAliasForRoom(
+                    repository.timetableRepository.confirmBuildingAliasForRoom(
                         rawRoom = searchQuery,
                         buildingId = action.candidate.id,
                         activeCampusId = detectedCampus.campusId

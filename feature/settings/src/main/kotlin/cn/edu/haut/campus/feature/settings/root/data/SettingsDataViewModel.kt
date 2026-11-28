@@ -46,7 +46,7 @@ class SettingsDataViewModel(
         timetableInterchangeEnabled
     )
     override suspend fun setAutoSyncEnabled(enabled: Boolean) = repository.setAutoSyncEnabled(enabled)
-    override suspend fun setGpaPrivacyShield(enabled: Boolean) = repository.setGpaPrivacyShield(enabled)
+    override suspend fun setGpaPrivacyShield(enabled: Boolean) = repository.gradesRepository.setGpaPrivacyShield(enabled)
     override suspend fun resetOnboardingForGuide() = repository.resetOnboardingForGuide()
     override suspend fun wipeAllPersonalData() = repository.wipeAllPersonalData()
 

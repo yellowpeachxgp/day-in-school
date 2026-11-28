@@ -38,18 +38,18 @@ class SettingsHomeViewModel(
     }
 
     private fun collectFlows() {
-        launchSessionCollect(repository.studentProfileFlow) { v -> mutableUiState.update { it.copy(studentProfile = v) } }
-        launchSessionCollect(repository.termsFlow) { v -> mutableUiState.update { it.copy(terms = v) } }
-        launchSessionCollect(repository.currentTermFlow) { v -> mutableUiState.update { it.copy(currentTerm = v) } }
-        launchSessionCollect(repository.coursesFlow) { v -> mutableUiState.update { it.copy(courses = v) } }
-        launchSessionCollect(repository.rulesFlow) { v -> mutableUiState.update { it.copy(rules = v) } }
-        launchSessionCollect(repository.gradeAttemptsFlow) { v -> mutableUiState.update { it.copy(attempts = v) } }
-        launchSessionCollect(repository.periodTimesFlow) { v -> mutableUiState.update { it.copy(periodTimes = v) } }
-        launchSessionCollect(repository.calendarOverridesFlow) { v -> mutableUiState.update { it.copy(calendarOverrides = v) } }
-        launchSessionCollect(repository.occurrenceOverridesFlow) { v -> mutableUiState.update { it.copy(occurrenceOverrides = v) } }
-        launchSessionCollect(repository.buildingsFlow) { v -> mutableUiState.update { it.copy(buildings = v) } }
+        launchSessionCollect(repository.gradesRepository.studentProfileFlow) { v -> mutableUiState.update { it.copy(studentProfile = v) } }
+        launchSessionCollect(repository.termRepository.termsFlow) { v -> mutableUiState.update { it.copy(terms = v) } }
+        launchSessionCollect(repository.termRepository.currentTermFlow) { v -> mutableUiState.update { it.copy(currentTerm = v) } }
+        launchSessionCollect(repository.timetableRepository.coursesFlow) { v -> mutableUiState.update { it.copy(courses = v) } }
+        launchSessionCollect(repository.timetableRepository.rulesFlow) { v -> mutableUiState.update { it.copy(rules = v) } }
+        launchSessionCollect(repository.gradesRepository.gradeAttemptsFlow) { v -> mutableUiState.update { it.copy(attempts = v) } }
+        launchSessionCollect(repository.termRepository.periodTimesFlow) { v -> mutableUiState.update { it.copy(periodTimes = v) } }
+        launchSessionCollect(repository.termRepository.calendarOverridesFlow) { v -> mutableUiState.update { it.copy(calendarOverrides = v) } }
+        launchSessionCollect(repository.timetableRepository.occurrenceOverridesFlow) { v -> mutableUiState.update { it.copy(occurrenceOverrides = v) } }
+        launchSessionCollect(repository.timetableRepository.buildingsFlow) { v -> mutableUiState.update { it.copy(buildings = v) } }
         launchSessionCollect(repository.importAuditsFlow) { v -> mutableUiState.update { it.copy(importAudits = v) } }
-        launchSessionCollect(repository.examSchedulesFlow) { v -> mutableUiState.update { it.copy(examSchedules = v) } }
+        launchSessionCollect(repository.examRepository.examSchedulesFlow) { v -> mutableUiState.update { it.copy(examSchedules = v) } }
         launchSessionCollect(repository.preferencesFlow) { v -> mutableUiState.update { it.copy(prefs = v) } }
         launchSessionCollect(repository.activeFocusSessionFlow) { v -> mutableUiState.update { it.copy(activeFocusSession = v) } }
         launchSessionCollect(repository.completedFocusSessionsFlow) { v -> mutableUiState.update { it.copy(completedFocusSessions = v) } }
@@ -99,7 +99,7 @@ class SettingsHomeViewModel(
 
     private fun selectCurrentTerm(termId: String) {
         viewModelScope.launch {
-            repository.selectCurrentTerm(termId)
+            repository.termRepository.selectCurrentTerm(termId)
             mutableEffects.emit(SettingsHomeUiEffect.RefreshWidgets)
             val state = mutableUiState.value
             val term = state.terms.firstOrNull { it.id == termId }
@@ -112,7 +112,7 @@ class SettingsHomeViewModel(
 
     private fun saveStudentProfile(profile: StudentProfile) {
         viewModelScope.launch {
-            repository.saveStudentProfile(profile)
+            repository.gradesRepository.saveStudentProfile(profile)
             mutableUiState.update { it.copy(showEditProfileDialog = false) }
             mutableEffects.emit(SettingsHomeUiEffect.ShowFeedback("已保存个人信息。"))
         }

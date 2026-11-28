@@ -113,11 +113,11 @@ fun ImporterScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val currentTerm by repository.currentTermFlow.collectAsState(initial = null)
-    val courses by repository.coursesFlow.collectAsState(initial = emptyList())
-    val rules by repository.rulesFlow.collectAsState(initial = emptyList())
-    val periodTimes by repository.periodTimesFlow.collectAsState(initial = emptyList())
-    val unscheduledCourses by repository.unscheduledCoursesFlow.collectAsState(initial = emptyList())
+    val currentTerm by repository.termRepository.currentTermFlow.collectAsState(initial = null)
+    val courses by repository.timetableRepository.coursesFlow.collectAsState(initial = emptyList())
+    val rules by repository.timetableRepository.rulesFlow.collectAsState(initial = emptyList())
+    val periodTimes by repository.termRepository.periodTimesFlow.collectAsState(initial = emptyList())
+    val unscheduledCourses by repository.timetableRepository.unscheduledCoursesFlow.collectAsState(initial = emptyList())
     val audits by repository.importAuditsFlow.collectAsState(initial = emptyList())
     val prefs by repository.preferencesFlow.collectAsState(initial = AppPreferencesState())
 
@@ -144,7 +144,7 @@ fun ImporterScreen(
                 val parsed = TimetableInterchangeAdapter.parse(rawText)
                 val termId = currentTerm?.id ?: AcademicTermResolver.defaultTermId()
                 pendingInterchangeMeta = parsed
-                diffPreview = repository.previewCourseImportDiff(
+                diffPreview = repository.timetableRepository.previewCourseImportDiff(
                     termId = termId,
                     source = CourseSource.CSV_ICS,
                     candidates = parsed.candidates
@@ -322,7 +322,7 @@ fun ImporterScreen(
                                 if (!isSyncing && passwordInput.isBlank() && prefs.hasSavedCredentials) {
                                     scope.launch {
                                         isSyncing = true
-                                        repository.selectCurrentTerm(selectedTermId)
+                                        repository.termRepository.selectCurrentTerm(selectedTermId)
                                         statusBanner = "正在同步 $selectedTermId…"
                                         val res = repository.performDynamicAcademicSync(force = true)
                                         isSyncing = false
@@ -902,7 +902,7 @@ fun ImporterScreen(
                                                 runCatching {
                                                     val parsed = TimetableInterchangeAdapter.parse(trimmed)
                                                     pendingInterchangeMeta = parsed
-                                                    diffPreview = repository.previewCourseImportDiff(
+                                                    diffPreview = repository.timetableRepository.previewCourseImportDiff(
                                                         termId = termId,
                                                         source = CourseSource.CSV_ICS,
                                                         candidates = parsed.candidates
@@ -914,7 +914,7 @@ fun ImporterScreen(
                                             } else {
                                                 pendingInterchangeMeta = null
                                                 val candidates = HautZfsoftParser.parseCsvSchedule(csvInputText)
-                                                diffPreview = repository.previewCourseImportDiff(
+                                                diffPreview = repository.timetableRepository.previewCourseImportDiff(
                                                     termId = termId,
                                                     source = CourseSource.CSV_ICS,
                                                     candidates = candidates
@@ -1010,7 +1010,7 @@ fun ImporterScreen(
                                     )
                                     val calMeta = pendingInterchangeMeta
                                     if (calMeta != null && calMeta.hasCalendarMetadata && applyInterchangeCalendar) {
-                                        repository.applyInterchangeCalendarMetadata(
+                                        repository.termRepository.applyInterchangeCalendarMetadata(
                                             termId = preview.termId,
                                             semesterStart = calMeta.semesterStart,
                                             totalWeeks = calMeta.totalWeeks,

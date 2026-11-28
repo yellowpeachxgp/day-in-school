@@ -320,7 +320,7 @@ private class RepositoryDataFreshnessPort(
     private suspend fun academicDataFreshnessEpochMillis(
         prefs: cn.edu.haut.campus.core.database.AppPreferencesState
     ): Long? {
-        val currentTermId = repository.currentTermFlow.first()?.id ?: return null
+        val currentTermId = repository.termRepository.currentTermFlow.first()?.id ?: return null
         return resolveAcademicDataFreshnessEpochMs(
             prefs = prefs,
             currentTermId = currentTermId,

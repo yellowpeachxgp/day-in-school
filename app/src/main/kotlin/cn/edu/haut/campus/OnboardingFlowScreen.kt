@@ -1692,7 +1692,7 @@ private fun OnboardingAcademicDataSetupStep(
                 OutlinedButton(
                     onClick = {
                         scope.launch {
-                            runCatching { repository.resetToDemoSeedData() }
+                            runCatching { repository.timetableRepository.resetToDemoSeedData() }
                             repository.completeOnboarding()
                             onCompleted()
                         }

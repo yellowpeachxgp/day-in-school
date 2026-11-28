@@ -494,7 +494,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             )
         )
         repo.activateSession(1L)
-        repo.ensureSeasonalTermRolloverIfNeeded(today = java.time.LocalDate.of(2026, 10, 15))
+        repo.termRepository.ensureSeasonalTermRolloverIfNeeded(today = java.time.LocalDate.of(2026, 10, 15))
 
         assertEquals("2026-2027-1", campusDao.getCurrentTerm()?.id)
         assertEquals("2026", testDataStore.data.first()[savedXnmKey])
@@ -527,7 +527,7 @@ class BookingDispatchExclusiveClaimDaoTest {
 
         val monday = java.time.LocalDate.of(2026, 9, 7)
         // 1) Single-day room modification resolves buildingId ("莲5号202" -> "b_t5")
-        repo.saveOccurrenceOverride(
+        repo.timetableRepository.saveOccurrenceOverride(
             cn.edu.haut.campus.core.model.OccurrenceOverride(
                 id = "ov_mod_${monday}_r_test_1_2",
                 termId = activeTerm.id,
@@ -554,7 +554,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals("b_t5", afterEdit.single().buildingId)
 
         // 2) Cancel after edit replaces ov_mod_... cleanly so Loop 2 does NOT resurrect it!
-        repo.cancelClassOccurrenceOnDate(
+        repo.timetableRepository.cancelClassOccurrenceOnDate(
             occ = afterEdit.single(),
             termId = activeTerm.id,
             reason = "单次停课"
@@ -582,7 +582,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals(1, mergedBeforeCancel.size)
         assertEquals(listOf("r_test_1_2", "r_test_3_4"), mergedBeforeCancel.single().mergedRuleIds)
 
-        repo.cancelClassOccurrenceOnDate(
+        repo.timetableRepository.cancelClassOccurrenceOnDate(
             occ = mergedBeforeCancel.single(),
             termId = activeTerm.id,
             reason = "连堂停课"
@@ -960,7 +960,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         campusDao.upsertTerms(listOf(term.toEntity()))
 
         // Item #10: Backfill periods 11 & 12 without overwriting customized period 1!
-        repo.ensureExtendedPeriodTimes11To12IfNeeded()
+        repo.termRepository.ensureExtendedPeriodTimes11To12IfNeeded()
         val upgradedPeriods = campusDao.observePeriodTimes().first().map { it.toDomain() }.associateBy { it.periodNo }
         assertEquals(12, upgradedPeriods.size)
         assertEquals(java.time.LocalTime.of(8, 25), upgradedPeriods[1]?.startLocalTime)
@@ -1004,7 +1004,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         ).single()
         assertEquals(listOf("r_m1", "r_m2"), initialW2.mergedRuleIds)
 
-        repo.saveSingleDayOccurrenceEdit(
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(
             occ = initialW2,
             termId = term.id,
             newStartPeriod = 5,
@@ -1036,7 +1036,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals(0, fakeCanceledDuringActiveEdit.size)
 
         // 9b: Canceling the single-day edited 5-8节 occurrence cancels BOTH r_m1 and r_m2, and restoring brings back full 1-4节!
-        repo.cancelClassOccurrenceOnDate(editedW2List.single(), term.id, "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(editedW2List.single(), term.id, "临时停课")
         val afterCancelW2 = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
             date = tuesdayW2,
             term = term,
@@ -1076,7 +1076,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals(4, restoredW2.single().endPeriod)
 
         // 9c: Full-semester edit of merged 1-4节 to 11-12节 @ 3号教学楼3201 removes residual r_m2 and schedules cleanly at 21:15–22:50!
-        repo.saveUserMergedCourseRuleEdit(
+        repo.timetableRepository.saveUserMergedCourseRuleEdit(
             course = course,
             primaryRule = r1.copy(startPeriod = 11, endPeriod = 12, rawRoom = "3号教学楼3201"),
             mergedRuleIds = restoredW2.single().mergedRuleIds
@@ -2252,7 +2252,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         ).single()
         assertEquals(listOf("r_s1", "r_s2"), mergedW2.mergedRuleIds)
 
-        repo.saveUserMergedCourseRuleEdit(
+        repo.timetableRepository.saveUserMergedCourseRuleEdit(
             course = c1,
             primaryRule = r1.copy(startPeriod = 1, endPeriod = 4, weeks = (1..8).toSet()),
             mergedRuleIds = mergedW2.mergedRuleIds
@@ -2289,7 +2289,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         ).single()
         assertEquals(listOf("r_p1", "r_p2"), mergedW6.mergedRuleIds)
 
-        repo.saveUserMergedCourseRuleEdit(
+        repo.timetableRepository.saveUserMergedCourseRuleEdit(
             course = c2,
             primaryRule = rp1.copy(weekday = java.time.DayOfWeek.THURSDAY, startPeriod = 1, endPeriod = 4, weeks = (1..8).toSet()),
             mergedRuleIds = mergedW6.mergedRuleIds
@@ -2318,7 +2318,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals(listOf("r_c1", "r_c2"), initialChainW2.mergedRuleIds)
 
         // Step 1: Single-day edit W2 to 5-8节
-        repo.saveSingleDayOccurrenceEdit(initialChainW2, term.id, 5, 8, "5号教学楼5201")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(initialChainW2, term.id, 5, 8, "5号教学楼5201")
         val afterSingleEditW2 = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
             w2Tue,
             term,
@@ -2334,7 +2334,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // Step 2: Re-edit single-day W2 to 7-8节 -> still retains [r_c1, r_c2]!
-        repo.saveSingleDayOccurrenceEdit(afterSingleEditW2, term.id, 7, 8, "5号教学楼5202")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(afterSingleEditW2, term.id, 7, 8, "5号教学楼5202")
         val afterSecondSingleEditW2 = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
             w2Tue,
             term,
@@ -2346,7 +2346,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals(listOf("r_c1", "r_c2"), afterSecondSingleEditW2.mergedRuleIds)
 
         // Step 3: From that single-day-edited W2 occurrence, user performs FULL-SEMESTER edit to 11-12节 -> W3 MUST ONLY have 11-12节 (zero old r_c2 3-4节)!
-        repo.saveUserMergedCourseRuleEdit(
+        repo.timetableRepository.saveUserMergedCourseRuleEdit(
             course = c3,
             primaryRule = rc1.copy(startPeriod = 11, endPeriod = 12, rawRoom = "3号教学楼3201"),
             mergedRuleIds = afterSecondSingleEditW2.mergedRuleIds
@@ -2372,7 +2372,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         val initDelW2 = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
             w2Tue, term, listOf(c4), campusDao.getRulesSnapshot().map { it.toDomain() }, periodTimes
         ).single()
-        repo.saveSingleDayOccurrenceEdit(initDelW2, term.id, 5, 8, "5号教学楼5201")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(initDelW2, term.id, 5, 8, "5号教学楼5201")
         val singleEditedForDel = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
             w2Tue,
             term,
@@ -2381,7 +2381,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             periodTimes,
             occurrenceOverrides = campusDao.getOccurrenceOverridesSnapshot().map { it.toDomain() }
         ).single()
-        repo.deleteCourseScheduleRules(singleEditedForDel.mergedRuleIds)
+        repo.timetableRepository.deleteCourseScheduleRules(singleEditedForDel.mergedRuleIds)
         assertEquals(
             0,
             campusDao.getRulesSnapshot().count { it.courseId == c4.id }
@@ -2641,7 +2641,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         campusDao.upsertBuildingAliases(allAliases.map { it.toEntity() })
 
         // 1) Dormitory zone ("b_dorm_ef") MUST remain FUZZY_NEEDS_CONFIRMATION even if confirmBuildingAliasForRoom is invoked!
-        repo.confirmBuildingAliasForRoom("莲花街校区 学生宿舍F01 W111", "b_dorm_ef")
+        repo.timetableRepository.confirmBuildingAliasForRoom("莲花街校区 学生宿舍F01 W111", "b_dorm_ef")
         val afterDormConfirm = cn.edu.haut.campus.core.domain.ClassroomBuildingResolver.resolve(
             rawRoom = "莲花街校区 学生宿舍F01 W111",
             buildings = allBuildings,
@@ -2675,7 +2675,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         org.junit.Assert.assertTrue("Building b_t38 outside shortlist MUST be selectable", fuzzyOptions.orderedChoices.any { it.id == "b_t38" })
         org.junit.Assert.assertTrue("Cross-campus Songshanlu buildings MUST NOT appear in Lianhuajie options", fuzzyOptions.orderedChoices.none { it.campusId == "songshanlu" })
 
-        repo.confirmBuildingAliasForRoom("A座204", "b_t9", "lianhuajie")
+        repo.timetableRepository.confirmBuildingAliasForRoom("A座204", "b_t9", "lianhuajie")
         val afterCorrectToT9 = cn.edu.haut.campus.core.domain.ClassroomBuildingResolver.resolve(
             rawRoom = "A座204",
             buildings = allBuildings,
@@ -2702,7 +2702,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         org.junit.Assert.assertTrue(unresolvedOptions.orderedChoices.none { it.id == "b_ss_t1" })
 
         // Cross-campus confirm attempt MUST be ignored
-        repo.confirmBuildingAliasForRoom("未知专教B302", "b_ss_t1", "lianhuajie")
+        repo.timetableRepository.confirmBuildingAliasForRoom("未知专教B302", "b_ss_t1", "lianhuajie")
         val afterBlockedCrossConfirm = cn.edu.haut.campus.core.domain.ClassroomBuildingResolver.resolve(
             rawRoom = "未知专教B302",
             buildings = allBuildings,
@@ -2712,7 +2712,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals(cn.edu.haut.campus.core.model.BuildingMatchStatus.UNRESOLVED, afterBlockedCrossConfirm.status)
 
         // Valid same-campus confirm outside top-4 ("b_t38") succeeds!
-        repo.confirmBuildingAliasForRoom("未知专教B302", "b_t38", "lianhuajie")
+        repo.timetableRepository.confirmBuildingAliasForRoom("未知专教B302", "b_t38", "lianhuajie")
         val afterValidUnresolvedConfirm = cn.edu.haut.campus.core.domain.ClassroomBuildingResolver.resolve(
             rawRoom = "未知专教B302",
             buildings = allBuildings,
@@ -2768,7 +2768,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         val w8Tue = java.time.LocalDate.of(2026, 10, 20) // Week 8 Tue (unrelated override on B)
 
         // Seed an unrelated single-day override on rule B on Week 8 so we assert unrelated overrides are never lost!
-        repo.saveOccurrenceOverride(
+        repo.timetableRepository.saveOccurrenceOverride(
             cn.edu.haut.campus.core.model.OccurrenceOverride(
                 id = "ov_unrelated_B_w8",
                 termId = term.id,
@@ -2793,7 +2793,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             occurrenceOverrides = campusDao.getOccurrenceOverridesSnapshot().map { it.toDomain() }
         ).single()
         assertEquals(listOf("rule_A_1_16", "rule_B_5_16"), w6Initial.mergedRuleIds)
-        repo.saveSingleDayOccurrenceEdit(w6Initial, term.id, 5, 8, "5号教学楼5201")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(w6Initial, term.id, 5, 8, "5号教学楼5201")
 
         // Same-day repeat edit on Week 6 card still preserves [A, B]
         val w6EditedOnce = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
@@ -2805,7 +2805,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             occurrenceOverrides = campusDao.getOccurrenceOverridesSnapshot().map { it.toDomain() }
         ).single()
         assertEquals(listOf("rule_A_1_16", "rule_B_5_16"), w6EditedOnce.mergedRuleIds)
-        repo.saveSingleDayOccurrenceEdit(w6EditedOnce, term.id, 7, 8, "5号教学楼5202")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(w6EditedOnce, term.id, 7, 8, "5号教学楼5202")
 
         // Step 2 (Path A — Edit only A from Week 2): Switch to Week 2, where card has ONLY A (mergedRuleIds = [rule_A_1_16]), and edit A's classroom full-semester!
         val w2Card = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
@@ -2818,7 +2818,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         ).single()
         assertEquals(listOf("rule_A_1_16"), w2Card.mergedRuleIds)
 
-        repo.saveUserMergedCourseRuleEdit(
+        repo.timetableRepository.saveUserMergedCourseRuleEdit(
             course = course,
             primaryRule = ruleA.copy(rawRoom = "4号教学楼4205"),
             mergedRuleIds = w2Card.mergedRuleIds,
@@ -2826,7 +2826,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // Also verify master-rule edit (saveUserCourseEdit with contextDate = null) on ruleA preserves ruleB!
-        repo.saveUserCourseEdit(
+        repo.timetableRepository.saveUserCourseEdit(
             course = course,
             rule = ruleA.copy(rawRoom = "4号教学楼4205")
         )
@@ -2850,7 +2850,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals("Week 7 must have A(1-2 @ 4205) and B(3-4 @ 4102)", 2, w7Occs.size)
 
         // Step 3 (Path B — Delete only A from Week 2): Deleting w2Card ([rule_A_1_16], contextDate = w2Tue) MUST delete ONLY A, preserving B (Weeks 5..16) and B's Week 8 override!
-        repo.deleteCourseScheduleRules(w2Card.mergedRuleIds, contextDate = w2Tue)
+        repo.timetableRepository.deleteCourseScheduleRules(w2Card.mergedRuleIds, contextDate = w2Tue)
         org.junit.Assert.assertNull(campusDao.getRulesSnapshot().firstOrNull { it.id == "rule_A_1_16" })
         val bAfterWeek2Delete = campusDao.getRulesSnapshot().firstOrNull { it.id == "rule_B_5_16" }?.toDomain()
         org.junit.Assert.assertNotNull("Deleting standalone A on Week 2 MUST NOT delete companion rule B!", bAfterWeek2Delete)
@@ -2879,7 +2879,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         campusDao.deleteOccurrenceOverridesByRuleId("rule_B_5_16")
         campusDao.upsertRules(listOf(ruleA2.toEntity(), ruleB2.toEntity()))
         val w15Tue = java.time.LocalDate.of(2026, 12, 8) // Week 15 (standalone B2 outside A2's 1..12!)
-        repo.saveOccurrenceOverride(
+        repo.timetableRepository.saveOccurrenceOverride(
             cn.edu.haut.campus.core.model.OccurrenceOverride(
                 id = "ov_B2_w15",
                 termId = term.id,
@@ -2902,7 +2902,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             occurrenceOverrides = campusDao.getOccurrenceOverridesSnapshot().map { it.toDomain() }
         ).single()
         assertEquals(listOf("rule_A2_1_12", "rule_B2_5_16"), w6MergedA2B2.mergedRuleIds)
-        repo.saveSingleDayOccurrenceEdit(w6MergedA2B2, term.id, 5, 8, "5号教学楼5201")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(w6MergedA2B2, term.id, 5, 8, "5号教学楼5201")
 
         val w6SingleEditedCard = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
             date = w6Tue,
@@ -2915,7 +2915,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals(listOf("rule_A2_1_12", "rule_B2_5_16"), w6SingleEditedCard.mergedRuleIds)
 
         // Continue full-semester edit FROM Week 6 card (shortening weeks to 1..8, 11-12节, contextDate = w6Tue):
-        repo.saveUserMergedCourseRuleEdit(
+        repo.timetableRepository.saveUserMergedCourseRuleEdit(
             course = course,
             primaryRule = ruleA2.copy(startPeriod = 11, endPeriod = 12, weeks = (1..8).toSet(), rawRoom = "3号教学楼3201"),
             mergedRuleIds = w6SingleEditedCard.mergedRuleIds,
@@ -2957,9 +2957,9 @@ class BookingDispatchExclusiveClaimDaoTest {
             rules = listOf(ruleA3, ruleB3),
             periodTimes = periodTimes
         ).single()
-        repo.saveSingleDayOccurrenceEdit(w6ForDel, term.id, 5, 8, "5号教学楼5201")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(w6ForDel, term.id, 5, 8, "5号教学楼5201")
         // Even if only primary ID is passed alongside contextDate = w6Tue, w6Tue's absorbed companion rule_B3 IS included and deleted!
-        repo.deleteCourseScheduleRules(listOf("rule_A3"), contextDate = w6Tue)
+        repo.timetableRepository.deleteCourseScheduleRules(listOf("rule_A3"), contextDate = w6Tue)
         org.junit.Assert.assertNull(campusDao.getRulesSnapshot().firstOrNull { it.id == "rule_A3" })
         org.junit.Assert.assertNull(campusDao.getRulesSnapshot().firstOrNull { it.id == "rule_B3" })
     }

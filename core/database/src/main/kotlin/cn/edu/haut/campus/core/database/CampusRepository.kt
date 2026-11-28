@@ -126,7 +126,7 @@ class CampusRepository internal constructor(
         override val preferencesFlow: Flow<AppPreferencesState>
             get() = this@CampusRepository.preferencesFlow
         override val studentProfileFlow: Flow<StudentProfile?>
-            get() = this@CampusRepository.studentProfileFlow
+            get() = this@CampusRepository.gradesRepository.studentProfileFlow
 
         override suspend fun resolveValidCloudAccessToken(forceRefresh: Boolean): String =
             cloudIdentityRepository.resolveValidCloudAccessToken(forceRefresh = forceRefresh)
@@ -296,7 +296,7 @@ class CampusRepository internal constructor(
     internal suspend fun initializeForSession() {
         database.openHelper.writableDatabase
         syncOrchestrator.migrateLegacyAcademicCredentialsIfNeededForFacade()
-        ensureInitialSeedIfNeeded()
+        termRepository.ensureInitialSeedIfNeeded()
         runCatching { rescheduleActiveLocalBookingPlans() }
     }
 
@@ -365,58 +365,14 @@ class CampusRepository internal constructor(
         }
     }
 
-
     val preferencesFlow: Flow<AppPreferencesState> =
         campusServicesRepository.preferencesFlow
-
-    val studentProfileFlow: Flow<StudentProfile?> =
-        gradesRepository.studentProfileFlow
-
-    val termsFlow: Flow<List<Term>> =
-        termRepository.termsFlow
-
-    val currentTermFlow: Flow<Term?> =
-        termRepository.currentTermFlow
-
-    val periodTimesFlow: Flow<List<PeriodTime>> =
-        termRepository.periodTimesFlow
-
-    val calendarOverridesFlow: Flow<List<CalendarOverride>> =
-        termRepository.calendarOverridesFlow
-
-    val coursesFlow: Flow<List<Course>> =
-        timetableRepository.coursesFlow
-
-    val rulesFlow: Flow<List<CourseScheduleRule>> =
-        timetableRepository.rulesFlow
-
-    val occurrenceOverridesFlow: Flow<List<OccurrenceOverride>> =
-        timetableRepository.occurrenceOverridesFlow
-
-    val gradeAttemptsFlow: Flow<List<GradeAttempt>> =
-        gradesRepository.gradeAttemptsFlow
-
-    val buildingsFlow: Flow<List<Building>> =
-        timetableRepository.buildingsFlow
-
-    val buildingAliasesFlow: Flow<List<BuildingAlias>> =
-        timetableRepository.buildingAliasesFlow
 
     val widgetConfigsFlow: Flow<List<WidgetInstanceConfig>> =
         campusServicesRepository.widgetConfigsFlow
 
     val importAuditsFlow: Flow<List<ImportAudit>> =
         dao.observeImportAudits().map { list -> list.map { it.toDomain() } }
-
-    /** 学期无法自动确认、需用户重新选择学期同步核对的考试记录审计（V2 逐条修复审计）。 */
-    val examTermReviewAuditsFlow: Flow<List<ExamTermRepairAuditEntity>> =
-        examRepository.examTermReviewAuditsFlow
-
-    val examSchedulesFlow: Flow<List<ExamScheduleItem>> =
-        examRepository.examSchedulesFlow
-
-    val unscheduledCoursesFlow: Flow<List<UnscheduledAcademicCourseEntity>> =
-        timetableRepository.unscheduledCoursesFlow
 
     val activeReminderTasksFlow: Flow<List<ReminderTaskDomain>> =
         campusServicesRepository.activeReminderTasksFlow
@@ -453,152 +409,11 @@ class CampusRepository internal constructor(
         runCatching { onScheduleOrPolicyChangedListener?.invoke(reason) }
     }
 
-    suspend fun ensureInitialSeedIfNeeded() =
-        termRepository.ensureInitialSeedIfNeeded()
-
-    internal suspend fun ensureExamTermRepairV2IfNeeded() =
-        examRepository.ensureExamTermRepairV2IfNeeded()
-
-    internal suspend fun ensureExtendedPeriodTimes11To12IfNeeded() =
-        termRepository.ensureExtendedPeriodTimes11To12IfNeeded()
-
-    internal suspend fun ensureSeasonalTermRolloverIfNeeded(today: LocalDate = LocalDate.now(timeZone)) =
-        termRepository.ensureSeasonalTermRolloverIfNeeded(today)
-
     suspend fun completeOnboarding() =
         campusServicesRepository.completeOnboarding()
 
     suspend fun resetOnboardingForGuide() =
         campusServicesRepository.resetOnboardingForGuide()
-
-    suspend fun resetToDemoSeedData() =
-        timetableRepository.resetToDemoSeedData()
-
-    suspend fun ensureTermExistsAndUpdateCalendar(
-        termId: String,
-        semesterStart: LocalDate? = null,
-        totalWeeks: Int? = null,
-        setCurrent: Boolean = false
-    ) = termRepository.ensureTermExistsAndUpdateCalendar(
-        termId = termId,
-        semesterStart = semesterStart,
-        totalWeeks = totalWeeks,
-        setCurrent = setCurrent
-    )
-
-    suspend fun selectCurrentTerm(termId: String) =
-        termRepository.selectCurrentTerm(termId)
-
-    suspend fun updateTermStartDate(termId: String, newStartDate: LocalDate) =
-        termRepository.updateTermStartDate(termId, newStartDate)
-
-    suspend fun updatePeriodTime(periodTime: PeriodTime) =
-        termRepository.updatePeriodTime(periodTime)
-
-    /**
-     * 用户手动编辑课程属性与排课规则：自动标记 userModified = true，确保下次教务同步时不会静默覆盖。
-     */
-    suspend fun saveUserCourseEdit(
-        course: Course,
-        rule: CourseScheduleRule
-    ) = timetableRepository.saveUserCourseEdit(course, rule)
-
-    /**
-     * 编辑可能由多条相邻规则纵向合并的全学期排课规则；行为委托 TimetableRepository，语义不变。
-     */
-    @JvmOverloads
-    suspend fun saveUserMergedCourseRuleEdit(
-        course: Course,
-        primaryRule: CourseScheduleRule,
-        mergedRuleIds: List<String>,
-        contextDate: LocalDate? = null
-    ) = timetableRepository.saveUserMergedCourseRuleEdit(
-        course = course,
-        primaryRule = primaryRule,
-        mergedRuleIds = mergedRuleIds,
-        contextDate = contextDate
-    )
-
-    suspend fun addManualCourseWithRule(
-        termId: String,
-        name: String,
-        teacher: String?,
-        rawRoom: String,
-        weekday: DayOfWeek,
-        startPeriod: Int,
-        endPeriod: Int,
-        weeks: Set<Int>,
-        colorArgb: Long
-    ) = timetableRepository.addManualCourseWithRule(
-        termId = termId,
-        name = name,
-        teacher = teacher,
-        rawRoom = rawRoom,
-        weekday = weekday,
-        startPeriod = startPeriod,
-        endPeriod = endPeriod,
-        weeks = weeks,
-        colorArgb = colorArgb
-    )
-
-    suspend fun saveOccurrenceOverride(override: OccurrenceOverride) =
-        timetableRepository.saveOccurrenceOverride(override)
-
-    /**
-     * 对单次课程执行当日改教室/改节次；行为委托 TimetableRepository，语义不变。
-     */
-    suspend fun saveSingleDayOccurrenceEdit(
-        occ: cn.edu.haut.campus.core.model.ClassOccurrence,
-        termId: String,
-        newStartPeriod: Int,
-        newEndPeriod: Int,
-        newRoom: String,
-        reason: String = "单次调课"
-    ) = timetableRepository.saveSingleDayOccurrenceEdit(
-        occ = occ,
-        termId = termId,
-        newStartPeriod = newStartPeriod,
-        newEndPeriod = newEndPeriod,
-        newRoom = newRoom,
-        reason = reason
-    )
-
-    suspend fun resetSingleDayOccurrenceEdit(occ: cn.edu.haut.campus.core.model.ClassOccurrence) =
-        timetableRepository.resetSingleDayOccurrenceEdit(occ)
-
-    suspend fun cancelClassOccurrenceOnDate(
-        occ: cn.edu.haut.campus.core.model.ClassOccurrence,
-        termId: String,
-        reason: String = "单次停课"
-    ) = timetableRepository.cancelClassOccurrenceOnDate(
-        occ = occ,
-        termId = termId,
-        reason = reason
-    )
-
-    suspend fun rescheduleSingleOccurrenceCrossDate(
-        occ: cn.edu.haut.campus.core.model.ClassOccurrence,
-        termId: String,
-        targetDate: LocalDate,
-        newStartPeriod: Int,
-        newEndPeriod: Int,
-        newRoom: String,
-        reason: String? = null
-    ) = timetableRepository.rescheduleSingleOccurrenceCrossDate(
-        occ = occ,
-        termId = termId,
-        targetDate = targetDate,
-        newStartPeriod = newStartPeriod,
-        newEndPeriod = newEndPeriod,
-        newRoom = newRoom,
-        reason = reason
-    )
-
-    /**
-     * 通用单条覆盖删除入口；行为委托 TimetableRepository，语义不变。
-     */
-    suspend fun deleteOccurrenceOverride(overrideId: String) =
-        timetableRepository.deleteOccurrenceOverride(overrideId)
 
     /**
      * 单次「恢复上课」的结构化结果（[restoreCanceledOccurrence] 适配器返回值）：
@@ -714,165 +529,10 @@ class CampusRepository internal constructor(
     )
 
     /**
-     * 「恢复暂停」命令；行为委托 TimetableRepository，语义不变。
-     */
-    suspend fun unpauseOccurrence(
-        termId: String,
-        overrideId: String,
-        expectedMoveId: String? = null
-    ): OccurrenceCommandResult = timetableRepository.unpauseOccurrence(
-        termId = termId,
-        overrideId = overrideId,
-        expectedMoveId = expectedMoveId
-    )
-
-    /**
-     * 「撤销调课」命令；行为委托 TimetableRepository，语义不变。
-     */
-    suspend fun undoMove(
-        termId: String,
-        moveId: String
-    ): OccurrenceCommandResult = timetableRepository.undoMove(termId, moveId)
-
-    /**
-     * 「恢复规则停课」命令；行为委托 TimetableRepository，语义不变。
-     */
-    suspend fun restoreRuleCancellation(
-        termId: String,
-        ruleIds: List<String>,
-        date: LocalDate,
-        expectedMoveId: String? = null
-    ): OccurrenceCommandResult = timetableRepository.restoreRuleCancellation(
-        termId = termId,
-        ruleIds = ruleIds,
-        date = date,
-        expectedMoveId = expectedMoveId
-    )
-
-    /**
-     * 执行点击时冻结的不可变恢复命令；行为委托 TimetableRepository，语义不变。
-     */
-    suspend fun executeRestoreCommand(command: RestoreCommand): OccurrenceCommandResult =
-        timetableRepository.executeRestoreCommand(command)
-
-    /**
      * 旧兼容适配器（R5 起保守 no-op）；行为委托 TimetableRepository，语义不变。
      */
     @Deprecated(
         "模糊选择已于 R5 废止：改用 executeRestoreCommand(RestoreCommand) 提交点击时冻结的完整不可变命令"
-    )
-    suspend fun restoreCanceledOccurrence(
-        date: LocalDate,
-        ruleId: String?,
-        overrideId: String? = null,
-        mergedRuleIds: List<String> = emptyList()
-    ): OccurrenceRestoreResult = timetableRepository.restoreCanceledOccurrence(
-        date = date,
-        ruleId = ruleId,
-        overrideId = overrideId,
-        mergedRuleIds = mergedRuleIds
-    )
-
-    suspend fun deleteCourseScheduleRule(ruleId: String) =
-        timetableRepository.deleteCourseScheduleRule(ruleId)
-
-    @JvmOverloads
-    suspend fun deleteCourseScheduleRules(
-        ruleIds: List<String>,
-        contextDate: LocalDate? = null
-    ) = timetableRepository.deleteCourseScheduleRules(
-        ruleIds = ruleIds,
-        contextDate = contextDate
-    )
-
-    /**
-     * 为「时间待定」的实践环节课程设置排课时间与地点；行为委托 TimetableRepository，语义不变。
-     */
-    suspend fun scheduleUnscheduledPracticalCourse(
-        unscheduled: UnscheduledAcademicCourseEntity,
-        rawRoom: String,
-        weekday: DayOfWeek,
-        startPeriod: Int,
-        endPeriod: Int,
-        weeks: Set<Int>,
-        colorArgb: Long = 0xFF0D9488
-    ) = timetableRepository.scheduleUnscheduledPracticalCourse(
-        unscheduled = unscheduled,
-        rawRoom = rawRoom,
-        weekday = weekday,
-        startPeriod = startPeriod,
-        endPeriod = endPeriod,
-        weeks = weeks,
-        colorArgb = colorArgb
-    )
-
-    suspend fun saveCalendarOverride(override: CalendarOverride) =
-        termRepository.saveCalendarOverride(override)
-
-    suspend fun deleteCalendarOverride(id: String) =
-        termRepository.deleteCalendarOverride(id)
-
-    @JvmOverloads
-    suspend fun confirmBuildingAliasForRoom(
-        rawRoom: String,
-        buildingId: String,
-        activeCampusId: String? = null
-    ) = timetableRepository.confirmBuildingAliasForRoom(
-        rawRoom = rawRoom,
-        buildingId = buildingId,
-        activeCampusId = activeCampusId
-    )
-
-    suspend fun previewCourseImportDiff(
-        termId: String,
-        source: CourseSource,
-        candidates: List<ImportCourseCandidate>
-    ): ImportDiffPreview = timetableRepository.previewCourseImportDiff(
-        termId = termId,
-        source = source,
-        candidates = candidates
-    )
-
-    /**
-     * 确认提交课表导入结果；行为委托 TimetableRepository，语义不变。
-     */
-    suspend fun commitCourseImportDiff(
-        preview: ImportDiffPreview,
-        overwriteUserConflicts: Boolean = false,
-        setAsCurrentTerm: Boolean = true
-    ) = timetableRepository.commitCourseImportDiff(
-        preview = preview,
-        overwriteUserConflicts = overwriteUserConflicts,
-        setAsCurrentTerm = setAsCurrentTerm
-    )
-
-    suspend fun saveImportedGrades(
-        attempts: List<GradeAttempt>,
-        officialGpa: BigDecimal? = null,
-        officialNote: String? = null,
-        replaceExisting: Boolean = false
-    ) = gradesRepository.saveImportedGrades(
-        attempts = attempts,
-        officialGpa = officialGpa,
-        officialNote = officialNote,
-        replaceExisting = replaceExisting
-    )
-
-    suspend fun saveStudentProfile(profile: StudentProfile) =
-        gradesRepository.saveStudentProfile(profile)
-
-    suspend fun saveImportedExams(
-        exams: List<ExamScheduleItem>,
-        replaceExisting: Boolean = true,
-        targetTermId: String? = null,
-        targetTermComplete: Boolean = true,
-        completedTermIds: Set<String> = emptySet()
-    ) = examRepository.saveImportedExams(
-        exams = exams,
-        replaceExisting = replaceExisting,
-        targetTermId = targetTermId,
-        targetTermComplete = targetTermComplete,
-        completedTermIds = completedTermIds
     )
 
     suspend fun setAutoSyncEnabled(enabled: Boolean) =
@@ -953,9 +613,6 @@ class CampusRepository internal constructor(
         bookingId: Long? = null
     ): Result<LibrarySeatActionOutcome> =
         librarySeatRepository.executeLibrarySeatAction(action, bookingId)
-
-    suspend fun setGpaPrivacyShield(enabled: Boolean) =
-        gradesRepository.setGpaPrivacyShield(enabled)
 
     suspend fun setUseDynamicColor(enabled: Boolean) =
         campusServicesRepository.setUseDynamicColor(enabled)
@@ -1241,9 +898,6 @@ class CampusRepository internal constructor(
     suspend fun getReminderConfigSnapshot(): ReminderGlobalConfig =
         campusServicesRepository.getReminderConfigSnapshot()
 
-    suspend fun getExamSchedulesSnapshot(): List<ExamScheduleItem> =
-        examRepository.getExamSchedulesSnapshot()
-
     suspend fun getReminderEventOverridesSnapshot(): List<ReminderEventOverride> =
         campusServicesRepository.getReminderEventOverridesSnapshot()
 
@@ -1376,26 +1030,11 @@ class CampusRepository internal constructor(
     suspend fun deleteUtilityReading(readingId: String) =
         campusServicesRepository.deleteUtilityReading(readingId)
 
-    suspend fun applyInterchangeCalendarMetadata(
-        termId: String,
-        semesterStart: LocalDate?,
-        totalWeeks: Int?,
-        sectionTimes: List<PeriodTime>
-    ) = termRepository.applyInterchangeCalendarMetadata(
-        termId = termId,
-        semesterStart = semesterStart,
-        totalWeeks = totalWeeks,
-        sectionTimes = sectionTimes
-    )
-
     /**
      * 完全清除本地个人课程、成绩、导入审计、水电账号与历史、自习专注及学校网页会话（保留公开的校区建筑字典与节次模板）。
      */
     suspend fun wipeAllPersonalData() =
         profileDataWiper.wipeAllPersonalData()
-
-    suspend fun getDirectScheduleDataSnapshot(): DirectScheduleData =
-        timetableRepository.getDirectScheduleDataSnapshot()
 
     suspend fun setSelectedCampusId(campusId: String) =
         campusServicesRepository.setSelectedCampusId(campusId)
@@ -1406,7 +1045,6 @@ class CampusRepository internal constructor(
     // --- XPEACH SSO Cloud Account & Wallet Binding (Optional; Zero-SSO Local Mode Preserved) ---
     val cloudIdentityBindingFlow: Flow<CloudIdentityBindingEntity?> =
         cloudAndParcelDao.observeCloudIdentityBinding()
-
 
     /**
      * 云身份会话快照：请求开始时捕获 (profileId, cloudUserId, generation, apiBase, token subject)，
@@ -1427,7 +1065,6 @@ class CampusRepository internal constructor(
     /** 提交云委托/写回前的即时复核：切号、解绑、同号重登、换 base-url 一律视为已失效。实现已迁至 CloudIdentityRepository，门面仅委托。 */
     suspend fun isCloudIdentitySnapshotCurrent(snapshot: CloudIdentitySessionSnapshot): Boolean =
         cloudIdentityRepository.isCloudIdentitySnapshotCurrent(snapshot)
-
 
     @Volatile
     internal var cloudHttpTransportForTest: ((String, String, String?, String?, Map<String, String>) -> String)? = null
@@ -1461,7 +1098,6 @@ class CampusRepository internal constructor(
 
     suspend fun refreshXpeachWalletBalance(): Double? =
         cloudIdentityRepository.refreshXpeachWalletBalance()
-
 
     /**
      * 与 https://campus.yellowpeachxgp.com 双向同步。实现已迁至 SyncOrchestrator，门面仅立即委托。
@@ -1521,7 +1157,6 @@ class CampusRepository internal constructor(
     /** 无法证明唯一归属的升级遗留记录（待认领/本地审计专用，普通登录账号页面与同步不可见） */
     val unattributedLegacyBookingPlansFlow: Flow<List<LibraryBookingPlanEntity>> =
         libraryBookingPlanRepository.unattributedLegacyBookingPlansFlow
-
 
     val libraryBookingPlansFlow: Flow<List<LibraryBookingPlanEntity>> =
         libraryBookingPlanRepository.libraryBookingPlansFlow

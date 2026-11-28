@@ -189,19 +189,19 @@ class CampusDataVerificationRepositoryTest {
         ))
 
         // buildingsFlow：已停业餐厅被过滤，嵩山路与营业餐厅仍在
-        val flowing = repo.buildingsFlow.first()
+        val flowing = repo.timetableRepository.buildingsFlow.first()
         assertTrue(flowing.none { it.id in CampusDiningRecommender.CLOSED_CANTEEN_BUILDING_IDS })
         assertTrue(flowing.any { it.id == "b_canteen1" })
         assertTrue(flowing.any { it.id == "b_ss_t1" })
         assertTrue(flowing.none { it.name == "第二餐厅" || it.name == "第三餐厅" })
 
         // buildingAliasesFlow：已删除别名不复活
-        val aliases = repo.buildingAliasesFlow.first()
+        val aliases = repo.timetableRepository.buildingAliasesFlow.first()
         assertTrue(aliases.none { it.id == "al_cant2_a" })
         assertTrue(aliases.none { it.buildingId in CampusDiningRecommender.CLOSED_CANTEEN_BUILDING_IDS })
 
         // 课表直接快照（小组件/提醒用）：同样不得带出已停业餐厅
-        val snapshot = repo.getDirectScheduleDataSnapshot()
+        val snapshot = repo.timetableRepository.getDirectScheduleDataSnapshot()
         assertTrue(snapshot.buildings.none { it.id in CampusDiningRecommender.CLOSED_CANTEEN_BUILDING_IDS })
         assertTrue(snapshot.buildings.none { it.name == "第二餐厅" || it.name == "第三餐厅" })
         Unit
