@@ -233,6 +233,8 @@ class AndroidAiKeyStoreTest {
             maxTokens = 32
         )
         val preview = service.preview(scope, request)
+        assertEquals(endpoint, service.settingsAccess().settings(scope).endpoint)
+        assertEquals(preview.outboundMessages, service.providerPort().preview(scope, request).outboundMessages)
         val token = service.issueConsent(scope, endpoint, preview)
 
         service.saveEndpointAndKey(scope, endpoint, "rotated-android-test-key".toCharArray())

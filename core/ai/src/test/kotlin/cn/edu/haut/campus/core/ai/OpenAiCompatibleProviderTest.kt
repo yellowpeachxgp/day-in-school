@@ -38,6 +38,36 @@ class OpenAiCompatibleProviderTest {
     }
 
     @Test
+    fun transportNeverLeaksSeparatedOrInternationalPhoneForms() = runTest {
+        val variants = listOf(
+            "138-1234-5678",
+            "138 1234 5678",
+            "+8613812345678",
+            "+86 138 1234 5678",
+            "008613812345678"
+        )
+
+        variants.forEach { phone ->
+            val transport = RecordingTransport(
+                AiTransportResponse(200, """{"choices":[{"message":{"content":"完成"}}]}""")
+            )
+            val harness = Harness(transport = transport)
+            val req = AiTestFixtures.request("请发送提醒给 " + phone)
+            val preview = harness.provider.preview(AiTestFixtures.scope, req)
+            val token = harness.consentCenter.issue(AiTestFixtures.scope, AiTestFixtures.endpoint, preview)
+
+            val result = harness.provider.send(AiTestFixtures.scope, req, token)
+
+            assertTrue(result is AiResult.Success)
+            val body = transport.lastBody.orEmpty()
+            assertFalse("原形态不得进入出站请求：$phone", body.contains(phone))
+            assertFalse("归一化数字串不得进入出站请求", body.contains(phone.filter { it.isDigit() }))
+            assertTrue(body.contains("[已脱敏:手机号]"))
+            assertEquals(1, transport.calls)
+        }
+    }
+
+    @Test
     fun forgedOrMissingConsentNeverReachesTransportOrKeyMaterial() = runTest {
         val transport = RecordingTransport(AiTransportResponse(200, "{}"))
         val harness = Harness(transport = transport)
