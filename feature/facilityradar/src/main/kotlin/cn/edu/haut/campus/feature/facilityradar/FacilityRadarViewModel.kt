@@ -129,7 +129,7 @@ class FacilityRadarViewModel(
         }
     }
 
-    private fun refresh() {
+    private fun refresh(completionNotice: String? = null) {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
             mutableState.update { it.copy(status = FacilityRadarStatus.LOADING, working = true, errorMessage = null, notice = null) }
@@ -164,7 +164,7 @@ class FacilityRadarViewModel(
                             statusResult.staleness == Staleness.STALE -> FacilityRadarStatus.STALE
                             else -> FacilityRadarStatus.CONTENT
                         }
-                        publishFiltered(base, notice = if (statusResult.staleness == Staleness.STALE) "设施状态来自缓存快照，过期项仍按 TTL 显示未知" else null)
+                        publishFiltered(base, notice = completionNotice ?: if (statusResult.staleness == Staleness.STALE) "设施状态来自缓存快照，过期项仍按 TTL 显示未知" else null)
                         mutableState.value.selectedPlaceRef?.let { loadReports(it, silent = true) }
                     }
                     else -> applyCloudFailure(statusResult)
@@ -246,9 +246,9 @@ class FacilityRadarViewModel(
         )) {
             is CommunityResult.Success -> {
                 mutableState.update {
-                    it.copy(reportNote = "", detail = it.detail?.copy(correctionTargetReportId = null), notice = if (correction == null) "状态上报已提交" else "纠错已追加；原上报仍保留")
+                    it.copy(reportNote = "", detail = it.detail?.copy(correctionTargetReportId = null))
                 }
-                refresh()
+                refresh(completionNotice = if (correction == null) "状态上报已提交" else "纠错已追加；原上报仍保留")
             }
             else -> mutableState.update { it.copy(errorMessage = resultMessage(result)) }
         }
