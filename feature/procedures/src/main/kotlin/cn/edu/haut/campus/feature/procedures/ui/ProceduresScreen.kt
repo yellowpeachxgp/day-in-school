@@ -58,8 +58,8 @@ fun ProceduresScreen(
         }
     }
     state.scheduleDraft?.let { draft -> ProcedureScheduleDialog(draft, onAction) }
-    state.feedbackDraft?.let { draft -> ProcedureFeedbackDialog(draft, state, onAction) }
-    state.restartConfirmItemId?.let { itemId -> ProcedureRestartDialog(itemId, onAction) }
+    state.feedbackDraft?.let { draft -> ProcedureFeedbackDialog(draft, onAction) }
+    if (state.restartConfirmItemId != null) ProcedureRestartDialog(onAction)
 }
 
 @Composable

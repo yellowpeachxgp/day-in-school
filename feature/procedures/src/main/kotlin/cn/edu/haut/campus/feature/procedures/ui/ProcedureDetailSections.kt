@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import cn.edu.haut.campus.core.guide.GuideRunStatus
 import cn.edu.haut.campus.core.guide.GuideStepStatus
 import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DataPackContactKind
@@ -44,7 +43,6 @@ import cn.edu.haut.campus.feature.procedures.state.ProcedureQuestionUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureScheduleDraft
 import cn.edu.haut.campus.feature.procedures.state.ProcedureStepUi
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiAction
-import cn.edu.haut.campus.feature.procedures.state.ProceduresUiState
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -493,7 +491,6 @@ internal fun ProcedureScheduleDialog(
 @Composable
 internal fun ProcedureFeedbackDialog(
     draft: ProcedureFeedbackDraft,
-    state: ProceduresUiState,
     onAction: (ProceduresUiAction) -> Unit
 ) {
     AlertDialog(
@@ -557,7 +554,6 @@ internal fun ProcedureFeedbackDialog(
 
 @Composable
 internal fun ProcedureRestartDialog(
-    itemId: String,
     onAction: (ProceduresUiAction) -> Unit
 ) {
     AlertDialog(

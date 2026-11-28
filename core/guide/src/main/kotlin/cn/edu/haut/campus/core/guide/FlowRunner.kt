@@ -167,6 +167,9 @@ class FlowRunner(
         if (normalized != null && normalized.length > 500) {
             throw GuideOperationException("材料备注不能超过 500 字符")
         }
+        if (normalized != null && normalized.any { it.isISOControl() && it != '\n' && it != '\t' }) {
+            throw GuideOperationException("材料备注不能包含控制字符")
+        }
         val existing = snapshot.materialNotes[materialIndex]
         if (existing == normalized) return evaluate(guidePackage, itemId, snapshot)
         val updatedNotes = if (normalized == null) {
