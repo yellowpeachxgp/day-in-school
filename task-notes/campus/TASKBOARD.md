@@ -95,7 +95,7 @@
 | W6-02 | `:core:ui-runtime` 声明式渲染器、6 个槽位接入与插件管理页（阶段2） | Android | W6-01a | — | C22 | 已合并 | m-w602 等 | feat/cis-w6-02-ui-runtime | PR#131 | — | b2160486 | — |
 | W6-03 | 室内路网数据包与室外到室内衔接（试点 1 栋楼，#35） | Android | W1-07、W5-01 | — | C23 | 进行中 | m-w603b | feat/cis-w6-03-indoor-nav | — | — | — | 数据模型/试点数据/骨架 UI 已实现，最终门禁中 |
 | W6-04 | 一日回放与两套课表通勤对比（#44 轻量） | Android | W1-02b、W3-02 | — | C24 | 未开始 | — | — | — | — | — | — |
-| W6-05 | 官方「计算机服务社维修预约」与非官方示例插件全流程、零修改宿主与失败安全验收（阶段2） | 两仓 | W6-01a、W6-02 | — | C22 | 未开始 | — | — | — | — | — | W6-01a/02 已就绪 |
+| W6-05 | 官方「计算机服务社维修预约」与非官方示例插件全流程、零修改宿主与失败安全验收（阶段2） | 两仓 | W6-01a、W6-02 | — | C22 | 待审阅 | m-w605fin | feat/cis-w6-05-plugin-e2e | Android PR#168；cloud PR#37 | Android 272dab15；cloud d672884 | — | 复审阻断已修：示例卡≤6节点且经 campus.services policy 渲染 open_url 可点击；已 merge 最新 main（Android 7fafa2df/cloud 81258e47）contracts 匹配；零宿主证明 PASS_BIT_EQUAL/PASS_INPUTS_EQUAL、门禁全绿；SIMULATED 替代真实社团 HTTPS 报名页属 I43 字面偏离，需主代理转用户复核（晨间报告待决项） |
 
 ## 更新规则
 
