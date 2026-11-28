@@ -31,7 +31,7 @@ class DayReplayTimelineMapperTest {
     private val scope = SchoolAccountScope(
         schoolId = SchoolId("haut"),
         accountId = AccountId("tester"),
-        profileId = ProfileId("haut.tester")
+        profileId = ProfileId("haut-tester")
     )
 
     private fun provenance() = DataProvenance(
