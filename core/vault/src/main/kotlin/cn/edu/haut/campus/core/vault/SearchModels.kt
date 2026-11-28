@@ -59,7 +59,10 @@ data class SearchQuery(
     val types: Set<EntityType> = emptySet(),
     val facetEquals: Map<String, String> = emptyMap(),
     val limit: Int = 20,
-    val offset: Int = 0
+    val offset: Int = 0,
+    val termId: String? = null,
+    val atFrom: Instant? = null,
+    val atToExclusive: Instant? = null
 ) {
     init {
         require(text.length <= 512) { "搜索查询过长" }
@@ -68,6 +71,12 @@ data class SearchQuery(
         require(facetEquals.keys.all { it.matches(Regex("[A-Za-z0-9_.-]{1,64}")) }) { "搜索 facet 键非法" }
         require(facetEquals.values.all { it.length <= 256 && it.none { ch -> ch.isISOControl() || ch == '\"' || ch == '\\' } }) {
             "搜索 facet 等值过滤值非法"
+        }
+        require(termId == null || (termId.isNotBlank() && termId.length <= 256 && termId.none { it.isISOControl() })) {
+            "搜索 termId 为空、过长或含控制字符"
+        }
+        require(atFrom == null || atToExclusive == null || atFrom.isBefore(atToExclusive)) {
+            "搜索时间范围 atFrom 必须早于 atToExclusive"
         }
     }
 }

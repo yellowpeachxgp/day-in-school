@@ -125,6 +125,7 @@ import cn.edu.haut.campus.feature.grades.GradesScreen
 import cn.edu.haut.campus.feature.importer.ImporterScreen
 import cn.edu.haut.campus.feature.map.CampusMapScreen
 import cn.edu.haut.campus.feature.opportunities.OpportunitiesRoute
+import cn.edu.haut.campus.feature.search.GlobalSearchRoute
 import cn.edu.haut.campus.feature.settings.CampusCommunityScreen
 import cn.edu.haut.campus.feature.settings.CampusMomentsScreen
 import cn.edu.haut.campus.feature.settings.DormElectricityScreen
@@ -329,7 +330,8 @@ class MainActivity : ComponentActivity() {
                     "xpeach_cloud",
                     "school_center",
                     "automation",
-                    "opportunities"
+                    "opportunities",
+                    "global_search"
                 )
             ) {
                 deepLinkOverlayRoute = tab
@@ -647,6 +649,24 @@ fun HautCampusRootApp(
                     onOpenElectricity = { overlayScreen = "electricity" }
                 )
             }
+            "global_search" -> {
+                GlobalSearchRoute(
+                    activeSession = activeSession,
+                    onBack = { overlayScreen = null },
+                    onNavigateToTimetable = {
+                        overlayScreen = null
+                        currentTab = PrimaryBottomTab.TIMETABLE
+                    },
+                    onNavigateToGrades = {
+                        overlayScreen = null
+                        currentTab = PrimaryBottomTab.GRADES
+                    },
+                    onNavigateToToday = {
+                        overlayScreen = null
+                        currentTab = PrimaryBottomTab.TODAY
+                    }
+                )
+            }
             "teamtime" -> {
                 TeamTimeRoute(
                     activeSession = activeSession,
@@ -838,6 +858,7 @@ fun HautCampusRootApp(
                                 onNavigateToParcelHub = { overlayScreen = "parcel_hub" },
                                 onNavigateToXpeachCloud = { overlayScreen = "xpeach_cloud" },
                                 onNavigateToAutomation = { overlayScreen = "automation" },
+                                onNavigateToGlobalSearch = { overlayScreen = "global_search" },
                                 onNavigateToDorm = { overlayScreen = "dorm" },
                                 onNavigateToTeamTime = { overlayScreen = "teamtime" },
                                 onNavigateToOpportunities = { overlayScreen = "opportunities" },

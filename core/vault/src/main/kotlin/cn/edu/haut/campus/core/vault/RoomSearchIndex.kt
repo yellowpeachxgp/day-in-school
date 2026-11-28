@@ -209,6 +209,21 @@ class RoomSearchIndex(
             }
             fromWhere.append(")")
         }
+        query.termId?.let { termId ->
+            fromWhere.append(" AND search_docs.termId = ?")
+            args += termId
+            countArgs += termId
+        }
+        query.atFrom?.let { atFrom ->
+            fromWhere.append(" AND search_docs.atEpochMs >= ?")
+            args += atFrom.toEpochMilli()
+            countArgs += atFrom.toEpochMilli()
+        }
+        query.atToExclusive?.let { atToExclusive ->
+            fromWhere.append(" AND search_docs.atEpochMs < ?")
+            args += atToExclusive.toEpochMilli()
+            countArgs += atToExclusive.toEpochMilli()
+        }
         val candidateLimit = max((query.offset + query.limit) * 4, 100).coerceAtMost(500)
         // bm25/matchinfo 在 Android FTS4/Robolectric 组合中不是可移植能力（实测 no such function）。
         // 首版按 R01 采用确定性 SQL 顺序 + Kotlin title/alias/code/body 二级排序。
