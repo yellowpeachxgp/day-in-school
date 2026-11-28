@@ -38,7 +38,9 @@ fun SettingsHomeRouteSection(
     onNavigateToParcelHub: () -> Unit,
     onNavigateToXpeachCloud: () -> Unit,
     onNavigateToAutomation: () -> Unit,
+    onNavigateToDorm: () -> Unit,
     onNavigateToTeamTime: () -> Unit,
+    onNavigateToFacilityRadar: () -> Unit,
     onFeedback: (String) -> Unit,
     onRefreshWidgets: () -> Unit,
     onShowImportHistory: () -> Unit,
@@ -105,7 +107,9 @@ fun SettingsHomeRouteSection(
         onNavigateToParcelHub = onNavigateToParcelHub,
         onNavigateToXpeachCloud = onNavigateToXpeachCloud,
         onNavigateToAutomation = onNavigateToAutomation,
+        onNavigateToDorm = onNavigateToDorm,
         onNavigateToTeamTime = onNavigateToTeamTime,
+        onNavigateToFacilityRadar = onNavigateToFacilityRadar,
         onShowImportHistory = onShowImportHistory,
         settingsEntriesContent = settingsEntriesContent
     )
