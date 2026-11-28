@@ -106,26 +106,45 @@ class InboxShareReceiverActivity : ComponentActivity() {
                         showError("一次最多导入 " + InboxIngestDecisions.MAX_SHARED_STREAMS + " 个文件")
                         return
                     }
-                    val first = streams.first()
-                    val bytes = readBytesCapped(first)
-                    if (bytes == null) {
-                        showError("文件过大或无法读取")
-                        return
+                    var createdItems = 0
+                    var proposals = 0
+                    var duplicates = 0
+                    var failures = 0
+                    var unsupportedMime: String? = null
+                    for (uri in streams) {
+                        val mime = intent.type ?: contentResolver.getType(uri) ?: "application/octet-stream"
+                        val bytes = readBytesCapped(uri)
+                        if (bytes == null) {
+                            failures += 1
+                            continue
+                        }
+                        val outcome = if (mime == "application/pdf") {
+                            runtime.ingest.ingestPdf(bytes, InboxOrigin.SHARE_SHEET)
+                        } else if (mime.startsWith("image/")) {
+                            runtime.ingest.ingestImage(bytes, mime, InboxOrigin.SHARE_SHEET)
+                        } else {
+                            unsupportedMime = mime
+                            null
+                        }
+                        when (outcome) {
+                            is InboxIngestOutcome.Created -> {
+                                createdItems += 1
+                                proposals += outcome.proposalCount
+                            }
+                            is InboxIngestOutcome.Duplicate -> duplicates += 1
+                            is InboxIngestOutcome.ParseFailed -> createdItems += 1 // 原件已保存，可在收件箱查看
+                            is InboxIngestOutcome.Rejected -> failures += 1
+                            null -> failures += 1
+                        }
                     }
-                    val mime = intent.type ?: contentResolver.getType(first) ?: "application/octet-stream"
-                    val outcome = if (mime == "application/pdf") {
-                        runtime.ingest.ingestPdf(bytes, InboxOrigin.SHARE_SHEET)
-                    } else if (mime.startsWith("image/")) {
-                        runtime.ingest.ingestImage(bytes, mime, InboxOrigin.SHARE_SHEET)
-                    } else {
-                        null
-                    }
-                    when (outcome) {
-                        is InboxIngestOutcome.Created -> openInbox("已导入，生成 " + outcome.proposalCount + " 条待确认候选")
-                        is InboxIngestOutcome.Duplicate -> openInbox("相同内容此前已导入，未重复创建")
-                        is InboxIngestOutcome.ParseFailed -> openInbox("已保存原件；文字抽取未完成，可在收件箱查看")
-                        is InboxIngestOutcome.Rejected -> showError("无法导入：" + outcome.reasonKind)
-                        else -> showError("暂不支持该类型（" + mime + "）；支持文本、图片截图和 PDF")
+                    when {
+                        createdItems > 0 -> openInbox(
+                            "已导入 " + createdItems + " 条（" + proposals + " 条待确认候选）" +
+                                (if (duplicates > 0) "；" + duplicates + " 条重复未重复创建" else "")
+                        )
+                        duplicates > 0 -> openInbox("相同内容此前已导入，未重复创建")
+                        unsupportedMime != null -> showError("暂不支持该类型（" + unsupportedMime + "）；支持文本、图片截图和 PDF")
+                        else -> showError("文件过大或无法读取")
                     }
                 }
                 else -> showError("不支持的分享方式")
