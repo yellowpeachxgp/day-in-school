@@ -87,6 +87,7 @@ internal fun rememberMapScreenAssembly(
     var isFullScreenMap by remember(initialClassroomQuery) {
         mutableStateOf(!initialClassroomQuery.isNullOrBlank())
     }
+    var dayReplayActive by remember { mutableStateOf(false) }
     var showOfficialWebGisDialog by remember { mutableStateOf(false) }
     var showMapHospitalPharmacyDialog by remember { mutableStateOf(false) }
 
@@ -569,6 +570,8 @@ internal fun rememberMapScreenAssembly(
     val onAction: (MapUiAction) -> Unit = { action ->
         when (action) {
             is MapUiAction.SetFullScreenMap -> isFullScreenMap = action.enabled
+            MapUiAction.OpenDayReplay -> dayReplayActive = true
+            MapUiAction.CloseDayReplay -> dayReplayActive = false
             is MapUiAction.SetOfficialWebGisDialogVisible -> showOfficialWebGisDialog = action.visible
             is MapUiAction.SetHospitalPharmacyDialogVisible -> showMapHospitalPharmacyDialog = action.visible
             is MapUiAction.SetIndoorSecondaryMapVisible -> showIndoorSecondaryMap = action.visible
@@ -889,6 +892,7 @@ internal fun rememberMapScreenAssembly(
         electricityBadge = elecBadge,
         electricitySubtitle = elecSub,
         isFullScreenMap = isFullScreenMap,
+        dayReplayActive = dayReplayActive,
         showOfficialWebGisDialog = showOfficialWebGisDialog,
         showMapHospitalPharmacyDialog = showMapHospitalPharmacyDialog,
         searchQuery = searchQuery,
