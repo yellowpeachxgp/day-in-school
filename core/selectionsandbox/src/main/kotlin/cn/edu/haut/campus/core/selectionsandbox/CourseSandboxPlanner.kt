@@ -293,22 +293,28 @@ object CourseSandboxPlanner {
         for (selected in solution.selections) {
             val option = selected.option
             val match = matchByOffering[option.offeringId] ?: continue
-            for (gap in match.gaps.sortedWith(compareBy({ it.groupId }, { it.pendingCourseName }))) {
-                val remaining = remainingByGroup[gap.groupId] ?: BigDecimal.ZERO
-                if (remaining.signum() <= 0) continue
-                val estimated = minOf(option.credits, remaining)
-                result += SelectionRequirementCoverage(
-                    offeringId = option.offeringId,
-                    teachingClassId = option.id,
-                    courseName = option.courseName,
-                    groupId = gap.groupId,
-                    groupTitle = gap.groupTitle,
-                    kind = gap.kind,
-                    estimatedCredits = estimated,
-                    matchedByCode = gap.matchedByCode
-                )
-                remainingByGroup[gap.groupId] = remaining.subtract(estimated).max(BigDecimal.ZERO)
-            }
+            // 一门课只计入一个最直接缺口，避免同一学分在多个要求组重复估算；
+            // 其他候选组仍保留在 selections.requirementGaps 作为人工核对线索。
+            val gap = match.gaps.sortedWith(
+                compareByDescending<RequirementGapMatch> { it.matchedByCode }
+                    .thenByDescending { it.missingCredits }
+                    .thenBy { it.groupId }
+                    .thenBy { it.pendingCourseName }
+            ).firstOrNull() ?: continue
+            val remaining = remainingByGroup[gap.groupId] ?: BigDecimal.ZERO
+            if (remaining.signum() <= 0) continue
+            val estimated = minOf(option.credits, remaining)
+            result += SelectionRequirementCoverage(
+                offeringId = option.offeringId,
+                teachingClassId = option.id,
+                courseName = option.courseName,
+                groupId = gap.groupId,
+                groupTitle = gap.groupTitle,
+                kind = gap.kind,
+                estimatedCredits = estimated,
+                matchedByCode = gap.matchedByCode
+            )
+            remainingByGroup[gap.groupId] = remaining.subtract(estimated).max(BigDecimal.ZERO)
         }
         return result
     }

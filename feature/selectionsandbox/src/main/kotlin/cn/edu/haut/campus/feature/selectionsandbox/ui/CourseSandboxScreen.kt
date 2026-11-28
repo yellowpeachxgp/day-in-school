@@ -86,6 +86,14 @@ private fun SandboxContent(state: CourseSandboxUiState, onAction: (CourseSandbox
         )
     }
     SummaryCard(state)
+    if (state.status == CourseSandboxStatus.EMPTY) {
+        Card {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("暂无可求解的选课目录", style = MaterialTheme.typography.titleMedium)
+                Text("导入或同步候选教学班后才能求解；已保存的本地草稿不会被自动提交。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
     ConstraintEditorCard(state, onAction)
     DraftEvidenceCard(state)
     if (state.generatedPlans.isNotEmpty()) GeneratedPlansCard(state, onAction)
