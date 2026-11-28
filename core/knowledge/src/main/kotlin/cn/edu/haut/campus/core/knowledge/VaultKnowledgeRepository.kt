@@ -240,6 +240,20 @@ class VaultKnowledgeRepository internal constructor(
         return withoutRedundantMetadata.distinctBy { listOf(it.materialId, it.pageIndex, it.lineIndex).joinToString("/") }.take(limit)
     }
 
+    override suspend fun readExtractionLines(
+        scope: SchoolAccountScope,
+        materialId: String,
+        pageIndex: Int?
+    ): List<KnowledgeTextLine> {
+        requireScope(scope)
+        require(pageIndex == null || pageIndex >= 0) { "pageIndex 不能为负" }
+        val material = getMaterial(scope, materialId) ?: return emptyList()
+        val extraction = material.extraction ?: return emptyList()
+        return readExtractionLines(extraction.blobId)
+            .filter { pageIndex == null || it.pageIndex == pageIndex }
+            .sortedWith(compareBy<KnowledgeTextLine> { it.pageIndex }.thenBy { it.lineIndex })
+    }
+
     override suspend fun setExtractionConfirmed(
         scope: SchoolAccountScope,
         materialId: String,

@@ -25,6 +25,16 @@ interface KnowledgeRepository : AutoCloseable {
         limit: Int = 20
     ): List<KnowledgeSearchHit>
 
+    /**
+     * 读取某份资料已归档抽取文本的行级 payload，供问答证据扩展与原文回溯使用。
+     * 返回行保持零基 pageIndex/lineIndex；pageIndex 非空时只返回该页。没有抽取结果或资料不存在时返回空列表。
+     */
+    suspend fun readExtractionLines(
+        scope: SchoolAccountScope,
+        materialId: String,
+        pageIndex: Int? = null
+    ): List<KnowledgeTextLine>
+
     suspend fun setExtractionConfirmed(
         scope: SchoolAccountScope,
         materialId: String,

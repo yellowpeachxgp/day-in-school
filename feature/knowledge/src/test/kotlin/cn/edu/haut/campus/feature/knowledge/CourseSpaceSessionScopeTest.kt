@@ -9,6 +9,7 @@ import cn.edu.haut.campus.core.knowledge.CourseMaterial
 import cn.edu.haut.campus.core.knowledge.KnowledgeExportSummary
 import cn.edu.haut.campus.core.knowledge.KnowledgeRepository
 import cn.edu.haut.campus.core.knowledge.KnowledgeSearchHit
+import cn.edu.haut.campus.core.knowledge.KnowledgeTextLine
 import cn.edu.haut.campus.core.knowledge.ReviewTask
 import cn.edu.haut.campus.core.knowledge.ReviewTaskState
 import cn.edu.haut.campus.core.model.AccountId
@@ -165,6 +166,12 @@ class CourseSpaceSessionScopeTest {
             teachingWeek: Int?,
             limit: Int
         ): List<KnowledgeSearchHit> = emptyList()
+
+        override suspend fun readExtractionLines(
+            scope: SchoolAccountScope,
+            materialId: String,
+            pageIndex: Int?
+        ): List<KnowledgeTextLine> = emptyList()
 
         override suspend fun setExtractionConfirmed(
             scope: SchoolAccountScope,
