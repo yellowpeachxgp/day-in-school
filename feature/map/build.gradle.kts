@@ -57,6 +57,7 @@ roborazzi {
 
 dependencies {
     api(project(":core:model"))
+    implementation(project(":core:campus-graph"))
     api(project(":core:domain"))
     api(project(":core:database"))
     api(project(":core:location"))
