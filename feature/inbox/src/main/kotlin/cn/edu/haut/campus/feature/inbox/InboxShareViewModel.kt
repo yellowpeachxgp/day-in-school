@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionState
+import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.inbox.android.InboxRuntime
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import kotlinx.coroutines.CancellationException
@@ -58,7 +59,7 @@ internal class InboxShareViewModel(application: Application) : AndroidViewModel(
                 val waitingForRestore = atDelivery is AccountSessionState.Loading
                 val restored = if (waitingForRestore) sessions.awaitInitialRestore() else atDelivery
                 when (restored) {
-                    is AccountSessionState.Ready -> importInto(restored, incoming, waitingForRestore)
+                    is AccountSessionState.Ready -> importInto(restored.active, incoming, waitingForRestore)
                     is AccountSessionState.Switching -> close(SESSION_CHANGED)
                     is AccountSessionState.Failure -> close("身份恢复失败，请打开应用重试后重新分享")
                     AccountSessionState.Loading -> close("无法确认本次分享的身份")
@@ -71,8 +72,7 @@ internal class InboxShareViewModel(application: Application) : AndroidViewModel(
         }
     }
 
-    private suspend fun importInto(ready: AccountSessionState.Ready, intent: Intent, waitedForRestore: Boolean) {
-        val active = ready.active
+    private suspend fun importInto(active: ActiveSession, intent: Intent, waitedForRestore: Boolean) {
         if (sessions.currentSnapshot() !== active) {
             close(SESSION_CHANGED)
             return
@@ -88,7 +88,9 @@ internal class InboxShareViewModel(application: Application) : AndroidViewModel(
         mutableState.value = InboxShareState.Processing("正在导入…")
         coroutineScope {
             val work = async(start = CoroutineStart.LAZY) {
-                if (!ready.hasSavedProfile && !active.repository.campusServicesRepository.preferencesFlow.first().hasCompletedOnboarding) {
+                // 自动建档和旧库迁移都只恢复存储。分享以当次 Profile 持久保存的配置确认作为准入。
+                val preferences = active.repository.campusServicesRepository.preferencesFlow.first()
+                if (!preferences.hasCompletedOnboarding) {
                     close("请先打开应用设置身份，再重新分享")
                     return@async
                 }
