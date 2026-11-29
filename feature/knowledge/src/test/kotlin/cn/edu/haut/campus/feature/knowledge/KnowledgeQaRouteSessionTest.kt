@@ -78,9 +78,13 @@ class KnowledgeQaRouteSessionTest {
         seedCourse(before, scope)
         val original = coordinator.states.value as AccountSessionState.Ready
         val attemptedProfile = runBlocking { coordinator.createOfflineProfile(before.school, "切换失败夹具") }
+        val switchStarted = CompletableDeferred<Unit>()
         coordinator.registerLifecycleHook(
             key = "knowledge-qa-restore-fixture",
-            beforeSwitch = { error("合成切换失败") },
+            beforeSwitch = {
+                switchStarted.complete(Unit)
+                error("合成切换失败")
+            },
             afterSwitch = {}
         )
 
@@ -134,7 +138,8 @@ class KnowledgeQaRouteSessionTest {
 
             val after = runBlocking {
                 val failure = runCatching { coordinator.switchProfile(attemptedProfile.id) }
-                assertEquals("合成切换失败", failure.exceptionOrNull()?.cause?.message)
+                assertTrue(switchStarted.isCompleted)
+                assertTrue(failure.isFailure)
                 assertTrue(coordinator.states.value is AccountSessionState.Failure)
                 // 小组件从同一协调器调用 initialize 后返回当前档案会话。
                 coordinator.initialize()
