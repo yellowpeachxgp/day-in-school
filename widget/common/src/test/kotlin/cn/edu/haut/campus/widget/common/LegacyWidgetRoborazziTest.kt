@@ -61,6 +61,7 @@ class LegacyWidgetRoborazziTest {
     private val fixture = WidgetScheduleFixture
     private val mondayHeader = "09月07日 周一 · 第 1 教学周"
     private lateinit var activity: ActivityController<Activity>
+    private var snapshotElapsedRealtime = 0L
 
     @After
     fun closeHost() {
@@ -219,10 +220,11 @@ class LegacyWidgetRoborazziTest {
 
         val session = AccountSessionCoordinator.getInstance(context).initialize()
         val config = fixture.config.copy(widgetType = type)
+        snapshotElapsedRealtime = SystemClock.elapsedRealtime()
         Shadow.extract<FixedWidgetScheduleShadow>(ScheduleSnapshotUseCase).snapshot = fixture.compose(
             data = data,
             now = now,
-            elapsedRealtime = SystemClock.elapsedRealtime(),
+            elapsedRealtime = snapshotElapsedRealtime,
             config = config,
             profileId = session.profileId,
             generation = session.generation
@@ -264,7 +266,7 @@ class LegacyWidgetRoborazziTest {
         assertText(id, text)
         val countdown = findViewById<Chronometer>(id)
         assertTrue(countdown.isCountDown)
-        assertEquals(SystemClock.elapsedRealtime() + Duration.ofMinutes(minutes).toMillis(), countdown.base)
+        assertEquals(snapshotElapsedRealtime + Duration.ofMinutes(minutes).toMillis(), countdown.base)
     }
 
     private fun View.captureWidget() {
