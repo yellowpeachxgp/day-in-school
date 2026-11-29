@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.teamtime
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -56,13 +57,13 @@ class TeamTimeGroupControlsTest {
         val port = SyntheticMembership("study", failFirstJoin = true)
         launch(port, selected = false)
         compose.onNodeWithText("邀请码加入").performScrollTo().performClick()
-        compose.onNode(hasSetTextAction()).performTextReplacement("Synthetic_84g9xQ")
+        compose.onNode(hasSetTextAction() and hasText("邀请码")).performScrollTo().performTextReplacement("Synthetic_84g9xQ")
         compose.onNodeWithText("加入").performScrollTo().performClick()
         compose.onNodeWithText("邀请码已过期", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("group-panel").captureRoboImage()
         assertNull(enteredGroup)
 
-        compose.onNode(hasSetTextAction()).performTextReplacement("Synthetic_84g9xR")
+        compose.onNode(hasSetTextAction() and hasText("邀请码")).performScrollTo().performTextReplacement("Synthetic_84g9xR")
         compose.onNodeWithText("加入").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(port.id, enteredGroup) }
     }
@@ -95,7 +96,7 @@ class TeamTimeGroupControlsTest {
         val port = SyntheticMembership("dorm")
         launch(port, selected = false)
         compose.onNodeWithText("邀请码加入").performScrollTo().performClick()
-        compose.onNode(hasSetTextAction()).performTextReplacement("Synthetic_84g9xQ")
+        compose.onNode(hasSetTextAction() and hasText("邀请码")).performScrollTo().performTextReplacement("Synthetic_84g9xQ")
         compose.onNodeWithText("加入").performScrollTo().performClick()
         compose.onNodeWithText("请到", substring = true).performScrollTo().assertIsDisplayed()
         compose.runOnIdle { assertNull(enteredGroup) }
