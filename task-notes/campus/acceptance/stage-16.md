@@ -56,3 +56,40 @@ Android 首轮第 1 遍 3,190 项 Gradle 任务，执行 1,831 项、缓存 1,35
 ## 托管历史
 
 Android 旧实际主线 `992d7b3cf3f9c3662a85d4bdc4a5d79d9400e4d5` 的托管首轮 `46278932957` 保留失败记录。`DegreeViewModelTest.overrideRequiresReason` 未通过，后续截图、Lint 与 APK 步骤跳过。Cloud 冻结点 `7143168400a9614dcae87c11346c8e0ddfa61919` 的首次实际主线推送托管 `46278660466` 通过。 [Android 旧首败](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46278932957/attempts/1) · [Cloud 现首轮](https://github.com/yellowpeachxgp/cloud-in-school/actions/runs/46278660466/attempts/1)
+
+### Android 正式主线首次托管
+
+实际 `main` 推送 `46284211835` 的 attempt 1 对应 `1cd8568946c1e1642105d8be0605e09d94958d5e`。首次结论为 `success`，完成时间 2026-11-29T16:43:04Z。 [主线首轮](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46284211835/attempts/1)
+
+| 作业 | 名称 | 结果 | 失败或跳过步骤 |
+|---|---|---|---|
+| `141413028611` | 全模块单元测试、Lint 与 APK 构建 | success | — |
+| `141413028738` | 核对 Cloud 实际 handler 报价与错误契约 | success | — |
+| `141413028880` | 架构护栏（依赖方向与文件行数） | success | — |
+
+Android 首轮单测、Roborazzi、Debug/Release Lint 和双 APK 均实际完成。旧主线首败和候选列车维持各自原有的证据记录。
+
+## C11 同 SHA 无缓存复验
+
+原件归档后运行 `cis-gate day-in-school acc/cis-stage-16 quick :feature:degree :core:degree :core:database :feature:grades`，使用单工作线程、关闭 Gradle 缓存并开启 Roborazzi 比对。16:33:59 UTC 开始，172 秒退出 0。211 项 Gradle 任务全部实际执行，四个测试模块合计 325 项通过，无失败、错误或跳过。
+
+| 检查 | 实跑结果 |
+|---|---|
+| `:feature:degree` | `DegreeViewModelTest` 6 项与 `DegreeScreenTextTest` 2 项全部实跑。`overrideRequiresReason` 验证空理由拒绝、有效理由记录。撤销用例检查撤销通知和记录。 |
+| `:core:degree` | `VaultDegreeRepositoryTest` 12 项与 `GatewayPlanAdapterTest` 1 项通过，涵盖内存 Room 方案导入激活、使用合成成绩的审计、重修去重、人工认定日记和撤销恢复自动匹配。 |
+| `:core:database` | 成绩写入用例 `gradeImportUsesNestedWriteBoundaryAndCoversReplacedRows` 实跑通过。校验导入记录覆盖旧成绩及写入边界。 |
+| `:feature:grades` | `GradesScreenRoborazziTest` 12 张整图实际比对全部匹配。 |
+
+原始回执归档 `campus://artifacts/cis-stage-16/1cd8568946c1e1642105d8be0605e09d94958d5e/c11-quick/`，含 52 份 JUnit XML、12 张成绩页基线、Roborazzi 汇总与命令日志。成绩页内容图 `campus://artifacts/cis-stage-16/1cd8568946c1e1642105d8be0605e09d94958d5e/c11-quick/build/feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesScreenRoborazziTest.contentGolden.png`，比对原件 `campus://artifacts/cis-stage-16/1cd8568946c1e1642105d8be0605e09d94958d5e/c11-quick/build/feature/grades/build/test-results/roborazzi/debug/results-summary.json`。该图仅作成绩输入侧的参考。
+
+C11 部分通过。现有 ViewModel、Room、合成成绩审计、依据文案与提示值均有可重放证据。App 入口、从 App 导入培养方案及成绩到完整毕业审计的整条流程、毕业页专属对照图仍待验。未使用真实校方账号、成绩或账务。
+
+## 冻结点扫描与验后回读
+
+Android 工作树 `secrets` 于 16:37:07 UTC 开始，7 秒实际退出 0。扫描 1701 个文件，0 发现、0 警告。结果在 `campus://artifacts/cis-stage-16/1cd8568946c1e1642105d8be0605e09d94958d5e/secrets/`。
+
+2026-11-29T16:37:05Z 双仓 GitHub 与开发机 `main` 仍为冻结对。移动报告 ref 前，开发机两仓验收分支也分别回读为冻结 SHA。首轮和定向原件目录权限为 0700，核对原件无组或其他访问权限。
+
+## 阶段结论
+
+独立现场门禁及两仓正式主线托管首轮通过。C11 保留部分覆盖，等待完整 App 串联与专属图。阶段交叉复核待安排，范围为 §12.8。
