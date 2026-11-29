@@ -32,6 +32,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +51,7 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 import org.xmlpull.v1.XmlPullParser
 import java.time.DayOfWeek
 import java.time.Duration
+import java.time.LocalTime
 import java.time.ZonedDateTime
 
 @RunWith(RobolectricTestRunner::class)
@@ -65,6 +67,8 @@ class LegacyWidgetRoborazziTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private val fixture = WidgetScheduleFixture
     private val mondayHeader = "09月07日 周一 · 第 1 教学周"
+    private val inClassTime = fixture.beforeClasses.withHour(10).withMinute(20)
+    private val afterClasses = fixture.beforeClasses.with(LocalTime.of(20, 0))
     private lateinit var activity: ActivityController<Activity>
     private var snapshotElapsedRealtime = 0L
 
@@ -77,11 +81,7 @@ class LegacyWidgetRoborazziTest {
     fun todayUpcomingAndTwoFollowingCourses() {
         val root = renderToday()
         root.assertText(TodayR.id.tv_today_header, mondayHeader)
-        root.assertText(TodayR.id.tv_focus_title, "高等数学A")
-        root.assertText(TodayR.id.tv_focus_status, "下一节课")
-        root.assertText(TodayR.id.tv_focus_time, "08:00–09:40")
-        root.assertText(TodayR.id.tv_focus_meta, "3号教学楼 3101 · 1-2节")
-        root.assertCountdown(TodayR.id.chronometer_today, "上课 30:00", minutes = 30)
+        root.assertUpcomingTodayFocus()
         assertEquals(View.VISIBLE, root.findViewById<View>(TodayR.id.layout_subsequent).visibility)
         root.assertText(TodayR.id.tv_sub_1, "08:55 大学物理B")
         root.assertText(TodayR.id.tv_sub_1_room, "3号教学楼 3101 · 2-3节")
@@ -169,7 +169,7 @@ class LegacyWidgetRoborazziTest {
 
     @Test
     fun nextClassInProgressCountsDownToEnd() {
-        val root = renderNextClass(now = fixture.beforeClasses.withHour(10).withMinute(20))
+        val root = renderNextClass(now = inClassTime)
         root.assertText(NextClassR.id.tv_week_tag, "第1周")
         root.assertText(NextClassR.id.tv_status_badge, "正在上课")
         root.assertText(NextClassR.id.tv_course_name, "大学物理B")
@@ -193,6 +193,11 @@ class LegacyWidgetRoborazziTest {
     @Test
     fun todayAt144DpHeight() {
         val root = renderToday(heightDp = 144)
+        root.assertUpcomingTodayFocus()
+        root.assertText(TodayR.id.tv_sub_1, "08:55 大学物理B")
+        root.assertText(TodayR.id.tv_sub_1_room, "3号教学楼 3101 · 2-3节")
+        root.assertText(TodayR.id.tv_sub_2, "10:10 离散数学C")
+        root.assertText(TodayR.id.tv_sub_2_room, "3号教学楼 3101 · 3-4节")
         root.inspectLabels(
             TodayR.id.tv_focus_title, TodayR.id.tv_focus_time, TodayR.id.tv_focus_meta,
             TodayR.id.chronometer_today, TodayR.id.tv_sub_1_room, TodayR.id.tv_sub_2_room
@@ -202,9 +207,12 @@ class LegacyWidgetRoborazziTest {
 
     @Test
     fun todayAtDeclaredMinimum() {
-        val (width, height) = declaredMinimum(TodayR.xml.widget_today_info)
-        assertEquals(180 to 110, width to height)
-        val root = renderToday(widthDp = width, heightDp = height)
+        val root = renderMinimumToday()
+        root.assertText(TodayR.id.tv_today_header, "09/07 周一")
+        root.assertUpcomingTodayFocus()
+        assertEquals(View.GONE, root.findViewById<View>(TodayR.id.layout_subsequent).visibility)
+        assertTrue(root.hasOnClickListeners())
+        assertTrue(root.findViewById<View>(TodayR.id.tv_focus_meta).hasOnClickListeners())
         root.inspectLabels(
             TodayR.id.tv_focus_title, TodayR.id.tv_focus_time, TodayR.id.tv_focus_meta,
             TodayR.id.chronometer_today
@@ -213,10 +221,64 @@ class LegacyWidgetRoborazziTest {
     }
 
     @Test
+    fun todayMinimumAfterClassesKeepsNextTeachingDay() {
+        val root = renderMinimumToday(now = afterClasses)
+        root.assertText(TodayR.id.tv_focus_status, "今日结课")
+        root.assertText(TodayR.id.tv_focus_title, "今日 3 节课已结束")
+        root.assertText(TodayR.id.tv_focus_meta, "下次课：09月14日 08:00")
+        root.assertHidden(TodayR.id.chronometer_today)
+        root.captureWidget()
+    }
+
+    @Test
+    fun todayMinimumWithoutPeriodsKeepsPeriodRange() {
+        val root = renderMinimumToday(data = fixture.data(periodTimes = emptyList()))
+        root.assertText(TodayR.id.tv_focus_title, "高等数学A")
+        root.assertText(TodayR.id.tv_focus_status, "作息待设")
+        root.assertText(TodayR.id.tv_focus_time, "1-2节")
+        root.assertText(TodayR.id.tv_focus_meta, "3号教学楼 3101 · 1-2节")
+        root.assertHidden(TodayR.id.chronometer_today)
+    }
+
+    @Test
+    fun todayMinimumWithoutImportKeepsEntry() {
+        val root = renderMinimumToday(data = fixture.data(rules = emptyList()))
+        root.assertText(TodayR.id.tv_focus_status, "未同步")
+        root.assertText(TodayR.id.tv_focus_title, "点击导入本学期课表")
+        root.assertText(TodayR.id.tv_focus_meta, "同步教务课表和考试")
+        assertTrue(root.hasOnClickListeners())
+        root.assertHidden(TodayR.id.chronometer_today)
+    }
+
+    @Test
+    fun todayRestoresPaddingOnReapplyAfterGrow() {
+        val root = renderMinimumToday()
+        val widgetView = root.parent as AppWidgetHostView
+        val id = fixture.config.appWidgetId
+        val manager = AppWidgetManager.getInstance(context)
+        val density = context.resources.displayMetrics.density
+        val outerWidth = 360 + (widgetView.paddingLeft + widgetView.paddingRight) / density
+        val outerHeight = 168 + (widgetView.paddingTop + widgetView.paddingBottom) / density
+        widgetView.updateAppWidgetSize(Bundle(), listOf(SizeF(outerWidth, outerHeight)))
+        runBlocking {
+            TodayAppWidgetProvider.updateWidget(context, manager, id, manager.getAppWidgetOptions(id))
+        }
+
+        assertSame(root, shadowOf(manager).getViewFor(id))
+        assertEquals((13 * density).toInt(), root.paddingLeft)
+        assertEquals((13 * density).toInt(), root.paddingTop)
+        assertEquals(View.VISIBLE, root.findViewById<View>(TodayR.id.layout_subsequent).visibility)
+        assertEquals(mondayHeader, root.findViewById<TextView>(TodayR.id.tv_today_header).text.toString())
+    }
+
+    @Test
     fun nextClassAt144DpHeight() {
-        val root = renderNextClass(
-            now = fixture.beforeClasses.withHour(10).withMinute(20), widthDp = 174, heightDp = 144
-        )
+        val root = renderNextClass(now = inClassTime, widthDp = 174, heightDp = 144)
+        root.assertText(NextClassR.id.tv_status_badge, "正在上课")
+        root.assertText(NextClassR.id.tv_course_name, "大学物理B")
+        root.assertText(NextClassR.id.tv_time_range, "08:55–10:55 · 2-3节")
+        root.assertText(NextClassR.id.tv_room_and_teacher, "3号教学楼 3101")
+        root.assertCountdown(NextClassR.id.chronometer_countdown, "剩 35:00", minutes = 35)
         root.inspectLabels(
             NextClassR.id.tv_course_name, NextClassR.id.tv_time_range,
             NextClassR.id.chronometer_countdown, NextClassR.id.tv_room_and_teacher
@@ -226,16 +288,88 @@ class LegacyWidgetRoborazziTest {
 
     @Test
     fun nextClassAtDeclaredMinimum() {
-        val (width, height) = declaredMinimum(NextClassR.xml.widget_next_class_info)
-        assertEquals(110 to 110, width to height)
-        val root = renderNextClass(
-            now = fixture.beforeClasses.withHour(10).withMinute(20), widthDp = width, heightDp = height
-        )
+        val root = renderMinimumNextClass(now = inClassTime)
+        root.assertText(NextClassR.id.tv_status_badge, "课中")
+        root.assertText(NextClassR.id.tv_course_name, "大学物理B")
+        root.assertText(NextClassR.id.tv_time_range, "08:55–10:55")
+        root.assertText(NextClassR.id.tv_room_and_teacher, "3教3101")
+        root.assertCountdown(NextClassR.id.chronometer_countdown, "剩 35:00", minutes = 35)
+        assertTrue(root.hasOnClickListeners())
+        assertTrue(root.findViewById<View>(NextClassR.id.layout_room_bar).hasOnClickListeners())
         root.inspectLabels(
             NextClassR.id.tv_course_name, NextClassR.id.tv_time_range,
             NextClassR.id.chronometer_countdown, NextClassR.id.tv_room_and_teacher
         )
         root.captureWidget()
+    }
+
+    @Test
+    fun nextClassMinimumUpcomingKeepsHourCountdown() {
+        val root = renderMinimumNextClass(now = fixture.beforeClasses.minusHours(1))
+        root.assertText(NextClassR.id.tv_status_badge, "待上课")
+        root.assertText(NextClassR.id.tv_course_name, "高等数学A")
+        root.assertText(NextClassR.id.tv_time_range, "08:00–09:40")
+        root.assertCountdown(NextClassR.id.chronometer_countdown, "距 1:30:00", minutes = 90)
+    }
+
+    @Test
+    fun nextClassMinimumAfterClassesKeepsNextTeachingDay() {
+        val root = renderMinimumNextClass(now = afterClasses)
+        root.assertText(NextClassR.id.tv_status_badge, "今日结课")
+        root.assertText(NextClassR.id.tv_course_name, "高等数学A")
+        root.assertText(NextClassR.id.tv_time_range, "09/14 08:00")
+        root.assertText(NextClassR.id.tv_room_and_teacher, "3教3101")
+        root.assertHidden(NextClassR.id.chronometer_countdown)
+        root.captureWidget()
+    }
+
+    @Test
+    fun nextClassMinimumWithoutPeriodsKeepsPeriodRange() {
+        val root = renderMinimumNextClass(data = fixture.data(periodTimes = emptyList()))
+        root.assertText(NextClassR.id.tv_course_name, "高等数学A")
+        root.assertText(NextClassR.id.tv_time_range, "1-2节 · 作息待设")
+        root.assertText(NextClassR.id.tv_room_and_teacher, "3教3101")
+        root.assertHidden(NextClassR.id.chronometer_countdown)
+        root.captureWidget()
+    }
+
+    @Test
+    fun nextClassMinimumPrivacyHidesCourseAndRoom() {
+        val root = renderMinimumNextClass(now = inClassTime, privacyMode = true)
+        root.assertText(NextClassR.id.tv_course_name, "课程已隐藏")
+        root.assertText(NextClassR.id.tv_room_and_teacher, "地点已隐藏")
+        root.assertCountdown(NextClassR.id.chronometer_countdown, "剩 35:00", minutes = 35)
+    }
+
+    private fun View.assertUpcomingTodayFocus() {
+        assertText(TodayR.id.tv_focus_title, "高等数学A")
+        assertText(TodayR.id.tv_focus_status, "下一节课")
+        assertText(TodayR.id.tv_focus_time, "08:00–09:40")
+        assertText(TodayR.id.tv_focus_meta, "3号教学楼 3101 · 1-2节")
+        assertCountdown(TodayR.id.chronometer_today, "上课 30:00", minutes = 30)
+    }
+
+    private fun View.assertHidden(id: Int) {
+        assertEquals(View.GONE, findViewById<View>(id).visibility)
+    }
+
+    private fun renderMinimumToday(
+        data: DirectScheduleData = fixture.data(),
+        now: ZonedDateTime = fixture.beforeClasses
+    ): View {
+        val (width, height) = declaredMinimum(TodayR.xml.widget_today_info)
+        assertEquals(180 to 110, width to height)
+        return renderToday(data, now, width, height)
+    }
+
+    private fun renderMinimumNextClass(
+        data: DirectScheduleData = fixture.data(),
+        now: ZonedDateTime = fixture.beforeClasses,
+        privacyMode: Boolean = false
+    ): View {
+        val (width, height) = declaredMinimum(NextClassR.xml.widget_next_class_info)
+        assertEquals(110 to 110, width to height)
+        return renderNextClass(data, now, width, height, privacyMode)
     }
 
     private fun declaredMinimum(resource: Int): Pair<Int, Int> {
@@ -302,9 +436,10 @@ class LegacyWidgetRoborazziTest {
         data: DirectScheduleData = fixture.data(),
         now: ZonedDateTime = fixture.beforeClasses,
         widthDp: Int = 210,
-        heightDp: Int = 176
+        heightDp: Int = 176,
+        privacyMode: Boolean = false
     ) = render(
-        WidgetType.NEXT_CLASS_2X2, NextClassAppWidgetProvider::class.java, widthDp, heightDp, data, now
+        WidgetType.NEXT_CLASS_2X2, NextClassAppWidgetProvider::class.java, widthDp, heightDp, data, now, privacyMode
     ) { manager, id, options -> NextClassAppWidgetProvider.updateSingleWidget(context, manager, id, options) }
 
     private fun render(
@@ -314,6 +449,7 @@ class LegacyWidgetRoborazziTest {
         heightDp: Int,
         data: DirectScheduleData,
         now: ZonedDateTime = fixture.beforeClasses,
+        privacyMode: Boolean = false,
         update: suspend (AppWidgetManager, Int, Bundle) -> Unit
     ): View = runBlocking {
         SystemClock.setCurrentTimeMillis(now.toInstant().toEpochMilli())
@@ -322,7 +458,7 @@ class LegacyWidgetRoborazziTest {
         activity.get().setContentView(widgetContainer)
 
         val session = AccountSessionCoordinator.getInstance(context).initialize()
-        val config = fixture.config.copy(widgetType = type)
+        val config = fixture.config.copy(widgetType = type, privacyMode = privacyMode)
         snapshotElapsedRealtime = SystemClock.elapsedRealtime()
         Shadow.extract<FixedWidgetScheduleShadow>(ScheduleSnapshotUseCase).snapshot = fixture.compose(
             data = data,
@@ -380,11 +516,15 @@ class LegacyWidgetRoborazziTest {
         assertEquals(name, View.VISIBLE, label.visibility)
         assertTrue(name, label.width > 0 && label.height > 0)
         val textLayout = requireNotNull(label.layout)
+        val visible = Rect()
+        assertTrue("$name 应处于宿主的可见区域", label.getLocalVisibleRect(visible))
+        assertEquals("$name 应完整可见", Rect(0, 0, label.width, label.height), visible)
         val contentHeight = label.height - label.compoundPaddingTop - label.compoundPaddingBottom
         assertTrue("$name 的文字应完整落在高度内", textLayout.height <= contentHeight)
         if (!allowEllipsis) {
-            assertTrue("$name 的文字不应被省略", (0 until textLayout.lineCount).all {
-                textLayout.getEllipsisCount(it) == 0
+            val contentWidth = label.width - label.compoundPaddingLeft - label.compoundPaddingRight
+            assertTrue("$name 的文字应完整落在宽度内", (0 until textLayout.lineCount).all {
+                textLayout.getEllipsisCount(it) == 0 && textLayout.getLineMax(it) <= contentWidth
             })
         }
     }
