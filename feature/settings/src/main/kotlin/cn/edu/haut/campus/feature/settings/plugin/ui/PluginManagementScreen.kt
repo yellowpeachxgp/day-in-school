@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -244,6 +245,7 @@ private fun PendingUpgradeCard(
     onAction: (PluginManagementUiAction) -> Unit
 ) {
     val pendingVersion = plugin.pendingVersion ?: return
+    val pendingDigest = plugin.pendingManifestDigest
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("permission-diff"),
         shape = RoundedCornerShape(14.dp),
@@ -263,6 +265,10 @@ private fun PendingUpgradeCard(
                 "移除权限：" + (plugin.pendingPermissionDiff.removed.joinToString("、").ifBlank { "无" }),
                 style = MaterialTheme.typography.bodySmall
             )
+            if (pendingDigest != null) {
+                Text("已验签清单摘要", style = MaterialTheme.typography.labelSmall)
+                Text(pendingDigest, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            }
             if (plugin.status == "DISABLED") {
                 Text(
                     "插件当前停用；先启用进入权限复核，再确认升级。",
@@ -271,8 +277,12 @@ private fun PendingUpgradeCard(
                 )
             }
             Button(
-                onClick = { onAction(PluginManagementUiAction.ConfirmUpgrade(plugin.pluginId, pendingVersion)) },
-                enabled = actionsEnabled && plugin.status == "PENDING_PERMISSION_REVIEW",
+                onClick = {
+                    if (pendingDigest != null) {
+                        onAction(PluginManagementUiAction.ConfirmUpgrade(plugin.pluginId, pendingVersion, pendingDigest))
+                    }
+                },
+                enabled = actionsEnabled && plugin.status == "PENDING_PERMISSION_REVIEW" && pendingDigest != null,
                 modifier = Modifier.testTag("confirm-upgrade")
             ) { Text("确认升级权限") }
         }

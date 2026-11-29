@@ -67,10 +67,12 @@ class PluginManagementViewModel(
                 installer.setEnabled(schoolId, action.pluginId, action.enabled)
             }
             is PluginManagementUiAction.ConfirmUpgrade -> runLifecycle(action.pluginId, "已确认升级权限") {
-                synchronized(installer) {
-                    check(installer.installation(schoolId, action.pluginId)?.pendingVersion == action.reviewedVersion)
-                    installer.confirmPendingPermissions(schoolId, action.pluginId)
-                }
+                installer.confirmPendingPermissions(
+                    schoolId,
+                    action.pluginId,
+                    action.reviewedVersion,
+                    action.reviewedManifestDigest
+                )
             }
             is PluginManagementUiAction.Rollback -> runLifecycle(action.pluginId, "已回滚插件") {
                 installer.rollback(schoolId, action.pluginId)
@@ -127,6 +129,7 @@ class PluginManagementViewModel(
                 PackageError.SIGNATURE_INVALID,
                 PackageError.SIGNATURE_UNTRUSTED_PUBLISHER -> "插件签名未通过验证"
                 PackageError.SIZE_LIMIT_EXCEEDED -> "插件包超过大小限制"
+                PackageError.PACKAGE_ID_MISMATCH -> "插件包与已保存版本的签名内容不一致"
                 else -> "无法导入插件包，请检查包格式或重试"
             }
         } catch (_: Exception) {
@@ -150,6 +153,12 @@ class PluginManagementViewModel(
                     successMessage
                 } catch (error: CancellationException) {
                     throw error
+                } catch (error: PackageException) {
+                    if (error.error == PackageError.PERMISSION_REAUTHORIZATION_REQUIRED) {
+                        "待审插件包已变化，请重新核对"
+                    } else {
+                        "插件操作失败，请重试"
+                    }
                 } catch (_: Exception) {
                     "插件操作失败，请重试"
                 }
@@ -232,7 +241,8 @@ class PluginManagementViewModel(
             recentErrors = verificationErrors,
             disabledReason = "宿主已记录停用".takeIf { installation.status == "DISABLED" && installation.disabledReason != null },
             uiSlotCount = activeVerified?.manifest?.uiSlots?.size ?: 0,
-            updatedAtEpochMillis = installation.updatedAtEpochMillis
+            updatedAtEpochMillis = installation.updatedAtEpochMillis,
+            pendingManifestDigest = pendingVerified?.manifestDigest
         )
     }
 

@@ -149,6 +149,13 @@ class PluginManagementImportTest {
         assertEquals("1.1.0", pending.pendingVersion)
         assertEquals("PENDING_PERMISSION_REVIEW", pending.status)
         assertEquals(setOf("ui.slot.render"), installationPermissions())
+        val reviewedDigest = installer.verifiedStoredPackage(schoolId, PLUGIN, "1.1.0").manifestDigest
+        compose.onNodeWithText(reviewedDigest).performScrollTo().assertIsDisplayed()
+
+        choose(document("another-signed-v2") { signedZip("1.1.0", listOf("ui.slot.render", "notification.send")).inputStream() })
+        waitForText("插件包与已保存版本的签名内容不一致")
+        assertEquals(pending, installer.installation(schoolId, PLUGIN))
+        compose.onNodeWithText(reviewedDigest).performScrollTo().assertIsDisplayed()
 
         tapTag("confirm-upgrade")
         waitForText("已确认升级权限")

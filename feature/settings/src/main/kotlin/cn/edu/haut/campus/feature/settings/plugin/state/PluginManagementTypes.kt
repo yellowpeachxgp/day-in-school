@@ -34,7 +34,8 @@ data class PluginManagementPluginUi(
     val recentErrors: List<String>,
     val disabledReason: String?,
     val uiSlotCount: Int,
-    val updatedAtEpochMillis: Long
+    val updatedAtEpochMillis: Long,
+    val pendingManifestDigest: String? = null
 )
 
 @Immutable
@@ -57,7 +58,11 @@ sealed interface PluginManagementUiAction {
 
     data class RevokePermission(val pluginId: String, val permission: String) : PluginManagementUiAction
     data class SetEnabled(val pluginId: String, val enabled: Boolean) : PluginManagementUiAction
-    data class ConfirmUpgrade(val pluginId: String, val reviewedVersion: String) : PluginManagementUiAction
+    data class ConfirmUpgrade(
+        val pluginId: String,
+        val reviewedVersion: String,
+        val reviewedManifestDigest: String
+    ) : PluginManagementUiAction
     data class Rollback(val pluginId: String) : PluginManagementUiAction
     data class Uninstall(val pluginId: String) : PluginManagementUiAction
     data object ConsumeFeedback : PluginManagementUiAction
