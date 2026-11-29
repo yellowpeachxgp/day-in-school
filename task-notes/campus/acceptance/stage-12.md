@@ -53,3 +53,62 @@ Cloud TAP 389 项通过，失败、取消、跳过和待办均为 0。`npm ci` �
 - Cloud `contracts/` 为权威，Android 为同步副本。两边各 13 个文件，Git 树均为 `84e8c885b0c1c07d812b6b7c9aa8752398c0a82b`。从准确提交的文件字节生成排序清单后，两边 `tree_sha256` 均为 `e8500cdab1b7bdf253b740a784c4389a10722d58eac9fa313a9ee093311774f5`。
 - Cloud 主线同头托管通过。Android 列车 `688584048d107df07cf9380e79eef362b94fef73` 的第一次跨仓任务读取的 Cloud `main` 为 `a95e65138b7ebf663dae330f57a7e63e60d860d5`，权威契约哈希比对失败。同一 Android 提交第二次作业通过，日志记录本轮 Cloud SHA 与同一 `tree_sha256`。 [Cloud 主线托管](https://github.com/yellowpeachxgp/cloud-in-school/actions/runs/46261539792) · [列车首轮跨仓](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46260576443/job/141339076389) · [同头第二轮跨仓](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46260576443/job/141342645176)
 - Android 主线 `32cc8e3872af694fdffd8e01d07f7598ae0c248a` 的托管跨仓契约作业也通过，记录相同 Cloud SHA 与契约摘要。 [Android 主线跨仓作业](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46261961992/job/141343450082)
+
+## Android 首轮门禁与归档
+
+| 门禁 | 执行 SHA | 开始 UTC | 实际退出码 / 耗时 | 原始日志 |
+|---|---|---|---|---|
+| `day-in-school acc/cis-stage-12 android-full` | `32cc8e3872af694fdffd8e01d07f7598ae0c248a` | 12:25:53 | 0 / 2011 秒 | `<campus-root>/logs/day-in-school/acc/cis-stage-12/32cc8e3872af694fdffd8e01d07f7598ae0c248a-android-full.log` |
+| `day-in-school acc/cis-stage-12 secrets` | `32cc8e3872af694fdffd8e01d07f7598ae0c248a` | 12:59:41 | 0 / 14 秒 | `<campus-root>/logs/day-in-school/acc/cis-stage-12/32cc8e3872af694fdffd8e01d07f7598ae0c248a-secrets.log` |
+
+Android 从新检出首次运行。两遍 Gradle 均成功，构建缓存命中为 0。环境沿用 #193 所记录的串行和截图比对设置。
+
+```bash
+GRADLE_OPTS='-Dorg.gradle.parallel=false -Dorg.gradle.workers.max=1 -Dorg.gradle.daemon=false -Dorg.gradle.caching=false'
+ORG_GRADLE_PROJECT_roborazzi.test.verify=true
+JAVA_TOOL_OPTIONS='-Dorg.gradle.project.roborazzi.test.verify=true -Droborazzi.test.verify=true'
+```
+
+Android 测试任务覆盖 34 个 Android 模块，29 个产出 XML，5 个明确为 `NO-SOURCE`。Android 单测 1171 项，19 个纯 JVM 模块 1136 项，共 2307 项通过，失败、错误和跳过均为 0。Debug 与 Release Lint 各留存 34 份模块 XML，Debug 和未签名 Release APK 均生成。
+
+首轮归档在 `campus://artifacts/cis-stage-12/32cc8e3872af694fdffd8e01d07f7598ae0c248a/android-full/`，包含 328 份 JUnit XML、9 份 Roborazzi 汇总、23 张必要基线图、Lint XML、原始门禁日志、摘要及资源采样。9 个模块的 144 张截图全部命中各自基线，新增、变化和重录均为 0。归档完成后才重建 Android 构建目录执行工作树 secrets，1673 个文件扫描为 0 命中、0 警告。
+
+| APK | SHA-256 |
+|---|---|
+| `app-debug.apk` | `0ab71c21f58ce2f0a669d61eac4d591da77682185aafd14404210a59dfe11121` |
+| `app-release-unsigned.apk` | `bab500253bfeabc4f7376c8c3a7265002eb496cb6c26fff299210232de19fb11` |
+
+## R0-2 Room 迁移链
+
+`UniversalDatabaseMigrationChainTest` 的 12 个用例全部通过。覆盖 v4–v13 逐版本向 v14 升级、从 v0.14.0 实际导出 Schema 生成的独立 v6 旧库，以及 v14 重开。保真合成夹具使用 Room 与原生 SQLite，检查全部旧表摘要、序列、FTS、旧预约字段及新增字段映射。每组旧库同时执行正常打开和末段事务中断后的原模式核对与恢复，升级后连续重开两次。另有 19 条既有迁移用例通过。
+
+原始 JUnit `campus://artifacts/cis-stage-12/32cc8e3872af694fdffd8e01d07f7598ae0c248a/android-full/build/core/database/build/test-results/testDebugUnitTest/TEST-cn.edu.haut.campus.core.database.UniversalDatabaseMigrationChainTest.xml`。
+
+## C24 全天回放与两课表通勤对比
+
+地图的 `DayReplayEngineTest`、`DayReplayTimelineMapperTest`、`DayReplayPreviewFixturesTest`、`DayReplayScreenshotTest` 分别通过 16、7、6、6 项。用例覆盖按时间推进、课中与课间切换、跨楼、步行插值、停课过滤与未解析地点。两课表夹具实测对比差值为 −260 米、−1 次跨楼、−4 分钟，6 张回放基线全部匹配。
+
+地图整图结果 `campus://artifacts/cis-stage-12/32cc8e3872af694fdffd8e01d07f7598ae0c248a/android-full/build/feature/map/build/test-results/roborazzi/debug/results-summary.json`，留存的对比基线 `campus://artifacts/cis-stage-12/32cc8e3872af694fdffd8e01d07f7598ae0c248a/android-full/build/feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.DayReplayScreenshotTest.comparison.png`。
+
+## C25 架构与工程
+
+首轮 `android-full` 实际通过 `dep-check` 和 `file-line-gate`。`CampusRepository.kt` 为 539 行，低于 800 行门限。双 Lint、双 APK 和截图比对均有同一首轮回执。开发机安装的 `cis-gate`、`cis-gradle` 分别与冻结提交脚本字节摘要相同。
+
+| 脚本 | SHA-256 |
+|---|---|
+| `cis-gate` | `312e6ceec8610e1000b21d83840c16c42b6e21aedeadc68813ef3edb61676340` |
+| `cis-gradle` | `5d80e5699a9cb15525ba81e9f8dc3b6483e762bf1b8dccd66c8e0cd153d0ee96` |
+
+## C26 已验证范围
+
+今日、周课表、时间线和下一节四款旧小组件共 15 张整图匹配。`LegacyWidgetRoborazziTest` 23 项、`WidgetSnapshotChainTest` 10 项、`WidgetRefreshCoordinatorTest` 9 项、`WidgetRoomFormatterTest` 6 项，全部通过。#193 对应的地图、成绩和宿舍三个 Loading 基线也在本报告冻结点匹配。
+
+小组件整图结果 `campus://artifacts/cis-stage-12/32cc8e3872af694fdffd8e01d07f7598ae0c248a/android-full/build/widget/common/build/test-results/roborazzi/debug/results-summary.json`。
+
+C26 为部分通过。W0-11 的三阶段持久调度新版仍缺少本轮冻结点上的对照，完整 R0-7 待验。小组件真机表现为 `DEVICE_TESTED 待用户`。 [W0-11 #187](https://github.com/yellowpeachxgp/day-in-school/pull/187)
+
+## 验后回读与交叉复核
+
+两仓 GitHub 与开发机 `main` 在 2026-11-29T12:59:39Z 再次回读一致。开发机两仓 `acc/cis-stage-12` 当时仍分别指向冻结点。报告在完成冻结点门禁后提交到 Android 验收分支。两仓冻结点托管 CI 均通过。 [Android 同 SHA 托管](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46261961992) · [Cloud 同 SHA 托管](https://github.com/yellowpeachxgp/cloud-in-school/actions/runs/46261539792)
+
+本轮现场 AUTO-024 双向补偿、Android 和 Cloud 全量门禁、工作树 secrets 均通过。R0-2、R0-3、C24、C25、C28 的本轮范围通过，C26 保留上述部分证据。报告的交叉复核待主代理安排。
