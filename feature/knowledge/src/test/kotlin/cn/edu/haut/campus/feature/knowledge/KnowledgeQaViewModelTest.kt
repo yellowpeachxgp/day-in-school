@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.knowledge
 
+import androidx.lifecycle.ViewModelProvider
 import cn.edu.haut.campus.core.ai.AiConsentToken
 import cn.edu.haut.campus.core.ai.AiConsentCenter
 import cn.edu.haut.campus.core.ai.AiEndpoint
@@ -454,9 +455,25 @@ class KnowledgeQaViewModelTest {
 
     @Test
     fun switchingDuringProviderPreparationCancelsBeforeTransportAndReleasesSyntheticMaterial() = runBlocking {
+        assertOwnerCancellationBeforeTransport { _, session, viewModel ->
+            session.current = false
+            session.validity.value = false
+            awaitState(viewModel) { it.status == KnowledgeQaStatus.NEEDS_LOGIN }
+        }
+    }
+
+    @Test
+    fun disposingTheOverlayOwnerCancelsBeforeTransportAndRejectsItsOldSendCallback() = runBlocking {
+        assertOwnerCancellationBeforeTransport { owner, _, _ -> owner.viewModelStore.clear() }
+    }
+
+    private suspend fun assertOwnerCancellationBeforeTransport(
+        close: suspend (CourseSpaceCompositionViewModelStoreOwner, TestSession, KnowledgeQaViewModel) -> Unit
+    ) {
         val session = TestSession()
         val consent = AiConsentCenter(clock = { now })
         val outbound = AtomicInteger()
+        val issued = AtomicInteger()
         val configuration = settings(enabled = true)
         val material = charArrayOf('a', 'b', 'c')
         val materialOpened = CompletableDeferred<Unit>()
@@ -488,27 +505,38 @@ class KnowledgeQaViewModelTest {
                 }
             }
         )
-        val viewModel = createViewModel(
+        val owner = CourseSpaceCompositionViewModelStoreOwner()
+        val factory = KnowledgeQaViewModelFactory(
             serviceFactory = { KnowledgeQaService(FakeQaRepository(), provider, clock = { now }) },
             scope = scope,
             aiSettings = flowOf(configuration),
-            issueConsent = { chosenEndpoint, preview -> consent.issue(scope, chosenEndpoint, preview) },
+            issueConsent = { chosenEndpoint, preview ->
+                issued.incrementAndGet()
+                consent.issue(scope, chosenEndpoint, preview)
+            },
+            inspectPdfPageCount = { error("此测试不核对 PDF") },
             session = session
         )
-        val previewId = showPreview(viewModel)
-        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked(previewId))
-        withTimeout(5_000) { materialOpened.await() }
-
-        session.current = false
-        session.validity.value = false
+        val viewModel = ViewModelProvider(owner, factory)[KnowledgeQaViewModel::class.java]
         try {
+            val previewId = showPreview(viewModel)
+            val send = KnowledgeQaUiAction.SendWithConsentClicked(previewId)
+            viewModel.onAction(send)
+            withTimeout(5_000) { materialOpened.await() }
+
+            close(owner, session, viewModel)
             withTimeout(5_000) { materialClosed.await() }
+            viewModel.onAction(send)
+
+            assertEquals(1, issued.get())
+            assertEquals(0, outbound.get())
+            assertTrue(material.all { it == '\u0000' })
+            assertNull(viewModel.uiState.value.preview)
+            assertNull(viewModel.uiState.value.answer)
         } finally {
+            owner.viewModelStore.clear()
             allowTransport.complete(Unit)
         }
-        assertEquals(0, outbound.get())
-        assertTrue(material.all { it == '\u0000' })
-        assertNull(awaitState(viewModel) { it.status == KnowledgeQaStatus.NEEDS_LOGIN }.answer)
     }
 
     @Test
