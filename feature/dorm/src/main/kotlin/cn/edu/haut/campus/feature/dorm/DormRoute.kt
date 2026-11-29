@@ -12,6 +12,7 @@ import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
 import cn.edu.haut.campus.feature.dorm.state.DormUiAction
 import cn.edu.haut.campus.feature.dorm.state.DormUiState
 import cn.edu.haut.campus.feature.dorm.ui.DormScreen
+import cn.edu.haut.campus.feature.dorm.ui.DormGroupControls
 
 /** 宿舍协作骨架 Route：组合作用域内装配 client/VM；身份世代变化时整棵树重建。 */
 @Composable
@@ -61,6 +62,18 @@ fun DormRoute(
                     DormUiAction.Back -> onBack()
                     DormUiAction.OpenElectricity -> onOpenElectricity()
                     else -> viewModel.dispatch(action)
+                }
+            },
+            groupControls = {
+                runtime.groupMembership?.let { port ->
+                    DormGroupControls(
+                        port = port,
+                        groupId = state.snapshot?.selectedGroupId,
+                        enabled = !state.loading && !state.actionInFlight,
+                        onJoined = viewModel::onGroupJoined,
+                        onLeft = viewModel::onGroupLeft,
+                        onRosterChanged = viewModel::onGroupRosterChanged,
+                    )
                 }
             },
         )

@@ -41,6 +41,7 @@ import cn.edu.haut.campus.feature.dorm.state.DormUiState
 fun DormScreen(
     state: DormUiState,
     onAction: (DormUiAction) -> Unit,
+    groupControls: @Composable () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -93,10 +94,13 @@ fun DormScreen(
 
             when (state.status) {
                 DormScreenStatus.LOADING -> LoadingCard()
-                DormScreenStatus.EMPTY -> EmptyDormContent(state, onAction)
+                DormScreenStatus.EMPTY -> {
+                    EmptyDormContent(state, onAction)
+                    groupControls()
+                }
                 DormScreenStatus.CONTENT,
                 DormScreenStatus.PARTIAL,
-                DormScreenStatus.STALE -> DormContent(state, onAction)
+                DormScreenStatus.STALE -> DormContent(state, onAction, groupControls)
                 DormScreenStatus.ERROR_RETRYABLE,
                 DormScreenStatus.ERROR_NON_RETRYABLE,
                 DormScreenStatus.NEEDS_PERMISSION,
@@ -119,7 +123,7 @@ private fun EmptyDormContent(state: DormUiState, onAction: (DormUiAction) -> Uni
 }
 
 @Composable
-private fun DormContent(state: DormUiState, onAction: (DormUiAction) -> Unit) {
+private fun DormContent(state: DormUiState, onAction: (DormUiAction) -> Unit, groupControls: @Composable () -> Unit) {
     val snapshot = state.snapshot
     if (state.status != DormScreenStatus.CONTENT) {
         XPeachFeedbackBanner(
@@ -128,6 +132,7 @@ private fun DormContent(state: DormUiState, onAction: (DormUiAction) -> Unit) {
         )
     }
     GroupOverviewCard(state, snapshot, onAction)
+    groupControls()
     UtilityReminderCard(state.utilityReminders, onAction)
     XPeachSegmentedTabs(
         items = DormTab.entries.map { it.label },
