@@ -137,6 +137,7 @@ import cn.edu.haut.campus.feature.settings.SettingsScreen
 import cn.edu.haut.campus.feature.settings.SchoolCenterScreen
 import cn.edu.haut.campus.feature.settings.StudyFocusScreen
 import cn.edu.haut.campus.feature.settings.XPeachCloudAccountScreen
+import cn.edu.haut.campus.feature.settings.ai.AiServiceRoute
 import cn.edu.haut.campus.feature.facilityradar.FacilityRadarRoute
 import cn.edu.haut.campus.feature.teamtime.TeamTimeRoute
 import cn.edu.haut.campus.feature.timetable.TimetableScreen
@@ -642,6 +643,12 @@ fun HautCampusRootApp(
                     onBack = { overlayScreen = null }
                 )
             }
+            "ai_service" -> {
+                AiServiceRoute(
+                    repository = repository,
+                    onBack = { overlayScreen = null }
+                )
+            }
             "dorm" -> {
                 DormRoute(
                     activeSession = activeSession,
@@ -851,6 +858,7 @@ fun HautCampusRootApp(
                                 onNavigateToParcelHub = { overlayScreen = "parcel_hub" },
                                 onNavigateToXpeachCloud = { overlayScreen = "xpeach_cloud" },
                                 onNavigateToAutomation = { overlayScreen = "automation" },
+                                onNavigateToAiService = { overlayScreen = "ai_service" },
                                 onNavigateToDorm = { overlayScreen = "dorm" },
                                 onNavigateToTeamTime = { overlayScreen = "teamtime" },
                                 onNavigateToOpportunities = { overlayScreen = "opportunities" },
