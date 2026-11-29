@@ -425,7 +425,8 @@ class LibraryBookingOwnershipRegressionTest {
             assertNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
             loginCloud("fixture-cloud-owner", 60_000L, revision = "fresh")
             val restored = checkNotNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
-            val reminder = createPlan().getOrThrow().copy(ownerCloudUserId = restored.cloudUserId)
+            assertTrue(createPlan().isFailure)
+            val reminder = createPlan(date = day.plusDays(1)).getOrThrow().copy(ownerCloudUserId = restored.cloudUserId)
             dao.upsertLibraryBookingPlan(reminder)
             val tag = LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, reminder)
             assertEquals("REMINDER_SENT", fire(reminder).fireStatus)
@@ -611,9 +612,10 @@ class LibraryBookingOwnershipRegressionTest {
 
     private suspend fun createPlan(
         mode: BookingExecutionMode = BookingExecutionMode.MANUAL_REMINDER,
-        repeatDays: Int = 1
+        repeatDays: Int = 1,
+        date: LocalDate = day
     ): Result<LibraryBookingPlanEntity> = plans.createDualEngineBookingPlan(
-        mode, day, "08:30", "合成阅览区", "合成座位", repeatDays = repeatDays, nowEpochMillis = beforeBooking
+        mode, date, "08:30", "合成阅览区", "合成座位", repeatDays = repeatDays, nowEpochMillis = beforeBooking
     )
 
     private suspend fun fire(plan: LibraryBookingPlanEntity): LibraryBookingPlanEntity =
