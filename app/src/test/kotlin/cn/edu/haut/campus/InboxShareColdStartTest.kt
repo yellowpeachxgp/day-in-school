@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.selects.select
@@ -119,13 +120,11 @@ class InboxShareColdStartTest {
 
     @After
     fun closeFixture() {
-        finishRestore.complete(Unit)
-        share?.close()
-        campusApplication?.let {
-            ReflectionHelpers.getField<CoroutineScope>(it, "applicationScope").cancel()
+        try {
+            stopProcessFixture()
+        } finally {
+            background.cancel()
         }
-        background.cancel()
-        InboxRuntime.deactivateCurrent()
     }
 
     @Test
@@ -815,8 +814,8 @@ class InboxShareColdStartTest {
     }
 
     private fun closeShare() {
-        share?.close()
-        share = null
+        val receiver = share.also { share = null }
+        receiver?.close()
     }
 
     private fun lockConfigurationReset(active: ActiveSession): Mutex {
@@ -870,34 +869,60 @@ class InboxShareColdStartTest {
      * 反射仅释放 Robolectric 同 JVM 中的实例，磁盘状态由生产接口写入和恢复。
      */
     private fun restartOnSameStorage() {
-        closeShare()
-        val previousApp = checkNotNull(campusApplication)
-        val previousSessions = sessions
-        val registry = ReflectionHelpers.getField<GlobalProfileRegistry>(previousSessions, "registry")
-        val factory = ReflectionHelpers.getField<Any>(previousSessions, "factory")
-        val repositories = ReflectionHelpers.getField<Map<String, CampusRepository>>(factory, "repositories").values.toList()
-        await(background.async {
-            closeScope(previousApp, "applicationScope")
-            ReminderCoordinator.deactivateCurrent()
-            FocusCoordinator.deactivateCurrent()
-            AutomationRuntime.deactivateCurrent(app)
-            InboxRuntime.deactivateCurrent()
-            for (repository in repositories) {
-                closeScope(repository, "repoScope")
-                var store = ReflectionHelpers.getField<Any>(repository, "preferences")
-                // Preferences 工厂在 Android 上有多层公开委托包装。释放负责文件锁的 DataStore 实现。
-                while (store.javaClass.name == "androidx.datastore.preferences.core.PreferenceDataStore") {
-                    store = ReflectionHelpers.getField<Any>(store, "delegate")
-                }
-                closeScope(store, "scope")
-                repository.inboxDatabase.close()
-            }
-            registry.close()
-        })
-        campusApplication = null
-        ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
+        checkNotNull(campusApplication)
+        stopProcessFixture()
         reachedRestore = CompletableDeferred()
         finishRestore = CompletableDeferred()
+    }
+
+    private fun stopProcessFixture() {
+        val previousApp = campusApplication
+        val previousSessions = ReflectionHelpers.getStaticField<AccountSessionCoordinator?>(
+            AccountSessionCoordinator::class.java, "instance"
+        )
+        try {
+            closeShare()
+        } finally {
+            val testJobs = background.coroutineContext.job.children.toList()
+            try {
+                await(background.async {
+                    testJobs.forEach { it.cancel() }
+                    previousApp?.let { closeScope(it, "applicationScope") }
+                    testJobs.joinAll()
+                    ReminderCoordinator.deactivateCurrent()
+                    FocusCoordinator.deactivateCurrent()
+                    AutomationRuntime.deactivateCurrent(app)
+                    InboxRuntime.deactivateCurrent()
+                    previousSessions?.let { closeSessionStorage(it) }
+                })
+            } finally {
+                campusApplication = null
+                ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
+            }
+        }
+    }
+
+    private suspend fun closeSessionStorage(coordinator: AccountSessionCoordinator) {
+        val registry = ReflectionHelpers.getField<GlobalProfileRegistry>(coordinator, "registry")
+        val factory = ReflectionHelpers.getField<Any>(coordinator, "factory")
+        val repositories = ReflectionHelpers.getField<Map<String, CampusRepository>>(factory, "repositories")
+        try {
+            for (repository in repositories.values) {
+                try {
+                    closeScope(repository, "repoScope")
+                    var store = ReflectionHelpers.getField<Any>(repository, "preferences")
+                    // Preferences 工厂在 Android 上有多层委托包装，关闭持有文件锁的 DataStore。
+                    while (store.javaClass.name == "androidx.datastore.preferences.core.PreferenceDataStore") {
+                        store = ReflectionHelpers.getField<Any>(store, "delegate")
+                    }
+                    closeScope(store, "scope")
+                } finally {
+                    repository.inboxDatabase.close()
+                }
+            }
+        } finally {
+            registry.close()
+        }
     }
 
     private suspend fun closeScope(owner: Any, field: String) {
@@ -905,8 +930,9 @@ class InboxShareColdStartTest {
     }
 
     private fun startAppAndPauseRestore(failRestore: Boolean = false): ActiveSession {
-        assertSame(AccountSessionState.Loading, sessions.states.value)
-        sessions.registerLifecycleHook("zz_inbox_test_restore", beforeSwitch = {}, afterSwitch = {
+        val coordinator = sessions
+        assertSame(AccountSessionState.Loading, coordinator.states.value)
+        coordinator.registerLifecycleHook("zz_inbox_test_restore", beforeSwitch = {}, afterSwitch = {
             reachedRestore.complete(it)
             finishRestore.await()
             check(!failRestore) { "合成恢复失败" }
@@ -917,7 +943,19 @@ class InboxShareColdStartTest {
             campusApp, "attachBaseContext", ClassParameter.from(Context::class.java, app.baseContext)
         )
         campusApp.onCreate()
-        return await(reachedRestore)
+        return await(background.async {
+            val terminal = async { coordinator.awaitInitialRestore() }
+            try {
+                select {
+                    reachedRestore.onAwait { it }
+                    terminal.onAwait {
+                        throw AssertionError("Application 在合成暂停点之前结束恢复：${it::class.simpleName}")
+                    }
+                }
+            } finally {
+                terminal.cancel()
+            }
+        })
     }
 
     private fun startShare(): ActivityController<InboxShareReceiverActivity> =
