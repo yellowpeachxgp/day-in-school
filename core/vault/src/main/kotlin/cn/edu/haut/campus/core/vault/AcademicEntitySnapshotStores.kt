@@ -10,12 +10,14 @@ import cn.edu.haut.campus.core.database.PracticalCourseKey
 import cn.edu.haut.campus.core.events.CanonicalJson
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
+import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.json.JsonValue
 import java.util.UUID
 
 /** 课程聚合快照：课程行只是入口，排课规则与单次覆盖同属该课程可撤销聚合。 */
 class CourseEntitySnapshotStore(
-    database: HautDatabase
+    database: HautDatabase,
+    private val scope: SchoolAccountScope? = null
 ) : SearchIndexedEntitySnapshotStore {
     private val dao = database.campusDao()
     override val type: EntityType = EntityType.COURSE
@@ -44,10 +46,18 @@ class CourseEntitySnapshotStore(
 
     override suspend fun apply(ref: EntityRef, snapshot: CanonicalJson?) {
         require(ref.type == type) { "CourseSnapshotStore 只能恢复 COURSE" }
-        val existingRules = dao.getRulesSnapshot().filter { it.courseId == ref.id }
+        if (scope != null && ref.scope != scope) {
+            throw JournalRevertInvariantException("课程历史不属于当前身份，无法撤销")
+        }
+        val currentRules = dao.getRulesSnapshot().associateBy { it.id }
+        val currentOverrides = dao.getOccurrenceOverridesSnapshot().associateBy { it.id }
+        val existingRules = currentRules.values.filter { it.courseId == ref.id }
         val existingRuleIds = existingRules.mapTo(mutableSetOf()) { it.id }
-        val existingOverrides = dao.getOccurrenceOverridesSnapshot()
+        val existingOverrides = currentOverrides.values
             .filter { it.courseId == ref.id || it.courseRuleId in existingRuleIds }
+        if (existingOverrides.any { !it.isOwnedBy(ref.id, currentRules) }) {
+            throw JournalRevertInvariantException("现有单次覆盖的课程或学期归属冲突，无法撤销")
+        }
         if (snapshot == null) {
             existingOverrides.forEach { dao.deleteOccurrenceOverrideById(it.id) }
             existingRules.forEach { dao.deleteRuleById(it.id) }
@@ -61,20 +71,34 @@ class CourseEntitySnapshotStore(
         val overrides = root.requiredArray("occurrenceOverrides").map {
             decodeOccurrenceOverride(it.asObjOrNull ?: throw IllegalArgumentException("occurrence override 必须是 object"))
         }
+        require(course == null || course.id == ref.id) { "课程快照 id 与 EntityRef 不一致" }
         require(rules.all { it.courseId == ref.id }) { "课程快照包含跨课程 rule" }
-        val snapshotRuleIds = rules.mapTo(mutableSetOf()) { it.id }
-        require(overrides.all { it.courseId == ref.id || it.courseRuleId in snapshotRuleIds }) {
-            "课程快照包含跨课程 occurrence override"
+        val desiredRules = rules.associateBy { it.id }
+        for (rule in rules) {
+            val occupant = currentRules[rule.id] ?: continue
+            if (occupant.courseId != rule.courseId || occupant.termId != rule.termId) {
+                throw JournalRevertInvariantException("排课规则的主键已被其他课程或学期占用，无法撤销")
+            }
+        }
+        val restoredParents = currentRules + desiredRules
+        for (override in overrides) {
+            if (!override.isOwnedBy(ref.id, desiredRules) || !override.isOwnedBy(ref.id, restoredParents)) {
+                throw JournalRevertInvariantException("历史单次覆盖的课程或学期归属冲突，无法撤销")
+            }
+            val occupant = currentOverrides[override.id] ?: continue
+            if (occupant.termId != override.termId || occupant.courseRuleId != override.courseRuleId ||
+                !occupant.isOwnedBy(ref.id, currentRules)
+            ) {
+                throw JournalRevertInvariantException("单次覆盖的主键已被其他排课占用，无法撤销")
+            }
         }
 
-        val desiredRuleIds = rules.mapTo(mutableSetOf()) { it.id }
         val desiredOverrideIds = overrides.mapTo(mutableSetOf()) { it.id }
         existingOverrides.filter { it.id !in desiredOverrideIds }.forEach { dao.deleteOccurrenceOverrideById(it.id) }
-        existingRules.filter { it.id !in desiredRuleIds }.forEach { dao.deleteRuleById(it.id) }
+        existingRules.filter { it.id !in desiredRules }.forEach { dao.deleteRuleById(it.id) }
         if (course == null) {
             dao.deleteCourseById(ref.id)
         } else {
-            require(course.id == ref.id) { "课程快照 id 与 EntityRef 不一致" }
             dao.upsertCourse(course)
         }
         if (rules.isNotEmpty()) dao.upsertRules(rules)
@@ -85,6 +109,15 @@ class CourseEntitySnapshotStore(
                 overrides.map { it.copy(mutationToken = UUID.randomUUID().toString()) }
             )
         }
+    }
+
+    private fun OccurrenceOverrideEntity.isOwnedBy(
+        ownerCourseId: String,
+        rules: Map<String, CourseScheduleRuleEntity>
+    ): Boolean {
+        if (courseId != null && courseId != ownerCourseId) return false
+        val parentRule = courseRuleId?.let(rules::get) ?: return courseId == ownerCourseId
+        return parentRule.courseId == ownerCourseId && parentRule.termId == termId
     }
 
     private companion object {

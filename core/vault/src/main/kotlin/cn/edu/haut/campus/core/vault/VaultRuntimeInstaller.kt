@@ -34,13 +34,13 @@ object VaultRuntimeInstaller {
         campusId = profile.campusId?.let(::CampusId)
     )
 
-    internal fun createJournal(database: HautDatabase): RoomVaultJournal {
+    internal fun createJournal(database: HautDatabase, scope: SchoolAccountScope): RoomVaultJournal {
         val searchIndex = RoomSearchIndex(database)
         return RoomVaultJournal(
             database = database,
             outbox = RoomEventOutbox(database),
             snapshotStores = listOf(
-                CourseEntitySnapshotStore(database),
+                CourseEntitySnapshotStore(database, scope),
                 UnscheduledAcademicCourseSnapshotStore(database),
                 GradeAttemptSnapshotStore(database),
                 ExamScheduleSnapshotStore(database),
@@ -52,10 +52,11 @@ object VaultRuntimeInstaller {
 
     private object VaultAcademicWritePortFactory : AcademicEntityWritePortFactory {
         override fun create(database: HautDatabase, accountProfile: AccountProfileEntity): AcademicEntityWritePort {
-            val journal = createJournal(database)
+            val scope = accountScope(accountProfile)
+            val journal = createJournal(database, scope)
             val backupService = VaultBackupService(
                 database = database,
-                scope = accountScope(accountProfile),
+                scope = scope,
                 journal = journal,
                 appVersion = appVersionName
             )
