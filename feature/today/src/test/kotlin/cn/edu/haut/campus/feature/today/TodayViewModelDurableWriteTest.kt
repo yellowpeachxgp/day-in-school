@@ -150,7 +150,7 @@ class TodayViewModelDurableWriteTest {
         val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val termId = "2026-2027-1"
-            fixture.repository.addManualCourseWithRule(
+            fixture.repository.timetableRepository.addManualCourseWithRule(
                 termId = termId,
                 name = "待停课合成课",
                 teacher = null,
@@ -240,7 +240,7 @@ class TodayViewModelDurableWriteTest {
         val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val termId = "2026-2027-1"
-            fixture.repository.addManualCourseWithRule(
+            fixture.repository.timetableRepository.addManualCourseWithRule(
                 termId = termId,
                 name = "旧版调课合成课",
                 teacher = null,

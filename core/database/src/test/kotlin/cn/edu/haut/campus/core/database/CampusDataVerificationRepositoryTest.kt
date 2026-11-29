@@ -189,19 +189,19 @@ class CampusDataVerificationRepositoryTest {
         ))
 
         // buildingsFlow：已停业餐厅被过滤，嵩山路与营业餐厅仍在
-        val flowing = repo.buildingsFlow.first()
+        val flowing = repo.timetableRepository.buildingsFlow.first()
         assertTrue(flowing.none { it.id in CampusDiningRecommender.CLOSED_CANTEEN_BUILDING_IDS })
         assertTrue(flowing.any { it.id == "b_canteen1" })
         assertTrue(flowing.any { it.id == "b_ss_t1" })
         assertTrue(flowing.none { it.name == "第二餐厅" || it.name == "第三餐厅" })
 
         // buildingAliasesFlow：已删除别名不复活
-        val aliases = repo.buildingAliasesFlow.first()
+        val aliases = repo.timetableRepository.buildingAliasesFlow.first()
         assertTrue(aliases.none { it.id == "al_cant2_a" })
         assertTrue(aliases.none { it.buildingId in CampusDiningRecommender.CLOSED_CANTEEN_BUILDING_IDS })
 
         // 课表直接快照（小组件/提醒用）：同样不得带出已停业餐厅
-        val snapshot = repo.getDirectScheduleDataSnapshot()
+        val snapshot = repo.timetableRepository.getDirectScheduleDataSnapshot()
         assertTrue(snapshot.buildings.none { it.id in CampusDiningRecommender.CLOSED_CANTEEN_BUILDING_IDS })
         assertTrue(snapshot.buildings.none { it.name == "第二餐厅" || it.name == "第三餐厅" })
         Unit
@@ -247,7 +247,7 @@ class CampusDataVerificationRepositoryTest {
         ) }
 
         // 离线缓存读取路径：preferencesFlow 解码时同步纠正全部错位字段
-        val firstRead = newRepository("club1", store).preferencesFlow.first()
+        val firstRead = newRepository("club1", store).campusServicesRepository.preferencesFlow.first()
         val club = firstRead.campusCommunityCatalog.clubs.single { it.id == "club_partner_computer_service" }
         assertEquals("莲花街校区 学生宿舍F01 W111", club.activityVenue)
         assertEquals("莲花街校区", club.campusName)
@@ -256,14 +256,14 @@ class CampusDataVerificationRepositoryTest {
 
         // 模拟重启：同一持久文件上重建 store+仓储，规范化结果一致
         val store2 = restartStore()
-        val secondRead = newRepository("club2", store2).preferencesFlow.first()
+        val secondRead = newRepository("club2", store2).campusServicesRepository.preferencesFlow.first()
         val clubAfterRestart = secondRead.campusCommunityCatalog.clubs.single { it.id == "club_partner_computer_service" }
         assertEquals("莲花街校区 学生宿舍F01 W111", clubAfterRestart.activityVenue)
         assertEquals("W111", clubAfterRestart.roomNumber)
 
         // 默认（无云端缓存）路径同样给出结构化正确值
         val store3 = restartStore()
-        val defaultRead = newRepository("club3", store3).preferencesFlow.first()
+        val defaultRead = newRepository("club3", store3).campusServicesRepository.preferencesFlow.first()
         val defaultClub = defaultRead.campusCommunityCatalog.clubs.single { it.id == "club_partner_computer_service" }
         assertEquals("莲花街校区 学生宿舍F01 W111", defaultClub.activityVenue)
         assertEquals("W111", defaultClub.roomNumber)
@@ -275,7 +275,7 @@ class CampusDataVerificationRepositoryTest {
         // 先缓存旧版场地，读取端纠正；云端随后下发新版场地 -> 新值不被规范化器永久覆盖
         val store = restartStore()
         store.edit { it[keyCampusContentJson] = clubJson(venue = "大学生活动中心 204") }
-        val stale = newRepository("stale", store).preferencesFlow.first()
+        val stale = newRepository("stale", store).campusServicesRepository.preferencesFlow.first()
         assertEquals("莲花街校区 学生宿舍F01 W111",
             stale.campusCommunityCatalog.clubs.single { it.id == "club_partner_computer_service" }.activityVenue)
 
@@ -286,7 +286,7 @@ class CampusDataVerificationRepositoryTest {
             buildingName = "信息科学与工程学院楼",
             roomNumber = "B205"
         ) }
-        val refreshed = newRepository("fresh", store).preferencesFlow.first()
+        val refreshed = newRepository("fresh", store).campusServicesRepository.preferencesFlow.first()
         val club = refreshed.campusCommunityCatalog.clubs.single { it.id == "club_partner_computer_service" }
         assertEquals("信息科学与工程学院楼 B205", club.activityVenue)
         assertEquals("信息科学与工程学院楼", club.buildingName)

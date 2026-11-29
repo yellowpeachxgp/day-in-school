@@ -22,13 +22,13 @@ class EmptyClassroomViewModel(
     val uiState: StateFlow<EmptyClassroomUiState> = mutableUiState.asStateFlow()
 
     init {
-        viewModelScope.launch { repository.currentTermFlow.collectLatest { value -> mutableUiState.update { it.copy(currentTerm = value) } } }
-        viewModelScope.launch { repository.coursesFlow.collectLatest { value -> mutableUiState.update { it.copy(courses = value) } } }
-        viewModelScope.launch { repository.rulesFlow.collectLatest { value -> mutableUiState.update { it.copy(rules = value) } } }
-        viewModelScope.launch { repository.periodTimesFlow.collectLatest { value -> mutableUiState.update { it.copy(periodTimes = value) } } }
-        viewModelScope.launch { repository.calendarOverridesFlow.collectLatest { value -> mutableUiState.update { it.copy(calendarOverrides = value) } } }
-        viewModelScope.launch { repository.occurrenceOverridesFlow.collectLatest { value -> mutableUiState.update { it.copy(occurrenceOverrides = value) } } }
-        viewModelScope.launch { repository.preferencesFlow.collectLatest { value -> mutableUiState.update { it.copy(prefs = value) } } }
+        viewModelScope.launch { repository.termRepository.currentTermFlow.collectLatest { value -> mutableUiState.update { it.copy(currentTerm = value) } } }
+        viewModelScope.launch { repository.timetableRepository.coursesFlow.collectLatest { value -> mutableUiState.update { it.copy(courses = value) } } }
+        viewModelScope.launch { repository.timetableRepository.rulesFlow.collectLatest { value -> mutableUiState.update { it.copy(rules = value) } } }
+        viewModelScope.launch { repository.termRepository.periodTimesFlow.collectLatest { value -> mutableUiState.update { it.copy(periodTimes = value) } } }
+        viewModelScope.launch { repository.termRepository.calendarOverridesFlow.collectLatest { value -> mutableUiState.update { it.copy(calendarOverrides = value) } } }
+        viewModelScope.launch { repository.timetableRepository.occurrenceOverridesFlow.collectLatest { value -> mutableUiState.update { it.copy(occurrenceOverrides = value) } } }
+        viewModelScope.launch { repository.campusServicesRepository.preferencesFlow.collectLatest { value -> mutableUiState.update { it.copy(prefs = value) } } }
     }
 
     companion object {
