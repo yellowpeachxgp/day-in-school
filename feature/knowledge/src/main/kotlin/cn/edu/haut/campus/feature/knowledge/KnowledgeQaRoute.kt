@@ -137,8 +137,8 @@ fun KnowledgeQaRoute(
             val selection = pendingCourse
             pendingCourse = null
             if (uri != null && selection != null) {
-                viewModel.importMaterial(selection.first, selection.second) { course ->
-                    readCourseMaterialDocument(resolver, uri, scope, course, maxPhotoPixels)
+                viewModel.importMaterial(selection.first, selection.second) { course, permit ->
+                    readCourseMaterialDocument(resolver, uri, scope, course, maxPhotoPixels, permit)
                 }
             }
         }

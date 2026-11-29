@@ -46,6 +46,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -91,7 +92,7 @@ class KnowledgeQaViewModelTest {
         )
         awaitState(viewModel) { it.status == KnowledgeQaStatus.EMPTY }
 
-        viewModel.importMaterial("线性代数", 7) { course ->
+        viewModel.importMaterial("线性代数", 7) { course, _ ->
             ArchiveMaterialRequest(
                 scope = scope,
                 course = course,
@@ -125,7 +126,7 @@ class KnowledgeQaViewModelTest {
         )
         awaitState(viewModel) { it.status == KnowledgeQaStatus.EMPTY }
 
-        viewModel.importMaterial("线性代数", 7) { throw CoursePhotoTooLarge(12_000_000L) }
+        viewModel.importMaterial("线性代数", 7) { _, _ -> throw CoursePhotoTooLarge(12_000_000L) }
 
         val rejected = awaitState(viewModel) { !it.importing && it.notice?.contains("请缩小照片后重试") == true }
         assertTrue(rejected.courses.isEmpty())
@@ -667,6 +668,12 @@ class KnowledgeQaViewModelTest {
             if (current) return block()
             declined.complete(Unit)
             return null
+        }
+
+        override fun submitImportStep(cancel: () -> Unit, admit: () -> Unit): DisposableHandle? {
+            if (!current) return null
+            admit()
+            return DisposableHandle {}
         }
     }
 

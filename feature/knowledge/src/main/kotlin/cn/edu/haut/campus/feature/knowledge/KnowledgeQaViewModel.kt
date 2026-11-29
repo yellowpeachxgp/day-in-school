@@ -46,6 +46,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -54,6 +55,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 /**
@@ -158,37 +160,46 @@ internal class KnowledgeQaViewModel(
     private fun refresh(preferredCourseId: String? = null, successNotice: String? = null) {
         refreshJob?.cancel()
         refreshJob = coroutineScope.launch {
-            updateCurrentState { it.copy(status = KnowledgeQaStatus.LOADING, errorMessage = null, notice = null) }
-            try {
-                val catalog = service.catalog(scope)
-                val courses = catalog.courses.map { course ->
-                    KnowledgeQaCourseUi(
-                        id = course.courseId,
-                        name = course.courseName,
-                        teachingWeekLabel = "第 " + course.teachingWeek + " 周"
-                    )
-                }
-                updateCurrentState {
-                    val selected = (preferredCourseId ?: it.selectedCourseId)
-                        ?.takeIf { selectedId -> courses.any { course -> course.id == selectedId } }
-                    it.copy(
-                        status = if (courses.isEmpty()) KnowledgeQaStatus.EMPTY else KnowledgeQaStatus.CONTENT,
-                        courses = courses,
-                        pendingExtractions = catalog.pendingExtractions.map(::toPendingMaterialUi),
-                        selectedCourseId = selected,
-                        errorMessage = null,
-                        notice = successNotice
-                    )
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                updateCurrentState {
-                    it.copy(
-                        status = KnowledgeQaStatus.ERROR_RETRYABLE,
-                        errorMessage = error.message?.takeIf(String::isNotBlank) ?: "课程资料索引加载失败"
-                    )
-                }
+            refreshCatalog(preferredCourseId, successNotice, ::updateCurrentState)
+        }
+    }
+
+    private suspend fun refreshCatalog(
+        preferredCourseId: String?,
+        successNotice: String?,
+        publish: ((KnowledgeQaUiState) -> KnowledgeQaUiState) -> Unit
+    ) {
+        publish { it.copy(status = KnowledgeQaStatus.LOADING, errorMessage = null, notice = null) }
+        try {
+            val catalog = service.catalog(scope)
+            val courses = catalog.courses.map { course ->
+                KnowledgeQaCourseUi(
+                    id = course.courseId,
+                    name = course.courseName,
+                    teachingWeekLabel = "第 " + course.teachingWeek + " 周"
+                )
+            }
+            val pendingExtractions = catalog.pendingExtractions.map(::toPendingMaterialUi)
+            publish {
+                val selected = (preferredCourseId ?: it.selectedCourseId)
+                    ?.takeIf { selectedId -> courses.any { course -> course.id == selectedId } }
+                it.copy(
+                    status = if (courses.isEmpty()) KnowledgeQaStatus.EMPTY else KnowledgeQaStatus.CONTENT,
+                    courses = courses,
+                    pendingExtractions = pendingExtractions,
+                    selectedCourseId = selected,
+                    errorMessage = null,
+                    notice = successNotice
+                )
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            publish {
+                it.copy(
+                    status = KnowledgeQaStatus.ERROR_RETRYABLE,
+                    errorMessage = error.message?.takeIf(String::isNotBlank) ?: "课程资料索引加载失败"
+                )
             }
         }
     }
@@ -196,13 +207,21 @@ internal class KnowledgeQaViewModel(
     internal fun importMaterial(
         courseName: String,
         teachingWeek: Int,
-        readDocument: suspend (CourseAssociation) -> ArchiveMaterialRequest
-    ) {
+        readDocument: suspend (CourseAssociation, CourseMaterialImportPermit) -> ArchiveMaterialRequest
+    ): Job? {
         synchronized(inputLock) {
-            if (!session.isCurrent() || !_uiState.value.canImport) return
-            _uiState.update { it.copy(importing = true, notice = null) }
+            if (!_uiState.value.canImport) return null
+            val admitted = session.submitImportStep(cancel = {}, admit = {
+                _uiState.update { it.copy(importing = true, notice = null) }
+            }) ?: return null
+            admitted.dispose()
         }
-        coroutineScope.launch {
+        return coroutineScope.launch {
+            val permit = CourseMaterialImportPermit(session, currentCoroutineContext().job)
+            val registration = permit.register()
+            fun publish(update: (KnowledgeQaUiState) -> KnowledgeQaUiState) = synchronized(inputLock) {
+                permit.publish { _uiState.update(update) }
+            }
             try {
                 val name = courseName.trim()
                 val course = service.listCourses(scope).singleOrNull { it.courseName == name }
@@ -212,10 +231,12 @@ internal class KnowledgeQaViewModel(
                         courseName = name,
                         teachingWeek = teachingWeek
                     )
-                val request = readDocument(course)
+                // 课程读取可能挂起。恢复后重新准入读取，归档前再准入写入服务。
+                permit.admit()
+                val request = readDocument(course, permit)
                 val material = try {
                     require(request.scope == scope && request.course == course) { "导入资料的身份或课程已失效" }
-                    if (!session.isCurrent()) return@launch
+                    permit.admit()
                     service.archiveMaterial(request)
                 } finally {
                     request.contentBytes.fill(0)
@@ -225,16 +246,19 @@ internal class KnowledgeQaViewModel(
                 } else {
                     "资料已归档到当前身份。"
                 }
-                refresh(preferredCourseId = material.course.courseId, successNotice = notice)
+                permit.admit()
+                refreshJob?.cancel()
+                refreshCatalog(material.course.courseId, notice, ::publish)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: CoursePhotoTooLarge) {
                 val limit = NumberFormat.getIntegerInstance().format(error.maxPixels)
-                updateCurrentState { it.copy(notice = "照片超过端侧 OCR 的 $limit 像素上限。请缩小照片后重试。") }
+                publish { it.copy(notice = "照片超过端侧 OCR 的 $limit 像素上限。请缩小照片后重试。") }
             } catch (_: Exception) {
-                updateCurrentState { it.copy(notice = "导入失败，请检查文件格式与大小后重试。") }
+                publish { it.copy(notice = "导入失败，请检查文件格式与大小后重试。") }
             } finally {
-                updateCurrentState { it.copy(importing = false) }
+                registration.dispose()
+                publish { it.copy(importing = false) }
             }
         }
     }

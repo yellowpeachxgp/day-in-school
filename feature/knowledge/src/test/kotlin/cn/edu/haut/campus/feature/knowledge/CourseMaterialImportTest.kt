@@ -18,6 +18,10 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.textextract.ocr.PaddleOcrConfig
 import java.io.File
+import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -52,7 +56,8 @@ class CourseMaterialImportTest {
 
             val request = readCourseMaterialDocument(
                 context.contentResolver, Uri.parse("content://course.example/selected"), scope, course,
-                maxPhotoPixels = PaddleOcrConfig().maxInputPixels
+                maxPhotoPixels = PaddleOcrConfig().maxInputPixels,
+                permit = fixturePermit()
             )
 
             assertEquals(scope, request.scope)
@@ -100,11 +105,25 @@ class CourseMaterialImportTest {
                     schoolId = SchoolId("haut"), accountId = AccountId("account-test"), profileId = ProfileId("profile-test")
                 ),
                 CourseAssociation("course-test", "线性代数", teachingWeek = 7),
-                maxPhotoPixels
+                maxPhotoPixels,
+                fixturePermit()
             )
         } finally {
             file.delete()
         }
+    }
+
+    private suspend fun fixturePermit(): CourseMaterialImportPermit {
+        val session = object : KnowledgeQaSession {
+            override val validity = flowOf(true)
+            override fun isCurrent() = true
+            override suspend fun <T> whileCurrent(block: suspend () -> T): T = block()
+            override fun submitImportStep(cancel: () -> Unit, admit: () -> Unit): DisposableHandle {
+                admit()
+                return DisposableHandle {}
+            }
+        }
+        return CourseMaterialImportPermit(session, currentCoroutineContext().job)
     }
 
     private class FixtureDocumentProvider(
