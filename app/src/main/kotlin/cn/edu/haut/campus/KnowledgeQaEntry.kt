@@ -6,6 +6,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import cn.edu.haut.campus.core.ai.android.AiAndroidServiceRegistry
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.currentAccountDatabase
 import cn.edu.haut.campus.core.database.currentAccountScope
@@ -31,7 +32,10 @@ fun KnowledgeQaOverlayRoute(
     val aiService = remember(scope, database) {
         AiAndroidServiceRegistry.forProfile(context.applicationContext, scope, database)
     }
-    val aiProvider = remember(aiService) { aiService.providerPort() }
+    val coordinator = remember(context) { AccountSessionCoordinator.getInstance(context) }
+    val aiProvider = remember(aiService, coordinator, activeSession) {
+        aiService.providerPortForSession(coordinator, activeSession)
+    }
     val aiSettings = remember(aiService, scope) { aiService.settings(scope) }
     val ocrConfig = remember { PaddleOcrConfig() }
     val textExtractor = remember(scope, activeSession.generation, ocrConfig) {

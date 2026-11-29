@@ -11,9 +11,14 @@ import cn.edu.haut.campus.core.ai.AiPurpose
 import cn.edu.haut.campus.core.ai.AiRequest
 import cn.edu.haut.campus.core.ai.AiResult
 import cn.edu.haut.campus.core.ai.AiTransport
+import cn.edu.haut.campus.core.ai.AiTransportCall
+import cn.edu.haut.campus.core.ai.AiTransportKey
 import cn.edu.haut.campus.core.ai.AiTransportResponse
 import cn.edu.haut.campus.core.ai.HttpsUrl
 import cn.edu.haut.campus.core.ai.OpenAiCompatibleProvider
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.AccountSessionState
+import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.ProfileId
@@ -26,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -33,8 +39,12 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
@@ -497,6 +507,126 @@ class AndroidAiKeyStoreTest {
         fixture.writer.clear(scope)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun profileSwitchRevokesRealClientSubmissionBeforeObserverCancelsTheCaller(): Unit = runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            withTimeout(20_000) { assertProfileSwitchRevokesRealClientSubmission() }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private suspend fun CoroutineScope.assertProfileSwitchRevokesRealClientSubmission() {
+        val sessions = AccountSessionCoordinator.getInstance(context)
+        val old = sessions.initialize()
+        val next = sessions.createOfflineProfile(old.school, "合成 BYOK 身份")
+        val oldScope = old.repository.currentAccountScope
+        val copies = ConcurrentLinkedQueue<CharArray>()
+        val store = AndroidAiKeyStore(context, testRoot("session-client"), fakeKeys) { size ->
+            CharArray(size).also { copies.add(it) }
+        }
+        store.put(oldScope, endpoint, keyCanary().toCharArray())
+        store.setEnabled(oldScope, true)
+        val oldConfiguration = store.settings(oldScope)
+        val request = AiRequest(
+            purpose = AiPurpose.KNOWLEDGE_QA,
+            messages = listOf(AiMessage(AiMessageRole.USER, "合成资料问题")),
+            attachments = emptyList(),
+            maxTokens = 32
+        )
+        val readyToSubmit = CompletableDeferred<Unit>()
+        val resumeSubmission = CompletableDeferred<Unit>()
+        val calls = SyntheticCalls()
+        val client = OkHttpAiTransport(calls)
+        val pausingTransport = object : AiTransport by client {
+            override suspend fun postAuthorizedJson(url: String, body: String, key: AiTransportKey): AiTransportResponse =
+                client.postAuthorizedJson(url, body, object : AiTransportKey by key {
+                    override suspend fun execute(create: suspend (CharArray) -> AiTransportCall): AiTransportResponse =
+                        key.execute { chars ->
+                            val call = create(chars)
+                            readyToSubmit.complete(Unit)
+                            resumeSubmission.await()
+                            call
+                        }
+                })
+        }
+        val service = AiAndroidService(store, AiConsentCenter(), attachmentReader = null, transport = pausingTransport)
+        val provider = service.providerPortForSession(sessions, old)
+        val token = service.issueConsent(oldScope, endpoint, provider.preview(oldScope, request))
+        val pending = async { provider.send(oldScope, request, token) }
+        readyToSubmit.await()
+        val prepared = calls.prepared.await()
+
+        val inFlightCalls = SyntheticCalls(answerOnEnqueue = false)
+        val inFlightService = AiAndroidService(store, AiConsentCenter(), null, OkHttpAiTransport(inFlightCalls))
+        val inFlightProvider = inFlightService.providerPortForSession(sessions, old)
+        val inFlightToken = inFlightService.issueConsent(oldScope, endpoint, inFlightProvider.preview(oldScope, request))
+        val inFlight = async { inFlightProvider.send(oldScope, request, inFlightToken) }
+        val submitted = inFlightCalls.enqueued.await()
+
+        val switchingStarted = CompletableDeferred<Unit>()
+        val finishSwitch = CompletableDeferred<Unit>()
+        sessions.registerLifecycleHook(
+            key = "byok-session-fixture",
+            beforeSwitch = {
+                switchingStarted.complete(Unit)
+                finishSwitch.await()
+            },
+            afterSwitch = {}
+        )
+        val cancellationQueued = CompletableDeferred<Unit>()
+        val releaseObserver = CompletableDeferred<Unit>()
+        val observer = launch(start = CoroutineStart.UNDISPATCHED) {
+            sessions.states.first { it is AccountSessionState.Switching }
+            cancellationQueued.complete(Unit)
+            releaseObserver.await()
+            pending.cancel()
+            inFlight.cancel()
+        }
+        val switching = async { sessions.switchProfile(next.id) }
+        try {
+            switchingStarted.await()
+            cancellationQueued.await()
+            assertTrue(sessions.states.value is AccountSessionState.Switching)
+            assertTrue(pending.isActive)
+            assertFalse(releaseObserver.isCompleted)
+            assertEquals(oldConfiguration, store.settings(oldScope))
+            assertEquals(1, submitted.cancellationCount)
+            submitted.respond()
+            assertTrue(inFlight.await() is AiResult.Failure)
+
+            // 切换 I/O 和旧观察者仍挂起，已准备的真实 ClientCall 必须在提交边界直接失败。
+            resumeSubmission.complete(Unit)
+            assertEquals(AiError.CONSENT_MISMATCH, (pending.await() as AiResult.Failure).error)
+            assertFalse(prepared.isExecuted())
+            assertEquals(0, calls.submissions.get())
+            assertEquals(1, prepared.cancellationCount)
+            assertEquals(2, copies.size)
+            assertTrue(copies.all { chars -> chars.all { it == '\u0000' } })
+
+            finishSwitch.complete(Unit)
+            val active = switching.await()
+            val newScope = active.repository.currentAccountScope
+            assertNotEquals(oldScope, newScope)
+            store.put(newScope, endpoint, keyCanary().toCharArray())
+            store.setEnabled(newScope, true)
+            val current = service.providerPortForSession(sessions, active)
+            val consent = service.issueConsent(newScope, endpoint, current.preview(newScope, request))
+            val result = current.send(newScope, request, consent) as AiResult.Success
+            assertEquals("合成响应", result.text)
+            assertEquals(1, calls.submissions.get())
+            assertEquals(1, inFlightCalls.submissions.get())
+            assertEquals(3, copies.size)
+            assertTrue(copies.all { chars -> chars.all { it == '\u0000' } })
+        } finally {
+            resumeSubmission.complete(Unit)
+            finishSwitch.complete(Unit)
+            observer.cancelAndJoin()
+        }
+    }
+
     @Test
     fun clearingAnotherProfileDoesNotRevokeThisProfilesHandoff(): Unit = runBlocking {
         val calls = SyntheticCalls(pauseBeforeEnqueue = true)
@@ -620,16 +750,7 @@ class AndroidAiKeyStoreTest {
                 return AiTransportResponse(200, """{"choices":[{"message":{"content":"ok"}}]}""")
             }
         }
-        val service = AiAndroidService(
-            store,
-            consentCenter,
-            OpenAiCompatibleProvider(
-                settingsAccess = store,
-                keyMaterialAccess = store,
-                consentCenter = consentCenter,
-                transport = transport
-            )
-        )
+        val service = AiAndroidService(store, consentCenter, attachmentReader = null, transport = transport)
         service.saveEndpointAndKey(scope, endpoint, keyCanary().toCharArray())
         service.setEnabled(scope, true)
         val request = AiRequest(
@@ -665,16 +786,7 @@ class AndroidAiKeyStoreTest {
                 return AiTransportResponse(200, """{"choices":[{"message":{"content":"ok"}}]}""")
             }
         }
-        val service = AiAndroidService(
-            store,
-            consentCenter,
-            OpenAiCompatibleProvider(
-                settingsAccess = store,
-                keyMaterialAccess = store,
-                consentCenter = consentCenter,
-                transport = transport
-            )
-        )
+        val service = AiAndroidService(store, consentCenter, attachmentReader = null, transport = transport)
         service.saveEndpointAndKey(scope, endpoint, keyCanary().toCharArray())
         service.setEnabled(scope, true)
         val request = AiRequest(

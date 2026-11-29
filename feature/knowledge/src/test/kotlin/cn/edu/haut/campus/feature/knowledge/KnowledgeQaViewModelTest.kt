@@ -454,6 +454,34 @@ class KnowledgeQaViewModelTest {
     }
 
     @Test
+    fun sessionGuardDiscardsLateAnswerBeforeTheOldOwnerObservesSwitching() = runBlocking {
+        val session = TestSession()
+        val provider = FakeProvider()
+        val allowResponse = CompletableDeferred<Unit>()
+        provider.sendGate = allowResponse
+        val issued = AtomicInteger()
+        val viewModel = sendingViewModel(session, provider, issued)
+        val previewId = showPreview(viewModel)
+        val send = KnowledgeQaUiAction.SendWithConsentClicked(previewId)
+        viewModel.onAction(send)
+        try {
+            withTimeout(2_000) { provider.sendStarted.await() }
+            session.current = false
+            // 留住旧界面和观察者队列，只验证回填本身受当前会话保护。
+            allowResponse.complete(Unit)
+            withTimeout(2_000) { session.declined.await() }
+            viewModel.onAction(send)
+            assertNull(viewModel.uiState.value.answer)
+            assertEquals(1, issued.get())
+            assertEquals(1, provider.sentRequests.size)
+        } finally {
+            allowResponse.complete(Unit)
+            session.validity.value = false
+        }
+        assertNull(awaitState(viewModel) { it.status == KnowledgeQaStatus.NEEDS_LOGIN }.answer)
+    }
+
+    @Test
     fun switchingDuringProviderPreparationCancelsBeforeTransportAndReleasesSyntheticMaterial() = runBlocking {
         assertOwnerCancellationBeforeTransport { _, session, viewModel ->
             session.current = false

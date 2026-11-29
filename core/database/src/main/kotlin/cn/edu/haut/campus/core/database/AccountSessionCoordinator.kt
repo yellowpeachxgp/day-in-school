@@ -8,6 +8,8 @@ import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.model.SchoolProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,6 +51,10 @@ class AccountSessionCoordinator private constructor(context: Context) {
     private val hooks = ConcurrentHashMap<String, Hook>()
     private var boundSession: ActiveSession? = null
 
+    private class SubmissionOwner(val session: ActiveSession, val revocation: Job = Job())
+    private val submissionLock = Any()
+    private var submissionOwner: SubmissionOwner? = null
+
     val states: StateFlow<AccountSessionState> = mutableStates.asStateFlow()
     val profiles: Flow<List<AccountProfile>> = dao.observeProfiles().map { rows -> rows.map { it.toDomain() } }
 
@@ -56,6 +62,27 @@ class AccountSessionCoordinator private constructor(context: Context) {
         ?.active
         ?.takeIf { it.repository.isSessionActive && it.repository.sessionGeneration == it.generation }
     fun peekActiveSession(): ActiveSession? = currentSnapshot()
+
+    /**
+     * 只在当前会话登记撤权回调并提交异步调用。submit 和 cancel 均须同步、非阻塞；
+     * submit 不得回取账号生命周期锁或调用方的其它锁。
+     */
+    fun submitWhileCurrent(
+        session: ActiveSession,
+        cancel: () -> Unit,
+        submit: () -> Unit
+    ): DisposableHandle? = synchronized(submissionLock) {
+        val owner = submissionOwner?.takeIf { it.session === session } ?: return@synchronized null
+        if (currentSnapshot() !== session) return@synchronized null
+        val registration = owner.revocation.invokeOnCompletion { runCatching(cancel) }
+        try {
+            submit()
+            registration
+        } catch (error: Throwable) {
+            registration.dispose()
+            throw error
+        }
+    }
 
     fun registerLifecycleHook(
         key: String,
@@ -79,9 +106,10 @@ class AccountSessionCoordinator private constructor(context: Context) {
                 val session = ActiveSession(profile.id, active.generation, repository, profile.school(), profile.label)
                 boundSession = session
                 for (hook in hooks.toSortedMap().values) hook.after(session)
-                mutableStates.value = AccountSessionState.Ready(session)
+                publishReady(session)
                 session
             } catch (error: Throwable) {
+                revokeSubmissions()
                 candidate?.deactivateSession()
                 boundSession?.repository?.deactivateSession()
                 boundSession = null
@@ -117,6 +145,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
             check(boundSession === old) { "账号会话状态不一致，已停止切换" }
             if (old.profileId == profileId) return@withLock old
             val profile = requireNotNull(dao.profile(profileId)) { "目标账号不存在" }
+            revokeSubmissions()
             mutableStates.value = AccountSessionState.Switching(profileId)
             old.repository.deactivateSession()
             var candidate: CampusRepository? = null
@@ -132,9 +161,10 @@ class AccountSessionCoordinator private constructor(context: Context) {
                 registry.withTransaction { dao.saveActive(ActiveProfileEntity(profileId = profile.id, generation = generation)) }
                 boundSession = session
                 for (hook in hooks.toSortedMap().values) hook.after(session)
-                mutableStates.value = AccountSessionState.Ready(session)
+                publishReady(session)
                 session
             } catch (error: Throwable) {
+                revokeSubmissions()
                 candidate?.deactivateSession()
                 boundSession?.repository?.deactivateSession()
                 boundSession = null
@@ -161,6 +191,19 @@ class AccountSessionCoordinator private constructor(context: Context) {
         val active = currentSnapshot()?.takeIf { it.profileId == profileId && it.generation == generation }
             ?: return@withLock null
         block(active)
+    }
+
+    private fun publishReady(session: ActiveSession) {
+        synchronized(submissionLock) { submissionOwner = SubmissionOwner(session) }
+        mutableStates.value = AccountSessionState.Ready(session)
+    }
+
+    private fun revokeSubmissions() {
+        // 先关闭真实提交许可，再在锁外取消客户端队列中的旧调用。
+        val previous = synchronized(submissionLock) {
+            submissionOwner.also { submissionOwner = null }
+        }
+        previous?.revocation?.cancel()
     }
 
     private suspend fun ensureLegacyAdopted() {
