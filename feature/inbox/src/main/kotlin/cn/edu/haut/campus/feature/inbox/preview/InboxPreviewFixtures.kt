@@ -38,7 +38,7 @@ object InboxPreviewFixtures {
         title = "高等数学 2026-11-27 停课",
         statusName = "PENDING",
         fields = sampleFields,
-        warnings = listOf("未识别调入教室，默认沿用原教室；可在确认前修正"),
+        warnings = emptyList(),
         blockingIssues = emptyList(),
         duplicateNotice = false,
         editValues = emptyMap()
@@ -107,6 +107,46 @@ object InboxPreviewFixtures {
             )
         )
     )
+    val editedRescheduleState = contentState.copy(
+        detail = sampleDetail.copy(
+            extractedText = "高等数学本周五调至下周一，教室 A101。",
+            proposals = listOf(sampleProposal.copy(
+                kindLabel = "单次调课",
+                title = "高等数学 2026-11-27 调课",
+                fields = listOf(
+                    ApplyPreviewField("date", "日期", "2026-11-27", "2026-11-30", editable = true),
+                    ApplyPreviewField("period", "节次", "第3-4节", "第7-8节", editable = true),
+                    ApplyPreviewField("time", "时间", "10:00–11:40", "15:00–16:40"),
+                    ApplyPreviewField("room", "教室", "A101", "A101", editable = true)
+                ),
+                warnings = listOf("调入沿用原教室"),
+                editValues = mapOf("period" to "7-8")
+            ))
+        )
+    )
+    val missingDateState = contentState.copy(
+        detail = sampleDetail.copy(
+            extractedText = "高等数学明天第3-4节停课。",
+            referenceDateIso = null,
+            referenceDateEdit = "",
+            parseIssueKinds = listOf("MISSING_REFERENCE_DATE"),
+            proposals = emptyList()
+        )
+    )
+    val revisedEventState = contentState.copy(
+        detail = sampleDetail.copy(
+            extractedText = "学术讲座原定 12 月 3 日 14:00，改至 12 月 4 日 15:00。",
+            proposals = listOf(sampleProposal.copy(
+                kindLabel = "更新已有事项",
+                title = "学术讲座",
+                fields = listOf(
+                    ApplyPreviewField("/start", "时间", "2026-12-03 14:00", "2026-12-04 15:00"),
+                    ApplyPreviewField("/placeText", "地点", "A101", "B202")
+                )
+            ))
+        )
+    )
+
     val detailDuplicateState = contentState.copy(
         detail = sampleDetail.copy(
             proposals = listOf(
@@ -174,3 +214,16 @@ private fun PreviewDetailBlocked() = InboxScreen(state = InboxPreviewFixtures.de
 @Preview(showBackground = true, name = "detail-duplicate")
 @Composable
 private fun PreviewDetailDuplicate() = InboxScreen(state = InboxPreviewFixtures.detailDuplicateState, onAction = {})
+
+
+@Preview(showBackground = true, name = "修正后的调课预览")
+@Composable
+private fun EditedReschedulePreview() = InboxScreen(InboxPreviewFixtures.editedRescheduleState) {}
+
+@Preview(showBackground = true, name = "缺少原消息日期")
+@Composable
+private fun MissingDatePreview() = InboxScreen(InboxPreviewFixtures.missingDateState) {}
+
+@Preview(showBackground = true, name = "更新已有事项")
+@Composable
+private fun RevisedEventPreview() = InboxScreen(InboxPreviewFixtures.revisedEventState) {}

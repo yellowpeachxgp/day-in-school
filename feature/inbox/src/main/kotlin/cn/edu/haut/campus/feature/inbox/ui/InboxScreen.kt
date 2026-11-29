@@ -205,20 +205,21 @@ private fun InboxDetailContent(
                         Text("查看" + original.label)
                     }
                 }
-                if (detail.parseIssueKinds.isNotEmpty()) {
+                val issues = detail.parseIssueKinds.mapNotNull { kind ->
+                    when (kind) {
+                        "MISSING_REFERENCE_DATE" -> "缺少原消息日期，请补充后重解析"
+                        "MISSING_DATE", "DATE_UNRESOLVED" -> "事项日期待核对"
+                        "UPDATE_TARGET_UNRESOLVED" -> "无法确定原事项，请核对通知编号和原定时间"
+                        "UPDATE_ALREADY_CURRENT" -> "已有事项的时间与地点已一致"
+                        "COURSE_NOT_MATCHED" -> "课程指代待核对"
+                        "TIME_NOT_FOUND" -> "事项钟点待核对"
+                        else -> null
+                    }
+                }.distinct()
+                if (issues.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        detail.parseIssueKinds.mapNotNull { kind ->
-                            when (kind) {
-                                "MISSING_REFERENCE_DATE" -> "缺少原消息日期，请补充后重解析"
-                                "MISSING_DATE", "DATE_UNRESOLVED" -> "事项日期待核对"
-                                "UPDATE_TARGET_UNRESOLVED" -> "无法确定原事项，请核对通知编号和原定时间"
-                                "UPDATE_ALREADY_CURRENT" -> "已有事项的时间与地点已一致"
-                                "COURSE_NOT_MATCHED" -> "课程指代待核对"
-                                "TIME_NOT_FOUND" -> "事项钟点待核对"
-                                else -> null
-                            }
-                        }.distinct().joinToString("、"),
+                        issues.joinToString("、"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -339,10 +340,6 @@ private fun ProposalCard(
                         Text("忽略")
                     }
                 }
-                if (!proposal.applicable) {
-                    Spacer(Modifier.height(4.dp))
-                    Text("存在阻断问题，不能应用", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                }
             }
         }
     }
@@ -380,7 +377,9 @@ private fun PreviewFieldRow(
                 onValueChange = onEdit,
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("修正「" + field.label + "」，留空保持预览值") },
+                placeholder = {
+                    Text(if (field.key == "period") "例如 7-8，或填写「原节次」" else "留空保持预览值")
+                },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodySmall
             )
