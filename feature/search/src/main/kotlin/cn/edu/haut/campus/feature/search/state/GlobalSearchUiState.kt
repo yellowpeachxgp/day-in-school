@@ -86,6 +86,21 @@ data class EntityHistoryDrawerUi(
 )
 
 @Immutable
+data class DeletedSearchHistoryUi(
+    val loading: Boolean = true,
+    val entries: List<GlobalSearchHitUi> = emptyList(),
+    val errorMessage: String? = null,
+)
+
+@Immutable
+data class GlobalSearchInputs(
+    val query: String = "",
+    val typeFilter: SearchTypeFilter = SearchTypeFilter.ALL,
+    val termInput: String = "",
+    val timeFilter: SearchTimeFilter = SearchTimeFilter.ALL,
+)
+
+@Immutable
 data class GlobalSearchUiState(
     val status: GlobalSearchStatus,
     val query: String = "",
@@ -100,4 +115,9 @@ data class GlobalSearchUiState(
     val history: EntityHistoryDrawerUi? = null,
     val errorMessage: String? = null,
     val notice: String? = null,
-)
+    val canBrowseDeleted: Boolean = false,
+    val deletedHistory: DeletedSearchHistoryUi? = null,
+    val hideGradeScores: Boolean = false,
+) {
+    fun inputs(): GlobalSearchInputs = GlobalSearchInputs(query, typeFilter, termInput, timeFilter)
+}

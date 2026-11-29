@@ -20,6 +20,7 @@ import cn.edu.haut.campus.core.vault.SearchHit
 import cn.edu.haut.campus.core.vault.SearchHitChannel
 import cn.edu.haut.campus.core.vault.SearchPage
 import cn.edu.haut.campus.core.vault.SearchQuery
+import cn.edu.haut.campus.feature.search.state.GlobalSearchInputs
 import cn.edu.haut.campus.feature.search.state.GlobalSearchStatus
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiAction
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiEffect
@@ -30,6 +31,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -383,12 +385,207 @@ class GlobalSearchViewModelTest {
         assertEquals(GlobalSearchUiEffect.NavigateToTimetable("course-1"), effectDeferred.getCompleted())
     }
 
+    @Test
+    fun deletedEntityCanBeRestoredWithoutSearchHitAndRejectsUnknownOrOtherProfile() = runTest {
+        val valid = EntityRef(EntityType.COURSE, "deleted-course", scope)
+        val other = valid.copy(scope = scope.copy(profileId = ProfileId("p-other")))
+        val unlisted = valid.copy(id = "never-discovered")
+        val removed = change(10, valid, ChangeKind.DELETED, """{"course":{"name":"已删除的合成课程"}}""")
+        val journal = FakeChangeJournal().apply {
+            changes.value = listOf(removed, change(11, other, ChangeKind.DELETED))
+            recentChanges.value = changes.value
+        }
+        val model = newViewModel(FakeCampusSearch(emptyList()), journal)
+        model.dispatch(GlobalSearchUiAction.ShowDeletedHistory)
+        advanceUntilIdle()
+
+        assertTrue(model.uiState.value.results.isEmpty())
+        assertEquals("已删除的合成课程", model.uiState.value.deletedHistory?.entries?.single()?.title)
+        model.dispatch(GlobalSearchUiAction.DeletedHistoryClicked(other))
+        model.dispatch(GlobalSearchUiAction.DeletedHistoryClicked(unlisted))
+        assertNull(model.uiState.value.history)
+
+        model.dispatch(GlobalSearchUiAction.DeletedHistoryClicked(valid))
+        advanceUntilIdle()
+        assertEquals(valid, journal.historyRefs.single())
+        assertEquals("删除", model.uiState.value.history?.entries?.single()?.opLabel)
+        model.dispatch(GlobalSearchUiAction.RevertRequested(11))
+        assertNull(model.uiState.value.history?.pendingRevertChangeId)
+        model.dispatch(GlobalSearchUiAction.RevertRequested(10))
+        assertEquals(0, journal.revertCalls)
+        model.dispatch(GlobalSearchUiAction.RevertConfirmed)
+        advanceUntilIdle()
+        assertEquals(10L, journal.revertedChangeId)
+    }
+
+    @Test
+    fun lateRevertSuccessCannotClearTheNextDrawersPendingConfirmation() = runTest {
+        val hitA = courseHit("history-a")
+        val hitB = courseHit("history-b")
+        val pendingA = CompletableDeferred<RevertResult>()
+        val journal = FakeChangeJournal().apply {
+            changes.value = listOf(change(1, hitA.document.ref), change(2, hitB.document.ref))
+            onRevert = { id ->
+                if (id == 1L) pendingA.await() else RevertResult(RevertStatus.APPLIED, id, id + 10)
+            }
+        }
+        val model = newViewModel(FakeCampusSearch(listOf(hitA, hitB)), journal)
+        model.dispatch(GlobalSearchUiAction.QueryChanged("高数"))
+        advanceUntilIdle()
+        val (first, second) = model.uiState.value.results
+
+        model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(first))
+        runCurrent()
+        model.dispatch(GlobalSearchUiAction.RevertRequested(1))
+        model.dispatch(GlobalSearchUiAction.RevertConfirmed)
+        runCurrent()
+        assertTrue(model.uiState.value.history!!.reverting)
+
+        model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(second))
+        runCurrent()
+        model.dispatch(GlobalSearchUiAction.RevertRequested(2))
+        pendingA.complete(RevertResult(RevertStatus.APPLIED, 1, 3))
+        advanceUntilIdle()
+
+        val drawer = checkNotNull(model.uiState.value.history)
+        assertEquals(second.ref, drawer.hit.ref)
+        assertEquals(2L, drawer.pendingRevertChangeId)
+        assertEquals(2L, drawer.entries.single().changeId)
+        assertNull(model.uiState.value.notice)
+    }
+
+    @Test
+    fun lateRevertFailureCannotReplaceTheNextDrawersEntries() = runTest {
+        val hitA = courseHit("failure-a")
+        val hitB = courseHit("failure-b")
+        val pendingA = CompletableDeferred<RevertResult>()
+        val journal = FakeChangeJournal().apply {
+            changes.value = listOf(change(20, hitA.document.ref), change(21, hitB.document.ref))
+            onRevert = { pendingA.await() }
+        }
+        val model = newViewModel(FakeCampusSearch(listOf(hitA, hitB)), journal)
+        model.dispatch(GlobalSearchUiAction.QueryChanged("高数"))
+        advanceUntilIdle()
+        val (first, second) = model.uiState.value.results
+        model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(first))
+        runCurrent()
+        model.dispatch(GlobalSearchUiAction.RevertRequested(20))
+        model.dispatch(GlobalSearchUiAction.RevertConfirmed)
+        runCurrent()
+        model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(second))
+        runCurrent()
+
+        pendingA.completeExceptionally(IllegalStateException("过时的合成失败"))
+        advanceUntilIdle()
+
+        val drawer = checkNotNull(model.uiState.value.history)
+        assertEquals(second.ref, drawer.hit.ref)
+        assertEquals(21L, drawer.entries.single().changeId)
+        assertNull(drawer.errorMessage)
+    }
+
+    @Test
+    fun gradeShieldImmediatelyClearsOldResultAndHistoryThenRebuildsMaskedProjection() = runTest {
+        val grade = courseHit("grade-privacy", EntityType.GRADE_ATTEMPT).copy(snippet = "合成原始分数 93")
+        val course = courseHit("course-privacy")
+        val search = FakeCampusSearch(listOf(grade, course))
+        val journal = FakeChangeJournal().apply {
+            changes.value = listOf(
+                change(31, grade.document.ref, before = """{"row":{"rawGrade":"93","studentNumber":"fixture-id"}}"""),
+                change(32, course.document.ref, before = """{"row":{"student_no":"fixture-id","name":"合成课程"}}"""),
+            )
+        }
+        val model = newViewModel(search, journal)
+        model.dispatch(GlobalSearchUiAction.QueryChanged("离散"))
+        advanceUntilIdle()
+        val original = model.uiState.value.results.first()
+        assertTrue(original.snippet.contains("93"))
+        model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(original))
+        advanceUntilIdle()
+        assertTrue(model.uiState.value.history!!.entries.single().beforeExcerpt!!.contains("fixture-id"))
+
+        model.setGradePrivacyEnabled(true)
+        assertTrue(model.uiState.value.results.isEmpty())
+        assertNull(model.uiState.value.history)
+        advanceUntilIdle()
+
+        assertTrue(search.queries.last().hideGradeScores)
+        val (masked, currentCourse) = model.uiState.value.results
+        assertEquals("∗∗", masked.snippet)
+        assertNull(masked.deeplink)
+        model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(masked))
+        advanceUntilIdle()
+        val gradeSnapshot = checkNotNull(model.uiState.value.history!!.entries.single().beforeExcerpt)
+        assertTrue(gradeSnapshot.contains("∗∗"))
+        assertFalse(gradeSnapshot.contains("93"))
+        assertFalse(gradeSnapshot.contains("fixture-id"))
+
+        model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(currentCourse))
+        advanceUntilIdle()
+        val courseSnapshot = checkNotNull(model.uiState.value.history!!.entries.single().beforeExcerpt)
+        assertTrue(courseSnapshot.contains("合成课程"))
+        assertFalse(courseSnapshot.contains("fixture-id"))
+    }
+
+    @Test
+    fun materialMetadataOpensTheOriginalMaterialWithNoSyntheticPage() = runTest {
+        val material = courseHit("fixture-material", EntityType.COURSE_MATERIAL)
+        val unknown = material.copy(document = material.document.copy(ref = material.document.ref.copy(id = "undiscovered")))
+        val viewModel = newViewModel(FakeCampusSearch(listOf(material)), FakeChangeJournal())
+        viewModel.dispatch(GlobalSearchUiAction.QueryChanged("离散"))
+        advanceUntilIdle()
+        val found = viewModel.uiState.value.results.single()
+        val effects = backgroundScope.async { viewModel.effects.first() }
+        runCurrent()
+        viewModel.dispatch(GlobalSearchUiAction.ResultLocateClicked(found.copy(ref = unknown.document.ref, pageIndex = 9)))
+        runCurrent()
+        assertFalse(effects.isCompleted)
+
+        viewModel.dispatch(GlobalSearchUiAction.ResultLocateClicked(found))
+        runCurrent()
+        assertEquals(GlobalSearchUiEffect.NavigateToKnowledge("fixture-material", null), effects.await())
+    }
+
+    @Test
+    fun restoredSearchInputsRunTheOriginalFiltersAfterHostBack() = runTest {
+        val inputs = GlobalSearchInputs("离散", SearchTypeFilter.COURSE, "fixture-term", SearchTimeFilter.UPCOMING)
+        val search = FakeCampusSearch(listOf(courseHit("restored-course")))
+        val model = newViewModel(search, FakeChangeJournal(), inputs = inputs)
+        advanceUntilIdle()
+        assertEquals(inputs, model.uiState.value.inputs())
+        val query = search.queries.single()
+        assertEquals(setOf(EntityType.COURSE), query.types)
+        assertEquals("fixture-term", query.termId)
+        assertEquals(fixedInstant, query.atFrom)
+    }
+
+    private fun change(
+        id: Long,
+        ref: EntityRef,
+        kind: ChangeKind = ChangeKind.UPDATED,
+        before: String = """{"room":"合成教室甲"}""",
+    ): EntityChange = EntityChange(
+        changeId = id,
+        writeGroupId = "fixture-group",
+        ref = ref,
+        op = kind,
+        before = CanonicalJson.of(before),
+        after = if (kind == ChangeKind.DELETED) null else CanonicalJson.of("""{"room":"合成教室乙"}"""),
+        actor = Actor.USER,
+        actorDetail = "fixture-actor",
+        at = fixedInstant,
+        source = null,
+        revertedByChangeId = null,
+        eventId = null,
+    )
+
     private fun newViewModel(
         search: CampusSearch,
         journal: ChangeJournal?,
         knowledgeNavigationAvailable: Boolean = true,
         backfillIndex: suspend () -> Unit = {},
         clock: Clock = this.clock,
+        inputs: GlobalSearchInputs = GlobalSearchInputs(),
     ): GlobalSearchViewModel = GlobalSearchViewModel(
         campusSearch = search,
         changeJournal = journal,
@@ -398,6 +595,7 @@ class GlobalSearchViewModelTest {
         clock = clock,
         backfillIndex = backfillIndex,
         workDispatcher = dispatcher,
+        initialInputs = inputs,
     )
 
     private fun courseHit(
@@ -447,6 +645,8 @@ class GlobalSearchViewModelTest {
 
     private inner class FakeChangeJournal : ChangeJournal {
         val changes = MutableStateFlow<List<EntityChange>>(emptyList())
+        val recentChanges = MutableStateFlow<List<EntityChange>>(emptyList())
+        var onRevert: (suspend (Long) -> RevertResult)? = null
         val historyRefs = mutableListOf<EntityRef>()
         var revertCalls = 0
         var revertedChangeId: Long? = null
@@ -457,12 +657,12 @@ class GlobalSearchViewModelTest {
         }
 
         override fun recent(scope: SchoolAccountScope, types: Set<EntityType>, limit: Int): Flow<List<EntityChange>> =
-            MutableStateFlow(emptyList())
+            recentChanges
 
         override suspend fun revert(changeId: Long, actor: Actor): RevertResult {
             revertCalls++
             revertedChangeId = changeId
-            return RevertResult(RevertStatus.APPLIED, changeId, changeId + 1L)
+            return onRevert?.invoke(changeId) ?: RevertResult(RevertStatus.APPLIED, changeId, changeId + 1L)
         }
     }
 }

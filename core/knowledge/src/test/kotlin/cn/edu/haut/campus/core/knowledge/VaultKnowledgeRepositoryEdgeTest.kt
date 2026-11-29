@@ -528,6 +528,33 @@ class VaultKnowledgeRepositoryEdgeTest {
     }
 
     @Test
+    fun materialViewerReadsOnlyTheRequestedPageAndCurrentProfile() = runBlocking {
+        extractor.pdfLines = listOf(
+            extractedLine(0, 0, "不在第三页的目录"),
+            extractedLine(1, 2, "第三页正文第一行"),
+            extractedLine(2, 2, "第三页正文第二行"),
+            extractedLine(3, 4, "不在第三页的附录"),
+        )
+        val material = repository.archiveMaterial(pdfRequest("合成课程讲义", byteArrayOf(71, 72)))
+        val reader = KnowledgeRuntimeFactory.createMaterialReader(database, scope)
+
+        val metadata = checkNotNull(reader.preview(material.id, null))
+        assertEquals(material.id, metadata.material.id)
+        assertEquals(course, metadata.material.course)
+        assertEquals("fixture.pdf", metadata.material.fileName)
+        assertNull(metadata.pageIndex)
+        assertTrue(metadata.pageLines.isEmpty())
+
+        val page = checkNotNull(reader.preview(material.id, 2))
+        assertEquals(2, page.pageIndex)
+        assertEquals(listOf("第三页正文第一行", "第三页正文第二行"), page.pageLines)
+        assertTrue(checkNotNull(reader.preview(material.id, 1)).pageLines.isEmpty())
+
+        val other = scope.copy(profileId = ProfileId("prof_other"))
+        assertNull(KnowledgeRuntimeFactory.createMaterialReader(database, other).preview(material.id, 2))
+    }
+
+    @Test
     fun titleCpuAndBodyCacheCannotCombineIntoBodyPageHit() = runBlocking {
         extractor.pdfLines = listOf(extractedLine(0, 5, "缓存一致性协议"))
         repository.archiveMaterial(

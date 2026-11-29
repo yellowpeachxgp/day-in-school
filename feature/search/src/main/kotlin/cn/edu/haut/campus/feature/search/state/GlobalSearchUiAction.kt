@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.feature.search.state
 
+import cn.edu.haut.campus.core.model.EntityRef
+
 sealed interface GlobalSearchUiAction {
     data object BackClicked : GlobalSearchUiAction
     data object RetryClicked : GlobalSearchUiAction
@@ -11,6 +13,9 @@ sealed interface GlobalSearchUiAction {
     data object LoadMoreClicked : GlobalSearchUiAction
     data class ResultHistoryClicked(val hit: GlobalSearchHitUi) : GlobalSearchUiAction
     data class ResultLocateClicked(val hit: GlobalSearchHitUi) : GlobalSearchUiAction
+    data object ShowDeletedHistory : GlobalSearchUiAction
+    data object DismissDeletedHistory : GlobalSearchUiAction
+    data class DeletedHistoryClicked(val ref: EntityRef) : GlobalSearchUiAction
     data object HistoryDismissed : GlobalSearchUiAction
     data class RevertRequested(val changeId: Long) : GlobalSearchUiAction
     data object RevertCancelled : GlobalSearchUiAction

@@ -17,10 +17,13 @@ import cn.edu.haut.campus.core.vault.EntityChange
 import cn.edu.haut.campus.core.vault.RevertStatus
 import cn.edu.haut.campus.core.vault.SearchHit
 import cn.edu.haut.campus.core.vault.SearchHitChannel
+import cn.edu.haut.campus.core.vault.SearchCursor
 import cn.edu.haut.campus.core.vault.SearchQuery
+import cn.edu.haut.campus.feature.search.state.DeletedSearchHistoryUi
 import cn.edu.haut.campus.feature.search.state.EntityHistoryDrawerUi
 import cn.edu.haut.campus.feature.search.state.EntityHistoryEntryUi
 import cn.edu.haut.campus.feature.search.state.GlobalSearchHitUi
+import cn.edu.haut.campus.feature.search.state.GlobalSearchInputs
 import cn.edu.haut.campus.feature.search.state.GlobalSearchStatus
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiAction
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiEffect
@@ -43,6 +46,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -62,16 +67,31 @@ class GlobalSearchViewModel(
     private val clock: Clock = Clock.systemUTC(),
     private val backfillIndex: suspend () -> Unit = {},
     private val workDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    initialInputs: GlobalSearchInputs = GlobalSearchInputs(),
+    hideGradeScores: Boolean = false,
 ) : ViewModel() {
-    private val mutableState = MutableStateFlow(GlobalSearchUiState(status = GlobalSearchStatus.EMPTY))
+    private val mutableState = MutableStateFlow(
+        GlobalSearchUiState(
+            status = GlobalSearchStatus.EMPTY,
+            query = initialInputs.query,
+            typeFilter = initialInputs.typeFilter,
+            termInput = initialInputs.termInput,
+            timeFilter = initialInputs.timeFilter,
+            canBrowseDeleted = changeJournal != null,
+            hideGradeScores = hideGradeScores,
+        )
+    )
     val uiState = mutableState.asStateFlow()
     private val mutableEffects = MutableSharedFlow<GlobalSearchUiEffect>(extraBufferCapacity = 8)
     val effects = mutableEffects.asSharedFlow()
 
     private var searchJob: Job? = null
     private var activeQuery: SearchQuery? = null
+    private var nextCursor: SearchCursor? = null
     private var historyJob: Job? = null
-    private var revertJob: Job? = null
+    private var historyRevision = 0L
+    private var deletedHistoryJob: Job? = null
+    private val revertingChanges = mutableSetOf<Long>()
     private val indexMutex = Mutex()
     private val indexBackfillComplete = CompletableDeferred<Unit>()
     @Volatile
@@ -91,12 +111,33 @@ class GlobalSearchViewModel(
                 mutableState.update {
                     it.copy(
                         notice = "Vault 索引回填失败：仍可搜索现有索引，但旧数据或未索引实体可能缺失",
-                        errorMessage = error.message?.takeIf(String::isNotBlank) ?: error::class.simpleName,
+                        errorMessage = errorDescription(error, it.hideGradeScores),
                     )
                 }
             }
             indexBackfillComplete.complete(Unit)
         }
+        if (initialInputs.query.isNotBlank()) scheduleSearch(debounce = false)
+    }
+
+    /** 偏好切换先清空旧投影和抽屉，再用同一筛选条件检索。 */
+    internal fun setGradePrivacyEnabled(enabled: Boolean) {
+        val current = mutableState.value
+        if (current.hideGradeScores == enabled) return
+        closeHistory()
+        closeDeletedHistory()
+        mutableState.update {
+            it.copy(
+                hideGradeScores = enabled,
+                status = if (it.query.isBlank()) GlobalSearchStatus.EMPTY else GlobalSearchStatus.LOADING,
+                results = emptyList(),
+                totalCount = 0,
+                notice = null,
+                errorMessage = null,
+            )
+        }
+        scheduleSearch(debounce = false)
+        if (current.deletedHistory != null) showDeletedHistory()
     }
 
     fun dispatch(action: GlobalSearchUiAction) {
@@ -121,13 +162,22 @@ class GlobalSearchViewModel(
                 if (mutableState.value.query.isNotBlank()) scheduleSearch(debounce = false)
             }
             GlobalSearchUiAction.LoadMoreClicked -> loadMore()
-            is GlobalSearchUiAction.ResultHistoryClicked -> openHistory(action.hit)
-            is GlobalSearchUiAction.ResultLocateClicked -> locate(action.hit)
-            GlobalSearchUiAction.HistoryDismissed -> closeHistory()
-            is GlobalSearchUiAction.RevertRequested -> updateHistory {
-                it.copy(pendingRevertChangeId = action.changeId, errorMessage = null)
+            is GlobalSearchUiAction.ResultHistoryClicked -> discoveredHit(action.hit)?.let(::openHistory)
+            is GlobalSearchUiAction.ResultLocateClicked -> discoveredHit(action.hit)?.let(::locate)
+            GlobalSearchUiAction.ShowDeletedHistory -> showDeletedHistory()
+            GlobalSearchUiAction.DismissDeletedHistory -> closeDeletedHistory()
+            is GlobalSearchUiAction.DeletedHistoryClicked -> {
+                mutableState.value.deletedHistory?.entries
+                    ?.firstOrNull { it.ref == action.ref && it.ref.scope == scope }
+                    ?.let(::openHistory)
             }
-            GlobalSearchUiAction.RevertCancelled -> updateHistory { it.copy(pendingRevertChangeId = null) }
+            GlobalSearchUiAction.HistoryDismissed -> closeHistory()
+            is GlobalSearchUiAction.RevertRequested -> updateHistory(historyRevision) {
+                if (!it.reverting && action.changeId !in revertingChanges &&
+                    it.entries.any { entry -> entry.changeId == action.changeId && entry.canRevert }
+                ) it.copy(pendingRevertChangeId = action.changeId, errorMessage = null) else it
+            }
+            GlobalSearchUiAction.RevertCancelled -> updateHistory(historyRevision) { it.copy(pendingRevertChangeId = null) }
             GlobalSearchUiAction.RevertConfirmed -> revertPendingChange()
         }
     }
@@ -136,6 +186,7 @@ class GlobalSearchViewModel(
         searchJob?.cancel()
         // 查询或筛选改变时立即作废旧游标，包括防抖等待期间。
         activeQuery = null
+        nextCursor = null
         mutableState.update { it.copy(nextOffset = null, loadingMore = false) }
         searchJob = viewModelScope.launch {
             if (debounce) delay(SEARCH_DEBOUNCE_MS)
@@ -149,7 +200,8 @@ class GlobalSearchViewModel(
         val query = activeQuery ?: return
         if (state.loadingMore || state.searching) return
         searchJob?.cancel()
-        searchJob = viewModelScope.launch { performSearch(query.copy(offset = offset)) }
+        val continuation = query.copy(offset = offset, after = nextCursor)
+        searchJob = viewModelScope.launch { performSearch(continuation) }
     }
 
     private suspend fun performSearch(continuation: SearchQuery? = null) {
@@ -186,10 +238,12 @@ class GlobalSearchViewModel(
                 val queried = indexMutex.withLock {
                     campusSearch.query(scope, query)
                 }
-                queried to queried.hits.map { hit -> hit.toUi() }
+                queried to queried.hits.filter { it.document.ref.scope == scope }
+                    .map { hit -> hit.toUi(query.hideGradeScores) }
             }
             currentCoroutineContext().ensureActive()
             activeQuery = query
+            nextCursor = page.nextCursor
             mutableState.update { current ->
                 val merged = if (reset) {
                     incoming
@@ -228,7 +282,7 @@ class GlobalSearchViewModel(
                     status = if (error is IllegalArgumentException) GlobalSearchStatus.ERROR_TERMINAL else GlobalSearchStatus.ERROR_RETRYABLE,
                     searching = false,
                     loadingMore = false,
-                    errorMessage = "搜索失败：" + (error.message?.takeIf(String::isNotBlank) ?: error::class.simpleName),
+                    errorMessage = "搜索失败：" + errorDescription(error, it.hideGradeScores),
                 )
             }
         }
@@ -250,8 +304,12 @@ class GlobalSearchViewModel(
             termId = state.termInput.trim().ifBlank { null },
             atFrom = atFrom,
             atToExclusive = atToExclusive,
+            hideGradeScores = state.hideGradeScores,
         )
     }
+
+    private fun discoveredHit(hit: GlobalSearchHitUi): GlobalSearchHitUi? =
+        mutableState.value.results.firstOrNull { it.key == hit.key && it.ref == hit.ref && it.ref.scope == scope }
 
     private fun locate(hit: GlobalSearchHitUi) {
         when (hit.destination) {
@@ -275,8 +333,78 @@ class GlobalSearchViewModel(
         }
     }
 
+    private fun showDeletedHistory() {
+        val journal = changeJournal ?: return
+        closeDeletedHistory()
+        val hideGradeScores = mutableState.value.hideGradeScores
+        mutableState.update { it.copy(deletedHistory = DeletedSearchHistoryUi()) }
+        deletedHistoryJob = viewModelScope.launch {
+            try {
+                journal.recent(scope, REVERT_SUPPORTED_TYPES, RECENT_CHANGE_LIMIT).collect { changes ->
+                    val entries = withContext(workDispatcher) {
+                        changes.asSequence()
+                            .filter { it.ref.scope == scope && it.ref.type in REVERT_SUPPORTED_TYPES }
+                            .sortedByDescending { it.changeId }
+                            .distinctBy { it.ref }
+                            .filter { it.op == ChangeKind.DELETED && it.revertedByChangeId == null }
+                            .map(::deletedHit)
+                            .toList()
+                    }
+                    currentCoroutineContext().ensureActive()
+                    mutableState.update { it.copy(deletedHistory = DeletedSearchHistoryUi(loading = false, entries = entries)) }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                currentCoroutineContext().ensureActive()
+                mutableState.update {
+                    it.copy(deletedHistory = DeletedSearchHistoryUi(loading = false, errorMessage = errorDescription(error, hideGradeScores)))
+                }
+            }
+        }
+    }
+
+    private fun closeDeletedHistory() {
+        deletedHistoryJob?.cancel()
+        deletedHistoryJob = null
+        mutableState.update { it.copy(deletedHistory = null) }
+    }
+
+    private fun deletedHit(change: EntityChange): GlobalSearchHitUi {
+        val snapshot = change.before?.let { runCatching { Json.parse(it.text).asObjOrNull }.getOrNull() }
+        val names = snapshot?.fields
+        val title = names?.get("course")?.asObjOrNull?.fields?.get("name")?.stringOrNull()
+            ?: names?.get("row")?.asObjOrNull?.fields?.let { row ->
+                val field = when (change.ref.type) {
+                    EntityType.EXAM -> "courseName"
+                    EntityType.PERSONAL_EVENT -> "title"
+                    else -> "name"
+                }
+                row[field]?.stringOrNull()
+            }
+            ?: entityTypeLabel(change.ref.type)
+        return GlobalSearchHitUi(
+            key = change.ref.type.name + ":" + change.ref.id,
+            ref = change.ref,
+            title = title,
+            typeLabel = entityTypeLabel(change.ref.type),
+            channelLabel = "",
+            snippet = "",
+            termLabel = null,
+            timeLabel = formatInstant(change.at),
+            locationLabel = "",
+            deeplink = null,
+            destination = SearchHitDestination.NONE,
+            canNavigate = false,
+            navigationHint = "",
+            pageIndex = null,
+        )
+    }
+
     private fun openHistory(hit: GlobalSearchHitUi) {
         historyJob?.cancel()
+        val revision = ++historyRevision
+        val hideGradeScores = mutableState.value.hideGradeScores
         val journal = changeJournal
         if (journal == null) {
             mutableState.update {
@@ -294,26 +422,28 @@ class GlobalSearchViewModel(
         mutableState.update { it.copy(history = EntityHistoryDrawerUi(hit = hit)) }
         historyJob = viewModelScope.launch {
             try {
-                journal.history(historyRef).collect { changes ->
-                    val scopedChanges = changes.filter { it.ref.scope == scope }
-                    val entries = withContext(workDispatcher) {
-                        scopedChanges.map(::toHistoryEntry)
+                journal.history(historyRef)
+                    .map { changes -> changes.filter { it.ref == historyRef && it.ref.scope == scope } }
+                    .distinctUntilChanged()
+                    .collect { scopedChanges ->
+                        val entries = withContext(workDispatcher) {
+                            scopedChanges.map { toHistoryEntry(it, hideGradeScores) }
+                        }
+                        updateHistory(revision) {
+                            it.copy(
+                                loading = false,
+                                entries = entries,
+                                errorMessage = if (scopedChanges.isEmpty()) "该实体还没有变更记录；同步或用户写入后会出现在这里" else null,
+                            )
+                        }
                     }
-                    updateHistory(hitKey = hit.key) {
-                        it.copy(
-                            loading = false,
-                            entries = entries,
-                            errorMessage = if (scopedChanges.isEmpty()) "该实体还没有变更记录；同步或用户写入后会出现在这里" else null,
-                        )
-                    }
-                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                updateHistory(hitKey = hit.key) {
+                updateHistory(revision) {
                     it.copy(
                         loading = false,
-                        errorMessage = "变更历史读取失败：" + (error.message?.takeIf(String::isNotBlank) ?: error::class.simpleName),
+                        errorMessage = "变更历史读取失败：" + errorDescription(error, hideGradeScores),
                     )
                 }
             }
@@ -321,6 +451,7 @@ class GlobalSearchViewModel(
     }
 
     private fun closeHistory() {
+        historyRevision++
         historyJob?.cancel()
         historyJob = null
         mutableState.update { it.copy(history = null) }
@@ -330,37 +461,39 @@ class GlobalSearchViewModel(
         val history = mutableState.value.history ?: return
         val changeId = history.pendingRevertChangeId ?: return
         val journal = changeJournal ?: return
-        if (history.reverting) return
-        revertJob?.cancel()
-        revertJob = viewModelScope.launch {
-            updateHistory { it.copy(pendingRevertChangeId = null, reverting = true, errorMessage = null) }
+        if (history.reverting || history.hit.ref.scope != scope) return
+        if (history.entries.none { it.changeId == changeId && it.canRevert }) return
+        if (!revertingChanges.add(changeId)) return
+        val revision = historyRevision
+        updateHistory(revision) { it.copy(pendingRevertChangeId = null, reverting = true, errorMessage = null) }
+        viewModelScope.launch {
             try {
-                val result = journal.revert(changeId, Actor.USER)
+                val result = withContext(workDispatcher) { journal.revert(changeId, Actor.USER) }
                 val message = when (result.status) {
                     RevertStatus.APPLIED -> "已按 journal before 快照撤销变更 #" + changeId + "；反向恢复记录已写入同一时间线"
                     RevertStatus.ALREADY_REVERTED -> "变更 #" + changeId + "此前已经撤销，未重复写入"
                 }
                 scheduleSearch(debounce = false)
-                mutableState.update { current ->
-                    current.copy(
-                        notice = message,
-                        history = current.history?.copy(reverting = false, errorMessage = null),
-                    )
+                if (revision == historyRevision) {
+                    updateHistory(revision) { it.copy(reverting = false, errorMessage = null) }
+                    mutableState.update { it.copy(notice = message) }
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                updateHistory {
+                updateHistory(revision) {
                     it.copy(
                         reverting = false,
-                        errorMessage = "撤销失败：" + (error.message?.takeIf(String::isNotBlank) ?: error::class.simpleName),
+                        errorMessage = "撤销失败：" + errorDescription(error, mutableState.value.hideGradeScores),
                     )
                 }
+            } finally {
+                revertingChanges.remove(changeId)
             }
         }
     }
 
-    private fun SearchHit.toUi(): GlobalSearchHitUi {
+    private fun SearchHit.toUi(hideGradeScores: Boolean): GlobalSearchHitUi {
         val document = document
         val hasBodyEvidence = channel == SearchHitChannel.BODY || SearchHitChannel.BODY in matchedChannels
         val pageIndex = document.facets["pageIndex"]?.toIntOrNull()
@@ -375,6 +508,7 @@ class GlobalSearchViewModel(
             SearchHitDestination.NONE -> false
         }
         val semanticTime = document.at
+        val maskedGrade = hideGradeScores && document.type == EntityType.GRADE_ATTEMPT
         return GlobalSearchHitUi(
             key = document.type.name + ":" + document.ref.id,
             ref = document.ref,
@@ -387,16 +521,17 @@ class GlobalSearchViewModel(
                 SearchHitChannel.BODY -> "正文命中"
                 SearchHitChannel.FALLBACK -> "全文命中"
             },
-            snippet = snippet,
+            snippet = if (maskedGrade) GRADE_MASK else snippet,
             termLabel = document.termId,
             timeLabel = when {
                 semanticTime == null -> "索引更新 " + formatInstant(updatedAt)
+                document.type == EntityType.COURSE -> "上课 " + formatInstant(semanticTime)
                 document.type == EntityType.PERSONAL_EVENT || document.type == EntityType.TIMELINE_EVENT -> "开始 " + formatInstant(semanticTime)
                 document.type == EntityType.COURSE_MATERIAL || document.type == EntityType.COURSE_MATERIAL_PAGE -> "更新 " + formatInstant(semanticTime)
                 else -> "记录 " + formatInstant(semanticTime)
             },
             locationLabel = locationLabel(document.type, pageIndex),
-            deeplink = document.deeplink.takeIf { hasValidPageLocation },
+            deeplink = document.deeplink.takeIf { hasValidPageLocation && !maskedGrade },
             destination = destination,
             canNavigate = canNavigate,
             navigationHint = when {
@@ -411,35 +546,62 @@ class GlobalSearchViewModel(
         )
     }
 
-    private fun toHistoryEntry(change: EntityChange): EntityHistoryEntryUi = EntityHistoryEntryUi(
-        changeId = change.changeId,
-        opLabel = when (change.op) {
-            ChangeKind.CREATED -> "创建"
-            ChangeKind.UPDATED -> "修改"
-            ChangeKind.DELETED -> "删除"
-            ChangeKind.RESTORED -> "撤销恢复"
-        },
-        actorLabel = when (change.actor) {
-            Actor.SYNC -> "同步"
-            Actor.USER -> "用户"
-            Actor.AUTOMATION -> "自动化"
-            Actor.PLUGIN -> "插件"
-            Actor.RESTORE -> "恢复"
-            Actor.INBOX -> "收件箱"
-        },
-        actorDetail = change.actorDetail,
-        timeLabel = formatInstant(change.at),
-        changedSummary = changedPathSummary(change.before, change.after),
-        beforeExcerpt = snapshotExcerpt(change.before),
-        afterExcerpt = snapshotExcerpt(change.after),
-        reverted = change.revertedByChangeId != null,
-        canRevert = change.revertedByChangeId == null && change.ref.type in REVERT_SUPPORTED_TYPES,
-    )
+    private fun toHistoryEntry(change: EntityChange, hideGradeScores: Boolean): EntityHistoryEntryUi {
+        val maskedGrade = hideGradeScores && change.ref.type == EntityType.GRADE_ATTEMPT
+        val before = redactSnapshot(change.before, hideGradeScores, maskedGrade)
+        val after = redactSnapshot(change.after, hideGradeScores, maskedGrade)
+        return EntityHistoryEntryUi(
+            changeId = change.changeId,
+            opLabel = when (change.op) {
+                ChangeKind.CREATED -> "创建"
+                ChangeKind.UPDATED -> "修改"
+                ChangeKind.DELETED -> "删除"
+                ChangeKind.RESTORED -> "撤销恢复"
+            },
+            actorLabel = when (change.actor) {
+                Actor.SYNC -> "同步"
+                Actor.USER -> "用户"
+                Actor.AUTOMATION -> "自动化"
+                Actor.PLUGIN -> "插件"
+                Actor.RESTORE -> "恢复"
+                Actor.INBOX -> "收件箱"
+            },
+            actorDetail = change.actorDetail.takeUnless { hideGradeScores },
+            timeLabel = formatInstant(change.at),
+            changedSummary = if (maskedGrade) "成绩明细已隐藏" else changedPathSummary(before, after),
+            beforeExcerpt = snapshotExcerpt(before),
+            afterExcerpt = snapshotExcerpt(after),
+            reverted = change.revertedByChangeId != null,
+            canRevert = change.revertedByChangeId == null && change.ref.type in REVERT_SUPPORTED_TYPES,
+        )
+    }
 
-    private fun updateHistory(hitKey: String? = null, transform: (EntityHistoryDrawerUi) -> EntityHistoryDrawerUi) {
+    private fun redactSnapshot(snapshot: CanonicalJson?, enabled: Boolean, maskEntireSnapshot: Boolean): CanonicalJson? {
+        if (snapshot == null || !enabled) return snapshot
+        if (maskEntireSnapshot) return CanonicalJson.of(Json.canonical(JsonValue.Str(GRADE_MASK)))
+        val masked = runCatching { redactIdentifiers(Json.parse(snapshot.text)) }.getOrElse { JsonValue.Str(GRADE_MASK) }
+        return CanonicalJson.of(Json.canonical(masked))
+    }
+
+    private fun redactIdentifiers(value: JsonValue): JsonValue = when (value) {
+        is JsonValue.Obj -> JsonValue.Obj(value.fields.mapValues { (key, child) ->
+            if (key.lowercase().filter(Char::isLetterOrDigit) in STUDENT_ID_FIELDS) {
+                JsonValue.Str(GRADE_MASK)
+            } else {
+                redactIdentifiers(child)
+            }
+        })
+        is JsonValue.Arr -> JsonValue.Arr(value.items.map(::redactIdentifiers))
+        else -> value
+    }
+
+    private fun errorDescription(error: Throwable, masked: Boolean): String =
+        if (masked) "本机数据暂时不可用" else error.message?.takeIf(String::isNotBlank) ?: error::class.simpleName.orEmpty()
+
+    private fun updateHistory(revision: Long, transform: (EntityHistoryDrawerUi) -> EntityHistoryDrawerUi) {
+        if (revision != historyRevision) return
         mutableState.update { state ->
             val history = state.history ?: return@update state
-            if (hitKey != null && history.hit.key != hitKey) return@update state
             state.copy(history = transform(history))
         }
     }
@@ -573,6 +735,9 @@ class GlobalSearchViewModel(
 
     companion object {
         private const val PAGE_SIZE = 20
+        private const val RECENT_CHANGE_LIMIT = 500
+        private const val GRADE_MASK = "∗∗"
+        private val STUDENT_ID_FIELDS = setOf("studentid", "studentno", "studentnumber", "studentschoolid", "学号")
         private const val SEARCH_DEBOUNCE_MS = 250L
         private const val SNAPSHOT_EXCERPT_CHARS = 360
         private val REVERT_SUPPORTED_TYPES = setOf(
@@ -585,6 +750,8 @@ class GlobalSearchViewModel(
         internal fun factory(
             runtime: GlobalSearchRuntime,
             clock: Clock = Clock.systemUTC(),
+            initialInputs: GlobalSearchInputs = GlobalSearchInputs(),
+            hideGradeScores: Boolean = false,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -597,6 +764,8 @@ class GlobalSearchViewModel(
                     knowledgeNavigationAvailable = runtime.knowledgeNavigationAvailable,
                     clock = clock,
                     backfillIndex = runtime.backfillIndex,
+                    initialInputs = initialInputs,
+                    hideGradeScores = hideGradeScores,
                 ) as T
             }
         }

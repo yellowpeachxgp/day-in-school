@@ -83,6 +83,15 @@ fun GlobalSearchScreen(
                     onClick = { onAction(GlobalSearchUiAction.BackClicked) },
                 )
             },
+            actions = {
+                if (state.canBrowseDeleted) {
+                    XPeachIconButton(
+                        icon = Icons.Rounded.History,
+                        contentDescription = "最近删除",
+                        onClick = { onAction(GlobalSearchUiAction.ShowDeletedHistory) },
+                    )
+                }
+            },
         )
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -151,9 +160,15 @@ fun GlobalSearchScreen(
         }
     }
 
-    state.history?.let { drawer ->
+    val history = state.history
+    val deletedHistory = state.deletedHistory
+    if (history != null) {
         ModalBottomSheet(onDismissRequest = { onAction(GlobalSearchUiAction.HistoryDismissed) }) {
-            EntityHistoryDrawer(drawer, onAction)
+            EntityHistoryDrawer(history, onAction)
+        }
+    } else if (deletedHistory != null) {
+        ModalBottomSheet(onDismissRequest = { onAction(GlobalSearchUiAction.DismissDeletedHistory) }) {
+            DeletedSearchHistoryContent(deletedHistory, onAction)
         }
     }
 

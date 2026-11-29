@@ -3,10 +3,20 @@ package cn.edu.haut.campus.feature.search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.currentAccountDatabase
+import cn.edu.haut.campus.core.database.currentAccountScope
+import cn.edu.haut.campus.core.knowledge.KnowledgeRuntimeFactory
+import cn.edu.haut.campus.feature.search.state.GlobalSearchInputs
+import cn.edu.haut.campus.feature.search.state.GlobalSearchStatus
+import cn.edu.haut.campus.feature.search.state.GlobalSearchUiAction
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiEffect
 import cn.edu.haut.campus.feature.search.ui.GlobalSearchScreen
 
@@ -19,15 +29,17 @@ fun GlobalSearchRoute(
     onNavigateToGrades: () -> Unit,
     onNavigateToToday: () -> Unit,
     onNavigateToKnowledge: ((materialId: String, pageIndex: Int?) -> Unit)? = null,
+    initialInputs: GlobalSearchInputs = GlobalSearchInputs(),
+    hideGradeScores: Boolean = false,
+    onLeaveForHost: (GlobalSearchInputs) -> Unit = {},
 ) {
     val sessionKey = globalSearchSessionKey(activeSession.profileId, activeSession.generation)
     val viewModelStoreOwner = rememberGlobalSearchViewModelStoreOwner(sessionKey)
-    val factory = remember(activeSession.profileId, activeSession.generation, onNavigateToKnowledge != null) {
+    val factory = remember(sessionKey) {
         GlobalSearchViewModel.factory(
-            createVaultGlobalSearchRuntime(
-                activeSession = activeSession,
-                knowledgeNavigationAvailable = onNavigateToKnowledge != null,
-            )
+            runtime = createVaultGlobalSearchRuntime(activeSession, knowledgeNavigationAvailable = true),
+            initialInputs = initialInputs,
+            hideGradeScores = hideGradeScores,
         )
     }
     val viewModel: GlobalSearchViewModel = viewModel(
@@ -36,18 +48,66 @@ fun GlobalSearchRoute(
         factory = factory,
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var material by remember(sessionKey) { mutableStateOf<GlobalSearchUiEffect.NavigateToKnowledge?>(null) }
+    val back by rememberUpdatedState(onBack)
+    val timetable by rememberUpdatedState(onNavigateToTimetable)
+    val grades by rememberUpdatedState(onNavigateToGrades)
+    val today by rememberUpdatedState(onNavigateToToday)
+    val openKnowledge by rememberUpdatedState(onNavigateToKnowledge)
+    val saveInputs by rememberUpdatedState(onLeaveForHost)
 
+    LaunchedEffect(viewModel, hideGradeScores) { viewModel.setGradePrivacyEnabled(hideGradeScores) }
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
             when (effect) {
-                GlobalSearchUiEffect.NavigateBack -> onBack()
-                is GlobalSearchUiEffect.NavigateToTimetable -> onNavigateToTimetable(effect.courseId)
-                GlobalSearchUiEffect.NavigateToGrades -> onNavigateToGrades()
-                GlobalSearchUiEffect.NavigateToToday -> onNavigateToToday()
-                is GlobalSearchUiEffect.NavigateToKnowledge -> onNavigateToKnowledge?.invoke(effect.materialId, effect.pageIndex)
+                GlobalSearchUiEffect.NavigateBack -> back()
+                is GlobalSearchUiEffect.NavigateToTimetable -> {
+                    saveInputs(viewModel.uiState.value.inputs())
+                    timetable(effect.courseId)
+                }
+                GlobalSearchUiEffect.NavigateToGrades -> {
+                    saveInputs(viewModel.uiState.value.inputs())
+                    grades()
+                }
+                GlobalSearchUiEffect.NavigateToToday -> {
+                    saveInputs(viewModel.uiState.value.inputs())
+                    today()
+                }
+                is GlobalSearchUiEffect.NavigateToKnowledge -> {
+                    val host = openKnowledge
+                    if (host != null) {
+                        saveInputs(viewModel.uiState.value.inputs())
+                        host(effect.materialId, effect.pageIndex)
+                    } else {
+                        viewModel.dispatch(GlobalSearchUiAction.HistoryDismissed)
+                        material = effect
+                    }
+                }
             }
         }
     }
 
-    GlobalSearchScreen(state = state, onAction = viewModel::dispatch)
+    val target = material
+    if (target != null) {
+        key(sessionKey, target) {
+            val reader = remember {
+                val repository = activeSession.repository
+                KnowledgeRuntimeFactory.createMaterialReader(repository.currentAccountDatabase, repository.currentAccountScope)
+            }
+            SearchMaterialRoute(target, reader::preview, onBack = { material = null })
+        }
+    } else {
+        // 偏好 Flow 更新后，即使 ViewModel 尚未收到事件，也不绘制旧成绩或历史快照。
+        val visible = if (state.hideGradeScores == hideGradeScores) state else state.copy(
+            status = GlobalSearchStatus.LOADING,
+            results = emptyList(),
+            totalCount = 0,
+            nextOffset = null,
+            history = null,
+            deletedHistory = null,
+            notice = null,
+            errorMessage = null,
+        )
+        GlobalSearchScreen(state = visible, onAction = viewModel::dispatch)
+    }
 }

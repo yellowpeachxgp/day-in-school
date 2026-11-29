@@ -47,6 +47,8 @@ dependencies {
     api(project(":core:database"))
     api(project(":core:vault"))
     api(project(":core:designsystem"))
+    implementation(project(":core:knowledge"))
+    implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)

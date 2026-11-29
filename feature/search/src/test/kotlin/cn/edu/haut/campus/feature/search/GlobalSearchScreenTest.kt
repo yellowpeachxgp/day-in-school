@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasImeAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.input.ImeAction
 import cn.edu.haut.campus.feature.search.preview.GlobalSearchPreviewFixtures
 import cn.edu.haut.campus.feature.search.preview.GlobalSearchPreviewHarness
+import cn.edu.haut.campus.feature.search.state.DeletedSearchHistoryUi
 import cn.edu.haut.campus.feature.search.state.GlobalSearchHitUi
 import cn.edu.haut.campus.feature.search.state.GlobalSearchStatus
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiAction
@@ -110,6 +112,30 @@ class GlobalSearchScreenTest {
         compose.onNodeWithText("历史").performClick()
 
         assertEquals(listOf(GlobalSearchUiAction.ResultHistoryClicked(hit)), actions)
+    }
+
+    @Test
+    fun emptySearchCanOpenADeletedEntityFromHistoryEntry() {
+        val deleted = courseResult(1).copy(title = "已删除的合成课程")
+        var state by mutableStateOf(
+            GlobalSearchPreviewFixtures.stateFor(GlobalSearchStatus.EMPTY).copy(canBrowseDeleted = true)
+        )
+        val actions = mutableListOf<GlobalSearchUiAction>()
+        compose.setContent {
+            GlobalSearchPreviewHarness(state) { action ->
+                actions += action
+                if (action == GlobalSearchUiAction.ShowDeletedHistory) {
+                    state = state.copy(deletedHistory = DeletedSearchHistoryUi(loading = false, entries = listOf(deleted)))
+                }
+            }
+        }
+
+        compose.onNodeWithContentDescription("最近删除").performClick()
+        compose.onNodeWithText(deleted.title).assertIsDisplayed().performClick()
+        assertEquals(
+            listOf(GlobalSearchUiAction.ShowDeletedHistory, GlobalSearchUiAction.DeletedHistoryClicked(deleted.ref)),
+            actions,
+        )
     }
 
     private fun courseResult(number: Int): GlobalSearchHitUi {

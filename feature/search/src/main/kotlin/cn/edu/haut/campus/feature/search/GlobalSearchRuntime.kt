@@ -28,7 +28,7 @@ internal fun createVaultGlobalSearchRuntime(
     val repository = activeSession.repository
     val database = repository.currentAccountDatabase
     val scope = repository.currentAccountScope
-    val searchIndex = RoomSearchIndex(database)
+    val searchIndex = RoomSearchIndex(database, scheduleZone = repository.timeZone)
     val backfill = VaultSearchIndexBackfill(database = database, searchIndex = searchIndex)
     return GlobalSearchRuntime(
         campusSearch = searchIndex,
