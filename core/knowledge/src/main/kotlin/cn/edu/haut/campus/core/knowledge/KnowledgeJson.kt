@@ -1,9 +1,7 @@
 package cn.edu.haut.campus.core.knowledge
 
 import cn.edu.haut.campus.core.model.AccountId
-import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.DataProvenance
-import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.SnapshotCompleteness
@@ -13,12 +11,13 @@ import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.core.textextract.ExtractionConfirmationState
 import cn.edu.haut.campus.core.textextract.ExtractionSourceKind
 import cn.edu.haut.campus.core.timeline.TimelineEventId
+import cn.edu.haut.campus.core.vault.KnowledgeArchiveCodec
 import java.time.Instant
 import java.time.ZoneId
 
-internal const val COURSE_MATERIAL_FORMAT = "course-material/v1"
+internal const val COURSE_MATERIAL_FORMAT = KnowledgeArchiveCodec.MATERIAL_FORMAT
 internal const val REVIEW_TASK_FORMAT = "review-task/v1"
-internal const val EXTRACTION_FORMAT = "knowledge-extraction/v1"
+internal const val EXTRACTION_FORMAT = KnowledgeArchiveCodec.EXTRACTION_FORMAT
 
 internal fun canonicalJson(value: JsonValue): String = Json.canonical(value)
 internal fun jsonString(value: String?): JsonValue = value?.let(JsonValue::Str) ?: JsonValue.Null
@@ -58,12 +57,7 @@ internal fun encodeScope(scope: SchoolAccountScope): JsonValue.Obj = jsonObjectO
 
 internal fun decodeScope(value: JsonValue): SchoolAccountScope {
     val obj = value.asObjOrNull ?: throw IllegalArgumentException("scope 必须是 object")
-    return SchoolAccountScope(
-        schoolId = SchoolId(obj.requiredString("schoolId")),
-        accountId = AccountId(obj.requiredString("accountId")),
-        profileId = ProfileId(obj.requiredString("profileId")),
-        campusId = obj.nullableString("campusId")?.let(::CampusId)
-    )
+    return KnowledgeArchiveCodec.decodeScope(obj)
 }
 
 internal fun encodeProvenance(provenance: DataProvenance): JsonValue.Obj = jsonObjectOf(
@@ -183,16 +177,15 @@ internal fun encodeCourseMaterialDocument(material: CourseMaterial): JsonValue.O
 internal fun isDeletedDocument(obj: JsonValue.Obj): Boolean = obj.optionalBoolean("deleted", false)
 
 internal fun decodeCourseMaterialDocument(obj: JsonValue.Obj): CourseMaterial? {
-    require(obj.requiredString("format") == COURSE_MATERIAL_FORMAT) { "课程资料快照格式不受支持" }
-    if (isDeletedDocument(obj)) return null
+    val header = KnowledgeArchiveCodec.decodeMaterialHeader(obj) ?: return null
     return CourseMaterial(
-        id = obj.requiredString("id"),
-        scope = decodeScope(obj.requiredField("scope")),
-        course = decodeCourseAssociation(obj.requiredField("course")),
+        id = header.id,
+        scope = header.scope,
+        course = CourseAssociation(header.courseId, header.courseName, header.courseCode, header.termId, header.teachingWeek),
         kind = CourseMaterialKind.valueOf(obj.requiredString("kind")),
-        title = obj.requiredString("title"),
-        note = obj.nullableString("note"),
-        fileName = obj.requiredString("fileName"),
+        title = header.title,
+        note = header.note,
+        fileName = header.fileName,
         mimeType = obj.requiredString("mimeType"),
         contentBlobId = obj.requiredString("contentBlobId"),
         contentSha256 = obj.requiredString("contentSha256"),
@@ -327,11 +320,12 @@ internal fun encodeKnowledgeLine(line: KnowledgeTextLine): JsonValue.Obj = jsonO
 )
 
 internal fun decodeKnowledgeLine(value: JsonValue): KnowledgeTextLine {
-    val obj = value.asObjOrNull ?: throw IllegalArgumentException("抽取行必须是 object")
+    val line = KnowledgeArchiveCodec.decodeTextLine(value)
+    val obj = checkNotNull(value.asObjOrNull)
     return KnowledgeTextLine(
-        lineIndex = obj.requiredInt("lineIndex"),
-        pageIndex = obj.requiredInt("pageIndex"),
-        text = obj.requiredString("text"),
+        lineIndex = line.lineIndex,
+        pageIndex = line.pageIndex,
+        text = line.text,
         confidence = obj.fields["confidence"]?.floatOrNull(),
         bounds = decodeBounds(obj.requiredField("bounds")),
         coordinateSpace = KnowledgeCoordinateSpace.valueOf(obj.requiredString("coordinateSpace"))
@@ -350,10 +344,9 @@ internal fun encodeExtractionPayload(payload: KnowledgeExtractionPayload): JsonV
 )
 
 internal fun decodeExtractionPayload(text: String): KnowledgeExtractionPayload {
-    val obj = Json.parse(text).asObjOrNull ?: throw IllegalArgumentException("抽取 payload 必须是 object")
-    require(obj.requiredString("format") == EXTRACTION_FORMAT) { "抽取 payload 格式不受支持" }
+    val extraction = KnowledgeArchiveCodec.decodeExtraction(text)
     return KnowledgeExtractionPayload(
-        plainText = obj.requiredString("plainText"),
-        lines = obj.requiredArray("lines").map(::decodeKnowledgeLine)
+        plainText = extraction.plainText,
+        lines = extraction.lines.map(::decodeKnowledgeLine)
     )
 }

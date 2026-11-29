@@ -18,7 +18,9 @@ data class SearchDocument(
     val termId: String? = null,
     val at: Instant? = null,
     val deeplink: String? = null,
-    val facets: Map<String, String> = emptyMap()
+    val facets: Map<String, String> = emptyMap(),
+    /** false 时 title/code/aliases 只作展示与回溯元数据，不进入 FTS；页级正文投影用它防止元数据泛洪。 */
+    val metadataSearchable: Boolean = true
 ) {
     init {
         require(type == ref.type) { "SearchDocument type 与 EntityRef type 不一致" }
@@ -59,7 +61,12 @@ data class SearchQuery(
     val types: Set<EntityType> = emptySet(),
     val facetEquals: Map<String, String> = emptyMap(),
     val limit: Int = 20,
-    val offset: Int = 0
+    val offset: Int = 0,
+    val termId: String? = null,
+    val atFrom: Instant? = null,
+    val atToExclusive: Instant? = null,
+    val after: SearchCursor? = null,
+    val hideGradeScores: Boolean = false,
 ) {
     init {
         require(text.length <= 512) { "搜索查询过长" }
@@ -68,6 +75,12 @@ data class SearchQuery(
         require(facetEquals.keys.all { it.matches(Regex("[A-Za-z0-9_.-]{1,64}")) }) { "搜索 facet 键非法" }
         require(facetEquals.values.all { it.length <= 256 && it.none { ch -> ch.isISOControl() || ch == '\"' || ch == '\\' } }) {
             "搜索 facet 等值过滤值非法"
+        }
+        require(termId == null || (termId.isNotBlank() && termId.length <= 256 && termId.none { it.isISOControl() })) {
+            "搜索 termId 为空、过长或含控制字符"
+        }
+        require(atFrom == null || atToExclusive == null || atFrom.isBefore(atToExclusive)) {
+            "搜索时间范围 atFrom 必须早于 atToExclusive"
         }
     }
 }
@@ -84,13 +97,25 @@ data class SearchHit(
     val document: SearchDocument,
     val snippet: String,
     val channel: SearchHitChannel,
-    val updatedAt: Instant
+    val updatedAt: Instant,
+    /** 全部证据字段；多字段同时命中时 channel 只是最高优先级结果，不能用它反证正文未命中。 */
+    val matchedChannels: Set<SearchHitChannel> = emptySet(),
+    val examDateOnly: Boolean = false,
+)
+
+/** 排序边界独立于边界行是否还存在，续页时不需要重新查找上一页的最后一条。 */
+data class SearchCursor internal constructor(
+    internal val scope: SchoolAccountScope,
+    internal val channel: SearchHitChannel,
+    internal val updatedAtEpochMs: Long,
+    internal val rowId: Long,
 )
 
 data class SearchPage(
     val hits: List<SearchHit>,
     val totalCount: Int,
-    val nextOffset: Int?
+    val nextOffset: Int?,
+    val nextCursor: SearchCursor? = null,
 )
 
 interface CampusSearch {
