@@ -105,7 +105,8 @@ class KnowledgeQaServiceTest {
         assertEquals(material.id, evidence.materialId)
         assertEquals(0, evidence.pageIndex)
         assertEquals(1, evidence.lineIndex)
-        assertTrue(evidence.excerpt.contains("矩阵的秩是行向量组的极大无关组个数"))
+        assertEquals("矩阵的秩是行向量组的极大无关组个数。", evidence.excerpt)
+        assertTrue(evidence.canQuote)
         assertEquals(ExtractionConfirmationState.USER_CONFIRMED, evidence.confirmationState)
         assertEquals(AiPurpose.KNOWLEDGE_QA, preparation.aiRequest.purpose)
         val outbound = preparation.aiRequest.messages.joinToString("\n") { it.text }
@@ -132,13 +133,13 @@ class KnowledgeQaServiceTest {
     }
 
     @Test
-    fun structuredAnswerKeepsOnlyVerifiedCitationsAndMarksUncitedAsSupplement() = runBlocking {
-        archiveNote()
+    fun exactQuoteKeepsItsLocalTitleAndLocation() = runBlocking {
+        val material = archiveNote()
         val provider = FakeAiProvider()
         provider.result = AiResult.Success(
             text = """
                 {"segments":[
-                  {"text":"矩阵的秩是极大无关组个数。","citations":["E1"]},
+                  {"text":"行向量组的极大无关组个数","citations":["E1"],"title":"虚构讲义","page":99,"line":99},
                   {"text":"也可以把它理解为行阶梯形的非零行数。","citations":["E99"]},
                   {"text":"建议结合课堂例题核对定义。","citations":[]}
                 ],"insufficient_evidence":false}
@@ -154,13 +155,17 @@ class KnowledgeQaServiceTest {
 
         assertTrue(result is KnowledgeQaResult.Success)
         val answer = (result as KnowledgeQaResult.Success).answer
-        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, answer.segments[0].kind)
-        assertEquals(listOf("E1"), answer.segments[0].citationIds)
-        val supplement = answer.segments.last()
-        assertEquals(KnowledgeQaSegmentKind.MODEL_SUPPLEMENT, supplement.kind)
-        assertTrue(supplement.citationIds.isEmpty())
-        assertTrue(supplement.text.contains("行阶梯形"))
-        assertTrue(supplement.text.contains("建议结合"))
+        val quote = answer.segments.first()
+        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, quote.kind)
+        assertEquals("行向量组的极大无关组个数", quote.text)
+        val source = answer.evidence.single { it.id == quote.citationIds.single() }
+        assertEquals(material.id, source.materialId)
+        assertEquals("线代第七周笔记", source.materialTitle)
+        assertEquals(0, source.pageIndex)
+        assertEquals(1, source.lineIndex)
+        val supplements = answer.segments.drop(1)
+        assertEquals(listOf("也可以把它理解为行阶梯形的非零行数。", "建议结合课堂例题核对定义。"), supplements.map { it.text })
+        assertTrue(supplements.all { it.kind == KnowledgeQaSegmentKind.MODEL_SUPPLEMENT && it.citationIds.isEmpty() })
         assertEquals(1, answer.invalidCitationCount)
         assertTrue(answer.parseDegraded)
         assertEquals(1, provider.sentRequests.size)
@@ -189,80 +194,132 @@ class KnowledgeQaServiceTest {
     }
 
     @Test
-    fun inlineCitationFallbackStillDropsUnverifiedEvidenceIds() = runBlocking {
+    fun plainTextWithInlineCitationNeverAttributesEitherSentence() = runBlocking {
         archiveNote()
         val provider = FakeAiProvider()
-        provider.result = AiResult.Success(
-            text = "矩阵的秩是极大无关组个数。[E1]\n这是记忆上的补充建议。[E99]",
-            model = "fixture-model",
-            finishReason = "stop",
-            usage = null
-        )
         val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
         val preparation = service.prepare(KnowledgeQaRequest(scope, "矩阵的秩是什么"))
+        val literalQuote = preparation.evidence.single().excerpt
+        val structuredQuote = """{"segments":[{"text":"$literalQuote","citations":["E1"]}]}"""
 
-        val result = service.answer(preparation, consentToken()) as KnowledgeQaResult.Success
+        listOf(
+            "$literalQuote 后面这一句由模型编造。[E1]",
+            "$literalQuote[E1]",
+            "以下是模型说明。$structuredQuote"
+        ).forEach { plainText ->
+            provider.result = AiResult.Success(plainText, "fixture-model", "stop", null)
+            val answer = (service.answer(preparation, consentToken()) as KnowledgeQaResult.Success).answer
 
-        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, result.answer.segments[0].kind)
-        assertEquals(listOf("E1"), result.answer.segments[0].citationIds)
-        assertEquals(KnowledgeQaSegmentKind.MODEL_SUPPLEMENT, result.answer.segments[1].kind)
-        assertTrue(result.answer.segments[1].citationIds.isEmpty())
-        assertEquals(1, result.answer.invalidCitationCount)
+            assertEquals(plainText, answer.segments.single().text)
+            assertEquals(KnowledgeQaSegmentKind.MODEL_SUPPLEMENT, answer.segments.single().kind)
+            assertTrue(answer.segments.single().citationIds.isEmpty())
+            assertTrue(answer.parseDegraded)
+        }
     }
 
     @Test
-    fun naturalLanguageLocatorsAlwaysDropCitations() = runBlocking {
+    fun structuredAttributionRequiresUnmodifiedTextFromExactlyOneLocatedSource() = runBlocking {
         archiveNote()
         val provider = FakeAiProvider()
         val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
         val preparation = service.prepare(KnowledgeQaRequest(scope, "矩阵的秩是什么"))
+        val literalQuote = preparation.evidence.single().excerpt
 
-        suspend fun answerWith(segmentText: String): KnowledgeQaAnswer {
-            val escaped = segmentText.replace("\\", "\\\\").replace("\"", "\\\"")
+        listOf(
+            "$literalQuote page99/line99" to """["E1"]""",
+            "《虚构讲义》记载：$literalQuote" to """["E1"]""",
+            "《线代第七周笔记》第 1 页第 2 行：$literalQuote" to """["E1"]""",
+            "矩阵的秩是极大无关组个数。" to """["E1"]""",
+            "初等变换不改变矩阵的秩。" to """["E1"]""",
+            "$literalQuote 后面这一句由模型编造。" to """["E1"]""",
+            literalQuote to """["E99"]""",
+            literalQuote to """["E1","E99"]""",
+            literalQuote to """["E1",99]""",
+            literalQuote to """"E1""""
+        ).forEach { (text, citations) ->
             provider.result = AiResult.Success(
-                text = """{"segments":[{"text":"$escaped","citations":["E1"]}],"insufficient_evidence":false}""",
+                text = """{"segments":[{"text":"$text","citations":$citations}],"insufficient_evidence":false}""",
                 model = "fixture-model",
                 finishReason = "stop",
                 usage = null
             )
-            return (service.answer(preparation, consentToken()) as KnowledgeQaResult.Success).answer
-        }
+            val answer = (service.answer(preparation, consentToken()) as KnowledgeQaResult.Success).answer
 
-        val locatedOnlyByCitation = answerWith("矩阵的秩是极大无关组个数。")
-        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, locatedOnlyByCitation.segments.single().kind)
-        assertEquals(listOf("E1"), locatedOnlyByCitation.segments.single().citationIds)
-
-        listOf(
-            "页码99写着矩阵的秩定义。" to "page label probe",
-            "行号5给出了矩阵的秩定义。" to "line label probe",
-            "第 99 页写着矩阵的秩定义。" to "wrong page",
-            "99页写着矩阵的秩定义。" to "compact wrong page",
-            "行5给出了矩阵的秩定义。" to "compact line",
-            "第 0 页写着矩阵的秩定义。" to "zero page",
-            "第 10000 页写着矩阵的秩定义。" to "out of range page",
-            "第 1000000000000 页写着矩阵的秩定义。" to "long out of range page",
-            "第 x 页写着矩阵的秩定义。" to "unparseable page",
-            "第 99 頁写着矩阵的秩定义。" to "traditional wrong page",
-            "p.12 says the definition is here." to "English abbreviated page",
-            "p. 99 says the definition is here." to "English abbreviated spaced page",
-            "page x says the definition is here." to "English unparseable page",
-            "eleventh page says the definition is here." to "English eleventh page",
-            "第 1.5 页写着矩阵的秩定义。" to "malformed decimal page",
-            "page number 99 says the definition is here." to "English long page",
-            "99th page says the definition is here." to "English digit ordinal",
-            "third page says the definition is here." to "English word ordinal",
-            "line number 99 says the definition is here." to "English line",
-            "第一页第二行给出了矩阵的秩定义。" to "exact Chinese still forbidden",
-            "第一頁第二行给出了矩阵的秩定义。" to "exact traditional still forbidden",
-            "page 1 line number 2 gives the definition." to "exact English still forbidden",
-            "first page line number 2 gives the definition." to "exact ordinal still forbidden"
-        ).forEach { (segmentText, label) ->
-            val answer = answerWith(segmentText)
-            assertEquals(label, KnowledgeQaSegmentKind.MODEL_SUPPLEMENT, answer.segments.single().kind)
-            assertTrue(label, answer.segments.single().citationIds.isEmpty())
-            assertEquals(label, 1, answer.invalidCitationCount)
-            assertTrue(label, answer.parseDegraded)
+            assertEquals(text, answer.segments.single().text)
+            assertEquals(text, KnowledgeQaSegmentKind.MODEL_SUPPLEMENT, answer.segments.single().kind)
+            assertTrue(text, answer.segments.single().citationIds.isEmpty())
+            assertTrue(text, answer.invalidCitationCount > 0)
+            assertTrue(text, answer.parseDegraded)
         }
+    }
+
+    @Test
+    fun searchSnippetWithoutLocalLineCannotBeQuoted() = runBlocking {
+        archiveNote()
+        val searchOnlyRepository = object : KnowledgeRepository by repository {
+            override suspend fun readExtractionLines(
+                scope: SchoolAccountScope,
+                materialId: String,
+                pageIndex: Int?
+            ): List<KnowledgeTextLine> = emptyList()
+        }
+        val provider = FakeAiProvider()
+        val service = KnowledgeQaService(searchOnlyRepository, provider, clock = { now }, closeRepositoryOnClose = false)
+        val preparation = service.prepare(KnowledgeQaRequest(scope, "矩阵的秩是什么"))
+        val evidence = preparation.evidence.single()
+
+        assertEquals(ExtractionConfirmationState.USER_CONFIRMED, evidence.confirmationState)
+        assertEquals(null, evidence.lineIndex)
+        assertFalse(preparation.hasConfirmedEvidence)
+        assertTrue(preparation.aiRequest.messages[1].text.contains("仅供参考"))
+        val answer = service.parseModelAnswer(
+            question = preparation.question,
+            responseText = """{"segments":[{"text":"${evidence.excerpt}","citations":["E1"]}]}""",
+            evidence = preparation.evidence,
+            model = "fixture-model",
+            finishReason = "stop",
+            usage = null
+        )
+        assertEquals(KnowledgeQaSegmentKind.MODEL_SUPPLEMENT, answer.segments.single().kind)
+        assertTrue(answer.segments.single().citationIds.isEmpty())
+        assertTrue(answer.insufficientEvidence)
+    }
+
+    @Test
+    fun confirmationRevokedDuringLineReadCannotProduceAQuote() = runBlocking {
+        val material = archiveNote()
+        val changingRepository = object : KnowledgeRepository by repository {
+            override suspend fun readExtractionLines(
+                scope: SchoolAccountScope,
+                materialId: String,
+                pageIndex: Int?
+            ): List<KnowledgeTextLine> {
+                val lines = repository.readExtractionLines(scope, materialId, pageIndex)
+                repository.setExtractionConfirmed(scope, materialId, confirmed = false)
+                return lines
+            }
+        }
+        val service = KnowledgeQaService(changingRepository, FakeAiProvider(), clock = { now }, closeRepositoryOnClose = false)
+
+        val preparation = service.prepare(KnowledgeQaRequest(scope, "矩阵的秩是什么"))
+
+        assertEquals(ExtractionConfirmationState.UNCONFIRMED, repository.getMaterial(scope, material.id)?.extraction?.confirmationState)
+        assertTrue(preparation.evidence.isEmpty())
+        assertFalse(preparation.hasConfirmedEvidence)
+    }
+
+    @Test
+    fun preparationCannotReadAnotherProfilesEvidence() = runBlocking {
+        archiveNote()
+        val provider = FakeAiProvider()
+        val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
+        val otherProfile = scope.copy(profileId = ProfileId("prof_other"))
+
+        val failure = runCatching { service.prepare(KnowledgeQaRequest(otherProfile, "矩阵的秩是什么")) }.exceptionOrNull()
+
+        assertTrue(failure is IllegalArgumentException)
+        assertTrue(provider.previewRequests.isEmpty())
+        assertTrue(provider.sentRequests.isEmpty())
     }
 
     @Test
@@ -305,7 +362,7 @@ class KnowledgeQaServiceTest {
         assertTrue(preparation.aiRequest.messages[1].text.contains("待用户确认"))
 
         provider.result = AiResult.Success(
-            text = """{"segments":[{"text":"特征值满足特征方程。","citations":["E1"]}],"insufficient_evidence":false}""",
+            text = """{"segments":[{"text":"特征值与特征向量","citations":["E1"]}],"insufficient_evidence":false}""",
             model = "fixture-model",
             finishReason = "stop",
             usage = null

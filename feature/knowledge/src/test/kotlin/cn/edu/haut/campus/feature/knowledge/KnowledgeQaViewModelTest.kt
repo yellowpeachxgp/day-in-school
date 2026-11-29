@@ -19,6 +19,7 @@ import cn.edu.haut.campus.core.knowledge.KnowledgeSearchHit
 import cn.edu.haut.campus.core.knowledge.KnowledgeTextLine
 import cn.edu.haut.campus.core.knowledge.KnowledgeCoordinateSpace
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaService
+import cn.edu.haut.campus.core.knowledge.MaterialExtraction
 import cn.edu.haut.campus.core.knowledge.ReviewTask
 import cn.edu.haut.campus.core.knowledge.ReviewTaskState
 import cn.edu.haut.campus.core.model.AccountId
@@ -96,7 +97,19 @@ class KnowledgeQaViewModelTest {
         assertEquals(1, issueCount)
         assertEquals(1, provider.sentRequests.size)
         assertNull(answered.preview)
-        assertTrue(answered.answer!!.segments.any { !it.isModelSupplement && it.citationIds == listOf("E1") })
+        val answer = requireNotNull(answered.answer)
+        val quote = answer.segments.first()
+        assertEquals("资料原文", quote.kindLabel)
+        assertEquals(listOf("E1"), quote.citationIds)
+        assertEquals("线代第七周笔记", answer.evidence.single().title)
+        assertEquals("第 1 页 第 1 行", answer.evidence.single().locationLabel)
+        val supplement = answer.segments.last()
+        assertEquals("模型补充", supplement.kindLabel)
+        assertTrue(supplement.citationIds.isEmpty())
+
+        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked)
+        assertEquals(1, issueCount)
+        assertEquals(1, provider.sentRequests.size)
     }
 
     @Test
@@ -207,7 +220,15 @@ class KnowledgeQaViewModelTest {
             contentBlobId = "blob-content",
             contentSha256 = "0".repeat(64),
             byteCount = 16,
-            extraction = null,
+            extraction = MaterialExtraction(
+                blobId = "blob-extraction",
+                sourceKind = null,
+                plainTextSha256 = "0".repeat(64),
+                lineCount = 1,
+                pageCount = 1,
+                confirmationState = ExtractionConfirmationState.USER_CONFIRMED,
+                engineName = null
+            ),
             assignment = null,
             provenance = provenance,
             revision = 1,
@@ -314,7 +335,12 @@ class KnowledgeQaViewModelTest {
             sentRequests += req
             sendGate?.await()
             return AiResult.Success(
-                text = """{"segments":[{"text":"矩阵的秩是极大无关组个数。","citations":["E1"]},{"text":"复习时可结合行阶梯形理解。","citations":[]}],"insufficient_evidence":false}""",
+                text = """
+                    {"segments":[
+                        {"text":"矩阵的秩是行向量组的极大无关组个数。","citations":["E1"]},
+                        {"text":"复习时可结合行阶梯形理解。","citations":[]}
+                    ],"insufficient_evidence":false}
+                """.trimIndent(),
                 model = "fixture-chat",
                 finishReason = "stop",
                 usage = null

@@ -45,15 +45,18 @@ object KnowledgeQaPreviewFixtures {
         textChars = 1280,
         redactionSummary = "学号×1",
         messages = listOf(
-            KnowledgeQaPreviewMessageUi("系统约束", "只能根据给定资料证据作答；无证据句标为模型补充。"),
-            KnowledgeQaPreviewMessageUi("用户与资料", "用户问题：矩阵的秩是什么\n[E1] 线代第七周笔记…")
+            KnowledgeQaPreviewMessageUi("系统约束", "逐字摘录引用一条证据，解释单独显示为模型补充。"),
+            KnowledgeQaPreviewMessageUi(
+                "用户与资料",
+                "用户问题：矩阵的秩是什么\n[E1] 线代第七周笔记\n可引用原文：${sampleEvidence.first().excerpt}"
+            )
         )
     )
     private val sampleAnswer = KnowledgeQaAnswerUi(
         segments = listOf(
             KnowledgeQaSegmentUi(
-                text = "矩阵的秩是极大无关组个数。",
-                kindLabel = "资料依据",
+                text = sampleEvidence.first().excerpt,
+                kindLabel = "资料原文",
                 isModelSupplement = false,
                 citationIds = listOf("E1")
             ),
@@ -64,7 +67,7 @@ object KnowledgeQaPreviewFixtures {
                 citationIds = emptyList()
             )
         ),
-        evidence = sampleEvidence,
+        evidence = sampleEvidence.take(1),
         insufficientEvidence = false,
         parseDegraded = false,
         modelLabel = "fixture-chat"
@@ -78,16 +81,31 @@ object KnowledgeQaPreviewFixtures {
         byokConfigured = true,
         byokEnabled = true,
         endpointHost = "provider.example",
-        preview = samplePreview,
-        previewEvidence = sampleEvidence.take(1),
         answer = sampleAnswer
     )
+
+    val sendPreview = base.copy(preview = samplePreview, previewEvidence = sampleEvidence.take(1), answer = null)
 
     val states: Map<KnowledgeQaStatus, KnowledgeQaUiState> = linkedMapOf(
         KnowledgeQaStatus.LOADING to base.copy(status = KnowledgeQaStatus.LOADING, preview = null, answer = null),
         KnowledgeQaStatus.EMPTY to base.copy(status = KnowledgeQaStatus.EMPTY, courses = emptyList(), preview = null, answer = null),
         KnowledgeQaStatus.CONTENT to base.copy(status = KnowledgeQaStatus.CONTENT),
-        KnowledgeQaStatus.PARTIAL to base.copy(status = KnowledgeQaStatus.PARTIAL),
+        KnowledgeQaStatus.PARTIAL to base.copy(
+            status = KnowledgeQaStatus.PARTIAL,
+            answer = sampleAnswer.copy(
+                segments = listOf(
+                    KnowledgeQaSegmentUi(
+                        text = "矩阵的秩可由行阶梯形的非零行数得到。",
+                        kindLabel = "模型补充",
+                        isModelSupplement = true,
+                        citationIds = emptyList()
+                    )
+                ),
+                evidence = emptyList(),
+                insufficientEvidence = true,
+                parseDegraded = true
+            )
+        ),
         KnowledgeQaStatus.STALE to base.copy(status = KnowledgeQaStatus.STALE),
         KnowledgeQaStatus.ERROR_RETRYABLE to base.copy(status = KnowledgeQaStatus.ERROR_RETRYABLE, errorMessage = "索引暂时不可用（预览）", preview = null, answer = null),
         KnowledgeQaStatus.ERROR_TERMINAL to base.copy(status = KnowledgeQaStatus.ERROR_TERMINAL, errorMessage = "资料库快照损坏（预览）", preview = null, answer = null),
@@ -117,6 +135,18 @@ internal fun KnowledgeQaPreviewHarness(state: KnowledgeQaUiState) {
 @Composable
 private fun KnowledgeQaContentPreview() {
     KnowledgeQaPreviewHarness(KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.CONTENT))
+}
+
+@Preview(name = "课程问答 模型补充", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun KnowledgeQaPartialPreview() {
+    KnowledgeQaPreviewHarness(KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.PARTIAL))
+}
+
+@Preview(name = "课程问答 发送预览", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun KnowledgeQaSendPreview() {
+    KnowledgeQaPreviewHarness(KnowledgeQaPreviewFixtures.sendPreview)
 }
 
 @Preview(name = "课程问答 Empty", showBackground = true, widthDp = 393, heightDp = 852)

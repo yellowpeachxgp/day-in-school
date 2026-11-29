@@ -58,6 +58,16 @@ data class KnowledgeQaEvidence(
     val extractionNeedsConfirmation: Boolean
         get() = confirmationState == ExtractionConfirmationState.UNCONFIRMED
 
+    val canQuote: Boolean
+        get() = confirmationState == ExtractionConfirmationState.USER_CONFIRMED && lineIndex != null
+
+    /** 摘录和位置都来自同一条本地抽取行。返回匹配的原文，不拼接模型文字。 */
+    internal fun verifiedQuote(text: String): String? {
+        if (!canQuote || text.isBlank()) return null
+        val start = excerpt.indexOf(text)
+        return if (start >= 0) excerpt.substring(start, start + text.length) else null
+    }
+
     companion object {
         const val MAX_EXCERPT_CHARS = 1_600
     }
@@ -81,11 +91,11 @@ data class KnowledgeQaPreparation(
     }
 
     val hasConfirmedEvidence: Boolean
-        get() = evidence.any { it.confirmationState == ExtractionConfirmationState.USER_CONFIRMED }
+        get() = evidence.any(KnowledgeQaEvidence::canQuote)
 }
 
 enum class KnowledgeQaSegmentKind {
-    /** 至少携带一个通过本地证据表验证的出处 ID。 */
+    /** 单条已确认本地抽取行中的连续原文。 */
     MATERIAL_BACKED,
 
     /** 无有效出处、出处被丢弃或模型输出不可解析；UI 必须明确标为模型补充。 */
@@ -102,7 +112,7 @@ data class KnowledgeQaAnswerSegment(
         require(citationIds.distinct().size == citationIds.size) { "问答答案出处重复" }
         require(citationIds.all { it.matches(Regex("E[1-9][0-9]*")) }) { "问答答案出处 ID 非法" }
         when (kind) {
-            KnowledgeQaSegmentKind.MATERIAL_BACKED -> require(citationIds.isNotEmpty()) { "资料依据句必须至少一个出处" }
+            KnowledgeQaSegmentKind.MATERIAL_BACKED -> require(citationIds.size == 1) { "资料原文必须对应单条出处" }
             KnowledgeQaSegmentKind.MODEL_SUPPLEMENT -> require(citationIds.isEmpty()) { "模型补充不得携带出处" }
         }
     }
@@ -116,7 +126,7 @@ data class KnowledgeQaAnswer(
     val model: String,
     val finishReason: String?,
     val usage: AiUsage?,
-    /** true 表示模型未遵守结构化输出或编造了 evidence id，客户端已降级为保守标注。 */
+    /** true 表示未解析到结构化输出或有引用无法核实。 */
     val parseDegraded: Boolean,
     val invalidCitationCount: Int
 ) {
@@ -124,8 +134,11 @@ data class KnowledgeQaAnswer(
         require(question.isNotBlank()) { "问答答案缺少问题" }
         require(segments.isNotEmpty()) { "问答答案至少需要一个片段" }
         require(invalidCitationCount >= 0) { "无效出处计数不能为负" }
-        val validIds = evidence.map { it.id }.toSet()
-        require(segments.flatMap { it.citationIds }.all { it in validIds }) { "问答答案仍包含未验证出处" }
+        val sources = evidence.associateBy { it.id }
+        require(sources.size == evidence.size) { "问答答案出处 ID 重复" }
+        require(segments.all { segment ->
+            segment.citationIds.all { sources[it]?.verifiedQuote(segment.text) != null }
+        }) { "问答答案仍包含未验证的原文引用" }
     }
 }
 

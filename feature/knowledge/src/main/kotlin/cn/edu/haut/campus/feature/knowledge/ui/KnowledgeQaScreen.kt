@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +20,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -114,7 +119,6 @@ fun KnowledgeQaScreen(
 @Composable
 private fun KnowledgeQaContent(state: KnowledgeQaUiState, onAction: (KnowledgeQaUiAction) -> Unit) {
     when (state.status) {
-        KnowledgeQaStatus.PARTIAL -> QaNoticeCard("部分抽取或模型输出未完全确认；请以资料原文和出处为准。")
         KnowledgeQaStatus.STALE -> QaNoticeCard("资料索引可能不是最新；发送前请核对原文。")
         KnowledgeQaStatus.OFFLINE -> QaNoticeCard(state.errorMessage ?: "网络不可用；未发送的请求不会产生费用。")
         else -> Unit
@@ -290,6 +294,8 @@ private fun EvidenceSummaryRow(item: KnowledgeQaEvidenceUi) {
 
 @Composable
 private fun QaAnswerBlock(answer: KnowledgeQaAnswerUi) {
+    var openedSource by remember(answer) { mutableStateOf<KnowledgeQaEvidenceUi?>(null) }
+    val sources = answer.evidence.associateBy { it.id }
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -297,47 +303,48 @@ private fun QaAnswerBlock(answer: KnowledgeQaAnswerUi) {
                 XPeachStatusBadge(answer.modelLabel)
             }
             if (answer.insufficientEvidence) {
-                Text("资料证据不足；请优先核对下列出处。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                Text("现有资料可能不足以回答这个问题。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
             }
             if (answer.parseDegraded) {
-                Text("模型输出未完全遵守出处格式，客户端已按无出处保守标注。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                Text("部分内容的出处无法核实。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
             }
             answer.segments.forEach { segment ->
                 XPeachCard(modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            XPeachStatusBadge(
-                                text = segment.kindLabel,
-                                containerColor = if (segment.isModelSupplement) {
-                                    MaterialTheme.colorScheme.tertiaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                }
-                            )
-                            segment.citationIds.forEach { XPeachStatusBadge(it) }
-                        }
-                        Text(segment.text, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            if (answer.evidence.isNotEmpty()) {
-                Text("资料原文出处", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                answer.evidence.forEach { item ->
-                    XPeachCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(item.id + " · " + item.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                XPeachStatusBadge(item.locationLabel)
+                        XPeachStatusBadge(
+                            text = segment.kindLabel,
+                            containerColor = if (segment.isModelSupplement) {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
                             }
-                            Text(item.excerpt, style = MaterialTheme.typography.bodySmall, maxLines = 5, overflow = TextOverflow.Ellipsis)
-                            if (item.needsConfirmation) {
-                                Text("抽取待确认", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                        )
+                        Text(segment.text, style = MaterialTheme.typography.bodyMedium)
+                        segment.citationIds.mapNotNull(sources::get).forEach { source ->
+                            TextButton(onClick = { openedSource = source }) {
+                                Text("${source.id} · ${source.title} · ${source.locationLabel}")
                             }
                         }
                     }
                 }
             }
         }
+    }
+    openedSource?.let { source ->
+        AlertDialog(
+            onDismissRequest = { openedSource = null },
+            title = { Text(source.title) },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(source.locationLabel, style = MaterialTheme.typography.labelMedium)
+                    Text(source.excerpt, style = MaterialTheme.typography.bodyMedium)
+                }
+            },
+            confirmButton = { TextButton(onClick = { openedSource = null }) { Text("关闭") } }
+        )
     }
 }
 

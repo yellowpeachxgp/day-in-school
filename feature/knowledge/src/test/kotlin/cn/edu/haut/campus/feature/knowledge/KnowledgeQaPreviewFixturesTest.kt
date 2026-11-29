@@ -19,15 +19,27 @@ class KnowledgeQaPreviewFixturesTest {
     }
 
     @Test
-    fun contentFixtureShowsSingleConsentPreviewAndCitationSeparation() {
+    fun fixturesShowSingleConsentPreviewAndCitationSeparation() {
         val content = KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.CONTENT)
+        val beforeSend = KnowledgeQaPreviewFixtures.sendPreview
+        val answer = requireNotNull(content.answer)
 
         assertTrue(content.byokConfigured)
         assertTrue(content.byokEnabled)
-        assertTrue(content.preview?.messages?.isNotEmpty() == true)
-        assertTrue(content.answer?.segments?.any { it.citationIds.contains("E1") && !it.isModelSupplement } == true)
-        assertTrue(content.answer?.segments?.any { it.isModelSupplement && it.citationIds.isEmpty() } == true)
-        assertTrue(content.answer?.evidence?.any { it.locationLabel.contains("页") } == true)
+        assertTrue(beforeSend.preview?.messages?.isNotEmpty() == true)
+        assertEquals(null, beforeSend.answer)
+        val source = answer.evidence.single()
+        val quote = answer.segments.single { !it.isModelSupplement }
+        assertEquals(source.excerpt, quote.text)
+        assertEquals(listOf(source.id), quote.citationIds)
+        assertEquals("资料原文", quote.kindLabel)
+        assertTrue(source.locationLabel.contains("页"))
+        assertTrue(answer.segments.any { it.isModelSupplement && it.citationIds.isEmpty() })
+
+        val fallback = requireNotNull(KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.PARTIAL).answer)
+        assertTrue(fallback.parseDegraded)
+        assertTrue(fallback.evidence.isEmpty())
+        assertTrue(fallback.segments.all { it.isModelSupplement && it.citationIds.isEmpty() })
     }
 
     @Test

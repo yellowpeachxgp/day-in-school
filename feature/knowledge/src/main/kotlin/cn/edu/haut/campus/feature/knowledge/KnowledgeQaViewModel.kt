@@ -194,7 +194,7 @@ class KnowledgeQaViewModel(
                                 else -> KnowledgeQaStatus.CONTENT
                             },
                             notice = if (preparation.evidence.isEmpty()) {
-                                "没有检索到可定位资料；若仍发送，所有非资料句都会标为模型补充。"
+                                "没有检索到可定位资料。发送后，回答将显示为模型补充。"
                             } else {
                                 null
                             }
@@ -263,11 +263,6 @@ class KnowledgeQaViewModel(
                                         KnowledgeQaStatus.PARTIAL
                                     } else {
                                         KnowledgeQaStatus.CONTENT
-                                    },
-                                    notice = when {
-                                        result.answer.invalidCitationCount > 0 -> "模型尝试引用不存在出处，已丢弃并保守标注。"
-                                        result.answer.insufficientEvidence -> "资料证据不足；无出处内容均已标为模型补充。"
-                                        else -> null
                                     }
                                 )
                             }
@@ -359,12 +354,14 @@ class KnowledgeQaViewModel(
         segments = answer.segments.map { segment ->
             KnowledgeQaSegmentUi(
                 text = segment.text,
-                kindLabel = if (segment.kind == KnowledgeQaSegmentKind.MATERIAL_BACKED) "资料依据" else "模型补充",
+                kindLabel = if (segment.kind == KnowledgeQaSegmentKind.MATERIAL_BACKED) "资料原文" else "模型补充",
                 isModelSupplement = segment.kind == KnowledgeQaSegmentKind.MODEL_SUPPLEMENT,
                 citationIds = segment.citationIds
             )
         },
-        evidence = answer.evidence.map(::toEvidenceUi),
+        evidence = answer.segments.flatMap { it.citationIds }.toSet().let { usedIds ->
+            answer.evidence.filter { it.id in usedIds }.map(::toEvidenceUi)
+        },
         insufficientEvidence = answer.insufficientEvidence,
         parseDegraded = answer.parseDegraded,
         modelLabel = answer.model
