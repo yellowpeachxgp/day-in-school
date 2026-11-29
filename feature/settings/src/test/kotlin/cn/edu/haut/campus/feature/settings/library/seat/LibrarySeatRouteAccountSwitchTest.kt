@@ -120,6 +120,7 @@ class LibrarySeatRouteAccountSwitchTest {
         }
         assertPlanHidden(planA)
         assertPlanHidden(planB)
+        compose.onAllNodesWithText(SeatActions.HISTORY_TITLE, substring = true).assertCountEquals(0)
 
         if (loginSucceeds) {
             identity.value = b
@@ -154,7 +155,7 @@ class LibrarySeatRouteAccountSwitchTest {
         assertPlanShown(planA)
         assertPlanHidden(planB)
         compose.onNodeWithText("预约记录 (1)").performClick()
-        compose.onNodeWithText(SeatActions.HISTORY_TITLE, substring = true).assertIsDisplayed()
+        compose.onNodeWithText("合成记录区 · ${SeatActions.HISTORY_TITLE}号座").assertIsDisplayed()
         assertTrue(actions.overviewReads.contains(returnA))
     }
 
