@@ -19,7 +19,9 @@
 
 ## 托管首轮和旧来源作业
 
-Cloud `faefc74654daddaa033408b2871dd46141efabff` 的 `main` push 首轮成功，作业 `141424740459` 成功。Android 实际主线首轮单列记录。 [Cloud 首轮](https://github.com/yellowpeachxgp/cloud-in-school/actions/runs/46287935907/attempts/1)
+Android `4d673bf32409f67986d3f1214d8812e0b0111569` 的 `main` push attempt 1 于 19:38:57 UTC 成功，契约、架构、整仓与 APK 三个作业均成功。 [Android 首轮](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46300564689/attempts/1) · [全量库存](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46300564689/job/141464265764)
+
+Cloud `faefc74654daddaa033408b2871dd46141efabff` 的 `main` push 首轮成功，作业 `141424740459` 成功。 [Cloud 首轮](https://github.com/yellowpeachxgp/cloud-in-school/actions/runs/46287935907/attempts/1)
 
 以下是旧头的两次公开 URL 检查。每组第 5 步的首次失败和同 SHA 第二轮成功均保留。
 
@@ -58,6 +60,37 @@ Cloud `faefc74654daddaa033408b2871dd46141efabff` 的 `main` push 首轮成功，
 
 ## R0-6 当前扫描与历史预检
 
-#210 记录的用户批准四组 26 次继续单列为历史风险。批准只对应原处置范围。本轮 Android 以冻结工具和已审阅证据预检新祖先，原始退出 1。1,800 个可达提交，6,501/6,501 个路径对象，534/534 条证据匹配。匿名公开拓扑 4 组 10 次，拓扑待复核 1 组 1 次，待复核 6 组 15 次。归档仅含计数和状态，原始退出保留。回执 `campus://artifacts/cis-stage-19/4d673bf32409f67986d3f1214d8812e0b0111569/history-preflight/day-in-school.receipt.json`。同口径列车前对照另列。
+#210 记录的用户批准四组 26 次继续单列为历史风险。批准只对应原处置范围。本轮 Android 以冻结工具和已审阅证据预检新祖先，原始退出 1。1,800 个可达提交，6,501/6,501 个路径对象，534/534 条证据匹配。匿名公开拓扑 4 组 10 次，拓扑待复核 1 组 1 次，待复核 6 组 15 次。归档仅含计数和状态，原始退出保留。回执 `campus://artifacts/cis-stage-19/4d673bf32409f67986d3f1214d8812e0b0111569/history-preflight/day-in-school.receipt.json`。同工具和证据集合预检列车前 `6cf7c99427732a4276ec92346f570d863b271e3e`，原始退出 1。1,756 个可达提交，6,319/6,319 个路径对象，534/534 条证据匹配。匿名「待复核」从 2 组 2 次到 6 组 15 次，公开拓扑与拓扑待复核计数保持。对照回执 `campus://artifacts/cis-stage-19/4d673bf32409f67986d3f1214d8812e0b0111569/history-baseline-compare/day-in-school.receipt.json`。
 
-Cloud 冻结 SHA 的历史预检沿用阶段 17 的同 SHA 记录。正式双人扫描及新增匿名分类复核仍待完成。 [#210 授权记录](https://github.com/yellowpeachxgp/day-in-school/pull/210)
+Cloud 冻结 SHA 的历史预检沿用阶段 17 的同 SHA 记录，其原始退出 1。正式双人扫描及新增匿名分类复核仍待完成。 [#210 授权记录](https://github.com/yellowpeachxgp/day-in-school/pull/210)
+
+## C05 和 C06 同头无缓存现场
+
+归档首轮后，在同一 Android SHA 上运行 `cis-gate day-in-school acc/cis-stage-19 quick :core:database :core:vault :core:knowledge :core:automation-android :feature:timetable :feature:search :feature:procedures :app`。19:31:53 UTC 开始，449 秒，内外层均退出 0。单工作线程、构建缓存关闭并启用 Roborazzi 比对。8 模块实际执行，701 个 Gradle 任务全部执行，98 份 JUnit XML 共 600 项通过。失败、错误、跳过与缓存均为 0。原件 `campus://artifacts/cis-stage-19/4d673bf32409f67986d3f1214d8812e0b0111569/c05-c06-quick/`。
+
+### C05 变更历史、撤销与所有权
+
+| 写入途径或场景 | 现场证据 |
+|---|---|
+| 同步 | `VaultBackupSyncStoreTest` 4 项通过。同步写入本地化到当前 Profile，Room 历史记录 `SYNC` 与实体引用。 |
+| 用户 | `RoomVaultJournalTest` 19 项通过。创建、编辑、删除保留前后快照，恢复原值并标记原历史，写入失败整体回滚。 |
+| 恢复 | `VaultBackupServiceTest` 17 项通过。合成导出、擦除和恢复保留 `RESTORE` 审计，注入中断后无恢复历史和部分写入。 |
+| 自动化 | 首轮 `BuiltinAutomationRuntimeTest` 9 项实跑，执行器向注入存储传递 `AUTOMATION`。专项 `AutomationOutboxProcessorTest` 5 项实跑，验证自动化事件确认与避免反馈。生产 `AutomationRuntime` 将当前档案的 `RoomPersonalEventStore` 接到执行器，Room 写入回归实跑。两档案实际触发自动化并落库的整链未运行。 |
+| 撤销、重排和旧表单 | `PracticalCourseJournalUndoTest` 10 项和 `TimetableWriteFailureUiTest` 2 项实跑。覆盖撤销先提交、重排先提交、旧提交拒绝、同键新数据、无归属旧待排和跨档案/学期/规则的占用拒绝。失败分支保持零部分写入。 |
+
+`GlobalSearchViewModelTest` 与组件测试核对历史确认边界。未知或另一 Profile 的条目被拒，上一抽屉迟到的撤销回调及旧确认不会污染当前抽屉。两套 Room 迁移回归分别实际通过 12 和 15 项，保留数据库模块原始 XML。
+
+### C06 中文搜索、生产入口与正文定位
+
+- `RoomSearchIndexTest` 21 项和 `GlobalSearchViewModelTest` 22 项实际执行。中文别名、单字、混合字段、类型、学期、有效时间、两档案隔离、500 条以上翻页和旧输入失效均覆盖。搜索返回后复用原筛选。
+- `GlobalSearchScreenTest` 4 项、`GlobalSearchSessionScopeTest` 3 项、`VaultCourseMaterialReaderTest` 3 项和 `VaultKnowledgeRepositoryEdgeTest` 26 项实际通过。有效正文页只读对应档案和页，元数据打开原资料，缺页码保留真实摘要和父资料历史。旧代际回调和跨档案正文访问拒绝。
+- `MainActivity` 的个人页全局搜索入口、课表/学业/今天页面级回调和返回状态已经核对。组件语义与应用内资料阅读有测试证据。整机真实点击、课程行级高亮与外部 URI 未运行。
+- 搜索 14 张和办事 4 张均实际比对一致，新增、变更、重录均为 0。各模块的基线与 Roborazzi 原始比较 JSON 单独留存。
+
+### C11 学业入口回归
+
+`DegreeAppNavigationTest.gradesOpenPersistedDegreeAuditAndDiscardDepartedSession` 在 `:app:testDebugUnitTest` 无缓存实跑通过，测试 blob `7d42c11c9d462ccd189d38151238aabeae708091` 与 #209 合入后相同。生产入口的两档磁盘库、学分 5→7→5 与旧确认零写复验通过。首轮整仓该测试为缓存。
+
+## 阶段结论与交叉复核
+
+C05 同步、用户、恢复、撤销及归属有合成实库证据，自动化以执行器、Room 接线和组件回归为当前证据。C06 中文与筛选、正文定位、隔离和生产接线通过本轮对应证据。C11 的入口回归、Room、两仓常规门禁和实际主线托管首轮通过。历史预检待复核，整机点击、外部 URI 和自动化双档案整链仍待验证。证据范围为 §12.8，报告待另位交叉复核。
