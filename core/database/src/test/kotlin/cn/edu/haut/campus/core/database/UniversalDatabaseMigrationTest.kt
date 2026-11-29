@@ -5,7 +5,6 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,6 +23,7 @@ import java.nio.charset.StandardCharsets
 class UniversalDatabaseMigrationTest {
     private val context get() = RuntimeEnvironment.getApplication()
     private val databaseName = "universal-migration-test.db"
+    private val versionFourSchema by lazy { ExportedRoomSchema(4) }
 
     @After
     fun cleanDatabase() {
@@ -32,7 +32,7 @@ class UniversalDatabaseMigrationTest {
     }
 
     @Test
-    fun `迁移到 v5 与 v6 保留 v4 全部表的字段与记录且重复打开不改变数据`() {
+    fun `v4 升级到当前版本保留全部旧表字段与记录且重复打开不改变数据`() {
         val before = createVersionFourDatabase()
         withRoom { database ->
             val sqlite = database.openHelper.writableDatabase
@@ -61,8 +61,7 @@ class UniversalDatabaseMigrationTest {
 
     @Test
     fun `从 v6 升级到 v7 正常校验 identityHash 并为 library_booking_plans 补齐连续抢座字段`() {
-        createVersionSixDatabase()
-        SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+        createVersionedDatabase(databaseName, 6) { db ->
             db.execSQL(
                 """
                 INSERT INTO `library_booking_plans` VALUES (
@@ -141,7 +140,7 @@ class UniversalDatabaseMigrationTest {
     }
 
     @Test
-    fun `旧库 adoption 在 v4 迁移到 v5 后仍保留源版本和逐表计数`() {
+    fun `旧库 adoption 在 v4 升级到当前版本后仍保留源版本和逐表计数`() {
         val before = createVersionFourDatabase(LEGACY_DATABASE_NAME)
         val profile = AccountProfileEntity(
             id = "legacy-profile",
@@ -191,74 +190,26 @@ class UniversalDatabaseMigrationTest {
             .allowMainThreadQueries()
             .build()
 
-    private fun createVersionSixDatabase(name: String = databaseName) {
-        context.deleteDatabase(name)
-        val path = "cn.edu.haut.campus.core.database.HautDatabase/6.json"
-        val content = checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) {
-            "缺少已提交的 Room v6 schema"
-        }.bufferedReader().use { it.readText() }
-        val schema = JSONObject(content).getJSONObject("database")
-        context.openOrCreateDatabase(name, 0, null).use { database ->
-            val entities = schema.getJSONArray("entities")
-            for (index in 0 until entities.length()) {
-                val entity = entities.getJSONObject(index)
+    private fun createVersionFourDatabase(name: String = databaseName): Map<String, String> =
+        versionFourSchema.createDatabase(context, name) { database ->
+            for (entity in versionFourSchema.entities) {
                 val table = entity.getString("tableName")
-                database.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
-                val indices = entity.getJSONArray("indices")
-                for (item in 0 until indices.length()) {
-                    database.execSQL(indices.getJSONObject(item).getString("createSql").replace("\${TABLE_NAME}", table))
-                }
-            }
-            val queries = schema.getJSONArray("setupQueries")
-            for (index in 0 until queries.length()) database.execSQL(queries.getString(index))
-            database.version = 6
-        }
-    }
-
-    private fun oldSchema(): JSONObject {
-        val path = "cn.edu.haut.campus.core.database.HautDatabase/4.json"
-        val content = checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) {
-            "缺少已提交的 Room v4 schema"
-        }.bufferedReader().use { it.readText() }
-        return JSONObject(content).getJSONObject("database")
-    }
-
-    private fun createVersionFourDatabase(name: String = databaseName): Map<String, String> {
-        context.deleteDatabase(name)
-        val schema = oldSchema()
-        context.openOrCreateDatabase(name, 0, null).use { database ->
-            val entities = schema.getJSONArray("entities")
-            for (index in 0 until entities.length()) {
-                val entity = entities.getJSONObject(index)
-                val table = entity.getString("tableName")
-                database.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
-                val indices = entity.getJSONArray("indices")
-                for (item in 0 until indices.length()) {
-                    database.execSQL(indices.getJSONObject(item).getString("createSql").replace("\${TABLE_NAME}", table))
-                }
                 val fields = entity.getJSONArray("fields")
                 val row = ContentValues()
                 for (fieldIndex in 0 until fields.length()) {
                     val field = fields.getJSONObject(fieldIndex)
-                    val name = field.getString("columnName")
+                    val column = field.getString("columnName")
                     when (field.getString("affinity")) {
-                        "INTEGER" -> row.put(name, 1L)
-                        "REAL" -> row.put(name, 1.25)
-                        "BLOB" -> row.put(name, byteArrayOf(1, 2, 3))
-                        else -> row.put(name, "合成数据_$name")
+                        "INTEGER" -> row.put(column, 1L)
+                        "REAL" -> row.put(column, 1.25)
+                        "BLOB" -> row.put(column, byteArrayOf(1, 2, 3))
+                        else -> row.put(column, "合成数据_$column")
                     }
                 }
                 assertTrue(database.insertOrThrow(table, null, row) != -1L)
             }
-            val queries = schema.getJSONArray("setupQueries")
-            for (index in 0 until queries.length()) database.execSQL(queries.getString(index))
-            database.version = 4
-            return snapshotTables { table, columns ->
-                val cols = columns.joinToString(", ") { "`$it`" }
-                database.rawQuery("SELECT $cols FROM `$table`", null)
-            }
+            snapshot(database)
         }
-    }
 
     @Test
     fun migration7To8BackfillsSingleOwnerAndIsolatesUnprovableRows() {
@@ -266,7 +217,7 @@ class UniversalDatabaseMigrationTest {
         val dbUnprovable = "migration_v7_unprovable.db"
         try {
             // Case A: Provable single cloud_identity_binding (cloud_user_A) + single student_profile (20240001)
-            createVersionSevenDatabase(dbProvable) { db ->
+            createVersionedDatabase(dbProvable, 7) { db ->
                 db.execSQL(
                     """
                     INSERT INTO `cloud_identity_binding`
@@ -304,7 +255,7 @@ class UniversalDatabaseMigrationTest {
             }
 
             // Case B: Unprovable ownership (upgraded while logged out: 0 cloud_identity_binding rows, 0 student_profile rows)
-            createVersionSevenDatabase(dbUnprovable) { db ->
+            createVersionedDatabase(dbUnprovable, 7) { db ->
                 db.execSQL(
                     """
                     INSERT INTO `library_booking_plans`
@@ -346,7 +297,7 @@ class UniversalDatabaseMigrationTest {
     fun `migration8To9AddsMoveColumnsAndExamAuditPreservingLegacyRows`() {
         val dbName = "migration_v8_move_exam.db"
         try {
-            createVersionEightDatabase(dbName) { db ->
+            createVersionedDatabase(dbName, 8) { db ->
                 // v8 旧调课行：无 moveId/moveRole 列，验证迁移后保持 NULL 不被猜测回填
                 db.execSQL(
                     """
@@ -570,7 +521,7 @@ class UniversalDatabaseMigrationTest {
         val dbName = "migration_v9_token.db"
         val uuidShape = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
         try {
-            createVersionNineDatabase(dbName) { db ->
+            createVersionedDatabase(dbName, 9) { db ->
                 db.execSQL(
                     """
                     INSERT INTO occurrence_overrides
@@ -1032,99 +983,11 @@ class UniversalDatabaseMigrationTest {
         }
     }
 
-    private fun createVersionNineDatabase(
-        name: String,
-        seed: (SQLiteDatabase) -> Unit
-    ) = createVersionedDatabase(name, 9, seed)
-
-    private fun createVersionEightDatabase(
-        name: String,
-        seed: (SQLiteDatabase) -> Unit
-    ) {
-        context.deleteDatabase(name)
-        val path = "cn.edu.haut.campus.core.database.HautDatabase/8.json"
-        val content = checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) {
-            "缺少已提交的 Room v8 schema"
-        }.bufferedReader().use { it.readText() }
-        val schema = JSONObject(content).getJSONObject("database")
-        context.openOrCreateDatabase(name, 0, null).use { database ->
-            val entities = schema.getJSONArray("entities")
-            for (index in 0 until entities.length()) {
-                val entity = entities.getJSONObject(index)
-                val table = entity.getString("tableName")
-                database.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
-                val indices = entity.getJSONArray("indices")
-                for (item in 0 until indices.length()) {
-                    database.execSQL(indices.getJSONObject(item).getString("createSql").replace("\${TABLE_NAME}", table))
-                }
-            }
-            val queries = schema.getJSONArray("setupQueries")
-            for (index in 0 until queries.length()) database.execSQL(queries.getString(index))
-            seed(database)
-            database.version = 8
-        }
-    }
-
-    /**
-     * 与 MigrationTestHelper 契约等价的最小实现：按导出的旧版 schema 建真实 SQLite 库并置版本号，
-     * 再经 Room.databaseBuilder + addMigrations 走真实迁移链打开校验（离线环境无 room-testing 依赖）。
-     */
     private fun createVersionedDatabase(
         name: String,
         version: Int,
         seed: (SQLiteDatabase) -> Unit
-    ) {
-        context.deleteDatabase(name)
-        val path = "cn.edu.haut.campus.core.database.HautDatabase/" + version + ".json"
-        val content = checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) {
-            "缺少已提交的 Room v" + version + " schema"
-        }.bufferedReader().use { it.readText() }
-        val schema = JSONObject(content).getJSONObject("database")
-        context.openOrCreateDatabase(name, 0, null).use { database ->
-            val entities = schema.getJSONArray("entities")
-            for (index in 0 until entities.length()) {
-                val entity = entities.getJSONObject(index)
-                val table = entity.getString("tableName")
-                database.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
-                val indices = entity.getJSONArray("indices")
-                for (item in 0 until indices.length()) {
-                    database.execSQL(indices.getJSONObject(item).getString("createSql").replace("\${TABLE_NAME}", table))
-                }
-            }
-            val queries = schema.getJSONArray("setupQueries")
-            for (index in 0 until queries.length()) database.execSQL(queries.getString(index))
-            seed(database)
-            database.version = version
-        }
-    }
-
-    private fun createVersionSevenDatabase(
-        name: String,
-        seed: (SQLiteDatabase) -> Unit
-    ) {
-        context.deleteDatabase(name)
-        val path = "cn.edu.haut.campus.core.database.HautDatabase/7.json"
-        val content = checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) {
-            "缺少已提交的 Room v7 schema"
-        }.bufferedReader().use { it.readText() }
-        val schema = JSONObject(content).getJSONObject("database")
-        context.openOrCreateDatabase(name, 0, null).use { database ->
-            val entities = schema.getJSONArray("entities")
-            for (index in 0 until entities.length()) {
-                val entity = entities.getJSONObject(index)
-                val table = entity.getString("tableName")
-                database.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
-                val indices = entity.getJSONArray("indices")
-                for (item in 0 until indices.length()) {
-                    database.execSQL(indices.getJSONObject(item).getString("createSql").replace("\${TABLE_NAME}", table))
-                }
-            }
-            val queries = schema.getJSONArray("setupQueries")
-            for (index in 0 until queries.length()) database.execSQL(queries.getString(index))
-            seed(database)
-            database.version = 7
-        }
-    }
+    ) = ExportedRoomSchema(version).createDatabase(context, name, seed)
 
     private fun snapshot(database: SupportSQLiteDatabase): Map<String, String> =
         snapshotTables { table, columns ->
@@ -1139,9 +1002,7 @@ class UniversalDatabaseMigrationTest {
         }
 
     private fun snapshotTables(queryForTable: (String, List<String>) -> android.database.Cursor): Map<String, String> {
-        val entities = oldSchema().getJSONArray("entities")
-        return (0 until entities.length()).associate { index ->
-            val entity = entities.getJSONObject(index)
+        return versionFourSchema.entities.associate { entity ->
             val table = entity.getString("tableName")
             val fields = entity.getJSONArray("fields")
             val columns = (0 until fields.length()).map { fields.getJSONObject(it).getString("columnName") }
