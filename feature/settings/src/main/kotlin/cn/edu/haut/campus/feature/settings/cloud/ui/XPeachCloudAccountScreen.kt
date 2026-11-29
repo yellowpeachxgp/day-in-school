@@ -51,6 +51,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.CloudLogoutException
 import cn.edu.haut.campus.core.campusservices.NativeOidcLoginResult
@@ -106,6 +107,7 @@ internal fun XPeachCloudAccountScreenContent(
     var unlinkConfirmation by remember(actions) { mutableStateOf<CloudUnlinkConfirmation?>(null) }
     var isCheckingUnlink by remember(actions) { mutableStateOf(false) }
     var resumingBrowserLogin by remember(actions) { mutableStateOf(false) }
+    val receivedBrowserLogin by CloudBrowserLogin.receivedCallbacks.collectAsStateWithLifecycle()
 
     fun reportUnlink(action: suspend () -> CloudUnlinkResult) {
         if (isCheckingUnlink) return
@@ -122,24 +124,33 @@ internal fun XPeachCloudAccountScreenContent(
         }
     }
 
+    fun resumeBrowserLogin() {
+        if (showBindDialog || resumingBrowserLogin || !actions.isCurrentProfileSession()) return
+        val pending = CloudBrowserLogin.current(actions.profileId, profileGeneration) ?: return
+        resumingBrowserLogin = true
+        scope.launch {
+            try {
+                val profile = CloudBrowserLogin.consume(pending, actions) ?: return@launch
+                actions.saveVerifiedXpeachCloudAccount(profile, pending.owner)
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                if (actions.isCurrentProfileSession()) feedbackBanner = "浏览器登录未完成，请重新发起"
+            } finally {
+                resumingBrowserLogin = false
+            }
+        }
+    }
+
+    LaunchedEffect(receivedBrowserLogin, resumingBrowserLogin, showBindDialog) {
+        val received = receivedBrowserLogin
+        if (received != null && received === CloudBrowserLogin.current(actions.profileId, profileGeneration)) {
+            resumeBrowserLogin()
+        }
+    }
+
     DisposableEffect(lifecycleOwner, actions, showBindDialog) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event != Lifecycle.Event.ON_RESUME || showBindDialog || resumingBrowserLogin ||
-                !actions.isCurrentProfileSession()
-            ) return@LifecycleEventObserver
-            val pending = CloudBrowserLogin.current(actions.profileId, profileGeneration) ?: return@LifecycleEventObserver
-            resumingBrowserLogin = true
-            scope.launch {
-                try {
-                    val profile = CloudBrowserLogin.consume(pending, actions) ?: return@launch
-                    actions.saveVerifiedXpeachCloudAccount(profile, pending.owner)
-                } catch (failure: Exception) {
-                    if (failure is CancellationException) throw failure
-                    if (actions.isCurrentProfileSession()) feedbackBanner = "浏览器登录未完成，请重新发起"
-                } finally {
-                    resumingBrowserLogin = false
-                }
-            }
+            if (event == Lifecycle.Event.ON_RESUME) resumeBrowserLogin()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -714,6 +725,7 @@ private fun XpeachNativeOidcLoginDialog(
     var statusHint by remember { mutableStateOf("登录 XPeach 后可同步余额和云端预约记录") }
     var errorHint by remember { mutableStateOf<String?>(null) }
     var activeBrowserLogin by remember { mutableStateOf<OwnedBrowserLogin?>(null) }
+    val receivedBrowserLogin by CloudBrowserLogin.receivedCallbacks.collectAsStateWithLifecycle()
 
     fun runLogin(hint: String, work: suspend () -> Unit) {
         if (isSubmitting || !actions.isCurrentProfileSession()) return
@@ -749,19 +761,26 @@ private fun XpeachNativeOidcLoginDialog(
         if (actions.isCurrentProfileSession()) dismissLogin()
     }
 
+    fun resumeBrowserLogin() {
+        val pending = activeBrowserLogin ?: return
+        runLogin("正在读取浏览器授权结果…") {
+            val profile = CloudBrowserLogin.consume(pending, actions)
+            if (profile == null) {
+                statusHint = "请在系统浏览器完成授权"
+            } else {
+                activeBrowserLogin = null
+                saveBinding(profile, pending.owner)
+            }
+        }
+    }
+
+    LaunchedEffect(receivedBrowserLogin, activeBrowserLogin, isSubmitting) {
+        if (receivedBrowserLogin != null && receivedBrowserLogin === activeBrowserLogin) resumeBrowserLogin()
+    }
+
     DisposableEffect(lifecycleOwner, activeBrowserLogin) {
         val observer = LifecycleEventObserver { _, event ->
-            val pending = activeBrowserLogin ?: return@LifecycleEventObserver
-            if (event != Lifecycle.Event.ON_RESUME || isSubmitting) return@LifecycleEventObserver
-            runLogin("正在读取浏览器授权结果…") {
-                val profile = CloudBrowserLogin.consume(pending, actions)
-                if (profile == null) {
-                    statusHint = "请在系统浏览器完成授权"
-                } else {
-                    activeBrowserLogin = null
-                    saveBinding(profile, pending.owner)
-                }
-            }
+            if (event == Lifecycle.Event.ON_RESUME) resumeBrowserLogin()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }

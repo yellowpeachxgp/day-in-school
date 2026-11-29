@@ -644,12 +644,28 @@ class CloudIdentityRepository internal constructor(
 
     suspend fun captureCloudLoginScope(): CloudLoginScope = withCloudIdentityChangeLock {
         reconcileCloudBookingReminderCleanupLocked()
-        cloudIdentityChangeOwnerLocked().loginScope()
+        cloudLoginScopeLocked() ?: throw CloudLoginSupersededException()
     }
 
-    private fun CloudIdentityChangeOwner.loginScope() = CloudLoginScope(
-        cloud.profileId, profileSessionGeneration, cloud.generation
-    )
+    /** 浏览器回跳在发布导航前核对世代。回调只提交同步的本机 UI 状态。 */
+    suspend fun withCurrentCloudLoginScope(expected: CloudLoginScope, publish: () -> Unit): Boolean =
+        cloudIdentityMutex.withLock {
+            if (cloudLoginScopeLocked() != expected) return@withLock false
+            publish()
+            true
+        }
+
+    private suspend fun cloudLoginScopeLocked(): CloudLoginScope? {
+        val session = runtimePort.activeSessionGeneration ?: return null
+        val prefs = preferences.data.first()
+        // Room 已换绑但发布尚未完成时，持久世代可能相同。只有从当前恢复状态发起的登录才仍有效。
+        val recovery = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING]?.let { generation ->
+            val binding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
+            cloudUnlinkDigest(generation, binding?.cloudUserId, binding?.ssoSubject, binding?.updatedAtEpochMillis)
+        }
+        if (runtimePort.activeSessionGeneration != session) return null
+        return CloudLoginScope(profileId, session, prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L, recovery)
+    }
 
     suspend fun saveVerifiedXpeachCloudAccount(
         profile: XpeachCloudAccountProfile,
@@ -658,9 +674,9 @@ class CloudIdentityRepository internal constructor(
         withContext(Dispatchers.IO) {
             val before = withCloudIdentityChangeLock {
                 reconcileCloudBookingReminderCleanupLocked()
+                if (expectedLogin != null && cloudLoginScopeLocked() != expectedLogin) throw CloudLoginSupersededException()
                 cloudIdentityChangeOwnerLocked()
             }
-            if (expectedLogin != null && before.loginScope() != expectedLogin) throw CloudLoginSupersededException()
             val saved = checkNotNull(commitCloudIdentityChange(before, profile))
             runtimePort.launchCloudSync()
             val previous = before.cloud.session
