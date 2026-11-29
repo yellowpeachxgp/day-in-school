@@ -100,7 +100,7 @@ class RestoreCommandPreciseTest {
         var notifications = 0
         repo.onScheduleOrPolicyChangedListener = { notifications++ }
         // 陈旧对象复用目标 id，同时携带另一规则。所有拒绝条件必须先于任何删除。
-        repo.saveOccurrenceOverride(target.toDomain().copy(
+        repo.timetableRepository.saveOccurrenceOverride(target.toDomain().copy(
             courseRuleId = ordinary.courseRuleId, moveId = null, moveRole = null
         ))
         assertEquals(before, overrides())
@@ -170,7 +170,7 @@ class RestoreCommandPreciseTest {
         room: String = "教室X",
         occ: ClassOccurrence? = null
     ) {
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occ ?: occFor(listOf(r), sourceDate), termId = term.id,
             targetDate = target, newStartPeriod = sp, newEndPeriod = ep, newRoom = room
         )
@@ -183,7 +183,7 @@ class RestoreCommandPreciseTest {
         val r1 = rule("r_dir_nm", 1, 2)
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val occBefore = occFor(listOf(r1), sourceDate)
-        repo.cancelClassOccurrenceOnDate(occBefore, term.id, reason = "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(occBefore, term.id, reason = "临时停课")
         val c1 = overrides().single { it.courseRuleId == r1.id }
         assertNull(c1.moveId)
         val staleCmd = command(
@@ -197,7 +197,7 @@ class RestoreCommandPreciseTest {
         assertNotEquals(c1.mutationToken, movedRow.mutationToken)
         assertTrue(!movedRow.moveId.isNullOrBlank())
 
-        val res = repo.executeRestoreCommand(staleCmd)
+        val res = repo.timetableRepository.executeRestoreCommand(staleCmd)
         assertEquals(CampusRepository.OccurrenceCommandStatus.CONFLICT, res.status)
         // 新调课 SOURCE+TARGET 全部原样保留
         val rows = overrides()
@@ -219,13 +219,13 @@ class RestoreCommandPreciseTest {
         )
 
         // 调课被撤销后同一规则行重建为无 moveId 普通停课
-        repo.undoMove(term.id, moveId)
-        repo.cancelClassOccurrenceOnDate(occFor(listOf(r1), sourceDate), term.id, reason = "再次停课")
+        repo.timetableRepository.undoMove(term.id, moveId)
+        repo.timetableRepository.cancelClassOccurrenceOnDate(occFor(listOf(r1), sourceDate), term.id, reason = "再次停课")
         val plain = overrides().single { it.courseRuleId == r1.id }
         assertNull(plain.moveId)
         assertNotEquals(src.mutationToken, plain.mutationToken)
 
-        val res = repo.executeRestoreCommand(staleCmd)
+        val res = repo.timetableRepository.executeRestoreCommand(staleCmd)
         assertEquals(CampusRepository.OccurrenceCommandStatus.CONFLICT, res.status)
         assertTrue(overrides().single { it.id == plain.id }.canceled)
     }
@@ -244,14 +244,14 @@ class RestoreCommandPreciseTest {
         // 调入目标再次移动到第三日期：源改挂 moveB，旧目标删除重建
         val firstTarget = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
         val movedIn = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == firstTarget.id }
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = movedIn, termId = term.id,
             targetDate = LocalDate.of(2026, 10, 16), newStartPeriod = 3, newEndPeriod = 4, newRoom = "教室C"
         )
         val moveB = overrides().mapNotNull { it.moveId }.toSet().single()
         assertNotEquals(moveA, moveB)
 
-        val res = repo.executeRestoreCommand(staleCmd)
+        val res = repo.timetableRepository.executeRestoreCommand(staleCmd)
         // moveA 整组已消失 → 全部消失 NO_CHANGE（旧命令绝不可触碰 moveB）
         assertEquals(CampusRepository.OccurrenceCommandStatus.NO_CHANGE, res.status)
         val rows = overrides()
@@ -265,7 +265,7 @@ class RestoreCommandPreciseTest {
     fun `普通停课删除后同ID重建C2 旧命令令牌不符CONFLICT不能误删`() = runBlocking {
         val r1 = rule("r_rebuild_same", 1, 2)
         dao.upsertRules(listOf(r1).map { it.toEntity() })
-        repo.cancelClassOccurrenceOnDate(occFor(listOf(r1), sourceDate), term.id, reason = "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(occFor(listOf(r1), sourceDate), term.id, reason = "临时停课")
         val c1 = overrides().single { it.courseRuleId == r1.id }
         val staleCmd = command(
             CampusRepository.RestoreIntent.RESTORE_SELECTION,
@@ -273,13 +273,13 @@ class RestoreCommandPreciseTest {
         )
 
         // 删除 C1 后经真实路径重建同 ID 的 C2（deterministic id ov_cancel_<date>_<rule>）
-        repo.deleteOccurrenceOverride(c1.id)
-        repo.cancelClassOccurrenceOnDate(occFor(listOf(r1), sourceDate), term.id, reason = "再次停课")
+        repo.timetableRepository.deleteOccurrenceOverride(c1.id)
+        repo.timetableRepository.cancelClassOccurrenceOnDate(occFor(listOf(r1), sourceDate), term.id, reason = "再次停课")
         val c2 = overrides().single { it.courseRuleId == r1.id }
         assertEquals(c1.id, c2.id)
         assertNotEquals("同 ID 重建必须产生新令牌", c1.mutationToken, c2.mutationToken)
 
-        val res = repo.executeRestoreCommand(staleCmd)
+        val res = repo.timetableRepository.executeRestoreCommand(staleCmd)
         assertEquals(CampusRepository.OccurrenceCommandStatus.CONFLICT, res.status)
         assertTrue("C2 绝不可被旧命令误删", overrides().single { it.id == c2.id }.canceled)
     }
@@ -288,14 +288,14 @@ class RestoreCommandPreciseTest {
     fun `普通停课删除后不同ID重建C2 旧命令不命中绝不误删`() = runBlocking {
         val r1 = rule("r_rebuild_diff", 1, 2)
         dao.upsertRules(listOf(r1).map { it.toEntity() })
-        repo.cancelClassOccurrenceOnDate(occFor(listOf(r1), sourceDate), term.id, reason = "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(occFor(listOf(r1), sourceDate), term.id, reason = "临时停课")
         val c1 = overrides().single { it.courseRuleId == r1.id }
         val staleCmd = command(
             CampusRepository.RestoreIntent.RESTORE_SELECTION,
             rows = listOf(selRow(c1))
         )
 
-        repo.deleteOccurrenceOverride(c1.id)
+        repo.timetableRepository.deleteOccurrenceOverride(c1.id)
         // 同 rule/date 不同 id 的新取消行
         dao.upsertOccurrenceOverride(
             OccurrenceOverride(
@@ -304,7 +304,7 @@ class RestoreCommandPreciseTest {
             ).toEntity()
         )
 
-        val res = repo.executeRestoreCommand(staleCmd)
+        val res = repo.timetableRepository.executeRestoreCommand(staleCmd)
         assertEquals(CampusRepository.OccurrenceCommandStatus.NO_CHANGE, res.status)
         assertTrue(overrides().single { it.id == "ov_recreated_new_id" }.canceled)
     }
@@ -326,10 +326,10 @@ class RestoreCommandPreciseTest {
         // 同 ID 删除重建：字段完全相同的两版行令牌仍不同
         val r1 = rule("r_tok_rebuild", 1, 2)
         dao.upsertRules(listOf(r1).map { it.toEntity() })
-        repo.cancelClassOccurrenceOnDate(occFor(listOf(r1), sourceDate), term.id, reason = "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(occFor(listOf(r1), sourceDate), term.id, reason = "临时停课")
         val c1 = overrides().single { it.courseRuleId == r1.id }
-        repo.deleteOccurrenceOverride(c1.id)
-        repo.cancelClassOccurrenceOnDate(occFor(listOf(r1), sourceDate), term.id, reason = "临时停课")
+        repo.timetableRepository.deleteOccurrenceOverride(c1.id)
+        repo.timetableRepository.cancelClassOccurrenceOnDate(occFor(listOf(r1), sourceDate), term.id, reason = "临时停课")
         val c2 = overrides().single { it.courseRuleId == r1.id }
         assertNotEquals(c1.mutationToken, c2.mutationToken)
     }
@@ -346,7 +346,7 @@ class RestoreCommandPreciseTest {
         val moveA = overrides().single { it.courseRuleId == r1.id }.moveId!!
         val moveB = overrides().single { it.courseRuleId == r2.id }.moveId!!
         val targetA = overrides().single { it.moveId == moveA && it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
-        repo.cancelClassOccurrenceOnDate(
+        repo.timetableRepository.cancelClassOccurrenceOnDate(
             resolveOcc(targetDate, listOf(r1)).single { it.overrideId == targetA.id },
             term.id, reason = "临时停课"
         )
@@ -358,11 +358,11 @@ class RestoreCommandPreciseTest {
         )
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.APPLIED,
-            repo.executeRestoreCommand(unpauseCmd).status
+            repo.timetableRepository.executeRestoreCommand(unpauseCmd).status
         )
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.executeRestoreCommand(unpauseCmd).status
+            repo.timetableRepository.executeRestoreCommand(unpauseCmd).status
         )
         assertEquals(4, overrides().size) // 两 move 全部行都在
 
@@ -373,11 +373,11 @@ class RestoreCommandPreciseTest {
         )
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.APPLIED,
-            repo.executeRestoreCommand(undoCmd).status
+            repo.timetableRepository.executeRestoreCommand(undoCmd).status
         )
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-            repo.executeRestoreCommand(undoCmd).status
+            repo.timetableRepository.executeRestoreCommand(undoCmd).status
         )
         assertTrue(overrides().all { it.moveId == moveB })
         assertEquals(2, overrides().size)
@@ -393,9 +393,9 @@ class RestoreCommandPreciseTest {
         }
         try {
             val frozen = undoCmdForMoveB()
-            val first = async { repo.executeRestoreCommand(frozen) }
+            val first = async { repo.timetableRepository.executeRestoreCommand(frozen) }
             entered.await()
-            val second = async { repo.executeRestoreCommand(frozen) }
+            val second = async { repo.timetableRepository.executeRestoreCommand(frozen) }
             release.complete(Unit)
             val statuses = listOf(first.await().status, second.await().status)
             assertEquals(1, statuses.count { it == CampusRepository.OccurrenceCommandStatus.APPLIED })
@@ -421,7 +421,7 @@ class RestoreCommandPreciseTest {
         dao.upsertRules(listOf(r1, r2, r3).map { it.toEntity() })
         moveRule(r1)
         moveRule(r2, target = LocalDate.of(2026, 10, 15), sp = 5, ep = 6)
-        repo.cancelClassOccurrenceOnDate(
+        repo.timetableRepository.cancelClassOccurrenceOnDate(
             resolveOcc(LocalDate.of(2026, 10, 14), listOf(r3)).single { it.ruleId == r3.id },
             term.id, reason = "临时停课"
         )
@@ -442,7 +442,7 @@ class RestoreCommandPreciseTest {
         // 任一选中身份不符（普通停课行令牌伪造）→ 全组 CONFLICT 零写
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.executeRestoreCommand(buildCmd(corruptTokenFor = plain.id)).status
+            repo.timetableRepository.executeRestoreCommand(buildCmd(corruptTokenFor = plain.id)).status
         )
         assertEquals(5, overrides().size)
 
@@ -455,7 +455,7 @@ class RestoreCommandPreciseTest {
         )
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.executeRestoreCommand(cmdPartial).status
+            repo.timetableRepository.executeRestoreCommand(cmdPartial).status
         )
         assertEquals(4, overrides().size) // 两 move 完全未动
 
@@ -468,7 +468,7 @@ class RestoreCommandPreciseTest {
         )
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.APPLIED,
-            repo.executeRestoreCommand(allValid).status
+            repo.timetableRepository.executeRestoreCommand(allValid).status
         )
         assertTrue(overrides().isEmpty())
         assertEquals(listOf("OCCURRENCE_RESTORED"), notified.filter { it == "OCCURRENCE_RESTORED" })
@@ -484,7 +484,7 @@ class RestoreCommandPreciseTest {
         moveRule(r1)
         val moveId = overrides().single { it.courseRuleId == r1.id }.moveId!!
         val target = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
-        repo.cancelClassOccurrenceOnDate(
+        repo.timetableRepository.cancelClassOccurrenceOnDate(
             resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id },
             term.id, reason = "临时停课"
         )
@@ -492,10 +492,10 @@ class RestoreCommandPreciseTest {
             CampusRepository.RestoreIntent.UNPAUSE,
             rows = listOf(selRow(overrides().single { it.id == target.id }))
         )
-        repo.undoMove(term.id, moveId)
+        repo.timetableRepository.undoMove(term.id, moveId)
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-            repo.executeRestoreCommand(staleUnpause).status
+            repo.timetableRepository.executeRestoreCommand(staleUnpause).status
         )
         assertTrue(overrides().isEmpty())
     }
@@ -507,17 +507,17 @@ class RestoreCommandPreciseTest {
         moveRule(r1)
         val target = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
         val targetOcc = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id }
-        repo.cancelClassOccurrenceOnDate(targetOcc, term.id, reason = "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(targetOcc, term.id, reason = "临时停课")
         val stale = command(
             CampusRepository.RestoreIntent.UNPAUSE,
             rows = listOf(selRow(overrides().single { it.id == target.id }))
         )
         // 真实编辑路径改写目标：令牌换新
-        repo.saveSingleDayOccurrenceEdit(targetOcc, term.id, 7, 8, "改后教室")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(targetOcc, term.id, 7, 8, "改后教室")
         assertNotEquals(target.mutationToken, overrides().single { it.id == target.id }.mutationToken)
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.executeRestoreCommand(stale).status
+            repo.timetableRepository.executeRestoreCommand(stale).status
         )
         // 真实编辑路径合法解除了暂停并换了令牌：编辑字段与调课身份原样保留
         val row = overrides().single { it.id == target.id }
@@ -542,7 +542,7 @@ class RestoreCommandPreciseTest {
             rows = listOf(selRow(targetA))
         )
         // 链式再移动：moveA 消亡，moveB 建立
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == targetA.id },
             termId = term.id, targetDate = LocalDate.of(2026, 10, 16),
             newStartPeriod = 3, newEndPeriod = 4, newRoom = "教室B"
@@ -551,11 +551,11 @@ class RestoreCommandPreciseTest {
         assertNotEquals(moveA, moveB)
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-            repo.executeRestoreCommand(staleMoveCmd).status
+            repo.timetableRepository.executeRestoreCommand(staleMoveCmd).status
         )
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-            repo.executeRestoreCommand(staleTargetCmd).status
+            repo.timetableRepository.executeRestoreCommand(staleTargetCmd).status
         )
         assertEquals(2, overrides().size)
         assertTrue(overrides().all { it.moveId == moveB })
@@ -570,7 +570,7 @@ class RestoreCommandPreciseTest {
         moveRule(r1)
         val moveId = overrides().single { it.courseRuleId == r1.id }.moveId!!
         val target = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
-        repo.cancelClassOccurrenceOnDate(
+        repo.timetableRepository.cancelClassOccurrenceOnDate(
             resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id },
             term.id, reason = "临时停课"
         )
@@ -580,7 +580,7 @@ class RestoreCommandPreciseTest {
         // 跨账号：accountProfileId 不符 → CONFLICT 零写
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.executeRestoreCommand(
+            repo.timetableRepository.executeRestoreCommand(
                 command(
                     CampusRepository.RestoreIntent.UNPAUSE,
                     rows = listOf(selRow(pausedTarget)),
@@ -591,7 +591,7 @@ class RestoreCommandPreciseTest {
         // 跨学期：命令 termId 与行所属不符 → CONFLICT 零写
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.executeRestoreCommand(
+            repo.timetableRepository.executeRestoreCommand(
                 command(
                     CampusRepository.RestoreIntent.UNPAUSE,
                     rows = listOf(selRow(pausedTarget)),
@@ -602,7 +602,7 @@ class RestoreCommandPreciseTest {
         // 不存在的选择 → 全部消失 NO_CHANGE
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-            repo.executeRestoreCommand(
+            repo.timetableRepository.executeRestoreCommand(
                 command(
                     CampusRepository.RestoreIntent.UNPAUSE,
                     rows = listOf(selRow(pausedTarget).copy(id = "ghost_row"))
@@ -621,7 +621,7 @@ class RestoreCommandPreciseTest {
         )
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.executeRestoreCommand(
+            repo.timetableRepository.executeRestoreCommand(
                 command(
                     CampusRepository.RestoreIntent.UNDO_MOVES,
                     moves = listOf(selMove(moveId, members = membersBeforeAdd))
@@ -634,7 +634,7 @@ class RestoreCommandPreciseTest {
         dao.deleteOccurrenceOverrideById(twoMembers.first { it.moveRole == OccurrenceOverride.MOVE_ROLE_SOURCE }.id)
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.executeRestoreCommand(
+            repo.timetableRepository.executeRestoreCommand(
                 command(
                     CampusRepository.RestoreIntent.UNDO_MOVES,
                     moves = listOf(selMove(moveId, members = twoMembers))
@@ -644,7 +644,7 @@ class RestoreCommandPreciseTest {
         // 非法输入：重复行 id / 空白令牌 / 重复 moveId / 空调课成员
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.executeRestoreCommand(
+            repo.timetableRepository.executeRestoreCommand(
                 command(
                     CampusRepository.RestoreIntent.UNPAUSE,
                     rows = listOf(selRow(pausedTarget), selRow(pausedTarget))
@@ -653,7 +653,7 @@ class RestoreCommandPreciseTest {
         )
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.executeRestoreCommand(
+            repo.timetableRepository.executeRestoreCommand(
                 command(
                     CampusRepository.RestoreIntent.UNPAUSE,
                     rows = listOf(selRow(pausedTarget).copy(mutationToken = ""))
@@ -663,7 +663,7 @@ class RestoreCommandPreciseTest {
         val mv = selMove(moveId)
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.executeRestoreCommand(
+            repo.timetableRepository.executeRestoreCommand(
                 command(CampusRepository.RestoreIntent.UNDO_MOVES, moves = listOf(mv, mv))
             ).status
         )
@@ -675,7 +675,7 @@ class RestoreCommandPreciseTest {
         )
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.executeRestoreCommand(
+            repo.timetableRepository.executeRestoreCommand(
                 command(CampusRepository.RestoreIntent.UNPAUSE, rows = listOf(ruleLinkedSel))
             ).status
         )
@@ -704,7 +704,7 @@ class RestoreCommandPreciseTest {
             ).toEntity()
         )
         val src = overrides().single { it.id == "ov_lsrc" }
-        val res = repo.executeRestoreCommand(
+        val res = repo.timetableRepository.executeRestoreCommand(
             command(
                 CampusRepository.RestoreIntent.RESTORE_SELECTION,
                 rows = listOf(selRow(src))
@@ -722,7 +722,7 @@ class RestoreCommandPreciseTest {
         val r2 = rule("r_part_b", 3, 4)
         dao.upsertRules(listOf(r1, r2).map { it.toEntity() })
         val mergedOcc = occFor(listOf(r1, r2), sourceDate)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = mergedOcc, termId = term.id, targetDate = targetDate,
             newStartPeriod = 1, newEndPeriod = 4, newRoom = "合成大教室"
         )
@@ -733,12 +733,12 @@ class RestoreCommandPreciseTest {
             moves = listOf(selMove(moveId))
         )
         // 删除部分源规则：该源行随规则删除，目标+另一源存活（孤儿清理仅在删尽全部源时触发）
-        repo.deleteCourseScheduleRules(listOf(r1.id))
+        repo.timetableRepository.deleteCourseScheduleRules(listOf(r1.id))
         assertEquals(2, overrides().filter { it.moveId == moveId }.size)
         // 旧命令（3 成员快照）成员集合不符 → CONFLICT，零写
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.executeRestoreCommand(staleCmd).status
+            repo.timetableRepository.executeRestoreCommand(staleCmd).status
         )
         assertEquals(2, overrides().size)
         // 基于当前快照的新命令（2 成员）→ APPLIED 整组清除
@@ -748,7 +748,7 @@ class RestoreCommandPreciseTest {
         )
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.APPLIED,
-            repo.executeRestoreCommand(fresh).status
+            repo.timetableRepository.executeRestoreCommand(fresh).status
         )
         assertTrue(overrides().isEmpty())
     }
@@ -775,7 +775,7 @@ class RestoreCommandPreciseTest {
             }
             assertTrue(
                 runCatching {
-                    repo.executeRestoreCommand(
+                    repo.timetableRepository.executeRestoreCommand(
                         command(CampusRepository.RestoreIntent.UNDO_MOVES, moves = listOf(selMove(moveId)))
                     )
                 }.isFailure
@@ -788,7 +788,7 @@ class RestoreCommandPreciseTest {
             }
             assertTrue(
                 runCatching {
-                    repo.executeRestoreCommand(
+                    repo.timetableRepository.executeRestoreCommand(
                         command(CampusRepository.RestoreIntent.UNDO_MOVES, moves = listOf(selMove(moveId)))
                     )
                 }.isFailure
@@ -796,7 +796,7 @@ class RestoreCommandPreciseTest {
             assertEquals(before, overrides())
 
             // 失败点三：解除暂停写入完成后
-            repo.cancelClassOccurrenceOnDate(
+            repo.timetableRepository.cancelClassOccurrenceOnDate(
                 resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id },
                 term.id, reason = "临时停课"
             )
@@ -807,7 +807,7 @@ class RestoreCommandPreciseTest {
             }
             assertTrue(
                 runCatching {
-                    repo.executeRestoreCommand(
+                    repo.timetableRepository.executeRestoreCommand(
                         command(CampusRepository.RestoreIntent.UNPAUSE, rows = listOf(selRow(paused)))
                     )
                 }.isFailure
@@ -827,12 +827,12 @@ class RestoreCommandPreciseTest {
     fun `弃用适配器入口零写入仅刷新提示`() = runBlocking {
         val r1 = rule("r_dep", 1, 2)
         dao.upsertRules(listOf(r1).map { it.toEntity() })
-        repo.cancelClassOccurrenceOnDate(occFor(listOf(r1), sourceDate), term.id, reason = "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(occFor(listOf(r1), sourceDate), term.id, reason = "临时停课")
         val before = overrides()
         val notified = mutableListOf<String>()
         repo.onScheduleOrPolicyChangedListener = { reason -> notified += reason }
         @Suppress("DEPRECATION")
-        val res = repo.restoreCanceledOccurrence(date = sourceDate, ruleId = r1.id, mergedRuleIds = listOf(r1.id))
+        val res = repo.timetableRepository.restoreCanceledOccurrence(date = sourceDate, ruleId = r1.id, mergedRuleIds = listOf(r1.id))
         assertFalse(res.changed)
         assertEquals(before, overrides())
         assertEquals(listOf("DEPRECATED_RESTORE_IGNORED"), notified)

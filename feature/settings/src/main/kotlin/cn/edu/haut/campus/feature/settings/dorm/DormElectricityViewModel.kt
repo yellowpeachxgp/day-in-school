@@ -24,41 +24,41 @@ class DormElectricityViewModel(
     val uiState: StateFlow<DormElectricityUiState> = mutableUiState.asStateFlow()
 
     init {
-        launchSessionCollect(repository.preferencesFlow) { value -> mutableUiState.update { it.copy(prefs = value) } }
-        launchSessionCollect(repository.utilityOnlineRoomsFlow) { value -> mutableUiState.update { it.copy(onlineRooms = value) } }
-        launchSessionCollect(repository.utilityDailySamplesFlow) { value -> mutableUiState.update { it.copy(dailySamples = value) } }
-        launchSessionCollect(repository.utilityMetersFlow) { value -> mutableUiState.update { it.copy(meters = value) } }
-        launchSessionCollect(repository.utilityReadingsFlow) { value -> mutableUiState.update { it.copy(readings = value) } }
+        launchSessionCollect(repository.campusServicesRepository.preferencesFlow) { value -> mutableUiState.update { it.copy(prefs = value) } }
+        launchSessionCollect(repository.campusServicesRepository.utilityOnlineRoomsFlow) { value -> mutableUiState.update { it.copy(onlineRooms = value) } }
+        launchSessionCollect(repository.campusServicesRepository.utilityDailySamplesFlow) { value -> mutableUiState.update { it.copy(dailySamples = value) } }
+        launchSessionCollect(repository.campusServicesRepository.utilityMetersFlow) { value -> mutableUiState.update { it.copy(meters = value) } }
+        launchSessionCollect(repository.campusServicesRepository.utilityReadingsFlow) { value -> mutableUiState.update { it.copy(readings = value) } }
     }
 
-    override fun readUtilityAccountResult(): UtilityAccountReadResult = repository.readUtilityAccountResult()
+    override fun readUtilityAccountResult(): UtilityAccountReadResult = repository.campusServicesRepository.readUtilityAccountResult()
 
     override suspend fun updateUtilityNotificationConfig(enabled: Boolean?, dailyHour: Int?, lowBalanceThreshold: Float?) =
-        repository.updateUtilityNotificationConfig(enabled, dailyHour, lowBalanceThreshold)
+        repository.campusServicesRepository.updateUtilityNotificationConfig(enabled, dailyHour, lowBalanceThreshold)
 
     override suspend fun sendTestUtilityNotification(nowEpochMs: Long): Boolean =
-        repository.sendTestUtilityNotification(nowEpochMs)
+        repository.campusServicesRepository.sendTestUtilityNotification(nowEpochMs)
 
-    override suspend fun clearUtilityAccountAndOnlineCache() = repository.clearUtilityAccountAndOnlineCache()
+    override suspend fun clearUtilityAccountAndOnlineCache() = repository.campusServicesRepository.clearUtilityAccountAndOnlineCache()
 
     override suspend fun setAllowUnverifiedUtilityTransport(allowed: Boolean) =
-        repository.setAllowUnverifiedUtilityTransport(allowed)
+        repository.campusServicesRepository.setAllowUnverifiedUtilityTransport(allowed)
 
     override suspend fun saveAndRefreshOnlineUtilities(rawAccount: String?, allowUnverified: Boolean): Result<List<OnlineUtilityRoomSnapshot>> =
-        repository.saveAndRefreshOnlineUtilities(rawAccount, allowUnverified)
+        repository.campusServicesRepository.saveAndRefreshOnlineUtilities(rawAccount, allowUnverified)
 
     override suspend fun updateOnlineRoomCampus(roomId: String, campusCode: String?) =
-        repository.updateOnlineRoomCampus(roomId, campusCode)
+        repository.campusServicesRepository.updateOnlineRoomCampus(roomId, campusCode)
 
-    override suspend fun deleteUtilityMeter(meterId: String) = repository.deleteUtilityMeter(meterId)
+    override suspend fun deleteUtilityMeter(meterId: String) = repository.campusServicesRepository.deleteUtilityMeter(meterId)
 
-    override suspend fun deleteUtilityReading(readingId: String) = repository.deleteUtilityReading(readingId)
+    override suspend fun deleteUtilityReading(readingId: String) = repository.campusServicesRepository.deleteUtilityReading(readingId)
 
     override suspend fun saveUtilityMeter(name: String, campusName: String, roomName: String, unit: String, lowThreshold: Double) =
-        repository.saveUtilityMeter(name, campusName, roomName, unit, lowThreshold)
+        repository.campusServicesRepository.saveUtilityMeter(name, campusName, roomName, unit, lowThreshold)
 
     override suspend fun addUtilityReading(meterId: String, value: Double, topUpValue: Double, note: String) =
-        repository.addUtilityReading(meterId, value, topUpValue, note)
+        repository.campusServicesRepository.addUtilityReading(meterId, value, topUpValue, note)
 
     override fun resetStateForInvalidSession() {
         mutableUiState.value = DormElectricityUiState()
