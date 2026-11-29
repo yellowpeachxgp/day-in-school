@@ -4,7 +4,6 @@ import androidx.compose.material3.MaterialTheme
 import cn.edu.haut.campus.feature.procedures.preview.ProceduresPreviewFixtures
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiState
 import cn.edu.haut.campus.feature.procedures.ui.ProceduresScreen
-import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -14,7 +13,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = RobolectricDeviceQualifiers.Pixel5)
+@Config(sdk = [36], qualifiers = "w393dp-h1060dp-xxhdpi")
 class ProceduresScreenRoborazziTest {
     @Test
     fun awaitingBranch() = capture(ProceduresPreviewFixtures.awaitingQuestion())
