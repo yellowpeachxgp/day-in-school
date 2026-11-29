@@ -1,0 +1,191 @@
+package cn.edu.haut.campus
+
+import android.app.Application
+import android.os.Looper
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.currentAccountDatabase
+import cn.edu.haut.campus.core.database.currentAccountScope
+import cn.edu.haut.campus.core.degree.DegreeRuntimeFactory
+import cn.edu.haut.campus.core.model.AttemptType
+import cn.edu.haut.campus.core.model.CourseSource
+import cn.edu.haut.campus.core.model.EntityType
+import cn.edu.haut.campus.core.model.GradeAttempt
+import cn.edu.haut.campus.core.model.NetworkProxyConfig
+import cn.edu.haut.campus.core.plan.OverrideAction
+import java.math.BigDecimal
+import java.time.Instant
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** 通过生产 Activity 的学业入口读写两个合成身份的磁盘库。 */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = Application::class, qualifiers = "w393dp-h851dp-xhdpi")
+class DegreeAppNavigationTest {
+    @Test
+    fun gradesOpenPersistedDegreeAuditAndDiscardDepartedSession() {
+        val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        val (firstId, secondId) = sessionTask {
+            val first = sessions.initialize()
+            prepare(first, listOf(grade("host-math", "MATH1", "高等数学A", "5"), grade("host-art", "ART101", "艺术鉴赏", "2")))
+            val second = sessions.createOfflineProfile(first.school, "合成身份乙")
+            prepare(sessions.switchProfile(second.id), listOf(grade("host-second", "MUSIC2", "合成身份乙课程", "1")))
+            sessions.switchProfile(first.profileId)
+            first.profileId to second.id
+        }
+        ComposeSemanticsHarness.launchMainActivity().use { app ->
+            app.openDegreeFromGrades()
+            app.requireText("还没有培养方案")
+            app.importPlan(planJson)
+            app.requireText("个人规划参考")
+            app.requireText("已修 5 / 11 学分，剩余缺口 6", timeoutMs = 10_000)
+            app.clickExact("确认方案适用于本人")
+            app.requireText("本地推导")
+            app.scrollToText("学科基础 ·")
+            app.clickText("查看依据")
+            app.scrollToText("成绩 host-math")
+            app.requireText("高等数学A 入账 5 学分")
+            app.scrollToText("艺术鉴赏")
+            app.clickExact("人工认定")
+            app.clickExact("开放选修")
+            app.enterText("合成课程可计入开放选修")
+            app.clickExact("记录认定")
+            app.requireText("人工认定已记录并写入变更历史")
+            app.scrollToText("剩余缺口 4", forward = false)
+            app.requireText("已修 7 / 11 学分")
+            app.scrollToText("当前处理：开放选修；依据：合成课程可计入开放选修")
+            app.clickExact("撤销认定")
+            app.requireText("已撤销人工认定")
+            app.scrollToText("剩余缺口 6", forward = false)
+            app.requireText("已修 5 / 11 学分")
+
+            app.clickExact("返回")
+            app.requireText("导出CSV")
+            app.clickExact("毕业进度")
+            app.requireText("已修 5 / 11 学分")
+            app.clickExact("导入方案")
+            app.enterText(planJson.replace("degree-host-fixture", "degree-expired-fixture"))
+            val staleSubmit = app.captureClick("导入")
+
+            val second = sessionTask { sessions.switchProfile(secondId) }
+            app.openDegreeFromGrades()
+            app.requireText("还没有培养方案")
+            staleSubmit()
+            app.importPlan(planJson)
+            app.requireText("已修 0 / 11 学分，剩余缺口 11")
+            app.scrollToText("合成身份乙课程")
+            app.requireNoText("艺术鉴赏")
+            assertStoredAudit(second, expectedOverrideActions = emptySet())
+
+            val first = sessionTask { sessions.switchProfile(firstId) }
+            app.openDegreeFromGrades()
+            app.requireText("已修 5 / 11 学分，剩余缺口 6")
+            app.scrollToText("艺术鉴赏")
+            app.requireNoText("合成身份乙课程")
+            assertStoredAudit(first, setOf(OverrideAction.ASSIGN, OverrideAction.RETRACT))
+        }
+    }
+
+    private fun ComposeSemanticsHarness.openDegreeFromGrades() {
+        requireText("学业", timeoutMs = 10_000)
+        tapText("学业")
+        requireText("毕业进度", timeoutMs = 10_000)
+        requireText("同步成绩")
+        requireText("导出CSV")
+        clickExact("毕业进度")
+        requireText("导入方案")
+    }
+
+    private fun ComposeSemanticsHarness.importPlan(json: String) {
+        clickExact("导入方案")
+        requireText("粘贴 univ-training-plan/v1 JSON")
+        enterText(json)
+        clickExact("导入")
+    }
+
+    private suspend fun prepare(session: ActiveSession, grades: List<GradeAttempt>) {
+        val repo = session.repository
+        // 宿主已有的启动刷新仅指向本机，测试不配置学校凭据或云身份。
+        repo.campusServicesRepository.updateNetworkProxyConfig(NetworkProxyConfig(customCloudApiBaseUrl = "https://localhost:1"))
+        repo.campusServicesRepository.setAutoCheckUpdateEnabled(false)
+        repo.gradesRepository.saveImportedGrades(grades)
+    }
+
+    private fun assertStoredAudit(session: ActiveSession, expectedOverrideActions: Set<OverrideAction>) = sessionTask {
+        val campus = session.repository
+        val database = campus.currentAccountDatabase
+        val scope = campus.currentAccountScope
+        val degree = DegreeRuntimeFactory.create(database, scope)
+        try {
+            assertEquals("degree-host-fixture", degree.listImports().single().planId)
+            val overrides = degree.listOverrides()
+            assertEquals(expectedOverrideActions, overrides.map { it.action }.toSet())
+            assertEquals(expectedOverrideActions.size, overrides.size)
+            for (override in overrides) {
+                assertEquals(scope, override.attemptRef.scope)
+                assertEquals("host-art", override.attemptRef.id)
+                val journal = database.vaultDao().observeJournalForEntity(EntityType.AUDIT_OVERRIDE.name, override.id).first()
+                assertTrue(journal.isNotEmpty())
+            }
+        } finally {
+            degree.close()
+        }
+    }
+
+    private fun <T> sessionTask(block: suspend () -> T): T {
+        val worker = CompletableFuture.supplyAsync { runBlocking { withTimeout(15_000) { block() } } }
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(16)
+        while (!worker.isDone && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        return worker.get(100, TimeUnit.MILLISECONDS)
+    }
+
+    private fun grade(id: String, code: String, name: String, credits: String) = GradeAttempt(
+        id = id,
+        termId = "2024-2025-1",
+        academicYear = "2024-2025",
+        termNumber = 1,
+        courseKey = code,
+        name = name,
+        credits = BigDecimal(credits),
+        rawGrade = "80",
+        numericScore = BigDecimal("80"),
+        gradePoint = BigDecimal("3.0"),
+        attemptType = AttemptType.NORMAL,
+        passed = true,
+        source = CourseSource.MANUAL,
+        syncedAt = Instant.parse("2026-01-01T00:00:00Z")
+    )
+
+    private val planJson = """
+        {
+          "format": "univ-training-plan/v1",
+          "planId": "degree-host-fixture",
+          "title": "合成培养方案",
+          "version": "2023.1",
+          "groups": [
+            {
+              "id": "basic", "title": "学科基础", "kind": "required", "requiredCredits": 9,
+              "courses": [{"code": "MATH1", "name": "高等数学A"}]
+            },
+            {
+              "id": "open", "title": "开放选修", "kind": "general", "requiredCredits": 2,
+              "courses": []
+            }
+          ]
+        }
+    """.trimIndent()
+}
