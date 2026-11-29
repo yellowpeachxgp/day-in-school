@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.roborazzi)
 }
 
 android {
@@ -33,6 +34,13 @@ android {
     }
 }
 
+roborazzi {
+    outputDir.set(file("src/test/roborazzi/debug"))
+    compare {
+        outputDir.set(file("build/outputs/roborazzi-compare/debug"))
+    }
+}
+
 dependencies {
     api(project(":core:degree"))
     api(project(":core:designsystem"))
@@ -43,4 +51,6 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.roborazzi.core)
+    testImplementation(libs.roborazzi.compose)
 }

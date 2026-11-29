@@ -55,7 +55,8 @@ fun GradesRoute(
     onNavigateToFocus: () -> Unit = {},
     onNavigateToEmptyClassrooms: () -> Unit = {},
     onNavigateToCompetitions: () -> Unit = {},
-    resetTrigger: Int = 0
+    resetTrigger: Int = 0,
+    onNavigateToDegree: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     // 会话级 ViewModel：以 profileId+sessionGeneration 为 key，存放在组合作用域的
@@ -107,5 +108,10 @@ fun GradesRoute(
         }
     }
 
-    GradesUiScreen(state = state, onAction = viewModel::onAction, resetTrigger = resetTrigger)
+    GradesUiScreen(
+        state = state,
+        onAction = viewModel::onAction,
+        resetTrigger = resetTrigger,
+        onNavigateToDegree = onNavigateToDegree
+    )
 }
