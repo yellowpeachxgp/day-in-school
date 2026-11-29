@@ -8,4 +8,6 @@
 - VaultCourseSandboxScenarioStore 不新增 Room 表，按 AUTO-041/042 的过渡模式把版本化 canonical JSON 存入既有 blob_store，保存/删除进 journal，随 Profile 擦除；重复保存同一求解签名幂等。
 - “导出为草稿”只写本地 :core:selection SelectionDraftStore，仍需用户在学校系统自行操作；本模块没有网络提交入口。
 
-主导航与真实课程目录 Provider 装配不在本切片内；集成方注入 CourseSandboxInput 的 contextProvider、draft store 与 scenario store。
+宿主接线时，路由传入当前 `AccountSessionCoordinator`、`ActiveSession` 和返回动作。沙盘从同一账号库读取当前查看学期、已排占用、成绩与激活培养方案。导出的草稿按完整账号 scope 和学期进入既有 Vault 版本信封，独立于用户保存方案的列表。
+
+宿主可注入 `CourseSandboxCatalogSource` 读取本地候选快照。快照需与当前身份及学期一致。当前代码库没有可选教学班目录的生产来源，默认显示目录不可用，已选课表只用于固定占用。源形态的校验与导航取证在接力后进行。

@@ -104,21 +104,21 @@ private fun CourseSandboxRouteContent(
     solver: TimetableSolver?,
     nowProvider: () -> Instant
 ) {
-    val owner = rememberCourseSandboxViewModelStoreOwner(sessionKey)
+    val viewModelStoreOwner = rememberCourseSandboxViewModelStoreOwner(sessionKey)
     val factory = remember(contextProvider, scenarioStore, exportDraft, solver, nowProvider) {
         CourseSandboxViewModelFactory(contextProvider, scenarioStore, exportDraft, solver, nowProvider)
     }
-    val model: CourseSandboxViewModel = viewModel(viewModelStoreOwner = owner, key = sessionKey, factory = factory)
-    val state by model.uiState.collectAsStateWithLifecycle()
+    val viewModel: CourseSandboxViewModel = viewModel(viewModelStoreOwner = viewModelStoreOwner, key = sessionKey, factory = factory)
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val back by rememberUpdatedState(onBack)
 
-    LaunchedEffect(model) {
-        model.effects.collect { effect ->
+    LaunchedEffect(viewModel) {
+        viewModel.effects.collect { effect ->
             when (effect) {
                 CourseSandboxUiEffect.NavigateBack -> back()
             }
         }
     }
 
-    CourseSandboxScreen(state = state, onAction = model::onAction)
+    CourseSandboxScreen(state = state, onAction = viewModel::onAction)
 }

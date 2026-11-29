@@ -307,7 +307,7 @@ class CourseSandboxViewModel internal constructor(
                         relaxationHints = emptyList(),
                         emptyOutcomeLabel = null,
                         working = false,
-                        notice = "已导出为本地选课草稿（版本 " + exported.revision + "）。请在学校系统自行操作。"
+                        notice = "已导出为本地选课草稿（版本 " + exported.revision + "）。仍需用户在学校系统自行提交。"
                     )
                 }
             } catch (cancelled: CancellationException) {
