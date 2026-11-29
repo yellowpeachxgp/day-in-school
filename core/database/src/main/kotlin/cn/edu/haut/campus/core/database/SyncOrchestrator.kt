@@ -49,6 +49,8 @@ internal interface SyncOrchestratorRuntimePort {
     suspend fun notifyScheduleOrPolicyChanged(reason: String)
 
     fun requireActiveSession()
+
+    fun revokeLibrarySeatSessionLocked()
 }
 
 /**
@@ -874,6 +876,7 @@ class SyncOrchestrator internal constructor(
                     prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] = xqm
                     prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] = System.currentTimeMillis()
                 }
+                runtimePort.revokeLibrarySeatSessionLocked()
                 val nextStudentId = studentId.trim()
                 if (previousStudentId != nextStudentId) {
                     cloudIdentityRepository.isolateBookingPlansForStudentSwitch(previousStudentId, System.currentTimeMillis())

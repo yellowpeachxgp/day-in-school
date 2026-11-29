@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.webkit.CookieManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -43,16 +42,28 @@ data class LibrarySeatUserInfo(
     val breakNum: String
 )
 
+/** 与已验证学号一并密封的会话归属。凭据换绑和 Profile 切换都会使旧快照失效。 */
+data class LibrarySeatSessionOwner(
+    val profileId: String,
+    val schoolId: String,
+    val credentialAccountId: String,
+    val studentNo: String,
+    val sessionGeneration: Long
+) {
+    override fun toString(): String = "LibrarySeatSessionOwner(generation=$sessionGeneration)"
+}
+
 data class LibrarySeatSessionSnapshot(
     val rawToken: String,
     val casTgcCookie: String?,
     val casJsessionId: String?,
     val userInfo: LibrarySeatUserInfo,
     val updatedAtEpochMs: Long,
-    val refreshSource: LibrarySeatRefreshSource
+    val refreshSource: LibrarySeatRefreshSource,
+    val owner: LibrarySeatSessionOwner? = null
 ) {
     override fun toString(): String =
-        "LibrarySeatSessionSnapshot(userNo=${userInfo.userNo}, source=${refreshSource.name}, updatedAt=$updatedAtEpochMs)"
+        "LibrarySeatSessionSnapshot(source=${refreshSource.name}, updatedAt=$updatedAtEpochMs)"
 }
 
 sealed interface LibrarySeatSessionState {
@@ -466,7 +477,16 @@ class LibrarySeatSessionVault(
                     breakNum = obj.optCleanString("breakNum", "0")
                 ),
                 updatedAtEpochMs = obj.optLong("updatedAtEpochMs", System.currentTimeMillis()),
-                refreshSource = source
+                refreshSource = source,
+                owner = obj.optJSONObject("owner")?.let { owner ->
+                    LibrarySeatSessionOwner(
+                        profileId = owner.optCleanString("profileId"),
+                        schoolId = owner.optCleanString("schoolId"),
+                        credentialAccountId = owner.optCleanString("credentialAccountId"),
+                        studentNo = owner.optCleanString("studentNo"),
+                        sessionGeneration = owner.optLong("sessionGeneration", -1L)
+                    )
+                }
             )
         } catch (_: Exception) {
             resetCorruptedStorage()
@@ -490,6 +510,14 @@ class LibrarySeatSessionVault(
             .put("breakNum", snapshot.userInfo.breakNum.cleanNullLiteral("0"))
             .put("updatedAtEpochMs", snapshot.updatedAtEpochMs)
             .put("refreshSource", snapshot.refreshSource.name)
+            .put("owner", snapshot.owner?.let { owner ->
+                JSONObject()
+                    .put("profileId", owner.profileId)
+                    .put("schoolId", owner.schoolId)
+                    .put("credentialAccountId", owner.credentialAccountId)
+                    .put("studentNo", owner.studentNo)
+                    .put("sessionGeneration", owner.sessionGeneration)
+            })
             .toString()
             .toByteArray(StandardCharsets.UTF_8)
 
@@ -1564,48 +1592,6 @@ object HautLibrarySeatAuthClient {
     }
 
     /**
-     * 将持久化统一身份认证 Cookie (`CASTGC` / `JSESSIONID`) 同步写入系统 [CookieManager]，
-     * 使得内嵌 WebView 与后台 HTTP 客户端共享同一登录态。
-     */
-    fun syncCasCookiesToWebView(casTgcCookie: String?, casJsessionId: String? = null) {
-        runCatching {
-            val cm = CookieManager.getInstance()
-            cm.setAcceptCookie(true)
-            if (!casTgcCookie.isNullOrBlank()) {
-                cm.setCookie(
-                    "https://mapp.haut.edu.cn/cas/",
-                    "CASTGC=${casTgcCookie.trim()}; Path=/cas/; Secure; HttpOnly"
-                )
-            }
-            if (!casJsessionId.isNullOrBlank()) {
-                cm.setCookie(
-                    "https://mapp.haut.edu.cn/cas",
-                    "JSESSIONID=${casJsessionId.trim()}; Path=/cas; Secure; HttpOnly"
-                )
-            }
-            SchoolWebSessionManager.persistCookiesAsync()
-        }
-    }
-
-    /**
-     * 从系统 [CookieManager] 中提取当前 `mapp.haut.edu.cn` 的 `CASTGC` Cookie（若存在）。
-     */
-    fun extractCastgcFromWebView(): String? = runCatching {
-        val cm = CookieManager.getInstance()
-        val cookieHeader = listOfNotNull(
-            cm.getCookie("https://mapp.haut.edu.cn/cas/"),
-            cm.getCookie("https://mapp.haut.edu.cn/cas/login"),
-            cm.getCookie("https://mapp.haut.edu.cn")
-        ).joinToString("; ")
-        Regex("""(?:^|;\s*)CASTGC=([^;\s]+)""")
-            .find(cookieHeader)
-            ?.groupValues
-            ?.getOrNull(1)
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-    }.getOrNull()
-
-    /**
      * 使用持久化的 `CASTGC` Cookie 尝试静默换取新的 `wslib` Token（无需再次提交密码）。
      */
     suspend fun tryExchangeTokenWithPersistedCookie(
@@ -1648,7 +1634,6 @@ object HautLibrarySeatAuthClient {
             val userInfo = validateTokenOnline(token) ?: return@runCatching null
             val latestTgc = cookieJar.findCookieValue(OfficialServiceRoutePolicy.MAPP_CAS_HOST, "CASTGC") ?: cleanTgc
             val latestSession = cookieJar.findCookieValue(OfficialServiceRoutePolicy.MAPP_CAS_HOST, "JSESSIONID") ?: casJsessionId
-            syncCasCookiesToWebView(latestTgc, latestSession)
             LibrarySeatSessionSnapshot(
                 rawToken = token,
                 casTgcCookie = latestTgc,
@@ -1732,7 +1717,7 @@ object HautLibrarySeatAuthClient {
                     val needsCaptcha = hop2.body.contains("验证码") || hop2.body.contains("captcha", ignoreCase = true)
                     if (needsCaptcha) {
                         throw LibrarySeatAuthException(
-                            message = "统一身份认证要求输入图形验证码，请在下方网页中手动完成一次验证，系统将自动持久化新 Cookie",
+                            message = "统一身份认证要求图形验证码，可前往学校官方页面手动办理",
                             requiresManualVerification = true
                         )
                     }
@@ -1750,16 +1735,13 @@ object HautLibrarySeatAuthClient {
 
             val rawToken = extractTokenFromUrl(finalRedirectUrl)
                 ?: throw LibrarySeatAuthException("未从图书馆空间预约回调中获取登录 Token，请稍后重试")
-            val userInfo = validateTokenOnline(rawToken) ?: LibrarySeatUserInfo(
-                userNo = cleanStudentId,
-                userName = cleanStudentId,
-                department = "",
-                cardNo = "",
-                breakNum = "0"
-            )
+            val userInfo = validateTokenOnline(rawToken)
+                ?: throw LibrarySeatAuthException("无法核验图书馆账号，请重新登录")
+            if (userInfo.userNo.trim() != cleanStudentId) {
+                throw LibrarySeatAuthException("图书馆返回的学号与当前绑定不一致")
+            }
             val casTgc = cookieJar.findCookieValue(OfficialServiceRoutePolicy.MAPP_CAS_HOST, "CASTGC")
             val casJsessionId = cookieJar.findCookieValue(OfficialServiceRoutePolicy.MAPP_CAS_HOST, "JSESSIONID")
-            syncCasCookiesToWebView(casTgc, casJsessionId)
 
             LibrarySeatSessionSnapshot(
                 rawToken = rawToken,

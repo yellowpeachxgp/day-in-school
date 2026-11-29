@@ -6,6 +6,8 @@
  */
 package cn.edu.haut.campus.core.campusservices
 
+import android.content.Intent
+import android.net.Uri
 import org.json.JSONObject
 import java.net.URI
 import java.util.Locale
@@ -217,6 +219,12 @@ object OfficialServiceRoutePolicy {
         if (trimmed in SAFE_SUBFRAME_ABOUT_URIS) return true
         val endpoint = parseHttpsEndpoint(trimmed) ?: return false
         return isAllowedXiaomiHost(endpoint.host)
+    }
+
+    /** 官方选座和座位管理由浏览器自己的学校会话处理。 */
+    fun librarySeatManualIntent(manageBookings: Boolean): Intent {
+        val url = if (manageBookings) buildAuthenticatedMySeatManageUrl(null) else SEAT_BOOKING_ENTRY_URL
+        return Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
     }
 
     /**

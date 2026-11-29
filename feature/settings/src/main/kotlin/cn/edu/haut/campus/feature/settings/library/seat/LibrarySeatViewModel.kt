@@ -9,7 +9,7 @@ import cn.edu.haut.campus.core.campusservices.LibraryRegionSeatsSnapshot
 import cn.edu.haut.campus.core.campusservices.LibrarySeatActionOutcome
 import cn.edu.haut.campus.core.campusservices.LibrarySeatActionType
 import cn.edu.haut.campus.core.campusservices.LibrarySeatOverviewSnapshot
-import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionSnapshot
+import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionOwner
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.campusservices.LibraryStudyRegionItem
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
@@ -35,15 +35,17 @@ class LibrarySeatViewModel(
     val uiState: StateFlow<LibrarySeatUiState> = mutableUiState.asStateFlow()
 
     init {
+        launchSessionCollect(repository.librarySeatRepository.sessionOwners) { owner ->
+            mutableUiState.update { it.copy(schoolSessionOwner = owner) }
+        }
         launchSessionCollect(repository.campusServicesRepository.preferencesFlow) { value -> mutableUiState.update { it.copy(prefs = value) } }
         launchSessionCollect(repository.libraryBookingPlanRepository.libraryBookingPlansFlow) { value -> mutableUiState.update { it.copy(bookingPlans = value) } }
         launchSessionCollect(repository.cloudIdentityRepository.cloudIdentityBindingFlow) { value -> mutableUiState.update { it.copy(cloudBinding = value) } }
     }
 
-    override fun readCachedLibrarySeatSession(): LibrarySeatSessionSnapshot? = repository.librarySeatRepository.readCachedLibrarySeatSession()
-    override suspend fun captureLibrarySeatWebToken(rawToken: String): LibrarySeatSessionSnapshot? = repository.librarySeatRepository.captureLibrarySeatWebToken(rawToken)
     override suspend fun clearLibrarySeatSession() = repository.librarySeatRepository.clearLibrarySeatSession()
-    override suspend fun fetchLibrarySeatOverview(): Result<LibrarySeatOverviewSnapshot> = repository.librarySeatRepository.fetchLibrarySeatOverview()
+    override suspend fun fetchLibrarySeatOverview(owner: LibrarySeatSessionOwner): Result<LibrarySeatOverviewSnapshot> =
+        repository.librarySeatRepository.fetchLibrarySeatOverview(owner)
     override suspend fun ensureLibrarySeatSession(forceRefresh: Boolean): LibrarySeatSessionState = repository.librarySeatRepository.ensureLibrarySeatSession(forceRefresh)
     override suspend fun executeLibrarySeatAction(action: LibrarySeatActionType, bookingId: Long?): Result<LibrarySeatActionOutcome> =
         repository.librarySeatRepository.executeLibrarySeatAction(action, bookingId)

@@ -35,7 +35,8 @@ class ProfileDataWiper internal constructor(
     private val cloudTokenMutex: Mutex,
     private val bookingPlanStateMutex: Mutex,
     private val cloudIdentityRepository: CloudIdentityRepository,
-    private val syncOrchestrator: SyncOrchestrator
+    private val syncOrchestrator: SyncOrchestrator,
+    private val librarySeatRepository: LibrarySeatRepository
 ) {
     private val vaultDao = database.vaultDao()
     private val automationDao = database.automationDao()
@@ -177,6 +178,7 @@ class ProfileDataWiper internal constructor(
                     it.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_PASSWORD_BASE64)
                     it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = false
                 }
+                librarySeatRepository.revokeLibrarySeatSessionLocked()
                 cloudAndParcelDao.getLibraryBookingPlansSnapshot().forEach { plan ->
                     LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
                     LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, accountProfileId, plan)

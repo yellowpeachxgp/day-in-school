@@ -6,34 +6,13 @@
  */
 package cn.edu.haut.campus.feature.settings.library.seat.ui
 
-import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Intent
-import android.net.Uri
-import android.net.http.SslError
-import android.os.Build
-import android.webkit.SslErrorHandler
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.DisposableEffect
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import cn.edu.haut.campus.core.database.LibrarySeatAlarmSubsystem
-import cn.edu.haut.campus.core.database.LocalSeatPermissionSnapshot
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,8 +20,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,14 +36,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -75,10 +49,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,63 +67,30 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
-import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
-import cn.edu.haut.campus.core.campusservices.DualEngineReservationPlanner
-import cn.edu.haut.campus.core.campusservices.HautLibrarySeatAuthClient
-import cn.edu.haut.campus.core.campusservices.LibraryRegionSeatsSnapshot
 import cn.edu.haut.campus.core.campusservices.LibrarySeatBookingRecord
 import cn.edu.haut.campus.core.campusservices.LibrarySeatBookingStatus
-import cn.edu.haut.campus.core.campusservices.LibrarySeatItem
 import cn.edu.haut.campus.core.campusservices.LibrarySeatOverviewSnapshot
+import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionOwner
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
-import cn.edu.haut.campus.core.campusservices.LibraryStudyRegionItem
 import cn.edu.haut.campus.core.campusservices.OfficialServiceRoutePolicy
-import cn.edu.haut.campus.core.campusservices.OfficialWebScripts
-import cn.edu.haut.campus.core.campusservices.SafeWebNavigationPolicy
-import cn.edu.haut.campus.core.campusservices.SchoolWebSessionManager
 import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
-import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
-import androidx.compose.foundation.verticalScroll
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
-import cn.edu.haut.campus.core.database.CloudIdentityBindingEntity
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiAction
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiState
-import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
-import cn.edu.haut.campus.core.designsystem.XPeachCard
-import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachGlassSurface
 import cn.edu.haut.campus.core.designsystem.XPeachIconButton
 import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachSegmentedTabs
-import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
 import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
 import cn.edu.haut.campus.core.designsystem.XPeachTopBar
-import cn.edu.haut.campus.core.designsystem.XPeachWell
-import cn.edu.haut.campus.feature.settings.library.state.BookingDraftParams
-import cn.edu.haut.campus.feature.settings.library.state.BookingDraftSnapshot
-import cn.edu.haut.campus.feature.settings.library.state.BookingIdentityContext
-import cn.edu.haut.campus.feature.settings.library.state.BookingSubmitEvent
-import cn.edu.haut.campus.feature.settings.library.state.BookingSubmitPhase
-import cn.edu.haut.campus.feature.settings.library.state.LibraryBookingDateState
-import cn.edu.haut.campus.feature.settings.library.state.LibraryBookingPlanSubmitter
-import cn.edu.haut.campus.feature.settings.library.state.LibraryBookingSubmitStateMachine
-import cn.edu.haut.campus.feature.settings.library.state.PendingPriceReconfirmation
-import cn.edu.haut.campus.feature.settings.library.state.parseLibrarySeatPreferences
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.time.LocalDate
-import java.time.ZoneId
-import java.util.UUID
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun LibrarySeatBookingScreenContent(
     state: LibrarySeatUiState,
@@ -163,50 +105,38 @@ internal fun LibrarySeatBookingScreenContent(
     val focusManager = LocalFocusManager.current
     val prefs = state.prefs
 
-    val initialCachedSnapshot = remember(actions) {
-        actions?.readCachedLibrarySeatSession()?.also { cached ->
-            HautLibrarySeatAuthClient.syncCasCookiesToWebView(
-                casTgcCookie = cached.casTgcCookie,
-                casJsessionId = cached.casJsessionId
-            )
-        }
-    }
-
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-    var activeToken by remember { mutableStateOf(initialCachedSnapshot?.rawToken) }
-    var sessionState by remember {
-        mutableStateOf<LibrarySeatSessionState>(
-            if (initialCachedSnapshot != null) {
-                LibrarySeatSessionState.Authenticated(initialCachedSnapshot)
-            } else if (actions != null) {
-                LibrarySeatSessionState.Refreshing("正在自动登录图书馆选座系统…")
-            } else {
-                LibrarySeatSessionState.Idle
-            }
-        )
-    }
-    var initialWebLoadReady by remember {
-        mutableStateOf(actions == null || initialCachedSnapshot != null)
-    }
-    var currentUrl by remember {
-        mutableStateOf(OfficialServiceRoutePolicy.buildAuthenticatedSeatBookingUrl(initialCachedSnapshot?.rawToken))
-    }
-    var pendingReturnToSeatSelection by remember { mutableStateOf(true) }
-    var openOfficialManagement by remember { mutableStateOf(false) }
-    var showClearSessionDialog by remember { mutableStateOf(false) }
-    var showBindCredentialDialog by remember { mutableStateOf(false) }
-    var showRecordsDialog by remember { mutableStateOf(false) }
+    val schoolOwner = state.schoolSessionOwner
+    val latestOwner by rememberUpdatedState(schoolOwner)
     var selectedBookingViewMode by remember(initialViewMode) {
         mutableIntStateOf(initialViewMode.coerceIn(0, 1))
     }
-    var lastSilentReloginAttemptMs by remember { mutableLongStateOf(0L) }
-    val bookingPlans = state.bookingPlans
+    var showClearSessionDialog by remember { mutableStateOf(false) }
+    var showBindCredentialDialog by remember { mutableStateOf(false) }
+    var showRecordsDialog by remember(actions, schoolOwner) { mutableStateOf(false) }
+    var sessionResult by remember(actions) {
+        mutableStateOf<Pair<LibrarySeatSessionOwner?, LibrarySeatSessionState>?>(null)
+    }
+    var overviewResult by remember(actions) {
+        mutableStateOf<Pair<LibrarySeatSessionOwner, LibrarySeatOverviewSnapshot>?>(null)
+    }
+    var loginAttempt by remember(actions) { mutableIntStateOf(0) }
+    var clearingSession by remember(actions) { mutableStateOf(false) }
+    var isSavingCredentials by remember(actions) { mutableStateOf(false) }
+    val sessionState = when {
+        actions == null -> LibrarySeatSessionState.Idle
+        isSavingCredentials || clearingSession -> LibrarySeatSessionState.Refreshing()
+        else -> sessionResult?.takeIf { it.first == schoolOwner }?.second
+            ?: LibrarySeatSessionState.Refreshing()
+    }
+    val seatOverview = overviewResult?.takeIf {
+        it.first == schoolOwner && sessionState is LibrarySeatSessionState.Authenticated
+    }?.second
+    val bookingPlans = if (isSavingCredentials) emptyList() else state.bookingPlans.filter { plan ->
+        val boundStudent = schoolOwner?.studentNo ?: prefs?.savedStudentId
+        boundStudent.isNullOrBlank() || plan.ownerStudentId?.trim() == boundStudent
+    }
     val cloudBinding = state.cloudBinding
-
-    // 原生座位预约概览与动作控制状态
-    var seatOverview by remember { mutableStateOf<LibrarySeatOverviewSnapshot?>(null) }
-    var isRefreshingOverview by remember { mutableStateOf(false) }
+    var isRefreshingOverview by remember(actions, schoolOwner) { mutableStateOf(false) }
     var actionFeedbackBanner by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -215,74 +145,48 @@ internal fun LibrarySeatBookingScreenContent(
     }
     var inputPassword by remember { mutableStateOf("") }
     var showPasswordPlain by remember { mutableStateOf(false) }
-    var isSavingCredentials by remember { mutableStateOf(false) }
 
     fun refreshSeatOverviewAsync() {
         val repo = actions ?: return
+        val requestOwner = schoolOwner ?: return
+        val attempt = loginAttempt
+        if (isRefreshingOverview || isSavingCredentials || clearingSession) return
         scope.launch {
             isRefreshingOverview = true
-            repo.fetchLibrarySeatOverview().onSuccess { snapshot ->
-                seatOverview = snapshot
+            try {
+                repo.fetchLibrarySeatOverview(requestOwner).onSuccess { snapshot ->
+                    if (latestOwner == requestOwner && attempt == loginAttempt && !isSavingCredentials) {
+                        overviewResult = requestOwner to snapshot
+                    }
+                }
+            } finally {
+                isRefreshingOverview = false
             }
-            isRefreshingOverview = false
         }
-    }
-
-    fun officialSeatUrl(): String = if (openOfficialManagement) {
-        OfficialServiceRoutePolicy.buildAuthenticatedMySeatManageUrl(activeToken)
-    } else {
-        OfficialServiceRoutePolicy.buildAuthenticatedSeatBookingUrl(activeToken)
     }
 
     fun openOfficialSeatPage(manageBookings: Boolean) {
         showRecordsDialog = false
-        openOfficialManagement = manageBookings
-        pendingReturnToSeatSelection = !manageBookings
-        if (selectedBookingViewMode == 0) webViewRef?.loadUrl(officialSeatUrl())
-        selectedBookingViewMode = 0
-    }
-
-    fun applyAuthenticatedTokenToWebView(rawToken: String, reloadEntryUrl: Boolean) {
-        val clean = HautLibrarySeatAuthClient.normalizeRawToken(rawToken)
-        if (clean.isBlank()) return
-        activeToken = clean
-        val wv = webViewRef ?: return
-        val syncScript = OfficialWebScripts.buildLibraryTokenSyncScript(
-            rawToken = clean,
-            navigateToSelectRoom = !openOfficialManagement
-        )
-        wv.evaluateJavascript(syncScript, null)
-        if (reloadEntryUrl) {
-            pendingReturnToSeatSelection = !openOfficialManagement
-            wv.loadUrl(officialSeatUrl())
+        val intent = OfficialServiceRoutePolicy.librarySeatManualIntent(manageBookings)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }.onFailure {
+            actionFeedbackBanner = false to "当前设备无法打开学校官方页面"
         }
     }
 
     fun triggerSilentSessionEnsure(forceRefresh: Boolean, reasonHint: String) {
         val repo = actions ?: return
+        val requestOwner = schoolOwner
+        val attempt = ++loginAttempt
+        sessionResult = requestOwner to LibrarySeatSessionState.Refreshing(reasonHint)
         scope.launch {
-            sessionState = LibrarySeatSessionState.Refreshing(reasonHint)
-            val previousToken = activeToken
-            val resultState = repo.ensureLibrarySeatSession(forceRefresh = forceRefresh)
-            sessionState = resultState
-            when (resultState) {
-                is LibrarySeatSessionState.Authenticated -> {
-                    val freshToken = resultState.snapshot.rawToken
-                    val shouldReload = !initialWebLoadReady ||
-                        forceRefresh ||
-                        previousToken != freshToken ||
-                        OfficialServiceRoutePolicy.isSchoolCasAuthUrl(currentUrl)
-                    initialWebLoadReady = true
-                    applyAuthenticatedTokenToWebView(
-                        rawToken = freshToken,
-                        reloadEntryUrl = shouldReload
-                    )
-                    refreshSeatOverviewAsync()
-                }
-                else -> {
-                    initialWebLoadReady = true
-                }
-            }
+            val result = repo.ensureLibrarySeatSession(forceRefresh = forceRefresh)
+            if (attempt != loginAttempt || latestOwner != requestOwner || isSavingCredentials) return@launch
+            if (result is LibrarySeatSessionState.Authenticated &&
+                (requestOwner == null || result.snapshot.owner != requestOwner)
+            ) return@launch
+            sessionResult = requestOwner to result
+            if (result is LibrarySeatSessionState.Authenticated) refreshSeatOverviewAsync()
         }
     }
 
@@ -337,45 +241,15 @@ internal fun LibrarySeatBookingScreenContent(
         }
     }
 
-    // 进入页面时自动登录并拉取当前预约与暂离状态，同时同步云端预约任务状态
     LaunchedEffect(actions) {
-        if (actions != null) {
-            triggerSilentSessionEnsure(
-                forceRefresh = false,
-                reasonHint = "正在自动登录图书馆选座系统…"
-            )
-            runCatching { actions.syncWithCampusCloud() }
-        }
+        runCatching { actions?.syncWithCampusCloud() }
     }
-
-    // 轮询监控网页是否弹出「登录已失效请重新登录」提示，发现即自动重登
-    LaunchedEffect(webViewRef, initialWebLoadReady, prefs?.hasSavedCredentials, sessionState) {
-        while (isActive) {
-            delay(1_400L)
-            val wv = webViewRef ?: continue
-            if (!initialWebLoadReady || isLoading) continue
-            val urlNow = wv.url.orEmpty()
-            if (!urlNow.startsWith("https://wslib.haut.edu.cn")) continue
-            wv.evaluateJavascript(OfficialWebScripts.LIBRARY_DETECT_AND_DISMISS_EXPIRED_MODAL_SCRIPT) { rawResult ->
-                val cleanResult = rawResult?.trim()?.removeSurrounding("\"") ?: return@evaluateJavascript
-                if (cleanResult == "EXPIRED_MODAL") {
-                    val now = System.currentTimeMillis()
-                    if (actions != null &&
-                        prefs?.hasSavedCredentials == true &&
-                        now - lastSilentReloginAttemptMs > 15_000L
-                    ) {
-                        lastSilentReloginAttemptMs = now
-                        triggerSilentSessionEnsure(
-                            forceRefresh = true,
-                            reasonHint = "登录已过期，正在自动重新登录…"
-                        )
-                    } else if (actions != null && prefs?.hasSavedCredentials != true) {
-                        sessionState = LibrarySeatSessionState.CredentialsRequired(
-                            "请先登录学号，以后打开会自动保持登录"
-                        )
-                        showBindCredentialDialog = true
-                    }
-                }
+    LaunchedEffect(actions, schoolOwner, isSavingCredentials, clearingSession) {
+        if (actions != null && !isSavingCredentials && !clearingSession) {
+            if (sessionResult == null || sessionResult?.first != schoolOwner) {
+                triggerSilentSessionEnsure(false, "正在核验图书馆登录状态…")
+            } else if (sessionState is LibrarySeatSessionState.Authenticated) {
+                refreshSeatOverviewAsync()
             }
         }
     }
@@ -418,10 +292,7 @@ internal fun LibrarySeatBookingScreenContent(
                         "学校官方选座"
                     ),
                     selectedIndex = if (selectedBookingViewMode == 1) 0 else 1,
-                    onSelect = { tabIdx ->
-                        if (tabIdx == 0) selectedBookingViewMode = 1
-                        else if (selectedBookingViewMode != 0) openOfficialSeatPage(manageBookings = false)
-                    }
+                    onSelect = { tabIdx -> selectedBookingViewMode = if (tabIdx == 0) 1 else 0 }
                 )
             }
         }
@@ -431,11 +302,8 @@ internal fun LibrarySeatBookingScreenContent(
         }
 
         if (actions != null) {
-            AnimatedContent(
-                targetState = sessionState,
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                label = "seatSessionStatusBanner"
-            ) { state ->
+            key(schoolOwner, isSavingCredentials) {
+                val state = sessionState
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -490,7 +358,6 @@ internal fun LibrarySeatBookingScreenContent(
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 TextButton(
                                     onClick = {
-                                        lastSilentReloginAttemptMs = System.currentTimeMillis()
                                         triggerSilentSessionEnsure(
                                             forceRefresh = true,
                                             reasonHint = "正在刷新登录状态…"
@@ -545,7 +412,6 @@ internal fun LibrarySeatBookingScreenContent(
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 TextButton(
                                     onClick = {
-                                        lastSilentReloginAttemptMs = System.currentTimeMillis()
                                         triggerSilentSessionEnsure(
                                             forceRefresh = true,
                                             reasonHint = "正在重新登录…"
@@ -753,338 +619,43 @@ internal fun LibrarySeatBookingScreenContent(
         }
 
         if (selectedBookingViewMode == 1 && actions != null) {
-            AutomatedLibrarySeatBookingWorkbench(
-                actions = actions,
-                sessionState = sessionState,
-                seatOverview = seatOverview,
-                bookingPlans = bookingPlans,
-                cloudBinding = cloudBinding,
-                onOpenOfficialSelection = { openOfficialSeatPage(manageBookings = false) },
-                onOpenOfficialManagement = { openOfficialSeatPage(manageBookings = true) },
-                onRequireLogin = { showBindCredentialDialog = true },
-                onNavigateToXpeachCloud = onNavigateToXpeachCloud,
-                onRefreshSeatOverview = { refreshSeatOverviewAsync() },
-                onFeedback = { ok, msg -> actionFeedbackBanner = ok to msg },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            )
-        } else {
-            if (isLoading || !initialWebLoadReady) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-
-            if (initialWebLoadReady) {
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            SchoolWebSessionManager.configureHardenedSchoolWebView(this, supportZoom = true)
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): Boolean {
-                                    val targetUrl = request?.url?.toString().orEmpty()
-                                    if (OfficialServiceRoutePolicy.isLibrarySeatOrigin(targetUrl) &&
-                                        targetUrl.contains("/stage-api/api/caslogin/ticketlogin")
-                                    ) {
-                                        val fallbackUrl = targetUrl.replace(
-                                            "/stage-api/api/caslogin/ticketlogin",
-                                            "/spacelink/api/caslogin/ticketlogin"
-                                        )
-                                        view?.loadUrl(fallbackUrl)
-                                        return true
-                                    }
-                                    val tokenInTarget = HautLibrarySeatAuthClient.extractTokenFromUrl(targetUrl)
-                                    if (!tokenInTarget.isNullOrBlank()) {
-                                        activeToken = tokenInTarget
-                                        scope.launch {
-                                            actions?.captureLibrarySeatWebToken(tokenInTarget)?.let { snap ->
-                                                sessionState = LibrarySeatSessionState.Authenticated(snap)
-                                                refreshSeatOverviewAsync()
-                                            }
-                                        }
-                                    }
-                                    if (OfficialServiceRoutePolicy.isSchoolCasAuthUrl(targetUrl)) {
-                                        pendingReturnToSeatSelection = !openOfficialManagement
-                                        val now = System.currentTimeMillis()
-                                        val manualCaptchaRequired =
-                                            (sessionState as? LibrarySeatSessionState.AuthError)?.requiresManualVerification == true
-                                        if (actions != null &&
-                                            prefs?.hasSavedCredentials == true &&
-                                            !manualCaptchaRequired &&
-                                            now - lastSilentReloginAttemptMs > 15_000L
-                                        ) {
-                                            lastSilentReloginAttemptMs = now
-                                            triggerSilentSessionEnsure(
-                                                forceRefresh = true,
-                                                reasonHint = "Cookie 已过期，正在后台自动重登…"
-                                            )
-                                            return true
-                                        }
-                                    }
-                                    return SafeWebNavigationPolicy.shouldBlockNavigation(request, view)
-                                }
-
-                                override fun shouldInterceptRequest(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): WebResourceResponse? {
-                                    return SafeWebNavigationPolicy.interceptSubresourceIfBlocked(
-                                        request = request,
-                                        allowCatalogCovers = false
-                                    )
-                                }
-
-                                override fun onReceivedSslError(
-                                    view: WebView?,
-                                    handler: SslErrorHandler?,
-                                    error: SslError?
-                                ) {
-                                    SafeWebNavigationPolicy.cancelOnSslError(handler, error)
-                                }
-
-                                override fun onPageStarted(
-                                    view: WebView?,
-                                    url: String?,
-                                    favicon: android.graphics.Bitmap?
-                                ) {
-                                    super.onPageStarted(view, url, favicon)
-                                    isLoading = true
-                                    if (!url.isNullOrBlank()) {
-                                        currentUrl = url
-                                    }
-                                    val tokenInUrl = if (OfficialServiceRoutePolicy.isLibrarySeatOrigin(url)) {
-                                        HautLibrarySeatAuthClient.extractTokenFromUrl(url)
-                                    } else {
-                                        null
-                                    }
-                                    if (!tokenInUrl.isNullOrBlank()) {
-                                        activeToken = tokenInUrl
-                                        scope.launch {
-                                            actions?.captureLibrarySeatWebToken(tokenInUrl)?.let { snap ->
-                                                sessionState = LibrarySeatSessionState.Authenticated(snap)
-                                                refreshSeatOverviewAsync()
-                                            }
-                                        }
-                                    }
-                                    if (OfficialServiceRoutePolicy.isSchoolCasAuthUrl(url)) {
-                                        pendingReturnToSeatSelection = !openOfficialManagement
-                                        val now = System.currentTimeMillis()
-                                        val manualCaptchaRequired =
-                                            (sessionState as? LibrarySeatSessionState.AuthError)?.requiresManualVerification == true
-                                        if (actions != null &&
-                                            prefs?.hasSavedCredentials == true &&
-                                            !manualCaptchaRequired &&
-                                            now - lastSilentReloginAttemptMs > 15_000L
-                                        ) {
-                                            lastSilentReloginAttemptMs = now
-                                            view?.stopLoading()
-                                            triggerSilentSessionEnsure(
-                                                forceRefresh = true,
-                                                reasonHint = "Cookie 已过期，正在后台自动重登…"
-                                            )
-                                            return
-                                        }
-                                    }
-                                    // 在 wslib 页面脚本执行前预先写入持久化 Token 到 localStorage，防止首屏读取到旧失效 Token
-                                    if (OfficialServiceRoutePolicy.isLibrarySeatOrigin(url) && !activeToken.isNullOrBlank()) {
-                                        view?.evaluateJavascript(
-                                            OfficialWebScripts.buildLibraryTokenSyncScript(
-                                                rawToken = activeToken,
-                                                navigateToSelectRoom = false
-                                            ),
-                                            null
-                                        )
-                                    }
-                                }
-
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    super.onPageFinished(view, url)
-                                    isLoading = false
-                                    if (!url.isNullOrBlank()) {
-                                        currentUrl = url
-                                    }
-                                    val shouldJumpToSelectRoom = pendingReturnToSeatSelection &&
-                                        OfficialServiceRoutePolicy.isLibrarySeatIndexDocument(url)
-                                    if (shouldJumpToSelectRoom) {
-                                        pendingReturnToSeatSelection = false
-                                    }
-                                    if (OfficialServiceRoutePolicy.isLibrarySeatOrigin(url)) {
-                                        view?.evaluateJavascript(
-                                            OfficialWebScripts.buildLibraryTokenSyncScript(
-                                                rawToken = activeToken,
-                                                navigateToSelectRoom = shouldJumpToSelectRoom
-                                            ),
-                                            null
-                                        )
-                                        // 用户在网页内完成预约或切换页面后，自动同步顶部原生座位控制台状态
-                                        refreshSeatOverviewAsync()
-                                    }
-                                    SchoolWebSessionManager.persistCookiesAsync()
-                                }
-
-                                override fun doUpdateVisitedHistory(
-                                    view: WebView?,
-                                    url: String?,
-                                    isReload: Boolean
-                                ) {
-                                    super.doUpdateVisitedHistory(view, url, isReload)
-                                    if (!url.isNullOrBlank()) {
-                                        currentUrl = url
-                                    }
-                                    // uni-app 选座 H5 采用 #/seatPage/... 单页 Hash 路由切换，不会触发 onPageFinished；
-                                    // 在路由变更（如选座成功跳转 AddBeatStatus 或进入 SeatBooking）时立即同步原生座位控制台与倒计时。
-                                    if (OfficialServiceRoutePolicy.isLibrarySeatOrigin(url)) {
-                                        view?.evaluateJavascript(
-                                            OfficialWebScripts.buildLibraryTokenSyncScript(
-                                                rawToken = activeToken,
-                                                navigateToSelectRoom = false
-                                            ),
-                                            null
-                                        )
-                                        refreshSeatOverviewAsync()
-                                    }
-                                }
-                            }
-                            loadUrl(officialSeatUrl())
-                            webViewRef = this
-                        }
-                    },
+            key(actions, schoolOwner, isSavingCredentials) {
+                AutomatedLibrarySeatBookingWorkbench(
+                    actions = actions,
+                    sessionState = sessionState,
+                    seatOverview = seatOverview,
+                    bookingPlans = bookingPlans,
+                    cloudBinding = cloudBinding,
+                    onOpenOfficialSelection = { openOfficialSeatPage(manageBookings = false) },
+                    onOpenOfficialManagement = { openOfficialSeatPage(manageBookings = true) },
+                    onRequireLogin = { showBindCredentialDialog = true },
+                    onNavigateToXpeachCloud = onNavigateToXpeachCloud,
+                    onRefreshSeatOverview = { refreshSeatOverviewAsync() },
+                    onFeedback = { ok, msg -> actionFeedbackBanner = ok to msg },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                 )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        CircularProgressIndicator()
-                        Text(
-                            text = "正在自动登录图书馆选座系统…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
             }
-        }
-
-        // 底部辅助导航栏：仅在「网页选座」模式下显示（快速选座/定时模式下不占用底部空间）
-        if (selectedBookingViewMode == 0) {
-            Row(
+        } else {
+            Column(
                 modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedButton(
-                    onClick = {
-                        val wv = webViewRef
-                        if (wv?.canGoBack() == true) {
-                            wv.goBack()
-                        } else {
-                            onBack()
-                        }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    modifier = Modifier.weight(0.9f)
-                ) {
-                    Text("后退", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
+                Text("请在学校官方页面确认学号，再手动办理。")
+                FilledTonalButton(onClick = { openOfficialSeatPage(manageBookings = false) }) {
+                    Text("前往学校选座")
                 }
-
-                OutlinedButton(
-                    onClick = {
-                        refreshSeatOverviewAsync()
-                        if (actions != null && prefs?.hasSavedCredentials == true) {
-                            lastSilentReloginAttemptMs = System.currentTimeMillis()
-                            triggerSilentSessionEnsure(
-                                forceRefresh = false,
-                                reasonHint = "正在刷新登录状态…"
-                            )
-                        }
-                        webViewRef?.reload()
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    modifier = Modifier.weight(0.9f)
-                ) {
-                    Text("刷新", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
+                OutlinedButton(onClick = { openOfficialSeatPage(manageBookings = true) }) {
+                    Text("前往学校管理座位")
                 }
-
-                FilledTonalButton(
-                    onClick = {
-                        val wv = webViewRef ?: return@FilledTonalButton
-                        if (OfficialServiceRoutePolicy.isLibrarySeatIndexDocument(wv.url)) {
-                            wv.evaluateJavascript(
-                                OfficialWebScripts.buildLibraryTokenSyncScript(
-                                    rawToken = activeToken,
-                                    navigateToSelectRoom = true
-                                ),
-                                null
-                            )
-                            wv.evaluateJavascript(
-                                OfficialWebScripts.LIBRARY_FORCE_CONTINUE_SEATS_SCRIPT,
-                                null
-                            )
-                        } else {
-                            pendingReturnToSeatSelection = true
-                            wv.loadUrl(OfficialServiceRoutePolicy.buildAuthenticatedSeatBookingUrl(activeToken))
-                        }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    modifier = Modifier.weight(1.15f)
-                ) {
-                    Text("选座列表", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
-                }
-
-                FilledTonalButton(
-                    onClick = {
-                        refreshSeatOverviewAsync()
-                        val wv = webViewRef
-                        if (wv != null && OfficialServiceRoutePolicy.isLibrarySeatIndexDocument(wv.url)) {
-                            wv.evaluateJavascript(
-                                OfficialWebScripts.buildLibraryTokenSyncScript(
-                                    rawToken = activeToken,
-                                    navigateToSelectRoom = false
-                                ),
-                                null
-                            )
-                            wv.evaluateJavascript(
-                                OfficialWebScripts.LIBRARY_OPEN_MY_BOOKINGS_SCRIPT,
-                                null
-                            )
-                        } else {
-                            pendingReturnToSeatSelection = false
-                            wv?.loadUrl(OfficialServiceRoutePolicy.buildAuthenticatedMySeatManageUrl(activeToken))
-                        }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    modifier = Modifier.weight(1.15f)
-                ) {
-                    Text("我的预约", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
-                }
-
-                OutlinedButton(
-                    onClick = { showClearSessionDialog = true },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    modifier = Modifier.weight(0.95f)
-                ) {
-                    Text("重登", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
+                if (actions != null) {
+                    TextButton(onClick = { showClearSessionDialog = true }) {
+                        Text("清除本机图书馆会话")
+                    }
                 }
             }
         }
@@ -1190,7 +761,7 @@ internal fun LibrarySeatBookingScreenContent(
                                 item {
                                     XPeachInsetDivider(verticalPadding = 2.dp)
                                     Text(
-                                        text = "最近预约记录（点击可再次预约同区域）",
+                                        text = "最近预约记录（点击打开官方选座）",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -1203,16 +774,7 @@ internal fun LibrarySeatBookingScreenContent(
                                                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                                                 RoundedCornerShape(8.dp)
                                             )
-                                            .clickable {
-                                                val regionId = item.buildingLayerRegionId
-                                                showRecordsDialog = false
-                                                if (regionId != null && regionId > 0L) {
-                                                    webViewRef?.evaluateJavascript(
-                                                        "location.hash = '#/seatPage/SelectSeat/SelectSeat?id=$regionId';",
-                                                        null
-                                                    )
-                                                }
-                                            }
+                                            .clickable { openOfficialSeatPage(manageBookings = false) }
                                             .padding(horizontal = 10.dp, vertical = 8.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
@@ -1246,19 +808,7 @@ internal fun LibrarySeatBookingScreenContent(
             },
             confirmButton = {
                 TextButton(
-                    onClick = {
-                        showRecordsDialog = false
-                        val target = currentUrl.takeIf {
-                            OfficialServiceRoutePolicy.isAllowedMainFrameUrl(it)
-                        } ?: OfficialServiceRoutePolicy.SEAT_BOOKING_ENTRY_URL
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(target)).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                            )
-                        }
-                    }
+                    onClick = { openOfficialSeatPage(manageBookings = true) }
                 ) {
                     Text("系统浏览器打开")
                 }
@@ -1278,7 +828,7 @@ internal fun LibrarySeatBookingScreenContent(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "请输入学号和统一身份认证密码（与智慧工大、教务系统密码相同），保存后将自动保持登录。",
+                        text = "保存当前学校账号以读取预约记录。官方选座和座位管理请在学校页面办理。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1333,24 +883,30 @@ internal fun LibrarySeatBookingScreenContent(
                     shape = RoundedCornerShape(12.dp),
                     onClick = {
                         focusManager.clearFocus()
+                        val student = inputStudentId.trim()
+                        val enteredPassword = inputPassword
+                        loginAttempt++
+                        sessionResult = null
+                        overviewResult = null
+                        showRecordsDialog = false
                         isSavingCredentials = true
                         scope.launch {
-                            sessionState = LibrarySeatSessionState.Refreshing("正在登录图书馆选座系统…")
-                            val newState = actions.saveLibrarySeatCredentialsAndLogin(
-                                studentId = inputStudentId,
-                                passwordPlain = inputPassword
-                            )
-                            isSavingCredentials = false
-                            sessionState = newState
-                            if (newState is LibrarySeatSessionState.Authenticated) {
-                                inputPassword = ""
-                                showBindCredentialDialog = false
-                                initialWebLoadReady = true
-                                applyAuthenticatedTokenToWebView(
-                                    rawToken = newState.snapshot.rawToken,
-                                    reloadEntryUrl = true
-                                )
-                                refreshSeatOverviewAsync()
+                            try {
+                                val result = actions.saveLibrarySeatCredentialsAndLogin(student, enteredPassword)
+                                val resultOwner = (result as? LibrarySeatSessionState.Authenticated)?.snapshot?.owner
+                                    ?: latestOwner?.takeIf { it.studentNo == student }
+                                if (resultOwner != null && resultOwner.studentNo == student) {
+                                    sessionResult = resultOwner to result
+                                }
+                                if (result is LibrarySeatSessionState.AuthError) {
+                                    actionFeedbackBanner = false to result.message
+                                }
+                                if (result is LibrarySeatSessionState.Authenticated) {
+                                    inputPassword = ""
+                                    showBindCredentialDialog = false
+                                }
+                            } finally {
+                                isSavingCredentials = false
                             }
                         }
                     }
@@ -1372,33 +928,26 @@ internal fun LibrarySeatBookingScreenContent(
     if (showClearSessionDialog) {
         XPeachAlertDialog(
             onDismissRequest = { showClearSessionDialog = false },
-            title = { Text("重新同步登录状态") },
-            text = {
-                Text("如果网页显示异常或无法选座，点击确定即可清理网页缓存并自动重新登录。")
-            },
+            title = { Text("清除本机图书馆会话") },
+            text = { Text("清除后，再次读取预约记录时会核验当前学校账号。") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showClearSessionDialog = false
+                        loginAttempt++
+                        sessionResult = null
+                        overviewResult = null
+                        clearingSession = true
                         scope.launch {
-                            activeToken = null
-                            seatOverview = null
-                            actions?.clearLibrarySeatSession()
-                            SchoolWebSessionManager.clearAllSchoolWebSessions(webViewRef)
-                            pendingReturnToSeatSelection = true
-                            if (actions != null && prefs?.hasSavedCredentials == true) {
-                                lastSilentReloginAttemptMs = System.currentTimeMillis()
-                                triggerSilentSessionEnsure(
-                                    forceRefresh = true,
-                                    reasonHint = "正在重新登录图书馆选座系统…"
-                                )
-                            } else {
-                                webViewRef?.loadUrl(OfficialServiceRoutePolicy.SEAT_BOOKING_ENTRY_URL)
+                            try {
+                                actions?.clearLibrarySeatSession()
+                            } finally {
+                                clearingSession = false
                             }
                         }
                     }
                 ) {
-                    Text("重新登录")
+                    Text("清除本机会话")
                 }
             },
             dismissButton = {

@@ -114,9 +114,6 @@ class CloudIdentityRepository internal constructor(
     )
 
     /** 保持原门面内联读取路径：图书馆座位会话仍归 c3 批次所有者。 */
-    private fun readCachedLibrarySeatSession() =
-        librarySeatRepository.readCachedLibrarySeatSession()
-
     /** 保持原门面内联调用路径：云同步编排仍归 Sync 后续批次所有者。 */
     private suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> =
         runtimePort.syncWithCampusCloud()
@@ -689,34 +686,34 @@ class CloudIdentityRepository internal constructor(
         }
     }
 
-    internal suspend fun buildDelegatedCredentialBundle(): Pair<String?, String?> {
-        val cachedLibSession = readCachedLibrarySeatSession()
-        val credentialPair: Pair<String, String>? = academicCredentialMutex.withLock {
+    internal suspend fun buildDelegatedCredentialBundle(): Pair<String?, String?> =
+        academicCredentialMutex.withLock {
             val prefs = preferences.data.first()
-            val accountId = prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] ?: return@withLock null
-            val readResult = academicCredentialVault.read(academicCredentialScope(accountId))
-            if (readResult !is AcademicCredentialReadResult.Available) return@withLock null
-            readResult.credentials.use { creds ->
-                creds.studentId to creds.passwordPlain
+            val accountId = prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]
+            val credentials = accountId?.let { academicCredentialVault.read(academicCredentialScope(it)) }
+                as? AcademicCredentialReadResult.Available
+            if (credentials != null && accountId != null) {
+                credentials.credentials.use { credential ->
+                    val student = credential.studentId.trim()
+                    val library = librarySeatRepository.readCachedSessionForCredentialLocked(accountId, student)
+                        .takeUnless { prefs[CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED] == true }
+                    student to org.json.JSONObject()
+                        .put("student_no", student)
+                        .put("password", credential.passwordPlain)
+                        .put("raw_token", library?.rawToken.orEmpty())
+                        .put("cas_tgc", library?.casTgcCookie.orEmpty())
+                        .put("cas_jsessionid", library?.casJsessionId.orEmpty())
+                        .toString()
+                }
+            } else {
+                val legacyStudent = prefs[CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID]
+                    ?.trim()?.takeIf(String::isNotEmpty) ?: return@withLock null to null
+                legacyStudent to org.json.JSONObject()
+                    .put("student_no", legacyStudent).put("password", "")
+                    .put("raw_token", "").put("cas_tgc", "").put("cas_jsessionid", "")
+                    .toString()
             }
         }
-        val studentNo = credentialPair?.first?.trim()?.takeIf { it.isNotBlank() }
-            ?: preferencesFlow.first().savedStudentId?.trim()?.takeIf { it.isNotBlank() }
-        val matchingLibrarySession = cachedLibSession?.takeIf {
-            studentNo != null && it.userInfo.userNo.trim() == studentNo
-        }
-        if (studentNo.isNullOrBlank() && credentialPair == null) {
-            return null to null
-        }
-        val bundleJson = org.json.JSONObject()
-            .put("student_no", studentNo.orEmpty())
-            .put("password", credentialPair?.second.orEmpty())
-            .put("raw_token", matchingLibrarySession?.rawToken.orEmpty())
-            .put("cas_tgc", matchingLibrarySession?.casTgcCookie.orEmpty())
-            .put("cas_jsessionid", matchingLibrarySession?.casJsessionId.orEmpty())
-            .toString()
-        return studentNo to bundleJson
-    }
 
     /** 在预约锁内撤回旧云账号所持提醒，历史记录继续归原账号。 */
     private suspend fun revokeRemindersOwnedByCloudAccount(cloudUserId: String) {

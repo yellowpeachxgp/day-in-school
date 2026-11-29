@@ -140,8 +140,8 @@ class CampusRepository internal constructor(
     )
 
     private val librarySeatRuntimePort = object : LibrarySeatRuntimePort {
-        override val isSessionActive: Boolean
-            get() = this@CampusRepository.isSessionActive
+        override val activeSessionGeneration: Long?
+            get() = this@CampusRepository.activeSessionGeneration
 
         override fun requireActiveSession() =
             this@CampusRepository.requireActiveSession()
@@ -204,6 +204,9 @@ class CampusRepository internal constructor(
 
         override suspend fun notifyScheduleOrPolicyChanged(reason: String) =
             this@CampusRepository.notifyScheduleOrPolicyChanged(reason)
+
+        override fun revokeLibrarySeatSessionLocked() =
+            librarySeatRepository.revokeLibrarySeatSessionLocked()
 
         override fun requireActiveSession() =
             this@CampusRepository.requireActiveSession()
@@ -297,13 +300,13 @@ class CampusRepository internal constructor(
         cloudTokenMutex = cloudTokenMutex,
         bookingPlanStateMutex = bookingPlanStateMutex,
         cloudIdentityRepository = cloudIdentityRepository,
-        syncOrchestrator = syncOrchestrator
+        syncOrchestrator = syncOrchestrator,
+        librarySeatRepository = librarySeatRepository
     )
 
     init {
         profileDataWiper.registerBeforeWipeHook("campus_services_account_and_web_wipe") {
             runCatching { utilityAccountStore.wipeAll() }
-            runCatching { librarySeatSessionVault.clear() }
             runCatching { xiaomiAccountVault.saveAccounts(emptyList()) }
             runCatching { SchoolWebSessionManager.clearAllSchoolWebSessions() }
         }
