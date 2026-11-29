@@ -142,8 +142,11 @@ class SyncOrchestrator internal constructor(
                     throw IllegalStateException("云端会话已过期，请重新登录 XPeach 通行证")
                 }
 
+                val syntheticCloudTransport = cloudHttpTransportForTest
                 val prefsBeforeSync = preferencesFlow.first()
-                val (bundleStudentNo, localDelegatedSecret) = cloudIdentityRepository.buildDelegatedCredentialBundle()
+                val (bundleStudentNo, localDelegatedSecret) = if (syntheticCloudTransport != null) {
+                    cloudIdentityRepository.buildDelegatedCredentialBundle()
+                } else null to null
                 val localStudentNo = bundleStudentNo?.trim()?.takeIf { it.isNotEmpty() }
                     ?: prefsBeforeSync.savedStudentId?.trim()?.takeIf { it.isNotEmpty() }
                 val expectedStudentNo = localStudentNo.orEmpty()
@@ -169,7 +172,8 @@ class SyncOrchestrator internal constructor(
                 val effectiveDelegatedSecret = if (hasActiveCloudBookingPlan) localDelegatedSecret else null
                 val cloudBaseUrl = identitySession.apiBaseUrl
 
-                val localPlanUpserts = activeCloudPlans.map { plan ->
+                // 正常同步可读取既有云端任务、同步停止委托和快递。创建及重绑预约仅用于合成传输。
+                val localPlanUpserts = activeCloudPlans.takeIf { syntheticCloudTransport != null }.orEmpty().map { plan ->
                     val seats = plan.preferredSeatLabel
                         .split(",", "，", "、", "/", "|", ";", "；")
                         .map { it.trim() }
@@ -213,14 +217,14 @@ class SyncOrchestrator internal constructor(
 
                 var snapshot = CampusCloudOidcHelper.syncCloudSnapshot(
                     accessToken = token,
-                    studentNo = localStudentNo,
+                    studentNo = localStudentNo.takeIf { syntheticCloudTransport != null },
                     delegatedSecret = effectiveDelegatedSecret,
                     localParcels = localParcels,
                     cancelledJobOrPlanIds = cancelledJobIds,
                     localActiveCloudPlans = localPlanUpserts,
                     cloudBaseUrl = cloudBaseUrl,
                     expectedCloudUserId = expectedCloudUserId,
-                    httpTransport = cloudHttpTransportForTest
+                    httpTransport = syntheticCloudTransport
                 )
                 if (snapshot == null) {
                     token = cloudIdentityRepository.resolveValidCloudAccessToken(
@@ -229,14 +233,14 @@ class SyncOrchestrator internal constructor(
                     if (token.isNotBlank()) {
                         snapshot = CampusCloudOidcHelper.syncCloudSnapshot(
                             accessToken = token,
-                            studentNo = localStudentNo,
+                            studentNo = localStudentNo.takeIf { syntheticCloudTransport != null },
                             delegatedSecret = effectiveDelegatedSecret,
                             localParcels = localParcels,
                             cancelledJobOrPlanIds = cancelledJobIds,
                             localActiveCloudPlans = localPlanUpserts,
                             cloudBaseUrl = cloudBaseUrl,
                             expectedCloudUserId = expectedCloudUserId,
-                            httpTransport = cloudHttpTransportForTest
+                            httpTransport = syntheticCloudTransport
                         )
                     }
                 }
@@ -669,6 +673,9 @@ class SyncOrchestrator internal constructor(
      */
     suspend fun reconfirmAndRestoreCloudBookingPlans(): Result<CloudSyncSnapshotResult> = withContext(Dispatchers.IO) {
         runCatching {
+            val transport = checkNotNull(cloudHttpTransportForTest) {
+                "请前往学校官方入口手动办理座位预约或管理座位"
+            }
             CampusCloudOidcHelper.configurePersistentAuthStorageDir(
                 java.io.File(appContext.filesDir, "cloud_auth_provenance")
             )
@@ -722,7 +729,7 @@ class SyncOrchestrator internal constructor(
                 delegatedSecret = localDelegatedSecret.orEmpty(),
                 plansToReconfirm = plansToReconfirm,
                 cloudBaseUrl = cloudBaseUrl,
-                httpTransport = cloudHttpTransportForTest
+                httpTransport = transport
             )
             if (!reconfirmed) {
                 throw IllegalStateException("重新确认学校授权失败，请检查网络连接后重试")

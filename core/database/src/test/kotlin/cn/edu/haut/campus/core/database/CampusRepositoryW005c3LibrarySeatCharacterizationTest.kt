@@ -3,6 +3,7 @@ package cn.edu.haut.campus.core.database
 import android.security.keystore.KeyGenParameterSpec
 import androidx.datastore.preferences.core.edit
 import cn.edu.haut.campus.core.campusservices.LibraryRegionSeatsSnapshot
+import cn.edu.haut.campus.core.campusservices.HautLibrarySeatAuthClient
 import cn.edu.haut.campus.core.campusservices.LibrarySeatActionType
 import cn.edu.haut.campus.core.campusservices.LibrarySeatRefreshSource
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionSnapshot
@@ -183,7 +184,7 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
 
         val action = repo.librarySeatRepository.executeLibrarySeatAction(LibrarySeatActionType.SIGN_IN, bookingId = 123L)
         assertTrue(action.isFailure)
-        assertEquals(requiredMessage, action.exceptionOrNull()?.message)
+        assertEquals(HautLibrarySeatAuthClient.OFFICIAL_MANUAL_ACTION_MESSAGE, action.exceptionOrNull()?.message)
     }
 
     @Test

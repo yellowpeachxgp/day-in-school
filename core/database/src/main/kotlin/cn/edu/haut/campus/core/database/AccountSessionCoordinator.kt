@@ -121,6 +121,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
             old.repository.deactivateSession()
             var candidate: CampusRepository? = null
             try {
+                old.repository.libraryBookingExecutionEngine.revokeProfileBookingNotifications()
                 for (hook in hooks.toSortedMap().values) hook.before(old)
                 SchoolWebSessionManager.clearForProfileSwitch()
                 val persisted = checkNotNull(dao.active()) { "缺少账号状态" }

@@ -528,6 +528,7 @@ class LibrarySeatSessionVault(
  *    读取用户的学号与统一认证密码，在后台完成 CAS 登录并同步刷新持久化 Cookie 与 `wslib` Token。
  */
 object HautLibrarySeatAuthClient {
+    const val OFFICIAL_MANUAL_ACTION_MESSAGE = "请前往学校官方入口手动办理座位预约或管理座位"
 
     const val CAS_TICKET_LOGIN_SERVICE_URL = "https://wslib.haut.edu.cn/stage-api/api/caslogin/ticketlogin"
     const val CAS_LOGIN_ENTRY_URL =
@@ -806,107 +807,14 @@ object HautLibrarySeatAuthClient {
         }
     }
 
-    /**
-     * 执行座位控制动作（取消预约、签到、快速签到、短暂离、长暂离、暂离返回、续座、签退释放）。
-     *
-     * 当执行 [LibrarySeatActionType.CANCEL_BOOKING] 且遇到「当前预约已开始，不能取消预约」时，
-     * 自动降级尝试「签退释放 (`signoff`)」及「签到+签退」链路：
-     * - 若用户已在馆内闸机刷脸自动签到，将直接通过 `signoff` 完成座位释放；
-     * - 若仍处于待刷脸签到状态，返回明确的整 5 分钟同步时刻与闸机刷脸签退指引。
-     */
+    /** 保留原生动作接口。现有登录态仅用于读取学校预约。 */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun performSeatAction(
         rawToken: String,
         action: LibrarySeatActionType,
         bookingId: Long? = null
-    ): Result<LibrarySeatActionOutcome> = withContext(Dispatchers.IO) {
-        runCatching {
-            val cleanToken = normalizeRawToken(rawToken)
-            if (cleanToken.isBlank()) throw LibrarySeatSessionExpiredException()
-            if (action.requiresBookingId && (bookingId == null || bookingId <= 0L)) {
-                return@runCatching LibrarySeatActionOutcome(
-                    success = false,
-                    message = "当前没有可操作的有效座位预约",
-                    rawCode = -1
-                )
-            }
-            val targetUrl = when (action) {
-                LibrarySeatActionType.SIGN_IN ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/signin?bookingid=$bookingId&channelType=1003&positionType=1"
-                LibrarySeatActionType.QUICK_SIGN_IN ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/quickSignIn?channelType=1003&positionType=1&status=1"
-                LibrarySeatActionType.CANCEL_BOOKING ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/cancel?bookingid=$bookingId&channelType=1003"
-                LibrarySeatActionType.SHORT_LEAVE ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/leave4short?bookingid=$bookingId&channelType=1003"
-                LibrarySeatActionType.LONG_LEAVE ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/leave4long?bookingid=$bookingId&channelType=1003"
-                LibrarySeatActionType.LEAVE_BACK ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/leaveBack?bookingid=$bookingId"
-                LibrarySeatActionType.RENEW_SEAT ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/keepon?bookingid=$bookingId"
-                LibrarySeatActionType.SIGN_OUT ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/signoff?bookingid=$bookingId"
-            }
-            val body = executeAuthenticatedApiGet(url = targetUrl, cleanToken = cleanToken)
-            val initialOutcome = parseActionOutcome(body, action)
-
-            if (action == LibrarySeatActionType.CANCEL_BOOKING &&
-                isCancelBlockedByStartedWindow(initialOutcome) &&
-                bookingId != null &&
-                bookingId > 0L
-            ) {
-                // 1) 先尝试直接签退释放（若后台整 5 分钟闸机任务已自动签到，此调用将直接成功释放座位）
-                val signOffUrl = "$WSLIB_API_BASE_URL/seatbook/user/signoff?bookingid=$bookingId"
-                val firstSignOffBody = runCatching {
-                    executeAuthenticatedApiGet(url = signOffUrl, cleanToken = cleanToken)
-                }.getOrDefault("")
-                val firstSignOffOutcome = parseActionOutcome(firstSignOffBody, LibrarySeatActionType.SIGN_OUT)
-                if (firstSignOffOutcome.success) {
-                    return@runCatching resolveStartedBookingCancelFallback(
-                        cancelOutcome = initialOutcome,
-                        signOffOutcome = firstSignOffOutcome
-                    )
-                }
-
-                // 2) 若尚未签到，尝试触发在线签到 + 快速签到后再尝试签退释放
-                val signInUrl = "$WSLIB_API_BASE_URL/seatbook/user/signin?bookingid=$bookingId&channelType=1003&positionType=1"
-                val signInOutcome = runCatching {
-                    parseActionOutcome(
-                        executeAuthenticatedApiGet(url = signInUrl, cleanToken = cleanToken),
-                        LibrarySeatActionType.SIGN_IN
-                    )
-                }.getOrNull()
-                val quickSignInUrl = "$WSLIB_API_BASE_URL/seatbook/user/quickSignIn?channelType=1003&positionType=1&status=1"
-                val quickSignInOutcome = if (signInOutcome?.success != true) {
-                    runCatching {
-                        parseActionOutcome(
-                            executeAuthenticatedApiGet(url = quickSignInUrl, cleanToken = cleanToken),
-                            LibrarySeatActionType.QUICK_SIGN_IN
-                        )
-                    }.getOrNull()
-                } else {
-                    null
-                }
-                if (signInOutcome?.success == true || quickSignInOutcome?.success == true) {
-                    val secondSignOffBody = runCatching {
-                        executeAuthenticatedApiGet(url = signOffUrl, cleanToken = cleanToken)
-                    }.getOrDefault("")
-                    val secondSignOffOutcome = parseActionOutcome(secondSignOffBody, LibrarySeatActionType.SIGN_OUT)
-                    return@runCatching resolveStartedBookingCancelFallback(
-                        cancelOutcome = initialOutcome,
-                        signOffOutcome = secondSignOffOutcome
-                    )
-                }
-
-                return@runCatching resolveStartedBookingCancelFallback(
-                    cancelOutcome = initialOutcome,
-                    signOffOutcome = firstSignOffOutcome
-                )
-            }
-
-            initialOutcome
-        }
-    }
+    ): Result<LibrarySeatActionOutcome> =
+        Result.failure(IllegalStateException(OFFICIAL_MANUAL_ACTION_MESSAGE))
 
     private fun inferLayerNameFromRegion(regionName: String, rawLayerName: String): String {
         val cleaned = rawLayerName.cleanNullLiteral()
@@ -1150,63 +1058,13 @@ object HautLibrarySeatAuthClient {
         }
     }
 
-    /**
-     * 取消/释放当前已生效的图书馆座位预约（自动尝试 `/seatbook/user/cancel`、`/seatbook/user/cancelbooking` 与 `/seatbook/user/signoff`）。
-     */
+    /** 退座由用户在学校官方入口办理。 */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun cancelActiveSeatBooking(
         rawToken: String,
         bookingId: String? = null
-    ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val cleanToken = normalizeRawToken(rawToken)
-            if (cleanToken.isBlank()) throw LibrarySeatSessionExpiredException()
-
-            val resolvedId = bookingId?.takeIf { it.isNotBlank() && it.all(Char::isDigit) }
-                ?: fetchSeatBookingOverview(cleanToken).getOrNull()?.currentBooking?.takeIf { it.isActive }?.bookingId?.toString()
-                ?: throw IllegalStateException("当前没有正在生效的图书馆预约座位")
-
-            val endpoints = listOf(
-                "/seatbook/user/cancel?bookingid=$resolvedId",
-                "/seatbook/user/cancel?id=$resolvedId",
-                "/seatbook/user/cancelbooking?bookingid=$resolvedId",
-                "/seatbook/user/signoff?bookingid=$resolvedId"
-            )
-            var lastMsg = "已发送退座释放请求"
-            for (ep in endpoints) {
-                val raw = runCatching {
-                    executeAuthenticatedApiGet(url = "$WSLIB_API_BASE_URL$ep", cleanToken = cleanToken)
-                }.getOrDefault("")
-                val obj = runCatching { JSONObject(raw) }.getOrNull() ?: continue
-                val msg = obj.optString("msg").ifBlank { obj.optString("message") }
-                if (msg.isNotBlank()) lastMsg = msg
-                if (obj.optInt("code", -1) == 200) {
-                    break
-                }
-            }
-
-            // 严格凭学校端明确退座终态白名单（5=已取消、6=已签退）及精确预约号核验：
-            // 1) 完整校验 crrentbooking 与 mybookingInProgress；
-            // 2) 对历史记录 mybookinghis 执行有界分页回查（拒绝把第一页未找到当成功，亦不因历史总条数 > 单页大小而误杀已命中的明确终态记录）。
-            val curBody = executeAuthenticatedApiGet(url = WSLIB_CURRENT_BOOKING_URL, cleanToken = cleanToken)
-            val inProgBody = executeAuthenticatedApiGet(
-                url = "$WSLIB_IN_PROGRESS_BOOKINGS_URL?bookingstatus=0&pageSize=50&pageNum=1",
-                cleanToken = cleanToken
-            )
-            verifyAuthoritativeSeatCancellationReadbackPaginated(
-                resolvedId = resolvedId,
-                curBody = curBody,
-                inProgBody = inProgBody,
-                pageSize = DEFAULT_HISTORY_VERIFY_PAGE_SIZE,
-                maxPages = MAX_HISTORY_VERIFY_PAGES,
-                lastMsg = lastMsg
-            ) { pageNum, pageSize ->
-                executeAuthenticatedApiGet(
-                    url = "$WSLIB_HISTORY_BOOKINGS_URL?bookingstatus=0&pageSize=$pageSize&pageNum=$pageNum",
-                    cleanToken = cleanToken
-                )
-            }
-        }
-    }
+    ): Result<String> =
+        Result.failure(IllegalStateException(OFFICIAL_MANUAL_ACTION_MESSAGE))
 
     internal const val DEFAULT_HISTORY_VERIFY_PAGE_SIZE = 20
     internal const val MAX_HISTORY_VERIFY_PAGES = 5

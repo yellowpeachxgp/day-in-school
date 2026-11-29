@@ -496,8 +496,6 @@ class CampusRepository internal constructor(
         environment = repositoryEnvironment,
         appContext = appContext,
         cloudIdentityRepository = cloudIdentityRepository,
-        librarySeatRepository = librarySeatRepository,
-        bookingPlanStateMutex = bookingPlanStateMutex,
         runtimePort = libraryBookingRuntimePort
     )
 

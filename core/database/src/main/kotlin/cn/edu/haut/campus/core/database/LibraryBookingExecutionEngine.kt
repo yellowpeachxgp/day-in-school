@@ -7,10 +7,7 @@ import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.DualEngineReservationPlanner
 import cn.edu.haut.campus.core.campusservices.LibraryBookingStageGateDecision
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
-import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -36,9 +33,6 @@ class LibraryBookingExecutionEngine internal constructor(
 ) {
     private val database = environment.database
     private val cloudAndParcelDao = database.cloudAndParcelDao()
-
-    private val preferencesFlow: Flow<AppPreferencesState>
-        get() = runtimePort.preferencesFlow
 
     private val cloudHttpTransportForTest: CloudHttpTransportForTest?
         get() = runtimePort.cloudHttpTransportForTest()
@@ -132,7 +126,8 @@ class LibraryBookingExecutionEngine internal constructor(
                     context = appContext,
                     notificationId = LibrarySeatAlarmSubsystem.requestCodeFor(planId, stage.wireName, execution.updated.generation),
                     title = title,
-                    body = execution.updated.lastDiagnosticMessage.orEmpty()
+                    body = execution.updated.lastDiagnosticMessage.orEmpty(),
+                    tag = LibrarySeatAlarmSubsystem.reminderNotificationTag(profileId, execution.updated)
                 )
             }
             execution
@@ -262,7 +257,7 @@ class LibraryBookingExecutionEngine internal constructor(
             return sent
         }
         cloudAndParcelDao.upsertLibraryBookingPlan(
-            sent.copy(id = "${pending.id}_d_${pending.targetLocalDate.replace("-", "")}")
+            sent.copy(id = LibrarySeatAlarmSubsystem.reminderArchiveId(pending))
         )
         val next = pending.copy(
             targetLocalDate = schedule.targetLocalDate.toString(),
@@ -315,33 +310,40 @@ class LibraryBookingExecutionEngine internal constructor(
      * - 若外部请求已发出或处于云端执行/未知状态，转入 DELEGATION_STOPPED_RESULT_UNKNOWN 保留待核对证据。
      */
     suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity? {
-        val current = cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: return null
-        val nowMs = System.currentTimeMillis()
-        var cloudStopSent = false
-        if (current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) {
-            val token = cloudIdentityRepository.resolveValidCloudAccessToken(forceRefresh = false)
-            if (token.isNotBlank()) {
-                val cloudBaseUrl = runCatching {
-                    NetworkProxyConfig.normalizeCloudApiBaseUrl(
-                        preferencesFlow.first().networkProxyConfig.customCloudApiBaseUrl
-                    )
-                }.getOrDefault(CampusCloudOidcHelper.DEFAULT_CLOUD_BASE_URL)
-                cloudStopSent = withContext(Dispatchers.IO) {
-                    CampusCloudOidcHelper.stopCloudDelegationWithoutLiveSeatCancel(
-                        accessToken = token,
-                        cloudJobId = current.cloudJobId,
-                        planId = current.id,
-                        cloudBaseUrl = cloudBaseUrl,
-                        httpTransport = cloudHttpTransportForTest
-                    )
-                }
+        val start = cloudIdentityRepository.withBookingOperationOwner({ runtimePort.activeSessionGeneration }) { owner ->
+            val plan = cloudAndParcelDao.getLibraryBookingPlanById(planId)
+            if (owner == null || plan == null || !owner.owns(plan, environment.accountProfile.schoolId)) null else owner to plan
+        } ?: return null
+        val (owner, current) = start
+        val cloudSession = owner.cloudSession
+        val cloudStopSent = if (current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName && cloudSession != null) {
+            val token = cloudIdentityRepository.resolveValidCloudAccessToken(
+                expectedIdentity = cloudSession,
+                expectedStudentNo = owner.studentId
+            )
+            val stillCurrent = cloudIdentityRepository.withBookingOperationOwner({ runtimePort.activeSessionGeneration }) { live ->
+                live == owner && cloudAndParcelDao.getLibraryBookingPlanById(planId) == current
             }
-        }
+            if (!stillCurrent) return null
+            token.isNotBlank() && withContext(Dispatchers.IO) {
+                CampusCloudOidcHelper.stopCloudDelegationWithoutLiveSeatCancel(
+                    accessToken = token,
+                    cloudJobId = current.cloudJobId,
+                    planId = current.id,
+                    cloudBaseUrl = cloudSession.apiBaseUrl,
+                    httpTransport = cloudHttpTransportForTest
+                )
+            }
+        } else false
 
-        val updated = bookingPlanStateMutex.withLock {
+        val updated = cloudIdentityRepository.withBookingOperationOwner({ runtimePort.activeSessionGeneration }) { live ->
+            if (live != owner) return@withBookingOperationOwner null
             database.withTransaction {
                 val latest = cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: return@withTransaction null
+                if (latest != current) return@withTransaction null
+                val nowMs = System.currentTimeMillis()
                 LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, planId, knownGeneration = latest.generation)
+                LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, latest)
                 val cancelledQueued = cloudAndParcelDao.cancelQueuedBookingPlanAtomically(
                     planId = planId,
                     diagnosticMessage = "已停止委托并取消排队中的预约计划",
@@ -424,16 +426,27 @@ class LibraryBookingExecutionEngine internal constructor(
                 }
             }
         }
-        repoScope.launch { runCatching { syncWithCampusCloud() } }
+        if (updated != null) repoScope.launch { runCatching { syncWithCampusCloud() } }
         return updated
     }
 
     /**
      * 仅执行「停止委托 / 取消排队计划」，绝不根据刷新后的最新状态暗中升级为真实学校退座！
-     * 如需释放学校端已锁定的座位，必须由用户在已确认状态下显式触发 [cancelActiveLibrarySeatBooking]。
+     * 学校座位由用户在学校官方入口手动释放。
      */
     suspend fun cancelDualEngineBookingPlan(planId: String) {
         stopInFlightOrQueuedDelegation(planId)
+    }
+
+    /** Profile 切走时仍使用预约提交锁，正在投递的提醒完成后由旧 Profile 精确撤回。 */
+    internal suspend fun revokeProfileBookingNotifications() {
+        cloudIdentityRepository.withBookingStudentId {
+            bookingPlanStateMutex.withLock {
+                for (plan in cloudAndParcelDao.getLibraryBookingPlansSnapshot()) {
+                    LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, plan)
+                }
+            }
+        }
     }
 
     suspend fun rescheduleActiveLocalBookingPlans(nowEpochMillis: Long? = null) {

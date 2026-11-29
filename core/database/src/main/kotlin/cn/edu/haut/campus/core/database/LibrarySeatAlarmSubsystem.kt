@@ -293,8 +293,24 @@ object LibrarySeatAlarmSubsystem {
         )
     }
 
+    private fun reminderArchiveSuffix(plan: LibraryBookingPlanEntity): String =
+        "_d_${plan.targetLocalDate.replace("-", "")}"
+
+    internal fun reminderArchiveId(plan: LibraryBookingPlanEntity): String = plan.id + reminderArchiveSuffix(plan)
+
+    private fun originalReminderPlanId(plan: LibraryBookingPlanEntity): String =
+        if (plan.status == "REMINDER_SENT") plan.id.removeSuffix(reminderArchiveSuffix(plan)) else plan.id
+
     internal fun reminderNotificationTag(profileId: String, plan: LibraryBookingPlanEntity): String =
-        "booking-reminder/$profileId/${plan.id}/${plan.generation}"
+        "booking-reminder/$profileId/${originalReminderPlanId(plan)}/${plan.generation}"
+
+    internal fun cancelPlanNotifications(context: Context, profileId: String, plan: LibraryBookingPlanEntity) {
+        val manager = NotificationManagerCompat.from(context)
+        val tag = reminderNotificationTag(profileId, plan)
+        for (stage in TripleScheduleStage.entries) {
+            manager.cancel(tag, requestCodeFor(originalReminderPlanId(plan), stage.wireName, plan.generation))
+        }
+    }
 
     @SuppressLint("MissingPermission")
     internal fun postNotification(

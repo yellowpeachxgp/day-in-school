@@ -282,42 +282,13 @@ class LibrarySeatRepository internal constructor(
         HautLibrarySeatAuthClient.fetchSeatBookingOverview(tokenRetry)
     }
 
-    /**
-     * 执行图书馆座位控制动作（签到、快速签到、取消预约、短暂离、长暂离、暂离返回、续座、签退释放）。
-     * 若执行时遇到 `401` 会话过期，自动触发加密凭据后台重登并重试一次。
-     */
+    /** 原生座位管理入口只引导用户前往学校官方页面。 */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun executeLibrarySeatAction(
         action: LibrarySeatActionType,
         bookingId: Long? = null
-    ): Result<LibrarySeatActionOutcome> = withContext(Dispatchers.IO) {
-        val state0 = ensureLibrarySeatSession(forceRefresh = false)
-        val token0 = (state0 as? LibrarySeatSessionState.Authenticated)?.snapshot?.rawToken
-            ?: return@withContext Result.failure(
-                IllegalStateException(
-                    when (state0) {
-                        is LibrarySeatSessionState.CredentialsRequired -> state0.message
-                        is LibrarySeatSessionState.AuthError -> state0.message
-                        else -> "请先完成统一身份认证登录"
-                    }
-                )
-            )
-        val firstTry = HautLibrarySeatAuthClient.performSeatAction(
-            rawToken = token0,
-            action = action,
-            bookingId = bookingId
-        )
-        if (firstTry.isSuccess || firstTry.exceptionOrNull() !is LibrarySeatSessionExpiredException) {
-            return@withContext firstTry
-        }
-        val stateRetry = ensureLibrarySeatSession(forceRefresh = true)
-        val tokenRetry = (stateRetry as? LibrarySeatSessionState.Authenticated)?.snapshot?.rawToken
-            ?: return@withContext Result.failure(IllegalStateException("自动后台重登失败，请重试"))
-        HautLibrarySeatAuthClient.performSeatAction(
-            rawToken = tokenRetry,
-            action = action,
-            bookingId = bookingId
-        )
-    }
+    ): Result<LibrarySeatActionOutcome> =
+        Result.failure(IllegalStateException(HautLibrarySeatAuthClient.OFFICIAL_MANUAL_ACTION_MESSAGE))
 
     private val librarySeatPlanningCatalog by lazy {
         LibrarySeatPlanningCatalog(preferences, ::fetchLibraryStudyRegions, ::fetchLibraryRegionSeats)

@@ -152,21 +152,23 @@ class CloudIdentityRepository internal constructor(
         return next
     }
 
-    /** 统一快照读取入口：身份锁内原子读取 (binding, generation, apiBase)。 */
+    /** 统一快照读取入口：身份锁内原子读取 binding、世代和服务地址。 */
     suspend fun snapshotCloudIdentitySession(): CampusRepository.CloudIdentitySessionSnapshot? =
-        cloudIdentityMutex.withLock {
-            val binding = cloudAndParcelDao.getCloudIdentityBindingSnapshot() ?: return@withLock null
-            val prefsSnap = preferencesFlow.first()
-            CampusRepository.CloudIdentitySessionSnapshot(
-                profileId = binding.profileId,
-                cloudUserId = binding.cloudUserId,
-                generation = readCloudIdentityGeneration(),
-                apiBaseUrl = NetworkProxyConfig.normalizeCloudApiBaseUrl(
-                    prefsSnap.networkProxyConfig.customCloudApiBaseUrl
-                ),
-                ssoSubject = binding.ssoSubject
-            )
-        }
+        cloudIdentityMutex.withLock { snapshotCloudIdentitySessionLocked(readCloudIdentityGeneration()) }
+
+    private suspend fun snapshotCloudIdentitySessionLocked(generation: Long): CampusRepository.CloudIdentitySessionSnapshot? {
+        val binding = cloudAndParcelDao.getCloudIdentityBindingSnapshot() ?: return null
+        val prefsSnap = preferencesFlow.first()
+        return CampusRepository.CloudIdentitySessionSnapshot(
+            profileId = binding.profileId,
+            cloudUserId = binding.cloudUserId,
+            generation = generation,
+            apiBaseUrl = NetworkProxyConfig.normalizeCloudApiBaseUrl(
+                prefsSnap.networkProxyConfig.customCloudApiBaseUrl
+            ),
+            ssoSubject = binding.ssoSubject
+        )
+    }
 
     /** 必须在 cloudIdentityMutex 内调用 */
     private suspend fun isCloudIdentitySnapshotCurrentLocked(
@@ -392,12 +394,14 @@ class CloudIdentityRepository internal constructor(
                     if (plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) {
                         if (plan.ownerStudentId?.trim() == cleanPrevStu) {
                             LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
+                            LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, plan)
                         }
                         continue
                     }
                     val stampedOwner = plan.ownerStudentId?.trim()?.takeIf { it.isNotEmpty() }
                     if (stampedOwner.orEmpty() != cleanPrevStu) continue
                     LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
+                    LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, plan)
                     when {
                         plan.status in setOf(
                             "CONFIRMED",
@@ -649,6 +653,9 @@ class CloudIdentityRepository internal constructor(
 
     /** 调度只认当前 Profile 的学号绑定，失效凭据与离线无学号身份须分开处理。 */
     internal suspend fun <T> withBookingStudentId(block: suspend (String?) -> T): T =
+        withBookingCredential { _, studentId -> block(studentId) }
+
+    private suspend fun <T> withBookingCredential(block: suspend (String?, String?) -> T): T =
         academicCredentialMutex.withLock {
             val prefs = preferences.data.first()
             val accountId = prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]
@@ -658,8 +665,26 @@ class CloudIdentityRepository internal constructor(
                 (academicCredentialVault.read(academicCredentialScope(accountId)) as? AcademicCredentialReadResult.Available)
                     ?.credentials?.use { it.studentId.trim().takeIf(String::isNotEmpty) }
             }
-            block(studentId)
+            block(accountId, studentId)
         }
+
+    /** 网络请求前后各取一次所有权。落库与学号变更、云身份变更及擦除共享锁。 */
+    internal suspend fun <T> withBookingOperationOwner(
+        sessionGeneration: () -> Long?,
+        block: suspend (LibraryBookingOwner?) -> T
+    ): T = withBookingCredential { accountId, studentId ->
+        bookingPlanStateMutex.withLock {
+            val session = sessionGeneration()
+            val owner = if (studentId == null || session == null) null else cloudIdentityMutex.withLock {
+                val generation = readCloudIdentityGeneration()
+                LibraryBookingOwner(
+                    profileId, session, accountId, studentId, generation,
+                    snapshotCloudIdentitySessionLocked(generation)
+                )
+            }
+            block(owner)
+        }
+    }
 
     internal suspend fun buildDelegatedCredentialBundle(): Pair<String?, String?> {
         val cachedLibSession = readCachedLibrarySeatSession()

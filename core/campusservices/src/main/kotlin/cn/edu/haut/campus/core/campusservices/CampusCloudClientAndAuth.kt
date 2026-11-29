@@ -2715,16 +2715,18 @@ object CampusCloudOidcHelper {
     fun cancelCloudHostedReservationSeat(
         accessToken: String,
         jobId: String,
-        cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL
+        cloudBaseUrl: String,
+        httpTransport: (String, String, String?, String?, Map<String, String>) -> String
     ): Boolean {
         if (accessToken.isBlank() || jobId.isBlank()) return false
         return runCatching {
             val cleanBase = cloudBaseUrl.trimEnd('/')
-            val raw = httpJsonRequest(
-                method = "POST",
-                url = "$cleanBase/api/v1/reservation-jobs/$jobId/cancel-seat",
-                bodyJson = "{}",
-                bearerToken = accessToken
+            val raw = httpTransport(
+                "POST",
+                "$cleanBase/api/v1/reservation-jobs/$jobId/cancel-seat",
+                "{}",
+                accessToken,
+                emptyMap()
             )
             isCloudSeatCancelConfirmed(raw)
         }.getOrDefault(false)
