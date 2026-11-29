@@ -1,6 +1,8 @@
 package cn.edu.haut.campus.core.database
 
 import cn.edu.haut.campus.core.campusservices.readCampusCloudBytes
+import cn.edu.haut.campus.core.model.json.Json
+import java.util.Base64
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import cn.edu.haut.campus.core.packages.datapack.DataPackTrustRoot
@@ -53,8 +55,11 @@ private class AccountContentPackSession(
             Result.success(identity.snapshotCloudIdentitySession())
         }?.getOrThrow() ?: if (coordinator.currentSnapshot() === active) null else sessionChanged()
 
-    override suspend fun token(snapshot: CampusRepository.CloudIdentitySessionSnapshot): String =
-        identity.resolveCommunityAccessToken(snapshot)
+    override suspend fun token(snapshot: CampusRepository.CloudIdentitySessionSnapshot): String {
+        val bearer = identity.resolveCommunityAccessToken(snapshot)
+        if (bearer.isNotBlank() && !contentPackBearerMatches(bearer, snapshot)) sessionChanged()
+        return bearer
+    }
 
     override suspend fun <T> withCurrent(
         snapshot: CampusRepository.CloudIdentitySessionSnapshot,
@@ -68,4 +73,23 @@ private class AccountContentPackSession(
     }
 
     private fun sessionChanged(): Nothing = throw CatalogException(CatalogFailure.SESSION_CHANGED)
+}
+
+/** 这里只检测缓存令牌和本地绑定错位。令牌签名、有效期及撤权仍由 Cloud 判定。 */
+internal fun contentPackBearerMatches(
+    bearer: String,
+    expected: CampusRepository.CloudIdentitySessionSnapshot
+): Boolean {
+    if (bearer.length !in 1..16_384 || expected.cloudUserId.isBlank() || expected.ssoSubject.isBlank()) return false
+    val parts = bearer.split('.', limit = 4)
+    if (parts.size != 3 || parts.any { it.isBlank() }) return false
+    val claims = try {
+        val body = Base64.getUrlDecoder().decode(parts[1])
+        Json.parse(body.decodeToString(throwOnInvalidSequence = true), 16_384)
+    } catch (_: IllegalArgumentException) {
+        return false
+    } catch (_: java.nio.charset.CharacterCodingException) {
+        return false
+    }
+    return claims.str("sub") == expected.cloudUserId && claims.str("sso_sub") == expected.ssoSubject
 }
