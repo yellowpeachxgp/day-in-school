@@ -20,6 +20,7 @@ import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.GlobalProfileRegistry
 import cn.edu.haut.campus.core.database.inboxDatabase
 import cn.edu.haut.campus.core.domain.SchoolDirectory
+import cn.edu.haut.campus.core.inbox.android.InboxRuntime
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import cn.edu.haut.campus.feature.inbox.InboxShareReceiverActivity
 import kotlinx.coroutines.CompletableDeferred
@@ -32,6 +33,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,10 +50,14 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+/** 阻止清单中的 Application 在测试种入注册库之前启动。 */
+class InboxColdStartHostApplication : Application()
+
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = Application::class)
+@Config(sdk = [36], application = InboxColdStartHostApplication::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 @OptIn(ExperimentalComposeUiApi::class)
 class InboxShareColdStartTest {
@@ -61,19 +67,33 @@ class InboxShareColdStartTest {
     private val reachedRestore = CompletableDeferred<ActiveSession>()
     private val finishRestore = CompletableDeferred<Unit>()
     private var share: ActivityController<InboxShareReceiverActivity>? = null
+    private var campusApplication: HautCampusApplication? = null
+    private val savedProfile = "stored-inbox-profile-" + UUID.randomUUID()
+    private val savedAccount = "stored-inbox-account-" + UUID.randomUUID()
+
+    @Before
+    fun startInIsolatedProcessFixture() {
+        assertTrue(app is InboxColdStartHostApplication)
+        ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
+        InboxRuntime.deactivateCurrent()
+    }
 
     @After
     fun closeFixture() {
         finishRestore.complete(Unit)
         share?.pause()?.stop()?.destroy()
+        campusApplication?.let {
+            ReflectionHelpers.getField<CoroutineScope>(it, "applicationScope").cancel()
+        }
         background.cancel()
+        InboxRuntime.deactivateCurrent()
     }
 
     @Test
     fun persistedProfileReceivesOneColdShareAcrossConfigurationChange() {
         writeSavedProfile()
         val waiting = startAppAndPauseRestore()
-        assertEquals(SAVED_PROFILE, waiting.profileId)
+        assertEquals(savedProfile, waiting.profileId)
         assertEquals(0, inboxCount(waiting))
 
         val receiver = startShare()
@@ -86,8 +106,8 @@ class InboxShareColdStartTest {
         waitUntil("导入完成并返回收件箱") { receiver.get().isFinishing }
         val rows = await(background.async { active.repository.inboxDatabase.inboxDao().getItemsSnapshot() })
         assertEquals(1, rows.size)
-        assertEquals(SAVED_PROFILE, rows.single().scopeProfileId)
-        assertEquals(SAVED_ACCOUNT, rows.single().scopeAccountId)
+        assertEquals(savedProfile, rows.single().scopeProfileId)
+        assertEquals(savedAccount, rows.single().scopeAccountId)
         val launch = shadowOf(receiver.get()).nextStartedActivity
         assertEquals("inbox", launch.getStringExtra("extra_overlay_route"))
         assertEquals(AccountBackgroundScope.from(active), AccountBackgroundScope.read(launch))
@@ -208,7 +228,7 @@ class InboxShareColdStartTest {
             check(!failRestore) { "合成恢复失败" }
         })
         // 在合成注册库和屏障就绪后才启动真实 Application.onCreate，保留其异步恢复与所有装配。
-        val campusApp = HautCampusApplication()
+        val campusApp = HautCampusApplication().also { campusApplication = it }
         ReflectionHelpers.callInstanceMethod<Unit>(
             campusApp, "attachBaseContext", ClassParameter.from(Context::class.java, app.baseContext)
         )
@@ -230,13 +250,13 @@ class InboxShareColdStartTest {
         try {
             val school = SchoolDirectory.hautProfile()
             registry.profiles().insertProfile(AccountProfileEntity(
-                id = SAVED_PROFILE, accountId = SAVED_ACCOUNT, schoolId = school.id.value,
+                id = savedProfile, accountId = savedAccount, schoolId = school.id.value,
                 schoolName = school.displayName, province = school.province, city = school.city,
                 campusId = school.primaryCampus?.id?.value, campusName = school.primaryCampus?.name,
                 timeZoneId = "Asia/Shanghai", label = "测试留存身份", isLegacy = true,
                 databaseName = "haut_campus_assistant.db", preferencesName = "haut_campus_prefs", createdAtEpochMs = 1
             ))
-            registry.profiles().saveActive(ActiveProfileEntity(profileId = SAVED_PROFILE, generation = 7))
+            registry.profiles().saveActive(ActiveProfileEntity(profileId = savedProfile, generation = 7))
         } finally {
             registry.close()
         }
@@ -286,8 +306,6 @@ class InboxShareColdStartTest {
     }
 
     private companion object {
-        const val SAVED_PROFILE = "stored-inbox-profile"
-        const val SAVED_ACCOUNT = "stored-inbox-account"
         const val CANCELED = "身份已切换或数据已清除，本次导入已取消"
     }
 }

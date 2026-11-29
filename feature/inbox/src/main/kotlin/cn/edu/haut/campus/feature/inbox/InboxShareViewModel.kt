@@ -79,7 +79,7 @@ internal class InboxShareViewModel(application: Application) : AndroidViewModel(
         }
         val context = getApplication<Application>()
         val runtime = InboxRuntime.current(active) ?: InboxRuntime.bind(context, active)
-        // Runtime 在首次发布 Ready 前绑定；等待中的分享不能越过这期间开始的擦除。
+        // Runtime 在首次发布 Ready 前绑定。等待中的分享不能越过这期间开始的擦除。
         val generation = if (waitedForRestore) InboxRuntime.INITIAL_WIPE_GENERATION else runtime.wipeGeneration.value
         if (!runtime.isCurrent(generation)) {
             close(SESSION_CHANGED)
