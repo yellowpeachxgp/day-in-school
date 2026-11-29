@@ -65,6 +65,41 @@ class KnowledgeQaViewModelTest {
     private val endpoint = AiEndpoint(HttpsUrl("https://provider.example/v1"), "fixture-chat", supportsVision = false)
 
     @Test
+    fun firstImportRefreshesEmptyProfileAndSelectsTheNewCourseWithoutByok() = runBlocking {
+        val repository = FakeQaRepository(initiallyEmpty = true)
+        val provider = FakeProvider()
+        val viewModel = KnowledgeQaViewModel(
+            serviceFactory = { KnowledgeQaService(repository, provider, closeRepositoryOnClose = false) },
+            scope = scope,
+            aiSettings = flowOf(AiSettings()),
+            issueConsent = { _, _ -> error("本地导入不能签发 AI 发送同意") }
+        )
+        awaitState(viewModel) { it.status == KnowledgeQaStatus.EMPTY }
+
+        viewModel.importMaterial("线性代数", 7) { course ->
+            ArchiveMaterialRequest(
+                scope = scope,
+                course = course,
+                kind = CourseMaterialKind.NOTE,
+                title = "矩阵笔记",
+                note = null,
+                fileName = "矩阵笔记.txt",
+                mimeType = "text/plain",
+                contentBytes = "行向量组".toByteArray(Charsets.UTF_8)
+            )
+        }
+
+        val imported = awaitState(viewModel) { it.status == KnowledgeQaStatus.CONTENT && !it.importing }
+        val importedCourse = imported.courses.single()
+        assertEquals("线性代数", importedCourse.name)
+        assertEquals("第 7 周", importedCourse.teachingWeekLabel)
+        assertEquals(importedCourse.id, imported.selectedCourseId)
+        assertEquals("行向量组", repository.importedText)
+        assertTrue(provider.previewRequests.isEmpty())
+        assertTrue(provider.sentRequests.isEmpty())
+    }
+
+    @Test
     fun previewThenSingleConsentProducesAnswerAndNoReplayPath() = runBlocking {
         val repository = FakeQaRepository()
         val provider = FakeProvider()
@@ -239,17 +274,24 @@ class KnowledgeQaViewModelTest {
         )
     }
 
-    private inner class FakeQaRepository : KnowledgeRepository {
+    private inner class FakeQaRepository(initiallyEmpty: Boolean = false) : KnowledgeRepository {
+        private var storedMaterial = if (initiallyEmpty) null else material()
+        var importedText: String? = null
+
         override fun close() = Unit
 
-        override suspend fun archiveMaterial(request: ArchiveMaterialRequest, actor: Actor): CourseMaterial =
-            throw UnsupportedOperationException("not used")
+        override suspend fun archiveMaterial(request: ArchiveMaterialRequest, actor: Actor): CourseMaterial {
+            require(request.scope == scope)
+            importedText = request.contentBytes.decodeToString()
+            return material().copy(course = request.course, title = request.title, fileName = request.fileName)
+                .also { storedMaterial = it }
+        }
 
         override suspend fun getMaterial(scope: SchoolAccountScope, materialId: String): CourseMaterial? =
             material().takeIf { it.id == materialId }
 
         override suspend fun listMaterials(scope: SchoolAccountScope, courseId: String?, teachingWeek: Int?): List<CourseMaterial> =
-            listOf(material()).filter { courseId == null || it.course.courseId == courseId }
+            listOfNotNull(storedMaterial).filter { courseId == null || it.course.courseId == courseId }
 
         override suspend fun searchMaterials(
             scope: SchoolAccountScope,

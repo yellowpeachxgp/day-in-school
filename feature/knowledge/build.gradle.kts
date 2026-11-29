@@ -45,6 +45,7 @@ roborazzi {
 dependencies {
     api(project(":core:knowledge"))
     api(project(":core:designsystem"))
+    implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)

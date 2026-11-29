@@ -58,6 +58,12 @@ fun KnowledgeQaScreen(
             subtitle = "资料证据 · BYOK 单次同意",
             badgeText = "本地优先",
             actions = {
+                if (state.courses.isNotEmpty()) {
+                    TextButton(
+                        enabled = state.canImport,
+                        onClick = { onAction(KnowledgeQaUiAction.ImportClicked) }
+                    ) { Text("导入资料") }
+                }
                 TextButton(onClick = onBack) { Text("返回") }
             }
         )
@@ -68,12 +74,15 @@ fun KnowledgeQaScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (state.importing) QaNoticeCard("正在把资料归档到当前身份…")
             state.notice?.let { QaNoticeCard(it) }
             when (state.status) {
                 KnowledgeQaStatus.LOADING -> QaLoadingBlock()
                 KnowledgeQaStatus.EMPTY -> XPeachEmptyState(
                     title = "还没有课程资料",
-                    subtitle = "先导入课件、PDF、照片或笔记；问答只使用本机已归档资料。"
+                    subtitle = "可导入 PDF、照片或文本笔记。资料保存在当前身份的本地课程空间。",
+                    actionLabel = "导入课程资料".takeIf { state.canImport },
+                    onAction = { onAction(KnowledgeQaUiAction.ImportClicked) }
                 )
                 KnowledgeQaStatus.ERROR_RETRYABLE -> QaErrorBlock(
                     message = state.errorMessage ?: "课程问答暂时失败",
@@ -89,7 +98,7 @@ fun KnowledgeQaScreen(
                     title = "需要文件访问授权",
                     subtitle = "只在用户选择资料后读取本机文件；不会自动上传。",
                     actionLabel = "继续授权",
-                    onAction = { onAction(KnowledgeQaUiAction.PermissionRequested) }
+                    onAction = { onAction(KnowledgeQaUiAction.ImportClicked) }
                 )
                 KnowledgeQaStatus.NEEDS_LOGIN -> XPeachEmptyState(
                     title = "需要先选择学校身份",

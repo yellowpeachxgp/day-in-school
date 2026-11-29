@@ -79,6 +79,7 @@ data class KnowledgeQaUiState(
     val endpointHost: String? = null,
     val preparing: Boolean = false,
     val sending: Boolean = false,
+    val importing: Boolean = false,
     val preview: KnowledgeQaPreviewUi? = null,
     val previewEvidence: List<KnowledgeQaEvidenceUi> = emptyList(),
     val answer: KnowledgeQaAnswerUi? = null,
@@ -86,5 +87,8 @@ data class KnowledgeQaUiState(
     val notice: String? = null
 ) {
     val canPrepare: Boolean
-        get() = question.isNotBlank() && byokConfigured && byokEnabled && !preparing && !sending && preview == null
+        get() = question.isNotBlank() && byokConfigured && byokEnabled && canImport
+
+    val canImport: Boolean
+        get() = !importing && !preparing && !sending && preview == null
 }

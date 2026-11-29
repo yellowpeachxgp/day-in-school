@@ -92,10 +92,14 @@ class KnowledgeQaServiceTest {
     }
 
     @Test
-    fun prepareRetrievesLocatedEvidenceAndBuildsByokRequest() = runBlocking {
-        val material = archiveNote()
+    fun firstLocalImportCanBeSearchedAndUsedAsLocatedEvidence() = runBlocking {
         val provider = FakeAiProvider()
         val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
+        assertTrue(service.listCourses(scope).isEmpty())
+
+        val material = service.archiveMaterial(noteArchiveRequest())
+        assertEquals(listOf(course), service.listCourses(scope))
+        assertEquals(material.id, repository.getMaterial(scope, material.id)?.id)
 
         val preparation = service.prepare(KnowledgeQaRequest(scope = scope, question = "矩阵的秩是什么"))
 
@@ -115,6 +119,8 @@ class KnowledgeQaServiceTest {
         assertTrue(outbound.contains("第 1 页 第 2 行"))
         assertTrue(outbound.contains("用户已确认"))
         assertTrue(preparation.retrievalTerms.contains("矩阵的秩"))
+        assertTrue(provider.previewRequests.isEmpty())
+        assertTrue(provider.sentRequests.isEmpty())
     }
 
     @Test
@@ -386,7 +392,9 @@ class KnowledgeQaServiceTest {
         assertEquals(AiError.RATE_LIMITED, (result as KnowledgeQaResult.Failure).error)
     }
 
-    private suspend fun archiveNote() = repository.archiveMaterial(
+    private suspend fun archiveNote() = repository.archiveMaterial(noteArchiveRequest())
+
+    private fun noteArchiveRequest() =
         ArchiveMaterialRequest(
             scope = scope,
             course = course,
@@ -398,7 +406,6 @@ class KnowledgeQaServiceTest {
             contentBytes = "第一章 矩阵\n矩阵的秩是行向量组的极大无关组个数。\n初等变换不改变矩阵的秩。"
                 .toByteArray(Charsets.UTF_8)
         )
-    )
 
     private fun consentToken(): AiConsentToken = AiConsentToken(
         tokenId = "consent-" + "0".repeat(64),

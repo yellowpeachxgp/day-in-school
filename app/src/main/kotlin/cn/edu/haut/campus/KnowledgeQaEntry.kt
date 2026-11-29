@@ -63,7 +63,6 @@ fun KnowledgeQaOverlayRoute(
         issueConsent = { endpoint, preview -> aiService.issueConsent(scope, endpoint, preview) },
         sessionGeneration = activeSession.generation,
         onNavigateToLogin = onBack,
-        onRequestFilePermission = { /* 问答不主动读取新文件；导入授权由课程空间切片负责。 */ },
         onBack = onBack
     )
 }

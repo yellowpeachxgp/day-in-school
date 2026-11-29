@@ -8,6 +8,6 @@ sealed interface KnowledgeQaUiAction {
     data object CancelPreviewClicked : KnowledgeQaUiAction
     data object SendWithConsentClicked : KnowledgeQaUiAction
     data object RetryClicked : KnowledgeQaUiAction
-    data object PermissionRequested : KnowledgeQaUiAction
+    data object ImportClicked : KnowledgeQaUiAction
     data object LoginRequested : KnowledgeQaUiAction
 }

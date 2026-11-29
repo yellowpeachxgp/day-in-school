@@ -8,6 +8,8 @@ import cn.edu.haut.campus.core.ai.AiSendPreview
 import cn.edu.haut.campus.core.ai.AiSettings
 import cn.edu.haut.campus.core.ai.AiMessageRole
 import cn.edu.haut.campus.core.ai.RedactionKind
+import cn.edu.haut.campus.core.knowledge.ArchiveMaterialRequest
+import cn.edu.haut.campus.core.knowledge.CourseAssociation
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaAnswer
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaEvidence
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaPreparation
@@ -16,6 +18,7 @@ import cn.edu.haut.campus.core.knowledge.KnowledgeQaResult
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaSegmentKind
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaService
 import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.textextract.ExtractionConfirmationState
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaAnswerUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaCourseUi
@@ -90,7 +93,7 @@ class KnowledgeQaViewModel(
             KnowledgeQaUiAction.CancelPreviewClicked -> invalidatePendingInputs()
             KnowledgeQaUiAction.SendWithConsentClicked -> sendWithConsent()
             KnowledgeQaUiAction.RetryClicked -> refresh()
-            KnowledgeQaUiAction.PermissionRequested -> emit(KnowledgeQaUiEffect.RequestFilePermission)
+            KnowledgeQaUiAction.ImportClicked -> if (_uiState.value.canImport) emit(KnowledgeQaUiEffect.OpenImportDialog)
             KnowledgeQaUiAction.LoginRequested -> emit(KnowledgeQaUiEffect.NavigateToLogin)
         }
     }
@@ -111,7 +114,7 @@ class KnowledgeQaViewModel(
         }
     }
 
-    private fun refresh() {
+    private fun refresh(preferredCourseId: String? = null, successNotice: String? = null) {
         refreshJob?.cancel()
         refreshJob = coroutineScope.launch {
             _uiState.update { it.copy(status = KnowledgeQaStatus.LOADING, errorMessage = null, notice = null) }
@@ -124,12 +127,14 @@ class KnowledgeQaViewModel(
                     )
                 }
                 _uiState.update {
-                    val selected = it.selectedCourseId?.takeIf { selectedId -> courses.any { course -> course.id == selectedId } }
+                    val selected = (preferredCourseId ?: it.selectedCourseId)
+                        ?.takeIf { selectedId -> courses.any { course -> course.id == selectedId } }
                     it.copy(
                         status = if (courses.isEmpty()) KnowledgeQaStatus.EMPTY else KnowledgeQaStatus.CONTENT,
                         courses = courses,
                         selectedCourseId = selected,
-                        errorMessage = null
+                        errorMessage = null,
+                        notice = successNotice
                     )
                 }
             } catch (error: CancellationException) {
@@ -145,6 +150,52 @@ class KnowledgeQaViewModel(
         }
     }
 
+    internal fun importMaterial(
+        courseName: String,
+        teachingWeek: Int,
+        readDocument: suspend (CourseAssociation) -> ArchiveMaterialRequest
+    ) {
+        synchronized(inputLock) {
+            if (!_uiState.value.canImport) return
+            _uiState.update { it.copy(importing = true, notice = null) }
+        }
+        coroutineScope.launch {
+            try {
+                val name = courseName.trim()
+                val course = service.listCourses(scope).singleOrNull { it.courseName == name }
+                    ?.copy(teachingWeek = teachingWeek)
+                    ?: CourseAssociation(
+                        courseId = "local-course-" + Digests.sha256Hex("local-knowledge-course-v1", name),
+                        courseName = name,
+                        teachingWeek = teachingWeek
+                    )
+                val request = readDocument(course)
+                val material = try {
+                    require(request.scope == scope && request.course == course) { "导入资料的身份或课程已失效" }
+                    service.archiveMaterial(request)
+                } finally {
+                    request.contentBytes.fill(0)
+                }
+                val notice = if (material.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED) {
+                    "资料已归档。抽取文本待确认，当前仅供参考。"
+                } else {
+                    "资料已归档到当前身份。"
+                }
+                refresh(preferredCourseId = material.course.courseId, successNotice = notice)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _uiState.update { it.copy(notice = "导入失败，请检查文件格式与大小后重试。") }
+            } finally {
+                _uiState.update { it.copy(importing = false) }
+            }
+        }
+    }
+
+    internal fun documentPickerUnavailable() {
+        _uiState.update { it.copy(notice = "此设备无法打开文件选择器。") }
+    }
+
     private fun updateQuestion(value: String) {
         invalidatePendingInputs()
         _uiState.update { it.copy(question = value.take(2_000), answer = null, notice = null) }
@@ -157,7 +208,7 @@ class KnowledgeQaViewModel(
 
     private fun preparePreview() {
         val snapshot = _uiState.value
-        if (snapshot.question.isBlank() || snapshot.preparing || snapshot.sending) return
+        if (snapshot.question.isBlank() || !snapshot.canImport) return
         if (!snapshot.byokEnabled || !snapshot.byokConfigured) {
             _uiState.update { it.copy(notice = "BYOK 未开启或尚未配置 endpoint/Key，课程问答不可用。") }
             return

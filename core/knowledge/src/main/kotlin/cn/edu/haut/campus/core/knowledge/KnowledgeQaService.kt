@@ -48,6 +48,10 @@ class KnowledgeQaService(
             .distinctBy { it.courseId }
             .sortedWith(compareBy<CourseAssociation> { it.courseName }.thenBy { it.courseId })
 
+    /** 复用课程知识空间归档，读取和新增资料共享当前 Profile 的仓库与索引。 */
+    suspend fun archiveMaterial(request: ArchiveMaterialRequest): CourseMaterial =
+        repository.archiveMaterial(request)
+
     suspend fun preview(preparation: KnowledgeQaPreparation): AiSendPreview =
         aiProvider.preview(preparation.scope, preparation.aiRequest)
 

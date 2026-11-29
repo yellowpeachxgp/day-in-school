@@ -1,9 +1,16 @@
 package cn.edu.haut.campus.feature.knowledge
 
+import android.content.ActivityNotFoundException
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -15,6 +22,7 @@ import cn.edu.haut.campus.core.ai.AiConsentToken
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaService
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiEffect
+import cn.edu.haut.campus.feature.knowledge.ui.CourseMaterialImportDialog
 import cn.edu.haut.campus.feature.knowledge.ui.KnowledgeQaScreen
 import kotlinx.coroutines.flow.Flow
 
@@ -48,7 +56,6 @@ fun KnowledgeQaRoute(
     issueConsent: (endpoint: AiEndpoint, preview: AiSendPreview) -> AiConsentToken,
     sessionGeneration: Long?,
     onNavigateToLogin: () -> Unit,
-    onRequestFilePermission: () -> Unit,
     onBack: () -> Unit
 ) {
     val sessionKey = knowledgeQaSessionKey(scope.profileId.value, sessionGeneration)
@@ -67,15 +74,47 @@ fun KnowledgeQaRoute(
         factory = factory
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var showImport by remember(viewModel) { mutableStateOf(false) }
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
             when (effect) {
                 KnowledgeQaUiEffect.NavigateToLogin -> onNavigateToLogin()
-                KnowledgeQaUiEffect.RequestFilePermission -> onRequestFilePermission()
+                KnowledgeQaUiEffect.OpenImportDialog -> showImport = true
             }
         }
     }
 
     KnowledgeQaScreen(state = state, onAction = viewModel::onAction, onBack = onBack)
+
+    // 挑选结果和课程输入随会话 owner 一起销毁，旧身份的返回结果不能落进新身份。
+    key(viewModel) {
+        val resolver = LocalContext.current.contentResolver
+        var pendingCourse by remember { mutableStateOf<Pair<String, Int>?>(null) }
+        val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            val selection = pendingCourse
+            pendingCourse = null
+            if (uri != null && selection != null) {
+                viewModel.importMaterial(selection.first, selection.second) { course ->
+                    readCourseMaterialDocument(resolver, uri, scope, course)
+                }
+            }
+        }
+        if (showImport) {
+            CourseMaterialImportDialog(
+                initialCourseName = state.courses.find { it.id == state.selectedCourseId }?.name.orEmpty(),
+                onDismiss = { showImport = false },
+                onChooseFile = { courseName, teachingWeek ->
+                    pendingCourse = courseName to teachingWeek
+                    showImport = false
+                    try {
+                        openDocument.launch(courseMaterialMimeTypes.toTypedArray())
+                    } catch (_: ActivityNotFoundException) {
+                        pendingCourse = null
+                        viewModel.documentPickerUnavailable()
+                    }
+                }
+            )
+        }
+    }
 }

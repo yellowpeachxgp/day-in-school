@@ -17,12 +17,15 @@ import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.feature.knowledge.preview.KnowledgeQaPreviewFixtures
 import cn.edu.haut.campus.feature.knowledge.preview.KnowledgeQaPreviewTheme
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaStatus
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiAction
+import cn.edu.haut.campus.feature.knowledge.ui.KnowledgeQaScreen
 import cn.edu.haut.campus.feature.knowledge.ui.QaAnswerBlock
 import cn.edu.haut.campus.feature.knowledge.ui.QaPreviewBlock
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertEquals
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -34,6 +37,23 @@ import org.robolectric.annotation.GraphicsMode
 class KnowledgeQaScreenRoborazziTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun emptyProfileOffersCourseMaterialImport() {
+        val actions = mutableListOf<KnowledgeQaUiAction>()
+        show {
+            KnowledgeQaScreen(
+                state = KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.EMPTY),
+                onAction = { actions += it },
+                onBack = {}
+            )
+        }
+        val importButton = composeRule.onNodeWithText("导入课程资料")
+        importButton.assertIsDisplayed().assertHasClickAction()
+        composeRule.onRoot().captureRoboImage()
+        importButton.performClick()
+        assertEquals(listOf(KnowledgeQaUiAction.ImportClicked), actions)
+    }
 
     @Test
     fun verifiedQuoteAndModelSupplement() {
