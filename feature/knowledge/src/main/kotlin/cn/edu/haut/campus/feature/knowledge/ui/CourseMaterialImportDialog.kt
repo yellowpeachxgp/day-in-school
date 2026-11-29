@@ -15,10 +15,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import java.text.NumberFormat
 
 @Composable
 internal fun CourseMaterialImportDialog(
     initialCourseName: String,
+    maxPhotoPixels: Long,
     onDismiss: () -> Unit,
     onChooseFile: (courseName: String, teachingWeek: Int) -> Unit
 ) {
@@ -26,12 +28,13 @@ internal fun CourseMaterialImportDialog(
     var weekText by remember { mutableStateOf("1") }
     val name = courseName.trim()
     val week = weekText.toIntOrNull()?.takeIf { it in 1..60 }
+    val photoLimit = remember(maxPhotoPixels) { NumberFormat.getIntegerInstance().format(maxPhotoPixels) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("导入课程资料") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("选择一份 PDF、照片或 UTF-8 文本，大小不超过 16 MiB。")
+                Text("选择一份不超过 16 MiB 的 PDF、照片或 UTF-8 文本。照片最多 $photoLimit 像素。")
                 OutlinedTextField(
                     value = courseName,
                     onValueChange = { courseName = it.take(256) },

@@ -20,6 +20,9 @@ class KnowledgeQaCompositionOwnerTest {
         assertTrue(entry.contains("aiService.issueConsent(scope, endpoint, preview)"))
         assertTrue(entry.contains("DisposableEffect(textExtractor)"))
         assertTrue(entry.contains("textExtractor.close()"))
+        assertTrue(entry.contains("profileLabel = activeSession.label"))
+        assertTrue(entry.contains("maxPhotoPixels = ocrConfig.maxInputPixels"))
+        assertTrue(entry.contains("AndroidTextExtractors.create(context.applicationContext, ocrConfig)"))
     }
 
     @Test

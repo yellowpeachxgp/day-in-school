@@ -62,6 +62,7 @@ fun KnowledgeQaRoute(
     issueConsent: (endpoint: AiEndpoint, preview: AiSendPreview) -> AiConsentToken,
     sessionGeneration: Long?,
     profileLabel: String,
+    maxPhotoPixels: Long,
     onNavigateToLogin: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -130,13 +131,14 @@ fun KnowledgeQaRoute(
             pendingCourse = null
             if (uri != null && selection != null) {
                 viewModel.importMaterial(selection.first, selection.second) { course ->
-                    readCourseMaterialDocument(resolver, uri, scope, course)
+                    readCourseMaterialDocument(resolver, uri, scope, course, maxPhotoPixels)
                 }
             }
         }
         if (showImport) {
             CourseMaterialImportDialog(
                 initialCourseName = state.courses.find { it.id == state.selectedCourseId }?.name.orEmpty(),
+                maxPhotoPixels = maxPhotoPixels,
                 onDismiss = { showImport = false },
                 onChooseFile = { courseName, teachingWeek ->
                     pendingCourse = courseName to teachingWeek

@@ -37,6 +37,7 @@ import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaStatus
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiAction
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiEffect
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiState
+import java.text.NumberFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -209,6 +210,9 @@ class KnowledgeQaViewModel(
                 refresh(preferredCourseId = material.course.courseId, successNotice = notice)
             } catch (error: CancellationException) {
                 throw error
+            } catch (error: CoursePhotoTooLarge) {
+                val limit = NumberFormat.getIntegerInstance().format(error.maxPixels)
+                _uiState.update { it.copy(notice = "照片超过端侧 OCR 的 $limit 像素上限。请缩小照片后重试。") }
             } catch (_: Exception) {
                 _uiState.update { it.copy(notice = "导入失败，请检查文件格式与大小后重试。") }
             } finally {

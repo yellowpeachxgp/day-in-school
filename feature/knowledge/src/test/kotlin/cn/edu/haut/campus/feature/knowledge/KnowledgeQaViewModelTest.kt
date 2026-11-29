@@ -106,6 +106,24 @@ class KnowledgeQaViewModelTest {
     }
 
     @Test
+    fun oversizedPhotoExplainsTheOcrLimitWithoutArchiving() = runBlocking {
+        val repository = FakeQaRepository(initiallyEmpty = true)
+        val viewModel = KnowledgeQaViewModel(
+            serviceFactory = { KnowledgeQaService(repository, FakeProvider(), closeRepositoryOnClose = false) },
+            scope = scope,
+            aiSettings = flowOf(AiSettings()),
+            issueConsent = { _, _ -> error("导入不签发 AI 同意") }
+        )
+        awaitState(viewModel) { it.status == KnowledgeQaStatus.EMPTY }
+
+        viewModel.importMaterial("线性代数", 7) { throw CoursePhotoTooLarge(12_000_000L) }
+
+        val rejected = awaitState(viewModel) { !it.importing && it.notice?.contains("请缩小照片后重试") == true }
+        assertTrue(rejected.courses.isEmpty())
+        assertTrue(repository.listMaterials(scope).isEmpty())
+    }
+
+    @Test
     fun previewThenSingleConsentProducesAnswerAndNoReplayPath() = runBlocking {
         val repository = FakeQaRepository()
         val provider = FakeProvider()

@@ -27,12 +27,15 @@ private val materialKinds = mapOf(
 
 internal val courseMaterialMimeTypes = materialKinds.keys.toList()
 
+internal class CoursePhotoTooLarge(val maxPixels: Long) : IllegalArgumentException("照片超过端侧 OCR 像素上限")
+
 /** 只读取用户本次挑选的文档，归档到当前会话后无需保留 URI 授权。 */
 internal suspend fun readCourseMaterialDocument(
     resolver: ContentResolver,
     uri: Uri,
     scope: SchoolAccountScope,
-    course: CourseAssociation
+    course: CourseAssociation,
+    maxPhotoPixels: Long
 ): ArchiveMaterialRequest = withContext(Dispatchers.IO) {
     require(uri.scheme == ContentResolver.SCHEME_CONTENT) { "请选择系统文件选择器提供的文档" }
     val mimeType = resolver.getType(uri)?.substringBefore(';')?.trim()?.lowercase().orEmpty()
@@ -65,9 +68,8 @@ internal suspend fun readCourseMaterialDocument(
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                 val pixels = bounds.outWidth.toLong() * bounds.outHeight
-                require(bounds.outWidth > 0 && bounds.outHeight > 0 && pixels <= 16_000_000) {
-                    "照片无法识别或像素数超限"
-                }
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "照片无法识别" }
+                if (pixels > maxPhotoPixels) throw CoursePhotoTooLarge(maxPhotoPixels)
             }
             else -> Unit
         }

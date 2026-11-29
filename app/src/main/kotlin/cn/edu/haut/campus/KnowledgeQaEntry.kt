@@ -22,6 +22,7 @@ import cn.edu.haut.campus.core.textextract.ImageExtractionRequest
 import cn.edu.haut.campus.core.textextract.PdfExtractionRequest
 import cn.edu.haut.campus.core.textextract.TextExtractPort
 import cn.edu.haut.campus.core.textextract.android.AndroidTextExtractors
+import cn.edu.haut.campus.core.textextract.ocr.PaddleOcrConfig
 import cn.edu.haut.campus.feature.knowledge.KnowledgeQaRoute
 
 /** W3-06 应用组合 owner：把当前 Profile 的 Vault scope/database、BYOK service 与文本抽取器显式接进课程问答。 */
@@ -39,7 +40,10 @@ fun KnowledgeQaOverlayRoute(
     }
     val aiProvider = remember(aiService) { AiServiceProviderAdapter(aiService) }
     val aiSettings = remember(aiService, scope) { aiService.settings(scope) }
-    val textExtractor = remember(scope) { LazyAndroidTextExtractPort(context.applicationContext) }
+    val ocrConfig = remember { PaddleOcrConfig() }
+    val textExtractor = remember(scope, activeSession.generation, ocrConfig) {
+        LazyAndroidTextExtractPort(context.applicationContext, ocrConfig)
+    }
     DisposableEffect(textExtractor) {
         onDispose { textExtractor.close() }
     }
@@ -63,6 +67,7 @@ fun KnowledgeQaOverlayRoute(
         issueConsent = { endpoint, preview -> aiService.issueConsent(scope, endpoint, preview) },
         sessionGeneration = activeSession.generation,
         profileLabel = activeSession.label,
+        maxPhotoPixels = ocrConfig.maxInputPixels,
         onNavigateToLogin = onBack,
         onBack = onBack
     )
@@ -80,10 +85,11 @@ private class AiServiceProviderAdapter(
 
 /** OCR/PDF 模型只在真正归档抽取时初始化；问答只读已有索引时不在主线程加载 6 MiB 模型。 */
 private class LazyAndroidTextExtractPort(
-    private val context: Context
+    context: Context,
+    ocrConfig: PaddleOcrConfig
 ) : TextExtractPort {
     private val delegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        AndroidTextExtractors.create(context.applicationContext)
+        AndroidTextExtractors.create(context.applicationContext, ocrConfig)
     }
 
     override suspend fun extractImage(request: ImageExtractionRequest) = delegate.value.extractImage(request)
