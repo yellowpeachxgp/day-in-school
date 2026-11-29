@@ -189,7 +189,8 @@ data class CourseSandboxScenario(
                 courseName = selection.courseName,
                 teachingClassId = selection.teachingClassId,
                 action = SelectionAction.ENROLL,
-                slots = selection.slots
+                slots = selection.slots,
+                slotsAreSnapshot = true
             )
         }
         return SelectionDraft(

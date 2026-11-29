@@ -164,33 +164,26 @@ object CourseSandboxPlanner {
         requirementMatches: List<OfferingRequirementMatch> = matchRequirements(input.offerings, input.auditReport)
     ): SelectionProblem {
         val offeringById = input.offerings.associateBy { it.id }
-        val resolvedDraft = resolvedDraftClasses(input)
+        val resolvedByOffering = resolvedDraftClasses(input).associateBy { it.entry.offeringId }
         val droppedOfferingIds = input.draft.entries.filter { it.action == cn.edu.haut.campus.core.selection.SelectionAction.DROP }
             .map { it.offeringId }
             .toSet()
-        val pinnedClassByOffering = resolvedDraft.associate { it.entry.offeringId to it.teachingClass.id }
-        val resolvedByOffering = resolvedDraft.associateBy { it.entry.offeringId }
         val candidates = ArrayList<TeachingClassOption>()
         for (offering in input.offerings) {
             if (offering.id in droppedOfferingIds) continue
-            val pinnedClassId = pinnedClassByOffering[offering.id]
-            val classes = if (pinnedClassId == null) {
-                offering.classes
-            } else {
-                offering.classes.filter { it.id == pinnedClassId }
-            }
+            val pinned = resolvedByOffering[offering.id]
+            val classes = pinned?.let { listOf(it.teachingClass) } ?: offering.classes
             for (teachingClass in classes) {
-                val draftSlots = resolvedByOffering[offering.id]?.let { resolved -> slotsFor(resolved.entry, teachingClass) }
-                val effectiveSlots = draftSlots ?: teachingClass.slots
+                val effectiveSlots = pinned?.slots ?: teachingClass.slots
                 if (effectiveSlots.isEmpty()) continue
                 // 学分未知（null）按 0 传入求解器——求解数学需要确定数值；
                 // 该静默降级在 evaluate 中以 CREDITS uncertainty 显式声明并计入指标。
-                candidates += teachingClass.toSolverOption(offering.name, offering.credits ?: BigDecimal.ZERO, input.locationResolver, draftSlots)
+                candidates += teachingClass.toSolverOption(offering.name, offering.credits ?: BigDecimal.ZERO, input.locationResolver, effectiveSlots)
             }
         }
 
         val hard = ArrayList<HardConstraint>()
-        val requiredOfferingIds = (pinnedClassByOffering.keys + input.constraints.requiredOfferingIds).toSortedSet()
+        val requiredOfferingIds = (resolvedByOffering.keys + input.constraints.requiredOfferingIds).toSortedSet()
         requiredOfferingIds.forEach { offeringId ->
             hard += HardConstraint.RequireOffering(offeringId, offeringById[offeringId]?.name)
         }
@@ -247,7 +240,7 @@ object CourseSandboxPlanner {
             val gapOfferingIds = requirementMatches.filter { it.helpsGraduationRequirement }.map { it.offeringId }.toSet()
             if (gapOfferingIds.isNotEmpty()) {
                 val nonPriority = candidates
-                    .filter { it.offeringId !in gapOfferingIds && it.offeringId !in pinnedClassByOffering.keys }
+                    .filter { it.offeringId !in gapOfferingIds && it.offeringId !in resolvedByOffering }
                     .map { it.id }
                     .toSet()
                 if (nonPriority.isNotEmpty()) {
@@ -312,7 +305,7 @@ object CourseSandboxPlanner {
         val fixed = timetableOccupiedSlots(input)
         return resolved.map { current ->
             val otherDraft = resolved.filter { it.entry.offeringId != current.entry.offeringId }.flatMap { other ->
-                slotsFor(other.entry, other.teachingClass).map { slot ->
+                other.slots.map { slot ->
                     OccupiedSlot(
                         source = OccupiedSource.DRAFT,
                         termId = input.termId,
@@ -328,7 +321,7 @@ object CourseSandboxPlanner {
                     courseName = current.entry.courseName,
                     teachingClassId = current.entry.teachingClassId,
                     termId = input.termId,
-                    slots = slotsFor(current.entry, current.teachingClass)
+                    slots = current.slots
                 ),
                 occupied = fixed + otherDraft
             )
@@ -339,10 +332,13 @@ object CourseSandboxPlanner {
     fun analyzeCandidateTimetableConflicts(input: CourseSandboxInput): List<ConflictReport> {
         val fixed = timetableOccupiedSlots(input)
         if (fixed.isEmpty()) return emptyList()
+        val resolvedByOffering = resolvedDraftClasses(input).associateBy { it.entry.offeringId }
         return input.offerings.flatMap { offering ->
+            val pinned = resolvedByOffering[offering.id]
             offering.classes.mapNotNull { teachingClass ->
+                val slots = pinned?.takeIf { it.teachingClass.id == teachingClass.id }?.slots ?: teachingClass.slots
                 SelectionConflictAnalyzer.analyze(
-                    candidate = SelectionCandidate(offering.id, offering.name, teachingClass.id, input.termId, teachingClass.slots),
+                    candidate = SelectionCandidate(offering.id, offering.name, teachingClass.id, input.termId, slots),
                     occupied = fixed
                 ).takeIf { it.hasConflict }
             }
@@ -370,32 +366,33 @@ object CourseSandboxPlanner {
     fun droppedDraftEntries(input: CourseSandboxInput): List<DraftEntry> =
         input.draft.entries.filter { it.action == cn.edu.haut.campus.core.selection.SelectionAction.DROP }
 
-    internal data class ResolvedDraftClass(val entry: DraftEntry, val teachingClass: TeachingClass)
+    private data class ResolvedDraftClass(val entry: DraftEntry, val teachingClass: TeachingClass, val slots: List<ClassSlot>)
 
-    internal fun resolvedDraftClasses(input: CourseSandboxInput): List<ResolvedDraftClass> {
+    private fun resolvedDraftClasses(input: CourseSandboxInput): List<ResolvedDraftClass> {
         val offeringById = input.offerings.associateBy { it.id }
         return input.draft.entries.mapNotNull { entry ->
             if (entry.action == cn.edu.haut.campus.core.selection.SelectionAction.DROP) return@mapNotNull null
             val teachingClass = offeringById[entry.offeringId]?.classById(entry.teachingClassId) ?: return@mapNotNull null
-            if (slotsFor(entry, teachingClass).isEmpty()) return@mapNotNull null
-            ResolvedDraftClass(entry, teachingClass)
+            val slots = slotsFor(entry, teachingClass)
+            if (slots.isEmpty()) return@mapNotNull null
+            ResolvedDraftClass(entry, teachingClass, slots)
         }
     }
 
     private fun slotsFor(entry: DraftEntry, teachingClass: TeachingClass): List<ClassSlot> =
-        entry.slots.ifEmpty { teachingClass.slots }
+        if (entry.slotsAreSnapshot) teachingClass.slots else entry.slots.ifEmpty { teachingClass.slots }
 
     private fun TeachingClass.toSolverOption(
         courseName: String,
         credits: BigDecimal,
         locationResolver: SandboxLocationResolver,
-        slotsOverride: List<ClassSlot>? = null
+        effectiveSlots: List<ClassSlot>
     ): TeachingClassOption = TeachingClassOption(
         id = solverClassKey(offeringId, id),
         offeringId = offeringId,
         courseName = courseName,
         credits = credits,
-        slots = (slotsOverride ?: slots).map { slot -> SolverClassSlot(slot, locationResolver.resolve(slot.location)) },
+        slots = effectiveSlots.map { slot -> SolverClassSlot(slot, locationResolver.resolve(slot.location)) },
         capacity = capacity,
         provenance = null
     )
