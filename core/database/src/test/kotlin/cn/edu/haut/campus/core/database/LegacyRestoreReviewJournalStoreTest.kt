@@ -58,7 +58,7 @@ class LegacyRestoreReviewJournalStoreTest {
                 fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first().map { it.id }
             )
 
-            fixture.repository.wipeAllPersonalData()
+            fixture.repository.profileDataWiper.wipeAllPersonalData()
 
             assertNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.LEGACY_RESTORE_REVIEW_JOURNAL_JSON])
             assertTrue(fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first().isEmpty())
@@ -66,7 +66,7 @@ class LegacyRestoreReviewJournalStoreTest {
             seedJournal(fixture, "ov_legacy_review_demo")
             assertNotNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.LEGACY_RESTORE_REVIEW_JOURNAL_JSON])
 
-            fixture.repository.resetToDemoSeedData()
+            fixture.repository.timetableRepository.resetToDemoSeedData()
 
             assertNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.LEGACY_RESTORE_REVIEW_JOURNAL_JSON])
             assertTrue(fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first().isEmpty())

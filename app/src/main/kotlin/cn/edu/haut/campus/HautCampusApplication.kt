@@ -91,14 +91,14 @@ class HautCampusApplication : Application() {
                             true // 离线学校没有远程学业刷新；本地 Room Flow + 小组件刷新本身就是有效路径
                         } else {
                             runCatching {
-                                when (val result = active.repository.performDynamicAcademicSync(force = false)) {
+                                when (val result = active.repository.syncOrchestrator.performDynamicAcademicSync(force = false)) {
                                     null -> true // 频率限制/功能关闭意味着本轮无需刷新
                                     else -> result.isSuccess
                                 }
                             }.getOrDefault(false)
                         }
                         val utilitySampled = runCatching {
-                            active.repository.performPeriodicUtilitySampleIfEligible()
+                            active.repository.campusServicesRepository.performPeriodicUtilitySampleIfEligible()
                         }.getOrDefault(false)
                         if (academicHealthy || utilitySampled) {
                             WidgetRefreshCoordinator.requestImmediateRefreshAll(this@HautCampusApplication)

@@ -245,8 +245,8 @@ class CampusRepositoryW005c5SyncCharacterizationTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveAuthorizedSyncCredentials("20240001", "pw-c5", "2026", "3")
-        repo.saveVerifiedXpeachCloudAccount(loginProfile(cloudUserId, jwt, displayName = "用户"))
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw-c5", "2026", "3")
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile(cloudUserId, jwt, displayName = "用户"))
 
         waitUntil("登录后首次云同步合并远端计划") {
             dao.getLibraryBookingPlanById("plan_job_c5_sync") != null
@@ -289,7 +289,7 @@ class CampusRepositoryW005c5SyncCharacterizationTest {
 
         val versionBeforeExplicitSync = mergedPlan.stateVersion
         snapshotBodies.clear()
-        val reconfirmed = repo.reconfirmAndRestoreCloudBookingPlans()
+        val reconfirmed = repo.syncOrchestrator.reconfirmAndRestoreCloudBookingPlans()
         assertTrue(reconfirmed.isSuccess)
         val afterExplicit = dao.getLibraryBookingPlanById("plan_job_c5_sync")!!
         assertEquals(versionBeforeExplicitSync + 1, afterExplicit.stateVersion)
@@ -331,8 +331,8 @@ class CampusRepositoryW005c5SyncCharacterizationTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveAuthorizedSyncCredentials("20240001", "pw-c5", "2026", "3")
-        repo.saveVerifiedXpeachCloudAccount(loginProfile(cloudUserId, jwt, displayName = "用户"))
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw-c5", "2026", "3")
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile(cloudUserId, jwt, displayName = "用户"))
         waitUntil("登录后首次快照越过落库屏障") {
             dao.getLibraryBookingPlanById("plan_job_c5_warmup") != null
         }
@@ -361,7 +361,7 @@ class CampusRepositoryW005c5SyncCharacterizationTest {
         )
         calls.clear()
 
-        val result = repo.reconfirmAndRestoreCloudBookingPlans()
+        val result = repo.syncOrchestrator.reconfirmAndRestoreCloudBookingPlans()
         assertTrue(result.isSuccess)
 
         val restored = dao.getLibraryBookingPlanById("plan_reconfirm_owned")!!
@@ -406,8 +406,8 @@ class CampusRepositoryW005c5SyncCharacterizationTest {
                 """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveAuthorizedSyncCredentials("20240001", "pw-c5", "2026", "3")
-        repo.saveVerifiedXpeachCloudAccount(loginProfile(cloudUserId, jwt, displayName = "用户"))
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw-c5", "2026", "3")
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile(cloudUserId, jwt, displayName = "用户"))
         // 终态热身 job 的落库位于提交屏障 hook 点之后；等到它再安装 hook，
         // 后台首次同步无论被调度得多慢都不会被计入下面的显式同步断言。
         waitUntil("登录后热身快照越过同步提交屏障") {
@@ -421,7 +421,7 @@ class CampusRepositoryW005c5SyncCharacterizationTest {
             hookSawParcel = dao.getParcelByTrackingNumber("trk_c5_sync") != null
         }
         mode.set("parcel")
-        val result = repo.syncWithCampusCloud()
+        val result = repo.syncOrchestrator.syncWithCampusCloud()
         assertTrue(result.isSuccess)
         assertEquals(1, hookCalls)
         assertFalse("hook 必须位于复核后、首写前", hookSawParcel)

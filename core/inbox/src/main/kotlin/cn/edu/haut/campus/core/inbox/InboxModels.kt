@@ -132,15 +132,24 @@ sealed interface OccurrenceChange {
     }
 }
 
+/** 提案生成来源。MODEL_GENERATED 是动作级标记，适用于该动作的全部字段；它不代表内容已经可信。 */
+enum class ProposalGeneration {
+    RULE_BASED,
+    MODEL_GENERATED
+}
+
 /** MASTER_PLAN §6.4 的解析提案。所有字段均需确认后才可应用；confidence 以字段名为键。 */
 sealed interface ProposedAction {
     val confidence: Map<String, Confidence>
     val sourceSpans: List<TextSpan>
+    val generation: ProposalGeneration
+        get() = ProposalGeneration.RULE_BASED
 
     data class CreateEvent(
         val draft: PersonalEventDraft,
         override val confidence: Map<String, Confidence>,
-        override val sourceSpans: List<TextSpan>
+        override val sourceSpans: List<TextSpan>,
+        override val generation: ProposalGeneration = ProposalGeneration.RULE_BASED
     ) : ProposedAction {
         init { requireProposalMetadata(confidence, sourceSpans) }
     }
@@ -150,7 +159,8 @@ sealed interface ProposedAction {
         val due: Instant?,
         val checklist: List<String>,
         override val confidence: Map<String, Confidence>,
-        override val sourceSpans: List<TextSpan>
+        override val sourceSpans: List<TextSpan>,
+        override val generation: ProposalGeneration = ProposalGeneration.RULE_BASED
     ) : ProposedAction {
         init {
             requireProposalMetadata(confidence, sourceSpans)
@@ -169,6 +179,7 @@ sealed interface ProposedAction {
         val change: OccurrenceChange,
         override val confidence: Map<String, Confidence>,
         override val sourceSpans: List<TextSpan>,
+        override val generation: ProposalGeneration = ProposalGeneration.RULE_BASED,
         val expectedOccurrenceId: String? = null
     ) : ProposedAction {
         init {
@@ -183,7 +194,8 @@ sealed interface ProposedAction {
         val target: EntityRef,
         val diff: FieldDiff,
         override val confidence: Map<String, Confidence>,
-        override val sourceSpans: List<TextSpan>
+        override val sourceSpans: List<TextSpan>,
+        override val generation: ProposalGeneration = ProposalGeneration.RULE_BASED
     ) : ProposedAction {
         init { requireProposalMetadata(confidence, sourceSpans) }
     }
@@ -209,7 +221,8 @@ enum class ParseIssueKind {
     DATE_UNRESOLVED,
     COURSE_NOT_MATCHED,
     TIME_NOT_FOUND,
-    NO_ACTION
+    NO_ACTION,
+    INVALID_CANDIDATE
 }
 
 /** 解析诊断只描述问题类别，不复制原文内容，避免把用户通知带入日志。 */

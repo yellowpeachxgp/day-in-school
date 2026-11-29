@@ -23,9 +23,9 @@ object E2eeSyncClientFactory {
             stateStore = FileE2eeSyncStateStore(appContext, repository.profileId),
             keyStore = AndroidE2eeSyncKeyStore(appContext, repository.profileId),
             backupStore = backupStore,
-            cloudUserIdProvider = { repository.snapshotCloudIdentitySession()?.cloudUserId },
+            cloudUserIdProvider = { repository.cloudIdentityRepository.snapshotCloudIdentitySession()?.cloudUserId },
             apiFactory = { deviceProvider ->
-                val baseUrl = repository.snapshotCloudIdentitySession()?.apiBaseUrl
+                val baseUrl = repository.cloudIdentityRepository.snapshotCloudIdentitySession()?.apiBaseUrl
                     ?: CampusCloudOidcHelper.DEFAULT_CLOUD_BASE_URL
                 HttpE2eeSyncApi(
                     cloudBaseUrl = baseUrl,

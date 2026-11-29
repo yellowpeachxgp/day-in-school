@@ -10,7 +10,11 @@ object AiLocalRedactor {
     private val nationalIdPattern = Regex(
         """(?<![0-9A-Za-z])\d{6}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[0-9Xx](?![0-9A-Za-z])"""
     )
-    private val phonePattern = Regex("""(?<!\d)1[3-9]\d{9}(?!\d)""")
+    // 中国大陆手机号：支持无分隔、空白/常见连字符/点/斜杠/中点分隔，以及 +86/0086/86 国际前缀。
+    // 命中后整段（含前缀和分隔符）替换；边界宁可保守多遮盖，也不能因后续日期/编号而漏出手机号主体。
+    private val phonePattern = Regex(
+        """(?<![\d+])(?:(?:\+|00)?86[\s\-./—–·\u00A0\u3000]*)?1[3-9]\d[\s\-./—–·\u00A0\u3000]*\d{4}[\s\-./—–·\u00A0\u3000]*\d{4}(?!\d)"""
+    )
     private val contextualStudentPattern = Regex(
         """(?i)(?:学号|student(?:\s*id)?|sid)\s*[:：#=]?\s*([A-Za-z0-9_-]{6,24})"""
     )

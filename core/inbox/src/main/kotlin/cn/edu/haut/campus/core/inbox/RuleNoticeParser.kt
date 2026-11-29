@@ -53,8 +53,9 @@ class RuleNoticeParser(
         }
         val outcomes = rules.map { it.parse(input, ctx, dates) }
         val mergedActions = suppressCancellationCoveredByReschedule(outcomes.flatMap { it.actions })
-        val mergedIssues = outcomes.flatMap { it.issues }.distinct()
-        return RuleParseReport(actions = mergedActions, issues = mergedIssues)
+        val validated = NoticeProposalValidator.validate(mergedActions, input, ctx)
+        val mergedIssues = (outcomes.flatMap { it.issues } + validated.issues).distinct()
+        return RuleParseReport(actions = validated.actions, issues = mergedIssues)
     }
 
     private fun resolveDates(input: ExtractedText, ctx: ParseContext): List<DateResolution> {

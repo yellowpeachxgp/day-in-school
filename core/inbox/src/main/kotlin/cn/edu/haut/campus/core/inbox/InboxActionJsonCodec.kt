@@ -39,6 +39,7 @@ object InboxActionJsonCodec {
     fun encodeAction(action: ProposedAction): JsonValue {
         val fields = LinkedHashMap<String, JsonValue>()
         fields["v"] = JsonValue.Num(CODEC_VERSION.toString())
+        if (action.generation != ProposalGeneration.RULE_BASED) fields["generation"] = JsonValue.Str(action.generation.name)
         when (action) {
             is ProposedAction.CreateEvent -> {
                 fields["type"] = JsonValue.Str("create-event")
@@ -69,18 +70,21 @@ object InboxActionJsonCodec {
     fun decodeAction(value: JsonValue): ProposedAction {
         val obj = value.asObjOrNull ?: throw IllegalArgumentException("actionJson 不是对象")
         val type = obj.str("type") ?: throw IllegalArgumentException("actionJson 缺少 type")
+        val generation = obj.str("generation")?.let(ProposalGeneration::valueOf) ?: ProposalGeneration.RULE_BASED
         return when (type) {
             "create-event" -> ProposedAction.CreateEvent(
                 draft = decodePersonalEventDraft(requireObj(obj, "draft")),
                 confidence = DECODE_PLACEHOLDER_CONFIDENCE,
-                sourceSpans = listOf(TextSpan(0, 1))
+                sourceSpans = listOf(TextSpan(0, 1)),
+                generation = generation
             )
             "create-task" -> ProposedAction.CreateTask(
                 title = obj.str("title") ?: throw IllegalArgumentException("create-task 缺少 title"),
                 due = obj.obj("due")?.stringOrNull()?.let(Instant::parse),
                 checklist = obj.arr("checklist")?.mapNotNull { it.stringOrNull() } ?: emptyList(),
                 confidence = DECODE_PLACEHOLDER_CONFIDENCE,
-                sourceSpans = listOf(TextSpan(0, 1))
+                sourceSpans = listOf(TextSpan(0, 1)),
+                generation = generation
             )
             "modify-course-occurrence" -> ProposedAction.ModifyCourseOccurrence(
                 courseRef = decodeEntityRef(requireObj(obj, "courseRef")),
@@ -88,13 +92,15 @@ object InboxActionJsonCodec {
                 change = decodeOccurrenceChange(requireObj(obj, "change")),
                 confidence = DECODE_PLACEHOLDER_CONFIDENCE,
                 sourceSpans = listOf(TextSpan(0, 1)),
+                generation = generation,
                 expectedOccurrenceId = obj.str("expectedOccurrenceId")
             )
             "update-existing" -> ProposedAction.UpdateExisting(
                 target = decodeEntityRef(requireObj(obj, "target")),
                 diff = decodeFieldDiff(requireObj(obj, "diff")),
                 confidence = DECODE_PLACEHOLDER_CONFIDENCE,
-                sourceSpans = listOf(TextSpan(0, 1))
+                sourceSpans = listOf(TextSpan(0, 1)),
+                generation = generation
             )
             else -> throw IllegalArgumentException("未知 action type: " + type)
         }

@@ -37,12 +37,17 @@ object InboxApplyPlanner {
         } else {
             emptyList()
         }
-        return when (action) {
+        val preview = when (action) {
             is ProposedAction.ModifyCourseOccurrence ->
                 buildCourseChangeItem(key, action, occurrence, targetPeriods, courseIssue, duplicates, duplicateWarnings)
             is ProposedAction.CreateEvent -> buildCreateEventItem(key, action, duplicates, duplicateWarnings)
             is ProposedAction.CreateTask -> buildCreateTaskItem(key, action, duplicates, duplicateWarnings, zone, receivedAt)
             is ProposedAction.UpdateExisting -> buildUpdateExistingItem(key, action, duplicates, duplicateWarnings, existingTitle, zone)
+        }
+        return if (action.generation == ProposalGeneration.MODEL_GENERATED) {
+            preview.copy(warnings = listOf("候选字段由模型生成，请逐项核对") + preview.warnings)
+        } else {
+            preview
         }
     }
 

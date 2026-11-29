@@ -64,6 +64,17 @@ class InboxActionJsonCodecTest {
     }
 
     @Test
+    fun modelGeneratedTaskPreservesThePreviewWarningAfterDecoding() {
+        val proposed = ProposedAction.CreateTask(
+            title = "提交实验报告", due = null, checklist = emptyList(),
+            confidence = confidence, sourceSpans = listOf(span), generation = ProposalGeneration.MODEL_GENERATED
+        )
+        val restored = roundTrip(proposed)
+        assertEquals(ProposalGeneration.MODEL_GENERATED, restored.generation)
+        assertTrue(InboxApplyPlanner.buildItem("test", restored).warnings.any { it.contains("模型生成") })
+    }
+
+    @Test
     fun createTaskWithoutDueRoundTrips() {
         val action = ProposedAction.CreateTask(
             title = "无截止待办",
