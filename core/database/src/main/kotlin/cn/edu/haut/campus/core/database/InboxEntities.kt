@@ -115,6 +115,9 @@ interface InboxDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertProposalOrAbort(entity: InboxProposalEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertProposalOrIgnore(entity: InboxProposalEntity)
+
     @Query("SELECT * FROM inbox_proposals WHERE id = :proposalId LIMIT 1")
     suspend fun getProposal(proposalId: String): InboxProposalEntity?
 

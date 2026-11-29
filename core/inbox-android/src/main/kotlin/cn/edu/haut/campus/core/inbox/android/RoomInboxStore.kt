@@ -67,9 +67,9 @@ class RoomInboxStore(
     fun observeProposals(itemId: String): Flow<List<InboxProposalView>> =
         dao.observeProposalsForItem(itemId).map { rows -> rows.filter { it.inScope() }.mapNotNull { decodeProposal(it) } }
 
-    suspend fun upsertProposal(entity: InboxProposalEntity) {
+    suspend fun insertProposal(entity: InboxProposalEntity) {
         require(entity.scopeMatches()) { "只能写入本 scope 的收件箱候选" }
-        dao.upsertProposal(entity)
+        dao.insertProposalOrIgnore(entity)
     }
 
     suspend fun deletePendingProposals(itemId: String) {

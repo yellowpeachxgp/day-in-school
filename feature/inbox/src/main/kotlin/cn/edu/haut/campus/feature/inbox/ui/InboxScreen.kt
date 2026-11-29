@@ -200,7 +200,15 @@ private fun InboxDetailContent(
                 if (detail.parseIssueKinds.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "解析提示：" + detail.parseIssueKinds.joinToString("、"),
+                        detail.parseIssueKinds.mapNotNull { kind ->
+                            when (kind) {
+                                "MISSING_REFERENCE_DATE" -> "缺少原消息日期，请补充后重解析"
+                                "MISSING_DATE", "DATE_UNRESOLVED" -> "事项日期待核对"
+                                "COURSE_NOT_MATCHED" -> "课程指代待核对"
+                                "TIME_NOT_FOUND" -> "事项钟点待核对"
+                                else -> null
+                            }
+                        }.distinct().joinToString("、"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -212,7 +220,7 @@ private fun InboxDetailContent(
         // 参考日期修正（缺少日期依据时要求补充——C09）
         Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                Text("参考日期（「明天/本周五」等相对日期按此推算）", style = MaterialTheme.typography.labelMedium)
+                Text("原消息日期（「明天」等相对日期的依据）", style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
@@ -225,7 +233,7 @@ private fun InboxDetailContent(
                     Spacer(Modifier.widthIn(min = 8.dp))
                     OutlinedButton(
                         onClick = { onAction(InboxUiAction.ReparseWithReferenceDate) },
-                        enabled = !detail.reparseInFlight
+                        enabled = !detail.reparseInFlight && detail.proposals.none { it.applying }
                     ) {
                         Text(if (detail.reparseInFlight) "解析中…" else "重解析")
                     }
@@ -243,7 +251,7 @@ private fun InboxDetailContent(
             )
         }
         detail.proposals.forEach { proposal ->
-            ProposalCard(proposal, onAction)
+            ProposalCard(proposal, detail.reparseInFlight, onAction)
             Spacer(Modifier.height(10.dp))
         }
 
@@ -256,7 +264,11 @@ private fun InboxDetailContent(
 }
 
 @Composable
-private fun ProposalCard(proposal: InboxProposalUiModel, onAction: (InboxUiAction) -> Unit) {
+private fun ProposalCard(
+    proposal: InboxProposalUiModel,
+    reparseInFlight: Boolean,
+    onAction: (InboxUiAction) -> Unit
+) {
     Card(shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -300,7 +312,7 @@ private fun ProposalCard(proposal: InboxProposalUiModel, onAction: (InboxUiActio
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { onAction(InboxUiAction.ConfirmProposal(proposal.proposalId, proposal.confirmation)) },
-                        enabled = proposal.applicable && !proposal.applying && !proposal.previewUpdating,
+                        enabled = proposal.applicable && !proposal.applying && !proposal.previewUpdating && !reparseInFlight,
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text(when {

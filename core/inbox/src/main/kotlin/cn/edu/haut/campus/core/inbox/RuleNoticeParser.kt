@@ -44,6 +44,13 @@ class RuleNoticeParser(
 
     fun parseReport(input: ExtractedText, ctx: ParseContext): RuleParseReport {
         val dates = resolveDates(input, ctx)
+        val unanchored = dates.filter { it.status == DateResolutionStatus.MISSING_REFERENCE }
+        if (unanchored.isNotEmpty()) {
+            return RuleParseReport(emptyList(), listOf(ParseIssue(
+                ParseIssueKind.MISSING_REFERENCE_DATE, "原消息日期缺失，无法确定相对日期",
+                unanchored.mapNotNull { it.span }
+            )))
+        }
         val outcomes = rules.map { it.parse(input, ctx, dates) }
         val mergedActions = suppressCancellationCoveredByReschedule(outcomes.flatMap { it.actions })
         val mergedIssues = outcomes.flatMap { it.issues }.distinct()
@@ -54,7 +61,8 @@ class RuleNoticeParser(
         return if (dateResolver is ChineseRelativeDateResolver) {
             dateResolver.resolveAll(input.plainText, ctx.referenceDate, ctx.term)
         } else {
-            val single = dateResolver.resolve(input.plainText, ctx.referenceDate, ctx.term)
+            val reference = ctx.referenceDate ?: return emptyList()
+            val single = dateResolver.resolve(input.plainText, reference, ctx.term)
             if (single.span == null) emptyList() else listOf(single)
         }
     }

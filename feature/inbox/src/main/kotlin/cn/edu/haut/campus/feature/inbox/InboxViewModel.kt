@@ -70,7 +70,7 @@ class InboxViewModel(
                                 .atZone(ZoneId.systemDefault()).toLocalDateTime().format(dateTimeLabel),
                             proposalCount = proposals.size,
                             pendingCount = pending,
-                            referenceDateMissing = row.referenceDateIso == null,
+                            referenceDateMissing = "MISSING_REFERENCE_DATE" in parseIssueKinds(row.parserError),
                             parseFailed = row.status == "PARSE_FAILED",
                             parserErrorKind = row.parserError
                         )
@@ -235,6 +235,7 @@ class InboxViewModel(
         val detail = mutableState.value.detail ?: return
         val raw = detail.referenceDateEdit.trim()
         val date = runCatching { LocalDate.parse(raw) }.getOrNull()
+        if (detail.reparseInFlight || detail.proposals.any { it.applying }) return
         if (date == null) {
             mutableState.update { it.copy(message = "参考日期格式应为 yyyy-MM-dd") }
             return
@@ -243,21 +244,32 @@ class InboxViewModel(
             state.detail?.let { state.copy(detail = it.copy(reparseInFlight = true)) } ?: state
         }
         viewModelScope.launch {
-            val outcome = runCatching { runtime.ingest.reparse(detail.itemId, date) }
-                .getOrElse { InboxIngestOutcome.Rejected("reparse-crash") }
+            val outcome = try {
+                runtime.ingest.reparse(detail.itemId, date)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                InboxIngestOutcome.Rejected("reparse-crash")
+            }
+            val item = store.getItem(detail.itemId)
             val message = when (outcome) {
                 is InboxIngestOutcome.Created -> "已按新参考日期重新解析，生成 " + outcome.proposalCount + " 条候选"
                 is InboxIngestOutcome.ParseFailed -> "重新解析未得到可执行候选；请核对原文或日期"
                 is InboxIngestOutcome.Duplicate -> "内容重复"
                 is InboxIngestOutcome.Rejected -> when (outcome.reasonKind) {
-                    "already-applied" -> "已有候选应用，不能重解析"
+                    "item-final" -> "通知已经应用或忽略"
+                    "session-changed" -> "身份已切换，本次重解析已取消"
                     else -> "无法重新解析：" + outcome.reasonKind
                 }
             }
             mutableState.update { state ->
-                state.detail?.let {
+                state.detail?.takeIf { it.itemId == detail.itemId }?.let {
                     state.copy(
-                        detail = it.copy(reparseInFlight = false, referenceDateIso = date.toString()),
+                        detail = it.copy(
+                            reparseInFlight = false,
+                            referenceDateIso = item?.referenceDateIso,
+                            parseIssueKinds = parseIssueKinds(item?.parserError)
+                        ),
                         message = message
                     )
                 } ?: state.copy(message = message)

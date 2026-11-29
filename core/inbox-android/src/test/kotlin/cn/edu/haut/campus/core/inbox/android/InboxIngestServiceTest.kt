@@ -64,7 +64,6 @@ class InboxIngestServiceTest {
     private fun newService(): InboxIngestService {
         val store = RoomInboxStore(database, scope)
         return InboxIngestService(
-            database = database,
             repository = null,
             store = store,
             blobStore = VaultBlobStore(database),
@@ -99,7 +98,9 @@ class InboxIngestServiceTest {
     @Test
     fun ingestCancellationTextCreatesPendingItemAndProposal() = runBlocking {
         val service = newService()
-        val outcome = service.ingestText("高等数学本周五第3-4节停课，请同学们留意后续安排", InboxOrigin.SHARE_SHEET)
+        val outcome = service.ingestText(
+            "消息日期：2026-11-25\n高等数学本周五第3-4节停课，请同学们留意后续安排", InboxOrigin.SHARE_SHEET
+        )
         assertTrue(outcome is InboxIngestOutcome.Created)
         val created = outcome as InboxIngestOutcome.Created
         assertEquals(1, created.proposalCount)
@@ -126,8 +127,8 @@ class InboxIngestServiceTest {
     @Test
     fun identicalTextSharesCollapseIntoSingleItem() = runBlocking {
         val service = newService()
-        val first = service.ingestText("高等数学本周五第3-4节停课", InboxOrigin.SHARE_SHEET)
-        val second = service.ingestText("高等数学本周五第3-4节停课", InboxOrigin.CLIPBOARD)
+        val first = service.ingestText("高等数学2026-11-27第3-4节停课", InboxOrigin.SHARE_SHEET)
+        val second = service.ingestText("高等数学2026-11-27第3-4节停课", InboxOrigin.CLIPBOARD)
         assertTrue(first is InboxIngestOutcome.Created)
         assertTrue(second is InboxIngestOutcome.Duplicate)
         assertEquals((first as InboxIngestOutcome.Created).itemId, (second as InboxIngestOutcome.Duplicate).itemId)
@@ -138,7 +139,7 @@ class InboxIngestServiceTest {
     @Test
     fun nonActionableTextBecomesParseFailedButKeepsOriginal() = runBlocking {
         val service = newService()
-        val outcome = service.ingestText("今天中午食堂二楼的麻辣烫特别好吃", InboxOrigin.SHARE_SHEET)
+        val outcome = service.ingestText("食堂二楼的麻辣烫特别好吃", InboxOrigin.SHARE_SHEET)
         assertTrue(outcome is InboxIngestOutcome.ParseFailed)
         val failed = outcome as InboxIngestOutcome.ParseFailed
         val store = RoomInboxStore(database, scope)
@@ -149,6 +150,25 @@ class InboxIngestServiceTest {
         assertTrue(item.parserError!!.contains("no-action"))
         assertTrue(!item.parserError!!.contains("麻辣烫"))
         Unit
+    }
+
+    @Test
+    fun relativeDateRequiresOriginalMessageDateBeforeGeneratingCandidate() = runBlocking {
+        val service = newService()
+        val raw = "\uFEFF高等数学明天第3-4节停课"
+        val missing = service.ingestText(raw, InboxOrigin.SHARE_SHEET) as InboxIngestOutcome.ParseFailed
+        assertEquals("date-basis-missing", missing.reasonKind)
+        val store = RoomInboxStore(database, scope)
+        val item = checkNotNull(store.getItem(missing.itemId))
+        assertEquals(null, item.referenceDateIso)
+        assertTrue(item.parserError.orEmpty().contains("MISSING_REFERENCE_DATE"))
+        assertTrue(store.getProposals(item.id).isEmpty())
+        val originalId = InboxIngestService.decodeStringList(item.originalBlobIdsJson).single()
+        assertEquals(raw, VaultBlobStore(database).get(originalId, scope)?.content()?.toString(Charsets.UTF_8))
+        val result = service.reparse(item.id, LocalDate.of(2026, 11, 29))
+        assertTrue(result is InboxIngestOutcome.Created)
+        val action = store.getProposals(item.id).single().action as ProposedAction.ModifyCourseOccurrence
+        assertEquals(LocalDate.of(2026, 11, 30), action.date)
     }
 
     @Test
@@ -175,7 +195,7 @@ class InboxIngestServiceTest {
     @Test
     fun observeItemsFiltersToScope() = runBlocking {
         val service = newService()
-        service.ingestText("高等数学本周五第3-4节停课", InboxOrigin.SHARE_SHEET)
+        service.ingestText("高等数学2026-11-27第3-4节停课", InboxOrigin.SHARE_SHEET)
         val store = RoomInboxStore(database, scope)
         val items = store.observeItems().first()
         assertEquals(1, items.size)

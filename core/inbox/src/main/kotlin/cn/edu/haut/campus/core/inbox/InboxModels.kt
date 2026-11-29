@@ -66,7 +66,7 @@ data class InboxCourseCandidate(
 /** 规则/AI 解析器共享上下文。provenance 描述用户提供的通知原件，不代表解析结果已被校方确认。 */
 data class ParseContext(
     val scope: SchoolAccountScope,
-    val referenceDate: LocalDate,
+    val referenceDate: LocalDate?,
     val term: TermContext,
     val zone: ZoneId,
     val provenance: DataProvenance,
@@ -199,6 +199,7 @@ interface NoticeFingerprinter {
 }
 
 enum class ParseIssueKind {
+    MISSING_REFERENCE_DATE,
     MISSING_DATE,
     DATE_UNRESOLVED,
     COURSE_NOT_MATCHED,

@@ -8,7 +8,9 @@ import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.database.inboxDatabase
 import cn.edu.haut.campus.core.database.inboxEntityWritePort
 import cn.edu.haut.campus.core.database.inboxScope
+import cn.edu.haut.campus.core.inbox.ChineseRelativeDateResolver
 import cn.edu.haut.campus.core.inbox.InboxOrigin
+import cn.edu.haut.campus.core.inbox.ParseIssueKind
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import cn.edu.haut.campus.core.vault.EntityWriter
@@ -42,15 +44,15 @@ class InboxRuntime private constructor(
     )
 
     private val occurrenceResolver = InboxOccurrenceResolver(repository)
-    private val sessions = AccountSessionCoordinator.getInstance(appContext)
+    private val sessionGuard = InboxSessionGuard(AccountSessionCoordinator.getInstance(appContext), session)
 
     val ingest: InboxIngestService = InboxIngestService(
-        database = database,
         repository = repository,
         store = store,
         blobStore = blobStore,
         extractionAdapter = extractionAdapter,
         scope = scope,
+        sessionGuard = sessionGuard,
         clock = clockFn
     )
 
@@ -71,11 +73,17 @@ class InboxRuntime private constructor(
         personalEventStore = personalEventStore,
         scope = scope,
         withCurrentSession = { block -> withCurrentSession(block) },
+        missingDateBasis = { item ->
+            item.referenceDateIso == null && (
+                item.parserError?.contains(ParseIssueKind.MISSING_REFERENCE_DATE.name) == true ||
+                    loadExtractedText(item, blobStore, scope)?.let(ChineseRelativeDateResolver::requiresReferenceDate) != false
+                )
+        },
         clock = clockFn
     )
 
     suspend fun <T> withCurrentSession(block: suspend () -> T): T? =
-        sessions.withActiveSession(session.profileId, session.generation) { block() }
+        sessionGuard.run(block)
 
     /** 抽取适配始终可构造；OCR 模型缺失/校验失败在首次抽取时以 extraction-failed 体现，不连网降级。 */
     val extractionAvailable: Boolean get() = true
@@ -89,8 +97,7 @@ class InboxRuntime private constructor(
     /** 详情页原文对照用的完整抽取文本；只读 extraction blob，不含原件二进制。 */
     suspend fun extractedTextForItem(itemId: String): String? {
         val item = store.getItem(itemId) ?: return null
-        val blobId = item.extractionBlobId ?: return null
-        return blobStore.get(blobId, scope)?.content()?.toString(Charsets.UTF_8)
+        return loadExtractedText(item, blobStore, scope)
     }
 
     /** 原件 blob 的 mime 清单，用于详情页说明原件类型（图片/PDF/文本）。 */
@@ -118,4 +125,17 @@ class InboxRuntime private constructor(
             synchronized(this) { instance = null }
         }
     }
+}
+
+
+internal class InboxSessionGuard(
+    private val sessions: AccountSessionCoordinator,
+    private val expected: ActiveSession
+) {
+    fun isCurrent(): Boolean = sessions.currentSnapshot() == expected
+
+    suspend fun <T> run(block: suspend () -> T): T? =
+        sessions.withActiveSession(expected.profileId, expected.generation) { active ->
+            if (active == expected) block() else null
+        }
 }

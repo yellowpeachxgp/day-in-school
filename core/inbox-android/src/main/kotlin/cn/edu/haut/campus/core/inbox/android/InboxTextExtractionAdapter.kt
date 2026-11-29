@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.inbox.ExtractedTextLine
 import cn.edu.haut.campus.core.inbox.TextExtractor
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.StoredBlobRef
+import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.textextract.ImageExtractionRequest
 import cn.edu.haut.campus.core.textextract.PdfExtractionRequest
 import cn.edu.haut.campus.core.textextract.TextExtractErrorKind
@@ -42,18 +43,22 @@ class InboxTextExtractionAdapter(
         require(blob.scope == scope) { "只能抽取本 scope 的收件箱原件" }
         val stored = blobStore.get(blob.blobId, scope)
             ?: throw TextExtractionException(TextExtractErrorKind.INVALID_INPUT, "原件 blob 不存在或不在本 scope")
-        val bytes = stored.content()
-        val extractionContext = TextExtractionContext(scope = scope, sourceRecordId = blob.blobId)
+        return extractBytes(stored.content(), blob.mimeType, blob.sha256)
+    }
+
+    /** 分享切号时可在原件提交前取消，抽取结果仍带同一内容摘要。 */
+    internal suspend fun extractBytes(bytes: ByteArray, mimeType: String, hash: String = Digests.sha256Hex(bytes)): ExtractedText {
+        val extractionContext = TextExtractionContext(scope = scope, sourceRecordId = hash)
         val engine = engine()
         val result = when {
-            blob.mimeType == "application/pdf" -> engine.extractPdf(
+            mimeType == "application/pdf" -> engine.extractPdf(
                 PdfExtractionRequest(pdfBytes = bytes, context = extractionContext)
             )
-            blob.mimeType.startsWith("image/") -> engine.extractImage(
+            mimeType.startsWith("image/") -> engine.extractImage(
                 ImageExtractionRequest(
                     image = bytes.decodeArgbImage(),
                     context = extractionContext,
-                    sourceHashSha256 = blob.sha256
+                    sourceHashSha256 = hash
                 )
             )
             else -> throw TextExtractionException(

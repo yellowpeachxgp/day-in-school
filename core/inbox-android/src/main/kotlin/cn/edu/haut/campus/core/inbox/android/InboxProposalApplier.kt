@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.core.inbox.android
 
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.InboxItemEntity
 import cn.edu.haut.campus.core.inbox.ApplyPreviewItem
 import cn.edu.haut.campus.core.inbox.InboxActionEditor
 import cn.edu.haut.campus.core.inbox.InboxApplyPlanner
@@ -55,6 +56,7 @@ class InboxProposalApplier internal constructor(
     private val personalEventStore: RoomPersonalEventStore?,
     private val scope: SchoolAccountScope,
     private val withCurrentSession: suspend (suspend () -> InboxApplyItemResult) -> InboxApplyItemResult?,
+    private val missingDateBasis: suspend (InboxItemEntity) -> Boolean,
     private val clock: () -> Instant = Instant::now
 ) {
     suspend fun previewForProposal(proposal: InboxProposalView, edits: Map<String, String>): InboxConfirmation {
@@ -63,7 +65,14 @@ class InboxProposalApplier internal constructor(
             check(store.getProposal(proposal.entity.id) == proposal && proposal.status == InboxProposalStatus.PENDING) {
                 "候选已变化，请查看最新预览"
             }
-            InboxConfirmation(proposal, prepare(proposal.entity.id, action))
+            val item = checkNotNull(store.getItem(proposal.entity.inboxItemId))
+            val plan = prepare(proposal.entity.id, action)
+            InboxConfirmation(proposal, if (missingDateBasis(item)) {
+                plan.copy(preview = plan.preview.copy(blockingIssues = plan.preview.blockingIssues +
+                    "缺少原消息日期，请补充后重新解析"))
+            } else {
+                plan
+            })
         }
     }
 
@@ -88,7 +97,7 @@ class InboxProposalApplier internal constructor(
         if (proposal == null || proposal != confirmed.proposal || proposal.status != InboxProposalStatus.PENDING ||
             item?.status != InboxItemStatus.PENDING.name
         ) return rejected(id, "proposal-changed")
-        if (!plan.preview.applicable) return rejected(id, "blocking-issues")
+        if (missingDateBasis(item) || !plan.preview.applicable) return rejected(id, "blocking-issues")
 
         // 同一业务结果的并发确认可以关联赢家的回执。发现回执后不会触发业务写入。
         val previewedRefs = plan.preview.duplicateAppliedRefs
