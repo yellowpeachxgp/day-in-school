@@ -249,25 +249,34 @@ class LegacyWidgetRoborazziTest {
                 AppWidgetProviderInfo.RESIZE_BOTH,
                 parser.getAttributeIntValue(namespace, "resizeMode", 0)
             )
-            fun dimension(name: String) = parser.getAttributeValue(namespace, name).removeSuffix("dp").toInt()
-            dimension("minResizeWidth") to dimension("minResizeHeight")
+            val sizes = context.resources.obtainAttributes(
+                parser, intArrayOf(android.R.attr.minResizeWidth, android.R.attr.minResizeHeight)
+            )
+            try {
+                val density = context.resources.displayMetrics.density
+                (sizes.getDimensionPixelSize(0, -1) / density).toInt() to
+                    (sizes.getDimensionPixelSize(1, -1) / density).toInt()
+            } finally {
+                sizes.recycle()
+            }
         }
     }
 
     private fun View.inspectLabels(vararg ids: Int) {
         for (id in ids) {
             val label = findViewById<TextView>(id)
-            val layout = requireNotNull(label.layout)
+            val layout = label.layout
             val visible = Rect()
             label.getLocalVisibleRect(visible)
-            val textWidth = (0 until layout.lineCount).maxOf { layout.getLineMax(it) }
-            val omitted = (0 until layout.lineCount).sumOf { layout.getEllipsisCount(it) }
+            val lines = 0 until (layout?.lineCount ?: 0)
+            val textWidth = lines.maxOfOrNull { layout!!.getLineMax(it) } ?: 0f
+            val omitted = lines.sumOf { layout!!.getEllipsisCount(it) }
             val contentWidth = label.width - label.compoundPaddingLeft - label.compoundPaddingRight
             val contentHeight = label.height - label.compoundPaddingTop - label.compoundPaddingBottom
             println(
                 "R0-7 文字 ${resources.getResourceEntryName(id)} 内容=${label.text} " +
                     "视图=${label.width}×${label.height} 可见=${visible.width()}×${visible.height()} " +
-                    "文字区=${contentWidth}×${contentHeight} 排版=${textWidth}×${layout.height} 省略=$omitted"
+                    "文字区=${contentWidth}×${contentHeight} 排版=${textWidth}×${layout?.height ?: 0} 省略=$omitted"
             )
         }
     }
