@@ -18,6 +18,8 @@ import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.model.CampusCommunityCloudCatalog
+import cn.edu.haut.campus.core.reminder.ReminderCoordinator
+import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
 import java.io.IOException
 import java.net.Proxy
 import java.net.ProxySelector
@@ -53,7 +55,20 @@ class CourseSandboxAppNavigationTest {
             override fun connectFailed(uri: URI, address: SocketAddress, error: IOException) = Unit
         })
         try {
-            val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+            val context = RuntimeEnvironment.getApplication()
+            val sessions = AccountSessionCoordinator.getInstance(context)
+            // 保留真实导航依赖的本地绑定，同时避免运行无关的后台任务。
+            sessions.registerLifecycleHook(
+                key = "sandbox_navigation_test",
+                beforeSwitch = {
+                    ReminderCoordinator.deactivateCurrent()
+                    FocusCoordinator.deactivateCurrent()
+                },
+                afterSwitch = { active ->
+                    ReminderCoordinator.bind(context, active)
+                    FocusCoordinator.bind(context, active)
+                }
+            )
             val first = local {
                 val active = sessions.initialize()
                 prepareProfile(active)
