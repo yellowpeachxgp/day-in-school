@@ -28,7 +28,7 @@ import cn.edu.haut.campus.feature.map.state.rememberMapScreenAssembly
 import cn.edu.haut.campus.feature.map.ui.CampusMapScreenContent
 
 /**
- * 校园地图 Route：保持原公开入口签名不变，只负责装配状态、权限/生命周期与一次性平台 effect。
+ * 校园地图 Route。initialClassroomQuery 接收教室搜索词或校园图的校区/楼宇引用。
  */
 @Composable
 fun CampusMapScreen(

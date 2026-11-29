@@ -142,6 +142,34 @@ class FlowRunnerTest {
     }
 
     @Test
+    fun material_completion_and_notes_round_trip_through_flow_runner() = runTest {
+        val store = InMemoryGuideProgressStore()
+        val runner = FlowRunner(store, clock)
+        runner.start(GuideTestFixtures.scope, pack, "student-certificate")
+
+        var state = runner.setMaterialCompleted(GuideTestFixtures.scope, pack, "student-certificate", 0, true)
+        state = runner.setMaterialNote(GuideTestFixtures.scope, pack, "student-certificate", 1, "照片月底到期")
+
+        assertEquals(setOf(0), state.snapshot.completedMaterials.keys)
+        assertEquals(mapOf(1 to "照片月底到期"), state.snapshot.materialNotes)
+
+        val restored = runner.restore(GuideTestFixtures.scope, pack, "student-certificate")
+        assertTrue(restored is GuideRestoreResult.Restored)
+        val restoredState = (restored as GuideRestoreResult.Restored).state
+        assertEquals(setOf(0), restoredState.snapshot.completedMaterials.keys)
+        assertEquals("照片月底到期", restoredState.snapshot.materialNotes[1])
+
+        state = runner.setMaterialCompleted(GuideTestFixtures.scope, pack, "student-certificate", 0, false)
+        state = runner.setMaterialNote(GuideTestFixtures.scope, pack, "student-certificate", 1, " ")
+        assertTrue(state.snapshot.completedMaterials.isEmpty())
+        assertTrue(state.snapshot.materialNotes.isEmpty())
+
+        assertFailsWithSuspend<GuideOperationException> {
+            runner.setMaterialCompleted(GuideTestFixtures.scope, pack, "student-certificate", 99, true)
+        }
+    }
+
+    @Test
     fun off_path_schedule_is_pruned_once_replacement_path_becomes_complete() = runTest {
         val store = InMemoryGuideProgressStore()
         val runner = FlowRunner(store, clock)
