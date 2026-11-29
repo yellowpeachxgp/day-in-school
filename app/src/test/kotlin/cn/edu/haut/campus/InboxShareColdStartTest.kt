@@ -6,9 +6,17 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.platform.InfiniteAnimationPolicy
+import androidx.compose.ui.platform.WindowRecomposerFactory
+import androidx.compose.ui.platform.WindowRecomposerPolicy
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.lifecycle.ViewModel
@@ -53,6 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -424,7 +433,7 @@ class InboxShareColdStartTest {
         })
         val wiper = active.repository.profileDataWiper
         try {
-            launchOrdinaryInbox { active }.use { route ->
+            withOrdinaryInbox({ active }) { route ->
                 route.requireText(OLD_NOTICE, 10_000)
                 assertTrue(route.clickText(OLD_NOTICE))
                 route.requireText("原文与候选对照")
@@ -457,7 +466,7 @@ class InboxShareColdStartTest {
         assertTrue(hasCompletedOnboarding(restored))
         assertEquals(1, inboxCount(restored))
         assertEquals(1, originalCount(restored))
-        launchOrdinaryInbox { restored }.use { route ->
+        withOrdinaryInbox({ restored }) { route ->
             assertOrdinaryInboxClosed(route)
             await(background.async { restored.repository.profileDataWiper.wipeAllPersonalData() })
             assertFalse(hasCompletedOnboarding(restored))
@@ -644,10 +653,10 @@ class InboxShareColdStartTest {
             assertTrue(await(background.async { wiper.configuredAccessChanges.first() }))
 
             // 暂停读取阶段走真实 ViewModel 动作，返回列表后再安装同一状态驱动的页面。
-            ComposeSemanticsHarness.launch {
+            withInboxPage(content = {
                 val state by viewModel.uiState.collectAsState()
                 MaterialTheme { InboxScreen(state = state, onAction = viewModel::dispatch) }
-            }.use { route ->
+            }) { route ->
                 route.requireText(OLD_NOTICE, 10_000)
                 route.requireNoText("原文与候选对照")
                 assertFalse(beforeRoom.isCompleted)
@@ -685,7 +694,7 @@ class InboxShareColdStartTest {
         val active = configuredOfflineSession()
         seedOrdinaryNotice(active, OLD_NOTICE)
         val wiper = active.repository.profileDataWiper
-        launchOrdinaryInbox { active }.use { route ->
+        withOrdinaryInbox({ active }) { route ->
             route.requireText(OLD_NOTICE, 10_000)
             val roomLock = lockWiper(active, "bookingPlanStateMutex")
             val wipe = background.async { wiper.wipeAllPersonalData() }
@@ -707,7 +716,7 @@ class InboxShareColdStartTest {
         assertEquals(1, inboxCount(restored))
         assertEquals(1, originalCount(restored))
         val shown = mutableStateOf(restored)
-        launchOrdinaryInbox { shown.value }.use { route ->
+        withOrdinaryInbox({ shown.value }) { route ->
             assertOrdinaryInboxClosed(route)
             val other = await(background.async {
                 val profile = sessions.createOfflineProfile(restored.school, "合成正常收件箱身份")
@@ -720,8 +729,31 @@ class InboxShareColdStartTest {
         }
     }
 
-    private fun launchOrdinaryInbox(active: () -> ActiveSession): ComposeSemanticsHarness =
-        ComposeSemanticsHarness.launch { MaterialTheme { InboxRoute(active(), onBack = {}) } }
+    private fun withOrdinaryInbox(active: () -> ActiveSession, block: (ComposeSemanticsHarness) -> Unit) {
+        withInboxPage({ MaterialTheme { InboxRoute(active(), onBack = {}) } }, block)
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+    private fun withInboxPage(content: @Composable () -> Unit, block: (ComposeSemanticsHarness) -> Unit) {
+        // 语义断言保留真实页面及其状态变化。合成窗口只停住进度指示器等无限动画。
+        val infiniteAnimationPolicy = object : InfiniteAnimationPolicy {
+            override suspend fun <R> onInfiniteOperation(block: suspend () -> R): R = awaitCancellation()
+        }
+        var recomposer: Recomposer? = null
+        val factory = WindowRecomposerFactory { root ->
+            root.createLifecycleAwareWindowRecomposer(infiniteAnimationPolicy).also { recomposer = it }
+        }
+        try {
+            WindowRecomposerPolicy.withFactory(factory) {
+                ComposeSemanticsHarness.launch(content)
+            }.use(block)
+        } finally {
+            recomposer?.let { window ->
+                window.cancel()
+                await(background.async { window.join() })
+            }
+        }
+    }
 
     private fun assertOrdinaryInboxClosed(route: ComposeSemanticsHarness) {
         route.requireText("当前身份尚未就绪，暂时无法打开收件箱", 10_000)
