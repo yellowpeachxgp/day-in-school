@@ -2,8 +2,15 @@ package cn.edu.haut.campus.feature.search.state
 
 sealed interface GlobalSearchUiEffect {
     data object NavigateBack : GlobalSearchUiEffect
-    data class NavigateToTimetable(val courseId: String) : GlobalSearchUiEffect
-    data object NavigateToGrades : GlobalSearchUiEffect
-    data object NavigateToToday : GlobalSearchUiEffect
-    data class NavigateToKnowledge(val materialId: String, val pageIndex: Int?) : GlobalSearchUiEffect
+    sealed interface ResultNavigation : GlobalSearchUiEffect {
+        val searchGeneration: Long
+    }
+    data class NavigateToTimetable(val courseId: String, override val searchGeneration: Long) : ResultNavigation
+    data class NavigateToGrades(override val searchGeneration: Long) : ResultNavigation
+    data class NavigateToToday(override val searchGeneration: Long) : ResultNavigation
+    data class NavigateToKnowledge(
+        val materialId: String,
+        val pageIndex: Int?,
+        override val searchGeneration: Long,
+    ) : ResultNavigation
 }

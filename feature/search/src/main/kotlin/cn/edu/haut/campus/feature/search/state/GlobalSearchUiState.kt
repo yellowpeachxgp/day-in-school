@@ -59,6 +59,7 @@ data class GlobalSearchHitUi(
     val canNavigate: Boolean,
     val navigationHint: String,
     val pageIndex: Int?,
+    val searchGeneration: Long = 0,
 )
 
 @Immutable
@@ -75,14 +76,19 @@ data class EntityHistoryEntryUi(
     val canRevert: Boolean,
 )
 
+/** 对话框凭证按实例领取，同一变更重新打开确认时也会生成新的凭证。 */
+@Immutable
+class RevertConfirmation internal constructor(val changeId: Long, val drawerGeneration: Long)
+
 @Immutable
 data class EntityHistoryDrawerUi(
     val hit: GlobalSearchHitUi,
     val loading: Boolean = true,
     val entries: List<EntityHistoryEntryUi> = emptyList(),
     val errorMessage: String? = null,
-    val pendingRevertChangeId: Long? = null,
+    val pendingRevert: RevertConfirmation? = null,
     val reverting: Boolean = false,
+    val generation: Long = 0,
 )
 
 @Immutable
@@ -118,6 +124,7 @@ data class GlobalSearchUiState(
     val canBrowseDeleted: Boolean = false,
     val deletedHistory: DeletedSearchHistoryUi? = null,
     val hideGradeScores: Boolean = false,
+    val searchGeneration: Long = 0,
 ) {
     fun inputs(): GlobalSearchInputs = GlobalSearchInputs(query, typeFilter, termInput, timeFilter)
 }

@@ -13,6 +13,7 @@ import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.json.JsonValue
+import cn.edu.haut.campus.core.timeline.examStartAt
 import java.time.Instant
 import java.time.ZoneId
 
@@ -127,7 +128,15 @@ class RoomSearchIndex(
             } else {
                 null
             }
-            val buckets = scanClassifiedCandidates(sql, units, q.hideGradeScores, schedule)
+            val exams = if (q.types.isEmpty() || EntityType.EXAM in q.types) {
+                database.campusDao().getExamSchedulesSnapshot().associate { row ->
+                    val exam = row.toDomain()
+                    row.id to ExamSearchTime(exam.examStartAt(scheduleZone), exam.startTime == null)
+                }
+            } else {
+                emptyMap()
+            }
+            val buckets = scanClassifiedCandidates(sql, units, q, schedule, exams)
             val totalCount = buckets.sumOf { it.size }
             val window = buckets.asSequence().flatten().withIndex()
                 .filter { (position, candidate) -> q.after?.let(candidate::isAfter) ?: (position >= q.offset) }
@@ -141,6 +150,7 @@ class RoomSearchIndex(
                     when {
                         candidate.courseEvidence != null ->
                             it.copy(termId = candidate.courseEvidence.termId, at = candidate.courseEvidence.at)
+                        it.type == EntityType.EXAM -> it.copy(at = candidate.examTime?.anchor)
                         q.hideGradeScores && it.type == EntityType.GRADE_ATTEMPT -> it.copy(body = "")
                         else -> it
                     }
@@ -151,6 +161,7 @@ class RoomSearchIndex(
                     channel = candidate.primaryChannel,
                     updatedAt = Instant.ofEpochMilli(row.updatedAtEpochMs),
                     matchedChannels = candidate.matchedChannels,
+                    examDateOnly = candidate.examTime?.dateOnly == true,
                 )
             }
             val next = selected.lastOrNull()?.takeIf { window.size > q.limit }
@@ -213,16 +224,19 @@ class RoomSearchIndex(
     private fun scanClassifiedCandidates(
         sql: SearchSql,
         units: List<FieldQueryUnit>,
-        hideGradeScores: Boolean,
+        query: SearchQuery,
         schedule: CourseSearchSchedule?,
+        exams: Map<String, ExamSearchTime>,
     ): List<MutableList<ClassifiedCandidate>> {
         val buckets = Array(SearchHitChannel.entries.size) { mutableListOf<ClassifiedCandidate>() }
         database.openHelper.writableDatabase.query(sql.selectSql, bindArgs(sql.args)).use { cursor ->
             while (cursor.moveToNext()) {
                 val type = cursor.getString(5)
+                val examTime = if (type == EntityType.EXAM.name) exams[cursor.getString(7)] else null
+                if (type == EntityType.EXAM.name && !query.containsTime(examTime?.anchor)) continue
                 val match = classifyHit(
                     title = cursor.getString(1),
-                    body = if (hideGradeScores && type == EntityType.GRADE_ATTEMPT.name) "" else cursor.getString(2),
+                    body = if (query.hideGradeScores && type == EntityType.GRADE_ATTEMPT.name) "" else cursor.getString(2),
                     code = if (cursor.isNull(3)) null else cursor.getString(3),
                     aliasesJson = cursor.getString(4),
                     units = units,
@@ -239,6 +253,7 @@ class RoomSearchIndex(
                 }
                 buckets[match.primaryChannel.ordinal] += ClassifiedCandidate(
                     courseEvidence = courseEvidence,
+                    examTime = examTime,
                     rowId = cursor.getLong(0),
                     updatedAtEpochMs = cursor.getLong(6),
                     primaryChannel = match.primaryChannel,
@@ -306,11 +321,11 @@ class RoomSearchIndex(
             args += termId
         }
         query.atFrom?.let { atFrom ->
-            fromWhere.append(" AND (search_docs.entityType = 'COURSE' OR search_docs.atEpochMs >= ?)")
+            fromWhere.append(" AND (search_docs.entityType IN ('COURSE', 'EXAM') OR search_docs.atEpochMs >= ?)")
             args += atFrom.toEpochMilli()
         }
         query.atToExclusive?.let { atToExclusive ->
-            fromWhere.append(" AND (search_docs.entityType = 'COURSE' OR search_docs.atEpochMs < ?)")
+            fromWhere.append(" AND (search_docs.entityType IN ('COURSE', 'EXAM') OR search_docs.atEpochMs < ?)")
             args += atToExclusive.toEpochMilli()
         }
         // bm25/matchinfo 在 Android FTS4/Robolectric 组合中不是可移植能力（实测 no such function）。
@@ -547,6 +562,7 @@ class RoomSearchIndex(
         val primaryChannel: SearchHitChannel,
         val matchedChannels: Set<SearchHitChannel>,
         val courseEvidence: CourseSearchEvidence?,
+        val examTime: ExamSearchTime?,
     ) {
         fun isAfter(cursor: SearchCursor): Boolean = when {
             primaryChannel != cursor.channel -> primaryChannel.ordinal > cursor.channel.ordinal
@@ -554,6 +570,8 @@ class RoomSearchIndex(
             else -> rowId > cursor.rowId
         }
     }
+
+    private data class ExamSearchTime(val anchor: Instant?, val dateOnly: Boolean)
 
     private data class ChannelMatch(
         val primaryChannel: SearchHitChannel,

@@ -459,6 +459,9 @@ class RoomSearchIndexTest {
         val at = Instant.parse("2026-01-10T09:00:00Z")
         index.upsert(document("course-term", EntityType.COURSE, "离散数学", "李老师", termId = "2025-2026-1", at = at))
         index.upsert(document("course-other-term", EntityType.COURSE, "离散数学", "王老师", termId = "2024-2025-2", at = at))
+        database.campusDao().upsertExamSchedules(listOf(
+            examRow("exam-term", "2026-01-10", "17:00", term = "2025-2026-1")
+        ))
         index.upsert(document("exam-term", EntityType.EXAM, "离散数学考试", "W111", termId = "2025-2026-1", at = at))
         index.upsert(document("event-no-time", EntityType.PERSONAL_EVENT, "离散数学复习", "个人日程", termId = "2025-2026-1", at = null))
 
@@ -480,6 +483,33 @@ class RoomSearchIndexTest {
         )
         assertEquals(listOf("course-term", "exam-term").sorted(), timed.hits.map { it.document.ref.id }.sorted())
         assertEquals(2, timed.totalCount)
+    }
+
+    @Test
+    fun examSearchUsesScheduledStartRatherThanLegacySyncTimestamp() = runBlocking {
+        val synced = clockNow
+        val nextWeek = examRow("scheduled-exam", "2026-01-09", "14:30")
+        val dateOnly = examRow("date-only-exam", "2026-01-10", null)
+        val unknown = examRow("unknown-exam", null, "14:30")
+        val rows = listOf(nextWeek, dateOnly, unknown)
+        database.campusDao().upsertExamSchedules(rows)
+        rows.forEach { row ->
+            // 旧索引尚未回填，共用的同步时间不能变成考试日期。
+            index.upsert(document(row.id, EntityType.EXAM, row.courseName, row.rawRoom, termId = row.termId, at = synced))
+        }
+        val examQuery = SearchQuery(scope, "离散", types = setOf(EntityType.EXAM))
+        val syncDay = examQuery.copy(
+            atFrom = Instant.parse("2026-01-02T00:00:00Z"),
+            atToExclusive = Instant.parse("2026-01-03T00:00:00Z"),
+        )
+        assertEquals(0, index.query(scope, syncDay).totalCount)
+        val upcoming = index.query(scope, examQuery.copy(atFrom = synced)).hits.associateBy { it.document.ref.id }
+        assertEquals(setOf(nextWeek.id, dateOnly.id), upcoming.keys)
+        assertEquals(Instant.parse("2026-01-09T06:30:00Z"), upcoming.getValue(nextWeek.id).document.at)
+        assertFalse(upcoming.getValue(nextWeek.id).examDateOnly)
+        assertEquals(Instant.parse("2026-01-09T16:00:00Z"), upcoming.getValue(dateOnly.id).document.at)
+        assertTrue(upcoming.getValue(dateOnly.id).examDateOnly)
+        assertNull(index.query(scope, examQuery).hits.single { it.document.ref.id == unknown.id }.document.at)
     }
 
     @Test
@@ -608,6 +638,14 @@ class RoomSearchIndexTest {
         assertEquals("", masked.document.body)
         assertFalse(masked.snippet.contains("93"))
     }
+
+    private fun examRow(id: String, date: String?, start: String?, term: String = "fixture-term") = ExamScheduleEntity(
+        id = id, termId = term, courseCode = "TEST101", courseName = "离散数学考试",
+        examBatchName = "期末", examStageLabel = "", examFormat = "", rawTimeText = "",
+        examDateIso = date, startTimeIso = start, endTimeIso = null, rawRoom = "W111",
+        seatNumber = null, campusName = "合成校区", isRetake = false,
+        syncedAtEpochMilli = clockNow.toEpochMilli(), originTermId = null,
+    )
 
     private fun document(
         id: String,

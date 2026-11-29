@@ -17,7 +17,7 @@ sealed interface GlobalSearchUiAction {
     data object DismissDeletedHistory : GlobalSearchUiAction
     data class DeletedHistoryClicked(val ref: EntityRef) : GlobalSearchUiAction
     data object HistoryDismissed : GlobalSearchUiAction
-    data class RevertRequested(val changeId: Long) : GlobalSearchUiAction
-    data object RevertCancelled : GlobalSearchUiAction
-    data object RevertConfirmed : GlobalSearchUiAction
+    data class RevertRequested(val changeId: Long, val drawerGeneration: Long) : GlobalSearchUiAction
+    data class RevertCancelled(val confirmation: RevertConfirmation) : GlobalSearchUiAction
+    data class RevertConfirmed(val confirmation: RevertConfirmation) : GlobalSearchUiAction
 }

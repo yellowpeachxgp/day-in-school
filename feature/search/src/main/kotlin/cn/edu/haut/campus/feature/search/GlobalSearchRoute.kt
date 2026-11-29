@@ -59,17 +59,20 @@ fun GlobalSearchRoute(
     LaunchedEffect(viewModel, hideGradeScores) { viewModel.setGradePrivacyEnabled(hideGradeScores) }
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
+            if (effect is GlobalSearchUiEffect.ResultNavigation &&
+                !viewModel.isCurrentSearchGeneration(effect.searchGeneration)
+            ) return@collect
             when (effect) {
                 GlobalSearchUiEffect.NavigateBack -> back()
                 is GlobalSearchUiEffect.NavigateToTimetable -> {
                     saveInputs(viewModel.uiState.value.inputs())
                     timetable(effect.courseId)
                 }
-                GlobalSearchUiEffect.NavigateToGrades -> {
+                is GlobalSearchUiEffect.NavigateToGrades -> {
                     saveInputs(viewModel.uiState.value.inputs())
                     grades()
                 }
-                GlobalSearchUiEffect.NavigateToToday -> {
+                is GlobalSearchUiEffect.NavigateToToday -> {
                     saveInputs(viewModel.uiState.value.inputs())
                     today()
                 }

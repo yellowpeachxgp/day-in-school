@@ -172,10 +172,10 @@ fun GlobalSearchScreen(
         }
     }
 
-    val pendingRevert = state.history?.pendingRevertChangeId
+    val pendingRevert = state.history?.pendingRevert
     if (pendingRevert != null) {
         AlertDialog(
-            onDismissRequest = { onAction(GlobalSearchUiAction.RevertCancelled) },
+            onDismissRequest = { onAction(GlobalSearchUiAction.RevertCancelled(pendingRevert)) },
             title = { Text("撤销这条变更？") },
             text = {
                 Text(
@@ -184,10 +184,10 @@ fun GlobalSearchScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { onAction(GlobalSearchUiAction.RevertConfirmed) }) { Text("确认撤销") }
+                TextButton(onClick = { onAction(GlobalSearchUiAction.RevertConfirmed(pendingRevert)) }) { Text("确认撤销") }
             },
             dismissButton = {
-                TextButton(onClick = { onAction(GlobalSearchUiAction.RevertCancelled) }) { Text("取消") }
+                TextButton(onClick = { onAction(GlobalSearchUiAction.RevertCancelled(pendingRevert)) }) { Text("取消") }
             },
         )
     }
@@ -430,7 +430,11 @@ private fun EntityHistoryDrawer(
                 title = "暂无 journal 记录",
                 subtitle = "该实体还没有可审计变更；后续同步、用户操作、自动化或恢复会出现在这里。",
             )
-            else -> drawer.entries.forEach { entry -> HistoryEntryCard(entry, drawer.reverting, onAction) }
+            else -> drawer.entries.forEach { entry ->
+                HistoryEntryCard(entry, drawer.reverting) {
+                    onAction(GlobalSearchUiAction.RevertRequested(entry.changeId, drawer.generation))
+                }
+            }
         }
         Spacer(Modifier.height(20.dp))
     }
@@ -440,7 +444,7 @@ private fun EntityHistoryDrawer(
 private fun HistoryEntryCard(
     entry: EntityHistoryEntryUi,
     reverting: Boolean,
-    onAction: (GlobalSearchUiAction) -> Unit,
+    onRevert: () -> Unit,
 ) {
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -471,7 +475,7 @@ private fun HistoryEntryCard(
             SnapshotExcerpt("after", entry.afterExcerpt)
             if (entry.canRevert) {
                 OutlinedButton(
-                    onClick = { onAction(GlobalSearchUiAction.RevertRequested(entry.changeId)) },
+                    onClick = onRevert,
                     enabled = !reverting,
                 ) {
                     Text(if (reverting) "正在撤销…" else "撤销此变更")

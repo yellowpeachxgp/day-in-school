@@ -28,6 +28,7 @@ import cn.edu.haut.campus.feature.search.state.GlobalSearchStatus
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiAction
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiEffect
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiState
+import cn.edu.haut.campus.feature.search.state.RevertConfirmation
 import cn.edu.haut.campus.feature.search.state.SearchHitDestination
 import cn.edu.haut.campus.feature.search.state.SearchTimeFilter
 import java.time.Clock
@@ -88,6 +89,7 @@ class GlobalSearchViewModel(
     private var searchJob: Job? = null
     private var activeQuery: SearchQuery? = null
     private var nextCursor: SearchCursor? = null
+    private val historyLock = Any()
     private var historyJob: Job? = null
     private var historyRevision = 0L
     private var deletedHistoryJob: Job? = null
@@ -126,17 +128,7 @@ class GlobalSearchViewModel(
         if (current.hideGradeScores == enabled) return
         closeHistory()
         closeDeletedHistory()
-        mutableState.update {
-            it.copy(
-                hideGradeScores = enabled,
-                status = if (it.query.isBlank()) GlobalSearchStatus.EMPTY else GlobalSearchStatus.LOADING,
-                results = emptyList(),
-                totalCount = 0,
-                notice = null,
-                errorMessage = null,
-            )
-        }
-        scheduleSearch(debounce = false)
+        scheduleSearch(debounce = false) { it.copy(hideGradeScores = enabled, notice = null) }
         if (current.deletedHistory != null) showDeletedHistory()
     }
 
@@ -144,23 +136,15 @@ class GlobalSearchViewModel(
         when (action) {
             GlobalSearchUiAction.BackClicked -> emit(GlobalSearchUiEffect.NavigateBack)
             GlobalSearchUiAction.RetryClicked -> scheduleSearch(debounce = false)
-            is GlobalSearchUiAction.QueryChanged -> {
-                mutableState.update { it.copy(query = action.value.take(512), errorMessage = null) }
-                scheduleSearch(debounce = true)
-            }
+            is GlobalSearchUiAction.QueryChanged ->
+                scheduleSearch(debounce = true) { it.copy(query = action.value.take(512)) }
             GlobalSearchUiAction.SearchSubmitted -> scheduleSearch(debounce = false)
-            is GlobalSearchUiAction.TypeFilterSelected -> {
-                mutableState.update { it.copy(typeFilter = action.filter, errorMessage = null) }
-                if (mutableState.value.query.isNotBlank()) scheduleSearch(debounce = false)
-            }
-            is GlobalSearchUiAction.TermInputChanged -> {
-                mutableState.update { it.copy(termInput = action.value.take(256), errorMessage = null) }
-                if (mutableState.value.query.isNotBlank()) scheduleSearch(debounce = true)
-            }
-            is GlobalSearchUiAction.TimeFilterSelected -> {
-                mutableState.update { it.copy(timeFilter = action.filter, errorMessage = null) }
-                if (mutableState.value.query.isNotBlank()) scheduleSearch(debounce = false)
-            }
+            is GlobalSearchUiAction.TypeFilterSelected ->
+                scheduleSearch(debounce = false) { it.copy(typeFilter = action.filter) }
+            is GlobalSearchUiAction.TermInputChanged ->
+                scheduleSearch(debounce = true) { it.copy(termInput = action.value.take(256)) }
+            is GlobalSearchUiAction.TimeFilterSelected ->
+                scheduleSearch(debounce = false) { it.copy(timeFilter = action.filter) }
             GlobalSearchUiAction.LoadMoreClicked -> loadMore()
             is GlobalSearchUiAction.ResultHistoryClicked -> discoveredHit(action.hit)?.let(::openHistory)
             is GlobalSearchUiAction.ResultLocateClicked -> discoveredHit(action.hit)?.let(::locate)
@@ -172,25 +156,52 @@ class GlobalSearchViewModel(
                     ?.let(::openHistory)
             }
             GlobalSearchUiAction.HistoryDismissed -> closeHistory()
-            is GlobalSearchUiAction.RevertRequested -> updateHistory(historyRevision) {
-                if (!it.reverting && action.changeId !in revertingChanges &&
+            is GlobalSearchUiAction.RevertRequested -> updateHistory(action.drawerGeneration) {
+                if (!it.reverting && it.pendingRevert == null && action.changeId !in revertingChanges &&
                     it.entries.any { entry -> entry.changeId == action.changeId && entry.canRevert }
-                ) it.copy(pendingRevertChangeId = action.changeId, errorMessage = null) else it
+                ) {
+                    it.copy(
+                        pendingRevert = RevertConfirmation(action.changeId, action.drawerGeneration),
+                        errorMessage = null,
+                    )
+                } else {
+                    it
+                }
             }
-            GlobalSearchUiAction.RevertCancelled -> updateHistory(historyRevision) { it.copy(pendingRevertChangeId = null) }
-            GlobalSearchUiAction.RevertConfirmed -> revertPendingChange()
+            is GlobalSearchUiAction.RevertCancelled -> updateHistory(action.confirmation.drawerGeneration) {
+                if (it.pendingRevert === action.confirmation) it.copy(pendingRevert = null) else it
+            }
+            is GlobalSearchUiAction.RevertConfirmed -> revertPendingChange(action.confirmation)
         }
     }
 
-    private fun scheduleSearch(debounce: Boolean) {
+    private fun scheduleSearch(
+        debounce: Boolean,
+        editInputs: (GlobalSearchUiState) -> GlobalSearchUiState = { it },
+    ) {
         searchJob?.cancel()
-        // 查询或筛选改变时立即作废旧游标，包括防抖等待期间。
         activeQuery = null
         nextCursor = null
-        mutableState.update { it.copy(nextOffset = null, loadingMore = false) }
+        // 条件与世代在同一次状态更新中切换；防抖和查询排队期间旧卡片也没有操作权。
+        mutableState.update { state ->
+            val next = editInputs(state)
+            val searching = next.query.isNotBlank()
+            next.copy(
+                status = if (searching) GlobalSearchStatus.LOADING else GlobalSearchStatus.EMPTY,
+                searchGeneration = state.searchGeneration + 1,
+                results = emptyList(),
+                totalCount = 0,
+                nextOffset = null,
+                searching = searching,
+                loadingMore = false,
+                errorMessage = null,
+            )
+        }
+        val next = mutableState.value
+        if (!next.searching) return
         searchJob = viewModelScope.launch {
             if (debounce) delay(SEARCH_DEBOUNCE_MS)
-            performSearch()
+            performSearch(next.searchGeneration)
         }
     }
 
@@ -201,27 +212,18 @@ class GlobalSearchViewModel(
         if (state.loadingMore || state.searching) return
         searchJob?.cancel()
         val continuation = query.copy(offset = offset, after = nextCursor)
-        searchJob = viewModelScope.launch { performSearch(continuation) }
+        searchJob = viewModelScope.launch { performSearch(state.searchGeneration, continuation) }
     }
 
-    private suspend fun performSearch(continuation: SearchQuery? = null) {
+    internal fun isCurrentSearchGeneration(generation: Long): Boolean =
+        mutableState.value.searchGeneration == generation
+
+    private suspend fun performSearch(generation: Long, continuation: SearchQuery? = null) {
         val reset = continuation == null
         val state = mutableState.value
+        if (state.searchGeneration != generation) return
         val text = state.query.trim()
-        if (text.isBlank()) {
-            mutableState.update {
-                it.copy(
-                    status = GlobalSearchStatus.EMPTY,
-                    results = emptyList(),
-                    totalCount = 0,
-                    nextOffset = null,
-                    searching = false,
-                    loadingMore = false,
-                    errorMessage = null,
-                )
-            }
-            return
-        }
+        if (text.isBlank()) return
         mutableState.update {
             it.copy(
                 status = if (reset) GlobalSearchStatus.LOADING else it.status,
@@ -239,9 +241,10 @@ class GlobalSearchViewModel(
                     campusSearch.query(scope, query)
                 }
                 queried to queried.hits.filter { it.document.ref.scope == scope }
-                    .map { hit -> hit.toUi(query.hideGradeScores) }
+                    .map { hit -> hit.toUi(query.hideGradeScores, generation) }
             }
             currentCoroutineContext().ensureActive()
+            if (!isCurrentSearchGeneration(generation)) return
             activeQuery = query
             nextCursor = page.nextCursor
             mutableState.update { current ->
@@ -277,6 +280,8 @@ class GlobalSearchViewModel(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
+            currentCoroutineContext().ensureActive()
+            if (!isCurrentSearchGeneration(generation)) return
             mutableState.update {
                 it.copy(
                     status = if (error is IllegalArgumentException) GlobalSearchStatus.ERROR_TERMINAL else GlobalSearchStatus.ERROR_RETRYABLE,
@@ -308,19 +313,24 @@ class GlobalSearchViewModel(
         )
     }
 
-    private fun discoveredHit(hit: GlobalSearchHitUi): GlobalSearchHitUi? =
-        mutableState.value.results.firstOrNull { it.key == hit.key && it.ref == hit.ref && it.ref.scope == scope }
+    private fun discoveredHit(hit: GlobalSearchHitUi): GlobalSearchHitUi? {
+        val state = mutableState.value
+        if (hit.searchGeneration != state.searchGeneration) return null
+        return state.results.firstOrNull {
+            it.searchGeneration == hit.searchGeneration && it.key == hit.key && it.ref == hit.ref && it.ref.scope == scope
+        }
+    }
 
     private fun locate(hit: GlobalSearchHitUi) {
         when (hit.destination) {
-            SearchHitDestination.TIMETABLE -> emit(GlobalSearchUiEffect.NavigateToTimetable(hit.ref.id))
-            SearchHitDestination.GRADES -> emit(GlobalSearchUiEffect.NavigateToGrades)
-            SearchHitDestination.TODAY -> emit(GlobalSearchUiEffect.NavigateToToday)
+            SearchHitDestination.TIMETABLE -> emit(GlobalSearchUiEffect.NavigateToTimetable(hit.ref.id, hit.searchGeneration))
+            SearchHitDestination.GRADES -> emit(GlobalSearchUiEffect.NavigateToGrades(hit.searchGeneration))
+            SearchHitDestination.TODAY -> emit(GlobalSearchUiEffect.NavigateToToday(hit.searchGeneration))
             SearchHitDestination.KNOWLEDGE -> {
                 if (hit.ref.type == EntityType.COURSE_MATERIAL_PAGE && hit.pageIndex == null) {
                     mutableState.update { it.copy(notice = hit.navigationHint) }
                 } else if (knowledgeNavigationAvailable) {
-                    emit(GlobalSearchUiEffect.NavigateToKnowledge(knowledgeMaterialId(hit), hit.pageIndex))
+                    emit(GlobalSearchUiEffect.NavigateToKnowledge(knowledgeMaterialId(hit), hit.pageIndex, hit.searchGeneration))
                 } else {
                     mutableState.update {
                         it.copy(notice = "资料查看器尚未接入宿主导航；结果已标出资料与页码，变更历史仍可查看")
@@ -401,7 +411,7 @@ class GlobalSearchViewModel(
         )
     }
 
-    private fun openHistory(hit: GlobalSearchHitUi) {
+    private fun openHistory(hit: GlobalSearchHitUi) = synchronized(historyLock) {
         historyJob?.cancel()
         val revision = ++historyRevision
         val hideGradeScores = mutableState.value.hideGradeScores
@@ -411,15 +421,16 @@ class GlobalSearchViewModel(
                 it.copy(
                     history = EntityHistoryDrawerUi(
                         hit = hit,
+                        generation = revision,
                         loading = false,
                         errorMessage = "Vault journal 未装配，无法读取实体变更历史",
                     )
                 )
             }
-            return
+            return@synchronized
         }
         val historyRef = journalRefFor(hit)
-        mutableState.update { it.copy(history = EntityHistoryDrawerUi(hit = hit)) }
+        mutableState.update { it.copy(history = EntityHistoryDrawerUi(hit = hit, generation = revision)) }
         historyJob = viewModelScope.launch {
             try {
                 journal.history(historyRef)
@@ -450,22 +461,26 @@ class GlobalSearchViewModel(
         }
     }
 
-    private fun closeHistory() {
+    private fun closeHistory() = synchronized(historyLock) {
         historyRevision++
         historyJob?.cancel()
         historyJob = null
         mutableState.update { it.copy(history = null) }
     }
 
-    private fun revertPendingChange() {
-        val history = mutableState.value.history ?: return
-        val changeId = history.pendingRevertChangeId ?: return
+    private fun revertPendingChange(confirmation: RevertConfirmation) {
         val journal = changeJournal ?: return
-        if (history.reverting || history.hit.ref.scope != scope) return
-        if (history.entries.none { it.changeId == changeId && it.canRevert }) return
-        if (!revertingChanges.add(changeId)) return
-        val revision = historyRevision
-        updateHistory(revision) { it.copy(pendingRevertChangeId = null, reverting = true, errorMessage = null) }
+        val changeId = confirmation.changeId
+        val revision = confirmation.drawerGeneration
+        synchronized(historyLock) {
+            val history = mutableState.value.history ?: return
+            if (history.generation != revision || history.pendingRevert !== confirmation) return
+            if (history.reverting || history.hit.ref.scope != scope) return
+            if (history.entries.none { it.changeId == changeId && it.canRevert }) return
+            if (!revertingChanges.add(changeId)) return
+            // 核验并领取对话框凭证与发布撤销中状态处于同一临界区。
+            updateHistory(revision) { it.copy(pendingRevert = null, reverting = true, errorMessage = null) }
+        }
         viewModelScope.launch {
             try {
                 val result = withContext(workDispatcher) { journal.revert(changeId, Actor.USER) }
@@ -474,10 +489,7 @@ class GlobalSearchViewModel(
                     RevertStatus.ALREADY_REVERTED -> "变更 #" + changeId + "此前已经撤销，未重复写入"
                 }
                 scheduleSearch(debounce = false)
-                if (revision == historyRevision) {
-                    updateHistory(revision) { it.copy(reverting = false, errorMessage = null) }
-                    mutableState.update { it.copy(notice = message) }
-                }
+                updateHistory(revision, notice = message) { it.copy(reverting = false, errorMessage = null) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -488,12 +500,12 @@ class GlobalSearchViewModel(
                     )
                 }
             } finally {
-                revertingChanges.remove(changeId)
+                synchronized(historyLock) { revertingChanges.remove(changeId) }
             }
         }
     }
 
-    private fun SearchHit.toUi(hideGradeScores: Boolean): GlobalSearchHitUi {
+    private fun SearchHit.toUi(hideGradeScores: Boolean, generation: Long): GlobalSearchHitUi {
         val document = document
         val hasBodyEvidence = channel == SearchHitChannel.BODY || SearchHitChannel.BODY in matchedChannels
         val pageIndex = document.facets["pageIndex"]?.toIntOrNull()
@@ -524,6 +536,11 @@ class GlobalSearchViewModel(
             snippet = if (maskedGrade) GRADE_MASK else snippet,
             termLabel = document.termId,
             timeLabel = when {
+                document.type == EntityType.EXAM -> when {
+                    semanticTime == null -> "考试时间待确认"
+                    examDateOnly -> "考试日期 " + semanticTime.atZone(zone).toLocalDate()
+                    else -> "开考 " + formatInstant(semanticTime)
+                }
                 semanticTime == null -> "索引更新 " + formatInstant(updatedAt)
                 document.type == EntityType.COURSE -> "上课 " + formatInstant(semanticTime)
                 document.type == EntityType.PERSONAL_EVENT || document.type == EntityType.TIMELINE_EVENT -> "开始 " + formatInstant(semanticTime)
@@ -543,6 +560,7 @@ class GlobalSearchViewModel(
                 else -> "跳转后可按返回键回到搜索"
             },
             pageIndex = pageIndex,
+            searchGeneration = generation,
         )
     }
 
@@ -598,16 +616,25 @@ class GlobalSearchViewModel(
     private fun errorDescription(error: Throwable, masked: Boolean): String =
         if (masked) "本机数据暂时不可用" else error.message?.takeIf(String::isNotBlank) ?: error::class.simpleName.orEmpty()
 
-    private fun updateHistory(revision: Long, transform: (EntityHistoryDrawerUi) -> EntityHistoryDrawerUi) {
-        if (revision != historyRevision) return
+    private fun updateHistory(
+        revision: Long,
+        notice: String? = null,
+        transform: (EntityHistoryDrawerUi) -> EntityHistoryDrawerUi,
+    ) = synchronized(historyLock) {
         mutableState.update { state ->
             val history = state.history ?: return@update state
-            state.copy(history = transform(history))
+            if (history.generation != revision) return@update state
+            state.copy(history = transform(history), notice = notice ?: state.notice)
         }
     }
 
     private fun emit(effect: GlobalSearchUiEffect) {
-        viewModelScope.launch { mutableEffects.emit(effect) }
+        viewModelScope.launch {
+            if (effect is GlobalSearchUiEffect.ResultNavigation && !isCurrentSearchGeneration(effect.searchGeneration)) {
+                return@launch
+            }
+            mutableEffects.emit(effect)
+        }
     }
 
     private fun formatInstant(instant: Instant): String = DateTimeFormatter

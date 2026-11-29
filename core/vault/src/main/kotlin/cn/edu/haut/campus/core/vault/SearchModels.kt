@@ -99,7 +99,8 @@ data class SearchHit(
     val channel: SearchHitChannel,
     val updatedAt: Instant,
     /** 全部证据字段；多字段同时命中时 channel 只是最高优先级结果，不能用它反证正文未命中。 */
-    val matchedChannels: Set<SearchHitChannel> = emptySet()
+    val matchedChannels: Set<SearchHitChannel> = emptySet(),
+    val examDateOnly: Boolean = false,
 )
 
 /** 排序边界独立于边界行是否还存在，续页时不需要重新查找上一页的最后一条。 */

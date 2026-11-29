@@ -107,5 +107,5 @@ internal class CourseSearchSchedule private constructor(
 private val SearchQuery.hasTimeRange: Boolean
     get() = atFrom != null || atToExclusive != null
 
-private fun SearchQuery.containsTime(at: Instant?): Boolean =
+internal fun SearchQuery.containsTime(at: Instant?): Boolean =
     !hasTimeRange || (at != null && (atFrom == null || at >= atFrom) && (atToExclusive == null || at < atToExclusive))

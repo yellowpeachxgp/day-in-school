@@ -251,15 +251,15 @@ class GlobalSearchViewModelTest {
         assertTrue(entry.changedSummary.contains("/room"))
         assertTrue(entry.canRevert)
 
-        viewModel.dispatch(GlobalSearchUiAction.RevertRequested(7L))
-        assertEquals(7L, viewModel.uiState.value.history?.pendingRevertChangeId)
+        viewModel.requestRevert(7L)
+        assertEquals(7L, viewModel.uiState.value.history?.pendingRevert?.changeId)
         assertEquals(0, journal.revertCalls)
 
-        viewModel.dispatch(GlobalSearchUiAction.RevertConfirmed)
+        viewModel.confirmPendingRevert()
         advanceUntilIdle()
         assertEquals(1, journal.revertCalls)
         assertEquals(7L, journal.revertedChangeId)
-        assertNull(viewModel.uiState.value.history?.pendingRevertChangeId)
+        assertNull(viewModel.uiState.value.history?.pendingRevert?.changeId)
         assertTrue(viewModel.uiState.value.notice?.contains("已按 journal before 快照撤销") == true)
     }
 
@@ -366,7 +366,7 @@ class GlobalSearchViewModelTest {
         viewModel.dispatch(GlobalSearchUiAction.ResultLocateClicked(located))
         runCurrent()
         assertTrue(effect.isCompleted)
-        assertEquals(GlobalSearchUiEffect.NavigateToKnowledge("material-1", 2), effect.await())
+        assertEquals(GlobalSearchUiEffect.NavigateToKnowledge("material-1", 2, located.searchGeneration), effect.await())
     }
 
     @Test
@@ -382,7 +382,7 @@ class GlobalSearchViewModelTest {
         advanceUntilIdle()
 
         assertTrue(effectDeferred.isCompleted)
-        assertEquals(GlobalSearchUiEffect.NavigateToTimetable("course-1"), effectDeferred.getCompleted())
+        assertEquals(GlobalSearchUiEffect.NavigateToTimetable("course-1", hit.searchGeneration), effectDeferred.getCompleted())
     }
 
     @Test
@@ -409,11 +409,11 @@ class GlobalSearchViewModelTest {
         advanceUntilIdle()
         assertEquals(valid, journal.historyRefs.single())
         assertEquals("删除", model.uiState.value.history?.entries?.single()?.opLabel)
-        model.dispatch(GlobalSearchUiAction.RevertRequested(11))
-        assertNull(model.uiState.value.history?.pendingRevertChangeId)
-        model.dispatch(GlobalSearchUiAction.RevertRequested(10))
+        model.requestRevert(11)
+        assertNull(model.uiState.value.history?.pendingRevert?.changeId)
+        model.requestRevert(10)
         assertEquals(0, journal.revertCalls)
-        model.dispatch(GlobalSearchUiAction.RevertConfirmed)
+        model.confirmPendingRevert()
         advanceUntilIdle()
         assertEquals(10L, journal.revertedChangeId)
     }
@@ -436,20 +436,20 @@ class GlobalSearchViewModelTest {
 
         model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(first))
         runCurrent()
-        model.dispatch(GlobalSearchUiAction.RevertRequested(1))
-        model.dispatch(GlobalSearchUiAction.RevertConfirmed)
+        model.requestRevert(1)
+        model.confirmPendingRevert()
         runCurrent()
         assertTrue(model.uiState.value.history!!.reverting)
 
         model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(second))
         runCurrent()
-        model.dispatch(GlobalSearchUiAction.RevertRequested(2))
+        model.requestRevert(2)
         pendingA.complete(RevertResult(RevertStatus.APPLIED, 1, 3))
         advanceUntilIdle()
 
         val drawer = checkNotNull(model.uiState.value.history)
         assertEquals(second.ref, drawer.hit.ref)
-        assertEquals(2L, drawer.pendingRevertChangeId)
+        assertEquals(2L, drawer.pendingRevert?.changeId)
         assertEquals(2L, drawer.entries.single().changeId)
         assertNull(model.uiState.value.notice)
     }
@@ -469,8 +469,8 @@ class GlobalSearchViewModelTest {
         val (first, second) = model.uiState.value.results
         model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(first))
         runCurrent()
-        model.dispatch(GlobalSearchUiAction.RevertRequested(20))
-        model.dispatch(GlobalSearchUiAction.RevertConfirmed)
+        model.requestRevert(20)
+        model.confirmPendingRevert()
         runCurrent()
         model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(second))
         runCurrent()
@@ -543,7 +543,7 @@ class GlobalSearchViewModelTest {
 
         viewModel.dispatch(GlobalSearchUiAction.ResultLocateClicked(found))
         runCurrent()
-        assertEquals(GlobalSearchUiEffect.NavigateToKnowledge("fixture-material", null), effects.await())
+        assertEquals(GlobalSearchUiEffect.NavigateToKnowledge("fixture-material", null, found.searchGeneration), effects.await())
     }
 
     @Test
@@ -578,6 +578,127 @@ class GlobalSearchViewModelTest {
         revertedByChangeId = null,
         eventId = null,
     )
+
+    @Test
+    fun searchChangesInvalidateOldCardsWhileQueuedAndAfterSameIdReturns() = runTest {
+        val changes = listOf(
+            GlobalSearchUiAction.QueryChanged("离散"),
+            GlobalSearchUiAction.TypeFilterSelected(SearchTypeFilter.COURSE),
+            GlobalSearchUiAction.TermInputChanged("synthetic-term"),
+            GlobalSearchUiAction.TimeFilterSelected(SearchTimeFilter.UPCOMING),
+        )
+        for (action in changes) {
+            val search = FakeCampusSearch(listOf(courseHit("same-course")))
+            val journal = FakeChangeJournal()
+            val model = newViewModel(search, journal)
+            model.dispatch(GlobalSearchUiAction.QueryChanged("高数"))
+            advanceUntilIdle()
+            val expiredHit = model.uiState.value.results.single()
+            val result = backgroundScope.async { model.effects.first() }
+            runCurrent()
+
+            val queued = CompletableDeferred<Unit>()
+            val resume = CompletableDeferred<Unit>()
+            search.onQuery = {
+                queued.complete(Unit)
+                resume.await()
+            }
+            // 变更条件前已发出的跳转仍在主线程队列中，不应在新世代消费。
+            model.dispatch(GlobalSearchUiAction.ResultLocateClicked(expiredHit))
+            model.dispatch(action)
+            assertTrue(model.uiState.value.results.isEmpty())
+            model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(expiredHit))
+            model.dispatch(GlobalSearchUiAction.ResultLocateClicked(expiredHit))
+            advanceUntilIdle()
+            assertTrue(queued.isCompleted)
+            assertTrue(journal.historyRefs.isEmpty())
+            assertFalse(result.isCompleted)
+
+            resume.complete(Unit)
+            advanceUntilIdle()
+            val fresh = model.uiState.value.results.single()
+            assertEquals(expiredHit.ref, fresh.ref)
+            assertTrue(expiredHit.searchGeneration != fresh.searchGeneration)
+            model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(expiredHit))
+            model.dispatch(GlobalSearchUiAction.ResultLocateClicked(expiredHit))
+            runCurrent()
+            assertTrue(journal.historyRefs.isEmpty())
+            assertFalse(result.isCompleted)
+
+            model.dispatch(GlobalSearchUiAction.ResultLocateClicked(fresh))
+            runCurrent()
+            assertEquals(GlobalSearchUiEffect.NavigateToTimetable(fresh.ref.id, fresh.searchGeneration), result.await())
+        }
+    }
+
+    @Test
+    fun delayedConfirmOrCancelFromPreviousDrawerCannotConsumeCurrentConfirmation() = runTest {
+        val first = courseHit("revert-first")
+        val second = courseHit("revert-second")
+        val journal = FakeChangeJournal().apply {
+            changes.value = listOf(change(41, first.document.ref), change(42, second.document.ref))
+        }
+        val model = newViewModel(FakeCampusSearch(listOf(first, second)), journal)
+        model.dispatch(GlobalSearchUiAction.QueryChanged("高数"))
+        advanceUntilIdle()
+        val (hitA, hitB) = model.uiState.value.results
+        model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(hitA))
+        advanceUntilIdle()
+        model.requestRevert(41)
+        val confirmationA = checkNotNull(model.uiState.value.history?.pendingRevert)
+        model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(hitB))
+        advanceUntilIdle()
+        model.requestRevert(42)
+        val confirmationB = checkNotNull(model.uiState.value.history?.pendingRevert)
+
+        model.dispatch(GlobalSearchUiAction.RevertConfirmed(confirmationA))
+        model.dispatch(GlobalSearchUiAction.RevertCancelled(confirmationA))
+        runCurrent()
+        assertEquals(0, journal.revertCalls)
+        assertTrue(model.uiState.value.history?.pendingRevert === confirmationB)
+
+        model.dispatch(GlobalSearchUiAction.RevertConfirmed(confirmationB))
+        model.dispatch(GlobalSearchUiAction.RevertConfirmed(confirmationB))
+        advanceUntilIdle()
+        assertEquals(1, journal.revertCalls)
+        assertEquals(42L, journal.revertedChangeId)
+    }
+
+    @Test
+    fun reopeningSameChangeIssuesNewConfirmationWithinSameDrawer() = runTest {
+        val first = courseHit("revert-reopen")
+        val journal = FakeChangeJournal().apply { changes.value = listOf(change(51, first.document.ref)) }
+        val model = newViewModel(FakeCampusSearch(listOf(first)), journal)
+        model.dispatch(GlobalSearchUiAction.QueryChanged("高数"))
+        advanceUntilIdle()
+        model.dispatch(GlobalSearchUiAction.ResultHistoryClicked(model.uiState.value.results.single()))
+        advanceUntilIdle()
+        model.requestRevert(51)
+        val old = checkNotNull(model.uiState.value.history?.pendingRevert)
+        model.dispatch(GlobalSearchUiAction.RevertCancelled(old))
+        assertNull(model.uiState.value.history?.pendingRevert)
+        model.requestRevert(51)
+        val fresh = checkNotNull(model.uiState.value.history?.pendingRevert)
+        assertEquals(old.changeId, fresh.changeId)
+        assertEquals(old.drawerGeneration, fresh.drawerGeneration)
+        model.dispatch(GlobalSearchUiAction.RevertConfirmed(old))
+        model.dispatch(GlobalSearchUiAction.RevertCancelled(old))
+        runCurrent()
+        assertEquals(0, journal.revertCalls)
+        assertTrue(model.uiState.value.history?.pendingRevert === fresh)
+        model.dispatch(GlobalSearchUiAction.RevertConfirmed(fresh))
+        advanceUntilIdle()
+        assertEquals(51L, journal.revertedChangeId)
+    }
+
+    private fun GlobalSearchViewModel.requestRevert(changeId: Long) {
+        val drawer = checkNotNull(uiState.value.history)
+        dispatch(GlobalSearchUiAction.RevertRequested(changeId, drawer.generation))
+    }
+
+    private fun GlobalSearchViewModel.confirmPendingRevert() {
+        dispatch(GlobalSearchUiAction.RevertConfirmed(checkNotNull(uiState.value.history?.pendingRevert)))
+    }
 
     private fun newViewModel(
         search: CampusSearch,
@@ -626,7 +747,7 @@ class GlobalSearchViewModelTest {
     ) : CampusSearch {
         val queries = mutableListOf<SearchQuery>()
         var failure: Throwable? = null
-        var onQuery: (() -> Unit)? = null
+        var onQuery: (suspend () -> Unit)? = null
 
         override suspend fun query(scope: SchoolAccountScope, q: SearchQuery): SearchPage {
             onQuery?.invoke()
