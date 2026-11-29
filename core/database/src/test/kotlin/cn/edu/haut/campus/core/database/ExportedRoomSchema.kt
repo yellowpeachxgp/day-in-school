@@ -6,10 +6,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** 通过提交的 Room 导出重建旧库，包括索引、FTS 同步触发器和 Room 身份记录。 */
-internal class ExportedRoomSchema(val version: Int) {
+internal class ExportedRoomSchema(
+    val version: Int,
+    resourcePath: String = "/cn.edu.haut.campus.core.database.HautDatabase/$version.json"
+) {
     private val schema = JSONObject(
-        checkNotNull(javaClass.getResourceAsStream("/cn.edu.haut.campus.core.database.HautDatabase/$version.json")) {
-            "缺少 Room v$version 导出"
+        checkNotNull(javaClass.getResourceAsStream(resourcePath)) {
+            "缺少 Room v$version 导出 $resourcePath"
         }.bufferedReader().use { it.readText() }
     ).getJSONObject("database")
 

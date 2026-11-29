@@ -35,6 +35,17 @@ class UniversalDatabaseMigrationChainTest {
     fun upgradeFromV6() = verifyUpgrade(6)
 
     @Test
+    fun upgradeFromReleasedV6() {
+        // 来自 v0.14.0（4c49b6d6e8469e0c0bf11eed40aada72229920b3）的 Room 原样导出。
+        val schema = ExportedRoomSchema(6, "/room-migrations/v0.14.0/HautDatabase/6.json")
+        assertEquals("v0.14.0 的 v6 Room 身份", "e43c5b3c29015be5d49f6208930d0c0e", schema.identityHash)
+        val planFields = schema.entities.single { it.getString("tableName") == "library_booking_plans" }
+            .getJSONArray("fields").jsonObjects().map { it.getString("columnName") }
+        assertTrue("发版 v6 原有连抢天数列", planFields.containsAll(listOf("repeatDays", "remainingDays")))
+        verifyUpgrade(schema)
+    }
+
+    @Test
     fun upgradeFromV7() = verifyUpgrade(7)
 
     @Test
@@ -58,16 +69,18 @@ class UniversalDatabaseMigrationChainTest {
     @Test
     fun reopenCurrentV14() = verifyOpen(currentSchema, interruptUpgrade = false)
 
-    private fun verifyUpgrade(start: Int) {
-        val schema = ExportedRoomSchema(start)
+    private fun verifyUpgrade(start: Int) = verifyUpgrade(ExportedRoomSchema(start))
+
+    private fun verifyUpgrade(schema: ExportedRoomSchema) {
         verifyOpen(schema, interruptUpgrade = false)
         verifyOpen(schema, interruptUpgrade = true)
     }
 
     private fun verifyOpen(schema: ExportedRoomSchema, interruptUpgrade: Boolean) {
         val path = if (interruptUpgrade) "回滚恢复" else "首次打开"
-        val label = "v${schema.version} → v${currentSchema.version} $path"
-        val name = "migration-chain-${schema.version}-$interruptUpgrade.db"
+        val source = "v${schema.version}-${schema.identityHash.take(8)}"
+        val label = "$source → v${currentSchema.version} $path"
+        val name = "migration-chain-$source-$interruptUpgrade.db"
         try {
             val before = schema.createDatabase(context, name) { db ->
                 seedRoomMigrationSamples(db, schema)
@@ -171,11 +184,10 @@ class UniversalDatabaseMigrationChainTest {
         // v6 有两个不同的合成云身份，v7 只有一个去空白后的身份。
         val unownedArmedPlan = start == 6 && cloud && row["status"] == "ARMED"
         return row + mapOf(
-            "repeatDays" to if (start == 6) 1L else row.getValue("repeatDays"),
+            "repeatDays" to row.getOrDefault("repeatDays", 1L),
             "remainingDays" to when {
-                unownedArmedPlan || row["status"] == "CONFIRMED" -> 0L
-                start == 6 -> 1L
-                else -> row.getValue("remainingDays")
+                unownedArmedPlan || (start == 6 && row["status"] == "CONFIRMED") -> 0L
+                else -> row.getOrDefault("remainingDays", 1L)
             },
             "status" to if (unownedArmedPlan) "NEEDS_RECONFIRMATION" else row.getValue("status"),
             "ownerCloudUserId" to if (start == 7 && cloud) "合成云身份" else null,

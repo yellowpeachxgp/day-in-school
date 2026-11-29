@@ -17,7 +17,7 @@ internal fun seedRoomMigrationSamples(db: SQLiteDatabase, schema: ExportedRoomSc
         val sql = "INSERT INTO \"$table\" (${columns.joinToString { "\"$it\"" }}) VALUES ($placeholders)"
         val sampleCount = if (table == "library_booking_plans") 3 else 2
         for (sample in 1..sampleCount) {
-            val values = sampleValues(table, schema.version, sample)
+            val values = sampleValues(table, columns, schema.version, sample)
             check(columns.containsAll(values.keys)) { "v${schema.version} 的 $table 夹具列与导出不符" }
             val args = fields.map { field ->
                 val column = field.getString("columnName")
@@ -39,7 +39,7 @@ private fun defaultSample(table: String, field: JSONObject, sample: Int): Any? {
     }
 }
 
-private fun sampleValues(table: String, version: Int, sample: Int): Map<String, Any?> = when (table) {
+private fun sampleValues(table: String, columns: List<String>, version: Int, sample: Int): Map<String, Any?> = when (table) {
     "student_profile" -> mapOf("schoolId" to if (sample == 1) " 合成学号 " else "合成学号")
     "terms" -> mapOf("academicYear" to "2025-2026", "startDateIso" to "2025-09-01", "termNumber" to sample.toLong())
     "courses" -> mapOf("name" to "合成课程 $sample", "teacher" to if (sample == 1) "" else null)
@@ -54,7 +54,7 @@ private fun sampleValues(table: String, version: Int, sample: Int): Map<String, 
     "cloud_identity_binding" -> mapOf(
         "cloudUserId" to if (version == 6) " 合成云身份-$sample " else " 合成云身份 "
     )
-    "library_booking_plans" -> bookingValues(version, sample)
+    "library_booking_plans" -> bookingValues(version, sample, hasRepeatColumns = "repeatDays" in columns)
     "occurrence_overrides" -> buildMap {
         put("termId", sampleText("terms", "id", 1))
         put("courseId", sampleText("courses", "id", 1))
@@ -110,7 +110,7 @@ private fun sampleValues(table: String, version: Int, sample: Int): Map<String, 
     else -> emptyMap()
 }
 
-private fun bookingValues(version: Int, sample: Int): Map<String, Any?> = buildMap {
+private fun bookingValues(version: Int, sample: Int, hasRepeatColumns: Boolean): Map<String, Any?> = buildMap {
     val local = sample == 3
     val status = when (sample) {
         1 -> "ARMED"
@@ -125,9 +125,15 @@ private fun bookingValues(version: Int, sample: Int): Map<String, Any?> = buildM
     put("preferredSeatLabel", "合成座位 $sample")
     put("cloudJobId", if (local) null else "fixture-job-$sample")
     put("externalBookingId", if (sample == 2) "fixture-booking-confirmed" else null)
-    if (version >= 7) {
-        put("repeatDays", 3L)
-        put("remainingDays", if (sample == 2) 0L else 2L)
+    if (hasRepeatColumns) {
+        // 发版 v6 已持久化连抢天数。特意保留一笔已结束但尚有余量的旧记录。
+        put("repeatDays", if (version == 6) 2L + sample else 3L)
+        val remainingDays = when {
+            sample != 2 -> 2L
+            version == 6 -> 1L
+            else -> 0L
+        }
+        put("remainingDays", remainingDays)
     }
     if (version >= 8) {
         put("ownerCloudUserId", if (local) null else "合成已保存云身份")
