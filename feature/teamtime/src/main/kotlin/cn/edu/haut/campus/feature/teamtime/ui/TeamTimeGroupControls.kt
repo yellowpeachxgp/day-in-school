@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.teamtime.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,6 +33,7 @@ import cn.edu.haut.campus.core.community.GroupMemberRole
 import cn.edu.haut.campus.core.community.GroupMemberRoster
 import cn.edu.haut.campus.core.community.GroupMembershipPort
 import cn.edu.haut.campus.core.community.groupMembershipMessage
+import cn.edu.haut.campus.feature.teamtime.teamTimeGroupTypes
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -163,7 +165,7 @@ private fun GroupControlContent(
                                 close()
                                 when (val group = port.joinedGroup(joined.value)) {
                                     is CommunityResult.Success -> {
-                                        if (group.value.type in setOf("study", "project", "club")) {
+                                        if (group.value.type in teamTimeGroupTypes) {
                                             onJoined(group.value.id)
                                         } else {
                                             message = "已加入「" + group.value.name + "」，请到宿舍协作查看"
@@ -277,6 +279,7 @@ private fun GroupControlContent(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun GroupControlCard(
     title: String,
     bringIntoViewKey: MemberChange? = null,

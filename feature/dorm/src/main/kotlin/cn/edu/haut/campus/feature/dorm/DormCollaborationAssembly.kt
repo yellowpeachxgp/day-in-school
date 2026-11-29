@@ -89,10 +89,7 @@ internal object DormCollaborationAssembly {
             groupMembership = initialIdentity?.let { initial ->
                 clientAssembly.client.groupMembership(CommunityCacheIdentity(initial.cloudUserId, initial.generation)) {
                     sessionGeneration != null && repository.sessionGeneration == sessionGeneration &&
-                        identityPort.snapshot()?.let { current ->
-                            current.cloudUserId == initial.cloudUserId && current.generation == initial.generation &&
-                                current.apiBaseUrl == initial.apiBaseUrl
-                        } == true
+                        identityPort.snapshot() == initial
                 }
             },
         )

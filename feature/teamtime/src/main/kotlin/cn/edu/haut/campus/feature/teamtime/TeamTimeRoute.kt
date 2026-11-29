@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.teamtime
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -17,6 +18,15 @@ import cn.edu.haut.campus.feature.teamtime.ui.TeamTimeScreen
 /** 组队找时间装配边界：组合 owner、当前 Profile runtime、ViewModel 与一次性 Effect。 */
 @Composable
 fun TeamTimeRoute(
+    activeSession: ActiveSession,
+    onBack: () -> Unit,
+    onNavigateToCloudLogin: () -> Unit,
+) = key(activeSession) {
+    TeamTimeSessionContent(activeSession, onBack, onNavigateToCloudLogin)
+}
+
+@Composable
+private fun TeamTimeSessionContent(
     activeSession: ActiveSession,
     onBack: () -> Unit,
     onNavigateToCloudLogin: () -> Unit,
@@ -57,7 +67,7 @@ fun TeamTimeRoute(
         groupControls = {
             membership?.let { port ->
                 val groupId = state.groups.firstOrNull {
-                    it.id == state.selectedGroupId && it.type in setOf("study", "project", "club")
+                    it.id == state.selectedGroupId && it.type in teamTimeGroupTypes
                 }?.id
                 TeamTimeGroupControls(
                     port = port,
@@ -71,3 +81,5 @@ fun TeamTimeRoute(
         },
     )
 }
+
+internal val teamTimeGroupTypes = setOf("study", "project", "club")

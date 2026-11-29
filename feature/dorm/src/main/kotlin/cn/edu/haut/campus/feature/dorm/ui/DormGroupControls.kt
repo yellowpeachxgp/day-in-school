@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.dorm.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -163,7 +164,7 @@ private fun GroupControlContent(
                                 close()
                                 when (val group = port.joinedGroup(joined.value)) {
                                     is CommunityResult.Success -> {
-                                        if (group.value.type in setOf("dorm")) {
+                                        if (group.value.type == "dorm") {
                                             onJoined(group.value.id)
                                         } else {
                                             message = "已加入「" + group.value.name + "」，请到组队找时间查看"
@@ -277,6 +278,7 @@ private fun GroupControlContent(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun GroupControlCard(
     title: String,
     bringIntoViewKey: MemberChange? = null,
