@@ -16,6 +16,7 @@ import cn.edu.haut.campus.feature.settings.library.seat.ui.LibrarySeatBookingScr
 import cn.edu.haut.campus.feature.settings.state.rememberSettingsSessionViewModelStoreOwner
 import cn.edu.haut.campus.feature.settings.state.settingsSessionKey
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 
 /** 图书馆选座 Route。repository 为 null 时保持拆分前纯网页选座降级路径。 */
 @Composable
@@ -82,11 +83,18 @@ internal fun LibrarySeatRoute(
     publishedCloudGeneration: StateFlow<Long?>? = null
 ) {
     key(states, actions) {
-        val collected by states.collectAsStateWithLifecycle()
-        val observedGeneration = publishedCloudGeneration?.collectAsStateWithLifecycle()?.value
-        val state = if (publishedCloudGeneration == null ||
-            (collected.planScope?.cloud?.generation == observedGeneration && observedGeneration == publishedCloudGeneration.value)
-        ) collected else collected.copy(planScope = null, planSnapshot = null)
+        val renderStates = remember(states, publishedCloudGeneration) {
+            if (publishedCloudGeneration == null) states
+            else combine(states, publishedCloudGeneration) { candidate, generation ->
+                // 已提交世代与预约状态分别抵达时，只交付两者一致的页面快照。
+                if (generation == publishedCloudGeneration.value && candidate.planScope?.cloud?.generation == generation) {
+                    candidate
+                } else {
+                    candidate.copy(planScope = null, planSnapshot = null)
+                }
+            }
+        }
+        val state by renderStates.collectAsStateWithLifecycle(initialValue = LibrarySeatUiState())
         LibrarySeatBookingScreenContent(
             state = state,
             actions = actions,
