@@ -215,7 +215,7 @@ private fun CourseSelector(state: KnowledgeQaUiState, onAction: (KnowledgeQaUiAc
 }
 
 @Composable
-private fun QaPreviewBlock(
+internal fun QaPreviewBlock(
     preview: KnowledgeQaPreviewUi,
     evidence: List<KnowledgeQaEvidenceUi>,
     sending: Boolean,
@@ -293,7 +293,7 @@ private fun EvidenceSummaryRow(item: KnowledgeQaEvidenceUi) {
 }
 
 @Composable
-private fun QaAnswerBlock(answer: KnowledgeQaAnswerUi) {
+internal fun QaAnswerBlock(answer: KnowledgeQaAnswerUi) {
     var openedSource by remember(answer) { mutableStateOf<KnowledgeQaEvidenceUi?>(null) }
     val sources = answer.evidence.associateBy { it.id }
     XPeachCard(modifier = Modifier.fillMaxWidth()) {

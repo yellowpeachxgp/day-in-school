@@ -35,7 +35,7 @@ object KnowledgeQaPreviewFixtures {
             title = "第五章课件",
             courseName = "线性代数",
             locationLabel = "第 3 页 第 1 行",
-            excerpt = "特征值与特征向量",
+            excerpt = "矩阵的秩与初等变换",
             needsConfirmation = true
         )
     )
@@ -48,7 +48,13 @@ object KnowledgeQaPreviewFixtures {
             KnowledgeQaPreviewMessageUi("系统约束", "逐字摘录引用一条证据，解释单独显示为模型补充。"),
             KnowledgeQaPreviewMessageUi(
                 "用户与资料",
-                "用户问题：矩阵的秩是什么\n[E1] 线代第七周笔记\n可引用原文：${sampleEvidence.first().excerpt}"
+                """
+                    用户问题：矩阵的秩是什么
+                    [E1] 线代第七周笔记，第 1 页第 2 行
+                    可引用原文：${sampleEvidence.first().excerpt}
+                    [E2] 第五章课件，第 3 页第 1 行，待用户确认
+                    仅供参考：${sampleEvidence.last().excerpt}
+                """.trimIndent()
             )
         )
     )
@@ -84,7 +90,7 @@ object KnowledgeQaPreviewFixtures {
         answer = sampleAnswer
     )
 
-    val sendPreview = base.copy(preview = samplePreview, previewEvidence = sampleEvidence.take(1), answer = null)
+    val sendPreview = base.copy(preview = samplePreview, previewEvidence = sampleEvidence, answer = null)
 
     val states: Map<KnowledgeQaStatus, KnowledgeQaUiState> = linkedMapOf(
         KnowledgeQaStatus.LOADING to base.copy(status = KnowledgeQaStatus.LOADING, preview = null, answer = null),
@@ -119,14 +125,20 @@ object KnowledgeQaPreviewFixtures {
 }
 
 @Composable
-internal fun KnowledgeQaPreviewHarness(state: KnowledgeQaUiState) {
+internal fun KnowledgeQaPreviewTheme(content: @Composable () -> Unit) {
     HautCampusTheme(
         darkTheme = false,
         themeMode = "LIGHT",
         uiDesignStyleKey = "FLUTTER_M3",
         dynamicColor = false,
-        themePaletteKey = "HAUT_BLUE"
-    ) {
+        themePaletteKey = "HAUT_BLUE",
+        content = content
+    )
+}
+
+@Composable
+private fun KnowledgeQaPreviewHarness(state: KnowledgeQaUiState) {
+    KnowledgeQaPreviewTheme {
         KnowledgeQaScreen(state = state, onAction = {}, onBack = {})
     }
 }
