@@ -10,10 +10,12 @@ import cn.edu.haut.campus.core.guide.GuideRunStatus
 import cn.edu.haut.campus.core.guide.ProcedurePathEvaluator
 import cn.edu.haut.campus.core.guide.ProcedureRunSnapshot
 import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackItem
 import cn.edu.haut.campus.feature.procedures.state.ProcedureFeedbackDraft
 import cn.edu.haut.campus.feature.procedures.state.ProcedureFeedbackKind
 import cn.edu.haut.campus.feature.procedures.state.ProcedureItemUi
+import cn.edu.haut.campus.feature.procedures.state.ProcedureLinkOpenFailure
 import cn.edu.haut.campus.feature.procedures.state.ProcedureMaterialUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureQuestionUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureQuestionOptionUi
@@ -25,19 +27,28 @@ import cn.edu.haut.campus.feature.procedures.state.ProceduresUiEffect
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiState
 import java.time.Clock
 import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.time.format.ResolverStyle
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -50,9 +61,10 @@ class ProceduresViewModel internal constructor(
     private val flowRunner: FlowRunner,
     private val progressStore: GuideProgressStore,
     private val zone: ZoneId,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = Clock.systemUTC(),
+    dispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val _uiState = MutableStateFlow(ProceduresUiState())
     val uiState = _uiState.asStateFlow()
     private val _effects = MutableSharedFlow<ProceduresUiEffect>(extraBufferCapacity = 8)
@@ -64,12 +76,32 @@ class ProceduresViewModel internal constructor(
 
     init {
         scope.launch {
-            progressStore.observeProcedureRuns(accountScope).collect { runs ->
-                latestRuns = runs
-                render(runs)
-            }
+            progressStore.observeProcedureRuns(accountScope)
+                .combine(observeReviewDate()) { runs, _ -> runs }
+                .catch { error ->
+                    if (error is CancellationException || error !is Exception) throw error
+                    latestRuns = null
+                    _uiState.update {
+                        it.copy(status = ProceduresStatus.ERROR, errorMessage = "无法读取个人办事清单。")
+                    }
+                }
+                .collect { runs ->
+                    latestRuns = runs
+                    render(runs)
+                }
         }
     }
+
+    private fun observeReviewDate() = flow {
+        while (true) {
+            val now = clock.instant()
+            val date = now.atZone(zone).toLocalDate()
+            emit(date)
+            val nextDay = date.plusDays(1).atStartOfDay(zone).toInstant()
+            // 在校区日期跨日时刷新，定期重算以覆盖手动调整系统时间。
+            delay(Duration.between(now, nextDay).toMillis().coerceIn(1L, 60_000L))
+        }
+    }.distinctUntilChanged()
 
     fun onAction(action: ProceduresUiAction) {
         when (action) {
@@ -85,6 +117,7 @@ class ProceduresViewModel internal constructor(
                 _uiState.update { it.copy(branchOnly = !it.branchOnly) }
                 renderLatest()
             }
+            ProceduresUiAction.RefreshFreshness -> renderLatest()
             is ProceduresUiAction.SelectItem -> _uiState.update {
                 it.copy(selectedItemId = if (it.selectedItemId == action.itemId) null else action.itemId)
             }
@@ -125,10 +158,10 @@ class ProceduresViewModel internal constructor(
 
             is ProceduresUiAction.OpenSchedule -> openSchedule(action.itemId, action.stepId)
             is ProceduresUiAction.ScheduleDateTimeChanged -> _uiState.update {
-                it.copy(scheduleDraft = it.scheduleDraft?.copy(dateTimeInput = action.value.take(32)))
+                it.copy(scheduleDraft = it.scheduleDraft?.copy(dateTimeInput = action.value.take(32), errorMessage = null))
             }
             is ProceduresUiAction.ScheduleDurationChanged -> _uiState.update {
-                it.copy(scheduleDraft = it.scheduleDraft?.copy(durationInput = action.value.filter { ch -> ch.isDigit() }.take(5)))
+                it.copy(scheduleDraft = it.scheduleDraft?.copy(durationInput = action.value.filter { ch -> ch.isDigit() }.take(5), errorMessage = null))
             }
             ProceduresUiAction.SubmitSchedule -> submitSchedule()
             ProceduresUiAction.CloseSchedule -> _uiState.update { it.copy(scheduleDraft = null) }
@@ -138,7 +171,15 @@ class ProceduresViewModel internal constructor(
             }
 
             is ProceduresUiAction.OpenMap -> openMap(action.placeRef)
-            is ProceduresUiAction.OpenSource -> emit(ProceduresUiEffect.OpenUrl(action.url))
+            is ProceduresUiAction.OpenSource -> {
+                val sources = guidePackage.itemMetadata[action.itemId]?.sources.orEmpty()
+                if (sources.any { it.url == action.url }) emit(ProceduresUiEffect.OpenUrl(action.url, action.itemId))
+            }
+            is ProceduresUiAction.LinkOpenFailed -> _uiState.update {
+                it.copy(linkOpenFailure = ProcedureLinkOpenFailure(action.url, action.sourceItemId))
+            }
+            ProceduresUiAction.DismissLinkFailure -> _uiState.update { it.copy(linkOpenFailure = null) }
+            ProceduresUiAction.FeedbackOnLinkFailure -> feedbackOnLinkFailure()
 
             is ProceduresUiAction.OpenFeedback -> openFeedback(action.itemId)
             is ProceduresUiAction.FeedbackKindSelected -> _uiState.update {
@@ -157,17 +198,16 @@ class ProceduresViewModel internal constructor(
 
     private fun openSchedule(itemId: String, stepId: String) {
         val item = _uiState.value.items.firstOrNull { it.id == itemId } ?: return
+        if (!item.tracked || item.definitionChanged) return
         val step = item.steps.firstOrNull { it.id == stepId } ?: return
-        val existing = latestRuns.orEmpty().firstOrNull { it.packId == guidePackage.packId && it.itemId == itemId }
-            ?.scheduledSteps?.get(stepId)
         _uiState.update {
             it.copy(
                 scheduleDraft = ProcedureScheduleDraft(
                     itemId = itemId,
                     stepId = stepId,
                     stepTitle = step.title,
-                    dateTimeInput = existing?.startAt?.let { instant -> INPUT_PARSER.withZone(zone).format(instant) }.orEmpty(),
-                    durationInput = existing?.duration?.toMinutes()?.toString().orEmpty()
+                    dateTimeInput = step.scheduledStartAt?.let { instant -> INPUT_PARSER.withZone(zone).format(instant) }.orEmpty(),
+                    durationInput = step.scheduledDurationMinutes?.toString().orEmpty()
                 )
             )
         }
@@ -175,16 +215,12 @@ class ProceduresViewModel internal constructor(
 
     private fun submitSchedule() {
         val draft = _uiState.value.scheduleDraft ?: return
-        val startAt = try {
-            parseDateTime(draft.dateTimeInput)
+        val (startAt, duration) = try {
+            parseDateTime(draft.dateTimeInput) to parseDuration(draft.durationInput)
         } catch (error: IllegalArgumentException) {
-            showNotice(error.message ?: "提醒时间格式不正确")
-            return
-        }
-        val duration = try {
-            parseDuration(draft.durationInput)
-        } catch (error: IllegalArgumentException) {
-            showNotice(error.message ?: "时长不正确")
+            _uiState.update { state ->
+                state.copy(scheduleDraft = state.scheduleDraft?.copy(errorMessage = error.message ?: "提醒时间有误"))
+            }
             return
         }
         launchItemOperation(draft.itemId) {
@@ -199,11 +235,16 @@ class ProceduresViewModel internal constructor(
         if (!DATE_TIME_SHAPE.matches(normalized)) {
             throw IllegalArgumentException("请按 yyyy-MM-dd HH:mm 填写提醒时间")
         }
-        return try {
-            LocalDateTime.parse(normalized, INPUT_PARSER).atZone(zone).toInstant()
+        val localTime = try {
+            LocalDateTime.parse(normalized, INPUT_PARSER)
         } catch (error: DateTimeParseException) {
             throw IllegalArgumentException("提醒时间不是真实存在的日期时间")
         }
+        val offset = zone.rules.getValidOffsets(localTime).firstOrNull()
+        if (localTime.year < 1 || offset == null) {
+            throw IllegalArgumentException("提醒时间不是真实存在的日期时间")
+        }
+        return localTime.toInstant(offset)
     }
 
     private fun parseDuration(raw: String): Duration? {
@@ -226,6 +267,22 @@ class ProceduresViewModel internal constructor(
         val item = _uiState.value.items.firstOrNull { it.id == itemId } ?: return
         _uiState.update {
             it.copy(feedbackDraft = ProcedureFeedbackDraft(itemId = item.id, itemTitle = item.title))
+        }
+    }
+
+    private fun feedbackOnLinkFailure() {
+        val failure = _uiState.value.linkOpenFailure ?: return
+        val item = guidePackage.procedureOrNull(failure.sourceItemId ?: return) ?: return
+        _uiState.update {
+            it.copy(
+                linkOpenFailure = null,
+                feedbackDraft = ProcedureFeedbackDraft(
+                    itemId = item.id,
+                    itemTitle = item.title,
+                    kind = ProcedureFeedbackKind.SOURCE_UNAVAILABLE,
+                    note = ("设备未能打开此来源链接 " + failure.url).take(500)
+                )
+            )
         }
     }
 
@@ -289,9 +346,10 @@ class ProceduresViewModel internal constructor(
 
     private fun render(runs: List<ProcedureRunSnapshot>) {
         try {
-            val relevantRuns = runs.filter { it.packId == guidePackage.packId }
+            val today = clock.instant().atZone(zone).toLocalDate()
+            val relevantRuns = runs.filter { it.scope == accountScope && it.packId == guidePackage.packId }
             val projected = guidePackage.items.filterIsInstance<DisDatapackItem.ProcedureGuide>().map { item ->
-                projectItem(item, relevantRuns.firstOrNull { it.itemId == item.id })
+                projectItem(item, relevantRuns.firstOrNull { it.itemId == item.id }, today)
             }
             val knownItemIds = guidePackage.items.mapTo(hashSetOf()) { it.id }
             val outdated = relevantRuns.count { run ->
@@ -317,7 +375,8 @@ class ProceduresViewModel internal constructor(
 
     private fun projectItem(
         item: DisDatapackItem.ProcedureGuide,
-        snapshot: ProcedureRunSnapshot?
+        snapshot: ProcedureRunSnapshot?,
+        today: LocalDate
     ): ProcedureItemUi {
         var definitionChanged = false
         val evaluation = try {
@@ -355,7 +414,7 @@ class ProceduresViewModel internal constructor(
                 cn.edu.haut.campus.feature.procedures.state.ProcedureContactUi(contact.kind, contact.value, contact.label)
             },
             verificationLevel = metadata.verificationLevel,
-            freshness = metadata.freshness,
+            freshness = if (today.isAfter(metadata.reviewBy)) DataPackFreshness.REVIEW_DUE else DataPackFreshness.CURRENT,
             verifiedAt = metadata.verifiedAt.toString(),
             reviewBy = metadata.reviewBy.toString(),
             sources = metadata.sources,
@@ -495,7 +554,8 @@ class ProceduresViewModel internal constructor(
     companion object {
         private const val CONTRIBUTING_URL = "https://github.com/yellowpeachxgp/day-in-school/blob/main/CONTRIBUTING.md"
         private val DATE_TIME_SHAPE = Regex("^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$")
-        private val INPUT_PARSER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+        private val INPUT_PARSER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT)
 
         fun factory(
             accountScope: SchoolAccountScope,

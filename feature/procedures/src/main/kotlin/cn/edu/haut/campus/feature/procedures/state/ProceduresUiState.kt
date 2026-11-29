@@ -111,8 +111,11 @@ data class ProcedureScheduleDraft(
     val stepId: String,
     val stepTitle: String,
     val dateTimeInput: String = "",
-    val durationInput: String = ""
+    val durationInput: String = "",
+    val errorMessage: String? = null
 )
+
+data class ProcedureLinkOpenFailure(val url: String, val sourceItemId: String?)
 
 enum class ProcedureFeedbackKind(val wireId: String, val label: String) {
     OFFICE_MOVED("office_moved", "窗口/地点搬迁"),
@@ -143,6 +146,7 @@ data class ProceduresUiState(
     val busyItemId: String? = null,
     val scheduleDraft: ProcedureScheduleDraft? = null,
     val feedbackDraft: ProcedureFeedbackDraft? = null,
+    val linkOpenFailure: ProcedureLinkOpenFailure? = null,
     val restartConfirmItemId: String? = null,
     val outdatedProgressCount: Int = 0
 )

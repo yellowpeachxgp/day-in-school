@@ -8,6 +8,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import android.content.ActivityNotFoundException
+import android.content.ContextWrapper
+import android.content.Intent
 import kotlin.coroutines.EmptyCoroutineContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,6 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /** W5-04 组合 owner 回归：profile/generation 改变即换 VM，离开组合立即清理在途工作。 */
@@ -87,7 +91,18 @@ class ProceduresSessionScopeTest {
         assertTrue(route.contains("viewModelStoreOwner = viewModelStoreOwner"))
         assertTrue(route.contains("key = sessionKey"))
         assertTrue(route.contains("viewModel.effects.collect"))
-        assertTrue(route.contains("ProceduresUiEffect.OpenMap -> onNavigateToMap"))
+        assertTrue(route.contains("ProceduresUiEffect.OpenMap -> navigateToMap"))
+    }
+
+    @Test
+    fun missingBrowserReportsOpenFailure() {
+        val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun startActivity(intent: Intent?) {
+                throw ActivityNotFoundException()
+            }
+        }
+
+        assertFalse(openProcedureUrl(context, "https://example.com/source"))
     }
 
     private fun vmOwnerCapture(owner: ProceduresCompositionViewModelStoreOwner): ProceduresCompositionViewModelStoreOwner = owner

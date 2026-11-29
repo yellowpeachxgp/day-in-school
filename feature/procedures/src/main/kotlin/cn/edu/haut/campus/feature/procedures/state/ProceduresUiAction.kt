@@ -5,6 +5,7 @@ sealed interface ProceduresUiAction {
     data class QueryChanged(val value: String) : ProceduresUiAction
     data object TrackedOnlyToggled : ProceduresUiAction
     data object BranchOnlyToggled : ProceduresUiAction
+    data object RefreshFreshness : ProceduresUiAction
     data class SelectItem(val itemId: String?) : ProceduresUiAction
     data class Start(val itemId: String) : ProceduresUiAction
     data class Answer(val itemId: String, val questionId: String, val value: String) : ProceduresUiAction
@@ -24,7 +25,10 @@ sealed interface ProceduresUiAction {
     data class UnscheduleStep(val itemId: String, val stepId: String) : ProceduresUiAction
 
     data class OpenMap(val placeRef: String) : ProceduresUiAction
-    data class OpenSource(val url: String) : ProceduresUiAction
+    data class OpenSource(val itemId: String, val url: String) : ProceduresUiAction
+    data class LinkOpenFailed(val url: String, val sourceItemId: String?) : ProceduresUiAction
+    data object DismissLinkFailure : ProceduresUiAction
+    data object FeedbackOnLinkFailure : ProceduresUiAction
 
     data class OpenFeedback(val itemId: String) : ProceduresUiAction
     data class FeedbackKindSelected(val kind: ProcedureFeedbackKind) : ProceduresUiAction

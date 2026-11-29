@@ -26,18 +26,27 @@ import cn.edu.haut.campus.core.timeline.TimeWindow
 import cn.edu.haut.campus.feature.procedures.state.ProcedureFeedbackKind
 import cn.edu.haut.campus.feature.procedures.state.ProceduresStatus
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiAction
+import cn.edu.haut.campus.feature.procedures.state.ProceduresUiEffect
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -192,6 +201,79 @@ class ProceduresViewModelTest {
             assertTrue(generated.contains("artifact aaaa"))
             assertTrue(generated.contains(source.url))
             assertTrue(generated.contains("没有自动上传"))
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
+    @Test
+    fun failedSourceOpenExposesTheLinkAndOffersLocalFeedback() = runBlocking {
+        val vm = createViewModel(InMemoryGuideProgressStore())
+        try {
+            waitFor { vm.uiState.value.status == ProceduresStatus.READY }
+            val pendingEffect = async(start = CoroutineStart.UNDISPATCHED) { vm.effects.first() }
+            vm.onAction(ProceduresUiAction.OpenSource(item.id, source.url))
+            val effect = withTimeout(3_000) { pendingEffect.await() } as ProceduresUiEffect.OpenUrl
+            vm.onAction(ProceduresUiAction.LinkOpenFailed(effect.url, effect.sourceItemId))
+
+            assertEquals(source.url, vm.uiState.value.linkOpenFailure?.url)
+            assertNull(vm.uiState.value.feedbackDraft)
+            vm.onAction(ProceduresUiAction.FeedbackOnLinkFailure)
+            val draft = requireNotNull(vm.uiState.value.feedbackDraft)
+            assertEquals(ProcedureFeedbackKind.SOURCE_UNAVAILABLE, draft.kind)
+            assertTrue(draft.note.contains(source.url))
+            assertNull(vm.uiState.value.linkOpenFailure)
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun sourceReviewRefreshesAtMidnightInTheSchoolZoneWithoutProgressChanges() = runTest {
+        val start = Instant.parse("2027-05-20T15:59:59Z")
+        val schoolZone = ZoneId.of("Asia/Shanghai")
+        val testClock = object : Clock() {
+            override fun instant(): Instant = start.plusMillis(testScheduler.currentTime)
+            override fun getZone(): ZoneId = schoolZone
+            override fun withZone(zone: ZoneId): Clock = Clock.fixed(instant(), zone)
+        }
+        val store = InMemoryGuideProgressStore()
+        val vm = ProceduresViewModel(scope, pack, FlowRunner(store, testClock), store, schoolZone, testClock, StandardTestDispatcher(testScheduler))
+        try {
+            runCurrent()
+            assertEquals(DataPackFreshness.CURRENT, vm.uiState.value.items.single().freshness)
+
+            advanceTimeBy(1_000)
+            runCurrent()
+
+            assertEquals(DataPackFreshness.REVIEW_DUE, vm.uiState.value.items.single().freshness)
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
+    @Test
+    fun impossibleDatesAreShownInScheduleDialogAndNeverSaved() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val vm = createViewModel(store)
+        try {
+            waitFor { vm.uiState.value.status == ProceduresStatus.READY }
+            vm.onAction(ProceduresUiAction.Start(item.id))
+            waitFor { vm.uiState.value.items.single().tracked }
+            vm.onAction(ProceduresUiAction.OpenSchedule(item.id, "confirm-scope"))
+
+            for (text in listOf("2026-02-30 09:00", "2027-02-29 09:00", "2028-02-29 24:00")) {
+                vm.onAction(ProceduresUiAction.ScheduleDateTimeChanged(text))
+                vm.onAction(ProceduresUiAction.SubmitSchedule)
+                assertNotNull(vm.uiState.value.scheduleDraft?.errorMessage)
+                assertTrue(requireNotNull(store.loadProcedureRun(scope, pack.packId, item.id)).scheduledSteps.isEmpty())
+            }
+            vm.onAction(ProceduresUiAction.ScheduleDateTimeChanged("2028-02-29 09:00"))
+            vm.onAction(ProceduresUiAction.SubmitSchedule)
+            waitFor { vm.uiState.value.scheduleDraft == null }
+            val schedule = store.loadProcedureRun(scope, pack.packId, item.id)?.scheduledSteps?.get("confirm-scope")
+            assertEquals(Instant.parse("2028-02-29T09:00:00Z"), schedule?.startAt)
         } finally {
             vm.closeForSessionEnd()
         }

@@ -4,12 +4,16 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.ActiveSession
@@ -18,6 +22,7 @@ import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.guide.android.GuideAndroidRuntimeRegistry
 import cn.edu.haut.campus.feature.procedures.state.ProceduresStatus
+import cn.edu.haut.campus.feature.procedures.state.ProceduresUiAction
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiEffect
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiState
 import cn.edu.haut.campus.feature.procedures.ui.ProceduresScreen
@@ -80,17 +85,19 @@ fun ProceduresRoute(
         factory = factory
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val navigateToMap by rememberUpdatedState(onNavigateToMap)
 
-    LaunchedEffect(viewModel, context, onNavigateToMap) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.onAction(ProceduresUiAction.RefreshFreshness)
+    }
+    LaunchedEffect(viewModel, context) {
         viewModel.effects.collect { effect ->
             when (effect) {
-                is ProceduresUiEffect.OpenMap -> onNavigateToMap(effect.query)
-                is ProceduresUiEffect.OpenUrl -> runCatching {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse(effect.url)).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    )
+                is ProceduresUiEffect.OpenMap -> navigateToMap(effect.query)
+                is ProceduresUiEffect.OpenUrl -> {
+                    if (!openProcedureUrl(context, effect.url)) {
+                        viewModel.onAction(ProceduresUiAction.LinkOpenFailed(effect.url, effect.sourceItemId))
+                    }
                 }
                 is ProceduresUiEffect.CopyText -> {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -105,4 +112,18 @@ fun ProceduresRoute(
         onAction = viewModel::onAction,
         onBack = onBack
     )
+}
+
+/** 只响应用户点击，交给系统处理网页地址。 */
+internal fun openProcedureUrl(context: Context, url: String): Boolean {
+    val uri = Uri.parse(url)
+    if (uri.scheme !in setOf("https", "http") || uri.host.isNullOrBlank()) return false
+    return try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (error: ActivityNotFoundException) {
+        false
+    } catch (error: SecurityException) {
+        false
+    }
 }

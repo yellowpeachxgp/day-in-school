@@ -412,7 +412,7 @@ private fun ProcedureSourcesSection(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onAction(ProceduresUiAction.OpenSource(source.url)) }
+                    .clickable { onAction(ProceduresUiAction.OpenSource(item.id, source.url)) }
             ) {
                 Text(source.title + "（" + source.retrievedAt + " 获取）", style = MaterialTheme.typography.bodySmall)
                 Text(source.url, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -478,6 +478,9 @@ internal fun ProcedureScheduleDialog(
                     label = { Text("可选时长（分钟）") },
                     placeholder = { Text("留空使用数据包估计或不确定时间") }
                 )
+                draft.errorMessage?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
         confirmButton = {

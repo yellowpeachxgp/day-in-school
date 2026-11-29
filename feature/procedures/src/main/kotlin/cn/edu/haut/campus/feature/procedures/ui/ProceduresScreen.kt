@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -60,6 +61,25 @@ fun ProceduresScreen(
     state.scheduleDraft?.let { draft -> ProcedureScheduleDialog(draft, onAction) }
     state.feedbackDraft?.let { draft -> ProcedureFeedbackDialog(draft, onAction) }
     if (state.restartConfirmItemId != null) ProcedureRestartDialog(onAction)
+    state.linkOpenFailure?.let { failure ->
+        AlertDialog(
+            onDismissRequest = { onAction(ProceduresUiAction.DismissLinkFailure) },
+            title = { Text(if (failure.sourceItemId == null) "无法打开贡献指南" else "无法打开来源链接") },
+            text = { Text("请检查设备是否有可以打开网页的应用。\n" + failure.url) },
+            confirmButton = {
+                if (failure.sourceItemId != null) {
+                    TextButton(onClick = { onAction(ProceduresUiAction.FeedbackOnLinkFailure) }) { Text("填写反馈") }
+                } else {
+                    TextButton(onClick = { onAction(ProceduresUiAction.DismissLinkFailure) }) { Text("关闭") }
+                }
+            },
+            dismissButton = {
+                if (failure.sourceItemId != null) {
+                    TextButton(onClick = { onAction(ProceduresUiAction.DismissLinkFailure) }) { Text("关闭") }
+                }
+            }
+        )
+    }
 }
 
 @Composable
