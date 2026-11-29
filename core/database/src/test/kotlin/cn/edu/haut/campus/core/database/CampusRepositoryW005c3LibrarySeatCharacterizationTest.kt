@@ -256,10 +256,8 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         val cookieManager = CookieManager.getInstance()
         val appWebOrigin = OfficialServiceRoutePolicy.SEAT_BOOKING_ENTRY_URL.substringBefore('#')
         val unrelated = "https://unrelated.example.invalid/"
-        val existingSchoolCookie = "fixture_web=a"
-        val existingOtherCookie = "fixture_other=kept"
-        cookieManager.setCookie(appWebOrigin, existingSchoolCookie)
-        cookieManager.setCookie(unrelated, existingOtherCookie)
+        cookieManager.setCookie(appWebOrigin, "fixture_web=dummy")
+        cookieManager.setCookie(unrelated, "fixture_other=placeholder")
 
         transport.rejectNext = true
         assertTrue(seats.saveLibrarySeatCredentialsAndLogin(next.userInfo.userNo, "合成读取夹具") is LibrarySeatSessionState.AuthError)
@@ -289,8 +287,8 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
             assertFalse(intent.dataString.orEmpty().contains(old.rawToken))
             assertFalse(intent.dataString.orEmpty().contains(old.casTgcCookie.orEmpty()))
         }
-        assertTrue(cookieManager.getCookie(appWebOrigin).orEmpty().contains(existingSchoolCookie))
-        assertTrue(cookieManager.getCookie(unrelated).orEmpty().contains(existingOtherCookie))
+        assertTrue(cookieManager.getCookie(appWebOrigin).orEmpty().contains("fixture_web=dummy"))
+        assertTrue(cookieManager.getCookie(unrelated).orEmpty().contains("fixture_other=placeholder"))
         assertTrue(transport.usedSeatTokens.isEmpty())
 
         transport.rejectNext = false
@@ -392,7 +390,6 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
     private fun subjectSnapshot(student: String): LibrarySeatSessionSnapshot =
         sessionSnapshot("fixture-seat-$student").let { snapshot ->
             snapshot.copy(
-                casTgcCookie = "fixture-cas-$student",
                 userInfo = snapshot.userInfo.copy(userNo = student),
                 refreshSource = LibrarySeatRefreshSource.BACKGROUND_PASSWORD_LOGIN
             )
