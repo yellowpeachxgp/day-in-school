@@ -112,31 +112,7 @@ class UniversalDatabaseMigrationTest {
 
     @Test
     fun `迁移事务中断会回滚新增表并保留 v4 数据随后可再次升级`() {
-        val before = createVersionFourDatabase()
-        val interrupted = Room.databaseBuilder(context, HautDatabase::class.java, databaseName)
-            .addMigrations(object : Migration(4, 5) {
-                override fun migrate(db: SupportSQLiteDatabase) {
-                    MIGRATION_4_5.migrate(db)
-                    error("合成迁移中断")
-                }
-            })
-            .allowMainThreadQueries()
-            .build()
-        try {
-            val failure = runCatching { interrupted.openHelper.writableDatabase }.exceptionOrNull()
-            assertTrue("故障注入必须使迁移失败", failure != null)
-        } finally {
-            interrupted.close()
-        }
-        SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).path, null, SQLiteDatabase.OPEN_READONLY).use { sqlite ->
-            assertEquals(4, sqlite.version)
-            sqlite.rawQuery("SELECT name FROM sqlite_master WHERE name = 'unscheduled_academic_courses'", null).use { cursor ->
-                assertFalse("失败事务不应遗留新表", cursor.moveToFirst())
-            }
-        }
-        withRoom { database ->
-            assertEquals(before, snapshot(database.openHelper.writableDatabase))
-        }
+        verifyTargetRollback(databaseName, MIGRATION_4_5, setOf("unscheduled_academic_courses"))
     }
 
     @Test
@@ -672,61 +648,12 @@ class UniversalDatabaseMigrationTest {
 
     @Test
     fun migration11To12RollbackKeepsV11RowsAndAllowsRetry() {
-        val dbName = "migration_v11_vault_rollback.db"
-        try {
-            createVersionedDatabase(dbName, 11) { db ->
-                db.execSQL(
-                    """
-                    INSERT INTO period_times
-                    (id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel)
-                    VALUES ('pt_v11_rollback_keep', 'tt', 1, '08:00', '08:45', '上午')
-                    """.trimIndent()
-                )
-            }
-            val failing = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(object : Migration(11, 12) {
-                    override fun migrate(db: SupportSQLiteDatabase) {
-                        MIGRATION_11_12.migrate(db)
-                        error("合成 v12 迁移中断")
-                    }
-                })
-                .allowMainThreadQueries()
-                .build()
-            try {
-                assertTrue(runCatching { failing.openHelper.writableDatabase }.isFailure)
-            } finally {
-                failing.close()
-            }
-            SQLiteDatabase.openDatabase(context.getDatabasePath(dbName).path, null, SQLiteDatabase.OPEN_READONLY).use { sqlite ->
-                assertEquals(11, sqlite.version)
-                for (tableName in listOf("personal_events", "entity_journal", "domain_outbox", "search_docs", "search_fts", "blob_store")) {
-                    sqlite.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name=?", arrayOf(tableName)).use { cursor ->
-                        assertFalse("失败事务不得遗留 " + tableName, cursor.moveToFirst())
-                    }
-                }
-                sqlite.rawQuery("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v11_rollback_keep'", null).use { cursor ->
-                    assertTrue(cursor.moveToFirst())
-                    assertEquals("08:00", cursor.getString(0))
-                }
-            }
-
-            val retried = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
-                .allowMainThreadQueries()
-                .build()
-            try {
-                val sqlite = retried.openHelper.writableDatabase
-                assertEquals(14, sqlite.version)
-                sqlite.query("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v11_rollback_keep'").use { cursor ->
-                    assertTrue(cursor.moveToFirst())
-                    assertEquals("08:00", cursor.getString(0))
-                }
-            } finally {
-                retried.close()
-            }
-        } finally {
-            context.deleteDatabase(dbName)
-        }
+        verifyTargetRollback(
+            name = "migration_v11_vault_rollback.db",
+            target = MIGRATION_11_12,
+            newTables = setOf("personal_events", "entity_journal", "domain_outbox", "search_docs", "search_fts", "blob_store"),
+            periodRowId = "pt_v11_rollback_keep"
+        )
     }
 
     @Test
@@ -777,63 +704,13 @@ class UniversalDatabaseMigrationTest {
 
     @Test
     fun migration12To13RollbackKeepsV12RowsAndAllowsRetry() {
-        val dbName = "migration_v12_automation_rollback.db"
-        try {
-            createVersionedDatabase(dbName, 12) { db ->
-                db.execSQL(
-                    """
-                    INSERT INTO period_times
-                    (id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel)
-                    VALUES ('pt_v12_rollback_keep', 'tt', 1, '08:00', '08:45', '上午')
-                    """.trimIndent()
-                )
-            }
-            val failing = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(object : Migration(12, 13) {
-                    override fun migrate(db: SupportSQLiteDatabase) {
-                        MIGRATION_12_13.migrate(db)
-                        error("合成 v13 迁移中断")
-                    }
-                })
-                .allowMainThreadQueries()
-                .build()
-            try {
-                assertTrue(runCatching { failing.openHelper.writableDatabase }.isFailure)
-            } finally {
-                failing.close()
-            }
-            SQLiteDatabase.openDatabase(context.getDatabasePath(dbName).path, null, SQLiteDatabase.OPEN_READONLY).use { sqlite ->
-                assertEquals(12, sqlite.version)
-                for (tableName in listOf("automation_rules", "automation_runs", "automation_dedupe", "automation_action_checkpoints")) {
-                    sqlite.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name=?", arrayOf(tableName)).use { cursor ->
-                        assertFalse("失败事务不得遗留 " + tableName, cursor.moveToFirst())
-                    }
-                }
-                sqlite.rawQuery("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v12_rollback_keep'", null).use { cursor ->
-                    assertTrue(cursor.moveToFirst())
-                    assertEquals("08:00", cursor.getString(0))
-                }
-            }
-
-            val retried = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_12_13, MIGRATION_13_14)
-                .allowMainThreadQueries()
-                .build()
-            try {
-                val sqlite = retried.openHelper.writableDatabase
-                assertEquals(14, sqlite.version)
-                sqlite.query("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v12_rollback_keep'").use { cursor ->
-                    assertTrue(cursor.moveToFirst())
-                    assertEquals("08:00", cursor.getString(0))
-                }
-            } finally {
-                retried.close()
-            }
-        } finally {
-            context.deleteDatabase(dbName)
-        }
+        verifyTargetRollback(
+            name = "migration_v12_automation_rollback.db",
+            target = MIGRATION_12_13,
+            newTables = setOf("automation_rules", "automation_runs", "automation_dedupe", "automation_action_checkpoints"),
+            periodRowId = "pt_v12_rollback_keep"
+        )
     }
-
 
     @Test
     fun migration13To14PreservesV13RowsAndCreatesInboxTables() {
@@ -980,6 +857,48 @@ class UniversalDatabaseMigrationTest {
             }
         } finally {
             context.deleteDatabase(dbName)
+        }
+    }
+
+    private fun verifyTargetRollback(
+        name: String,
+        target: Migration,
+        newTables: Set<String>,
+        periodRowId: String? = null
+    ) {
+        val schema = ExportedRoomSchema(target.startVersion)
+        val driver = RoomMigrationTestDriver(context)
+        val label = "v${target.startVersion} → v${target.endVersion}"
+        try {
+            val before = schema.createDatabase(context, name) { db ->
+                seedRoomMigrationSamples(db, schema)
+                if (periodRowId != null) {
+                    db.execSQL(
+                        """
+                        INSERT INTO period_times
+                        (id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel)
+                        VALUES (?, 'tt', 1, '08:00', '08:45', '上午')
+                        """.trimIndent(),
+                        arrayOf(periodRowId)
+                    )
+                }
+                readRoomMigrationSnapshot(schema) { db.rawQuery(it, null) }
+            }
+            driver.interruptAfter(name, label, target, newTables)
+            val rolledBack = driver.snapshotOriginal(name, schema)
+            before.assertUnchanged("$label 回滚后", rolledBack)
+
+            val retried = driver.snapshotCurrent(name)
+            assertRoomMigrationUpgrade("$label 恢复后", before, retried)
+            if (periodRowId != null) {
+                for (snapshot in listOf(rolledBack, retried)) {
+                    val keptPeriod = snapshot.tables.getValue("period_times").single { it["id"] == periodRowId }
+                    assertEquals("$label 保留原作息", "08:00", keptPeriod.getValue("startLocalTimeIso"))
+                }
+            }
+            retried.assertUnchanged("$label 恢复后重开", driver.snapshotCurrent(name))
+        } finally {
+            context.deleteDatabase(name)
         }
     }
 

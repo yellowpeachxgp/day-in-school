@@ -2,6 +2,8 @@ package cn.edu.haut.campus.core.database
 
 import android.database.sqlite.SQLiteDatabase
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import java.security.MessageDigest
 import java.util.HexFormat
 
@@ -144,3 +146,73 @@ private fun bookingValues(version: Int, sample: Int, hasRepeatColumns: Boolean):
 private fun sampleText(table: String, column: String, sample: Int) = "合成｜$table-$column-$sample"
 
 internal fun roomMigrationSearchTerm(sample: Int) = "rzerofts$sample"
+
+internal fun assertRoomMigrationUpgrade(
+    label: String,
+    before: RoomMigrationSnapshot,
+    upgraded: RoomMigrationSnapshot
+) {
+    val start = before.version
+    assertTrue("$label 全部旧表保留", upgraded.tables.keys.containsAll(before.tables.keys))
+    val generatedTokens = if (start < 10) validateNewMutationTokens(label, upgraded) else emptyMap()
+    val expected = upgraded.tables.keys.associateWith { table ->
+        before.tables[table].orEmpty().map { row ->
+            when (table) {
+                "library_booking_plans" -> expectedBooking(start, row)
+                "occurrence_overrides" -> expectedOverride(start, row, generatedTokens)
+                "exam_schedules" -> if (start < 9) row + ("originTermId" to null) else row
+                "period_times" -> if (start < 11) row + legacyPeriodDefaults else row
+                else -> row
+            }
+        }
+    }
+    assertRoomTableSummaries(label, expected, upgraded.tables)
+    assertEquals("$label 自增序列", before.sequences, upgraded.sequences)
+    val expectedHits: Map<Int, List<RoomMigrationRow>> =
+        if (start < 12) mapOf(1 to emptyList(), 2 to emptyList()) else before.ftsHits
+    assertEquals("$label FTS 命中", expectedHits, upgraded.ftsHits)
+}
+
+private fun expectedBooking(start: Int, row: RoomMigrationRow): RoomMigrationRow {
+    if (start >= 8) return row
+    val cloud = row["executionMode"] == "CLOUD_HOSTED"
+    // v6 有两个不同的合成云身份，v7 只有一个去空白后的身份。
+    val unownedArmedPlan = start == 6 && cloud && row["status"] == "ARMED"
+    return row + mapOf(
+        "repeatDays" to row.getOrDefault("repeatDays", 1L),
+        "remainingDays" to when {
+            unownedArmedPlan || (start == 6 && row["status"] == "CONFIRMED") -> 0L
+            else -> row.getOrDefault("remainingDays", 1L)
+        },
+        "status" to if (unownedArmedPlan) "NEEDS_RECONFIRMATION" else row.getValue("status"),
+        "ownerCloudUserId" to if (start == 7 && cloud) "合成云身份" else null,
+        "ownerStudentId" to "合成学号"
+    )
+}
+
+private fun expectedOverride(
+    start: Int,
+    row: RoomMigrationRow,
+    generatedTokens: Map<Any?, String>
+): RoomMigrationRow {
+    if (start >= 10) return row
+    val moveColumns = if (start < 9) mapOf("moveId" to null, "moveRole" to null) else emptyMap()
+    return row + moveColumns + ("mutationToken" to generatedTokens.getValue(row.getValue("id")))
+}
+
+private fun validateNewMutationTokens(label: String, upgraded: RoomMigrationSnapshot): Map<Any?, String> {
+    val rows = upgraded.tables.getValue("occurrence_overrides")
+    val uuidShape = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+    val tokens = rows.associate { row ->
+        val value = row["mutationToken"]
+        assertTrue("$label 每条旧调课记录必须获得 UUID 形态的令牌", value is String && uuidShape.matches(value))
+        row.getValue("id") to value as String
+    }
+    assertEquals("$label 每条调课记录的令牌必须互异", rows.size, tokens.values.toSet().size)
+    return tokens
+}
+
+private val legacyPeriodDefaults = mapOf(
+    "schemeId" to null, "termId" to null, "validStartDateIso" to null, "validEndDateIso" to null,
+    "userModified" to 0L, "updatedAtEpochMillis" to 0L
+)
