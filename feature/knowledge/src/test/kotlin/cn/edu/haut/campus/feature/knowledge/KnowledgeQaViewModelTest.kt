@@ -98,6 +98,8 @@ class KnowledgeQaViewModelTest {
         assertEquals(1, provider.sentRequests.size)
         assertNull(answered.preview)
         val answer = requireNotNull(answered.answer)
+        assertEquals(endpoint.model, answer.modelLabel)
+        assertTrue(answered.toString().contains("provider-echo-canary").not())
         val quote = answer.segments.first()
         assertEquals("资料原文", quote.kindLabel)
         assertEquals(listOf("E1"), quote.citationIds)
@@ -341,8 +343,8 @@ class KnowledgeQaViewModelTest {
                         {"text":"复习时可结合行阶梯形理解。","citations":[]}
                     ],"insufficient_evidence":false}
                 """.trimIndent(),
-                model = "fixture-chat",
-                finishReason = "stop",
+                model = "provider-echo-canary",
+                finishReason = "provider-echo-canary",
                 usage = null
             )
         }

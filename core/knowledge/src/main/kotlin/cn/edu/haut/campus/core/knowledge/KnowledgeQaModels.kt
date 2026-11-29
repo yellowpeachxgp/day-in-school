@@ -123,8 +123,6 @@ data class KnowledgeQaAnswer(
     val segments: List<KnowledgeQaAnswerSegment>,
     val evidence: List<KnowledgeQaEvidence>,
     val insufficientEvidence: Boolean,
-    val model: String,
-    val finishReason: String?,
     val usage: AiUsage?,
     /** true 表示未解析到结构化输出或有引用无法核实。 */
     val parseDegraded: Boolean,

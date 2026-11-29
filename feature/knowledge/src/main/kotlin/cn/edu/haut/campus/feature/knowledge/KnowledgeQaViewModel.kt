@@ -251,7 +251,7 @@ class KnowledgeQaViewModel(
                 val committed = ifInputCurrent(generation) {
                     when (result) {
                         is KnowledgeQaResult.Success -> {
-                            val answerUi = toAnswerUi(result.answer)
+                            val answerUi = toAnswerUi(result.answer, configuredModel = endpoint.model)
                             clearPendingRequest()
                             _uiState.update {
                                 it.copy(
@@ -350,7 +350,7 @@ class KnowledgeQaViewModel(
         RedactionKind.DORM_ROOM -> "宿舍房间"
     }
 
-    private fun toAnswerUi(answer: KnowledgeQaAnswer): KnowledgeQaAnswerUi = KnowledgeQaAnswerUi(
+    private fun toAnswerUi(answer: KnowledgeQaAnswer, configuredModel: String): KnowledgeQaAnswerUi = KnowledgeQaAnswerUi(
         segments = answer.segments.map { segment ->
             KnowledgeQaSegmentUi(
                 text = segment.text,
@@ -364,7 +364,7 @@ class KnowledgeQaViewModel(
         },
         insufficientEvidence = answer.insufficientEvidence,
         parseDegraded = answer.parseDegraded,
-        modelLabel = answer.model
+        modelLabel = configuredModel
     )
 
     private fun toEvidenceUi(evidence: KnowledgeQaEvidence): KnowledgeQaEvidenceUi {

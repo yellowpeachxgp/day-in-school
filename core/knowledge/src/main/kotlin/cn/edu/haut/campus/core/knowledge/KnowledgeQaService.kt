@@ -58,8 +58,6 @@ class KnowledgeQaService(
                     question = preparation.question,
                     responseText = result.text,
                     evidence = preparation.evidence,
-                    model = result.model,
-                    finishReason = result.finishReason,
                     usage = result.usage
                 )
             )
@@ -240,8 +238,6 @@ class KnowledgeQaService(
         question: String,
         responseText: String,
         evidence: List<KnowledgeQaEvidence>,
-        model: String,
-        finishReason: String?,
         usage: AiUsage?
     ): KnowledgeQaAnswer {
         val parsed = parseStructuredSegments(responseText, evidence)
@@ -256,8 +252,6 @@ class KnowledgeQaService(
             ),
             evidence = evidence,
             insufficientEvidence = parsed?.insufficientEvidence == true || evidence.none(KnowledgeQaEvidence::canQuote),
-            model = model,
-            finishReason = finishReason,
             usage = usage,
             parseDegraded = parsed == null || parsed.invalidCitationCount > 0,
             invalidCitationCount = parsed?.invalidCitationCount ?: 0
