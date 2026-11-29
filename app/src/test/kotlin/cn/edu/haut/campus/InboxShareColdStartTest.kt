@@ -7,6 +7,12 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.lifecycle.ViewModel
@@ -81,6 +87,7 @@ import java.time.DayOfWeek
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 
 /** 阻止清单中的 Application 在测试种入注册库之前启动。 */
 class InboxColdStartHostApplication : Application(), Configuration.Provider {
@@ -596,6 +603,7 @@ class InboxShareColdStartTest {
         assertEquals(0, originalCount(active))
     }
 
+    @OptIn(ExperimentalComposeUiApi::class)
     @Test
     fun canceledInboxDetailKeepsPermitUntilRoomSelectReturns() {
         val recorder = InboxSelectRecorder()
@@ -613,16 +621,19 @@ class InboxShareColdStartTest {
             resumeWipe.await()
         }
 
-        launchOrdinaryInbox { active }.use { route ->
+        lateinit var root: ViewRootForTest
+        ComposeSemanticsHarness.launch {
+            root = LocalView.current as ViewRootForTest
+            MaterialTheme { InboxRoute(active, onBack = {}) }
+        }.use { route ->
             route.requireText(OLD_NOTICE, 10_000)
             recorder.beforeDetailSelect = {
                 if (entered.complete(Unit)) runBlocking { withTimeout(15_000) { release.await() } }
             }
             try {
-                assertTrue(route.clickText(OLD_NOTICE))
+                clickInboxTextWithBoundedFrame(root, OLD_NOTICE)
                 await(entered)
-                route.requireText("原文与候选对照")
-                assertTrue(route.clickText("← 列表"))
+                clickInboxTextWithBoundedFrame(root, "← 列表")
                 route.requireText(OLD_NOTICE, 10_000)
                 route.requireNoText("原文与候选对照")
 
@@ -656,6 +667,25 @@ class InboxShareColdStartTest {
                 resumeWipe.complete(Unit)
             }
         }
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun clickInboxTextWithBoundedFrame(root: ViewRootForTest, text: String) {
+        val looper = shadowOf(Looper.getMainLooper())
+        // 查询被夹具暂停时，进度动画会持续排帧，只推进有限的虚拟帧时间。
+        looper.idleFor(32, TimeUnit.MILLISECONDS)
+        root.measureAndLayoutForTest()
+        val label = checkNotNull(root.semanticsOwner.getAllSemanticsNodes(
+            mergingEnabled = false,
+            skipDeactivatedNodes = true
+        ).firstOrNull {
+            it.config.contains(SemanticsProperties.Text) &&
+                it.config[SemanticsProperties.Text].any { nodeText -> text in nodeText.text }
+        }) { "页面找不到文本：$text" }
+        val button = generateSequence(label) { it.parent }
+            .firstOrNull { it.config.contains(SemanticsActions.OnClick) }
+        assertTrue("页面无法点击：$text", button?.config?.get(SemanticsActions.OnClick)?.action?.invoke() == true)
+        looper.idleFor(32, TimeUnit.MILLISECONDS)
     }
 
     @Test
