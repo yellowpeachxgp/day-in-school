@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.settings.ai
 
+import androidx.lifecycle.viewModelScope
 import cn.edu.haut.campus.core.ai.AiConsentToken
 import cn.edu.haut.campus.core.ai.AiEndpoint
 import cn.edu.haut.campus.core.ai.AiKeyStatus
@@ -12,12 +13,16 @@ import cn.edu.haut.campus.core.ai.HttpsUrl
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.feature.settings.ai.preview.AiServicePreviewFixtures
 import cn.edu.haut.campus.feature.settings.ai.state.AiConnectivityStage
+import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -60,8 +65,69 @@ class AiServiceViewModelTest {
         assertArrayEquals(CharArray(key.size), key)
         advanceUntilIdle()
         assertEquals("viewmodel-key-canary", gateway.savedKeyCopy)
+        assertArrayEquals(CharArray(key.size), gateway.receivedKey)
         assertEquals(listOf("save"), gateway.events)
         assertTrue(viewModel.uiState.value.toString().contains("viewmodel-key-canary").not())
+    }
+
+    @Test
+    fun queuedSaveWipesOwnedKeyWhenSessionIsCancelledBeforeBodyRuns() = runTest {
+        val gateway = FakeGateway()
+        val viewModel = viewModel(gateway)
+        runCurrent()
+        val ownedKey = "queued-key-canary".toCharArray()
+
+        viewModel.saveConfigurationWithOwnedKey("https://provider.example/v1", "chat-vision-test", true, ownedKey)
+        viewModel.viewModelScope.cancel()
+        runCurrent()
+
+        assertTrue(gateway.events.isEmpty())
+        assertArrayEquals(CharArray(ownedKey.size), ownedKey)
+    }
+
+    @Test
+    fun saveIntoClosedSessionWipesOwnedKeyWithoutCallingGateway() = runTest {
+        val gateway = FakeGateway()
+        val viewModel = viewModel(gateway)
+        viewModel.viewModelScope.cancel()
+        runCurrent()
+        val ownedKey = "closed-session-key-canary".toCharArray()
+
+        viewModel.saveConfigurationWithOwnedKey("https://provider.example/v1", "chat-vision-test", true, ownedKey)
+        runCurrent()
+
+        assertTrue(gateway.events.isEmpty())
+        assertArrayEquals(CharArray(ownedKey.size), ownedKey)
+    }
+
+    @Test
+    fun runningSaveWipesOwnedKeyWhenSessionIsCancelled() = runTest {
+        val gateway = FakeGateway().apply { saveCompletion = CompletableDeferred() }
+        val viewModel = viewModel(gateway)
+        val ownedKey = "running-key-canary".toCharArray()
+
+        viewModel.saveConfigurationWithOwnedKey("https://provider.example/v1", "chat-vision-test", true, ownedKey)
+        runCurrent()
+        assertEquals(listOf("save"), gateway.events)
+        viewModel.viewModelScope.cancel()
+        runCurrent()
+
+        assertArrayEquals(CharArray(ownedKey.size), ownedKey)
+    }
+
+    @Test
+    fun failedSaveWipesOwnedKeyAndShowsAnError() = runTest {
+        val gateway = FakeGateway().apply { saveCompletion = CompletableDeferred() }
+        val viewModel = viewModel(gateway)
+        val ownedKey = "failed-key-canary".toCharArray()
+
+        viewModel.saveConfigurationWithOwnedKey("https://provider.example/v1", "chat-vision-test", true, ownedKey)
+        runCurrent()
+        checkNotNull(gateway.saveCompletion).completeExceptionally(IllegalStateException("测试保存失败"))
+        runCurrent()
+
+        assertEquals(SettingsUiMatrix.Status.ERROR, viewModel.uiState.value.matrix.status)
+        assertArrayEquals(CharArray(ownedKey.size), ownedKey)
     }
 
     @Test
@@ -168,6 +234,8 @@ class AiServiceViewModelTest {
         override val settings: MutableStateFlow<AiSettings> get() = settingsFlow
         val events = mutableListOf<String>()
         var savedKeyCopy: String? = null
+        var receivedKey: CharArray? = null
+        var saveCompletion: CompletableDeferred<Unit>? = null
         var sendResult: AiResult = AiResult.Success(
             text = "ok",
             model = "chat-vision-test",
@@ -178,6 +246,8 @@ class AiServiceViewModelTest {
         override suspend fun saveEndpointAndKey(endpoint: AiEndpoint, key: CharArray) {
             events += "save"
             savedKeyCopy = String(key.copyOf())
+            receivedKey = key
+            saveCompletion?.await()
         }
 
         override suspend fun setEnabled(enabled: Boolean) {

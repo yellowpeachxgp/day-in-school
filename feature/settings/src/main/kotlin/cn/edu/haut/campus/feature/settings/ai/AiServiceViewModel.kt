@@ -30,7 +30,7 @@ import kotlinx.coroutines.flow.update
  * AI 服务配置 ViewModel：保存/开关/擦除配置，并把连通性发送严格切成预览→用户点击→单次 consent。
  *
  * Key 生命周期：入参 CharArray 在方法入口立即复制并清零原数组（调用方持有的 holder
- * 也在 UI 层清空）；内部副本只活到 gateway.saveEndpointAndKey 返回，finally 中清零。
+ * 也在 UI 层清空）；内部副本由会话 Job 的完成回调清零，包括协程体未执行的情况。
  * Key 从不进入 UiState、日志、saved state 或异常消息。
  */
 class AiServiceViewModel(
@@ -89,33 +89,44 @@ class AiServiceViewModel(
         // 立即复制并清零调用方数组：从此刻起本副本是内存中唯一的可清零 Key 载体。
         val keyCopy = key.copyOf()
         key.fill('\u0000')
-        mutableUiState.update { it.copy(matrix = SettingsUiMatrix.Loading, statusMessage = null) }
-        launchSessionJob {
-            try {
-                val endpoint = AiEndpoint(
-                    baseUrl = HttpsUrl(baseUrl.trim()),
-                    model = model.trim(),
-                    supportsVision = supportsVision
-                )
-                gateway.saveEndpointAndKey(endpoint, keyCopy)
-                mutableUiState.update {
-                    it.copy(
-                        matrix = SettingsUiMatrix.Content,
-                        editorVisible = false,
-                        statusMessage = "已在本机安全保存 AI 配置；默认开关仍需手动开启。"
+        saveConfigurationWithOwnedKey(baseUrl, model, supportsVision, keyCopy)
+    }
+
+    /** 接管调用方的副本，保证任务完成时清零，即使任务在开始前被取消。 */
+    internal fun saveConfigurationWithOwnedKey(baseUrl: String, model: String, supportsVision: Boolean, ownedKey: CharArray) {
+        try {
+            launchSessionJob {
+                if (!isSessionValidForEmission()) return@launchSessionJob
+                mutableUiState.update { it.copy(matrix = SettingsUiMatrix.Loading, statusMessage = null) }
+                try {
+                    val endpoint = AiEndpoint(
+                        baseUrl = HttpsUrl(baseUrl.trim()),
+                        model = model.trim(),
+                        supportsVision = supportsVision
                     )
+                    gateway.saveEndpointAndKey(endpoint, ownedKey)
+                    mutableUiState.update {
+                        it.copy(
+                            matrix = SettingsUiMatrix.Content,
+                            editorVisible = false,
+                            statusMessage = "已在本机安全保存 AI 配置；默认开关仍需手动开启。"
+                        )
+                    }
+                } catch (error: Throwable) {
+                    if (error is CancellationException) throw error
+                    mutableUiState.update {
+                        it.copy(
+                            matrix = SettingsUiMatrix.error(retryable = true, message = "保存 AI 配置失败"),
+                            statusMessage = userSafeMessage(error, "保存 AI 配置失败")
+                        )
+                    }
                 }
-            } catch (error: Throwable) {
-                if (error is CancellationException) throw error
-                mutableUiState.update {
-                    it.copy(
-                        matrix = SettingsUiMatrix.error(retryable = true, message = "保存 AI 配置失败"),
-                        statusMessage = userSafeMessage(error, "保存 AI 配置失败")
-                    )
-                }
-            } finally {
-                keyCopy.fill('\u0000')
+            }.invokeOnCompletion {
+                ownedKey.fill('\u0000')
             }
+        } catch (error: Throwable) {
+            ownedKey.fill('\u0000')
+            throw error
         }
     }
 
