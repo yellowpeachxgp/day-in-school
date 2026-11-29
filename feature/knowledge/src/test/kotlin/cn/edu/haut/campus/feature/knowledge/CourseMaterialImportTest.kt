@@ -10,14 +10,14 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModelProvider
+import androidx.room.Room
 import cn.edu.haut.campus.core.ai.AiConsentToken
 import cn.edu.haut.campus.core.ai.AiProviderPort
 import cn.edu.haut.campus.core.ai.AiRequest
 import cn.edu.haut.campus.core.ai.AiSettings
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionState
-import cn.edu.haut.campus.core.database.ActiveSession
-import cn.edu.haut.campus.core.database.currentAccountDatabase
+import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.core.knowledge.ArchiveMaterialRequest
 import cn.edu.haut.campus.core.knowledge.CourseAssociation
@@ -139,6 +139,8 @@ class CourseMaterialImportTest {
             beforeSwitch = { error("合成切换失败") },
             afterSwitch = {}
         )
+        // 每个阶段用例使用自己的 Vault，保留真实档案作用域但隔离测试存储。
+        val database = Room.inMemoryDatabaseBuilder(context, HautDatabase::class.java).build()
         val file = File.createTempFile("cis-knowledge-import", ".txt", context.cacheDir)
         val previous = FixtureDocumentProvider(file)
         val current = FixtureDocumentProvider(file)
@@ -159,7 +161,7 @@ class CourseMaterialImportTest {
             file.writeText("本地测试夹具提供的课程资料。")
             val previousUri = previous.register("previous-course.example")
             val currentUri = current.register("current-course.example")
-            val previousRepository = ImportRepository(before) {
+            val previousRepository = ImportRepository(database, scope) {
                 if (pauseNextLookup.getAndSet(false)) pauseAtStep()
             }
             val previousSession = AccountKnowledgeQaSession(coordinator, scope, before)
@@ -168,7 +170,8 @@ class CourseMaterialImportTest {
                 override val validity = flowOf(true)
             }
             val oldViewModel = importViewModel(oldOwner, previousRepository, scope, delayedObserver)
-            withTimeout(5_000) { oldViewModel.uiState.first { it.status == KnowledgeQaStatus.EMPTY } }
+            val initialOld = withTimeout(5_000) { oldViewModel.uiState.first { it.status != KnowledgeQaStatus.LOADING } }
+            assertEquals(KnowledgeQaStatus.EMPTY, initialOld.status)
             pauseNextLookup.set(stage == ImportStage.COURSE_LOOKUP)
 
             val oldImport = checkNotNull(oldViewModel.importMaterial("合成课程", 1) { course, permit ->
@@ -213,10 +216,11 @@ class CourseMaterialImportTest {
                 assertTrue(previousRequest.await().contentBytes.all { it == 0.toByte() })
             }
 
-            val currentRepository = ImportRepository(reopened)
+            val currentRepository = ImportRepository(database, scope)
             val currentSession = AccountKnowledgeQaSession(coordinator, scope, reopened)
             val newViewModel = importViewModel(newOwner, currentRepository, scope, currentSession)
-            withTimeout(5_000) { newViewModel.uiState.first { it.status == KnowledgeQaStatus.EMPTY } }
+            val initialNew = withTimeout(5_000) { newViewModel.uiState.first { it.status != KnowledgeQaStatus.LOADING } }
+            assertEquals(KnowledgeQaStatus.EMPTY, initialNew.status)
             val newImport = checkNotNull(newViewModel.importMaterial("合成课程", 1) { course, permit ->
                 readCourseMaterialDocument(context.contentResolver, currentUri, scope, course, 12_000_000, permit)
             })
@@ -232,6 +236,7 @@ class CourseMaterialImportTest {
             resumeStage.complete(Unit)
             oldOwner.viewModelStore.clear()
             newOwner.viewModelStore.clear()
+            database.close()
             file.delete()
         }
     }
@@ -267,10 +272,10 @@ class CourseMaterialImportTest {
         private val delegate: KnowledgeRepository,
         private val afterList: suspend () -> Unit
     ) : KnowledgeRepository by delegate {
-        constructor(active: ActiveSession, afterList: suspend () -> Unit = {}) : this(
+        constructor(database: HautDatabase, scope: SchoolAccountScope, afterList: suspend () -> Unit = {}) : this(
             KnowledgeRuntimeFactory.create(
-                database = active.repository.currentAccountDatabase,
-                scope = active.repository.currentAccountScope,
+                database = database,
+                scope = scope,
                 textExtractor = object : TextExtractPort {
                     override suspend fun extractImage(request: ImageExtractionRequest) = error("本用例使用合成文本")
                     override suspend fun extractPdf(request: PdfExtractionRequest) = error("本用例使用合成文本")
