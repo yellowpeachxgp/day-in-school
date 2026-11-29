@@ -2,6 +2,7 @@ package cn.edu.haut.campus.core.ai
 
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.StoredBlobRef
+import java.net.URI
 import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.runTest
@@ -17,7 +18,8 @@ class OpenAiCompatibleProviderTest {
     @Test
     fun legacyDirectTransportKeepsInvalidUrlFailureWithoutOpeningAConnection() = runTest {
         val transport = HttpUrlConnectionAiTransport()
-        val invalidUrls = listOf("http://fixture.example/", "https://fixture@fixture.example/", "https://")
+        val withUserInfo = URI("https", "fixture", "fixture.example", -1, "/", null, null)
+        val invalidUrls = listOf("http://fixture.example/", withUserInfo.toASCIIString(), "https://")
         invalidUrls.forEach { url ->
             val failure = runCatching {
                 transport.postJson(url, charArrayOf('x'), "{}")
