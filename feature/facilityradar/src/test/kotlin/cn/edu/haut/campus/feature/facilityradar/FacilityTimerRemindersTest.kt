@@ -78,7 +78,7 @@ class FacilityTimerRemindersTest {
         assertTrue(notificationManager.activeNotifications.isEmpty())
         val retry = shadowOf(alarmManager).scheduledAlarms.single()
         assertTrue(retry.triggerAtTime > due.dueAt)
-        alarmManager.cancel(retry.operation)
+        alarmManager.cancel(checkNotNull(retry.operation))
         assertTrue(alarms().isEmpty())
 
         val restarted = FacilityTimerReminders(app, clock)
