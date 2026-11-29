@@ -24,6 +24,11 @@ import cn.edu.haut.campus.core.vault.VaultBlobStore
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 
 /**
  * 当前账号的收件箱运行时组合根：Room store、blob 存取、OCR/PDF 抽取适配、
@@ -48,7 +53,23 @@ class InboxRuntime private constructor(
     )
 
     private val occurrenceResolver = InboxOccurrenceResolver(repository)
-    private val sessionGuard = InboxSessionGuard(AccountSessionCoordinator.getInstance(appContext), session)
+    private val sessions = AccountSessionCoordinator.getInstance(appContext)
+    private val sessionGuard = InboxSessionGuard(sessions, session)
+    private val mutableWipeGeneration = MutableStateFlow(0L)
+    val wipeGeneration = mutableWipeGeneration.asStateFlow()
+
+    init {
+        repository.profileDataWiper.registerBeforeWipeHook("inbox_runtime") {
+            mutableWipeGeneration.update { it + 1 }
+        }
+    }
+
+    fun isCurrent(generation: Long): Boolean =
+        sessionGuard.isCurrent() && wipeGeneration.value == generation
+
+    suspend fun awaitRevocation(generation: Long) {
+        combine(sessions.states, wipeGeneration) { _, _ -> !isCurrent(generation) }.first { it }
+    }
 
     private val personalEventStore: RoomPersonalEventStore? =
         (repository.inboxEntityWritePort as? EntityWriter)?.let { writer ->
@@ -98,8 +119,12 @@ class InboxRuntime private constructor(
     /** 当前账号时区；逐字段修正的本地时间解析统一使用，不用系统默认时区。 */
     fun zone(): java.time.ZoneId = repository.timeZone
 
-    suspend fun ingestText(text: String, origin: InboxOrigin, referenceDate: LocalDate? = null) =
-        ingest.ingestText(text, origin, referenceDate)
+    suspend fun ingestText(
+        text: String,
+        origin: InboxOrigin,
+        referenceDate: LocalDate? = null,
+        isAuthorized: () -> Boolean = { true }
+    ) = ingest.ingestText(text, origin, referenceDate, isAuthorized)
 
     /** 详情页原文对照用的完整抽取文本；只读 extraction blob，不含原件二进制。 */
     suspend fun extractedTextForItem(itemId: String): String? {
@@ -118,8 +143,13 @@ class InboxRuntime private constructor(
     }
 
     suspend fun openOriginal(itemId: String, blobId: String): StoredBlob? {
-        if (originalsForItem(itemId).none { it.blobId == blobId }) return null
-        return blobStore.get(blobId, scope)?.takeIf { sessionGuard.isCurrent() }
+        val generation = wipeGeneration.value
+        return withCurrentSession {
+            store.transaction {
+                if (originalsForItem(itemId).none { it.blobId == blobId }) return@transaction null
+                blobStore.get(blobId, scope)?.takeIf { isCurrent(generation) }
+            }
+        }
     }
 
     companion object {

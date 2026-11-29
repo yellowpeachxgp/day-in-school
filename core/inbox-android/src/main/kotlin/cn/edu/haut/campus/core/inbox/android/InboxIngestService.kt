@@ -55,30 +55,45 @@ class InboxIngestService internal constructor(
     private val parser: RuleNoticeParser = RuleNoticeParser(),
     private val parseContextOverride: (suspend (referenceDate: LocalDate?, now: Instant) -> ParseContext?)? = null
 ) {
-    suspend fun ingestText(rawText: String, origin: InboxOrigin, referenceDate: LocalDate? = null): InboxIngestOutcome {
+    suspend fun ingestText(
+        rawText: String,
+        origin: InboxOrigin,
+        referenceDate: LocalDate? = null,
+        isAuthorized: () -> Boolean = { true }
+    ): InboxIngestOutcome {
         val text = InboxIngestDecisions.sanitizeSharedText(rawText)
         if (text.isBlank()) return InboxIngestOutcome.Rejected("empty-text")
         val bytes = rawText.toByteArray(Charsets.UTF_8)
         if (bytes.size > InboxIngestDecisions.MAX_ORIGINAL_BYTES) return InboxIngestOutcome.Rejected("text-size-invalid")
-        return ingest(bytes, "text/plain", InboxIngestDecisions.contentHashForText(rawText), origin, referenceDate) {
+        return ingest(bytes, "text/plain", InboxIngestDecisions.contentHashForText(rawText), origin, referenceDate, isAuthorized) {
             ExtractedText.fromPlainText(text)
         }
     }
 
-    suspend fun ingestImage(bytes: ByteArray, mimeType: String, origin: InboxOrigin): InboxIngestOutcome {
+    suspend fun ingestImage(
+        bytes: ByteArray,
+        mimeType: String,
+        origin: InboxOrigin,
+        isAuthorized: () -> Boolean = { true }
+    ): InboxIngestOutcome {
         if (!mimeType.startsWith("image/")) return InboxIngestOutcome.Rejected("mime-not-image")
-        return ingestDocument(bytes, mimeType, origin)
+        return ingestDocument(bytes, mimeType, origin, isAuthorized)
     }
 
-    suspend fun ingestPdf(bytes: ByteArray, origin: InboxOrigin): InboxIngestOutcome =
-        ingestDocument(bytes, "application/pdf", origin)
+    suspend fun ingestPdf(bytes: ByteArray, origin: InboxOrigin, isAuthorized: () -> Boolean = { true }) =
+        ingestDocument(bytes, "application/pdf", origin, isAuthorized)
 
-    private suspend fun ingestDocument(bytes: ByteArray, mime: String, origin: InboxOrigin): InboxIngestOutcome {
+    private suspend fun ingestDocument(
+        bytes: ByteArray,
+        mime: String,
+        origin: InboxOrigin,
+        isAuthorized: () -> Boolean
+    ): InboxIngestOutcome {
         if (bytes.isEmpty() || bytes.size > InboxIngestDecisions.MAX_ORIGINAL_BYTES) {
             return InboxIngestOutcome.Rejected("document-size-invalid")
         }
         val hash = InboxIngestDecisions.contentHashForBytes(bytes, mime)
-        return ingest(bytes, mime, hash, origin, null) {
+        return ingest(bytes, mime, hash, origin, null, isAuthorized) {
             withContext(Dispatchers.IO) {
                 checkNotNull(extractionAdapter).extractBytes(bytes, mime)
             }
@@ -91,10 +106,15 @@ class InboxIngestService internal constructor(
         hash: String,
         origin: InboxOrigin,
         referenceDate: LocalDate?,
+        isAuthorized: () -> Boolean,
         extract: suspend () -> ExtractedText
     ): InboxIngestOutcome {
         if (sessionGuard?.isCurrent() == false) return InboxIngestOutcome.Rejected("session-changed")
-        store.getItemByContentHash(hash)?.let { return InboxIngestOutcome.Duplicate(it.id) }
+        if (!isAuthorized()) return InboxIngestOutcome.Rejected("share-authorization-revoked")
+        store.getItemByContentHash(hash)?.let {
+            return if (isAuthorized()) InboxIngestOutcome.Duplicate(it.id)
+            else InboxIngestOutcome.Rejected("share-authorization-revoked")
+        }
         val extracted = try {
             extract()
         } catch (error: CancellationException) {
@@ -102,45 +122,61 @@ class InboxIngestService internal constructor(
         } catch (_: Exception) {
             null
         }
-        return commit {
-            store.getItemByContentHash(hash)?.let { return@commit InboxIngestOutcome.Duplicate(it.id) }
-            val now = clock()
-            val itemId = "inbox-" + idGenerator()
-            val itemRef = EntityRef(EntityType.INBOX_ITEM, itemId, scope)
-            val original = blobStore.put(bytes, mime, scope, owner = itemRef)
-            val reference = referenceDate ?: extracted?.let { ChineseRelativeDateResolver.messageDate(it.plainText) }
-            val extractionId = if (extracted == null) {
-                null
-            } else if (mime == "text/plain") {
-                original.blobId // 原文完全保留；阅读抽取文本时才做解析用清洗。
-            } else {
-                val payload = Json.canonical(JsonValue.Obj(mapOf(
-                    "itemId" to JsonValue.Str(itemId),
-                    "text" to JsonValue.Str(extracted.plainText)
-                )))
-                blobStore.put(payload.toByteArray(Charsets.UTF_8), EXTRACTION_MIME, scope, owner = itemRef).blobId
+        return try {
+            commitShare(hash, isAuthorized) {
+                val now = clock()
+                val itemId = "inbox-" + idGenerator()
+                val itemRef = EntityRef(EntityType.INBOX_ITEM, itemId, scope)
+                val original = blobStore.put(bytes, mime, scope, owner = itemRef)
+                val reference = referenceDate ?: extracted?.let { ChineseRelativeDateResolver.messageDate(it.plainText) }
+                val extractionId = if (extracted == null) {
+                    null
+                } else if (mime == "text/plain") {
+                    original.blobId // 原文完全保留；阅读抽取文本时才做解析用清洗。
+                } else {
+                    val payload = Json.canonical(JsonValue.Obj(mapOf(
+                        "itemId" to JsonValue.Str(itemId),
+                        "text" to JsonValue.Str(extracted.plainText)
+                    )))
+                    blobStore.put(payload.toByteArray(Charsets.UTF_8), EXTRACTION_MIME, scope, owner = itemRef).blobId
+                }
+                val item = InboxItemEntity(
+                    id = itemId,
+                    scopeSchoolId = scope.schoolId.value,
+                    scopeAccountId = scope.accountId.value,
+                    scopeProfileId = scope.profileId.value,
+                    scopeCampusId = scope.campusId?.value,
+                    receivedAtEpochMs = now.toEpochMilli(),
+                    referenceDateIso = reference?.toString(),
+                    origin = origin.name,
+                    status = InboxItemStatus.PROCESSING.name,
+                    contentHash = hash,
+                    originalBlobIdsJson = encodeStringList(listOf(original.blobId)),
+                    extractionBlobId = extractionId,
+                    extractedTextPreview = extracted?.plainText?.take(512),
+                    parserError = null,
+                    createdAtEpochMs = now.toEpochMilli(),
+                    updatedAtEpochMs = now.toEpochMilli()
+                )
+                store.insertItem(item)
+                if (extracted == null) failItem(itemId, "extraction-failed") else parseAndPersist(item, extracted, reference)
             }
-            val item = InboxItemEntity(
-                id = itemId,
-                scopeSchoolId = scope.schoolId.value,
-                scopeAccountId = scope.accountId.value,
-                scopeProfileId = scope.profileId.value,
-                scopeCampusId = scope.campusId?.value,
-                receivedAtEpochMs = now.toEpochMilli(),
-                referenceDateIso = reference?.toString(),
-                origin = origin.name,
-                status = InboxItemStatus.PROCESSING.name,
-                contentHash = hash,
-                originalBlobIdsJson = encodeStringList(listOf(original.blobId)),
-                extractionBlobId = extractionId,
-                extractedTextPreview = extracted?.plainText?.take(512),
-                parserError = null,
-                createdAtEpochMs = now.toEpochMilli(),
-                updatedAtEpochMs = now.toEpochMilli()
-            )
-            store.insertItem(item)
-            if (extracted == null) failItem(itemId, "extraction-failed") else parseAndPersist(item, extracted, reference)
+        } catch (_: ShareAuthorizationRevoked) {
+            InboxIngestOutcome.Rejected("share-authorization-revoked")
         }
+    }
+
+    private class ShareAuthorizationRevoked : RuntimeException()
+
+    private suspend fun commitShare(
+        hash: String,
+        isAuthorized: () -> Boolean,
+        write: suspend () -> InboxIngestOutcome
+    ): InboxIngestOutcome = commit {
+        if (!isAuthorized()) throw ShareAuthorizationRevoked()
+        val outcome = store.getItemByContentHash(hash)?.let { InboxIngestOutcome.Duplicate(it.id) } ?: write()
+        if (!isAuthorized()) throw ShareAuthorizationRevoked()
+        outcome
     }
 
     private suspend fun commit(block: suspend () -> InboxIngestOutcome): InboxIngestOutcome =

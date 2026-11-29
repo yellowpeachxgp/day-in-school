@@ -1,0 +1,290 @@
+package cn.edu.haut.campus
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.room.Room
+import cn.edu.haut.campus.core.database.AccountProfileEntity
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.AccountSessionState
+import cn.edu.haut.campus.core.database.ActiveProfileEntity
+import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.GlobalProfileRegistry
+import cn.edu.haut.campus.core.database.inboxDatabase
+import cn.edu.haut.campus.core.domain.SchoolDirectory
+import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
+import cn.edu.haut.campus.feature.inbox.InboxShareReceiverActivity
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = Application::class)
+@LooperMode(LooperMode.Mode.PAUSED)
+@OptIn(ExperimentalComposeUiApi::class)
+class InboxShareColdStartTest {
+    private val app: Application get() = RuntimeEnvironment.getApplication()
+    private val sessions: AccountSessionCoordinator get() = AccountSessionCoordinator.getInstance(app)
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val reachedRestore = CompletableDeferred<ActiveSession>()
+    private val finishRestore = CompletableDeferred<Unit>()
+    private var share: ActivityController<InboxShareReceiverActivity>? = null
+
+    @After
+    fun closeFixture() {
+        finishRestore.complete(Unit)
+        share?.pause()?.stop()?.destroy()
+        background.cancel()
+    }
+
+    @Test
+    fun persistedProfileReceivesOneColdShareAcrossConfigurationChange() {
+        writeSavedProfile()
+        val waiting = startAppAndPauseRestore()
+        assertEquals(SAVED_PROFILE, waiting.profileId)
+        assertEquals(0, inboxCount(waiting))
+
+        val receiver = startShare()
+        assertSame(AccountSessionState.Loading, sessions.states.value)
+        assertFalse(receiver.get().isFinishing)
+        receiver.recreate()
+
+        finishRestore.complete(Unit)
+        val active = readySession()
+        waitUntil("导入完成并返回收件箱") { receiver.get().isFinishing }
+        val rows = await(background.async { active.repository.inboxDatabase.inboxDao().getItemsSnapshot() })
+        assertEquals(1, rows.size)
+        assertEquals(SAVED_PROFILE, rows.single().scopeProfileId)
+        assertEquals(SAVED_ACCOUNT, rows.single().scopeAccountId)
+        val launch = shadowOf(receiver.get()).nextStartedActivity
+        assertEquals("inbox", launch.getStringExtra("extra_overlay_route"))
+        assertEquals(AccountBackgroundScope.from(active), AccountBackgroundScope.read(launch))
+        assertNull(shadowOf(receiver.get()).nextStartedActivity)
+    }
+
+    @Test
+    fun blankRegistryDoesNotImportIntoImplicitFirstProfile() {
+        val waiting = startAppAndPauseRestore()
+        val receiver = startShare()
+        finishRestore.complete(Unit)
+        assertSame(waiting, readySession())
+
+        waitForMessage(receiver, "请先打开应用设置身份，再重新分享")
+        assertEquals(0, inboxCount(waiting))
+        assertNull(shadowOf(receiver.get()).nextStartedActivity)
+    }
+
+    @Test
+    fun failedRestoreIsASeparateTerminalResult() {
+        writeSavedProfile()
+        val waiting = startAppAndPauseRestore(failRestore = true)
+        val receiver = startShare()
+        finishRestore.complete(Unit)
+
+        waitForMessage(receiver, "身份恢复失败，请打开应用重试后重新分享")
+        assertTrue(sessions.states.value is AccountSessionState.Failure)
+        assertEquals(0, inboxCount(waiting))
+    }
+
+    @Test
+    fun shareDeliveredDuringSwitchCannotAdoptItsDestination() {
+        writeSavedProfile()
+        val saved = startAppAndPauseRestore()
+        finishRestore.complete(Unit)
+        readySession()
+        val target = await(background.async { sessions.createOfflineProfile(saved.school, "测试备用身份") })
+        val beganSwitch = CompletableDeferred<Unit>()
+        val allowSwitch = CompletableDeferred<Unit>()
+        sessions.registerLifecycleHook("00_inbox_test_switch", beforeSwitch = {
+            beganSwitch.complete(Unit)
+            allowSwitch.await()
+        }, afterSwitch = {})
+        val switch = background.async { sessions.switchProfile(target.id) }
+
+        try {
+            await(beganSwitch)
+            assertTrue(sessions.states.value is AccountSessionState.Switching)
+            val receiver = startShare()
+            waitForMessage(receiver, CANCELED)
+            allowSwitch.complete(Unit)
+            val active = await(switch)
+            assertEquals(0, inboxCount(saved))
+            assertEquals(0, inboxCount(active))
+            assertNull(shadowOf(receiver.get()).nextStartedActivity)
+        } finally {
+            allowSwitch.complete(Unit)
+        }
+    }
+
+    @Test
+    fun coldShareDoesNotRebindWhenSwitchStartsBeforeItsContinuation() {
+        writeSavedProfile()
+        val saved = startAppAndPauseRestore()
+        val receiver = startShare()
+        val beganSwitch = CompletableDeferred<Unit>()
+        val allowSwitch = CompletableDeferred<Unit>()
+        sessions.registerLifecycleHook("00_inbox_test_switch", beforeSwitch = {
+            beganSwitch.complete(Unit)
+            allowSwitch.await()
+        }, afterSwitch = {})
+        val switch = background.async {
+            sessions.awaitInitialRestore()
+            val target = sessions.createOfflineProfile(saved.school, "恢复后切换的测试身份")
+            sessions.switchProfile(target.id)
+        }
+
+        try {
+            finishRestore.complete(Unit)
+            // 让恢复和切换在 IO 上发生，不执行接收 Activity 在主线程排队的后续工作。
+            runBlocking { withTimeout(20_000) { beganSwitch.await() } }
+            waitForMessage(receiver, CANCELED)
+            allowSwitch.complete(Unit)
+            assertEquals(0, inboxCount(await(switch)))
+            assertEquals(0, inboxCount(saved))
+            assertNull(shadowOf(receiver.get()).nextStartedActivity)
+        } finally {
+            allowSwitch.complete(Unit)
+        }
+    }
+
+    @Test
+    fun canceledColdShareAndSavedInstanceCannotBeConsumedAgain() {
+        writeSavedProfile()
+        val saved = startAppAndPauseRestore()
+        val receiver = startShare()
+        receiver.get().finish()
+
+        // 新实例没有前一 Activity 的 ViewModelStore，模拟系统用原 Intent 恢复任务。
+        val restored = Robolectric.buildActivity(InboxShareReceiverActivity::class.java, notice())
+        try {
+            restored.setup(Bundle())
+            waitForMessage(restored, "上次导入已中断，请重新分享")
+            finishRestore.complete(Unit)
+            readySession()
+            assertEquals(0, inboxCount(saved))
+            assertNull(shadowOf(restored.get()).nextStartedActivity)
+        } finally {
+            restored.pause().stop().destroy()
+        }
+    }
+
+    private fun startAppAndPauseRestore(failRestore: Boolean = false): ActiveSession {
+        assertSame(AccountSessionState.Loading, sessions.states.value)
+        sessions.registerLifecycleHook("zz_inbox_test_restore", beforeSwitch = {}, afterSwitch = {
+            reachedRestore.complete(it)
+            finishRestore.await()
+            check(!failRestore) { "合成恢复失败" }
+        })
+        // 在合成注册库和屏障就绪后才启动真实 Application.onCreate，保留其异步恢复与所有装配。
+        val campusApp = HautCampusApplication()
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            campusApp, "attachBaseContext", ClassParameter.from(Context::class.java, app.baseContext)
+        )
+        campusApp.onCreate()
+        return await(reachedRestore)
+    }
+
+    private fun startShare(): ActivityController<InboxShareReceiverActivity> =
+        Robolectric.buildActivity(InboxShareReceiverActivity::class.java, notice()).setup().also { share = it }
+
+    private fun notice() = Intent(app, InboxShareReceiverActivity::class.java).apply {
+        action = Intent.ACTION_SEND
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, "合成讲座 2026-12-03 14:00 在 A101 举行")
+    }
+
+    private fun writeSavedProfile() = runBlocking {
+        Room.databaseBuilder(app, GlobalProfileRegistry::class.java, "campus_profile_registry.db").build().use { registry ->
+            val school = SchoolDirectory.hautProfile()
+            registry.profiles().insertProfile(AccountProfileEntity(
+                id = SAVED_PROFILE, accountId = SAVED_ACCOUNT, schoolId = school.id.value,
+                schoolName = school.displayName, province = school.province, city = school.city,
+                campusId = school.primaryCampus?.id?.value, campusName = school.primaryCampus?.name,
+                timeZoneId = "Asia/Shanghai", label = "测试留存身份", isLegacy = true,
+                databaseName = "haut_campus_assistant.db", preferencesName = "haut_campus_prefs", createdAtEpochMs = 1
+            ))
+            registry.profiles().saveActive(ActiveProfileEntity(profileId = SAVED_PROFILE, generation = 7))
+        }
+    }
+
+    private fun readySession() = await(background.async {
+        (sessions.awaitInitialRestore() as AccountSessionState.Ready).active
+    })
+
+    private fun inboxCount(active: ActiveSession): Int =
+        await(background.async { active.repository.inboxDatabase.inboxDao().countItems() })
+
+    private fun waitForMessage(receiver: ActivityController<InboxShareReceiverActivity>, expected: String) {
+        waitUntil("分享入口显示预期结果") {
+            val root = findComposeRoot(receiver.get().window.decorView) ?: return@waitUntil false
+            root.measureAndLayoutForTest()
+            root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false, skipDeactivatedNodes = true)
+                .any { node ->
+                    node.config.contains(SemanticsProperties.Text) &&
+                        node.config[SemanticsProperties.Text].any { it.text == expected }
+                }
+        }
+    }
+
+    private fun findComposeRoot(view: View): ViewRootForTest? {
+        if (view is ViewRootForTest) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findComposeRoot(view.getChildAt(index))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun <T> await(result: Deferred<T>): T {
+        waitUntil("异步操作结束") { result.isCompleted }
+        return runBlocking { result.await() }
+    }
+
+    private fun waitUntil(label: String, predicate: () -> Boolean) {
+        repeat(2_000) {
+            shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
+            if (predicate()) return
+            Thread.sleep(10)
+        }
+        error("等待超时：$label")
+    }
+
+    private companion object {
+        const val SAVED_PROFILE = "stored-inbox-profile"
+        const val SAVED_ACCOUNT = "stored-inbox-account"
+        const val CANCELED = "身份已切换或数据已清除，本次导入已取消"
+    }
+}

@@ -138,6 +138,22 @@ class InboxIngestServiceTest {
     }
 
     @Test
+    fun revocationAtCommitRollsBackOriginalAndProposals() = runBlocking {
+        val service = newService()
+        var permissionChecks = 0
+        val result = service.ingestText(
+            "学术讲座 2026-12-03 14:00 在 A101 举行",
+            InboxOrigin.SHARE_SHEET,
+            isAuthorized = { ++permissionChecks < 3 }
+        )
+        assertEquals(3, permissionChecks)
+        assertEquals(InboxIngestOutcome.Rejected("share-authorization-revoked"), result)
+        assertEquals(0, database.inboxDao().countItems())
+        assertEquals(0, database.inboxDao().countProposals())
+        assertEquals(0, database.vaultDao().countBlobStore())
+    }
+
+    @Test
     fun nonActionableTextBecomesParseFailedButKeepsOriginal() = runBlocking {
         val service = newService()
         val outcome = service.ingestText("食堂二楼的麻辣烫特别好吃", InboxOrigin.SHARE_SHEET)
