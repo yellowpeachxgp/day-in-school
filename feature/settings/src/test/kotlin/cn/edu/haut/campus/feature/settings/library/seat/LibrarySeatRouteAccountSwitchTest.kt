@@ -55,6 +55,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import org.junit.After
@@ -181,10 +182,19 @@ class LibrarySeatRouteAccountSwitchTest {
         val reloginPlanB = planB.copy(lastDiagnosticMessage = "云乙当前诊断")
         val localPlan = historyPlan(school, "2041-08-09", "本地座位", "本地提醒诊断")
         val cloudSession = MutableStateFlow(cloudA)
+        val publishedGeneration = MutableStateFlow<Long?>(cloudA.generation)
         val plans = MutableStateFlow(snapshot(school, cloudA, planA))
-        showRoute(MutableStateFlow(school), MutableStateFlow(preferencesFor(school)), cloudSession, plans, SeatActions(school))
+        showRoute(
+            MutableStateFlow(school), MutableStateFlow(preferencesFor(school)), cloudSession, plans, SeatActions(school),
+            publishedGeneration
+        )
         assertPlanShown(planA)
 
+        // 当前世代已经提交，候选身份和先前读出的计划还停在旧世代。
+        publishedGeneration.value = cloudB.generation
+        plans.value = snapshot(school, cloudA, planA.copy(lastDiagnosticMessage = "云甲迟到诊断"))
+        assertPlanHidden(planA)
+        compose.onNodeWithText("云甲迟到诊断").assertDoesNotExist()
         cloudSession.value = cloudB
         assertPlanHidden(planA)
         assertPlanHidden(planB)
@@ -196,11 +206,14 @@ class LibrarySeatRouteAccountSwitchTest {
         assertPlanHidden(planB)
         assertPlanHidden(reloginPlanB)
         cloudSession.value = cloudBRelogin
+        assertPlanHidden(reloginPlanB)
+        publishedGeneration.value = cloudBRelogin.generation
         assertPlanShown(reloginPlanB)
         compose.onNodeWithText("云乙旧诊断").assertDoesNotExist()
 
-        cloudSession.value = signedOut
+        publishedGeneration.value = signedOut.generation
         assertPlanHidden(reloginPlanB)
+        cloudSession.value = signedOut
         plans.value = snapshot(school, signedOut, localPlan)
         assertPlanShown(localPlan)
         assertPlanHidden(planA)
@@ -212,7 +225,8 @@ class LibrarySeatRouteAccountSwitchTest {
         preferences: MutableStateFlow<AppPreferencesState>,
         cloud: MutableStateFlow<LibrarySeatCloudScope>,
         plans: MutableStateFlow<LibrarySeatPlanSnapshot>,
-        actions: SeatActions
+        actions: SeatActions,
+        publishedCloudGeneration: StateFlow<Long?>? = null
     ) {
         val initial = LibrarySeatUiState(planScope = LibrarySeatPlanScope(identity.value, cloud.value), planSnapshot = plans.value)
         val pageState = combine(identity, preferences, cloud, plans) { owner, prefs, session, snapshot ->
@@ -221,7 +235,10 @@ class LibrarySeatRouteAccountSwitchTest {
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalLibrarySeatDialogHost provides { content -> InlineDialog(content) }) {
-                    LibrarySeatRoute(states = pageState, actions = actions, onBack = {})
+                    LibrarySeatRoute(
+                        states = pageState, actions = actions, onBack = {},
+                        publishedCloudGeneration = publishedCloudGeneration
+                    )
                 }
             }
         }
@@ -371,8 +388,10 @@ class LibrarySeatRouteAccountSwitchTest {
         ): Result<LibraryBookingPlanEntity> = unexpected()
         override suspend fun loadLibraryPlanningSeats(region: LibraryStudyRegionItem, date: String, refresh: Boolean): Result<LibraryRegionSeatsSnapshot> =
             unexpected()
-        override suspend fun advanceBookingPlanStage(planId: String, stage: TripleScheduleStage, nowEpochMillis: Long): Result<LibraryBookingPlanEntity> =
-            unexpected()
+        override suspend fun advanceBookingPlanStage(
+            planId: String, stage: TripleScheduleStage, nowEpochMillis: Long,
+            expectedCloud: LibrarySeatCloudScope?, expectedPlanGeneration: Int?
+        ): Result<LibraryBookingPlanEntity> = unexpected()
         override suspend fun executeCloudBookingPlanNow(planId: String, nowEpochMillis: Long): Result<LibraryBookingPlanEntity> =
             unexpected()
         override suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity? = unexpected()

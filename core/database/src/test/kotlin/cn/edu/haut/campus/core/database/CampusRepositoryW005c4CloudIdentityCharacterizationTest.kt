@@ -312,7 +312,7 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
     @Test
     fun `cloud account switch isolates previous account plans with exact messages`() = runBlocking {
         val repo = buildInMemoryTestRepo("switch_cloud")
-        inertTransport(repo)
+        repo.cloudHttpTransportForTest = { _, _, _, _, _ -> """{"ok":false}""" }
         val jwtA = testCloudJwt("cloud_user_A")
         val jwtB = testCloudJwt("cloud_user_B")
         repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA))
@@ -323,7 +323,7 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
 
         repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_B", jwtB))
 
-        // 测试装配下假传输跳过联网登出确认：真实云端排队任务按"离线切换"分支隔离待核对
+        // 合成传输明确拒绝登出确认，已排队的云任务按离线换绑语义隔离。
         val armed = dao.getLibraryBookingPlanById("plan_a_armed")!!
         assertEquals("DELEGATION_STOPPED_RESULT_UNKNOWN", armed.status)
         assertEquals("离线切换云端账号：未能联网确认原账号排队任务是否已停止，已隔离保留待核对记录", armed.lastDiagnosticMessage)

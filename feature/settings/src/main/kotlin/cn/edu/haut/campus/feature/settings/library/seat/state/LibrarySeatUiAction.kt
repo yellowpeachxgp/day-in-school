@@ -11,6 +11,7 @@ import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.campusservices.LibraryStudyRegionItem
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
+import cn.edu.haut.campus.core.database.LibrarySeatCloudScope
 import java.time.LocalDate
 
 /** 图书馆选座/云端抢座用户动作面；粒度与拆分前调用一致，确保纯搬移。 */
@@ -51,7 +52,9 @@ interface LibrarySeatUiAction {
     suspend fun advanceBookingPlanStage(
         planId: String,
         stage: TripleScheduleStage,
-        nowEpochMillis: Long = System.currentTimeMillis()
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        expectedCloud: LibrarySeatCloudScope? = null,
+        expectedPlanGeneration: Int? = null
     ): Result<LibraryBookingPlanEntity>
     suspend fun executeCloudBookingPlanNow(
         planId: String,

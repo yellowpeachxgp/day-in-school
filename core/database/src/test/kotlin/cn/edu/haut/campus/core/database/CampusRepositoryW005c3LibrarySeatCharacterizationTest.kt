@@ -310,6 +310,9 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         bind(checkNotNull(cloudA.ownerCloudUserId))
         val oldCloud = plans.librarySeatPageCloudScopes.first()
         assertEquals(setOf(local.id, cloudA.id), visible(oldCloud))
+        var published: LibrarySeatPagePlans? = null
+        plans.publishLibrarySeatPagePlans(owner, oldCloud) { published = it }
+        assertEquals(setOf(local.id, cloudA.id), published?.plans?.map { it.id }?.toSet())
 
         // 先提交计划行，旧会话看不到另一云主体的行。
         dao.upsertLibraryBookingPlan(cloudB)
@@ -317,6 +320,10 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         bind(checkNotNull(cloudB.ownerCloudUserId))
         val currentCloud = plans.librarySeatPageCloudScopes.first()
         assertNull(visible(oldCloud))
+        // 已读取旧世代，身份先提交后才尝试向页面发布。
+        plans.publishLibrarySeatPagePlans(owner, oldCloud) { published = it }
+        assertNull(published)
+        assertEquals(currentCloud.generation, plans.publishedLibrarySeatCloudGeneration.value)
         assertEquals(setOf(local.id, cloudB.id), visible(currentCloud))
 
         // 先推进同账号新会话世代，再读取仍带旧诊断的其他归属行。
@@ -334,6 +341,10 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         assertNull(signedOut.session)
         assertNull(visible(relogin))
         assertEquals(setOf(local.id), visible(signedOut))
+        plans.publishLibrarySeatPagePlans(owner, relogin) { published = it }
+        assertNull(published)
+        plans.publishLibrarySeatPagePlans(owner, signedOut) { published = it }
+        assertEquals(setOf(local.id), published?.plans?.map { it.id }?.toSet())
         assertEquals(setOf(local.id, cloudA.id, cloudB.id), dao.getLibraryBookingPlansSnapshot().map { it.id }.toSet())
     }
 

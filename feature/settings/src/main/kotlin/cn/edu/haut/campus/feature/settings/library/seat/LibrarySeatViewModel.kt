@@ -16,6 +16,7 @@ import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
+import cn.edu.haut.campus.core.database.LibrarySeatCloudScope
 import cn.edu.haut.campus.feature.settings.library.seat.state.BookingSubmissionIdentity
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatPlanScope
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatPlanSnapshot
@@ -24,25 +25,22 @@ import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiState
 import cn.edu.haut.campus.feature.settings.library.seat.state.verifiedSchoolOwner
 import cn.edu.haut.campus.feature.settings.state.ProfileSessionScopedViewModel
 import java.time.LocalDate
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 
 /** 图书馆选座状态 holder：聚合偏好/计划/云身份，并委托全部既有座位动作。 */
-@OptIn(ExperimentalCoroutinesApi::class)
 class LibrarySeatViewModel(
     private val repository: CampusRepository,
     sessionStates: StateFlow<AccountSessionState>
 ) : ProfileSessionScopedViewModel(repository, sessionStates), LibrarySeatUiAction {
     private val mutableUiState = MutableStateFlow(LibrarySeatUiState())
     val uiState: StateFlow<LibrarySeatUiState> = mutableUiState.asStateFlow()
+    val publishedCloudGeneration = repository.libraryBookingPlanRepository.publishedLibrarySeatCloudGeneration
 
     init {
         val seats = repository.librarySeatRepository
@@ -55,20 +53,23 @@ class LibrarySeatViewModel(
         val scopesWithConfirmation = combine(scopes, seats.confirmedSessionOwners) { scope, confirmed ->
             scope to (scope != null && (scope.schoolOwner == null || scope.schoolOwner == confirmed))
         }.distinctUntilChanged()
-        launchSessionCollect(scopesWithConfirmation.flatMapLatest { (scope, schoolConfirmed) ->
-            flow {
-                emit(LibrarySeatUiState(planScope = scope))
+        launchSessionJob {
+            scopesWithConfirmation.collectLatest { (scope, schoolConfirmed) ->
+                if (!isSessionValidForEmission()) return@collectLatest
+                mutableUiState.value = LibrarySeatUiState(planScope = scope)
                 if (scope != null && schoolConfirmed) {
-                    plans.observeLibrarySeatPagePlans(scope.schoolOwner, scope.cloud).collect { snapshot ->
-                        emit(LibrarySeatUiState(
-                            planScope = scope,
-                            planSnapshot = snapshot?.let { LibrarySeatPlanSnapshot(scope, it) }
-                        ))
+                    plans.librarySeatPagePlanChanges.collect {
+                        plans.publishLibrarySeatPagePlans(scope.schoolOwner, scope.cloud) { snapshot ->
+                            if (isSessionValidForEmission()) {
+                                mutableUiState.value = LibrarySeatUiState(
+                                    planScope = scope,
+                                    planSnapshot = snapshot?.let { LibrarySeatPlanSnapshot(scope, it) }
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }.buffer(0)) { state ->
-            mutableUiState.value = state
         }
     }
 
@@ -111,8 +112,14 @@ class LibrarySeatViewModel(
         repository.librarySeatRepository.loadLibraryPlanningRegions(date, refresh)
     override suspend fun loadLibraryPlanningSeats(region: LibraryStudyRegionItem, date: String, refresh: Boolean): Result<LibraryRegionSeatsSnapshot> =
         repository.librarySeatRepository.loadLibraryPlanningSeats(region, date, refresh)
-    override suspend fun advanceBookingPlanStage(planId: String, stage: TripleScheduleStage, nowEpochMillis: Long): Result<LibraryBookingPlanEntity> =
-        repository.libraryBookingExecutionEngine.advanceBookingPlanStage(planId, stage, nowEpochMillis)
+    override suspend fun advanceBookingPlanStage(
+        planId: String,
+        stage: TripleScheduleStage,
+        nowEpochMillis: Long,
+        expectedCloud: LibrarySeatCloudScope?,
+        expectedPlanGeneration: Int?
+    ): Result<LibraryBookingPlanEntity> =
+        repository.libraryBookingExecutionEngine.advanceBookingPlanStage(planId, stage, nowEpochMillis, expectedCloud, expectedPlanGeneration)
     override suspend fun executeCloudBookingPlanNow(planId: String, nowEpochMillis: Long): Result<LibraryBookingPlanEntity> =
         repository.libraryBookingExecutionEngine.executeCloudBookingPlanNow(planId, nowEpochMillis)
     override suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity? =

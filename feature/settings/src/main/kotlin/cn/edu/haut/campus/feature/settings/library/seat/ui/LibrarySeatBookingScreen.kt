@@ -247,21 +247,30 @@ internal fun LibrarySeatBookingScreenContent(
                                 actions.syncWithCampusCloud()
                             }
                         } else {
-                            actions.advanceBookingPlanStage(plan.id, TripleScheduleStage.FIRE)
+                            actions.advanceBookingPlanStage(
+                                plan.id, TripleScheduleStage.FIRE, expectedCloud = planScope?.cloud,
+                                expectedPlanGeneration = plan.generation
+                            )
                         }
                     }
                     now >= plan.finalCheckAtEpochMillis && now < plan.fireAtEpochMillis && plan.status in setOf("ARMED", "PRECHECK_OK") -> {
                         if (isCloudPlan) {
                             actions.syncWithCampusCloud()
                         } else {
-                            actions.advanceBookingPlanStage(plan.id, TripleScheduleStage.FINAL_CHECK)
+                            actions.advanceBookingPlanStage(
+                                plan.id, TripleScheduleStage.FINAL_CHECK, expectedCloud = planScope?.cloud,
+                                expectedPlanGeneration = plan.generation
+                            )
                         }
                     }
                     now >= plan.precheckAtEpochMillis && now < plan.finalCheckAtEpochMillis && plan.status == "ARMED" -> {
                         if (isCloudPlan) {
                             actions.syncWithCampusCloud()
                         } else {
-                            actions.advanceBookingPlanStage(plan.id, TripleScheduleStage.PRECHECK)
+                            actions.advanceBookingPlanStage(
+                                plan.id, TripleScheduleStage.PRECHECK, expectedCloud = planScope?.cloud,
+                                expectedPlanGeneration = plan.generation
+                            )
                         }
                     }
                 }

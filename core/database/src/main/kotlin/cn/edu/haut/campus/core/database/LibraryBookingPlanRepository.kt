@@ -136,33 +136,53 @@ class LibraryBookingPlanRepository internal constructor(
     val librarySeatPageCloudScopes: Flow<LibrarySeatCloudScope>
         get() = cloudIdentityRepository.librarySeatPageCloudScopes
 
-    /** 流只通知重新查询。计划与云绑定在同一所有权屏障内读出。 */
+    val publishedLibrarySeatCloudGeneration
+        get() = cloudIdentityRepository.publishedLibrarySeatCloudGeneration
+
+    /** Room 的独立流只提供失效信号。 */
+    val librarySeatPagePlanChanges: Flow<Unit> = combine(
+        cloudAndParcelDao.observeLibraryBookingPlans(),
+        cloudAndParcelDao.observeCloudIdentityBinding()
+    ) { _, _ -> Unit }
+
     fun observeLibrarySeatPagePlans(
         expectedOwner: LibrarySeatSessionOwner?,
         expectedCloud: LibrarySeatCloudScope
-    ): Flow<LibrarySeatPagePlans?> = combine(
-        cloudAndParcelDao.observeLibraryBookingPlans(),
-        cloudAndParcelDao.observeCloudIdentityBinding()
-    ) { _, _ ->
-        withBookingOwner { current ->
-            val studentId = expectedOwner?.studentNo.orEmpty()
-            if (current == null || current.studentId != studentId ||
-                current.credentialAccountId != expectedOwner?.credentialAccountId ||
-                expectedCloud != LibrarySeatCloudScope(current.profileId, current.cloudGeneration, current.cloudSession) ||
-                (expectedOwner != null && (expectedOwner.profileId != profileId ||
-                    expectedOwner.schoolId != schoolId || expectedOwner.sessionGeneration != current.sessionGeneration ||
-                    !cloudIdentityRepository.isLibrarySeatPageSchoolOwnerConfirmed(expectedOwner)))
-            ) return@withBookingOwner null
-            val binding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-            val session = current.cloudSession
-            if (binding?.profileId != session?.profileId || binding?.cloudUserId != session?.cloudUserId ||
-                binding?.ssoSubject != session?.ssoSubject
-            ) return@withBookingOwner null
-            val visible = cloudAndParcelDao.getLibraryBookingPlansSnapshot().filter { plan ->
-                current.owns(plan, schoolId)
-            }
-            LibrarySeatPagePlans(visible, binding)
+    ): Flow<LibrarySeatPagePlans?> = librarySeatPagePlanChanges.map {
+        withBookingOwner { current -> readLibrarySeatPagePlansLocked(current, expectedOwner, expectedCloud) }
+    }
+
+    /** 最终 UI 发布和 Cloud 身份提交共用所有权锁。回调只更新状态，不能挂起。 */
+    suspend fun publishLibrarySeatPagePlans(
+        expectedOwner: LibrarySeatSessionOwner?,
+        expectedCloud: LibrarySeatCloudScope,
+        publish: (LibrarySeatPagePlans?) -> Unit
+    ) = withBookingOwner { current ->
+        publish(readLibrarySeatPagePlansLocked(current, expectedOwner, expectedCloud))
+    }
+
+    private suspend fun readLibrarySeatPagePlansLocked(
+        current: LibraryBookingOwner?,
+        expectedOwner: LibrarySeatSessionOwner?,
+        expectedCloud: LibrarySeatCloudScope
+    ): LibrarySeatPagePlans? {
+        val studentId = expectedOwner?.studentNo.orEmpty()
+        if (current == null || current.studentId != studentId ||
+            current.credentialAccountId != expectedOwner?.credentialAccountId ||
+            expectedCloud != LibrarySeatCloudScope(current.profileId, current.cloudGeneration, current.cloudSession) ||
+            (expectedOwner != null && (expectedOwner.profileId != profileId ||
+                expectedOwner.schoolId != schoolId || expectedOwner.sessionGeneration != current.sessionGeneration ||
+                !cloudIdentityRepository.isLibrarySeatPageSchoolOwnerConfirmed(expectedOwner)))
+        ) return null
+        val binding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
+        val session = current.cloudSession
+        if (binding?.profileId != session?.profileId || binding?.cloudUserId != session?.cloudUserId ||
+            binding?.ssoSubject != session?.ssoSubject
+        ) return null
+        val visible = cloudAndParcelDao.getLibraryBookingPlansSnapshot().filter { plan ->
+            current.owns(plan, schoolId)
         }
+        return LibrarySeatPagePlans(visible, binding)
     }
 
     suspend fun getAllLibraryBookingPlansForAuditSnapshot(): List<LibraryBookingPlanEntity> =

@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -36,6 +37,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.json.JSONObject
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -321,6 +323,116 @@ class LibraryBookingOwnershipRegressionTest {
         assertFalse(notifications.activeNotifications.any { it.tag == oldTag })
         assertTrue(notifications.activeNotifications.any { it.tag == otherTag })
         assertEquals(sent, dao.getLibraryBookingPlanById(old.id))
+    }
+
+    @Test
+    fun oldUnlinkReplyCannotClearReboundCloudAccountOrItsReminders() = runBlocking {
+        assertStaleUnlinkRejected("fixture-next-cloud-owner")
+    }
+
+    @Test
+    fun oldUnlinkReplyCannotClearSameCloudAccountAfterRelogin() = runBlocking {
+        assertStaleUnlinkRejected("fixture-cloud-owner")
+    }
+
+    private suspend fun assertStaleUnlinkRejected(reboundUser: String) = coroutineScope {
+        bindCloud { _, _ -> notFound }
+        val oldGeneration = plans.librarySeatPageCloudScopes.first().generation
+        val original = createPlan().getOrThrow().copy(ownerCloudUserId = "fixture-cloud-owner")
+        dao.upsertLibraryBookingPlan(original)
+        val barrier = ResponseBarrier()
+        repo.cloudHttpTransportForTest = { _, url, body, bearer, _ ->
+            if (url.endsWith("/auth/logout-all") && JSONObject(body.orEmpty()).optBoolean("unlink_xpeach")) {
+                assertTrue(bearer == fixtureAccessToken())
+                barrier.respond("""{"ok":true}""")
+            } else notFound
+        }
+        val unlink = async(Dispatchers.IO) { runCatching { repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans() } }
+        try {
+            barrier.awaitRequest()
+            withTimeout(8_000) { loginCloud(reboundUser, 60_000L) }
+            val rebound = checkNotNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
+            assertEquals(reboundUser, rebound.cloudUserId)
+            assertTrue(rebound.generation > oldGeneration)
+            val newReminder = original.copy(id = "plan_fixture_rebound", ownerCloudUserId = reboundUser)
+            dao.upsertLibraryBookingPlan(newReminder)
+            val tag = LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, newReminder)
+            assertEquals("REMINDER_SENT", fire(newReminder).fireStatus)
+            barrier.release()
+            assertTrue(withTimeout(10_000) { unlink.await() }.isFailure)
+            assertEquals(rebound, repo.cloudIdentityRepository.snapshotCloudIdentitySession())
+            assertEquals("REMINDER_SENT", dao.getLibraryBookingPlanById(newReminder.id)?.fireStatus)
+            assertTrue(notifications.activeNotifications.any { it.tag == tag })
+        } finally {
+            barrier.release()
+        }
+    }
+
+    @Test
+    fun oldSwitchReplyCannotReplaceBindingThatWonAnUnlinkAndRelogin() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val barrier = ResponseBarrier()
+        repo.cloudHttpTransportForTest = { _, url, body, bearer, _ ->
+            if (url.endsWith("/auth/logout-all")) {
+                assertTrue(bearer == fixtureAccessToken())
+                if (JSONObject(body.orEmpty()).optBoolean("unlink_xpeach")) """{"ok":true}"""
+                else barrier.respond("""{"ok":true}""")
+            } else notFound
+        }
+        val switching = async(Dispatchers.IO) { runCatching { loginCloud("fixture-losing-cloud", 70_000L) } }
+        try {
+            barrier.awaitRequest()
+            withTimeout(8_000) { repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans() }
+            assertNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
+            loginCloud("fixture-cloud-owner", 60_000L)
+            val restored = checkNotNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
+            val reminder = createPlan().getOrThrow().copy(ownerCloudUserId = restored.cloudUserId)
+            dao.upsertLibraryBookingPlan(reminder)
+            val tag = LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, reminder)
+            assertEquals("REMINDER_SENT", fire(reminder).fireStatus)
+            barrier.release()
+            assertTrue(withTimeout(10_000) { switching.await() }.isFailure)
+            assertEquals(restored, repo.cloudIdentityRepository.snapshotCloudIdentitySession())
+            assertTrue(notifications.activeNotifications.any { it.tag == tag })
+        } finally {
+            barrier.release()
+        }
+    }
+
+    @Test
+    fun sameCloudReloginRejectsOldAlarmAndPageBeforePostingNewGeneration() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val original = createPlan().getOrThrow().copy(ownerCloudUserId = "fixture-cloud-owner")
+        dao.upsertLibraryBookingPlan(original)
+        val oldCloud = plans.librarySeatPageCloudScopes.first()
+        shadowOf(notifications).setNotificationsEnabled(false)
+        val pending = fire(original)
+        assertEquals(BOOKING_REMINDER_PENDING, pending.fireStatus)
+        shadowOf(notifications).setNotificationsEnabled(true)
+        loginCloud("fixture-cloud-owner", 51_000L)
+        val currentCloud = plans.librarySeatPageCloudScopes.first()
+        val rotated = checkNotNull(dao.getLibraryBookingPlanById(original.id))
+        assertEquals(original.generation + 1, rotated.generation)
+        assertEquals(BOOKING_REMINDER_PENDING, rotated.fireStatus)
+        assertEquals(pending.updatedAtEpochMillis, rotated.updatedAtEpochMillis)
+        val oldCommand = LibrarySeatAlarmSubsystem.StrictStageAlarmCommand(
+            original.id, TripleScheduleStage.FIRE, fixture.profile.id, 1L,
+            original.generation, original.fireAtEpochMillis, original.executionMode
+        )
+        assertNull(engine.advanceScheduledBookingStage(oldCommand) { original.fireAtEpochMillis })
+        assertTrue(engine.advanceBookingPlanStageAt(
+            original.id, TripleScheduleStage.FIRE, original.fireAtEpochMillis,
+            expectedCloud = oldCloud, expectedPlanGeneration = rotated.generation
+        ).isFailure)
+        assertTrue(notifications.activeNotifications.isEmpty())
+
+        val delivered = engine.advanceBookingPlanStageAt(
+            rotated.id, TripleScheduleStage.FIRE, rotated.fireAtEpochMillis,
+            expectedCloud = currentCloud, expectedPlanGeneration = rotated.generation
+        ).getOrThrow()
+        assertEquals("REMINDER_SENT", delivered.fireStatus)
+        assertEquals(listOf(LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, rotated)),
+            notifications.activeNotifications.map { it.tag })
     }
 
     @Test

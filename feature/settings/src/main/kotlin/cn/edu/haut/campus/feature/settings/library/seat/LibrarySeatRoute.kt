@@ -65,7 +65,8 @@ fun LibrarySeatRoute(
             onBack = onBack,
             initialViewMode = initialViewMode,
             onNavigateToXpeachCloud = onNavigateToXpeachCloud,
-            extensionSlotContent = extensionSlotContent
+            extensionSlotContent = extensionSlotContent,
+            publishedCloudGeneration = viewModel.publishedCloudGeneration
         )
     }
 }
@@ -77,10 +78,15 @@ internal fun LibrarySeatRoute(
     onBack: () -> Unit,
     initialViewMode: Int = 1,
     onNavigateToXpeachCloud: (() -> Unit)? = null,
-    extensionSlotContent: @Composable () -> Unit = {}
+    extensionSlotContent: @Composable () -> Unit = {},
+    publishedCloudGeneration: StateFlow<Long?>? = null
 ) {
     key(states, actions) {
-        val state by states.collectAsStateWithLifecycle()
+        val collected by states.collectAsStateWithLifecycle()
+        val observedGeneration = publishedCloudGeneration?.collectAsStateWithLifecycle()?.value
+        val state = if (publishedCloudGeneration == null ||
+            (collected.planScope?.cloud?.generation == observedGeneration && observedGeneration == publishedCloudGeneration.value)
+        ) collected else collected.copy(planScope = null, planSnapshot = null)
         LibrarySeatBookingScreenContent(
             state = state,
             actions = actions,

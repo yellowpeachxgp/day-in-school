@@ -173,6 +173,9 @@ class CampusRepository internal constructor(
         override val preferencesFlow: Flow<AppPreferencesState>
             get() = this@CampusRepository.campusServicesRepository.preferencesFlow
 
+        override val activeSessionGeneration: Long?
+            get() = this@CampusRepository.activeSessionGeneration
+
         override fun launchCloudSync() {
             repoScope.launch { runCatching { syncOrchestrator.syncWithCampusCloud() } }
         }

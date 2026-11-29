@@ -49,13 +49,17 @@ class LibraryBookingExecutionEngine internal constructor(
     suspend fun advanceBookingPlanStage(
         planId: String,
         stage: TripleScheduleStage,
-        nowEpochMillis: Long = System.currentTimeMillis()
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        expectedCloud: LibrarySeatCloudScope? = null,
+        expectedPlanGeneration: Int? = null
     ): Result<LibraryBookingPlanEntity> = runCatching {
         val generation = checkNotNull(runtimePort.activeSessionGeneration) { "账号已切换" }
         val result = AccountSessionCoordinator.getInstance(appContext)
             .withActiveSession(profileId, generation) { session ->
                 check(session.repository.libraryBookingExecutionEngine === this)
-                advanceStage(planId, stage, generation, null, System::currentTimeMillis)
+                advanceStage(
+                    planId, stage, generation, null, expectedCloud, expectedPlanGeneration, System::currentTimeMillis
+                )
             }
         checkNotNull(result) { "预约计划或当前身份已变化" }.updated
     }
@@ -63,10 +67,12 @@ class LibraryBookingExecutionEngine internal constructor(
     internal suspend fun advanceBookingPlanStageAt(
         planId: String,
         stage: TripleScheduleStage,
-        nowEpochMillis: Long = System.currentTimeMillis()
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        expectedCloud: LibrarySeatCloudScope? = null,
+        expectedPlanGeneration: Int? = null
     ): Result<LibraryBookingPlanEntity> = runCatching {
         val generation = checkNotNull(runtimePort.activeSessionGeneration) { "账号已切换" }
-        checkNotNull(advanceStage(planId, stage, generation, null) { nowEpochMillis }) {
+        checkNotNull(advanceStage(planId, stage, generation, null, expectedCloud, expectedPlanGeneration) { nowEpochMillis }) {
             "预约计划或当前身份已变化"
         }.updated
     }
@@ -76,7 +82,7 @@ class LibraryBookingExecutionEngine internal constructor(
         clock: () -> Long
     ): StrictStageAlarmExecution? {
         if (command.profileId != profileId) return null
-        return advanceStage(command.planId, command.stage, command.sessionGeneration, command, clock)
+        return advanceStage(command.planId, command.stage, command.sessionGeneration, command, null, null, clock)
     }
 
     /** 当前客户端没有可验证的校方自动写入许可。云端任务的在途结果仍可同步和核对。 */
@@ -92,12 +98,18 @@ class LibraryBookingExecutionEngine internal constructor(
         stage: TripleScheduleStage,
         sessionGeneration: Long,
         command: LibrarySeatAlarmSubsystem.StrictStageAlarmCommand?,
+        expectedCloud: LibrarySeatCloudScope?,
+        expectedPlanGeneration: Int?,
         clock: () -> Long
-    ): StrictStageAlarmExecution? = cloudIdentityRepository.withBookingStudentId { studentId ->
-        bookingPlanStateMutex.withLock {
+    ): StrictStageAlarmExecution? =
+        cloudIdentityRepository.withBookingOperationOwner({ runtimePort.activeSessionGeneration }) { owner ->
+            if (owner == null || owner.sessionGeneration != sessionGeneration ||
+                (expectedCloud != null && expectedCloud != LibrarySeatCloudScope(owner.profileId, owner.cloudGeneration, owner.cloudSession))
+            ) return@withBookingOperationOwner null
             val execution = database.withTransaction {
                 val current = cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: return@withTransaction null
-                if (!ownsLocalStage(current, sessionGeneration, studentId) ||
+                if (!ownsLocalStage(current, sessionGeneration, owner.studentId) ||
+                    (expectedPlanGeneration != null && current.generation != expectedPlanGeneration) ||
                     (command != null && (current.generation != command.planGeneration ||
                         current.fireAtEpochMillis != command.fireAtEpochMillis ||
                         current.executionMode != command.executionMode))
@@ -110,11 +122,11 @@ class LibraryBookingExecutionEngine internal constructor(
                 val updated = advanceLocalStage(current, stage, sessionGeneration, clock())
                     ?: return@withTransaction null
                 StrictStageAlarmExecution(current, updated)
-            } ?: return@withLock null
+            } ?: return@withBookingOperationOwner null
 
             if (stage == TripleScheduleStage.FIRE && execution.updated.isBookingReminderPending()) {
-                val updated = deliverPendingReminder(execution.updated, sessionGeneration, studentId, clock)
-                return@withLock execution.copy(updated = updated)
+                val updated = deliverPendingReminder(execution.updated, sessionGeneration, owner.studentId, clock)
+                return@withBookingOperationOwner execution.copy(updated = updated)
             }
             if (command != null && stage != TripleScheduleStage.FIRE &&
                 execution.updated.hasCompletedBookingCheck(stage) &&
@@ -132,7 +144,6 @@ class LibraryBookingExecutionEngine internal constructor(
             }
             execution
         }
-    }
 
     private suspend fun ownsLocalStage(
         plan: LibraryBookingPlanEntity,
