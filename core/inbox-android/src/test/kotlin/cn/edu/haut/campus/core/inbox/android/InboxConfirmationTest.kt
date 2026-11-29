@@ -205,6 +205,21 @@ class InboxConfirmationTest {
     }
 
     @Test
+    fun clearingTaskDueDoesNotPersistAnInventedDeadline() = runBlocking {
+        val fixture = fixture()
+        val share = fixture.runtime.ingestText("实验报告截止 2026-12-03 14:00", InboxOrigin.SHARE_SHEET)
+            as InboxIngestOutcome.Created
+        val proposal = fixture.runtime.store.getProposals(share.itemId).single()
+        val preview = fixture.runtime.applier.previewForProposal(proposal, mapOf("due" to "无"))
+        assertTrue(preview.preview.warnings.any { it.contains("按通知接收时间排列") })
+        assertEquals("（无截止时间）", preview.preview.fields.single { it.key == "due" }.after)
+        val applied = fixture.runtime.applier.applyConfirmed(preview)
+        val row = checkNotNull(fixture.database.vaultDao().getPersonalEvent(applied.refs.single().id))
+        assertEquals("UNCERTAIN", row.timeSemantics)
+        assertEquals(fixture.runtime.store.getItem(share.itemId)?.receivedAtEpochMs, row.startAtEpochMs)
+    }
+
+    @Test
     fun switchingAwayAndBackRejectsOldShareAndConfirmation() = runBlocking {
         val fixture = fixture()
         fixture.seedCourse()

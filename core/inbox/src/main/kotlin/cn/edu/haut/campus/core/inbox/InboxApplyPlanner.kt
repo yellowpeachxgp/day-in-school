@@ -29,7 +29,8 @@ object InboxApplyPlanner {
         duplicates: List<EntityRef> = emptyList(),
         courseIssue: String? = null,
         existingTitle: String? = null,
-        zone: ZoneId = ZoneId.of("Asia/Shanghai")
+        zone: ZoneId = ZoneId.of("Asia/Shanghai"),
+        receivedAt: Instant? = null
     ): ApplyPreviewItem {
         val duplicateWarnings = if (duplicates.isNotEmpty()) {
             listOf("此通知已应用。确认后会关联原记录")
@@ -40,7 +41,7 @@ object InboxApplyPlanner {
             is ProposedAction.ModifyCourseOccurrence ->
                 buildCourseChangeItem(key, action, occurrence, targetPeriods, courseIssue, duplicates, duplicateWarnings)
             is ProposedAction.CreateEvent -> buildCreateEventItem(key, action, duplicates, duplicateWarnings)
-            is ProposedAction.CreateTask -> buildCreateTaskItem(key, action, duplicates, duplicateWarnings, zone)
+            is ProposedAction.CreateTask -> buildCreateTaskItem(key, action, duplicates, duplicateWarnings, zone, receivedAt)
             is ProposedAction.UpdateExisting -> buildUpdateExistingItem(key, action, duplicates, duplicateWarnings, existingTitle, zone)
         }
     }
@@ -113,7 +114,7 @@ object InboxApplyPlanner {
                     )
                     fields += ApplyPreviewField(
                         "room", "教室", occurrence.room.ifBlank { "（无）" },
-                        (change.room ?: occurrence.room).ifBlank { "（无）" },
+                        effective?.room?.ifBlank { "（无）" } ?: (change.room ?: occurrence.room).ifBlank { "（无）" },
                         action.confidence["room"], editable = true
                     )
                 }
@@ -184,12 +185,17 @@ object InboxApplyPlanner {
         action: ProposedAction.CreateTask,
         duplicates: List<EntityRef>,
         duplicateWarnings: List<String>,
-        zone: ZoneId
+        zone: ZoneId,
+        receivedAt: Instant?
     ): ApplyPreviewItem {
         val dueText = action.due?.let { displayInstant(it, zone) } ?: "（无截止时间）"
         val warnings = ArrayList<String>(duplicateWarnings)
         if (action.due == null) {
-            warnings += "未识别截止时间；可在确认前补充，或按无截止待办创建"
+            warnings += if (receivedAt == null) {
+                "待办没有截止时间，可在确认前补充"
+            } else {
+                "待办没有截止时间，按通知接收时间排列（" + displayInstant(receivedAt, zone) + "）"
+            }
         }
         return ApplyPreviewItem(
             key = key,
@@ -295,7 +301,7 @@ object InboxApplyPlanner {
         if (change.startPeriod != null && change.endPeriod == null && clockRange == null) {
             warnings += "通知只提供开始节次，按原课程节数预览为 " + periodLabel(start, end)
         }
-        val room = change.room ?: occurrence.room
+        val room = (change.room ?: occurrence.room).trim().ifBlank { occurrence.room }
         if (clockRange == null && change.startPeriod == null) warnings += "调入沿用原节次，钟点按目标日作息显示"
         if (change.room == null) warnings += "调入沿用原教室"
         if (!validPeriodRange(start, end, targetPeriods)) {

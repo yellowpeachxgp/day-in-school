@@ -20,11 +20,12 @@ object InboxActionEditor {
     private val dateTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm").withResolverStyle(ResolverStyle.STRICT)
 
     fun applyEdits(action: ProposedAction, edits: Map<String, String>, zone: ZoneId): ProposedAction {
-        if (edits.values.all { it.isBlank() }) return action
+        val values = edits.filterValues { it.isNotBlank() }
+        if (values.isEmpty()) return action
         return when (action) {
-            is ProposedAction.ModifyCourseOccurrence -> editCourseChange(action, edits)
-            is ProposedAction.CreateEvent -> editCreateEvent(action, edits, zone)
-            is ProposedAction.CreateTask -> editCreateTask(action, edits, zone)
+            is ProposedAction.ModifyCourseOccurrence -> editCourseChange(action, values)
+            is ProposedAction.CreateEvent -> editCreateEvent(action, values, zone)
+            is ProposedAction.CreateTask -> editCreateTask(action, values, zone)
             is ProposedAction.UpdateExisting -> throw IllegalArgumentException("请核对原事项和通知中的更新内容")
         }
     }

@@ -20,6 +20,7 @@ import cn.edu.haut.campus.core.timeline.BusyLevel
 import cn.edu.haut.campus.core.timeline.PersonalEventDraft
 import cn.edu.haut.campus.core.timeline.TimelineEventId
 import cn.edu.haut.campus.core.timeline.TimelineKind
+import cn.edu.haut.campus.core.timeline.TimelineTimeSemantics
 import cn.edu.haut.campus.core.vault.RoomPersonalEventStore
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -70,7 +71,7 @@ class InboxProposalApplier internal constructor(
                 "候选已变化，请查看最新预览"
             }
             val item = checkNotNull(store.getItem(proposal.entity.inboxItemId))
-            val plan = prepare(proposal.entity.id, action)
+            val plan = prepare(proposal.entity.id, action, Instant.ofEpochMilli(item.receivedAtEpochMs))
             val previewedPlan = if (missingDateBasis(item)) {
                 plan.copy(preview = plan.preview.copy(blockingIssues = plan.preview.blockingIssues +
                     "缺少原消息日期，请补充后重新解析"))
@@ -118,14 +119,15 @@ class InboxProposalApplier internal constructor(
         if (existing.size > 1 || (previewedRefs.isNotEmpty() && existing != previewedRefs)) {
             return rejected(id, "preview-changed")
         }
+        val receivedAt = Instant.ofEpochMilli(item.receivedAtEpochMs)
         val refs = existing.ifEmpty {
-            val current = prepare(id, plan.preview.action)
+            val current = prepare(id, plan.preview.action, receivedAt)
             if (current != plan) return rejected(id, "preview-changed")
             val itemRef = EntityRef(EntityType.INBOX_ITEM, itemId, scope)
             when (val action = plan.preview.action) {
                 is ProposedAction.ModifyCourseOccurrence -> listOf(applyCourseChange(action, current))
                 is ProposedAction.CreateEvent -> listOf(applyCreateEvent(action, itemRef, plan.fingerprint))
-                is ProposedAction.CreateTask -> listOf(applyCreateTask(action, itemRef, plan.fingerprint))
+                is ProposedAction.CreateTask -> listOf(applyCreateTask(action, itemRef, plan.fingerprint, receivedAt))
                 is ProposedAction.UpdateExisting -> {
                     val draft = checkNotNull(current.eventUpdate).draft
                     val events = checkNotNull(personalEventStore)
@@ -141,7 +143,7 @@ class InboxProposalApplier internal constructor(
         return InboxApplyItemResult(id, applied = true, refs = refs)
     }
 
-    private suspend fun prepare(id: String, action: ProposedAction): InboxApplicationPlan {
+    private suspend fun prepare(id: String, action: ProposedAction, receivedAt: Instant): InboxApplicationPlan {
         val intent = NoticeFingerprintFactory.fingerprint(scope, action)
         val selection = (action as? ProposedAction.ModifyCourseOccurrence)?.let { occurrenceResolver.resolve(it) }
         val source = selection?.occurrence
@@ -153,7 +155,7 @@ class InboxProposalApplier internal constructor(
         val base = InboxApplyPlanner.buildItem(
             id, action, selection?.snapshot(), selection?.periods.orEmpty(), courseIssue = selection?.issue,
             existingTitle = eventUpdate?.original?.draft?.title,
-            zone = previous?.draft?.zone ?: repository.timeZone
+            zone = previous?.draft?.zone ?: repository.timeZone, receivedAt = receivedAt
         )
         val effective = base.effectiveReschedule
         val normalized = if (action is ProposedAction.ModifyCourseOccurrence && effective != null) {
@@ -182,7 +184,7 @@ class InboxProposalApplier internal constructor(
         } else if (duplicates.size == 1 && (base.applicable || source == null)) {
             InboxApplyPlanner.buildItem(
                 id, action, selection?.snapshot(), selection?.periods.orEmpty(), duplicates,
-                existingTitle = previous?.draft?.title, zone = previous?.draft?.zone ?: repository.timeZone
+                existingTitle = previous?.draft?.title, zone = previous?.draft?.zone ?: repository.timeZone, receivedAt = receivedAt
             )
         } else if (duplicates.size > 1) {
             base.copy(blockingIssues = base.blockingIssues + "重复通知对应多个原记录，请核对")
@@ -260,17 +262,22 @@ class InboxProposalApplier internal constructor(
         return EntityRef(EntityType.PERSONAL_EVENT, written.value, scope)
     }
 
-    private suspend fun applyCreateTask(action: ProposedAction.CreateTask, itemRef: EntityRef?, fingerprint: String): EntityRef {
+    private suspend fun applyCreateTask(
+        action: ProposedAction.CreateTask,
+        itemRef: EntityRef,
+        fingerprint: String,
+        receivedAt: Instant
+    ): EntityRef {
         val store = personalEventStore ?: throw IllegalStateException("personal-event-store-missing")
         val zone = repository.timeZone
-        val start = action.due ?: clock()
+        val start = action.due ?: receivedAt
         val stableId = TimelineEventId(PersonalEventDraft.PERSONAL_TIMELINE_SOURCE + ":inbox-" + fingerprint.substring(0, 32))
         val provenance = cn.edu.haut.campus.core.model.DataProvenance(
             providerId = "core.inbox",
             schoolId = scope.schoolId,
             accountId = scope.accountId,
             sourceSystem = "user-shared-notice",
-            sourceRecordId = itemRef?.id,
+            sourceRecordId = itemRef.id,
             fetchedAt = clock(),
             completeness = cn.edu.haut.campus.core.model.SnapshotCompleteness.COMPLETE,
             trust = cn.edu.haut.campus.core.model.VerificationLevel.UNVERIFIED,
@@ -289,7 +296,7 @@ class InboxProposalApplier internal constructor(
             note = note,
             start = start,
             end = null,
-            timeSemantics = cn.edu.haut.campus.core.timeline.TimelineTimeSemantics.DEADLINE,
+            timeSemantics = if (action.due == null) TimelineTimeSemantics.UNCERTAIN else TimelineTimeSemantics.DEADLINE,
             zone = zone,
             status = cn.edu.haut.campus.core.timeline.EventStatus.SCHEDULED,
             busy = BusyLevel.FREE,
