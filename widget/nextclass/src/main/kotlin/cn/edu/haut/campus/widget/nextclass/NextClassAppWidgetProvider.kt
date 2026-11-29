@@ -76,6 +76,9 @@ class NextClassAppWidgetProvider : AppWidgetProvider() {
     companion object {
         private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
         private val DATE_FMT = DateTimeFormatter.ofPattern("MM/dd")
+        private const val NARROW_WIDTH_DP = 150
+        private const val STANDARD_WIDTH_DP = 200
+        private const val STANDARD_HEIGHT_DP = 160
 
         suspend fun updateSingleWidget(
             context: Context,
@@ -88,10 +91,26 @@ class NextClassAppWidgetProvider : AppWidgetProvider() {
                 appWidgetId = appWidgetId,
                 defaultType = WidgetType.NEXT_CLASS_2X2
             ) ?: run { WidgetRefreshCoordinator.showSwitching(context, intArrayOf(appWidgetId)); return }
-            val minWidthDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 140) ?: 140
-            val isNarrow = minWidthDp < 150 || snapshot.config.compact
+            val minWidthDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+                ?.takeIf { it > 0 } ?: 140
+            val minHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+                ?.takeIf { it > 0 } ?: Int.MAX_VALUE
+            val narrowWidth = minWidthDp < NARROW_WIDTH_DP
+            val isNarrow = narrowWidth || snapshot.config.compact
+            val compactLayout = minWidthDp < STANDARD_WIDTH_DP || minHeightDp < STANDARD_HEIGHT_DP
+            val layout = if (compactLayout) R.layout.widget_next_class_compact else R.layout.widget_next_class_2x2
 
-            val views = RemoteViews(context.packageName, R.layout.widget_next_class_2x2)
+            val views = RemoteViews(context.packageName, layout)
+            if (compactLayout) {
+                views.setViewVisibility(R.id.tv_week_tag, if (minWidthDp >= 190) View.VISIBLE else View.GONE)
+                views.setViewVisibility(R.id.tv_teacher_tag, if (minWidthDp >= 174) View.VISIBLE else View.GONE)
+            }
+            fun roomLabel(rawRoom: String) = if (narrowWidth && !snapshot.config.privacyMode) {
+                WidgetRoomFormatter.formatCompactRoom(rawRoom)
+            } else {
+                WidgetRoomFormatter.formatFullRoom(rawRoom, snapshot.config.privacyMode)
+            }
+
             val day = snapshot.daySnapshot
             val weekLabel = day.teachingWeek?.let { "第${it}周" } ?: "非教学周"
             views.setTextViewText(R.id.tv_week_tag, weekLabel)
@@ -114,7 +133,12 @@ class NextClassAppWidgetProvider : AppWidgetProvider() {
                 val isOngoing = activeOrNext.status == ClassStatus.IN_PROGRESS
                 views.setTextViewText(
                     R.id.tv_status_badge,
-                    if (isOngoing) "正在上课" else "下一节课"
+                    when {
+                        isOngoing && narrowWidth -> "课中"
+                        isOngoing -> "正在上课"
+                        narrowWidth -> "待上课"
+                        else -> "下一节课"
+                    }
                 )
                 views.setTextViewText(
                     R.id.tv_course_name,
@@ -144,8 +168,7 @@ class NextClassAppWidgetProvider : AppWidgetProvider() {
                 }
 
                 // 独立完整展示教室，教师姓名放在右侧副标签，彻底杜绝教室显示不全
-                val fullRoom = WidgetRoomFormatter.formatFullRoom(occ.rawRoom, snapshot.config.privacyMode)
-                views.setTextViewText(R.id.tv_room_and_teacher, fullRoom)
+                views.setTextViewText(R.id.tv_room_and_teacher, roomLabel(occ.rawRoom))
                 val rightTag = if (!isNarrow && !snapshot.config.privacyMode && snapshot.config.showTeacher && !occ.teacher.isNullOrBlank()) {
                     "${occ.teacher} ›"
                 } else {
@@ -165,11 +188,15 @@ class NextClassAppWidgetProvider : AppWidgetProvider() {
                     }
                     views.setTextViewText(
                         R.id.tv_time_range,
-                        "下次课 ${hint.nextDate.format(DATE_FMT)} ${hint.nextDate.dayOfWeek.ChineseLabel} $hintTime"
+                        if (narrowWidth) {
+                            "${hint.nextDate.format(DATE_FMT)} $hintTime"
+                        } else {
+                            "下次课 ${hint.nextDate.format(DATE_FMT)} ${hint.nextDate.dayOfWeek.ChineseLabel} $hintTime"
+                        }
                     )
                     views.setTextViewText(
                         R.id.tv_room_and_teacher,
-                        WidgetRoomFormatter.formatFullRoom(hint.firstCourseRoom, snapshot.config.privacyMode)
+                        roomLabel(hint.firstCourseRoom)
                     )
                     views.setTextViewText(R.id.tv_teacher_tag, "预习 ›")
                 } else {

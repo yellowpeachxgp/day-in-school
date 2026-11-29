@@ -5,7 +5,6 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,6 +23,7 @@ import java.nio.charset.StandardCharsets
 class UniversalDatabaseMigrationTest {
     private val context get() = RuntimeEnvironment.getApplication()
     private val databaseName = "universal-migration-test.db"
+    private val versionFourSchema by lazy { ExportedRoomSchema(4) }
 
     @After
     fun cleanDatabase() {
@@ -32,7 +32,7 @@ class UniversalDatabaseMigrationTest {
     }
 
     @Test
-    fun `迁移到 v5 与 v6 保留 v4 全部表的字段与记录且重复打开不改变数据`() {
+    fun `v4 升级到当前版本保留全部旧表字段与记录且重复打开不改变数据`() {
         val before = createVersionFourDatabase()
         withRoom { database ->
             val sqlite = database.openHelper.writableDatabase
@@ -61,8 +61,7 @@ class UniversalDatabaseMigrationTest {
 
     @Test
     fun `从 v6 升级到 v7 正常校验 identityHash 并为 library_booking_plans 补齐连续抢座字段`() {
-        createVersionSixDatabase()
-        SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+        createVersionedDatabase(databaseName, 6) { db ->
             db.execSQL(
                 """
                 INSERT INTO `library_booking_plans` VALUES (
@@ -113,35 +112,11 @@ class UniversalDatabaseMigrationTest {
 
     @Test
     fun `迁移事务中断会回滚新增表并保留 v4 数据随后可再次升级`() {
-        val before = createVersionFourDatabase()
-        val interrupted = Room.databaseBuilder(context, HautDatabase::class.java, databaseName)
-            .addMigrations(object : Migration(4, 5) {
-                override fun migrate(db: SupportSQLiteDatabase) {
-                    MIGRATION_4_5.migrate(db)
-                    error("合成迁移中断")
-                }
-            })
-            .allowMainThreadQueries()
-            .build()
-        try {
-            val failure = runCatching { interrupted.openHelper.writableDatabase }.exceptionOrNull()
-            assertTrue("故障注入必须使迁移失败", failure != null)
-        } finally {
-            interrupted.close()
-        }
-        SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).path, null, SQLiteDatabase.OPEN_READONLY).use { sqlite ->
-            assertEquals(4, sqlite.version)
-            sqlite.rawQuery("SELECT name FROM sqlite_master WHERE name = 'unscheduled_academic_courses'", null).use { cursor ->
-                assertFalse("失败事务不应遗留新表", cursor.moveToFirst())
-            }
-        }
-        withRoom { database ->
-            assertEquals(before, snapshot(database.openHelper.writableDatabase))
-        }
+        verifyTargetRollback(databaseName, MIGRATION_4_5, setOf("unscheduled_academic_courses"))
     }
 
     @Test
-    fun `旧库 adoption 在 v4 迁移到 v5 后仍保留源版本和逐表计数`() {
+    fun `旧库 adoption 在 v4 升级到当前版本后仍保留源版本和逐表计数`() {
         val before = createVersionFourDatabase(LEGACY_DATABASE_NAME)
         val profile = AccountProfileEntity(
             id = "legacy-profile",
@@ -191,74 +166,26 @@ class UniversalDatabaseMigrationTest {
             .allowMainThreadQueries()
             .build()
 
-    private fun createVersionSixDatabase(name: String = databaseName) {
-        context.deleteDatabase(name)
-        val path = "cn.edu.haut.campus.core.database.HautDatabase/6.json"
-        val content = checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) {
-            "缺少已提交的 Room v6 schema"
-        }.bufferedReader().use { it.readText() }
-        val schema = JSONObject(content).getJSONObject("database")
-        context.openOrCreateDatabase(name, 0, null).use { database ->
-            val entities = schema.getJSONArray("entities")
-            for (index in 0 until entities.length()) {
-                val entity = entities.getJSONObject(index)
+    private fun createVersionFourDatabase(name: String = databaseName): Map<String, String> =
+        versionFourSchema.createDatabase(context, name) { database ->
+            for (entity in versionFourSchema.entities) {
                 val table = entity.getString("tableName")
-                database.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
-                val indices = entity.getJSONArray("indices")
-                for (item in 0 until indices.length()) {
-                    database.execSQL(indices.getJSONObject(item).getString("createSql").replace("\${TABLE_NAME}", table))
-                }
-            }
-            val queries = schema.getJSONArray("setupQueries")
-            for (index in 0 until queries.length()) database.execSQL(queries.getString(index))
-            database.version = 6
-        }
-    }
-
-    private fun oldSchema(): JSONObject {
-        val path = "cn.edu.haut.campus.core.database.HautDatabase/4.json"
-        val content = checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) {
-            "缺少已提交的 Room v4 schema"
-        }.bufferedReader().use { it.readText() }
-        return JSONObject(content).getJSONObject("database")
-    }
-
-    private fun createVersionFourDatabase(name: String = databaseName): Map<String, String> {
-        context.deleteDatabase(name)
-        val schema = oldSchema()
-        context.openOrCreateDatabase(name, 0, null).use { database ->
-            val entities = schema.getJSONArray("entities")
-            for (index in 0 until entities.length()) {
-                val entity = entities.getJSONObject(index)
-                val table = entity.getString("tableName")
-                database.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
-                val indices = entity.getJSONArray("indices")
-                for (item in 0 until indices.length()) {
-                    database.execSQL(indices.getJSONObject(item).getString("createSql").replace("\${TABLE_NAME}", table))
-                }
                 val fields = entity.getJSONArray("fields")
                 val row = ContentValues()
                 for (fieldIndex in 0 until fields.length()) {
                     val field = fields.getJSONObject(fieldIndex)
-                    val name = field.getString("columnName")
+                    val column = field.getString("columnName")
                     when (field.getString("affinity")) {
-                        "INTEGER" -> row.put(name, 1L)
-                        "REAL" -> row.put(name, 1.25)
-                        "BLOB" -> row.put(name, byteArrayOf(1, 2, 3))
-                        else -> row.put(name, "合成数据_$name")
+                        "INTEGER" -> row.put(column, 1L)
+                        "REAL" -> row.put(column, 1.25)
+                        "BLOB" -> row.put(column, byteArrayOf(1, 2, 3))
+                        else -> row.put(column, "合成数据_$column")
                     }
                 }
                 assertTrue(database.insertOrThrow(table, null, row) != -1L)
             }
-            val queries = schema.getJSONArray("setupQueries")
-            for (index in 0 until queries.length()) database.execSQL(queries.getString(index))
-            database.version = 4
-            return snapshotTables { table, columns ->
-                val cols = columns.joinToString(", ") { "`$it`" }
-                database.rawQuery("SELECT $cols FROM `$table`", null)
-            }
+            snapshot(database)
         }
-    }
 
     @Test
     fun migration7To8BackfillsSingleOwnerAndIsolatesUnprovableRows() {
@@ -266,7 +193,7 @@ class UniversalDatabaseMigrationTest {
         val dbUnprovable = "migration_v7_unprovable.db"
         try {
             // Case A: Provable single cloud_identity_binding (cloud_user_A) + single student_profile (20240001)
-            createVersionSevenDatabase(dbProvable) { db ->
+            createVersionedDatabase(dbProvable, 7) { db ->
                 db.execSQL(
                     """
                     INSERT INTO `cloud_identity_binding`
@@ -304,7 +231,7 @@ class UniversalDatabaseMigrationTest {
             }
 
             // Case B: Unprovable ownership (upgraded while logged out: 0 cloud_identity_binding rows, 0 student_profile rows)
-            createVersionSevenDatabase(dbUnprovable) { db ->
+            createVersionedDatabase(dbUnprovable, 7) { db ->
                 db.execSQL(
                     """
                     INSERT INTO `library_booking_plans`
@@ -346,7 +273,7 @@ class UniversalDatabaseMigrationTest {
     fun `migration8To9AddsMoveColumnsAndExamAuditPreservingLegacyRows`() {
         val dbName = "migration_v8_move_exam.db"
         try {
-            createVersionEightDatabase(dbName) { db ->
+            createVersionedDatabase(dbName, 8) { db ->
                 // v8 旧调课行：无 moveId/moveRole 列，验证迁移后保持 NULL 不被猜测回填
                 db.execSQL(
                     """
@@ -570,7 +497,7 @@ class UniversalDatabaseMigrationTest {
         val dbName = "migration_v9_token.db"
         val uuidShape = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
         try {
-            createVersionNineDatabase(dbName) { db ->
+            createVersionedDatabase(dbName, 9) { db ->
                 db.execSQL(
                     """
                     INSERT INTO occurrence_overrides
@@ -721,61 +648,12 @@ class UniversalDatabaseMigrationTest {
 
     @Test
     fun migration11To12RollbackKeepsV11RowsAndAllowsRetry() {
-        val dbName = "migration_v11_vault_rollback.db"
-        try {
-            createVersionedDatabase(dbName, 11) { db ->
-                db.execSQL(
-                    """
-                    INSERT INTO period_times
-                    (id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel)
-                    VALUES ('pt_v11_rollback_keep', 'tt', 1, '08:00', '08:45', '上午')
-                    """.trimIndent()
-                )
-            }
-            val failing = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(object : Migration(11, 12) {
-                    override fun migrate(db: SupportSQLiteDatabase) {
-                        MIGRATION_11_12.migrate(db)
-                        error("合成 v12 迁移中断")
-                    }
-                })
-                .allowMainThreadQueries()
-                .build()
-            try {
-                assertTrue(runCatching { failing.openHelper.writableDatabase }.isFailure)
-            } finally {
-                failing.close()
-            }
-            SQLiteDatabase.openDatabase(context.getDatabasePath(dbName).path, null, SQLiteDatabase.OPEN_READONLY).use { sqlite ->
-                assertEquals(11, sqlite.version)
-                for (tableName in listOf("personal_events", "entity_journal", "domain_outbox", "search_docs", "search_fts", "blob_store")) {
-                    sqlite.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name=?", arrayOf(tableName)).use { cursor ->
-                        assertFalse("失败事务不得遗留 " + tableName, cursor.moveToFirst())
-                    }
-                }
-                sqlite.rawQuery("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v11_rollback_keep'", null).use { cursor ->
-                    assertTrue(cursor.moveToFirst())
-                    assertEquals("08:00", cursor.getString(0))
-                }
-            }
-
-            val retried = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
-                .allowMainThreadQueries()
-                .build()
-            try {
-                val sqlite = retried.openHelper.writableDatabase
-                assertEquals(14, sqlite.version)
-                sqlite.query("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v11_rollback_keep'").use { cursor ->
-                    assertTrue(cursor.moveToFirst())
-                    assertEquals("08:00", cursor.getString(0))
-                }
-            } finally {
-                retried.close()
-            }
-        } finally {
-            context.deleteDatabase(dbName)
-        }
+        verifyTargetRollback(
+            name = "migration_v11_vault_rollback.db",
+            target = MIGRATION_11_12,
+            newTables = setOf("personal_events", "entity_journal", "domain_outbox", "search_docs", "search_fts", "blob_store"),
+            periodRowId = "pt_v11_rollback_keep"
+        )
     }
 
     @Test
@@ -826,63 +704,13 @@ class UniversalDatabaseMigrationTest {
 
     @Test
     fun migration12To13RollbackKeepsV12RowsAndAllowsRetry() {
-        val dbName = "migration_v12_automation_rollback.db"
-        try {
-            createVersionedDatabase(dbName, 12) { db ->
-                db.execSQL(
-                    """
-                    INSERT INTO period_times
-                    (id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel)
-                    VALUES ('pt_v12_rollback_keep', 'tt', 1, '08:00', '08:45', '上午')
-                    """.trimIndent()
-                )
-            }
-            val failing = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(object : Migration(12, 13) {
-                    override fun migrate(db: SupportSQLiteDatabase) {
-                        MIGRATION_12_13.migrate(db)
-                        error("合成 v13 迁移中断")
-                    }
-                })
-                .allowMainThreadQueries()
-                .build()
-            try {
-                assertTrue(runCatching { failing.openHelper.writableDatabase }.isFailure)
-            } finally {
-                failing.close()
-            }
-            SQLiteDatabase.openDatabase(context.getDatabasePath(dbName).path, null, SQLiteDatabase.OPEN_READONLY).use { sqlite ->
-                assertEquals(12, sqlite.version)
-                for (tableName in listOf("automation_rules", "automation_runs", "automation_dedupe", "automation_action_checkpoints")) {
-                    sqlite.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name=?", arrayOf(tableName)).use { cursor ->
-                        assertFalse("失败事务不得遗留 " + tableName, cursor.moveToFirst())
-                    }
-                }
-                sqlite.rawQuery("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v12_rollback_keep'", null).use { cursor ->
-                    assertTrue(cursor.moveToFirst())
-                    assertEquals("08:00", cursor.getString(0))
-                }
-            }
-
-            val retried = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_12_13, MIGRATION_13_14)
-                .allowMainThreadQueries()
-                .build()
-            try {
-                val sqlite = retried.openHelper.writableDatabase
-                assertEquals(14, sqlite.version)
-                sqlite.query("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v12_rollback_keep'").use { cursor ->
-                    assertTrue(cursor.moveToFirst())
-                    assertEquals("08:00", cursor.getString(0))
-                }
-            } finally {
-                retried.close()
-            }
-        } finally {
-            context.deleteDatabase(dbName)
-        }
+        verifyTargetRollback(
+            name = "migration_v12_automation_rollback.db",
+            target = MIGRATION_12_13,
+            newTables = setOf("automation_rules", "automation_runs", "automation_dedupe", "automation_action_checkpoints"),
+            periodRowId = "pt_v12_rollback_keep"
+        )
     }
-
 
     @Test
     fun migration13To14PreservesV13RowsAndCreatesInboxTables() {
@@ -1032,99 +860,53 @@ class UniversalDatabaseMigrationTest {
         }
     }
 
-    private fun createVersionNineDatabase(
+    private fun verifyTargetRollback(
         name: String,
-        seed: (SQLiteDatabase) -> Unit
-    ) = createVersionedDatabase(name, 9, seed)
-
-    private fun createVersionEightDatabase(
-        name: String,
-        seed: (SQLiteDatabase) -> Unit
+        target: Migration,
+        newTables: Set<String>,
+        periodRowId: String? = null
     ) {
-        context.deleteDatabase(name)
-        val path = "cn.edu.haut.campus.core.database.HautDatabase/8.json"
-        val content = checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) {
-            "缺少已提交的 Room v8 schema"
-        }.bufferedReader().use { it.readText() }
-        val schema = JSONObject(content).getJSONObject("database")
-        context.openOrCreateDatabase(name, 0, null).use { database ->
-            val entities = schema.getJSONArray("entities")
-            for (index in 0 until entities.length()) {
-                val entity = entities.getJSONObject(index)
-                val table = entity.getString("tableName")
-                database.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
-                val indices = entity.getJSONArray("indices")
-                for (item in 0 until indices.length()) {
-                    database.execSQL(indices.getJSONObject(item).getString("createSql").replace("\${TABLE_NAME}", table))
+        val schema = ExportedRoomSchema(target.startVersion)
+        val driver = RoomMigrationTestDriver(context)
+        val label = "v${target.startVersion} → v${target.endVersion}"
+        try {
+            val before = schema.createDatabase(context, name) { db ->
+                seedRoomMigrationSamples(db, schema)
+                if (periodRowId != null) {
+                    db.execSQL(
+                        """
+                        INSERT INTO period_times
+                        (id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel)
+                        VALUES (?, 'tt', 1, '08:00', '08:45', '上午')
+                        """.trimIndent(),
+                        arrayOf(periodRowId)
+                    )
+                }
+                readRoomMigrationSnapshot(schema) { db.rawQuery(it, null) }
+            }
+            driver.interruptAfter(name, label, target, newTables)
+            val rolledBack = driver.snapshotOriginal(name, schema)
+            before.assertUnchanged("$label 回滚后", rolledBack)
+
+            val retried = driver.snapshotCurrent(name)
+            assertRoomMigrationUpgrade("$label 恢复后", before, retried)
+            if (periodRowId != null) {
+                for (snapshot in listOf(rolledBack, retried)) {
+                    val keptPeriod = snapshot.tables.getValue("period_times").single { it["id"] == periodRowId }
+                    assertEquals("$label 保留原作息", "08:00", keptPeriod.getValue("startLocalTimeIso"))
                 }
             }
-            val queries = schema.getJSONArray("setupQueries")
-            for (index in 0 until queries.length()) database.execSQL(queries.getString(index))
-            seed(database)
-            database.version = 8
+            retried.assertUnchanged("$label 恢复后重开", driver.snapshotCurrent(name))
+        } finally {
+            context.deleteDatabase(name)
         }
     }
 
-    /**
-     * 与 MigrationTestHelper 契约等价的最小实现：按导出的旧版 schema 建真实 SQLite 库并置版本号，
-     * 再经 Room.databaseBuilder + addMigrations 走真实迁移链打开校验（离线环境无 room-testing 依赖）。
-     */
     private fun createVersionedDatabase(
         name: String,
         version: Int,
         seed: (SQLiteDatabase) -> Unit
-    ) {
-        context.deleteDatabase(name)
-        val path = "cn.edu.haut.campus.core.database.HautDatabase/" + version + ".json"
-        val content = checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) {
-            "缺少已提交的 Room v" + version + " schema"
-        }.bufferedReader().use { it.readText() }
-        val schema = JSONObject(content).getJSONObject("database")
-        context.openOrCreateDatabase(name, 0, null).use { database ->
-            val entities = schema.getJSONArray("entities")
-            for (index in 0 until entities.length()) {
-                val entity = entities.getJSONObject(index)
-                val table = entity.getString("tableName")
-                database.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
-                val indices = entity.getJSONArray("indices")
-                for (item in 0 until indices.length()) {
-                    database.execSQL(indices.getJSONObject(item).getString("createSql").replace("\${TABLE_NAME}", table))
-                }
-            }
-            val queries = schema.getJSONArray("setupQueries")
-            for (index in 0 until queries.length()) database.execSQL(queries.getString(index))
-            seed(database)
-            database.version = version
-        }
-    }
-
-    private fun createVersionSevenDatabase(
-        name: String,
-        seed: (SQLiteDatabase) -> Unit
-    ) {
-        context.deleteDatabase(name)
-        val path = "cn.edu.haut.campus.core.database.HautDatabase/7.json"
-        val content = checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) {
-            "缺少已提交的 Room v7 schema"
-        }.bufferedReader().use { it.readText() }
-        val schema = JSONObject(content).getJSONObject("database")
-        context.openOrCreateDatabase(name, 0, null).use { database ->
-            val entities = schema.getJSONArray("entities")
-            for (index in 0 until entities.length()) {
-                val entity = entities.getJSONObject(index)
-                val table = entity.getString("tableName")
-                database.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
-                val indices = entity.getJSONArray("indices")
-                for (item in 0 until indices.length()) {
-                    database.execSQL(indices.getJSONObject(item).getString("createSql").replace("\${TABLE_NAME}", table))
-                }
-            }
-            val queries = schema.getJSONArray("setupQueries")
-            for (index in 0 until queries.length()) database.execSQL(queries.getString(index))
-            seed(database)
-            database.version = 7
-        }
-    }
+    ) = ExportedRoomSchema(version).createDatabase(context, name, seed)
 
     private fun snapshot(database: SupportSQLiteDatabase): Map<String, String> =
         snapshotTables { table, columns ->
@@ -1139,9 +921,7 @@ class UniversalDatabaseMigrationTest {
         }
 
     private fun snapshotTables(queryForTable: (String, List<String>) -> android.database.Cursor): Map<String, String> {
-        val entities = oldSchema().getJSONArray("entities")
-        return (0 until entities.length()).associate { index ->
-            val entity = entities.getJSONObject(index)
+        return versionFourSchema.entities.associate { entity ->
             val table = entity.getString("tableName")
             val fields = entity.getJSONArray("fields")
             val columns = (0 until fields.length()).map { fields.getJSONObject(it).getString("columnName") }
