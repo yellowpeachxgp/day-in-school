@@ -14,6 +14,7 @@ import cn.edu.haut.campus.core.selectionsandbox.CourseSandboxScenario
 import cn.edu.haut.campus.core.selectionsandbox.CourseSandboxScenarioStore
 import cn.edu.haut.campus.core.solver.PrecomputedTravelTimeMatrix
 import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxStatus
+import cn.edu.haut.campus.feature.selectionsandbox.state.LocalCandidatesUi
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.currentCoroutineContext
@@ -35,6 +36,11 @@ fun interface CourseSandboxCatalogSource {
     }
 }
 
+internal data class CourseSandboxPageData(
+    val input: CourseSandboxInput,
+    val localCandidates: LocalCandidatesUi? = null
+)
+
 /** 会话内的真实本地输入及写入端口。网络提交能力不进入此对象。 */
 internal class ScopedCourseSandboxRuntime(
     private val coordinator: AccountSessionCoordinator,
@@ -49,7 +55,7 @@ internal class ScopedCourseSandboxRuntime(
     private val degree = DegreeRuntimeFactory.create(repository.currentAccountDatabase, accountScope, clock)
     private val closed = AtomicBoolean(false)
 
-    suspend fun loadContext(): CourseSandboxInput {
+    suspend fun loadPage(): CourseSandboxPageData {
         val local = readLocalContext()
         val catalog = catalogs.read(accountScope, local.termId)
         return inActiveSession { active ->
@@ -60,8 +66,32 @@ internal class ScopedCourseSandboxRuntime(
                     catalog.offerings.any { it.termId != local.termId })) {
                 throw CourseSandboxContextException(CourseSandboxStatus.ERROR_TERMINAL, "候选目录与当前身份或学期不匹配")
             }
-            local.copy(offerings = catalog?.offerings.orEmpty().toList(), catalogAvailable = catalog != null)
+            if (catalog != null) {
+                return@inActiveSession CourseSandboxPageData(
+                    local.copy(offerings = catalog.offerings.toList(), catalogAvailable = true)
+                )
+            }
+            val text = persistence.candidates.read(local.termId)
+            try {
+                val offerings = LocalSandboxCandidates.parse(text, local.termId, local.timeGrid)
+                CourseSandboxPageData(
+                    local.copy(offerings = offerings, catalogAvailable = offerings.isNotEmpty()),
+                    LocalCandidatesUi(text = text, appliedText = text, teachingClassCount = offerings.sumOf { it.classes.size })
+                )
+            } catch (error: LocalCandidateInputException) {
+                CourseSandboxPageData(local, LocalCandidatesUi(text = text, appliedText = text, error = error.message))
+            }
         }
+    }
+
+    suspend fun saveCandidates(termId: String, text: String) = inActiveSession { active ->
+        if (currentTerm(active) != termId) {
+            throw CourseSandboxContextException(CourseSandboxStatus.STALE, "查看学期已切换，请重新打开沙盘")
+        }
+        val grid = readCourseSandboxSchedule(active, accountScope, termId)?.grid
+            ?: throw CourseSandboxContextException(CourseSandboxStatus.STALE, "当前学期作息已变化，请重新打开沙盘")
+        LocalSandboxCandidates.parse(text, termId, grid)
+        persistence.candidates.save(termId, text)
     }
 
     private suspend fun readLocalContext(): CourseSandboxInput = inActiveSession { active ->

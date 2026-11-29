@@ -65,6 +65,16 @@ data class SavedScenarioUi(
     val selectedForCompare: Boolean
 )
 
+@Immutable
+data class LocalCandidatesUi(
+    val text: String,
+    val appliedText: String,
+    val teachingClassCount: Int = 0,
+    val error: String? = null
+) {
+    val hasChanges: Boolean get() = text != appliedText
+}
+
 /** 选课沙盘不可变渲染快照；UI 不接触 solver、draft store 或 vault 类型。 */
 @Immutable
 data class CourseSandboxUiState(
@@ -89,7 +99,9 @@ data class CourseSandboxUiState(
     val errorMessage: String? = null,
     val notice: String? = null,
     val catalogAvailable: Boolean = true,
-    val canSolve: Boolean = true
+    val canSolve: Boolean = true,
+    val localCandidates: LocalCandidatesUi? = null,
+    val candidateConflictMessages: List<String> = emptyList()
 ) {
     val comparisonScenarios: List<SavedScenarioUi> get() = savedScenarios.filter { it.id in compareScenarioIds }
 }

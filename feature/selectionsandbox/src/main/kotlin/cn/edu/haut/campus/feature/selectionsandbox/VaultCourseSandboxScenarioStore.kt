@@ -46,14 +46,16 @@ object SelectionSandboxRuntimeFactory {
         )
         return CourseSandboxPersistence(
             scenarios = VaultCourseSandboxScenarioStore(scope, documents, journal, clock, ownedCloseables = listOf(outbox)),
-            drafts = VaultSandboxDrafts(scope, documents, journal)
+            drafts = VaultSandboxDrafts(scope, documents, journal),
+            candidates = VaultSandboxCandidates(scope, documents, journal)
         )
     }
 }
 
 internal data class CourseSandboxPersistence(
     val scenarios: VaultCourseSandboxScenarioStore,
-    val drafts: VaultSandboxDrafts
+    val drafts: VaultSandboxDrafts,
+    val candidates: VaultSandboxCandidates
 )
 
 /** 多方案本地 Vault 存储；保存/删除进 journal，导出只读内容，绝不触发教务提交。 */

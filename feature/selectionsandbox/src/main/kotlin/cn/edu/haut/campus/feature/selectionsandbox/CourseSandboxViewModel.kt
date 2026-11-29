@@ -52,11 +52,12 @@ internal fun legacyDraftExporter(store: SelectionDraftStore): suspend (CourseSan
 
 /** 选课沙盘状态边界：求解在 Default 调度器执行；方案保存与草稿导出绝不触发教务提交。 */
 class CourseSandboxViewModel internal constructor(
-    private val contextProvider: suspend () -> CourseSandboxInput,
+    private val contextProvider: suspend () -> CourseSandboxPageData,
     private val scenarioStore: CourseSandboxScenarioStore,
     private val exportDraft: suspend (CourseSandboxScenario) -> SelectionDraft,
     private val solver: TimetableSolver = BranchAndBoundTimetableSolver.create(),
-    private val nowProvider: () -> Instant = Instant::now
+    private val nowProvider: () -> Instant = Instant::now,
+    private val saveCandidates: (suspend (String, String) -> Unit)? = null
 ) : ViewModel() {
     constructor(
         contextProvider: suspend () -> CourseSandboxInput,
@@ -64,7 +65,7 @@ class CourseSandboxViewModel internal constructor(
         draftStore: SelectionDraftStore,
         solver: TimetableSolver = BranchAndBoundTimetableSolver.create(),
         nowProvider: () -> Instant = Instant::now
-    ) : this(contextProvider, scenarioStore, legacyDraftExporter(draftStore), solver, nowProvider)
+    ) : this({ CourseSandboxPageData(contextProvider()) }, scenarioStore, legacyDraftExporter(draftStore), solver, nowProvider)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutableState = MutableStateFlow(CourseSandboxUiState())
@@ -87,6 +88,8 @@ class CourseSandboxViewModel internal constructor(
             CourseSandboxUiAction.RetryClicked,
             CourseSandboxUiAction.RefreshClicked -> refresh()
             CourseSandboxUiAction.SolveClicked -> solve()
+            is CourseSandboxUiAction.LocalCandidatesChanged -> editLocalCandidates(action.value)
+            CourseSandboxUiAction.SaveLocalCandidatesClicked -> saveLocalCandidates()
             is CourseSandboxUiAction.CreditMinimumChanged -> updateConstraints { it.copy(creditMinimumInput = action.value) }
             is CourseSandboxUiAction.CreditMaximumChanged -> updateConstraints { it.copy(creditMaximumInput = action.value) }
             CourseSandboxUiAction.ToggleExcludeFullClasses -> updateConstraints { it.copy(excludeFullClasses = !it.excludeFullClasses) }
@@ -107,67 +110,117 @@ class CourseSandboxViewModel internal constructor(
     }
 
     private fun refresh() {
+        if (!mutableState.value.working) scope.launch { reload() }
+    }
+
+    private suspend fun reload() {
+        input = null
+        lastGeneratedPlans = emptyList()
+        lastEvaluationInput = null
+        mutableState.update { it.copy(status = CourseSandboxStatus.LOADING, errorMessage = null, canSolve = false) }
+        try {
+            val page = contextProvider()
+            val loaded = page.input
+            val scenarios = scenarioStore.list()
+            val candidateConflicts = if (page.localCandidates == null || loaded.offerings.isEmpty()) emptyList() else {
+                CourseSandboxPlanner.analyzeCandidateTimetableConflicts(loaded).flatMap { report ->
+                    report.details.map { detail ->
+                        "${report.candidate.courseName} / ${report.candidate.teachingClassId}：${detail.message}"
+                    }
+                }.distinct()
+            }
+            input = loaded
+            mutableState.update { state ->
+                state.copy(
+                    status = initialStatus(loaded),
+                    termLabel = loaded.termId,
+                    draftEntryCount = loaded.draft.entries.size,
+                    degreeGapCount = loaded.auditReport?.gaps?.size,
+                    catalogAvailable = loaded.catalogAvailable,
+                    canSolve = loaded.offerings.isNotEmpty(),
+                    localCandidates = page.localCandidates,
+                    candidateConflictMessages = candidateConflicts,
+                    requirementMatchCount = CourseSandboxPlanner.matchRequirements(loaded.offerings, loaded.auditReport).size,
+                    generatedPlans = emptyList(),
+                    savedScenarios = scenarios.map { it.toUi(state.compareScenarioIds) },
+                    draftConflictMessages = emptyList(),
+                    unresolvedDraftMessages = emptyList(),
+                    droppedDraftMessages = emptyList(),
+                    infeasibleStatusLabel = null,
+                    conflictCoreLabels = emptyList(),
+                    relaxationHints = emptyList(),
+                    emptyOutcomeLabel = null,
+                    working = false
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: CourseSandboxContextException) {
+            val scenarios = if (error.termId == null) emptyList() else try {
+                scenarioStore.list()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+            mutableState.update { state ->
+                CourseSandboxUiState(
+                    status = error.status,
+                    termLabel = error.termId.orEmpty(),
+                    constraints = state.constraints,
+                    errorMessage = error.message,
+                    draftEntryCount = error.draftEntryCount,
+                    canSolve = false,
+                    catalogAvailable = false,
+                    savedScenarios = scenarios.map { it.toUi(emptySet()) }
+                )
+            }
+        } catch (error: Exception) {
+            mutableState.update {
+                it.copy(status = CourseSandboxStatus.ERROR_RETRYABLE, working = false, errorMessage = error.message ?: "选课沙盘加载失败")
+            }
+        }
+    }
+
+    private fun editLocalCandidates(value: String) {
+        mutableState.update { state ->
+            val editor = state.localCandidates ?: return@update state
+            if (state.working) return@update state
+            val updated = if (value.length <= LocalSandboxCandidates.MAX_LENGTH) {
+                editor.copy(text = value, error = null)
+            } else {
+                editor.copy(error = "候选文本过长，请减少候选行数")
+            }
+            state.copy(localCandidates = updated)
+        }
+    }
+
+    private fun saveLocalCandidates() {
+        val save = saveCandidates ?: return
+        val term = input?.termId ?: return
+        val state = mutableState.value
+        val editor = state.localCandidates ?: return
+        if (state.working || !editor.hasChanges) return
+        mutableState.update { it.copy(working = true, notice = null) }
         scope.launch {
-            input = null
-            lastGeneratedPlans = emptyList()
-            lastEvaluationInput = null
-            mutableState.update { it.copy(status = CourseSandboxStatus.LOADING, errorMessage = null, canSolve = false) }
             try {
-                val loaded = withContext(Dispatchers.Default) { contextProvider() }
-                val scenarios = scenarioStore.list()
-                input = loaded
-                mutableState.update { state ->
-                    state.copy(
-                        status = initialStatus(loaded),
-                        termLabel = loaded.termId,
-                        draftEntryCount = loaded.draft.entries.size,
-                        degreeGapCount = loaded.auditReport?.gaps?.size,
-                        catalogAvailable = loaded.catalogAvailable,
-                        canSolve = loaded.offerings.isNotEmpty(),
-                        requirementMatchCount = CourseSandboxPlanner.matchRequirements(loaded.offerings, loaded.auditReport).size,
-                        generatedPlans = emptyList(),
-                        savedScenarios = scenarios.map { it.toUi(state.compareScenarioIds) },
-                        draftConflictMessages = emptyList(),
-                        unresolvedDraftMessages = emptyList(),
-                        droppedDraftMessages = emptyList(),
-                        infeasibleStatusLabel = null,
-                        conflictCoreLabels = emptyList(),
-                        relaxationHints = emptyList(),
-                        emptyOutcomeLabel = null,
-                        working = false
-                    )
-                }
+                save(term, editor.text)
+                reload()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: CourseSandboxContextException) {
-                val scenarios = if (error.termId == null) emptyList() else try {
-                    scenarioStore.list()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    emptyList()
-                }
-                mutableState.update { state ->
-                    CourseSandboxUiState(
-                        status = error.status,
-                        termLabel = error.termId.orEmpty(),
-                        constraints = state.constraints,
-                        errorMessage = error.message,
-                        draftEntryCount = error.draftEntryCount,
-                        canSolve = false,
-                        catalogAvailable = false,
-                        savedScenarios = scenarios.map { it.toUi(emptySet()) }
-                    )
-                }
+                reload()
+                mutableState.update { it.copy(notice = error.message) }
             } catch (error: Exception) {
-                mutableState.update {
-                    it.copy(status = CourseSandboxStatus.ERROR_RETRYABLE, working = false, errorMessage = error.message ?: "选课沙盘加载失败")
-                }
+                val message = (error as? LocalCandidateInputException)?.message ?: "本地候选保存失败，请重试"
+                mutableState.update { it.copy(working = false, localCandidates = editor.copy(error = message)) }
             }
         }
     }
 
     private fun solve() {
+        val state = mutableState.value
+        if (state.working || state.localCandidates?.hasChanges == true) return
         val base = input ?: run {
             mutableState.update { it.copy(notice = "沙盘数据尚未加载完成") }
             return
@@ -179,8 +232,8 @@ class CourseSandboxViewModel internal constructor(
         val constraints = parseConstraints() ?: return
         val solvingInput = base.copy(constraints = constraints)
         input = solvingInput
+        mutableState.update { it.copy(working = true, notice = null, errorMessage = null) }
         scope.launch {
-            mutableState.update { it.copy(working = true, notice = null, errorMessage = null) }
             try {
                 val evaluation = withContext(Dispatchers.Default) { CourseSandboxPlanner.evaluate(solvingInput, solver) }
                 val scenarios = scenarioStore.list()

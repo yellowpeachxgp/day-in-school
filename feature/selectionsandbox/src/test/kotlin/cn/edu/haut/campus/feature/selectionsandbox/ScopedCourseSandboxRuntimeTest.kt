@@ -84,12 +84,12 @@ class ScopedCourseSandboxRuntimeTest {
 
         phase.set("沙盘加载")
         val runtime = ScopedCourseSandboxRuntime(coordinator, session, catalog, Instant::now)
-        val model = CourseSandboxViewModel(runtime::loadContext, runtime, runtime::export)
+        val model = CourseSandboxViewModel(runtime::loadPage, runtime, runtime::export)
         try {
             withTimeout(15_000) {
                 model.uiState.first { it.status == CourseSandboxStatus.PARTIAL && it.canSolve }
             }
-            val input = runtime.loadContext()
+            val input = runtime.loadPage().input
             assertTrue(input.fixedEvents.isNotEmpty())
             assertNull(input.auditReport)
             phase.set("无解与多方案")
@@ -108,7 +108,7 @@ class ScopedCourseSandboxRuntimeTest {
             val savedId = waitFor(model) { it.savedScenarios.isNotEmpty() }.savedScenarios.single().id
             model.onAction(CourseSandboxUiAction.ExportScenarioClicked(savedId))
             waitFor(model) { it.draftEntryCount == 1 && it.notice?.contains("本地选课草稿") == true }
-            assertEquals(1, runtime.loadContext().draft.entries.size)
+            assertEquals(1, runtime.loadPage().input.draft.entries.size)
         } finally {
             model.closeForSessionEnd()
         }
@@ -116,14 +116,14 @@ class ScopedCourseSandboxRuntimeTest {
         phase.set("重新打开与会话隔离")
         val restored = ScopedCourseSandboxRuntime(coordinator, session, catalog, Instant::now)
         try {
-            val stored = restored.loadContext().draft
+            val stored = restored.loadPage().input.draft
             assertEquals("fixture-option", stored.entries.single().offeringId)
             assertEquals(1L, stored.revision)
             assertEquals(1, restored.list().size)
 
             val absent = ScopedCourseSandboxRuntime(coordinator, session, CourseSandboxCatalogSource.Unavailable, Instant::now)
             absent.use {
-                val noCatalog = it.loadContext()
+                val noCatalog = it.loadPage().input
                 assertFalse(noCatalog.catalogAvailable)
                 assertTrue(noCatalog.offerings.isEmpty())
                 assertEquals(stored, noCatalog.draft)
@@ -133,19 +133,19 @@ class ScopedCourseSandboxRuntimeTest {
                 CourseSandboxCatalog(scope.copy(profileId = ProfileId("fixture-other-profile")), termId, emptyList())
             }
             ScopedCourseSandboxRuntime(coordinator, session, wrongCatalog, Instant::now).use {
-                val failure = runCatching { it.loadContext() }.exceptionOrNull() as CourseSandboxContextException
+                val failure = runCatching { it.loadPage() }.exceptionOrNull() as CourseSandboxContextException
                 assertEquals(CourseSandboxStatus.ERROR_TERMINAL, failure.status)
             }
 
             val savedBeforeSwitch = restored.list().single()
             val other = coordinator.createOfflineProfile(session.school, "沙盘测试隔离档案")
             val next = coordinator.switchProfile(other.id)
-            val expired = runCatching { restored.loadContext() }.exceptionOrNull() as CourseSandboxContextException
+            val expired = runCatching { restored.loadPage() }.exceptionOrNull() as CourseSandboxContextException
             assertEquals(CourseSandboxStatus.NEEDS_LOGIN, expired.status)
             val stoppedExport = runCatching { restored.export(savedBeforeSwitch) }.exceptionOrNull() as CourseSandboxContextException
             assertEquals(CourseSandboxStatus.NEEDS_LOGIN, stoppedExport.status)
             ScopedCourseSandboxRuntime(coordinator, next, CourseSandboxCatalogSource.Unavailable, Instant::now).use {
-                assertTrue(it.loadContext().draft.isEmpty)
+                assertTrue(it.loadPage().input.draft.isEmpty)
                 assertTrue(it.list().isEmpty())
             }
         } finally {

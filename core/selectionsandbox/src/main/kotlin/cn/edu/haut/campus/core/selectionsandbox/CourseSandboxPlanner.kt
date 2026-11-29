@@ -309,18 +309,7 @@ object CourseSandboxPlanner {
     fun analyzeDraftConflicts(input: CourseSandboxInput): List<ConflictReport> {
         val resolved = resolvedDraftClasses(input)
         if (resolved.isEmpty()) return emptyList()
-        val fixedProjected = input.fixedOccupancy + TimelineOccupancyProjector.project(input.fixedEvents, input.timeGrid)
-        val fixed = fixedProjected.flatMap { occupancy ->
-            occupancy.slots.map { slot ->
-                OccupiedSlot(
-                    source = OccupiedSource.TIMETABLE,
-                    termId = input.termId,
-                    courseName = occupancy.label,
-                    slot = slot.time,
-                    teachingClassId = null
-                )
-            }
-        }
+        val fixed = timetableOccupiedSlots(input)
         return resolved.map { current ->
             val otherDraft = resolved.filter { it.entry.offeringId != current.entry.offeringId }.flatMap { other ->
                 slotsFor(other.entry, other.teachingClass).map { slot ->
@@ -345,6 +334,27 @@ object CourseSandboxPlanner {
             )
         }
     }
+
+    /** 在用户选中方案之前，显示各候选与同学期已有课表的时间冲突。 */
+    fun analyzeCandidateTimetableConflicts(input: CourseSandboxInput): List<ConflictReport> {
+        val fixed = timetableOccupiedSlots(input)
+        if (fixed.isEmpty()) return emptyList()
+        return input.offerings.flatMap { offering ->
+            offering.classes.mapNotNull { teachingClass ->
+                SelectionConflictAnalyzer.analyze(
+                    candidate = SelectionCandidate(offering.id, offering.name, teachingClass.id, input.termId, teachingClass.slots),
+                    occupied = fixed
+                ).takeIf { it.hasConflict }
+            }
+        }
+    }
+
+    private fun timetableOccupiedSlots(input: CourseSandboxInput): List<OccupiedSlot> =
+        (input.fixedOccupancy + TimelineOccupancyProjector.project(input.fixedEvents, input.timeGrid)).flatMap { occupancy ->
+            occupancy.slots.map { slot ->
+                OccupiedSlot(OccupiedSource.TIMETABLE, input.termId, occupancy.label, slot.time)
+            }
+        }
 
     /** 目录中已不存在或缺少明确时间的 ENROLL 草稿条目；这些条目不会被静默当成可排班。DROP 条目按退课意图不参与求解，无需判定。 */
     fun unresolvedDraftEntries(input: CourseSandboxInput): List<DraftEntry> {

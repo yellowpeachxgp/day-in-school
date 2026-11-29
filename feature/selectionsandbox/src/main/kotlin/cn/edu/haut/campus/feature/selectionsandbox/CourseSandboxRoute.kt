@@ -24,11 +24,12 @@ import cn.edu.haut.campus.feature.selectionsandbox.ui.CourseSandboxScreen
 import java.time.Instant
 
 internal class CourseSandboxViewModelFactory(
-    private val contextProvider: suspend () -> CourseSandboxInput,
+    private val contextProvider: suspend () -> CourseSandboxPageData,
     private val scenarioStore: CourseSandboxScenarioStore,
     private val exportDraft: suspend (CourseSandboxScenario) -> SelectionDraft,
     private val solver: TimetableSolver?,
-    private val nowProvider: () -> Instant
+    private val nowProvider: () -> Instant,
+    private val saveCandidates: (suspend (String, String) -> Unit)?
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -38,7 +39,8 @@ internal class CourseSandboxViewModelFactory(
             scenarioStore,
             exportDraft,
             solver ?: BranchAndBoundTimetableSolver.create(),
-            nowProvider
+            nowProvider,
+            saveCandidates
         ) as T
     }
 }
@@ -56,8 +58,9 @@ fun CourseSandboxRoute(
         ScopedCourseSandboxRuntime(coordinator, session, catalogs, nowProvider)
     }
     key(runtime) {
-        val contextProvider = remember(runtime) { runtime::loadContext }
+        val contextProvider = remember(runtime) { runtime::loadPage }
         val exportDraft = remember(runtime) { runtime::export }
+        val saveCandidates = remember(runtime) { runtime::saveCandidates }
         CourseSandboxRouteContent(
             contextProvider,
             runtime,
@@ -65,7 +68,8 @@ fun CourseSandboxRoute(
             courseSandboxSessionKey(session.profileId, session.generation),
             onBack,
             null,
-            nowProvider
+            nowProvider,
+            saveCandidates
         )
     }
 }
@@ -83,8 +87,11 @@ fun CourseSandboxRoute(
     nowProvider: () -> Instant = Instant::now
 ) {
     val exportDraft = remember(draftStore) { legacyDraftExporter(draftStore) }
+    val pageProvider: suspend () -> CourseSandboxPageData = remember(contextProvider) {
+        { CourseSandboxPageData(contextProvider()) }
+    }
     CourseSandboxRouteContent(
-        contextProvider,
+        pageProvider,
         scenarioStore,
         exportDraft,
         courseSandboxSessionKey(profileId, sessionGeneration),
@@ -96,17 +103,18 @@ fun CourseSandboxRoute(
 
 @Composable
 private fun CourseSandboxRouteContent(
-    contextProvider: suspend () -> CourseSandboxInput,
+    contextProvider: suspend () -> CourseSandboxPageData,
     scenarioStore: CourseSandboxScenarioStore,
     exportDraft: suspend (CourseSandboxScenario) -> SelectionDraft,
     sessionKey: String,
     onBack: () -> Unit,
     solver: TimetableSolver?,
-    nowProvider: () -> Instant
+    nowProvider: () -> Instant,
+    saveCandidates: (suspend (String, String) -> Unit)? = null
 ) {
     val viewModelStoreOwner = rememberCourseSandboxViewModelStoreOwner(sessionKey)
-    val factory = remember(contextProvider, scenarioStore, exportDraft, solver, nowProvider) {
-        CourseSandboxViewModelFactory(contextProvider, scenarioStore, exportDraft, solver, nowProvider)
+    val factory = remember(contextProvider, scenarioStore, exportDraft, solver, nowProvider, saveCandidates) {
+        CourseSandboxViewModelFactory(contextProvider, scenarioStore, exportDraft, solver, nowProvider, saveCandidates)
     }
     val viewModel: CourseSandboxViewModel = viewModel(viewModelStoreOwner = viewModelStoreOwner, key = sessionKey, factory = factory)
     val state by viewModel.uiState.collectAsStateWithLifecycle()
