@@ -1,12 +1,14 @@
 package cn.edu.haut.campus.feature.map
 
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import cn.edu.haut.campus.feature.map.preview.DayReplayPreviewFixtures
 import cn.edu.haut.campus.feature.map.preview.DayReplayPreviewScenario
 import cn.edu.haut.campus.feature.map.replay.DayReplayUiState
 import cn.edu.haut.campus.feature.map.tiles.CampusTileCache
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.time.Duration
 import org.junit.AfterClass
 import org.junit.BeforeClass
 import org.junit.Test
@@ -44,13 +46,20 @@ class DayReplayScreenshotTest {
     @Test
     fun loading() {
         val wasPaused = ShadowChoreographer.isPaused()
+        val originalFrameDelay = ShadowChoreographer.getFrameDelay()
         try {
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            ShadowChoreographer.setPaused(false)
             captureRoboImage {
                 DayReplayPreviewScenario(DayReplayPreviewFixtures.loading)
-                // 首次组合后暂停虚拟帧，让 Roborazzi 可以比对正在加载的画面。
-                SideEffect { ShadowChoreographer.setPaused(true) }
+                LaunchedEffect(Unit) {
+                    // 从首帧推进 160 毫秒，采样原基线对应的进度弧，再让截图流程进入空闲。
+                    repeat(11) { withFrameNanos { } }
+                    ShadowChoreographer.setPaused(true)
+                }
             }
         } finally {
+            ShadowChoreographer.setFrameDelay(originalFrameDelay)
             ShadowChoreographer.setPaused(wasPaused)
         }
     }
