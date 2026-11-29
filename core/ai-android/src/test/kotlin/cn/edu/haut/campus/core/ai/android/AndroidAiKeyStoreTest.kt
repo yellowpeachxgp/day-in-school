@@ -19,21 +19,33 @@ import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
-import org.junit.Assert.assertArrayEquals
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -151,19 +163,116 @@ class AndroidAiKeyStoreTest {
     @Test
     fun keyMaterialExistsOnlyInsideCallbackAndArrayIsWipedAfterwards() = runTest {
         val store = AndroidAiKeyStore(context, rootDir = testRoot("wipe"), keys = fakeKeys)
-        val canary = keyCanary()
-        store.put(scope, endpoint, canary.toCharArray())
+        val canary = keyCanary().toCharArray()
+        store.put(scope, endpoint, canary)
+        val callerDispatcher = currentCoroutineContext()[ContinuationInterceptor]
         var exposed: CharArray? = null
 
         val endpointInside = store.withKeyMaterial(scope) { loadedEndpoint, key, _ ->
             exposed = key
-            assertEquals(canary, String(key))
+            assertSame(callerDispatcher, currentCoroutineContext()[ContinuationInterceptor])
+            yield()
+            assertSame(callerDispatcher, currentCoroutineContext()[ContinuationInterceptor])
+            assertTrue(canary.contentEquals(key))
             loadedEndpoint
         }
 
         assertEquals(endpoint, endpointInside)
-        assertNotEquals(null, exposed)
-        assertArrayEquals(CharArray(canary.length), exposed!!)
+        assertTrue(checkNotNull(exposed).all { it == '\u0000' })
+        store.wipeAll(scope)
+    }
+
+    @Test
+    fun promptCancellationBeforeCallerResumesClearsEveryAcquiredCopy(): Unit = runBlocking {
+        repeat(3) {
+            PausedCallerDispatcher().use { caller ->
+                val synthetic = charArrayOf('甲', '乙', '丙')
+                val request = async<Unit>(caller, start = CoroutineStart.UNDISPATCHED) {
+                    AndroidAiKeyStore.KeyMaterial.use(
+                        load = { AndroidAiKeyStore.KeyMaterial(endpoint, synthetic, 7L) },
+                        block = { _, _, _ -> error("取消后不得执行密钥消费回调") }
+                    )
+                }
+                // 使用 IO 返回任务进入调用方队列作为屏障，确保已经分配副本且尚未恢复调用方。
+                val resumeCaller = caller.awaitReturn()
+                val revoke = CancellationException("撤回合成请求")
+                try {
+                    assertFalse(request.isCompleted)
+                    assertTrue(synthetic.any { it != '\u0000' })
+                    request.cancel(revoke)
+                    request.cancel(CancellationException("重复取消"))
+                    request.cancel()
+                } finally {
+                    resumeCaller.run()
+                }
+                val cancellation = withTimeout(5_000) { runCatching { request.await() }.exceptionOrNull() }
+                assertTrue(cancellation is CancellationException)
+                assertEquals(revoke.message, cancellation?.message)
+                assertTrue(synthetic.all { it == '\u0000' })
+            }
+        }
+    }
+
+    @Test
+    fun revokingStoredConfigurationWhileCallerIsPausedSkipsTheRealCallback(): Unit = runBlocking {
+        val store = AndroidAiKeyStore(context, rootDir = testRoot("revoke-pending-borrow"), keys = fakeKeys)
+        store.put(scope, endpoint, keyCanary().toCharArray())
+        store.setEnabled(scope, true)
+        PausedCallerDispatcher().use { caller ->
+            var uses = 0
+            val request = async<Unit>(caller, start = CoroutineStart.UNDISPATCHED) {
+                store.withKeyMaterial(scope) { _, _, _ -> uses += 1 }
+            }
+            val resumeCaller = caller.awaitReturn()
+            try {
+                withTimeout(5_000) { store.wipeAll(scope) }
+                assertEquals(AiKeyStatus.NONE, store.settings(scope).keyStatus)
+            } finally {
+                request.cancel()
+                resumeCaller.run()
+            }
+            withTimeout(5_000) { request.join() }
+            assertTrue(request.isCancelled)
+            assertEquals(0, uses)
+        }
+    }
+
+    @Test
+    fun cancellationDuringSuspendedCallbackClearsTheSameCopy() = runTest {
+        val store = AndroidAiKeyStore(context, rootDir = testRoot("cancel-active-borrow"), keys = fakeKeys)
+        store.put(scope, endpoint, keyCanary().toCharArray())
+        val entered = CompletableDeferred<CharArray>()
+        val request = async<Unit> {
+            store.withKeyMaterial(scope) { _, material, _ ->
+                entered.complete(material)
+                awaitCancellation()
+            }
+        }
+
+        val exposed = entered.await()
+        assertTrue(exposed.any { it != '\u0000' })
+        request.cancelAndJoin()
+        assertTrue(request.isCancelled)
+        assertTrue(exposed.all { it == '\u0000' })
+        store.wipeAll(scope)
+    }
+
+    @Test
+    fun throwingFromCallbackClearsTheSameCopyAndPropagatesFailure() = runTest {
+        val store = AndroidAiKeyStore(context, rootDir = testRoot("failed-borrow"), keys = fakeKeys)
+        store.put(scope, endpoint, keyCanary().toCharArray())
+        val expected = IllegalStateException("合成消费失败")
+        var exposed: CharArray? = null
+
+        val result = runCatching {
+            store.withKeyMaterial<Unit>(scope) { _, material, _ ->
+                exposed = material
+                throw expected
+            }
+        }
+
+        assertSame(expected, result.exceptionOrNull())
+        assertTrue(checkNotNull(exposed).all { it == '\u0000' })
         store.wipeAll(scope)
     }
 
@@ -329,6 +438,24 @@ class AndroidAiKeyStoreTest {
     }
 
     private val fakeKeys = FakeAiAesKeyProvider()
+
+    private class PausedCallerDispatcher : CoroutineDispatcher(), AutoCloseable {
+        private val returns = Channel<Runnable>(Channel.UNLIMITED)
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            if (returns.trySend(block).isFailure) Dispatchers.Default.dispatch(context, block)
+        }
+
+        suspend fun awaitReturn(): Runnable = withTimeout(5_000) { returns.receive() }
+
+        override fun close() {
+            returns.close()
+            while (true) {
+                val task = returns.tryReceive().getOrNull() ?: return
+                task.run()
+            }
+        }
+    }
 
     private class BlockingAiAesKeyProvider : AiAesKeyProvider {
         private val delegate = FakeAiAesKeyProvider()

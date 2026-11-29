@@ -33,6 +33,7 @@ import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -183,27 +184,23 @@ class AndroidAiKeyStore internal constructor(
     override suspend fun <T> withKeyMaterial(
         scope: SchoolAccountScope,
         block: suspend (endpoint: AiEndpoint, key: CharArray, configurationGeneration: Long) -> T
-    ): T {
-        val material = withContext(Dispatchers.IO) {
+    ): T = KeyMaterial.use(
+        load = {
             mutexFor(scope).withLock {
                 when (val read = decryptEnvelopeLocked(scope)) {
-                    is EnvelopeRead.Valid -> {
-                        val chars = utf8ToChars(read.payload.keyBytes)
+                    is EnvelopeRead.Valid -> try {
                         val generation = currentConfigurationGeneration(scope)
+                        KeyMaterial(read.payload.endpoint, utf8ToChars(read.payload.keyBytes), generation)
+                    } finally {
                         read.payload.wipe()
-                        KeyMaterial(read.payload.endpoint, chars, generation)
                     }
                     EnvelopeRead.Missing -> throw AiKeyAccessException(AiKeyStatus.NONE)
                     EnvelopeRead.Invalid -> throw AiKeyAccessException(AiKeyStatus.INVALID)
                 }
             }
-        }
-        try {
-            return block(material.endpoint, material.keyChars, material.configurationGeneration)
-        } finally {
-            material.wipe()
-        }
-    }
+        },
+        block = block
+    )
 
     private suspend fun readStatus(scope: SchoolAccountScope): AiKeyStatus = withContext(Dispatchers.IO) {
         mutexFor(scope).withLock {
@@ -333,13 +330,31 @@ class AndroidAiKeyStore internal constructor(
         check(!file.exists() && !File(file.path + ".bak").exists()) { "AI 安全存储清除失败" }
     }
 
-    private class KeyMaterial(
+    internal class KeyMaterial(
         val endpoint: AiEndpoint,
         val keyChars: CharArray,
         val configurationGeneration: Long
     ) {
-        fun wipe() {
+        private fun wipe() {
             keyChars.fill(0.toChar())
+        }
+
+        companion object {
+            suspend fun <T> use(
+                load: suspend () -> KeyMaterial,
+                block: suspend (AiEndpoint, CharArray, Long) -> T
+            ): T {
+                val owned = AtomicReference<KeyMaterial?>()
+                try {
+                    val material = withContext(Dispatchers.IO) {
+                        // 在切回调用方前登记副本。即使取消丢弃返回值，外层仍持有清零责任。
+                        load().also { owned.set(it) }
+                    }
+                    return block(material.endpoint, material.keyChars, material.configurationGeneration)
+                } finally {
+                    owned.getAndSet(null)?.wipe()
+                }
+            }
         }
     }
 
@@ -379,10 +394,13 @@ class AndroidAiKeyStore internal constructor(
 
         private fun utf8ToChars(bytes: ByteArray): CharArray {
             val decoded = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes))
-            val out = CharArray(decoded.remaining())
-            decoded.get(out)
-            if (decoded.hasArray()) decoded.array().fill(0.toChar())
-            return out
+            try {
+                val out = CharArray(decoded.remaining())
+                decoded.get(out)
+                return out
+            } finally {
+                if (decoded.hasArray()) decoded.array().fill(0.toChar())
+            }
         }
     }
 }
