@@ -4,6 +4,7 @@
 
 - 课程资料（课件、PDF、照片、笔记、作业）按课程与教学周归档。
 - 复用 W2-04 TextExtractPort 做 PDF 嵌入文本与图片 OCR。抽取结果初始为 UNCONFIRMED，正文保存在 Vault，用户核对确认后才进入知识检索与问答。
+- PDF 核对从当前 Vault 版本的原件读取物理页数，每页均需查看原件并标记已核对。扫描和空白页标示未提取到可索引文字，确认时再次校验原件版本与摘要。
 - 复用 W1-03 blob_store、search_docs/search_fts、personal_events 与 entity_journal；不新建 Room 表。
 - 作业截止写成 TimelineKind.TASK_DUE / TimelineTimeSemantics.DEADLINE，由统一 Timeline 投影读取。
 - 支持课程包 zip 导出（manifest、原始资料、抽取 JSON）。

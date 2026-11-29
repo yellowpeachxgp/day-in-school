@@ -185,6 +185,30 @@ class KnowledgeQaScreenRoborazziTest {
         )
     }
 
+    @Test
+    fun scanOnlyPageShowsItsOriginalAndTheAbsenceOfIndexableText() {
+        val first = KnowledgeQaPreviewFixtures.extractionReview
+        val second = first.copy(
+            material = first.material.copy(title = "合成 PDF 讲义", pdf = true),
+            pageCount = 2,
+            position = 1,
+            checkedPageCount = 1
+        )
+        val bytes = mixedCoursePdf()
+        val original = try {
+            renderCourseMaterialOriginalPage(RuntimeEnvironment.getApplication(), bytes, true, 1).asImageBitmap()
+        } finally {
+            bytes.fill(0)
+        }
+        show { ExtractionReviewDialog(second, original, false, onAction = {}) }
+
+        composeRule.onNodeWithText("核对进度 1/2 页").assertIsDisplayed()
+        composeRule.onNodeWithText("原件第 2 页").assertIsDisplayed()
+        composeRule.onNodeWithText("本页未提取到可索引文字。").assertIsDisplayed()
+        composeRule.onNodeWithText("确认并加入检索").assertIsNotEnabled()
+        composeRule.onNode(isDialog()).captureRoboImage()
+    }
+
     private fun show(content: @Composable () -> Unit) {
         composeRule.setContent {
             KnowledgeQaPreviewTheme {

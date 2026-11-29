@@ -360,7 +360,7 @@ class KnowledgeQaViewModelTest {
         assertEquals(0, issued.get())
         assertEquals(0, provider.sentRequests.size)
         session.validity.value = false
-        awaitState(viewModel) { it.status == KnowledgeQaStatus.NEEDS_LOGIN }
+        assertNull(awaitState(viewModel) { it.status == KnowledgeQaStatus.NEEDS_LOGIN }.preview)
     }
 
     @Test

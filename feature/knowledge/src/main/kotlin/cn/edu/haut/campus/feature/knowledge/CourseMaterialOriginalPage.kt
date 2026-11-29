@@ -6,14 +6,22 @@ import android.graphics.BitmapFactory
 import cn.edu.haut.campus.core.textextract.android.renderLocalPdfPage
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import java.io.IOException
 
 private const val ORIGINAL_PREVIEW_MAX_SIDE = 1800
 
 internal fun inspectLocalCoursePdfPageCount(context: Context, bytes: ByteArray): Int {
     PDFBoxResourceLoader.init(context.applicationContext)
-    return PDDocument.load(bytes).use { document ->
-        require(!document.isEncrypted && document.numberOfPages > 0) { "PDF 原件不可核对" }
-        document.numberOfPages
+    try {
+        return PDDocument.load(bytes).use { document ->
+            val pageCount = document.numberOfPages
+            require(!document.isEncrypted && pageCount > 0 && document.pages.count() == pageCount) {
+                "PDF 原件不可核对"
+            }
+            pageCount
+        }
+    } catch (_: NoClassDefFoundError) {
+        throw IOException("当前环境无法读取 PDF 原件")
     }
 }
 
