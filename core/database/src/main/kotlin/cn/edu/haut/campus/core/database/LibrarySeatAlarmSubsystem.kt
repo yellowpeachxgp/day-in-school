@@ -341,7 +341,7 @@ class LibrarySeatAlarmReceiver : BroadcastReceiver() {
             try {
                 val parsedStage = runCatching { TripleScheduleStage.valueOf(stage) }.getOrNull() ?: return@launch
                 val repo = CampusRepository.getInstance(appContext)
-                val updated = repo.advanceBookingPlanStage(planId = planId, stage = parsedStage).getOrNull()
+                val updated = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(planId = planId, stage = parsedStage).getOrNull()
                 if (updated != null && updated.status != "CANCELLED") {
                     val (title, body) = when (stage) {
                         "PRECHECK" -> "图书馆抢座 T-30m 预检完成" to (updated.lastDiagnosticMessage ?: "已验证登录态与选座会话")
@@ -390,7 +390,7 @@ class LibrarySeatRestoreReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val repo = CampusRepository.getInstance(appContext)
-                repo.rescheduleActiveLocalBookingPlans()
+                repo.libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans()
             } finally {
                 pendingResult.finish()
             }

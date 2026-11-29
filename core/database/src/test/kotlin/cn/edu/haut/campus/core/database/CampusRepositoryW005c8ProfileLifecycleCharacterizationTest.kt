@@ -301,7 +301,7 @@ class CampusRepositoryW005c8ProfileLifecycleCharacterizationTest {
         try {
             val repo = fixture.repository
             val cloudDao = database.cloudAndParcelDao()
-            repo.saveAuthorizedSyncCredentials("20240001", "pw-c8", "2026", "3")
+            repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw-c8", "2026", "3")
             val credentialAccountId = fixture.dataStore.data.first()[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]
             assertNotNull(credentialAccountId)
             cloudDao.upsertCloudIdentityBinding(
@@ -324,10 +324,10 @@ class CampusRepositoryW005c8ProfileLifecycleCharacterizationTest {
             }
             var legacyHookCount = 0
             var registeredHookCount = 0
-            repo.onBeforeWipePersonalDataHook = { legacyHookCount += 1 }
-            repo.registerBeforeWipeHook("w005c8_test_hook") { registeredHookCount += 1 }
+            repo.profileDataWiper.onBeforeWipePersonalDataHook = { legacyHookCount += 1 }
+            repo.profileDataWiper.registerBeforeWipeHook("w005c8_test_hook") { registeredHookCount += 1 }
 
-            repo.wipeAllPersonalData()
+            repo.profileDataWiper.wipeAllPersonalData()
 
             assertEquals(1, legacyHookCount)
             assertEquals(1, registeredHookCount)

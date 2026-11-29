@@ -71,14 +71,14 @@ internal fun rememberMapScreenAssembly(
         )
     }
 
-    val preferences by repository.preferencesFlow.collectAsState(initial = AppPreferencesState())
-    val rules by repository.rulesFlow.collectAsState(initial = emptyList())
-    val exams by repository.examSchedulesFlow.collectAsState(initial = emptyList())
-    val buildings by repository.buildingsFlow.collectAsState(initial = emptyList())
-    val aliases by repository.buildingAliasesFlow.collectAsState(initial = emptyList())
-    val onlineRooms by repository.utilityOnlineRoomsFlow.collectAsState(initial = emptyList())
-    val utilityMeters by repository.utilityMetersFlow.collectAsState(initial = emptyList())
-    val utilityReadings by repository.utilityReadingsFlow.collectAsState(initial = emptyList())
+    val preferences by repository.campusServicesRepository.preferencesFlow.collectAsState(initial = AppPreferencesState())
+    val rules by repository.timetableRepository.rulesFlow.collectAsState(initial = emptyList())
+    val exams by repository.examRepository.examSchedulesFlow.collectAsState(initial = emptyList())
+    val buildings by repository.timetableRepository.buildingsFlow.collectAsState(initial = emptyList())
+    val aliases by repository.timetableRepository.buildingAliasesFlow.collectAsState(initial = emptyList())
+    val onlineRooms by repository.campusServicesRepository.utilityOnlineRoomsFlow.collectAsState(initial = emptyList())
+    val utilityMeters by repository.campusServicesRepository.utilityMetersFlow.collectAsState(initial = emptyList())
+    val utilityReadings by repository.campusServicesRepository.utilityReadingsFlow.collectAsState(initial = emptyList())
 
     val customZones = remember(preferences.customCampusZonesJson) {
         CustomCampusZoneCodec.decodeList(preferences.customCampusZonesJson)
@@ -615,7 +615,7 @@ internal fun rememberMapScreenAssembly(
                 if (action.openIndoorSecondaryMap) showIndoorSecondaryMap = true
             }
             is MapUiAction.SelectCampus -> scope.launch {
-                repository.setSelectedCampusId(action.campusId)
+                repository.campusServicesRepository.setSelectedCampusId(action.campusId)
             }
             is MapUiAction.SelectGisStyleMode -> {
                 if (action.mode == GisMapStyleMode.OFFICIAL_25D_2026) {
@@ -688,10 +688,10 @@ internal fun rememberMapScreenAssembly(
                 )
                 val merged = (listOf(newZone) + customZones).distinctBy { it.campusId }
                 scope.launch {
-                    repository.saveCustomCampusZonesJson(
+                    repository.campusServicesRepository.saveCustomCampusZonesJson(
                         CustomCampusZoneCodec.encodeList(merged, pretty = false)
                     )
-                    repository.setSelectedCampusId(id)
+                    repository.campusServicesRepository.setSelectedCampusId(id)
                     isDrawingZoneMode = false
                 }
             }
@@ -715,8 +715,8 @@ internal fun rememberMapScreenAssembly(
             }
             MapUiAction.ClearCustomZones -> {
                 scope.launch {
-                    repository.saveCustomCampusZonesJson("[]")
-                    repository.setSelectedCampusId("auto")
+                    repository.campusServicesRepository.saveCustomCampusZonesJson("[]")
+                    repository.campusServicesRepository.setSelectedCampusId("auto")
                     zoneAdaptationFeedback = "已清空自定义校区"
                 }
             }
@@ -728,10 +728,10 @@ internal fun rememberMapScreenAssembly(
                 } else {
                     val merged = (parsed + customZones).distinctBy { it.campusId }
                     scope.launch {
-                        repository.saveCustomCampusZonesJson(
+                        repository.campusServicesRepository.saveCustomCampusZonesJson(
                             CustomCampusZoneCodec.encodeList(merged, pretty = false)
                         )
-                        repository.setSelectedCampusId(parsed.first().campusId)
+                        repository.campusServicesRepository.setSelectedCampusId(parsed.first().campusId)
                         zoneAdaptationFeedback = "已导入「${parsed.first().campusName}」（${parsed.first().buildings.size} 处建筑）"
                         showZoneImportExportDialog = false
                     }
@@ -824,7 +824,7 @@ internal fun rememberMapScreenAssembly(
             }
             is MapUiAction.ConfirmBuildingCandidate -> {
                 scope.launch {
-                    repository.confirmBuildingAliasForRoom(
+                    repository.timetableRepository.confirmBuildingAliasForRoom(
                         rawRoom = searchQuery,
                         buildingId = action.candidate.id,
                         activeCampusId = detectedCampus.campusId

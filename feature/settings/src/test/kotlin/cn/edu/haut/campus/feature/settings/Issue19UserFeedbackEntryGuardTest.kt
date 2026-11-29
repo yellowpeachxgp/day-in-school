@@ -102,14 +102,14 @@ class Issue19UserFeedbackEntryGuardTest {
             "CampusCommunityViewModel 必须把 QQ 群保存动作委托给 repository",
             viewModel.contains(
                 "override suspend fun saveCustomClubGroupNumber(clubId: String, groupNumber: String) = " +
-                    "repository.saveCustomClubGroupNumber(clubId, groupNumber)"
+                    "repository.campusServicesRepository.saveCustomClubGroupNumber(clubId, groupNumber)"
             )
         )
         assertTrue(
             "CampusCommunityViewModel 必须把频道保存动作委托给 repository",
             viewModel.contains(
                 "override suspend fun saveCustomChannelUrl(channelId: String, inviteUrl: String) = " +
-                    "repository.saveCustomChannelUrl(channelId, inviteUrl)"
+                    "repository.campusServicesRepository.saveCustomChannelUrl(channelId, inviteUrl)"
             )
         )
         assertTrue(

@@ -176,7 +176,7 @@ internal suspend fun restoreSelectionFromState(
             }
         }
     }
-    return repository.executeRestoreCommand(
+    return repository.timetableRepository.executeRestoreCommand(
         CampusRepository.RestoreCommand(
             commandId = "test-" + UUID.randomUUID().toString(),
             accountProfileId = repository.profileId,

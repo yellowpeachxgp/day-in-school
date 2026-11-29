@@ -22,7 +22,7 @@ class RepositoryCourseScheduleTimelineInputProvider(
 ) : CourseScheduleTimelineInputProvider {
     override fun observe(scope: SchoolAccountScope, window: TimeWindow): Flow<CourseScheduleTimelineSnapshot> = flow {
         require(scope == this@RepositoryCourseScheduleTimelineInputProvider.scope) { "课程 Timeline 输入 scope 不一致" }
-        val data = repository.getDirectScheduleDataSnapshot()
+        val data = repository.timetableRepository.getDirectScheduleDataSnapshot()
         emit(
             CourseScheduleTimelineSnapshot(
                 zone = zone,
@@ -51,7 +51,7 @@ class RepositoryExamTimelineInputProvider(
                 zone = zone,
                 provenance = localProvenance(scope, "exam-schedule"),
                 revision = 1L,
-                exams = repository.getExamSchedulesSnapshot()
+                exams = repository.examRepository.getExamSchedulesSnapshot()
             )
         )
     }

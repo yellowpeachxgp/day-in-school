@@ -123,12 +123,12 @@ class CourseMoveRecoveryTest {
         val sourceDate = LocalDate.of(2026, 10, 12) // 周一，在两规则周次内
 
         // 两次独立调课：上午 -> 周三，下午 -> 周四
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(rMorning, rAfternoon).filter { it.id == "r_am" }, sourceDate),
             termId = term.id, targetDate = LocalDate.of(2026, 10, 14),
             newStartPeriod = 1, newEndPeriod = 2, newRoom = "合成教室201"
         )
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(rAfternoon), sourceDate),
             termId = term.id, targetDate = LocalDate.of(2026, 10, 15),
             newStartPeriod = 5, newEndPeriod = 6, newRoom = "合成教室202"
@@ -169,11 +169,11 @@ class CourseMoveRecoveryTest {
         val sourceDate = LocalDate.of(2026, 10, 12)
         val targetDate = LocalDate.of(2026, 10, 14)
 
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id, targetDate = targetDate,
             newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室A", reason = "实验课调教室"
         )
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r2), sourceDate), termId = term.id, targetDate = targetDate,
             newStartPeriod = 5, newEndPeriod = 6, newRoom = "教室B"
         )
@@ -203,7 +203,7 @@ class CourseMoveRecoveryTest {
 
         val mergedOcc = occFor(listOf(r1, r2), sourceDate)
         assertEquals(listOf("r_m1", "r_m2"), mergedOcc.mergedRuleIds)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = mergedOcc, termId = term.id, targetDate = LocalDate.of(2026, 10, 14),
             newStartPeriod = 1, newEndPeriod = 4, newRoom = "合成大教室"
         )
@@ -239,11 +239,11 @@ class CourseMoveRecoveryTest {
         val sourceDate = LocalDate.of(2026, 10, 12)
 
         // 普通停课 r1
-        repo.cancelClassOccurrenceOnDate(
+        repo.timetableRepository.cancelClassOccurrenceOnDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id, reason = "临时停课"
         )
         // 独立调课 r2
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r2), sourceDate), termId = term.id,
             targetDate = LocalDate.of(2026, 10, 14),
             newStartPeriod = 5, newEndPeriod = 6, newRoom = "教室"
@@ -264,7 +264,7 @@ class CourseMoveRecoveryTest {
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
         val targetDate = LocalDate.of(2026, 10, 14)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = targetDate,
             newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室X"
@@ -272,7 +272,7 @@ class CourseMoveRecoveryTest {
         val target = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
         // 用户随后经真实同日编辑路径修改调入课节次/教室：moveId 关联必须保留
         val targetOcc = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id }
-        repo.saveSingleDayOccurrenceEdit(targetOcc, term.id, 5, 6, "改后教室", reason = "用户改教室")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(targetOcc, term.id, 5, 6, "改后教室", reason = "用户改教室")
         val edited = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
         assertEquals(target.id, edited.id)
         assertEquals(target.moveId, edited.moveId)
@@ -292,7 +292,7 @@ class CourseMoveRecoveryTest {
         val firstTarget = LocalDate.of(2026, 10, 14)
         val secondTarget = LocalDate.of(2026, 10, 16)
 
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = firstTarget, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室A"
         )
@@ -305,7 +305,7 @@ class CourseMoveRecoveryTest {
             occurrenceOverrides = overrides().map { it.toDomain() },
             buildings = HautMockSeedData.lianhuajieBuildings
         ).single { it.overrideId != null }
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = movedInOcc, termId = term.id,
             targetDate = secondTarget, newStartPeriod = 3, newEndPeriod = 4, newRoom = "教室B"
         )
@@ -330,14 +330,14 @@ class CourseMoveRecoveryTest {
         val r1 = rule("r_orphan", 1, 2)
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = LocalDate.of(2026, 10, 14),
             newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室"
         )
         assertEquals(2, overrides().size)
         // 删除该规则：源停课行随规则删除，孤儿 TARGET 一并清理
-        repo.deleteCourseScheduleRules(listOf(r1.id))
+        repo.timetableRepository.deleteCourseScheduleRules(listOf(r1.id))
         assertTrue(overrides().isEmpty())
     }
 
@@ -349,7 +349,7 @@ class CourseMoveRecoveryTest {
         dao.upsertTerms(listOf(otherTerm.toEntity()))
         val sourceDate = LocalDate.of(2026, 10, 12)
 
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = LocalDate.of(2026, 10, 14),
             newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室"
@@ -423,7 +423,7 @@ class CourseMoveRecoveryTest {
         assertTrue(remaining.any { it.id == "ov_legacy_tgt_b" })
 
         // 用户确认删除其中一个，另一个保留待核对
-        repo.deleteOccurrenceOverride("ov_legacy_tgt_a")
+        repo.timetableRepository.deleteOccurrenceOverride("ov_legacy_tgt_a")
         val afterUser = overrides()
         assertTrue(afterUser.none { it.id == "ov_legacy_tgt_a" })
         assertTrue(afterUser.any { it.id == "ov_legacy_tgt_b" })
@@ -434,7 +434,7 @@ class CourseMoveRecoveryTest {
         val r1 = rule("r_tx", 1, 2)
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = LocalDate.of(2026, 10, 14),
             newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室"
@@ -461,7 +461,7 @@ class CourseMoveRecoveryTest {
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
         val targetDate = LocalDate.of(2026, 10, 14)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = targetDate, newStartPeriod = 3, newEndPeriod = 4, newRoom = "教室"
         )
@@ -507,7 +507,7 @@ class CourseMoveRecoveryTest {
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
         val targetDate = LocalDate.of(2026, 10, 14)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = targetDate, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室X"
         )
@@ -517,7 +517,7 @@ class CourseMoveRecoveryTest {
         // 引擎解析目标日 occurrence（overrideId 指向 TARGET 行、mergedRuleIds 为空）→ 真实同日编辑
         val targetOcc = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == targetBefore.id }
         assertTrue(targetOcc.mergedRuleIds.isEmpty())
-        repo.saveSingleDayOccurrenceEdit(targetOcc, term.id, 7, 8, "改后教室")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(targetOcc, term.id, 7, 8, "改后教室")
 
         val edited = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
         assertEquals(targetBefore.id, edited.id)
@@ -544,7 +544,7 @@ class CourseMoveRecoveryTest {
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
         val targetDate = LocalDate.of(2026, 10, 14)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = targetDate, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室X"
         )
@@ -554,7 +554,7 @@ class CourseMoveRecoveryTest {
 
         // 1) 暂停调入课：真实停课路径只置 canceled，保留 moveId/moveRole
         val targetOcc = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id }
-        repo.cancelClassOccurrenceOnDate(targetOcc, term.id, reason = "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(targetOcc, term.id, reason = "临时停课")
         val paused = overrides().single { it.id == target.id }
         assertTrue(paused.canceled)
         assertEquals(moveId, paused.moveId)
@@ -586,7 +586,7 @@ class CourseMoveRecoveryTest {
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
         val targetDate = LocalDate.of(2026, 10, 14)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = targetDate, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室X"
         )
@@ -601,19 +601,19 @@ class CourseMoveRecoveryTest {
         assertFalse(staleActive.changed)
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-            repo.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId).status
+            repo.timetableRepository.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId).status
         )
         assertEquals(2, overrides().size)
         assertTrue(overrides().single { it.id == source.id }.canceled)
 
         // 暂停目标 → 恢复暂停 APPLIED；同参重复调用 NO_CHANGE，moveId 与源停课行保持不动
         val targetOcc = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id }
-        repo.cancelClassOccurrenceOnDate(targetOcc, term.id, reason = "临时停课")
-        val first = repo.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId)
+        repo.timetableRepository.cancelClassOccurrenceOnDate(targetOcc, term.id, reason = "临时停课")
+        val first = repo.timetableRepository.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId)
         assertEquals(CampusRepository.OccurrenceCommandStatus.APPLIED, first.status)
         assertEquals(listOf(target.id), first.unpausedOverrideIds)
         assertFalse(overrides().single { it.id == target.id }.canceled)
-        val second = repo.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId)
+        val second = repo.timetableRepository.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId)
         assertEquals(CampusRepository.OccurrenceCommandStatus.NO_CHANGE, second.status)
         val adapterRepeat = restoreSelectionFromState(dao, repo, term.id, 
             date = targetDate, ruleId = null, overrideId = target.id
@@ -625,7 +625,7 @@ class CourseMoveRecoveryTest {
         assertEquals(OccurrenceOverride.MOVE_ROLE_TARGET, overrides().single { it.id == target.id }.moveRole)
 
         // 显式撤销整次调课：SOURCE+TARGET 全清，源时段恢复排课
-        val undo = repo.undoMove(term.id, moveId)
+        val undo = repo.timetableRepository.undoMove(term.id, moveId)
         assertEquals(CampusRepository.OccurrenceCommandStatus.APPLIED, undo.status)
         assertTrue(undo.restoredMoveIds.contains(moveId))
         assertTrue(undo.deletedTargetOverrideIds.contains(target.id))
@@ -641,7 +641,7 @@ class CourseMoveRecoveryTest {
         val sourceDate = LocalDate.of(2026, 10, 12)
         val firstTarget = LocalDate.of(2026, 10, 14)
         val secondTarget = LocalDate.of(2026, 10, 16)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = firstTarget, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室A"
         )
@@ -649,12 +649,12 @@ class CourseMoveRecoveryTest {
 
         // 先经真实路径编辑目标，再对编辑后的 occurrence 二次跨日移动
         val firstTargetOcc = resolveOcc(firstTarget, listOf(r1)).single { it.overrideId != null }
-        repo.saveSingleDayOccurrenceEdit(firstTargetOcc, term.id, 3, 4, "教室A改")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(firstTargetOcc, term.id, 3, 4, "教室A改")
         val editedTarget = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
         assertEquals(moveA, editedTarget.moveId)
 
         val editedOcc = resolveOcc(firstTarget, listOf(r1)).single { it.overrideId == editedTarget.id }
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = editedOcc, termId = term.id,
             targetDate = secondTarget, newStartPeriod = 5, newEndPeriod = 6, newRoom = "教室B"
         )
@@ -677,12 +677,12 @@ class CourseMoveRecoveryTest {
         val rB = rule("r_indep_b", 5, 6)
         dao.upsertRules(listOf(rA, rB).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(rA), sourceDate), termId = term.id,
             targetDate = LocalDate.of(2026, 10, 14),
             newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室A"
         )
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(rB), sourceDate), termId = term.id,
             targetDate = LocalDate.of(2026, 10, 15),
             newStartPeriod = 5, newEndPeriod = 6, newRoom = "教室B"
@@ -694,7 +694,7 @@ class CourseMoveRecoveryTest {
 
         // 编辑目标 A（真实路径）
         val targetAOcc = resolveOcc(LocalDate.of(2026, 10, 14), listOf(rA)).single { it.overrideId == targetA.id }
-        repo.saveSingleDayOccurrenceEdit(targetAOcc, term.id, 9, 10, "教室A2")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(targetAOcc, term.id, 9, 10, "教室A2")
         assertEquals(moveA, overrides().single { it.id == targetA.id }.moveId)
 
         // 恢复 A：B 的源/目标完好
@@ -714,7 +714,7 @@ class CourseMoveRecoveryTest {
         val sourceDate = LocalDate.of(2026, 10, 12)
         val merged = occFor(listOf(r1, r2), sourceDate)
         assertEquals(listOf("r_ms1", "r_ms2"), merged.mergedRuleIds)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = merged, termId = term.id,
             targetDate = LocalDate.of(2026, 10, 14),
             newStartPeriod = 1, newEndPeriod = 4, newRoom = "大教室"
@@ -722,13 +722,13 @@ class CourseMoveRecoveryTest {
         val moveId = overrides().mapNotNull { it.moveId }.toSet().single()
 
         // 仅删除 r1：r2 的 SOURCE 仍在 → TARGET 不是孤儿，保留
-        repo.deleteCourseScheduleRules(listOf(r1.id), contextDate = sourceDate)
+        repo.timetableRepository.deleteCourseScheduleRules(listOf(r1.id), contextDate = sourceDate)
         var remaining = overrides()
         assertTrue(remaining.any { it.courseRuleId == r2.id && it.moveRole == OccurrenceOverride.MOVE_ROLE_SOURCE })
         assertTrue(remaining.any { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET && it.moveId == moveId })
 
         // 再删除 r2：最后一条 SOURCE 消失 → 孤儿 TARGET 同事务清理
-        repo.deleteCourseScheduleRules(listOf(r2.id), contextDate = sourceDate)
+        repo.timetableRepository.deleteCourseScheduleRules(listOf(r2.id), contextDate = sourceDate)
         remaining = overrides()
         assertTrue(remaining.none { it.moveId == moveId })
     }
@@ -755,13 +755,13 @@ class CourseMoveRecoveryTest {
             mergedRuleIds = emptyList()
         )
         // 编辑：目标行不存在 → 不落新行
-        repo.saveSingleDayOccurrenceEdit(ghost, term.id, 3, 4, "新教室")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(ghost, term.id, 3, 4, "新教室")
         assertTrue(overrides().isEmpty())
         // 停课：同样不落新行
-        repo.cancelClassOccurrenceOnDate(ghost, term.id, reason = "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(ghost, term.id, reason = "临时停课")
         assertTrue(overrides().isEmpty())
         // 通用删除入口：安全 no-op
-        repo.deleteOccurrenceOverride("ov_expired_missing")
+        repo.timetableRepository.deleteOccurrenceOverride("ov_expired_missing")
         assertTrue(overrides().isEmpty())
     }
 
@@ -784,7 +784,7 @@ class CourseMoveRecoveryTest {
             rawRoom = "合成教室101",
             mergedRuleIds = emptyList()
         )
-        repo.saveSingleDayOccurrenceEdit(standalone, term.id, 3, 4, "新教室")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(standalone, term.id, 3, 4, "新教室")
         val rows = overrides()
         assertEquals(1, rows.size)
         assertTrue(rows.single().id.startsWith("ov_mod_2026-10-14_"))
@@ -798,7 +798,7 @@ class CourseMoveRecoveryTest {
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
         val targetDate = LocalDate.of(2026, 10, 14)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = targetDate, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室X"
         )
@@ -807,9 +807,9 @@ class CourseMoveRecoveryTest {
 
         // 双击/重复编辑：行数不变，id 与 moveId 稳定
         val occ1 = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id }
-        repo.saveSingleDayOccurrenceEdit(occ1, term.id, 3, 4, "教室Y")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(occ1, term.id, 3, 4, "教室Y")
         val occ2 = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id }
-        repo.saveSingleDayOccurrenceEdit(occ2, term.id, 5, 6, "教室Z")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(occ2, term.id, 5, 6, "教室Z")
         var rows = overrides()
         assertEquals(2, rows.size)
         val targetAfterEdits = rows.single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
@@ -818,8 +818,8 @@ class CourseMoveRecoveryTest {
         assertEquals("教室Z", targetAfterEdits.room)
 
         // 重复停课：仍只有一行 canceled TARGET
-        repo.cancelClassOccurrenceOnDate(occ2, term.id)
-        repo.cancelClassOccurrenceOnDate(occ2, term.id)
+        repo.timetableRepository.cancelClassOccurrenceOnDate(occ2, term.id)
+        repo.timetableRepository.cancelClassOccurrenceOnDate(occ2, term.id)
         rows = overrides()
         assertEquals(2, rows.size)
         assertTrue(rows.single { it.id == target.id }.canceled)
@@ -832,7 +832,7 @@ class CourseMoveRecoveryTest {
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
         val targetDate = LocalDate.of(2026, 10, 14)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = targetDate, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室X"
         )
@@ -842,7 +842,7 @@ class CourseMoveRecoveryTest {
 
         val crashed = runCatching {
             fixture.database.withTransaction {
-                repo.saveSingleDayOccurrenceEdit(targetOcc, term.id, 9, 10, "不回滚教室")
+                repo.timetableRepository.saveSingleDayOccurrenceEdit(targetOcc, term.id, 9, 10, "不回滚教室")
                 error("模拟编辑事务中途失败")
             }
         }
@@ -859,7 +859,7 @@ class CourseMoveRecoveryTest {
         dao.upsertTerms(listOf(otherTerm.toEntity()))
         val sourceDate = LocalDate.of(2026, 10, 12)
         val targetDate = LocalDate.of(2026, 10, 14)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = targetDate, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室X"
         )
@@ -867,8 +867,8 @@ class CourseMoveRecoveryTest {
         val targetOcc = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id }
 
         // 跨学期写：行属于 term.id，用 otherTerm.id 发起编辑/停课 → 行原样保留
-        repo.saveSingleDayOccurrenceEdit(targetOcc, otherTerm.id, 9, 10, "越权教室")
-        repo.cancelClassOccurrenceOnDate(targetOcc, otherTerm.id)
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(targetOcc, otherTerm.id, 9, 10, "越权教室")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(targetOcc, otherTerm.id)
         val after = overrides().single { it.id == target.id }
         assertEquals(target, after)
 
@@ -881,7 +881,7 @@ class CourseMoveRecoveryTest {
             fixtureB.dao.upsertBuildingAliases(HautMockSeedData.defaultBuildingAliases.map { it.toEntity() })
             fixtureB.dao.upsertCourse(course.toEntity())
             assertTrue(fixtureB.dao.getOccurrenceOverridesSnapshot().isEmpty())
-            fixtureB.repository.deleteOccurrenceOverride(target.id) // 账号 B 中无此行 → 安全 no-op
+            fixtureB.repository.timetableRepository.deleteOccurrenceOverride(target.id) // 账号 B 中无此行 → 安全 no-op
             assertEquals(target, overrides().single { it.id == target.id })
         } finally {
             fixtureB.close()
@@ -894,7 +894,7 @@ class CourseMoveRecoveryTest {
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
         val targetDate = LocalDate.of(2026, 10, 14)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = targetDate, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室X"
         )
@@ -904,24 +904,24 @@ class CourseMoveRecoveryTest {
         val before = overrides()
 
         // 通用单条删除：SOURCE 与 TARGET 均拒绝
-        repo.deleteOccurrenceOverride(target.id)
-        repo.deleteOccurrenceOverride(source.id)
+        repo.timetableRepository.deleteOccurrenceOverride(target.id)
+        repo.timetableRepository.deleteOccurrenceOverride(source.id)
         assertEquals(before, overrides())
 
         // 通用同日重置：无论作用于 TARGET occurrence 还是已停课源 occurrence 均拒绝
         val targetOcc = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id }
-        repo.resetSingleDayOccurrenceEdit(targetOcc)
+        repo.timetableRepository.resetSingleDayOccurrenceEdit(targetOcc)
         assertEquals(before, overrides())
         val canceledSourceOcc = canceledOcc(sourceDate, listOf(r1)).single { it.ruleId == r1.id }
-        repo.resetSingleDayOccurrenceEdit(canceledSourceOcc)
+        repo.timetableRepository.resetSingleDayOccurrenceEdit(canceledSourceOcc)
         assertEquals(before, overrides())
 
         // 通用覆盖写入：同 id 丢失 moveId 的 REPLACE 拒绝；命中调课规则日期的删除也拒绝
-        repo.saveOccurrenceOverride(
+        repo.timetableRepository.saveOccurrenceOverride(
             target.toDomain().copy(room = "绕过改", moveId = null, moveRole = null)
         )
         assertEquals(before, overrides())
-        repo.saveOccurrenceOverride(
+        repo.timetableRepository.saveOccurrenceOverride(
             OccurrenceOverride(
                 id = "ov_bypass_edit", termId = term.id, courseId = course.id,
                 courseRuleId = r1.id, date = sourceDate, startPeriod = 3, endPeriod = 4,
@@ -948,8 +948,8 @@ class CourseMoveRecoveryTest {
             rawRoom = "合成教室101",
             mergedRuleIds = listOf(r1.id)
         )
-        repo.saveSingleDayOccurrenceEdit(staleRuleOcc, term.id, 3, 4, "绕过改")
-        repo.cancelClassOccurrenceOnDate(staleRuleOcc, term.id)
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(staleRuleOcc, term.id, 3, 4, "绕过改")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(staleRuleOcc, term.id)
         assertEquals(before, overrides())
         assertTrue(overrides().all { it.moveId == moveId })
     }
@@ -962,14 +962,14 @@ class CourseMoveRecoveryTest {
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
         val targetDate = LocalDate.of(2026, 10, 14)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = targetDate, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室X"
         )
         val moveId = overrides().single { it.courseRuleId == r1.id }.moveId!!
         val target = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
         val targetOcc = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id }
-        repo.cancelClassOccurrenceOnDate(targetOcc, term.id, reason = "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(targetOcc, term.id, reason = "临时停课")
 
         // 注入闩锁：第一个并发调用在事务内等待放行，第二个调用排队于 Room 事务执行器
         val entered = CompletableDeferred<Unit>()
@@ -981,9 +981,9 @@ class CourseMoveRecoveryTest {
             }
         }
         try {
-            val first = async { repo.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId) }
+            val first = async { repo.timetableRepository.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId) }
             entered.await() // 第一个调用已在事务内持锁
-            val second = async { repo.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId) }
+            val second = async { repo.timetableRepository.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId) }
             release.complete(Unit)
             val statuses = listOf(first.await().status, second.await().status)
             assertEquals(1, statuses.count { it == CampusRepository.OccurrenceCommandStatus.APPLIED })
@@ -1004,18 +1004,18 @@ class CourseMoveRecoveryTest {
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
         val targetDate = LocalDate.of(2026, 10, 14)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = targetDate, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室X"
         )
         val moveId = overrides().single { it.courseRuleId == r1.id }.moveId!!
         val target = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
         val targetOcc = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id }
-        repo.cancelClassOccurrenceOnDate(targetOcc, term.id, reason = "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(targetOcc, term.id, reason = "临时停课")
 
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.APPLIED,
-            repo.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId).status
+            repo.timetableRepository.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId).status
         )
         // 迟到的陈旧回调（旧适配器入口）：行已活跃 → 安全空操作，绝不落入整组撤销
         val stale = restoreSelectionFromState(dao, repo, term.id, 
@@ -1037,7 +1037,7 @@ class CourseMoveRecoveryTest {
         assertFalse(staleAfterReopen.changed)
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-            repoReopened.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId).status
+            repoReopened.timetableRepository.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId).status
         )
         val rows = overrides()
         assertEquals(2, rows.size)
@@ -1052,12 +1052,12 @@ class CourseMoveRecoveryTest {
         val rB = rule("r_eb", 5, 6)
         dao.upsertRules(listOf(rA, rB).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(rA), sourceDate), termId = term.id,
             targetDate = LocalDate.of(2026, 10, 14),
             newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室A"
         )
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(rB), sourceDate), termId = term.id,
             targetDate = LocalDate.of(2026, 10, 15),
             newStartPeriod = 5, newEndPeriod = 6, newRoom = "教室B"
@@ -1070,11 +1070,11 @@ class CourseMoveRecoveryTest {
         // 真实编辑路径改 B 的教室/节次：moveId 关联保留
         val targetAOcc = resolveOcc(LocalDate.of(2026, 10, 14), listOf(rA))
             .single { it.overrideId == targetA.id }
-        repo.saveSingleDayOccurrenceEdit(targetAOcc, term.id, 9, 10, "改后教室")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(targetAOcc, term.id, 9, 10, "改后教室")
         assertEquals(moveA, overrides().single { it.id == targetA.id }.moveId)
 
         // 按点击时捕获的 moveId 恢复源：编辑后的目标行随整组删除
-        val result = repo.restoreRuleCancellation(
+        val result = repo.timetableRepository.restoreRuleCancellation(
             term.id, listOf(rA.id), sourceDate, expectedMoveId = moveA
         )
         assertEquals(CampusRepository.OccurrenceCommandStatus.APPLIED, result.status)
@@ -1095,7 +1095,7 @@ class CourseMoveRecoveryTest {
         val sourceDate = LocalDate.of(2026, 10, 12)
         val firstTarget = LocalDate.of(2026, 10, 14)
         val secondTarget = LocalDate.of(2026, 10, 16)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = firstTarget, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室A"
         )
@@ -1104,7 +1104,7 @@ class CourseMoveRecoveryTest {
 
         // 再次跨日移动调入目标：旧目标行删除重建，源行整体改挂新 moveId
         val movedInOcc = resolveOcc(firstTarget, listOf(r1)).single { it.overrideId != null }
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = movedInOcc, termId = term.id,
             targetDate = secondTarget, newStartPeriod = 3, newEndPeriod = 4, newRoom = "教室B"
         )
@@ -1115,17 +1115,17 @@ class CourseMoveRecoveryTest {
         // 旧 B 行 id 的恢复暂停：行已被删除重建 → NO_CHANGE
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-            repo.unpauseOccurrence(term.id, targetA.id, expectedMoveId = moveA).status
+            repo.timetableRepository.unpauseOccurrence(term.id, targetA.id, expectedMoveId = moveA).status
         )
         // 旧 moveId 校验新目标行：关联不符 → CONFLICT
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.unpauseOccurrence(term.id, targetB.id, expectedMoveId = moveA).status
+            repo.timetableRepository.unpauseOccurrence(term.id, targetB.id, expectedMoveId = moveA).status
         )
         // 旧 moveId 的规则恢复：源行已改挂 moveB → CONFLICT，整组不动
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.restoreRuleCancellation(term.id, listOf(r1.id), sourceDate, expectedMoveId = moveA).status
+            repo.timetableRepository.restoreRuleCancellation(term.id, listOf(r1.id), sourceDate, expectedMoveId = moveA).status
         )
         val rows = overrides()
         assertEquals(2, rows.size)
@@ -1140,14 +1140,14 @@ class CourseMoveRecoveryTest {
         val r1 = rule("r_conc_mix", 1, 2)
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = LocalDate.of(2026, 10, 14),
             newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室X"
         )
         var moveId = overrides().single { it.courseRuleId == r1.id }.moveId!!
         var target = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
-        repo.cancelClassOccurrenceOnDate(
+        repo.timetableRepository.cancelClassOccurrenceOnDate(
             resolveOcc(LocalDate.of(2026, 10, 14), listOf(r1)).single { it.overrideId == target.id },
             term.id, reason = "临时停课"
         )
@@ -1162,9 +1162,9 @@ class CourseMoveRecoveryTest {
             }
         }
         try {
-            val unpause = async { repo.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId) }
+            val unpause = async { repo.timetableRepository.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId) }
             entered1.await()
-            val undo = async { repo.undoMove(term.id, moveId) }
+            val undo = async { repo.timetableRepository.undoMove(term.id, moveId) }
             release1.complete(Unit)
             assertEquals(CampusRepository.OccurrenceCommandStatus.APPLIED, unpause.await().status)
             assertEquals(CampusRepository.OccurrenceCommandStatus.APPLIED, undo.await().status)
@@ -1174,14 +1174,14 @@ class CourseMoveRecoveryTest {
         assertTrue(overrides().isEmpty()) // 既无孤儿 TARGET，也无复活行
 
         // 顺序二：撤销调课先进入事务，恢复暂停排队 → 整组删除后恢复暂停安全 NO_CHANGE
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = LocalDate.of(2026, 10, 15),
             newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室Y"
         )
         moveId = overrides().single { it.courseRuleId == r1.id }.moveId!!
         target = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
-        repo.cancelClassOccurrenceOnDate(
+        repo.timetableRepository.cancelClassOccurrenceOnDate(
             resolveOcc(LocalDate.of(2026, 10, 15), listOf(r1)).single { it.overrideId == target.id },
             term.id, reason = "临时停课"
         )
@@ -1194,9 +1194,9 @@ class CourseMoveRecoveryTest {
             }
         }
         try {
-            val undo = async { repo.undoMove(term.id, moveId) }
+            val undo = async { repo.timetableRepository.undoMove(term.id, moveId) }
             entered2.await()
-            val unpause = async { repo.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId) }
+            val unpause = async { repo.timetableRepository.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId) }
             release2.complete(Unit)
             assertEquals(CampusRepository.OccurrenceCommandStatus.APPLIED, undo.await().status)
             assertEquals(CampusRepository.OccurrenceCommandStatus.NO_CHANGE, unpause.await().status)
@@ -1213,7 +1213,7 @@ class CourseMoveRecoveryTest {
         val otherTerm = term.copy(id = "2026-2027-2", termNumber = 2, current = false)
         dao.upsertTerms(listOf(otherTerm.toEntity()))
         val sourceDate = LocalDate.of(2026, 10, 12)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = LocalDate.of(2026, 10, 14),
             newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室X"
@@ -1246,9 +1246,9 @@ class CourseMoveRecoveryTest {
             }
         }
         try {
-            val first = async { repo.undoMove(term.id, moveId) }
+            val first = async { repo.timetableRepository.undoMove(term.id, moveId) }
             entered.await()
-            val second = async { repo.undoMove(term.id, moveId) }
+            val second = async { repo.timetableRepository.undoMove(term.id, moveId) }
             release.complete(Unit)
             val statuses = listOf(first.await().status, second.await().status)
             assertEquals(1, statuses.count { it == CampusRepository.OccurrenceCommandStatus.APPLIED })
@@ -1259,7 +1259,7 @@ class CourseMoveRecoveryTest {
         // 第三次顺序调用：依旧 NO_CHANGE，无残留
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-            repo.undoMove(term.id, moveId).status
+            repo.timetableRepository.undoMove(term.id, moveId).status
         )
         val remaining = overrides()
         assertTrue(remaining.none { it.termId == term.id })
@@ -1274,23 +1274,23 @@ class CourseMoveRecoveryTest {
         dao.upsertTerms(listOf(otherTerm.toEntity()))
         val sourceDate = LocalDate.of(2026, 10, 12)
         val targetDate = LocalDate.of(2026, 10, 14)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = targetDate, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室X"
         )
         val moveId = overrides().single { it.courseRuleId == r1.id }.moveId!!
         val target = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
         val targetOcc = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id }
-        repo.cancelClassOccurrenceOnDate(targetOcc, term.id, reason = "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(targetOcc, term.id, reason = "临时停课")
 
         // 跨学期：termId 不符 → 显式 CONFLICT / 不命中 NO_CHANGE，绝不写入
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.unpauseOccurrence(otherTerm.id, target.id, expectedMoveId = moveId).status
+            repo.timetableRepository.unpauseOccurrence(otherTerm.id, target.id, expectedMoveId = moveId).status
         )
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-            repo.restoreRuleCancellation(
+            repo.timetableRepository.restoreRuleCancellation(
                 otherTerm.id, listOf(r1.id), sourceDate, expectedMoveId = moveId
             ).status
         )
@@ -1303,15 +1303,15 @@ class CourseMoveRecoveryTest {
         try {
             assertEquals(
                 CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-                fixtureB.repository.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId).status
+                fixtureB.repository.timetableRepository.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId).status
             )
             assertEquals(
                 CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-                fixtureB.repository.undoMove(term.id, moveId).status
+                fixtureB.repository.timetableRepository.undoMove(term.id, moveId).status
             )
             assertEquals(
                 CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-                fixtureB.repository.restoreRuleCancellation(
+                fixtureB.repository.timetableRepository.restoreRuleCancellation(
                     term.id, listOf(r1.id), sourceDate, expectedMoveId = moveId
                 ).status
             )
@@ -1332,28 +1332,28 @@ class CourseMoveRecoveryTest {
         val sourceDate = LocalDate.of(2026, 10, 12)
 
         // 普通停课：按规则+日期精确恢复，重复恢复 NO_CHANGE
-        repo.cancelClassOccurrenceOnDate(
+        repo.timetableRepository.cancelClassOccurrenceOnDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id, reason = "临时停课"
         )
-        val plain = repo.restoreRuleCancellation(term.id, listOf(r1.id), sourceDate)
+        val plain = repo.timetableRepository.restoreRuleCancellation(term.id, listOf(r1.id), sourceDate)
         assertEquals(CampusRepository.OccurrenceCommandStatus.APPLIED, plain.status)
         assertTrue(plain.restoredSourceOverrideIds.isNotEmpty())
         assertEquals(1, resolveOcc(sourceDate, listOf(r1)).size)
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-            repo.restoreRuleCancellation(term.id, listOf(r1.id), sourceDate).status
+            repo.timetableRepository.restoreRuleCancellation(term.id, listOf(r1.id), sourceDate).status
         )
 
         // 合并多源一目标调课：一次调用原子撤销整组，重复恢复安全
         val mergedOcc = occFor(listOf(r1, r2), sourceDate)
         assertEquals(listOf("r_plain9", "r_plain9b"), mergedOcc.mergedRuleIds)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = mergedOcc, termId = term.id,
             targetDate = LocalDate.of(2026, 10, 14),
             newStartPeriod = 1, newEndPeriod = 4, newRoom = "合成大教室"
         )
         val moveId = overrides().mapNotNull { it.moveId }.toSet().single()
-        val merged = repo.restoreRuleCancellation(
+        val merged = repo.timetableRepository.restoreRuleCancellation(
             term.id, listOf(r1.id, r2.id), sourceDate, expectedMoveId = moveId
         )
         assertEquals(CampusRepository.OccurrenceCommandStatus.APPLIED, merged.status)
@@ -1362,7 +1362,7 @@ class CourseMoveRecoveryTest {
         assertTrue(overrides().isEmpty())
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-            repo.restoreRuleCancellation(
+            repo.timetableRepository.restoreRuleCancellation(
                 term.id, listOf(r1.id, r2.id), sourceDate, expectedMoveId = moveId
             ).status
         )
@@ -1374,14 +1374,14 @@ class CourseMoveRecoveryTest {
         dao.upsertRules(listOf(r1).map { it.toEntity() })
         val sourceDate = LocalDate.of(2026, 10, 12)
         val targetDate = LocalDate.of(2026, 10, 14)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = targetDate, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室X"
         )
         val moveId = overrides().single { it.courseRuleId == r1.id }.moveId!!
         val target = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
         val targetOcc = resolveOcc(targetDate, listOf(r1)).single { it.overrideId == target.id }
-        repo.cancelClassOccurrenceOnDate(targetOcc, term.id, reason = "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(targetOcc, term.id, reason = "临时停课")
 
         val notified = mutableListOf<String>()
         repo.onScheduleOrPolicyChangedListener = { reason -> notified += reason }
@@ -1393,7 +1393,7 @@ class CourseMoveRecoveryTest {
             }
             assertTrue(
                 runCatching {
-                    repo.restoreRuleCancellation(
+                    repo.timetableRepository.restoreRuleCancellation(
                         term.id, listOf(r1.id), sourceDate, expectedMoveId = moveId
                     )
                 }.isFailure
@@ -1401,13 +1401,13 @@ class CourseMoveRecoveryTest {
             repo.occurrenceCommandInTransactionHook = { command ->
                 if (command == "undoMove") error("注入事务失败")
             }
-            assertTrue(runCatching { repo.undoMove(term.id, moveId) }.isFailure)
+            assertTrue(runCatching { repo.timetableRepository.undoMove(term.id, moveId) }.isFailure)
             repo.occurrenceCommandInTransactionHook = { command ->
                 if (command == "unpauseOccurrence") error("注入事务失败")
             }
             assertTrue(
                 runCatching {
-                    repo.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId)
+                    repo.timetableRepository.unpauseOccurrence(term.id, target.id, expectedMoveId = moveId)
                 }.isFailure
             )
         } finally {
@@ -1428,7 +1428,7 @@ class CourseMoveRecoveryTest {
         val sourceDate = LocalDate.of(2026, 10, 12)
         val firstTarget = LocalDate.of(2026, 10, 14)
         val secondTarget = LocalDate.of(2026, 10, 16)
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id,
             targetDate = firstTarget, newStartPeriod = 1, newEndPeriod = 2, newRoom = "教室A"
         )
@@ -1436,13 +1436,13 @@ class CourseMoveRecoveryTest {
 
         // 调入目标再次移动 B→C：旧目标删除重建，源行整体改挂新 moveId
         val movedInOcc = resolveOcc(firstTarget, listOf(r1)).single { it.overrideId == targetA.id }
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = movedInOcc, termId = term.id,
             targetDate = secondTarget, newStartPeriod = 3, newEndPeriod = 4, newRoom = "教室B"
         )
         val moveB = overrides().mapNotNull { it.moveId }.toSet().single()
         val targetB = overrides().single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
-        repo.cancelClassOccurrenceOnDate(
+        repo.timetableRepository.cancelClassOccurrenceOnDate(
             resolveOcc(secondTarget, listOf(r1)).single { it.overrideId == targetB.id },
             term.id, reason = "临时停课"
         )
@@ -1451,7 +1451,7 @@ class CourseMoveRecoveryTest {
         // 双向断言下 null = 断言独立非调课行 → 行带 moveB 即 CONFLICT，C 目标保持暂停
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.unpauseOccurrence(term.id, targetB.id, expectedMoveId = null).status
+            repo.timetableRepository.unpauseOccurrence(term.id, targetB.id, expectedMoveId = null).status
         )
         val row = overrides().single { it.id == targetB.id }
         assertTrue(row.canceled)
@@ -1460,12 +1460,12 @@ class CourseMoveRecoveryTest {
         // 错误 moveId 同样 CONFLICT；点击时正确捕获 moveB 才能恢复
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.unpauseOccurrence(term.id, targetB.id, expectedMoveId = "stale_move_id").status
+            repo.timetableRepository.unpauseOccurrence(term.id, targetB.id, expectedMoveId = "stale_move_id").status
         )
         assertTrue(overrides().single { it.id == targetB.id }.canceled)
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.APPLIED,
-            repo.unpauseOccurrence(term.id, targetB.id, expectedMoveId = moveB).status
+            repo.timetableRepository.unpauseOccurrence(term.id, targetB.id, expectedMoveId = moveB).status
         )
         assertFalse(overrides().single { it.id == targetB.id }.canceled)
     }
@@ -1488,13 +1488,13 @@ class CourseMoveRecoveryTest {
         // null 期望命中真正的独立非调课行：正常恢复
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.APPLIED,
-            repo.unpauseOccurrence(term.id, "ov_r4_standalone", expectedMoveId = null).status
+            repo.timetableRepository.unpauseOccurrence(term.id, "ov_r4_standalone", expectedMoveId = null).status
         )
         assertFalse(overrides().single { it.id == "ov_r4_standalone" }.canceled)
         // 已活跃行重复恢复：安全幂等 NO_CHANGE
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.NO_CHANGE,
-            repo.unpauseOccurrence(term.id, "ov_r4_standalone", expectedMoveId = null).status
+            repo.timetableRepository.unpauseOccurrence(term.id, "ov_r4_standalone", expectedMoveId = null).status
         )
     }
 
@@ -1506,11 +1506,11 @@ class CourseMoveRecoveryTest {
         val sourceOcc = occFor(listOf(r1), sourceDate)
 
         // 普通停课：规则行 moveId=null —— 点击时捕获 expectedMoveId=null
-        repo.cancelClassOccurrenceOnDate(sourceOcc, term.id, reason = "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(sourceOcc, term.id, reason = "临时停课")
         assertNull(overrides().single { it.courseRuleId == r1.id }.moveId)
 
         // 点击后该行被再次调课：同 id 规则行改挂新 moveId，C 日期生成新 TARGET
-        repo.rescheduleSingleOccurrenceCrossDate(
+        repo.timetableRepository.rescheduleSingleOccurrenceCrossDate(
             occ = sourceOcc, termId = term.id,
             targetDate = LocalDate.of(2026, 10, 16),
             newStartPeriod = 3, newEndPeriod = 4, newRoom = "教室C"
@@ -1522,7 +1522,7 @@ class CourseMoveRecoveryTest {
         // 旧 null 期望的规则恢复：命中行已带 moveId → CONFLICT，新调课 TARGET 原样保留
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.restoreRuleCancellation(term.id, listOf(r1.id), sourceDate, expectedMoveId = null).status
+            repo.timetableRepository.restoreRuleCancellation(term.id, listOf(r1.id), sourceDate, expectedMoveId = null).status
         )
         assertTrue(overrides().single { it.id == source.id }.canceled)
         assertEquals(moveB, overrides().single { it.id == source.id }.moveId)
@@ -1531,11 +1531,11 @@ class CourseMoveRecoveryTest {
         // 错误 moveId 同样 CONFLICT；正确捕获 moveB 才原子撤销整组
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.CONFLICT,
-            repo.restoreRuleCancellation(term.id, listOf(r1.id), sourceDate, expectedMoveId = "stale_move_id").status
+            repo.timetableRepository.restoreRuleCancellation(term.id, listOf(r1.id), sourceDate, expectedMoveId = "stale_move_id").status
         )
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.APPLIED,
-            repo.restoreRuleCancellation(term.id, listOf(r1.id), sourceDate, expectedMoveId = moveB).status
+            repo.timetableRepository.restoreRuleCancellation(term.id, listOf(r1.id), sourceDate, expectedMoveId = moveB).status
         )
         assertTrue(overrides().isEmpty())
         assertEquals(1, resolveOcc(sourceDate, listOf(r1)).size)
@@ -1548,12 +1548,12 @@ class CourseMoveRecoveryTest {
         val sourceDate = LocalDate.of(2026, 10, 12)
 
         // 纯普通停课组（无任何 moveId）：null 期望断言成立 → 正常恢复
-        repo.cancelClassOccurrenceOnDate(
+        repo.timetableRepository.cancelClassOccurrenceOnDate(
             occ = occFor(listOf(r1), sourceDate), termId = term.id, reason = "临时停课"
         )
         assertEquals(
             CampusRepository.OccurrenceCommandStatus.APPLIED,
-            repo.restoreRuleCancellation(term.id, listOf(r1.id), sourceDate, expectedMoveId = null).status
+            repo.timetableRepository.restoreRuleCancellation(term.id, listOf(r1.id), sourceDate, expectedMoveId = null).status
         )
         assertEquals(1, resolveOcc(sourceDate, listOf(r1)).size)
     }

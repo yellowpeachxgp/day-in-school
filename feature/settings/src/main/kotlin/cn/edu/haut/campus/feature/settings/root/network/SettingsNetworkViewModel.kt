@@ -30,7 +30,7 @@ class SettingsNetworkViewModel(
 
     init {
         viewModelScope.launch {
-            repository.preferencesFlow.collectLatest { prefs ->
+            repository.campusServicesRepository.preferencesFlow.collectLatest { prefs ->
                 mutableUiState.update { it.copy(prefs = prefs) }
             }
         }
@@ -39,7 +39,7 @@ class SettingsNetworkViewModel(
     fun onAction(action: SettingsNetworkUiAction) {
         when (action) {
             is SettingsNetworkUiAction.SaveProxyConfig -> viewModelScope.launch {
-                repository.updateNetworkProxyConfig(action.config)
+                repository.campusServicesRepository.updateNetworkProxyConfig(action.config)
                 mutableEffects.emit(
                     SettingsNetworkUiEffect.ShowFeedback(
                         "已更新代理与云服务配置：" + action.config.statusSummaryLabel()
@@ -47,7 +47,7 @@ class SettingsNetworkViewModel(
                 )
             }
             SettingsNetworkUiAction.ResetProxyConfig -> viewModelScope.launch {
-                repository.resetNetworkProxyConfig()
+                repository.campusServicesRepository.resetNetworkProxyConfig()
                 mutableEffects.emit(SettingsNetworkUiEffect.ShowFeedback("已恢复默认加速镜像配置"))
             }
         }
