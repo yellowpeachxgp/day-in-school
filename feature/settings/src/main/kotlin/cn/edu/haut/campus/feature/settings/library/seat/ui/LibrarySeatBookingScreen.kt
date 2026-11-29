@@ -77,7 +77,6 @@ import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiAction
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiState
-import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachGlassSurface
 import cn.edu.haut.campus.core.designsystem.XPeachIconButton
 import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
@@ -116,7 +115,7 @@ internal fun LibrarySeatBookingScreenContent(
     var clearingSession by remember(actions) { mutableStateOf(false) }
     var isSavingCredentials by remember(actions) { mutableStateOf(false) }
     var awaitingBinding by remember(actions) { mutableStateOf(false) }
-    val confirmedBinding = sessionResult?.first
+    var confirmedBinding by remember(actions) { mutableStateOf<LibrarySeatSessionOwner?>(null) }
     val visiblePlans = state.confirmedPlans?.takeIf {
         !isSavingCredentials && (!awaitingBinding ||
             (confirmedBinding != null && it.scope.schoolOwner == confirmedBinding))
@@ -154,7 +153,7 @@ internal fun LibrarySeatBookingScreenContent(
     }
 
     LaunchedEffect(planScope, confirmedBinding) {
-        if (!isSavingCredentials && planScope?.schoolOwner != null && planScope.schoolOwner == sessionResult?.first) {
+        if (!isSavingCredentials && planScope?.schoolOwner != null && planScope.schoolOwner == confirmedBinding) {
             awaitingBinding = false
         }
     }
@@ -189,6 +188,7 @@ internal fun LibrarySeatBookingScreenContent(
 
     fun triggerSilentSessionEnsure(forceRefresh: Boolean, reasonHint: String) {
         val repo = actions ?: return
+        if (isSavingCredentials || awaitingBinding || clearingSession) return
         val requestScope = planScope ?: return
         val requestOwner = schoolOwner
         val attempt = ++loginAttempt
@@ -693,7 +693,7 @@ internal fun LibrarySeatBookingScreenContent(
         val historyItems = remember(seatOverview) {
             seatOverview?.recentHistory.orEmpty()
         }
-        XPeachAlertDialog(
+        LibrarySeatDialog(
             onDismissRequest = { showRecordsDialog = false },
             title = { Text("我的座位预约与管理") },
             text = {
@@ -844,7 +844,7 @@ internal fun LibrarySeatBookingScreenContent(
     }
 
     if (showBindCredentialDialog && actions != null) {
-        XPeachAlertDialog(
+        LibrarySeatDialog(
             onDismissRequest = { if (!isSavingCredentials) showBindCredentialDialog = false },
             title = { Text("登录图书馆选座账号") },
             text = {
@@ -912,12 +912,14 @@ internal fun LibrarySeatBookingScreenContent(
                         overviewResult = null
                         actionFeedbackBanner = null
                         showRecordsDialog = false
+                        confirmedBinding = null
                         awaitingBinding = true
                         isSavingCredentials = true
                         scope.launch {
                             try {
                                 val result = actions.saveLibrarySeatCredentialsAndLogin(student, enteredPassword)
                                 if (result.owner != null) {
+                                    confirmedBinding = result.owner
                                     sessionResult = result.owner to result.session
                                     if (result.session is LibrarySeatSessionState.Authenticated) {
                                         inputPassword = ""
@@ -945,7 +947,7 @@ internal fun LibrarySeatBookingScreenContent(
     }
 
     if (showClearSessionDialog) {
-        XPeachAlertDialog(
+        LibrarySeatDialog(
             onDismissRequest = { showClearSessionDialog = false },
             title = { Text("清除本机图书馆会话") },
             text = { Text("清除后，再次读取预约记录时会核验当前学校账号。") },

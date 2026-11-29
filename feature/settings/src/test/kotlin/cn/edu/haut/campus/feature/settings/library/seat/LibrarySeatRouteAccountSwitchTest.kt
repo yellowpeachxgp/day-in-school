@@ -1,6 +1,12 @@
 package cn.edu.haut.campus.feature.settings.library.seat
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -12,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.CloudSyncSnapshotResult
 import cn.edu.haut.campus.core.campusservices.LibraryRegionSeatsSnapshot
@@ -36,6 +43,8 @@ import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatPlanSco
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatPlanSnapshot
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiAction
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiState
+import cn.edu.haut.campus.feature.settings.library.seat.ui.LibrarySeatDialogContent
+import cn.edu.haut.campus.feature.settings.library.seat.ui.LocalLibrarySeatDialogHost
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -89,7 +98,11 @@ class LibrarySeatRouteAccountSwitchTest {
         }.stateIn(streamScope, SharingStarted.Eagerly, initial)
         val actions = SeatActions(firstA)
         compose.setContent {
-            MaterialTheme { LibrarySeatRoute(states = pageState, actions = actions, onBack = {}) }
+            MaterialTheme {
+                CompositionLocalProvider(LocalLibrarySeatDialogHost provides { content -> InlineDialog(content) }) {
+                    LibrarySeatRoute(states = pageState, actions = actions, onBack = {})
+                }
+            }
         }
 
         assertPlanShown(planA)
@@ -143,6 +156,19 @@ class LibrarySeatRouteAccountSwitchTest {
         compose.onNodeWithText("预约记录 (1)").performClick()
         compose.onNodeWithText(SeatActions.HISTORY_TITLE, substring = true).assertIsDisplayed()
         assertTrue(actions.overviewReads.contains(returnA))
+    }
+
+    // Robolectric 原生 Dialog 窗口的空闲探测会挂起。用同一窗口呈现页面实际表单和按钮。
+    @Composable
+    private fun InlineDialog(content: LibrarySeatDialogContent) {
+        Surface {
+            Column(Modifier.padding(16.dp)) {
+                content.title()
+                content.text()
+                content.confirmButton()
+                content.dismissButton()
+            }
+        }
     }
 
     private fun startBinding(button: String, owner: LibrarySeatSessionOwner) {
