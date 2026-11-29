@@ -9,6 +9,7 @@ import cn.edu.haut.campus.core.inbox.InboxOrigin
 import cn.edu.haut.campus.core.inbox.InboxProposalStatus
 import cn.edu.haut.campus.core.inbox.ProposedAction
 import cn.edu.haut.campus.core.model.OccurrenceOverride
+import cn.edu.haut.campus.core.timeline.ScheduleOccurrenceExpander
 import cn.edu.haut.campus.core.vault.VaultBlobStore
 import cn.edu.haut.campus.core.vault.VaultRuntimeInstaller
 import cn.edu.haut.campus.core.textextract.ImageExtractionRequest
@@ -104,6 +105,33 @@ class InboxConfirmationTest {
             fixture.runtime.store.getProposals(it.entity.inboxItemId).single().status == InboxProposalStatus.APPLIED
         })
         assertFalse(fixture.runtime.applier.applyConfirmed(confirmed.first()).applied)
+    }
+
+    @Test
+    fun sharedClockRangeMapsToTargetDayAndCommitsTheShownPeriods() = runBlocking {
+        val fixture = fixture()
+        fixture.seedCourse()
+        val data = fixture.session.repository.timetableRepository.getDirectScheduleDataSnapshot()
+        val periods = ScheduleOccurrenceExpander.periodMapForDate(
+            fixture.sourceDate.plusDays(1), checkNotNull(data.term), data.periodTimes
+        )
+        val start = periods.getValue(7).startLocalTime
+        val end = periods.getValue(8).endLocalTime
+        val imported = fixture.runtime.ingestText(
+            "事务回归课程明天调至后天 $start–$end，教室 B202",
+            InboxOrigin.SHARE_SHEET,
+            fixture.sourceDate.minusDays(1)
+        ) as InboxIngestOutcome.Created
+        val view = fixture.runtime.store.getProposals(imported.itemId).single()
+        val preview = fixture.runtime.applier.previewForProposal(view, emptyMap())
+        assertTrue(preview.preview.blockingIssues.toString(), preview.preview.applicable)
+        assertEquals("第7-8节", preview.preview.fields.single { it.key == "period" }.after)
+        assertEquals("$start–$end", preview.preview.fields.single { it.key == "time" }.after)
+        assertTrue(fixture.runtime.applier.applyConfirmed(preview).applied)
+        val written = fixture.database.campusDao().getOccurrenceOverridesSnapshot()
+            .single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }
+        assertEquals(7, written.startPeriod)
+        assertEquals(8, written.endPeriod)
     }
 
     @Test

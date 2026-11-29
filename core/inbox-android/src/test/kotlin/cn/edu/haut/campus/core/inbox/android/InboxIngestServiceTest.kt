@@ -25,6 +25,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -190,6 +191,19 @@ class InboxIngestServiceTest {
         val item = store.getItem(outcome.itemId)
         assertEquals("2026-12-01", item!!.referenceDateIso)
         Unit
+    }
+
+    @Test
+    fun failedPdfExtractionLeavesTheDocumentAvailableInVault() = runBlocking {
+        val service = newService()
+        val bytes = "%PDF-1.7 通知原件".toByteArray()
+        val outcome = service.ingestPdf(bytes, InboxOrigin.SHARE_SHEET) as InboxIngestOutcome.ParseFailed
+        assertEquals("extraction-failed", outcome.reasonKind)
+        val item = checkNotNull(RoomInboxStore(database, scope).getItem(outcome.itemId))
+        val blobId = InboxIngestService.decodeStringList(item.originalBlobIdsJson).single()
+        val original = checkNotNull(VaultBlobStore(database).get(blobId, scope))
+        assertEquals("application/pdf", original.ref.mimeType)
+        assertArrayEquals(bytes, original.content())
     }
 
     @Test
