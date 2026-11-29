@@ -2709,9 +2709,7 @@ object CampusCloudOidcHelper {
         }.getOrDefault(false)
     }
 
-    /**
-     * 在云端取消并释放已占座位 (`/api/v1/reservation-jobs/{jobId}/cancel-seat`)
-     */
+    /** 通过显式合成传输核对旧退座回执。 */
     fun cancelCloudHostedReservationSeat(
         accessToken: String,
         jobId: String,
@@ -2720,15 +2718,8 @@ object CampusCloudOidcHelper {
     ): Boolean {
         if (accessToken.isBlank() || jobId.isBlank()) return false
         return runCatching {
-            val cleanBase = cloudBaseUrl.trimEnd('/')
-            val raw = httpTransport(
-                "POST",
-                "$cleanBase/api/v1/reservation-jobs/$jobId/cancel-seat",
-                "{}",
-                accessToken,
-                emptyMap()
-            )
-            isCloudSeatCancelConfirmed(raw)
+            val url = "${cloudBaseUrl.trimEnd('/')}/api/v1/reservation-jobs/$jobId/cancel-seat"
+            isCloudSeatCancelConfirmed(httpTransport("POST", url, "{}", accessToken, emptyMap()))
         }.getOrDefault(false)
     }
 
