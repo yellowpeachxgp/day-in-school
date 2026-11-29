@@ -40,6 +40,7 @@ object KnowledgeQaPreviewFixtures {
         )
     )
     private val samplePreview = KnowledgeQaPreviewUi(
+        id = 1L,
         endpointHost = "provider.example",
         model = "fixture-chat",
         textChars = 1280,

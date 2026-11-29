@@ -36,12 +36,18 @@ import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiAction
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiState
 import java.io.OutputStream
 import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -116,7 +122,7 @@ class KnowledgeQaViewModelTest {
         )
         awaitState(viewModel) { it.status == KnowledgeQaStatus.CONTENT && it.byokEnabled }
 
-        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked)
+        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked(-1L))
         assertEquals(0, provider.sentRequests.size)
         viewModel.onAction(KnowledgeQaUiAction.QuestionChanged("矩阵的秩是什么"))
         viewModel.onAction(KnowledgeQaUiAction.PreparePreviewClicked)
@@ -126,7 +132,8 @@ class KnowledgeQaViewModelTest {
         assertTrue(previewed.previewEvidence.isNotEmpty())
         assertTrue(previewed.preview!!.messages.joinToString("\n") { it.text }.contains("[E1]"))
 
-        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked)
+        val send = KnowledgeQaUiAction.SendWithConsentClicked(requireNotNull(previewed.preview).id)
+        viewModel.onAction(send)
         val answered = awaitState(viewModel) { it.answer != null }
 
         assertEquals(1, issueCount)
@@ -144,9 +151,79 @@ class KnowledgeQaViewModelTest {
         assertEquals("模型补充", supplement.kindLabel)
         assertTrue(supplement.citationIds.isEmpty())
 
-        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked)
+        viewModel.onAction(send)
         assertEquals(1, issueCount)
         assertEquals(1, provider.sentRequests.size)
+    }
+
+    @Test
+    fun staleCallbacksCannotClaimOrDismissANewPreviewWithIdenticalContent() = runBlocking {
+        val provider = FakeProvider()
+        val issued = AtomicInteger()
+        val viewModel = KnowledgeQaViewModel(
+            serviceFactory = { KnowledgeQaService(FakeQaRepository(), provider, clock = { now }) },
+            scope = scope,
+            aiSettings = flowOf(settings(enabled = true)),
+            issueConsent = { _, _ ->
+                issued.incrementAndGet()
+                consentToken()
+            }
+        )
+        awaitState(viewModel) { it.status == KnowledgeQaStatus.CONTENT && it.byokEnabled }
+        viewModel.onAction(KnowledgeQaUiAction.QuestionChanged("矩阵的秩是什么"))
+        viewModel.onAction(KnowledgeQaUiAction.PreparePreviewClicked)
+        val old = requireNotNull(awaitState(viewModel) { it.preview != null }.preview)
+        viewModel.onAction(KnowledgeQaUiAction.CancelPreviewClicked(old.id))
+        viewModel.onAction(KnowledgeQaUiAction.PreparePreviewClicked)
+        val current = requireNotNull(awaitState(viewModel) { it.preview != null }.preview)
+        assertNotEquals(old.id, current.id)
+        assertEquals(old.messages, current.messages)
+
+        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked(old.id))
+        viewModel.onAction(KnowledgeQaUiAction.CancelPreviewClicked(old.id))
+
+        assertEquals(0, issued.get())
+        assertEquals(current, viewModel.uiState.value.preview)
+        assertTrue(provider.sentRequests.isEmpty())
+        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked(current.id))
+        awaitState(viewModel) { it.answer != null }
+        assertEquals(1, issued.get())
+        assertEquals(provider.previewRequests.last(), provider.sentRequests.single())
+    }
+
+    @Test
+    fun concurrentAndInFlightClicksIssueOneConsentForOnePreview() = runBlocking {
+        val provider = FakeProvider()
+        val gate = CompletableDeferred<Unit>()
+        provider.sendGate = gate
+        val issued = AtomicInteger()
+        val viewModel = KnowledgeQaViewModel(
+            serviceFactory = { KnowledgeQaService(FakeQaRepository(), provider, clock = { now }) },
+            scope = scope,
+            aiSettings = flowOf(settings(enabled = true)),
+            issueConsent = { _, _ ->
+                issued.incrementAndGet()
+                consentToken()
+            }
+        )
+        awaitState(viewModel) { it.status == KnowledgeQaStatus.CONTENT && it.byokEnabled }
+        viewModel.onAction(KnowledgeQaUiAction.QuestionChanged("矩阵的秩是什么"))
+        viewModel.onAction(KnowledgeQaUiAction.PreparePreviewClicked)
+        val shown = requireNotNull(awaitState(viewModel) { it.preview != null }.preview)
+        val send = KnowledgeQaUiAction.SendWithConsentClicked(shown.id)
+
+        coroutineScope {
+            repeat(8) { launch(Dispatchers.Default) { viewModel.onAction(send) } }
+        }
+        withTimeout(2_000) { provider.sendStarted.await() }
+        assertTrue(viewModel.uiState.value.sending)
+        viewModel.onAction(send)
+        viewModel.onAction(KnowledgeQaUiAction.CancelPreviewClicked(shown.id))
+        gate.complete(Unit)
+
+        awaitState(viewModel) { it.answer != null }
+        assertEquals(1, issued.get())
+        assertEquals(provider.previewRequests.single(), provider.sentRequests.single())
     }
 
     @Test
@@ -163,11 +240,11 @@ class KnowledgeQaViewModelTest {
         awaitState(viewModel) { it.status == KnowledgeQaStatus.CONTENT && it.byokEnabled }
         viewModel.onAction(KnowledgeQaUiAction.QuestionChanged("矩阵的秩是什么"))
         viewModel.onAction(KnowledgeQaUiAction.PreparePreviewClicked)
-        awaitState(viewModel) { it.preview != null }
+        val preview = requireNotNull(awaitState(viewModel) { it.preview != null }.preview)
 
         val gate = CompletableDeferred<Unit>()
         provider.sendGate = gate
-        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked)
+        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked(preview.id))
         withTimeout(2_000) {
             while (provider.sentRequests.isEmpty()) delay(10)
         }
@@ -355,7 +432,8 @@ class KnowledgeQaViewModelTest {
 
     private class FakeProvider : AiProviderPort {
         val previewRequests = mutableListOf<AiRequest>()
-        val sentRequests = mutableListOf<AiRequest>()
+        val sentRequests = CopyOnWriteArrayList<AiRequest>()
+        val sendStarted = CompletableDeferred<Unit>()
         var sendGate: CompletableDeferred<Unit>? = null
 
         override suspend fun preview(scope: SchoolAccountScope, req: AiRequest): AiSendPreview {
@@ -377,6 +455,7 @@ class KnowledgeQaViewModelTest {
 
         override suspend fun send(scope: SchoolAccountScope, req: AiRequest, consent: AiConsentToken): AiResult {
             sentRequests += req
+            sendStarted.complete(Unit)
             sendGate?.await()
             return AiResult.Success(
                 text = """

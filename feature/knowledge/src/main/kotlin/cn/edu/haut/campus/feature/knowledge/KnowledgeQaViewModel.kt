@@ -36,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,7 +55,7 @@ class KnowledgeQaViewModel(
     private val aiSettings: Flow<AiSettings>,
     private val issueConsent: (endpoint: AiEndpoint, preview: AiSendPreview) -> cn.edu.haut.campus.core.ai.AiConsentToken
 ) : ViewModel() {
-    private val serviceLazy = lazy(LazyThreadSafetyMode.NONE, serviceFactory)
+    private val serviceLazy = lazy(serviceFactory)
     private val service: KnowledgeQaService get() = serviceLazy.value
     private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val inputLock = Any()
@@ -62,14 +63,16 @@ class KnowledgeQaViewModel(
     private var prepareJob: Job? = null
     private var sendJob: Job? = null
     private var settingsJob: Job? = null
-    private var currentPreparation: KnowledgeQaPreparation? = null
-    private var currentPreview: AiSendPreview? = null
-    private var currentInputGeneration: Long? = null
+    private data class PendingPreview(
+        val id: Long,
+        val preparation: KnowledgeQaPreparation,
+        val payload: AiSendPreview,
+        val endpoint: AiEndpoint
+    )
 
-    @Volatile
+    // 待发预览、输入代际和配置都在 inputLock 内读取及更新。
+    private var pendingPreview: PendingPreview? = null
     private var currentSettings = AiSettings()
-
-    @Volatile
     private var inputGeneration = 0L
 
     private val _uiState = MutableStateFlow(
@@ -90,8 +93,8 @@ class KnowledgeQaViewModel(
             is KnowledgeQaUiAction.QuestionChanged -> updateQuestion(action.value)
             is KnowledgeQaUiAction.CourseSelected -> selectCourse(action.courseId)
             KnowledgeQaUiAction.PreparePreviewClicked -> preparePreview()
-            KnowledgeQaUiAction.CancelPreviewClicked -> invalidatePendingInputs()
-            KnowledgeQaUiAction.SendWithConsentClicked -> sendWithConsent()
+            is KnowledgeQaUiAction.CancelPreviewClicked -> cancelPreview(action.previewId)
+            is KnowledgeQaUiAction.SendWithConsentClicked -> sendWithConsent(action.previewId)
             KnowledgeQaUiAction.RetryClicked -> refresh()
             KnowledgeQaUiAction.ImportClicked -> if (_uiState.value.canImport) emit(KnowledgeQaUiEffect.OpenImportDialog)
             KnowledgeQaUiAction.LoginRequested -> emit(KnowledgeQaUiEffect.NavigateToLogin)
@@ -102,13 +105,19 @@ class KnowledgeQaViewModel(
         settingsJob?.cancel()
         settingsJob = coroutineScope.launch {
             aiSettings.collect { settings ->
-                currentSettings = settings
-                _uiState.update {
-                    it.copy(
-                        byokConfigured = settings.configured,
-                        byokEnabled = settings.enabled,
-                        endpointHost = settings.endpoint?.host
-                    )
+                synchronized(inputLock) {
+                    val state = _uiState.value
+                    val invalidate = settings != currentSettings && (state.preparing || state.preview != null || state.sending)
+                    currentSettings = settings
+                    if (invalidate) invalidatePendingInputs()
+                    _uiState.update {
+                        it.copy(
+                            byokConfigured = settings.configured,
+                            byokEnabled = settings.enabled,
+                            endpointHost = settings.endpoint?.host,
+                            notice = if (invalidate) "AI 配置已变更，请重新生成发送预览。" else it.notice
+                        )
+                    }
                 }
             }
         }
@@ -196,28 +205,28 @@ class KnowledgeQaViewModel(
         _uiState.update { it.copy(notice = "此设备无法打开文件选择器。") }
     }
 
-    private fun updateQuestion(value: String) {
+    private fun updateQuestion(value: String) = synchronized(inputLock) {
         invalidatePendingInputs()
         _uiState.update { it.copy(question = value.take(2_000), answer = null, notice = null) }
     }
 
-    private fun selectCourse(courseId: String?) {
+    private fun selectCourse(courseId: String?) = synchronized(inputLock) {
         invalidatePendingInputs()
         _uiState.update { it.copy(selectedCourseId = courseId, answer = null, notice = null) }
     }
 
-    private fun preparePreview() {
+    private fun preparePreview() = synchronized(inputLock) {
         val snapshot = _uiState.value
         if (snapshot.question.isBlank() || !snapshot.canImport) return
-        if (!snapshot.byokEnabled || !snapshot.byokConfigured) {
+        val settings = currentSettings
+        val endpoint = settings.endpoint
+        if (endpoint == null || !settings.enabled || !settings.configured) {
             _uiState.update { it.copy(notice = "BYOK 未开启或尚未配置 endpoint/Key，课程问答不可用。") }
             return
         }
-        val generation = inputGeneration
-        prepareJob?.cancel()
+        val generation = ++inputGeneration
+        _uiState.update { it.copy(preparing = true, answer = null, notice = null, errorMessage = null) }
         prepareJob = coroutineScope.launch {
-            clearPendingRequest()
-            _uiState.update { it.copy(preparing = true, preview = null, previewEvidence = emptyList(), answer = null, notice = null, errorMessage = null) }
             try {
                 val preparation = service.prepare(
                     KnowledgeQaRequest(
@@ -229,15 +238,18 @@ class KnowledgeQaViewModel(
                     )
                 )
                 val preview = service.preview(preparation)
+                if (preview.configurationGeneration != settings.configurationGeneration ||
+                    preview.endpointHost != endpoint.host || preview.model != endpoint.model
+                ) {
+                    throw AiProviderException(AiError.CONSENT_MISMATCH, "AI 配置已变更，请重新生成发送预览。")
+                }
                 val committed = ifInputCurrent(generation) {
-                    currentPreparation = preparation
-                    currentPreview = preview
-                    currentInputGeneration = generation
+                    pendingPreview = PendingPreview(generation, preparation, preview, endpoint)
                     val evidenceUi = preparation.evidence.map(::toEvidenceUi)
                     _uiState.update {
                         it.copy(
                             preparing = false,
-                            preview = toPreviewUi(preview),
+                            preview = toPreviewUi(generation, preview),
                             previewEvidence = evidenceUi,
                             status = when {
                                 preparation.evidence.any(KnowledgeQaEvidence::extractionNeedsConfirmation) -> KnowledgeQaStatus.PARTIAL
@@ -284,25 +296,31 @@ class KnowledgeQaViewModel(
         }
     }
 
-    private fun sendWithConsent() {
-        val preparation = currentPreparation ?: return
-        val preview = currentPreview ?: return
-        val generation = currentInputGeneration ?: return
-        val endpoint = currentSettings.endpoint ?: run {
-            _uiState.update { it.copy(notice = "AI endpoint 已失效，请重新配置后再次预览。") }
-            clearPendingRequest()
-            return
+    private fun cancelPreview(previewId: Long) {
+        synchronized(inputLock) {
+            if (pendingPreview?.id == previewId) invalidatePendingInputs()
         }
-        if (_uiState.value.sending || sendJob?.isActive == true) return
+    }
+
+    private fun sendWithConsent(previewId: Long) = synchronized(inputLock) {
+        val pending = pendingPreview ?: return
+        val state = _uiState.value
+        if (pending.id != previewId || state.preview?.id != previewId || state.preparing || state.sending) return
+        // 校验界面所见的标识、领取出站快照和进入发送态在同一临界区内完成。
+        pendingPreview = null
+        _uiState.update { it.copy(sending = true, notice = null, errorMessage = null) }
         sendJob = coroutineScope.launch {
-            _uiState.update { it.copy(sending = true, notice = null, errorMessage = null) }
             try {
-                val consent = issueConsent(endpoint, preview)
-                val result = service.answer(preparation, consent)
-                val committed = ifInputCurrent(generation) {
+                val consent = synchronized(inputLock) {
+                    if (pending.id != inputGeneration) return@launch
+                    ensureActive()
+                    issueConsent(pending.endpoint, pending.payload)
+                }
+                val result = service.answer(pending.preparation, consent)
+                val committed = ifInputCurrent(pending.id) {
                     when (result) {
                         is KnowledgeQaResult.Success -> {
-                            val answerUi = toAnswerUi(result.answer, configuredModel = endpoint.model)
+                            val answerUi = toAnswerUi(result.answer, configuredModel = pending.endpoint.model)
                             clearPendingRequest()
                             _uiState.update {
                                 it.copy(
@@ -339,7 +357,7 @@ class KnowledgeQaViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                ifInputCurrent(generation) {
+                ifInputCurrent(pending.id) {
                     clearPendingRequest()
                     _uiState.update {
                         it.copy(
@@ -354,12 +372,10 @@ class KnowledgeQaViewModel(
     }
 
     private fun invalidatePendingInputs() {
-        synchronized(inputLock) {
-            inputGeneration++
-            prepareJob?.cancel()
-            sendJob?.cancel()
-            clearPendingRequest()
-        }
+        inputGeneration++
+        prepareJob?.cancel()
+        sendJob?.cancel()
+        clearPendingRequest()
     }
 
     private fun ifInputCurrent(generation: Long, block: () -> Unit): Boolean = synchronized(inputLock) {
@@ -369,13 +385,12 @@ class KnowledgeQaViewModel(
     }
 
     private fun clearPendingRequest() {
-        currentPreparation = null
-        currentPreview = null
-        currentInputGeneration = null
+        pendingPreview = null
         _uiState.update { it.copy(preparing = false, preview = null, previewEvidence = emptyList(), sending = false) }
     }
 
-    private fun toPreviewUi(preview: AiSendPreview): KnowledgeQaPreviewUi = KnowledgeQaPreviewUi(
+    private fun toPreviewUi(id: Long, preview: AiSendPreview): KnowledgeQaPreviewUi = KnowledgeQaPreviewUi(
+        id = id,
         endpointHost = preview.endpointHost,
         model = preview.model,
         textChars = preview.textChars,
@@ -439,11 +454,10 @@ class KnowledgeQaViewModel(
     }
 
     override fun onCleared() {
-        refreshJob?.cancel()
-        prepareJob?.cancel()
-        sendJob?.cancel()
-        settingsJob?.cancel()
-        coroutineScope.cancel()
+        synchronized(inputLock) {
+            coroutineScope.cancel()
+            invalidatePendingInputs()
+        }
         if (serviceLazy.isInitialized()) service.close()
     }
 }

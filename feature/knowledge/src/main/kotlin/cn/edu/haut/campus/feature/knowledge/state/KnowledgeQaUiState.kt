@@ -43,6 +43,7 @@ data class KnowledgeQaPreviewMessageUi(
 
 @Immutable
 data class KnowledgeQaPreviewUi(
+    val id: Long,
     val endpointHost: String,
     val model: String,
     val textChars: Int,

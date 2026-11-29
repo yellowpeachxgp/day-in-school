@@ -272,12 +272,12 @@ internal fun QaPreviewBlock(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     enabled = !sending,
-                    onClick = { onAction(KnowledgeQaUiAction.CancelPreviewClicked) },
+                    onClick = { onAction(KnowledgeQaUiAction.CancelPreviewClicked(preview.id)) },
                     modifier = Modifier.weight(1f)
                 ) { Text("取消") }
                 Button(
                     enabled = !sending,
-                    onClick = { onAction(KnowledgeQaUiAction.SendWithConsentClicked) },
+                    onClick = { onAction(KnowledgeQaUiAction.SendWithConsentClicked(preview.id)) },
                     modifier = Modifier.weight(1f)
                 ) { Text(if (sending) "正在发送…" else "同意并发送一次") }
             }

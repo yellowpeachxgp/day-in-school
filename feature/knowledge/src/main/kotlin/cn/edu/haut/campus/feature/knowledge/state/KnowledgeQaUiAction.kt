@@ -5,8 +5,8 @@ sealed interface KnowledgeQaUiAction {
     data class QuestionChanged(val value: String) : KnowledgeQaUiAction
     data class CourseSelected(val courseId: String?) : KnowledgeQaUiAction
     data object PreparePreviewClicked : KnowledgeQaUiAction
-    data object CancelPreviewClicked : KnowledgeQaUiAction
-    data object SendWithConsentClicked : KnowledgeQaUiAction
+    data class CancelPreviewClicked(val previewId: Long) : KnowledgeQaUiAction
+    data class SendWithConsentClicked(val previewId: Long) : KnowledgeQaUiAction
     data object RetryClicked : KnowledgeQaUiAction
     data object ImportClicked : KnowledgeQaUiAction
     data object LoginRequested : KnowledgeQaUiAction
