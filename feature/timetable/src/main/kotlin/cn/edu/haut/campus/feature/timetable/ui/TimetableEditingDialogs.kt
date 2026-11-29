@@ -68,7 +68,7 @@ internal fun TimetableEditingDialogs(
     confirmDeleteMasterRule: CourseScheduleRule?,
     onConfirmDeleteMasterRuleChange: (CourseScheduleRule?) -> Unit,
     schedulingPracticalCourse: UnscheduledPracticalCourseUiModel?,
-    schedulingPracticalCourseIsCurrent: Boolean,
+    schedulingPracticalCourseIsCurrent: Boolean = true,
     onSchedulingPracticalCourseDismiss: () -> Unit,
     showAddCourseDialog: Boolean,
     onAddCourseDialogDismiss: () -> Unit,
