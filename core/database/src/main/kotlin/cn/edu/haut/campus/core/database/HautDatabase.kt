@@ -38,6 +38,42 @@ interface CampusDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPeriodTimes(items: List<PeriodTimeEntity>)
 
+    @Query("DELETE FROM period_times WHERE id = :id")
+    suspend fun deletePeriodTimeById(id: String): Int
+
+    @Query("DELETE FROM period_times WHERE timeTableId = :timeTableId AND schemeId IS NULL")
+    suspend fun deleteBasePeriodTimesForTimeTable(timeTableId: String): Int
+
+    @Query("DELETE FROM period_times WHERE schemeId = :schemeId")
+    suspend fun deletePeriodTimesForScheme(schemeId: String): Int
+
+    @Query("DELETE FROM period_times WHERE schemeId IS NOT NULL")
+    suspend fun clearSchemePeriodTimes(): Int
+
+    @Query("DELETE FROM period_times WHERE schemeId IS NULL")
+    suspend fun clearBasePeriodTimes(): Int
+
+    @Query("SELECT * FROM period_time_schemes ORDER BY termId ASC, startDateIso ASC, id ASC")
+    fun observePeriodTimeSchemes(): Flow<List<PeriodTimeSchemeEntity>>
+
+    @Query("SELECT * FROM period_time_schemes ORDER BY termId ASC, startDateIso ASC, id ASC")
+    suspend fun getPeriodTimeSchemesSnapshot(): List<PeriodTimeSchemeEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPeriodTimeSchemes(items: List<PeriodTimeSchemeEntity>)
+
+    @Query("DELETE FROM period_time_schemes WHERE id = :schemeId")
+    suspend fun deletePeriodTimeSchemeById(schemeId: String): Int
+
+    @Query("DELETE FROM period_time_schemes")
+    suspend fun clearPeriodTimeSchemes(): Int
+
+    @Query("SELECT COUNT(*) FROM period_time_schemes")
+    suspend fun countPeriodTimeSchemes(): Int
+
+    @Query("SELECT COUNT(*) FROM period_times WHERE schemeId IS NOT NULL")
+    suspend fun countSchemePeriodTimes(): Int
+
     @Query("SELECT * FROM calendar_overrides")
     fun observeCalendarOverrides(): Flow<List<CalendarOverrideEntity>>
 
@@ -61,6 +97,9 @@ interface CampusDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCourse(item: CourseEntity)
+
+    @Query("SELECT * FROM courses WHERE id = :courseId LIMIT 1")
+    suspend fun getCourseById(courseId: String): CourseEntity?
 
     @Query("SELECT * FROM course_schedule_rules")
     fun observeRules(): Flow<List<CourseScheduleRuleEntity>>
@@ -126,6 +165,12 @@ interface CampusDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertGradeAttempts(items: List<GradeAttemptEntity>)
 
+    @Query("SELECT * FROM grade_attempts WHERE id = :id LIMIT 1")
+    suspend fun getGradeAttemptById(id: String): GradeAttemptEntity?
+
+    @Query("DELETE FROM grade_attempts WHERE id = :id")
+    suspend fun deleteGradeAttemptById(id: String): Int
+
     @Query("SELECT * FROM buildings ORDER BY id ASC")
     fun observeBuildings(): Flow<List<BuildingEntity>>
 
@@ -185,6 +230,9 @@ interface CampusDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertExamSchedules(items: List<ExamScheduleEntity>)
+
+    @Query("SELECT * FROM exam_schedules WHERE id = :id LIMIT 1")
+    suspend fun getExamScheduleById(id: String): ExamScheduleEntity?
 
     @Query("DELETE FROM exam_schedules")
     suspend fun clearExamSchedules()
@@ -252,6 +300,7 @@ interface CampusDao {
         StudentProfileEntity::class,
         TermEntity::class,
         PeriodTimeEntity::class,
+        PeriodTimeSchemeEntity::class,
         CalendarOverrideEntity::class,
         CourseEntity::class,
         CourseScheduleRuleEntity::class,
@@ -276,9 +325,21 @@ interface CampusDao {
         LibraryBookingPlanEntity::class,
         ParcelItemEntity::class,
         ParcelSourceConnectionEntity::class,
-        InstalledExtensionPluginEntity::class
+        InstalledExtensionPluginEntity::class,
+        PersonalEventEntity::class,
+        EntityJournalEntity::class,
+        DomainOutboxEntity::class,
+        SearchDocEntity::class,
+        SearchFtsEntity::class,
+        BlobStoreEntity::class,
+        AutomationRuleEntity::class,
+        AutomationRunEntity::class,
+        AutomationDedupeEntity::class,
+        AutomationActionCheckpointEntity::class,
+        InboxItemEntity::class,
+        InboxProposalEntity::class
     ],
-    version = 10,
+    version = 14,
     exportSchema = true
 )
 abstract class HautDatabase : RoomDatabase() {
@@ -286,4 +347,7 @@ abstract class HautDatabase : RoomDatabase() {
     abstract fun reminderDao(): ReminderDao
     abstract fun utilityAndFocusDao(): UtilityAndFocusDao
     abstract fun cloudAndParcelDao(): CloudAndParcelDao
+    abstract fun vaultDao(): VaultDao
+    abstract fun automationDao(): AutomationDao
+    abstract fun inboxDao(): InboxDao
 }

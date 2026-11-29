@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.grades.preview
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.database.AppPreferencesState
+import cn.edu.haut.campus.core.database.TermContext
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
 import cn.edu.haut.campus.core.model.AttemptType
 import cn.edu.haut.campus.core.model.CourseCategory
@@ -119,9 +120,16 @@ object GradesPreviewFixtures {
         officialGpaNote = "预览教务汇总口径"
     )
 
+    private val alignedTermContext = TermContext(
+        viewingTermId = previewTerm.id,
+        naturalTermId = previewTerm.id,
+        isLockedByUser = false
+    )
+
     private val contentState = GradesUiState(
         status = GradesScreenStatus.CONTENT,
         currentTerm = previewTerm,
+        termContext = alignedTermContext,
         attempts = previewAttempts,
         examSchedules = previewExams,
         courses = emptyList(),
@@ -136,6 +144,17 @@ object GradesPreviewFixtures {
         examSchedules = emptyList(),
         studentProfile = null,
         prefs = AppPreferencesState()
+    )
+
+    private val mismatchTermContext = TermContext(
+        viewingTermId = previewTerm.id,
+        naturalTermId = "2026-2027-1",
+        isLockedByUser = true
+    )
+
+    /** 正交于统一状态矩阵的学期错配骨架：供 banner 预览、截图与文案回归复用。 */
+    val termMismatchContentState: GradesUiState = contentState.copy(
+        termContext = mismatchTermContext
     )
 
     /** 统一矩阵：Loading/Empty/Content/Partial/Stale/Error×2/NeedsPermission/NeedsLogin/Offline/Unsupported。 */
@@ -192,6 +211,12 @@ private fun GradesContentPreview() {
 @Composable
 private fun GradesEmptyPreview() {
     GradesPreviewHarness(GradesPreviewFixtures.stateFor(GradesScreenStatus.EMPTY))
+}
+
+@Preview(name = "Grades Term Mismatch", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun GradesTermMismatchPreview() {
+    GradesPreviewHarness(GradesPreviewFixtures.termMismatchContentState)
 }
 
 @Preview(name = "Grades Retryable Error", showBackground = true, widthDp = 393, heightDp = 852)

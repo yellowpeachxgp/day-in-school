@@ -36,7 +36,7 @@ class UniversalDatabaseMigrationTest {
         val before = createVersionFourDatabase()
         withRoom { database ->
             val sqlite = database.openHelper.writableDatabase
-            assertEquals(10, sqlite.version)
+            assertEquals(14, sqlite.version)
             assertEquals(before, snapshot(sqlite))
             for (tableName in listOf(
                 "unscheduled_academic_courses",
@@ -44,7 +44,9 @@ class UniversalDatabaseMigrationTest {
                 "library_booking_plans",
                 "parcel_items",
                 "parcel_source_connections",
-                "installed_extension_plugins"
+                "installed_extension_plugins",
+                "inbox_items",
+                "inbox_proposals"
             )) {
                 sqlite.query("SELECT COUNT(*) FROM $tableName").use { cursor ->
                     assertTrue(cursor.moveToFirst())
@@ -82,7 +84,7 @@ class UniversalDatabaseMigrationTest {
         }
         withRoom { database ->
             val sqlite = database.openHelper.writableDatabase
-            assertEquals(10, sqlite.version)
+            assertEquals(14, sqlite.version)
             val cols = mutableSetOf<String>()
             sqlite.query("PRAGMA table_info(`library_booking_plans`)").use { cursor ->
                 val idx = cursor.getColumnIndex("name")
@@ -164,7 +166,7 @@ class UniversalDatabaseMigrationTest {
 
         assertEquals(4, source.oldVersion)
         assertEquals(4, evidence.oldVersion)
-        assertEquals(10, evidence.newVersion)
+        assertEquals(14, evidence.newVersion)
         assertEquals(before.keys, source.tableCounts.keys)
         assertEquals(source.serializedTableCounts, evidence.serializedTableCounts)
         factory.open(profile).databaseForAdoption().close()
@@ -173,7 +175,7 @@ class UniversalDatabaseMigrationTest {
             null,
             SQLiteDatabase.OPEN_READONLY
         ).use { database ->
-            assertEquals(10, database.version)
+            assertEquals(14, database.version)
             assertEquals(before, snapshot(database))
         }
     }
@@ -185,7 +187,7 @@ class UniversalDatabaseMigrationTest {
 
     private fun openRoom(): HautDatabase =
         Room.databaseBuilder(context, HautDatabase::class.java, databaseName)
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
             .allowMainThreadQueries()
             .build()
 
@@ -287,7 +289,7 @@ class UniversalDatabaseMigrationTest {
                 )
             }
             val migratedProvable = Room.databaseBuilder(context, HautDatabase::class.java, dbProvable)
-                .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -314,7 +316,7 @@ class UniversalDatabaseMigrationTest {
                 )
             }
             val migratedUnprovable = Room.databaseBuilder(context, HautDatabase::class.java, dbUnprovable)
-                .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -365,12 +367,12 @@ class UniversalDatabaseMigrationTest {
                 )
             }
             val migrated = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
                 .allowMainThreadQueries()
                 .build()
             try {
                 val sqlite = migrated.openHelper.writableDatabase
-                assertEquals(10, sqlite.version)
+                assertEquals(14, sqlite.version)
                 // 新列存在且旧行保持 NULL
                 val cols = mutableSetOf<String>()
                 sqlite.query("PRAGMA table_info(`occurrence_overrides`)").use { cursor ->
@@ -403,6 +405,155 @@ class UniversalDatabaseMigrationTest {
                 }
             } finally {
                 migrated.close()
+            }
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migration10To11PreservesPeriodRowsAndCreatesSchemeStructures() {
+        val dbName = "migration_v10_schedule_scheme.db"
+        try {
+            createVersionedDatabase(dbName, 10) { db ->
+                db.execSQL(
+                    """
+                    INSERT INTO period_times
+                    (id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel)
+                    VALUES
+                    ('pt_1', 'haut_lianhuajie_default', 1, '08:30', '09:15', '上午'),
+                    ('pt_user_custom', 'haut_lianhuajie_default', 2, '09:21', '10:06', '上午'),
+                    ('manual_period_1', 'manual_default', 1, '08:00', '08:45', '上午')
+                    """.trimIndent()
+                )
+            }
+            val expectedSemantics = mutableMapOf<String, List<String?>>()
+            SQLiteDatabase.openDatabase(context.getDatabasePath(dbName).path, null, SQLiteDatabase.OPEN_READONLY).use { pre ->
+                pre.rawQuery("SELECT id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel FROM period_times ORDER BY id", null).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        expectedSemantics[cursor.getString(0)] = (1 until cursor.columnCount).map {
+                            if (cursor.isNull(it)) null else cursor.getString(it)
+                        }
+                    }
+                }
+            }
+
+            val migrated = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
+                .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val sqlite = migrated.openHelper.writableDatabase
+                assertEquals(14, sqlite.version)
+                val cols = mutableSetOf<String>()
+                sqlite.query("PRAGMA table_info(period_times)").use { cursor ->
+                    val idx = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) cols += cursor.getString(idx)
+                }
+                assertTrue(cols.containsAll(listOf("schemeId", "termId", "validStartDateIso", "validEndDateIso", "userModified", "updatedAtEpochMillis")))
+
+                sqlite.query("SELECT id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel, schemeId, termId, validStartDateIso, validEndDateIso, userModified, updatedAtEpochMillis FROM period_times ORDER BY id").use { cursor ->
+                    var count = 0
+                    while (cursor.moveToNext()) {
+                        count++
+                        val actual = (1..5).map { if (cursor.isNull(it)) null else cursor.getString(it) }
+                        assertEquals("旧 period_times 语义字段必须原样保留", expectedSemantics[cursor.getString(0)], actual)
+                        assertTrue(cursor.isNull(6))
+                        assertTrue(cursor.isNull(7))
+                        assertTrue(cursor.isNull(8))
+                        assertTrue(cursor.isNull(9))
+                        assertEquals(0, cursor.getInt(10))
+                        assertEquals(0, cursor.getLong(11))
+                    }
+                    assertEquals(expectedSemantics.size, count)
+                }
+                sqlite.query("SELECT COUNT(*) FROM period_time_schemes").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(0, cursor.getInt(0))
+                }
+                sqlite.query("SELECT name FROM sqlite_master WHERE type='index' AND name IN ('index_period_times_schemeId','index_period_times_termId','index_period_time_schemes_termId','index_period_time_schemes_timeTableId')").use { cursor ->
+                    var count = 0
+                    while (cursor.moveToNext()) count++
+                    assertEquals(4, count)
+                }
+            } finally {
+                migrated.close()
+            }
+
+            val reopened = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
+                .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                assertEquals(14, reopened.openHelper.writableDatabase.version)
+            } finally {
+                reopened.close()
+            }
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migration10To11RollbackKeepsV10RowsAndAllowsRetry() {
+        val dbName = "migration_v10_schedule_scheme_rollback.db"
+        try {
+            createVersionedDatabase(dbName, 10) { db ->
+                db.execSQL(
+                    """
+                    INSERT INTO period_times
+                    (id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel)
+                    VALUES ('pt_keep', 'tt', 1, '08:00', '08:45', '上午')
+                    """.trimIndent()
+                )
+            }
+            val failing = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
+                .addMigrations(object : Migration(10, 11) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        MIGRATION_10_11.migrate(db)
+                        error("合成 v11 迁移中断")
+                    }
+                }, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                assertTrue(runCatching { failing.openHelper.writableDatabase }.isFailure)
+            } finally {
+                failing.close()
+            }
+            SQLiteDatabase.openDatabase(context.getDatabasePath(dbName).path, null, SQLiteDatabase.OPEN_READONLY).use { sqlite ->
+                assertEquals(10, sqlite.version)
+                sqlite.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='period_time_schemes'", null).use { cursor ->
+                    assertFalse("失败事务不得遗留 period_time_schemes", cursor.moveToFirst())
+                }
+                sqlite.rawQuery("PRAGMA table_info(period_times)", null).use { cursor ->
+                    val idx = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        assertFalse("失败事务不得遗留 schemeId 列", cursor.getString(idx) == "schemeId")
+                    }
+                }
+                sqlite.rawQuery("SELECT startLocalTimeIso, endLocalTimeIso FROM period_times WHERE id='pt_keep'", null).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("08:00", cursor.getString(0))
+                    assertEquals("08:45", cursor.getString(1))
+                }
+            }
+
+            val retried = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
+                .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val sqlite = retried.openHelper.writableDatabase
+                assertEquals(14, sqlite.version)
+                sqlite.query("SELECT startLocalTimeIso, endLocalTimeIso, schemeId FROM period_times WHERE id='pt_keep'").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("08:00", cursor.getString(0))
+                    assertEquals("08:45", cursor.getString(1))
+                    assertTrue(cursor.isNull(2))
+                }
+            } finally {
+                retried.close()
             }
         } finally {
             context.deleteDatabase(dbName)
@@ -454,12 +605,12 @@ class UniversalDatabaseMigrationTest {
             }
 
             val migrated = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_9_10)
+                .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
                 .allowMainThreadQueries()
                 .build()
             try {
                 val sqlite = migrated.openHelper.writableDatabase
-                assertEquals(10, sqlite.version)
+                assertEquals(14, sqlite.version)
                 // 结构校验：mutationToken 非空列已建立
                 val cols = mutableSetOf<String>()
                 sqlite.query("PRAGMA table_info(occurrence_overrides)").use { cursor ->
@@ -500,6 +651,381 @@ class UniversalDatabaseMigrationTest {
                 }
             } finally {
                 migrated.close()
+            }
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migration11To12PreservesV11RowsAndCreatesVaultTables() {
+        val dbName = "migration_v11_vault.db"
+        try {
+            createVersionedDatabase(dbName, 11) { db ->
+                db.execSQL(
+                    """
+                    INSERT INTO period_times
+                    (id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel)
+                    VALUES ('pt_v11_keep', 'haut_lianhuajie_default', 1, '08:30', '09:15', '上午')
+                    """.trimIndent()
+                )
+            }
+
+            val migrated = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
+                .addMigrations(MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val sqlite = migrated.openHelper.writableDatabase
+                assertEquals(14, sqlite.version)
+                sqlite.query("SELECT startLocalTimeIso, endLocalTimeIso, userModified, updatedAtEpochMillis FROM period_times WHERE id='pt_v11_keep'").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("08:30", cursor.getString(0))
+                    assertEquals("09:15", cursor.getString(1))
+                    assertEquals(0, cursor.getInt(2))
+                    assertEquals(0, cursor.getLong(3))
+                }
+                for (tableName in listOf("personal_events", "entity_journal", "domain_outbox", "search_docs", "blob_store")) {
+                    sqlite.query("SELECT COUNT(*) FROM " + tableName).use { cursor ->
+                        assertTrue(cursor.moveToFirst())
+                        assertEquals(0, cursor.getInt(0))
+                    }
+                }
+                sqlite.query("SELECT COUNT(*) FROM search_fts").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(0, cursor.getInt(0))
+                }
+                sqlite.query("PRAGMA table_info(personal_events)").use { cursor ->
+                    val columns = generateSequence {
+                        if (cursor.moveToNext()) cursor.getString(1) else null
+                    }.toList()
+                    assertTrue(columns.contains("timeSemantics"))
+                }
+            } finally {
+                migrated.close()
+            }
+
+            val reopened = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
+                .addMigrations(MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                assertEquals(14, reopened.openHelper.writableDatabase.version)
+            } finally {
+                reopened.close()
+            }
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migration11To12RollbackKeepsV11RowsAndAllowsRetry() {
+        val dbName = "migration_v11_vault_rollback.db"
+        try {
+            createVersionedDatabase(dbName, 11) { db ->
+                db.execSQL(
+                    """
+                    INSERT INTO period_times
+                    (id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel)
+                    VALUES ('pt_v11_rollback_keep', 'tt', 1, '08:00', '08:45', '上午')
+                    """.trimIndent()
+                )
+            }
+            val failing = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
+                .addMigrations(object : Migration(11, 12) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        MIGRATION_11_12.migrate(db)
+                        error("合成 v12 迁移中断")
+                    }
+                })
+                .allowMainThreadQueries()
+                .build()
+            try {
+                assertTrue(runCatching { failing.openHelper.writableDatabase }.isFailure)
+            } finally {
+                failing.close()
+            }
+            SQLiteDatabase.openDatabase(context.getDatabasePath(dbName).path, null, SQLiteDatabase.OPEN_READONLY).use { sqlite ->
+                assertEquals(11, sqlite.version)
+                for (tableName in listOf("personal_events", "entity_journal", "domain_outbox", "search_docs", "search_fts", "blob_store")) {
+                    sqlite.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name=?", arrayOf(tableName)).use { cursor ->
+                        assertFalse("失败事务不得遗留 " + tableName, cursor.moveToFirst())
+                    }
+                }
+                sqlite.rawQuery("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v11_rollback_keep'", null).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("08:00", cursor.getString(0))
+                }
+            }
+
+            val retried = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
+                .addMigrations(MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val sqlite = retried.openHelper.writableDatabase
+                assertEquals(14, sqlite.version)
+                sqlite.query("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v11_rollback_keep'").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("08:00", cursor.getString(0))
+                }
+            } finally {
+                retried.close()
+            }
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migration12To13PreservesV12RowsAndCreatesAutomationTables() {
+        val dbName = "migration_v12_automation.db"
+        try {
+            createVersionedDatabase(dbName, 12) { db ->
+                db.execSQL(
+                    """
+                    INSERT INTO period_times
+                    (id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel)
+                    VALUES ('pt_v12_keep', 'haut_lianhuajie_default', 1, '08:30', '09:15', '上午')
+                    """.trimIndent()
+                )
+            }
+
+            val migrated = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
+                .addMigrations(MIGRATION_12_13, MIGRATION_13_14)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val sqlite = migrated.openHelper.writableDatabase
+                assertEquals(14, sqlite.version)
+                sqlite.query("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v12_keep'").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("08:30", cursor.getString(0))
+                }
+                for (tableName in listOf("automation_rules", "automation_runs", "automation_dedupe", "automation_action_checkpoints")) {
+                    sqlite.query("SELECT COUNT(*) FROM " + tableName).use { cursor ->
+                        assertTrue(cursor.moveToFirst())
+                        assertEquals(0, cursor.getInt(0))
+                    }
+                }
+                sqlite.query("PRAGMA table_info(automation_dedupe)").use { cursor ->
+                    val columns = generateSequence {
+                        if (cursor.moveToNext()) cursor.getString(1) else null
+                    }.toList()
+                    assertTrue(columns.contains("executionOwner"))
+                    assertTrue(columns.contains("leaseExpiresAtEpochMs"))
+                }
+            } finally {
+                migrated.close()
+            }
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migration12To13RollbackKeepsV12RowsAndAllowsRetry() {
+        val dbName = "migration_v12_automation_rollback.db"
+        try {
+            createVersionedDatabase(dbName, 12) { db ->
+                db.execSQL(
+                    """
+                    INSERT INTO period_times
+                    (id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel)
+                    VALUES ('pt_v12_rollback_keep', 'tt', 1, '08:00', '08:45', '上午')
+                    """.trimIndent()
+                )
+            }
+            val failing = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
+                .addMigrations(object : Migration(12, 13) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        MIGRATION_12_13.migrate(db)
+                        error("合成 v13 迁移中断")
+                    }
+                })
+                .allowMainThreadQueries()
+                .build()
+            try {
+                assertTrue(runCatching { failing.openHelper.writableDatabase }.isFailure)
+            } finally {
+                failing.close()
+            }
+            SQLiteDatabase.openDatabase(context.getDatabasePath(dbName).path, null, SQLiteDatabase.OPEN_READONLY).use { sqlite ->
+                assertEquals(12, sqlite.version)
+                for (tableName in listOf("automation_rules", "automation_runs", "automation_dedupe", "automation_action_checkpoints")) {
+                    sqlite.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name=?", arrayOf(tableName)).use { cursor ->
+                        assertFalse("失败事务不得遗留 " + tableName, cursor.moveToFirst())
+                    }
+                }
+                sqlite.rawQuery("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v12_rollback_keep'", null).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("08:00", cursor.getString(0))
+                }
+            }
+
+            val retried = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
+                .addMigrations(MIGRATION_12_13, MIGRATION_13_14)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val sqlite = retried.openHelper.writableDatabase
+                assertEquals(14, sqlite.version)
+                sqlite.query("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v12_rollback_keep'").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("08:00", cursor.getString(0))
+                }
+            } finally {
+                retried.close()
+            }
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
+
+
+    @Test
+    fun migration13To14PreservesV13RowsAndCreatesInboxTables() {
+        val dbName = "migration_v13_inbox.db"
+        try {
+            createVersionedDatabase(dbName, 13) { db ->
+                db.execSQL(
+                    """
+                    INSERT INTO period_times
+                    (id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel)
+                    VALUES ('pt_v13_keep', 'haut_lianhuajie_default', 1, '08:30', '09:15', '上午')
+                    """.trimIndent()
+                )
+            }
+
+            val migrated = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
+                .addMigrations(MIGRATION_13_14)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val sqlite = migrated.openHelper.writableDatabase
+                assertEquals(14, sqlite.version)
+                sqlite.query("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v13_keep'").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("08:30", cursor.getString(0))
+                }
+                for (tableName in listOf("inbox_items", "inbox_proposals")) {
+                    sqlite.query("SELECT COUNT(*) FROM " + tableName).use { cursor ->
+                        assertTrue(cursor.moveToFirst())
+                        assertEquals(0, cursor.getInt(0))
+                    }
+                }
+
+                sqlite.execSQL(
+                    """
+                    INSERT INTO inbox_items (
+                        id, scopeSchoolId, scopeAccountId, scopeProfileId, scopeCampusId,
+                        receivedAtEpochMs, referenceDateIso, origin, status, contentHash,
+                        originalBlobIdsJson, extractionBlobId, extractedTextPreview, parserError,
+                        createdAtEpochMs, updatedAtEpochMs
+                    ) VALUES (
+                        'item-migration-1', 'haut', 'acct', 'prof', NULL,
+                        1, NULL, 'CLIPBOARD', 'RECEIVED', '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+                        '[]', NULL, NULL, NULL, 1, 1
+                    )
+                    """.trimIndent()
+                )
+                assertTrue(
+                    "contentHash 唯一约束必须拒绝重复原件",
+                    runCatching {
+                        sqlite.execSQL(
+                            """
+                            INSERT INTO inbox_items (
+                                id, scopeSchoolId, scopeAccountId, scopeProfileId, scopeCampusId,
+                                receivedAtEpochMs, referenceDateIso, origin, status, contentHash,
+                                originalBlobIdsJson, extractionBlobId, extractedTextPreview, parserError,
+                                createdAtEpochMs, updatedAtEpochMs
+                            ) VALUES (
+                                'item-migration-2', 'haut', 'acct', 'prof', NULL,
+                                2, NULL, 'CLIPBOARD', 'RECEIVED', '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+                                '[]', NULL, NULL, NULL, 2, 2
+                            )
+                            """.trimIndent()
+                        )
+                    }.isFailure
+                )
+                sqlite.query("SELECT COUNT(*) FROM inbox_items").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(1, cursor.getInt(0))
+                }
+            } finally {
+                migrated.close()
+            }
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migration13To14RollbackAfterTwoInboxDdlSectionsKeepsV13AndAllowsRetry() {
+        val dbName = "migration_v13_inbox_rollback.db"
+        try {
+            createVersionedDatabase(dbName, 13) { db ->
+                db.execSQL(
+                    """
+                    INSERT INTO period_times
+                    (id, timeTableId, periodNo, startLocalTimeIso, endLocalTimeIso, sectionLabel)
+                    VALUES ('pt_v13_rollback_keep', 'tt', 1, '08:00', '08:45', '上午')
+                    """.trimIndent()
+                )
+            }
+            val failing = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
+                .addMigrations(object : Migration(13, 14) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        // 先完整执行 v14 的 inbox_items/inbox_proposals 两段 DDL 与索引，再合成失败；
+                        // Room 必须把整段 v13→v14 事务回滚，而不是留下半套 inbox 表或索引。
+                        MIGRATION_13_14.migrate(db)
+                        error("合成 v14 inbox 两段 DDL 后迁移中断")
+                    }
+                })
+                .allowMainThreadQueries()
+                .build()
+            try {
+                assertTrue(runCatching { failing.openHelper.writableDatabase }.isFailure)
+            } finally {
+                failing.close()
+            }
+            SQLiteDatabase.openDatabase(context.getDatabasePath(dbName).path, null, SQLiteDatabase.OPEN_READONLY).use { sqlite ->
+                assertEquals(13, sqlite.version)
+                sqlite.rawQuery(
+                    """
+                    SELECT name FROM sqlite_master
+                    WHERE name IN ('inbox_items', 'inbox_proposals') OR name LIKE 'index_inbox%'
+                    """.trimIndent(),
+                    null
+                ).use { cursor ->
+                    assertFalse("失败事务不得遗留 inbox 表或索引", cursor.moveToFirst())
+                }
+                sqlite.rawQuery("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v13_rollback_keep'", null).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("08:00", cursor.getString(0))
+                }
+            }
+
+            val retried = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
+                .addMigrations(MIGRATION_13_14)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val sqlite = retried.openHelper.writableDatabase
+                assertEquals(14, sqlite.version)
+                for (tableName in listOf("inbox_items", "inbox_proposals")) {
+                    sqlite.query("SELECT COUNT(*) FROM " + tableName).use { cursor ->
+                        assertTrue(cursor.moveToFirst())
+                        assertEquals(0, cursor.getInt(0))
+                    }
+                }
+                sqlite.query("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v13_rollback_keep'").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("08:00", cursor.getString(0))
+                }
+            } finally {
+                retried.close()
             }
         } finally {
             context.deleteDatabase(dbName)

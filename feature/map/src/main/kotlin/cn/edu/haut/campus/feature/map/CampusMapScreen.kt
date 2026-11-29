@@ -118,8 +118,15 @@ fun CampusMapScreen(
         }
     }
 
-    CampusMapScreenContent(
-        state = assembly.state,
-        onAction = assembly.onAction
-    )
+    if (assembly.state.dayReplayActive) {
+        cn.edu.haut.campus.feature.map.replay.DayReplayRoute(
+            repository = repository,
+            onClose = { assembly.onAction(MapUiAction.CloseDayReplay) }
+        )
+    } else {
+        CampusMapScreenContent(
+            state = assembly.state,
+            onAction = assembly.onAction
+        )
+    }
 }

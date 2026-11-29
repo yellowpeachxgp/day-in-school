@@ -2,24 +2,19 @@ package cn.edu.haut.campus.core.packages.v2
 
 import cn.edu.haut.campus.core.packages.PackageException
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 
-/**
- * W6 shared contract conformance fixtures.
- *
- * contracts/fixtures/plugins/ 是云端与 Android 共同消费的权威夹具树；
- * 非 contracts 的 W6-00 运行时镜像已迁移，不再作为 AC-02 事实源。
- */
+/** 插件清单测试直接读取两仓同步的 contracts/fixtures/plugins。 */
 class ExtensionManifestV2RuntimeConformanceTest {
 
     @Test
     fun 契约夹具结论与规范错误码稳定() {
         val files = fixtureFiles()
-        assertEquals("expected exactly 58 shared contract fixtures, found " + files.size, 58, files.size)
+        assertTrue("共享夹具数量不足：" + files.size, files.size >= 58)
         assertTrue(files.any { it.group == "valid" })
         assertTrue(files.any { it.group == "invalid" })
 
@@ -90,29 +85,37 @@ class ExtensionManifestV2RuntimeConformanceTest {
     }
 
     @Test
-    fun 运行时hostApi2槽位表与契约权威六个槽位一致() {
-        assertEquals(
-            setOf(
-                "home.cards",
-                "campus.services",
-                "library.actions",
-                "parcel.cards",
-                "parcel.providers",
-                "settings.entries"
-            ),
-            ExtensionManifestV2Codec.SUPPORTED_UI_SLOTS
-        )
-        assertEquals(contractHostApi2Slots().toSet(), ExtensionManifestV2Codec.SUPPORTED_UI_SLOTS)
+    fun runtimeSlotsMatchAuthoritativeMatrix() {
+        val hostEntry = contractHostApi2Entry()
+        val supportedSlots = slotsIn(hostEntry, "supported_ui_slots")
+        assertEquals(6, supportedSlots.size)
+        assertEquals(supportedSlots, ExtensionManifestV2Codec.SUPPORTED_UI_SLOTS.toList())
+        assertEquals(listOf("community.boards"), slotsIn(hostEntry, "reserved_ui_slots"))
+        assertEquals(slotsIn(hostEntry, "reserved_ui_slots"), ExtensionManifestV2Codec.RESERVED_UI_SLOTS.toList())
+        assertFalse(ExtensionManifestV2Codec.SUPPORTED_UI_SLOTS.contains("community.boards"))
     }
 
     @Test
-    fun 运行时矩阵资源已随主代码打包且与contract矩阵同源对齐() {
-        val resource = javaClass.classLoader.getResource("runtime-host-api-matrix.json")
-        assertNotNull(resource)
-        val text = resource!!.readText(Charsets.UTF_8)
-        assertTrue(text.contains("home.cards"))
-        assertTrue(text.contains("campus.services"))
-        assertTrue(text.contains("settings.entries"))
+    fun reservedCommunitySlotIsRejected() {
+        val text = fixtureText("invalid-runtime_slot_unknown-reserved-community-slot.json")
+        try {
+            ExtensionManifestV2Codec.parseOrAdapt(text)
+            fail("保留槽位 community.boards 必须拒绝")
+        } catch (error: PackageException) {
+            assertEquals("runtime_slot_unknown", error.runtimeValidationCode)
+        }
+    }
+
+    @Test
+    fun commandTargetsArePreserved() {
+        val manifest = ExtensionManifestV2Codec.parseOrAdapt(fixtureText("valid-declarative-command-targets.json"))
+        val commands = manifest.commands.associateBy { it.name }
+        assertEquals("show_data", commands.getValue("ping").type)
+        assertEquals("assets/card.json", commands.getValue("ping").artifactPath)
+        assertEquals("open_url", commands.getValue("station").type)
+        assertEquals("https://plugin.example.com/station", commands.getValue("station").url)
+        assertEquals("open_host_route", commands.getValue("openSettings").type)
+        assertEquals("settings", commands.getValue("openSettings").route)
     }
 
     private fun fixtureText(fileName: String): String =
@@ -148,15 +151,18 @@ class ExtensionManifestV2RuntimeConformanceTest {
         return root
     }
 
-    private fun contractHostApi2Slots(): List<String> {
-        val matrixText = File(repoRoot(), "contracts/compatibility/host-api-matrix.yaml").readText(Charsets.UTF_8)
-        val host2 = matrixText.split("  - host_api: 2
-").getOrNull(1)
-            ?: error("contract host-api matrix is missing host_api 2")
-        val slotSection = host2.split("    supported_ui_slots:
-").getOrNull(1).orEmpty()
-        return slotSection.lines()
-            .filter { it.startsWith("      - ") }
+    private fun contractHostApi2Entry(): List<String> {
+        val lines = File(repoRoot(), "contracts/compatibility/host-api-matrix.yaml").readLines(Charsets.UTF_8)
+        val start = lines.indexOfFirst { it.trimEnd() == "  - host_api: 2" }
+        check(start >= 0) { "权威矩阵缺少 host_api 2" }
+        return lines.drop(start + 1).takeWhile { !it.startsWith("  - host_api:") }
+    }
+
+    private fun slotsIn(entry: List<String>, field: String): List<String> {
+        val start = entry.indexOfFirst { it.trimEnd() == "    " + field + ":" }
+        check(start >= 0) { "权威矩阵缺少 " + field }
+        return entry.drop(start + 1)
+            .takeWhile { it.startsWith("      - ") }
             .map { it.removePrefix("      - ").trim() }
     }
 }

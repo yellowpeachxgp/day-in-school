@@ -1,63 +1,34 @@
 package cn.edu.haut.campus.core.database
 
 import android.content.Context
-import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.floatPreferencesKey
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.room.migration.Migration
-import androidx.room.withTransaction
-import androidx.sqlite.db.SupportSQLiteDatabase
-import cn.edu.haut.campus.core.academic.HautAcademicEndpoints
-import cn.edu.haut.campus.core.academic.HautLiveAcademicClient
 import cn.edu.haut.campus.core.academic.HautLiveSyncResult
-import cn.edu.haut.campus.core.academic.AcademicReadException
-import cn.edu.haut.campus.core.campusservices.AutomatedSeatBookingResult
 import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.CloudSyncSnapshotResult
 import cn.edu.haut.campus.core.campusservices.CloudTokenSecureVault
-import cn.edu.haut.campus.core.campusservices.CloudSyncedParcelDto
-import cn.edu.haut.campus.core.campusservices.DualEngineReservationPlanner
-import cn.edu.haut.campus.core.campusservices.HautLibrarySeatAuthClient
 import cn.edu.haut.campus.core.campusservices.LibraryRegionSeatsSnapshot
 import cn.edu.haut.campus.core.campusservices.LibrarySeatActionOutcome
 import cn.edu.haut.campus.core.campusservices.LibrarySeatActionType
 import cn.edu.haut.campus.core.campusservices.LibrarySeatOverviewSnapshot
-import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionExpiredException
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionSnapshot
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionVault
 import cn.edu.haut.campus.core.campusservices.LibraryStudyRegionItem
 import cn.edu.haut.campus.core.campusservices.OnlineUtilityRoomSnapshot
-import cn.edu.haut.campus.core.campusservices.ParcelLifecycleStatus
 import cn.edu.haut.campus.core.campusservices.SchoolWebSessionManager
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import cn.edu.haut.campus.core.campusservices.UtilityAccountReadResult
 import cn.edu.haut.campus.core.campusservices.UtilityAccountSecureStore
 import cn.edu.haut.campus.core.campusservices.UtilityDailySample
-import cn.edu.haut.campus.core.campusservices.UtilitySamplingPolicy
 import cn.edu.haut.campus.core.campusservices.WanxiaoUtilityClient
 import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
 import cn.edu.haut.campus.core.campusservices.XiaomiAccountSecureVault
 import cn.edu.haut.campus.core.campusservices.XiaomiApiSimpleResult
 import cn.edu.haut.campus.core.campusservices.XiaomiSyncSummary
 import cn.edu.haut.campus.core.campusservices.XiaomiTrackPoint
-import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
-import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
-import cn.edu.haut.campus.core.campusservices.optCleanString
-import cn.edu.haut.campus.core.campusservices.optNullableCleanString
-import cn.edu.haut.campus.core.domain.CampusDiningRecommender
-import cn.edu.haut.campus.core.domain.ClassroomBuildingResolver
-import cn.edu.haut.campus.core.domain.ImportDiffEngine
-import cn.edu.haut.campus.core.domain.ReminderRevision
 import cn.edu.haut.campus.core.domain.SchoolDirectory
-import cn.edu.haut.campus.core.model.AcademicTermResolver
 import cn.edu.haut.campus.core.model.Building
 import cn.edu.haut.campus.core.model.BuildingAlias
 import cn.edu.haut.campus.core.model.CalendarOverride
@@ -67,24 +38,17 @@ import cn.edu.haut.campus.core.model.CourseSource
 import cn.edu.haut.campus.core.model.ExamScheduleItem
 import cn.edu.haut.campus.core.model.FocusSessionDomain
 import cn.edu.haut.campus.core.model.GradeAttempt
-import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
-import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.model.ImportAudit
-import cn.edu.haut.campus.core.model.ImportChangeType
 import cn.edu.haut.campus.core.model.ImportCourseCandidate
 import cn.edu.haut.campus.core.model.ImportDiffPreview
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.core.model.OccurrenceOverride
-import cn.edu.haut.campus.core.model.OfficialGpaSnapshot
 import cn.edu.haut.campus.core.model.PeriodTime
-import cn.edu.haut.campus.core.model.PresetMirrorNode
-import cn.edu.haut.campus.core.model.ProxyMode
 import cn.edu.haut.campus.core.model.ReminderEventOverride
 import cn.edu.haut.campus.core.model.ReminderGlobalConfig
 import cn.edu.haut.campus.core.model.ReminderTaskDomain
 import cn.edu.haut.campus.core.model.StudentProfile
 import cn.edu.haut.campus.core.model.Term
-import cn.edu.haut.campus.core.model.ThemeVisualDefaults
 import cn.edu.haut.campus.core.model.UtilityMeterDomain
 import cn.edu.haut.campus.core.model.UtilityOnlineRoomDomain
 import cn.edu.haut.campus.core.model.UtilityReadingDomain
@@ -93,87 +57,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-
-val DEFAULT_HOME_CARD_ORDER: List<String> = HomeCardModule.defaultOrderIds
-
-data class AppPreferencesState(
-    val gpaPrivacyShieldEnabled: Boolean = false,
-    val useDynamicColor: Boolean = false,
-    val themeMode: String = "SYSTEM",
-    val uiDesignStyle: String = "FLUTTER_M3",
-    val themePaletteKey: String = "HAUT_BLUE",
-    val customThemeSeedArgb: Long = 0xFF053968,
-    val customWallpaperPath: String? = null,
-    val wallpaperAlpha: Float = ThemeVisualDefaults.DEFAULT_WALLPAPER_ALPHA,
-    val wallpaperBlurDp: Float = ThemeVisualDefaults.DEFAULT_WALLPAPER_BLUR_DP,
-    val wallpaperCardAlpha: Float = ThemeVisualDefaults.DEFAULT_WALLPAPER_CARD_ALPHA,
-    val extractedWallpaperColors: List<Long> = emptyList(),
-    val homeCardOrder: List<String> = HomeCardModule.defaultOrderIds,
-    val hiddenHomeCards: Set<String> = HomeCardModule.defaultHiddenIds,
-    val fullWidthHomeCards: Set<String> = HomeCardModule.defaultFullWidthIds,
-    val timelineZoomScale: Float = ThemeVisualDefaults.DEFAULT_TIMELINE_ZOOM_SCALE,
-    val widgetDefaultCompact: Boolean = false,
-    val widgetDefaultPrivacyMode: Boolean = false,
-    val officialGpaValuePlain: String? = null,
-    val officialGpaNote: String? = null,
-    val hasSeededInitialMockData: Boolean = false,
-    val hasCompletedOnboarding: Boolean = false,
-    val autoSyncEnabled: Boolean = true,
-    val autoCheckUpdateEnabled: Boolean = true,
-    val savedStudentId: String? = null,
-    val hasSavedCredentials: Boolean = false,
-    val academicReauthenticationRequired: Boolean = false,
-    val syncXnm: String = AcademicTermResolver.defaultAcademicYearCode(),
-    val syncXqm: String = AcademicTermResolver.defaultSemesterCode(),
-    val lastAutoSyncEpochMillis: Long? = null,
-    val customChannelUrls: Map<String, String> = emptyMap(),
-    val customClubGroupNumbers: Map<String, String> = emptyMap(),
-    val campusCommunityCatalog: cn.edu.haut.campus.core.model.CampusCommunityCloudCatalog = cn.edu.haut.campus.core.model.CampusCommunityCloudCatalog(),
-    val lastCampusContentSyncEpochMillis: Long? = null,
-    val reminderConfig: ReminderGlobalConfig = ReminderGlobalConfig(),
-    val reminderPolicyRevision: String = "v1",
-    val lastReminderReconcileEpochMillis: Long? = null,
-    val lastReminderReconcileSummary: String? = null,
-    val reminderDiagnosticLogs: List<String> = emptyList(),
-    val utilitiesEnabled: Boolean = true,
-    val libraryNativeEnabled: Boolean = true,
-    val librarySeatEnabled: Boolean = true,
-    val focusEnabled: Boolean = true,
-    val showTodayFocusQuickPill: Boolean = true,
-    val timetableInterchangeEnabled: Boolean = true,
-    val allowUnverifiedUtilityTransport: Boolean = false,
-    val lastUtilitySampleEpochMillis: Long? = null,
-    val utilityDailyNotifyEnabled: Boolean = true,
-    val utilityDailyNotifyHour: Int = 20,
-    val utilityLowBalanceThreshold: Float = 15f,
-    val lastUtilityDailyNotifyDate: String? = null,
-    val mealRecommendEnabled: Boolean = true,
-    val lastMealRecommendBlockKey: String? = null,
-    val canteenDishReviews: List<cn.edu.haut.campus.core.domain.CanteenDishReview> = emptyList(),
-    val campusMomentsSnapshot: cn.edu.haut.campus.core.model.CampusMomentsSnapshot = cn.edu.haut.campus.core.model.CampusMomentsSnapshot(),
-    val selectedFocusMinutes: Int = 25,
-    val networkProxyConfig: NetworkProxyConfig = NetworkProxyConfig(),
-    val selectedCampusId: String = "auto",
-    val customCampusZonesJson: String = "[]"
-)
-
 
 @Deprecated(
     message = "W0-05 拆分过渡外观：新代码应使用具体领域 Repository；本类仅为兼容委托门面。"
@@ -183,7 +74,8 @@ class CampusRepository internal constructor(
     private val database: HautDatabase,
     private val preferences: DataStore<Preferences>,
     private val accountProfile: AccountProfileEntity,
-    academicCredentialVaultOverride: AcademicCredentialVault? = null
+    academicCredentialVaultOverride: AcademicCredentialVault? = null,
+    sanitizeBookingPlanWriteHookForTest: (suspend (String) -> Unit)? = null
 ) {
     private val dao = database.campusDao()
     private val reminderDao = database.reminderDao()
@@ -219,16 +111,17 @@ class CampusRepository internal constructor(
     private val bookingPlanStateMutex = Mutex()
     private val wanxiaoUtilityClient = WanxiaoUtilityClient()
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val repositoryEnvironment = CampusRepositoryEnvironment(
+    internal val repositoryEnvironment = CampusRepositoryEnvironment(
         database = database,
         preferences = preferences,
         accountProfile = accountProfile,
+        academicEntityWritePort = AcademicEntityWritePortRegistry.create(database, accountProfile),
         scheduleOrPolicyChangedNotifier = { reason -> notifyScheduleOrPolicyChanged(reason) }
     )
-    private val examRepository = ExamRepository(repositoryEnvironment)
-    private val gradesRepository = GradesRepository(repositoryEnvironment)
-    private val termRepository = TermRepository(repositoryEnvironment, examRepository)
-    private val timetableRepository = TimetableRepository(repositoryEnvironment, termRepository)
+    val examRepository = ExamRepository(repositoryEnvironment)
+    val gradesRepository = GradesRepository(repositoryEnvironment)
+    val termRepository = TermRepository(repositoryEnvironment, examRepository)
+    val timetableRepository = TimetableRepository(repositoryEnvironment, termRepository)
     private val momentsRuntimePort = object : MomentsRuntimePort {
         override val preferencesFlow: Flow<AppPreferencesState>
             get() = this@CampusRepository.preferencesFlow
@@ -249,11 +142,11 @@ class CampusRepository internal constructor(
             get() = this@CampusRepository.activeSessionGeneration
 
         override suspend fun migrateLegacyAcademicCredentialsIfNeeded() =
-            this@CampusRepository.migrateLegacyAcademicCredentialsIfNeeded()
+            syncOrchestrator.migrateLegacyAcademicCredentialsIfNeededForFacade()
 
         override fun readAcademicCredential(accountId: String): AcademicCredentialReadResult =
             this@CampusRepository.academicCredentialVault.read(
-                this@CampusRepository.academicCredentialScope(accountId)
+                syncOrchestrator.academicCredentialScopeForFacade(accountId)
             )
 
         override suspend fun <T> withCloudIdentityBarrier(block: suspend () -> T): T =
@@ -272,7 +165,7 @@ class CampusRepository internal constructor(
         override suspend fun currentCloudUserIdInBarrier(): String? =
             this@CampusRepository.cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId
     }
-    private val campusServicesRepository = CampusServicesRepository(
+    val campusServicesRepository = CampusServicesRepository(
         environment = repositoryEnvironment,
         appContext = appContext,
         utilityAccountStore = utilityAccountStore,
@@ -298,7 +191,7 @@ class CampusRepository internal constructor(
             this@CampusRepository.requireActiveSession()
 
         override suspend fun migrateLegacyAcademicCredentialsIfNeeded() =
-            this@CampusRepository.migrateLegacyAcademicCredentialsIfNeeded()
+            syncOrchestrator.migrateLegacyAcademicCredentialsIfNeededForFacade()
 
         override suspend fun saveAuthorizedSyncCredentials(
             studentId: String,
@@ -328,13 +221,12 @@ class CampusRepository internal constructor(
             repoScope.launch { runCatching { syncWithCampusCloud() } }
         }
 
-        override suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> =
-            this@CampusRepository.syncWithCampusCloud()
-
-        override fun cloudHttpTransportForTest(): CloudHttpTransportForTest? =
-            this@CampusRepository.cloudHttpTransportForTest
+        override suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = this@CampusRepository.syncWithCampusCloud()
+        override fun cloudHttpTransportForTest(): CloudHttpTransportForTest? = this@CampusRepository.cloudHttpTransportForTest
+        override suspend fun wipeCommunityCacheForCloudIdentityChange() =
+            CommunityCacheWipeRegistration.wipeProfile(appContext.filesDir, accountProfile.id)
     }
-    private val cloudIdentityRepository: CloudIdentityRepository = CloudIdentityRepository(
+    val cloudIdentityRepository: CloudIdentityRepository = CloudIdentityRepository(
         environment = repositoryEnvironment,
         appContext = appContext,
         cloudTokenVault = cloudTokenVault,
@@ -356,11 +248,20 @@ class CampusRepository internal constructor(
 
         override suspend fun notifyScheduleOrPolicyChanged(reason: String) =
             this@CampusRepository.notifyScheduleOrPolicyChanged(reason)
+
+        override fun requireActiveSession() =
+            this@CampusRepository.requireActiveSession()
     }
     private val syncOrchestrator = SyncOrchestrator(
         environment = repositoryEnvironment,
         appContext = appContext,
         cloudIdentityRepository = cloudIdentityRepository,
+        termRepository = termRepository,
+        gradesRepository = gradesRepository,
+        examRepository = examRepository,
+        timetableRepository = timetableRepository,
+        academicCredentialVault = academicCredentialVault,
+        academicCredentialMutex = academicCredentialMutex,
         cloudSyncMutex = cloudSyncMutex,
         bookingPlanStateMutex = bookingPlanStateMutex,
         runtimePort = syncOrchestratorRuntimePort
@@ -394,7 +295,7 @@ class CampusRepository internal constructor(
 
     internal suspend fun initializeForSession() {
         database.openHelper.writableDatabase
-        migrateLegacyAcademicCredentialsIfNeeded()
+        syncOrchestrator.migrateLegacyAcademicCredentialsIfNeededForFacade()
         ensureInitialSeedIfNeeded()
         runCatching { rescheduleActiveLocalBookingPlans() }
     }
@@ -425,22 +326,32 @@ class CampusRepository internal constructor(
             timetableRepository.occurrenceWriteContext.occurrenceCommandWriteProgressHook = value
         }
 
-    private val beforeWipeHooks = ConcurrentHashMap<String, suspend () -> Unit>()
-
     var onBeforeWipePersonalDataHook: (suspend () -> Unit)?
-        get() = beforeWipeHooks["reminder_coordinator_hook"]
+        get() = profileDataWiper.onBeforeWipePersonalDataHook
         set(value) {
-            if (value == null) {
-                beforeWipeHooks.remove("reminder_coordinator_hook")
-            } else {
-                beforeWipeHooks["reminder_coordinator_hook"] = value
-            }
+            profileDataWiper.onBeforeWipePersonalDataHook = value
         }
 
-    fun registerBeforeWipeHook(key: String, hook: suspend () -> Unit) {
-        beforeWipeHooks[key] = hook
-    }
+    fun registerBeforeWipeHook(key: String, hook: suspend () -> Unit) =
+        profileDataWiper.registerBeforeWipeHook(key, hook)
 
+    private val profileDataWiper = ProfileDataWiper(
+        appContext = appContext,
+        accountProfileId = accountProfile.id,
+        database = database,
+        preferences = preferences,
+        dao = dao,
+        reminderDao = reminderDao,
+        utilityAndFocusDao = utilityAndFocusDao,
+        cloudAndParcelDao = cloudAndParcelDao,
+        academicCredentialVault = academicCredentialVault,
+        academicCredentialMutex = academicCredentialMutex,
+        cloudIdentityMutex = cloudIdentityMutex,
+        cloudTokenMutex = cloudTokenMutex,
+        bookingPlanStateMutex = bookingPlanStateMutex,
+        cloudIdentityRepository = cloudIdentityRepository,
+        syncOrchestrator = syncOrchestrator
+    )
 
     init {
         registerBeforeWipeHook("campus_services_account_and_web_wipe") {
@@ -450,106 +361,10 @@ class CampusRepository internal constructor(
             runCatching { SchoolWebSessionManager.clearAllSchoolWebSessions() }
         }
         repoScope.launch {
-            runCatching { sanitizePersistedNullLiterals() }
+            runCatching { profileDataWiper.sanitizePersistedNullLiteralsForFacade(sanitizeBookingPlanWriteHookForTest) }
         }
     }
 
-    private suspend fun sanitizePersistedNullLiterals() {
-        val parcels = cloudAndParcelDao.getParcelItemsSnapshot()
-        for (p in parcels) {
-            val cleanPickup = p.pickupCode.cleanNullableLiteral()
-            val cleanStation = p.stationName.cleanNullableLiteral() ?: "莲花街北苑菜鸟驿站"
-            val cleanCarrier = p.carrierName.cleanNullLiteral("校园快递")
-            val cleanTitle = p.itemTitle.cleanNullableLiteral()
-            val nextStatus = if (p.pickupCode != null && cleanPickup == null && p.status == ParcelLifecycleStatus.READY_FOR_PICKUP.wireName) {
-                ParcelLifecycleStatus.IN_TRANSIT.wireName
-            } else {
-                p.status.cleanNullLiteral(ParcelLifecycleStatus.IN_TRANSIT.wireName)
-            }
-            val cleanEstimated = p.estimatedDeliveryText.cleanNullLiteral(
-                when (nextStatus) {
-                    ParcelLifecycleStatus.PICKED_UP.wireName -> "本人已取件签收"
-                    ParcelLifecycleStatus.READY_FOR_PICKUP.wireName -> "已到达驿站/快递柜，请凭取件码取件"
-                    else -> "运输中，预计 1-2 日送达校园驿站"
-                }
-            )
-            if (p.pickupCode != cleanPickup ||
-                p.stationName != cleanStation ||
-                p.carrierName != cleanCarrier ||
-                p.itemTitle != cleanTitle ||
-                p.status != nextStatus ||
-                p.estimatedDeliveryText != cleanEstimated
-            ) {
-                cloudAndParcelDao.upsertParcelItem(
-                    p.copy(
-                        carrierName = cleanCarrier,
-                        status = nextStatus,
-                        pickupCode = cleanPickup,
-                        stationName = cleanStation,
-                        itemTitle = cleanTitle,
-                        estimatedDeliveryText = cleanEstimated
-                    )
-                )
-            }
-        }
-
-        val plans = cloudAndParcelDao.getLibraryBookingPlansSnapshot()
-        for (plan in plans) {
-            val cleanArea = plan.preferredAreaName.cleanNullLiteral("五层中区")
-            val cleanSeat = plan.preferredSeatLabel.cleanNullLiteral("001")
-            val cleanExtId = plan.externalBookingId.cleanNullableLiteral()
-            val cleanEvidence = plan.evidenceSha256.cleanNullableLiteral()
-            val cleanDiag = plan.lastDiagnosticMessage.cleanNullLiteral()
-            if (plan.preferredAreaName != cleanArea ||
-                plan.preferredSeatLabel != cleanSeat ||
-                plan.externalBookingId != cleanExtId ||
-                plan.evidenceSha256 != cleanEvidence ||
-                plan.lastDiagnosticMessage != cleanDiag
-            ) {
-                cloudAndParcelDao.upsertLibraryBookingPlan(
-                    plan.copy(
-                        preferredAreaName = cleanArea,
-                        preferredSeatLabel = cleanSeat,
-                        externalBookingId = cleanExtId,
-                        evidenceSha256 = cleanEvidence,
-                        lastDiagnosticMessage = cleanDiag
-                    )
-                )
-            }
-        }
-
-        // Purge any legacy sample plugins or unapproved sample moments records
-        runCatching {
-            cloudAndParcelDao.deleteInstalledExtensionPlugin("org.example.hello-campus")
-            cloudAndParcelDao.deleteInstalledExtensionPlugin("org.example.parcel-station")
-        }
-        val legacyMomentsSampleIds = setOf(
-            "mp_found_card_01",
-            "mp_lost_airpods_02",
-            "mp_found_keys_03",
-            "mp_lost_cup_04",
-            "mb_math_01",
-            "mb_ds_02",
-            "mb_circuit_03",
-            "mb_food_04",
-            "tag_default_01"
-        )
-        preferences.edit { prefs ->
-            val rawMoments = prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON]
-            if (!rawMoments.isNullOrBlank()) {
-                val parsed = CampusCloudOidcHelper.parseMomentsSnapshotJsonString(rawMoments)
-                if (parsed != null) {
-                    val cleanedSnap = parsed.copy(
-                        posts = parsed.posts.filterNot { it.id in legacyMomentsSampleIds },
-                        bookListings = parsed.bookListings.filterNot { it.id in legacyMomentsSampleIds },
-                        antiLostTags = parsed.antiLostTags.filterNot { it.id in legacyMomentsSampleIds || it.tagCode == "HAUT-TAG-7E2A9B" }
-                    )
-                    prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
-                        CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(cleanedSnap)
-                }
-            }
-        }
-    }
 
     val preferencesFlow: Flow<AppPreferencesState> =
         campusServicesRepository.preferencesFlow
@@ -1060,291 +875,34 @@ class CampusRepository internal constructor(
         completedTermIds = completedTermIds
     )
 
-    suspend fun setAutoSyncEnabled(enabled: Boolean) {
-        preferences.edit { it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = enabled }
-    }
+    suspend fun setAutoSyncEnabled(enabled: Boolean) =
+        syncOrchestrator.setAutoSyncEnabled(enabled)
 
     suspend fun saveAuthorizedSyncCredentials(
         studentId: String,
         passwordPlain: String,
         xnm: String,
         xqm: String
-    ) = withContext(Dispatchers.IO) {
-        requireActiveSession()
-        check(supportsHautServices) { "当前学校教务登录尚未适配，可使用离线导入" }
-        academicCredentialMutex.withLock {
-            val previousId = preferences.data.first()[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]
-            val accountId = UUID.randomUUID().toString()
-            val scope = academicCredentialScope(accountId)
-            try {
-                val previousStudentId = previousId?.let { prevAccId ->
-                    (academicCredentialVault.read(academicCredentialScope(prevAccId)) as? AcademicCredentialReadResult.Available)
-                        ?.credentials?.use { it.studentId }
-                }?.trim().orEmpty()
-                academicCredentialVault.save(scope, studentId, passwordPlain)
-                preferences.edit { prefs ->
-                    prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] = accountId
-                    prefs[CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED] = false
-                    prefs.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID)
-                    prefs.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_PASSWORD_BASE64)
-                    prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM] = xnm
-                    prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] = xqm
-                    prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] = System.currentTimeMillis()
-                }
-                val nextStudentId = studentId.trim()
-                if (previousStudentId.isNotEmpty() && previousStudentId != nextStudentId) {
-                    cloudIdentityRepository.isolateBookingPlansForStudentSwitch(previousStudentId, System.currentTimeMillis())
-                }
-            } catch (error: Exception) {
-                runCatching { academicCredentialVault.delete(scope) }
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                throw IllegalStateException("教务凭据无法安全保存，请重新登录；本地课表和成绩已保留")
-            }
-            previousId?.let { runCatching { academicCredentialVault.delete(academicCredentialScope(it)) } }
-        }
-    }
-
-    private fun academicCredentialScope(accountId: String) = AcademicCredentialScope(
-        schoolId = schoolId,
-        accountId = accountId,
-        providerId = if (supportsHautServices) "haut-zf-modern" else "offline"
+    ) = syncOrchestrator.saveAuthorizedSyncCredentials(
+        studentId = studentId,
+        passwordPlain = passwordPlain,
+        xnm = xnm,
+        xqm = xqm
     )
 
-    /** 先保留稳定迁移引用；AES-GCM 密文回读成功后，在同一 DataStore 写入中删除旧学号和 Base64。 */
-    private suspend fun migrateLegacyAcademicCredentialsIfNeeded() = withContext(Dispatchers.IO) {
-        val current = preferences.data.first()
-        if (current[CampusRepositoryPrefKeys.LEGACY_SAVED_PASSWORD_BASE64] == null &&
-            current[CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID] == null
-        ) {
-            return@withContext
-        }
-        academicCredentialMutex.withLock {
-            val original = preferences.data.first()
-            if (original[CampusRepositoryPrefKeys.LEGACY_SAVED_PASSWORD_BASE64] == null &&
-                original[CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID] == null
-            ) {
-                return@withLock
-            }
-            val accountId = original[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] ?: UUID.randomUUID().toString()
-            preferences.edit { prefs ->
-                prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] = accountId
-            }
-            val migrated = migrateLegacyAcademicCredentials(
-                vault = academicCredentialVault,
-                scope = academicCredentialScope(accountId),
-                studentId = original[CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID],
-                encodedPassword = original[CampusRepositoryPrefKeys.LEGACY_SAVED_PASSWORD_BASE64]
-            )
-            preferences.edit { prefs ->
-                prefs.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID)
-                prefs.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_PASSWORD_BASE64)
-                prefs[CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED] = !migrated
-                if (!migrated) prefs[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = false
-            }
-        }
-    }
-
     /**
-     * 应用全部实时教务同步数据（学籍名片 + 课表差异合并 + 成绩明细 + 期初/期中/期末全部考试安排）。
+     * 应用全部实时教务同步数据。实现已迁至 SyncOrchestrator，门面仅立即委托。
      */
     suspend fun applyLiveSyncData(
         syncData: HautLiveSyncResult,
         overwriteUserConflicts: Boolean = false
-    ) {
-        requireActiveSession()
-        check(supportsHautServices) { "当前学校不接受工大教务同步数据" }
-        syncData.studentProfile?.let { profile ->
-            saveStudentProfile(profile)
-        }
-        if (syncData.gradesComplete) {
-            saveImportedGrades(
-                attempts = syncData.gradeAttempts,
-                replaceExisting = true
-            )
-        }
-        if (syncData.examsComplete || syncData.targetTermExamsComplete) {
-            saveImportedExams(
-                exams = syncData.examItems,
-                replaceExisting = true,
-                targetTermId = syncData.termId,
-                targetTermComplete = syncData.targetTermExamsComplete,
-                completedTermIds = syncData.completedExamTermIds
-            )
-        }
-        for ((sibTermId, sibCandidates) in syncData.additionalTermTimetables) {
-            if (sibTermId == syncData.termId) continue
-            val sibCal = syncData.additionalTermCalendars[sibTermId]
-            ensureTermExistsAndUpdateCalendar(
-                termId = sibTermId,
-                semesterStart = sibCal?.first,
-                totalWeeks = sibCal?.second,
-                setCurrent = false
-            )
-            val sibDiff = previewCourseImportDiff(
-                termId = sibTermId,
-                source = CourseSource.OFFICIAL_JW,
-                candidates = sibCandidates
-            )
-            commitCourseImportDiff(
-                preview = sibDiff,
-                overwriteUserConflicts = overwriteUserConflicts,
-                setAsCurrentTerm = false
-            )
-        }
-        val targetTermId = syncData.termId
-        database.withTransaction {
-            val allRules = dao.getRulesSnapshot()
-            val allCourses = dao.getCoursesSnapshot()
-            if (overwriteUserConflicts) {
-                val oldPracticalCourses = allCourses.filter {
-                    it.source == CourseSource.OFFICIAL_JW.name &&
-                        it.externalId?.startsWith("sjk:$targetTermId:") == true
-                }
-                val oldPracticalCourseIds = oldPracticalCourses.map { it.id }.toSet()
-                val oldPracticalRules = allRules.filter {
-                    it.termId == targetTermId && (it.id.startsWith("r_prac_") || it.courseId in oldPracticalCourseIds)
-                }
-                oldPracticalRules.forEach { r ->
-                    dao.deleteRuleById(r.id)
-                    dao.deleteOccurrenceOverridesByRuleId(r.id)
-                }
-                oldPracticalCourses.forEach { c ->
-                    dao.deleteCourseById(c.id)
-                }
-            }
-            val scheduledUserCourseIds = dao.getRulesSnapshot()
-                .filter { it.termId == targetTermId && it.userModified }
-                .map { it.courseId }
-                .toSet()
-            val scheduledPracticalExternalIds = dao.getCoursesSnapshot()
-                .filter {
-                    it.id in scheduledUserCourseIds &&
-                        it.source == CourseSource.OFFICIAL_JW.name &&
-                        it.userModified &&
-                        it.externalId?.startsWith("sjk:$targetTermId:") == true
-                }
-                .mapNotNull { it.externalId }
-                .toSet()
-            val incomingUnscheduledEntities = syncData.unscheduledCourses.toUnscheduledEntities(targetTermId)
-            val remainingUnscheduledEntities = if (overwriteUserConflicts) {
-                incomingUnscheduledEntities
-            } else {
-                incomingUnscheduledEntities.filter {
-                    "sjk:$targetTermId:${it.sourceKey}" !in scheduledPracticalExternalIds
-                }
-            }
-            dao.clearUnscheduledCoursesForTerm(targetTermId)
-            dao.upsertUnscheduledCourses(remainingUnscheduledEntities)
-        }
-        val seasonalTermId = AcademicTermResolver.defaultTermId(LocalDate.now(timeZone))
-        val targetHasAnyAcademicContent = syncData.timetableCandidates.isNotEmpty() ||
-            syncData.unscheduledCourses.isNotEmpty() ||
-            syncData.examItems.any { it.termId == targetTermId } ||
-            targetTermId == seasonalTermId
-        val fallbackPopulatedSiblingTermId = if (!targetHasAnyAcademicContent) {
-            syncData.additionalTermTimetables.entries.firstOrNull { (sibId, cands) ->
-                sibId != targetTermId && cands.isNotEmpty() && !termRepository.isTermOlderThan(sibId, targetTermId)
-            }?.key
-        } else null
-        val activateTargetTerm = fallbackPopulatedSiblingTermId == null
-
-        ensureTermExistsAndUpdateCalendar(
-            termId = targetTermId,
-            semesterStart = syncData.semesterStart,
-            totalWeeks = syncData.totalWeeks,
-            setCurrent = activateTargetTerm
-        )
-        val diff = previewCourseImportDiff(
-            termId = targetTermId,
-            source = CourseSource.OFFICIAL_JW,
-            candidates = syncData.timetableCandidates
-        )
-        commitCourseImportDiff(
-            preview = diff,
-            overwriteUserConflicts = overwriteUserConflicts,
-            setAsCurrentTerm = activateTargetTerm
-        )
-        if (fallbackPopulatedSiblingTermId != null) {
-            ensureTermExistsAndUpdateCalendar(termId = fallbackPopulatedSiblingTermId, setCurrent = true)
-        }
-        val (syncXnm, syncXqm) = HautAcademicEndpoints.fromTermId(targetTermId)
-        preferences.edit { prefs ->
-            prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM] = syncXnm
-            prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] = syncXqm
-            prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] = System.currentTimeMillis()
-        }
-    }
+    ) = syncOrchestrator.applyLiveSyncData(syncData, overwriteUserConflicts)
 
     /**
-     * 后台或一键动态刷新：使用本地已授权保存的教务凭据，从正方教务系统拉取最新课表、期初/期中/期末考试安排与成绩。
-     * @param force 若为 false，则距离上次自动同步不足 15 分钟时跳过，避免频繁请求。
+     * 后台或一键动态刷新。实现已迁至 SyncOrchestrator，门面仅立即委托。
      */
-    suspend fun performDynamicAcademicSync(force: Boolean = false): Result<HautLiveSyncResult>? = withContext(Dispatchers.IO) {
-        requireActiveSession()
-        if (!supportsHautServices) return@withContext Result.failure(IllegalStateException("当前学校教务登录尚未适配，可使用离线导入"))
-        migrateLegacyAcademicCredentialsIfNeeded()
-        ensureSeasonalTermRolloverIfNeeded()
-        academicCredentialMutex.withLock {
-        val prefs = preferences.data.first()
-        val autoEnabled = prefs[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] ?: true
-        if (!force && !autoEnabled) return@withLock null
-
-        val lastSyncMs = prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] ?: 0L
-        val nowMs = System.currentTimeMillis()
-        if (!force && (nowMs - lastSyncMs) < 15 * 60 * 1000L) {
-            return@withLock null
-        }
-
-        val accountId = prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] ?: return@withLock null
-        val credentialResult = academicCredentialVault.read(academicCredentialScope(accountId))
-        if (credentialResult !is AcademicCredentialReadResult.Available) {
-            preferences.edit {
-                it[CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED] = true
-                it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = false
-            }
-            return@withLock Result.failure(IllegalStateException("安全凭据已失效，请重新登录；本地课表和成绩已保留"))
-        }
-
-        val currentTermEntity = dao.getCurrentTerm()
-        val defaultPair = currentTermEntity?.id?.let { HautAcademicEndpoints.fromTermId(it) }
-            ?: (AcademicTermResolver.defaultAcademicYearCode() to AcademicTermResolver.defaultSemesterCode())
-        val xnm = prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM] ?: defaultPair.first
-        val xqm = prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] ?: defaultPair.second
-
-        credentialResult.credentials.use { credentials ->
-            val result = HautLiveAcademicClient.fetchLiveAcademicData(
-                studentId = credentials.studentId,
-                passwordPlain = credentials.passwordPlain,
-                xnm = xnm,
-                xqm = xqm
-            )
-            val failure = result.exceptionOrNull()
-            if (failure is AcademicReadException && failure.code in setOf(
-                    "AUTH_REJECTED", "CAPTCHA_REQUIRED", "SESSION_EXPIRED", "MANUAL_VERIFICATION"
-                )) {
-                preferences.edit {
-                    it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = false
-                    it[CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED] = true
-                }
-            }
-            result.fold(
-                onSuccess = { syncData ->
-                    try {
-                        applyLiveSyncData(syncData, overwriteUserConflicts = false)
-                        Result.success(syncData)
-                    } catch (error: Exception) {
-                        if (error is kotlinx.coroutines.CancellationException) throw error
-                        Result.failure(IllegalStateException("教务数据保存失败，请稍后重试；已保留尚未完成更新的数据"))
-                    }
-                },
-                onFailure = { error ->
-                    if (error is kotlinx.coroutines.CancellationException) throw error
-                    Result.failure(error)
-                }
-            )
-        }
-        }
-    }
+    suspend fun performDynamicAcademicSync(force: Boolean = false): Result<HautLiveSyncResult>? =
+        syncOrchestrator.performDynamicAcademicSync(force)
 
     /**
      * 读取本地加密持久化的图书馆座位预约会话快照（不发起网络请求）。
@@ -1833,96 +1391,8 @@ class CampusRepository internal constructor(
     /**
      * 完全清除本地个人课程、成绩、导入审计、水电账号与历史、自习专注及学校网页会话（保留公开的校区建筑字典与节次模板）。
      */
-    suspend fun wipeAllPersonalData() {
-        academicCredentialMutex.withLock {
-            val prefs = preferences.data.first()
-            prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]?.let { accountId ->
-                withContext(Dispatchers.IO) { academicCredentialVault.delete(academicCredentialScope(accountId)) }
-            }
-            preferences.edit {
-                it.remove(CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID)
-                it.remove(CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED)
-                it.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID)
-                it.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_PASSWORD_BASE64)
-                it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = false
-            }
-        }
-        for (hook in beforeWipeHooks.values) {
-            runCatching { hook.invoke() }
-        }
-        runCatching {
-            cloudAndParcelDao.getLibraryBookingPlansSnapshot().forEach { plan ->
-                LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id)
-            }
-        }
-        runCatching {
-            java.io.File(appContext.filesDir, "cloud_auth_provenance").deleteRecursively()
-        }
-        // 全量清除同样推进世代并留存 tombstone，阻断清除前发出的在途响应写回。
-        // 身份变更必须先过提交屏障（全局锁序 booking→identity）：
-        // 世代推进先于 Room 事务执行（避免在事务内嵌套身份锁），
-        // 整个擦除事务与同步的"复核→写入"临界区互斥——在途同步要么整体先落库、要么在复核处失败。
-        bookingPlanStateMutex.withLock {
-            cloudIdentityMutex.withLock {
-                cloudIdentityRepository.bumpCloudIdentityGenerationLocked(
-                    cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId,
-                    markUnlinkTombstone = true
-                )
-            }
-            database.withTransaction {
-                dao.clearStudentProfile()
-                dao.clearCourses()
-                dao.clearRules()
-                dao.clearOccurrenceOverrides()
-                dao.clearGradeAttempts()
-                dao.clearExamSchedules()
-                dao.clearExamTermRepairAudits()
-                dao.clearUnscheduledCourses()
-                dao.clearImportAudits()
-                dao.clearWidgetConfigs()
-                reminderDao.clearAllTasks()
-                reminderDao.clearAllEventPrefs()
-                utilityAndFocusDao.clearAllDailySamples()
-                utilityAndFocusDao.clearAllOnlineRooms()
-                utilityAndFocusDao.clearAllReadings()
-                utilityAndFocusDao.clearAllMeters()
-                utilityAndFocusDao.clearAllFocusSessions()
-                cloudAndParcelDao.clearCloudIdentityBinding()
-                cloudAndParcelDao.clearLibraryBookingPlans()
-                cloudAndParcelDao.clearParcelItems()
-            }
-        }
-        cloudTokenMutex.withLock {
-            cloudIdentityRepository.clearCachedCloudTokensLocked()
-            preferences.edit { prefs ->
-                prefs.remove(CampusRepositoryPrefKeys.OFFICIAL_GPA)
-                prefs.remove(CampusRepositoryPrefKeys.OFFICIAL_GPA_NOTE)
-                prefs.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID)
-                prefs.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_PASSWORD_BASE64)
-                prefs.remove(CampusRepositoryPrefKeys.SAVED_SYNC_XNM)
-                prefs.remove(CampusRepositoryPrefKeys.SAVED_SYNC_XQM)
-                prefs.remove(CampusRepositoryPrefKeys.USER_MANUAL_TERM_SEASON)
-                prefs.remove(CampusRepositoryPrefKeys.LAST_SEASONAL_ROLLOVER_TERM_ID)
-                prefs.remove(CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS)
-                prefs.remove(CampusRepositoryPrefKeys.LAST_REMINDER_RECONCILE_MS)
-                prefs.remove(CampusRepositoryPrefKeys.LAST_REMINDER_RECONCILE_SUMMARY)
-                prefs.remove(CampusRepositoryPrefKeys.REMINDER_DIAGNOSTIC_LOGS)
-                prefs.remove(CampusRepositoryPrefKeys.LAST_UTILITY_SAMPLE_MS)
-                prefs.remove(CampusRepositoryPrefKeys.ALLOW_UNVERIFIED_UTILITY_TRANSPORT)
-                prefs.remove(CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN)
-                prefs.remove(CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN)
-                prefs.remove(CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON)
-                prefs.remove(CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS)
-                prefs.remove(CampusRepositoryPrefKeys.MOMENTS_MY_BOOK_IDS)
-                prefs.remove(CampusRepositoryPrefKeys.MOMENTS_MY_TAG_CODES)
-                prefs.remove(CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS)
-                prefs.remove(CampusRepositoryPrefKeys.MOMENTS_FAVORITE_BOOK_IDS)
-                prefs[CampusRepositoryPrefKeys.SEEDED] = true
-                prefs[CampusRepositoryPrefKeys.CLEAN_BASE_V2] = true
-                prefs[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED] = false
-            }
-        }
-    }
+    suspend fun wipeAllPersonalData() =
+        profileDataWiper.wipeAllPersonalData()
 
     suspend fun getDirectScheduleDataSnapshot(): DirectScheduleData =
         timetableRepository.getDirectScheduleDataSnapshot()
@@ -2283,91 +1753,9 @@ class CampusRepository internal constructor(
         /** 考试学期修复规则版本：审计行按 (ruleVersion, examRowId) 幂等。 */
         internal val EXAM_TERM_REPAIR_RULE_V2 = ExamRepository.EXAM_TERM_REPAIR_RULE_V2
 
-        internal val MIGRATION_1_2 = object : Migration(1, 2) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS `exam_schedules` (
-                        `id` TEXT NOT NULL,
-                        `termId` TEXT NOT NULL,
-                        `courseCode` TEXT NOT NULL,
-                        `courseName` TEXT NOT NULL,
-                        `examBatchName` TEXT NOT NULL,
-                        `examStageLabel` TEXT NOT NULL,
-                        `examFormat` TEXT NOT NULL,
-                        `rawTimeText` TEXT NOT NULL,
-                        `examDateIso` TEXT,
-                        `startTimeIso` TEXT,
-                        `endTimeIso` TEXT,
-                        `rawRoom` TEXT NOT NULL,
-                        `seatNumber` TEXT,
-                        `campusName` TEXT NOT NULL,
-                        `isRetake` INTEGER NOT NULL,
-                        `syncedAtEpochMilli` INTEGER NOT NULL,
-                        PRIMARY KEY(`id`)
-                    )
-                    """.trimIndent()
-                )
-            }
-        }
+        internal val MIGRATION_1_2 = CampusRepositoryMigrations.MIGRATION_1_2
 
-        internal val MIGRATION_2_3 = object : Migration(2, 3) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS `reminder_tasks` (
-                        `id` TEXT NOT NULL,
-                        `taskKey` TEXT NOT NULL,
-                        `eventKey` TEXT NOT NULL,
-                        `eventType` TEXT NOT NULL,
-                        `reminderKind` TEXT NOT NULL,
-                        `eventRevision` TEXT NOT NULL,
-                        `policyRevision` TEXT NOT NULL,
-                        `eventStartAtEpochMs` INTEGER NOT NULL,
-                        `originalScheduledAtEpochMs` INTEGER NOT NULL,
-                        `scheduledAtEpochMs` INTEGER NOT NULL,
-                        `status` TEXT NOT NULL,
-                        `schedulerState` TEXT NOT NULL,
-                        `generation` INTEGER NOT NULL,
-                        `snoozeCount` INTEGER NOT NULL,
-                        `maxSnoozes` INTEGER NOT NULL,
-                        `claimedAtEpochMs` INTEGER,
-                        `deliveredAtEpochMs` INTEGER,
-                        `lastActionAtEpochMs` INTEGER,
-                        `scheduleMode` TEXT NOT NULL,
-                        `lastErrorCode` TEXT,
-                        `createdAtEpochMs` INTEGER NOT NULL,
-                        `updatedAtEpochMs` INTEGER NOT NULL,
-                        PRIMARY KEY(`id`)
-                    )
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_reminder_tasks_taskKey` ON `reminder_tasks` (`taskKey`)"
-                )
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_reminder_tasks_status_scheduledAtEpochMs` ON `reminder_tasks` (`status`, `scheduledAtEpochMs`)"
-                )
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_reminder_tasks_eventKey_status` ON `reminder_tasks` (`eventKey`, `status`)"
-                )
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_reminder_tasks_schedulerState_scheduledAtEpochMs` ON `reminder_tasks` (`schedulerState`, `scheduledAtEpochMs`)"
-                )
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS `reminder_event_prefs` (
-                        `eventScopeKey` TEXT NOT NULL,
-                        `enabledOverride` INTEGER,
-                        `leadMinutesOverride` INTEGER,
-                        `maxSnoozesOverride` INTEGER,
-                        `updatedAtEpochMs` INTEGER NOT NULL,
-                        PRIMARY KEY(`eventScopeKey`)
-                    )
-                    """.trimIndent()
-                )
-            }
-        }
+        internal val MIGRATION_2_3 = CampusRepositoryMigrations.MIGRATION_2_3
 
         fun getInstance(context: Context): CampusRepository =
             checkNotNull(AccountSessionCoordinator.getInstance(context).currentSnapshot()?.repository) {
@@ -2376,13 +1764,3 @@ class CampusRepository internal constructor(
 
     }
 }
-
-data class DirectScheduleData(
-    val term: Term?,
-    val courses: List<Course>,
-    val rules: List<CourseScheduleRule>,
-    val periodTimes: List<PeriodTime>,
-    val calendarOverrides: List<CalendarOverride>,
-    val occurrenceOverrides: List<OccurrenceOverride>,
-    val buildings: List<Building>
-)

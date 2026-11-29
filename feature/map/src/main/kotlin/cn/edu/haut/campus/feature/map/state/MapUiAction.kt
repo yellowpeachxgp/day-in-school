@@ -97,6 +97,9 @@ internal sealed interface MapUiAction {
     data object OpenOfficialGisExternalBrowser : MapUiAction
     data class OpenUrl(val url: String) : MapUiAction
 
+    data object OpenDayReplay : MapUiAction
+    data object CloseDayReplay : MapUiAction
+
     data object NavigateToElectricity : MapUiAction
     data object NavigateToEmptyClassrooms : MapUiAction
     data object NavigateToCommunity : MapUiAction

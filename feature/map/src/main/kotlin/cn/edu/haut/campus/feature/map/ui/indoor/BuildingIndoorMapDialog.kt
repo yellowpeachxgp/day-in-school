@@ -43,10 +43,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +87,9 @@ internal fun BuildingIndoorMapDialog(
     isLoadingFloorPlan: Boolean,
     selectedFloorIndex: Int,
     selectedRoom: GisIndoorRoom?,
+    outdoorLatitude: Double?,
+    outdoorLongitude: Double?,
+    outdoorStartLabel: String?,
     onSelectFloor: (Int) -> Unit,
     onSelectRoom: (GisIndoorRoom?) -> Unit,
     onConfirmRoomForOutdoorRoute: (GisIndoorRoom) -> Unit,
@@ -99,6 +105,52 @@ internal fun BuildingIndoorMapDialog(
         onSelectFloor = onSelectFloor,
         onSelectRoom = onSelectRoom
     )
+
+    val pilotSupported = remember(building.id) { PilotIndoorNavigation.supports(building) }
+    val context = LocalContext.current
+    val pilotLoadState = if (pilotSupported) {
+        produceState(
+            initialValue = PilotIndoorGraphLoad(loading = true, graph = null, error = null),
+            building.id
+        ) {
+            value = PilotIndoorNavigation.load(context)
+        }
+    } else {
+        // 非试点楼不启动任何数据包协程； Preview/Roborazzi 中也不能引入额外 trampoline。
+        remember(building.id) {
+            mutableStateOf(PilotIndoorGraphLoad(loading = false, graph = null, error = "not-supported"))
+        }
+    }
+    val pilotLoad by pilotLoadState
+    var manualStartNodeId by remember(building.id) { mutableStateOf<String?>(null) }
+    val pilotTargetNode = remember(pilotLoad.graph, selectedRoom) {
+        val graph = pilotLoad.graph
+        val room = selectedRoom
+        if (graph != null && room != null) {
+            PilotIndoorNavigation.resolveRoomNode(graph, room)
+        } else {
+            null
+        }
+    }
+    val pilotManualStartNode = remember(pilotLoad.graph, manualStartNodeId) {
+        manualStartNodeId?.let { id -> pilotLoad.graph?.node(id) }
+    }
+    val pilotRoute = remember(pilotLoad.graph, pilotTargetNode, manualStartNodeId, outdoorLatitude, outdoorLongitude, outdoorStartLabel) {
+        val graph = pilotLoad.graph
+        val target = pilotTargetNode
+        if (graph != null && target != null) {
+            PilotIndoorNavigation.planRoute(
+                graph = graph,
+                target = target,
+                manualStartNodeId = manualStartNodeId,
+                outdoorLatitude = outdoorLatitude,
+                outdoorLongitude = outdoorLongitude,
+                outdoorStartLabel = outdoorStartLabel ?: "当前位置（室外）"
+            )
+        } else {
+            null
+        }
+    }
 
     val currentFloorRooms = remember(floorPlan, interaction.selectedCategoryFilter, interaction.searchQuery) {
         val all = floorPlan?.rooms.orEmpty()
@@ -185,7 +237,10 @@ internal fun BuildingIndoorMapDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        // Roborazzi/Robolectric 必须让 looper 静止；骨架加载态使用确定性进度，
+                        // 不把 indeterminate infinite animation 带进截图验证（与 Today/Timetable 一致）。
                         CircularProgressIndicator(
+                            progress = { 0.62f },
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.4.dp
                         )
@@ -564,6 +619,22 @@ internal fun BuildingIndoorMapDialog(
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    if (pilotSupported) {
+                        PilotIndoorRouteSection(
+                            load = pilotLoad,
+                            selectedRoom = selectedRoom,
+                            targetNode = pilotTargetNode,
+                            manualStartNode = pilotManualStartNode,
+                            route = pilotRoute,
+                            onUseOutdoorStart = { manualStartNodeId = null },
+                            onUseEntranceStart = { manualStartNodeId = it },
+                            onSetSelectedRoomAsStart = {
+                                pilotTargetNode?.let { manualStartNodeId = it.id }
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
                     }
 
                     // 本层房间门牌快速点选条

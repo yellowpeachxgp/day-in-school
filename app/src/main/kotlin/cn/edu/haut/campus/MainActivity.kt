@@ -119,9 +119,12 @@ import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
 import cn.edu.haut.campus.core.reminder.focus.FocusDeliveryTracker
 import cn.edu.haut.campus.core.reminder.focus.FocusNotificationFactory
+import cn.edu.haut.campus.feature.automation.AutomationRoute
+import cn.edu.haut.campus.feature.dorm.DormRoute
 import cn.edu.haut.campus.feature.grades.GradesScreen
 import cn.edu.haut.campus.feature.importer.ImporterScreen
 import cn.edu.haut.campus.feature.map.CampusMapScreen
+import cn.edu.haut.campus.feature.opportunities.OpportunitiesRoute
 import cn.edu.haut.campus.feature.settings.CampusCommunityScreen
 import cn.edu.haut.campus.feature.settings.CampusMomentsScreen
 import cn.edu.haut.campus.feature.settings.DormElectricityScreen
@@ -133,6 +136,8 @@ import cn.edu.haut.campus.feature.settings.SettingsScreen
 import cn.edu.haut.campus.feature.settings.SchoolCenterScreen
 import cn.edu.haut.campus.feature.settings.StudyFocusScreen
 import cn.edu.haut.campus.feature.settings.XPeachCloudAccountScreen
+import cn.edu.haut.campus.feature.facilityradar.FacilityRadarRoute
+import cn.edu.haut.campus.feature.teamtime.TeamTimeRoute
 import cn.edu.haut.campus.feature.timetable.TimetableScreen
 import cn.edu.haut.campus.feature.today.TodayScreen
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
@@ -320,8 +325,11 @@ class MainActivity : ComponentActivity() {
                     "focus",
                     "empty_classrooms",
                     "community",
+                    "dorm",
                     "xpeach_cloud",
-                    "school_center"
+                    "school_center",
+                    "automation",
+                    "opportunities"
                 )
             ) {
                 deepLinkOverlayRoute = tab
@@ -626,6 +634,39 @@ fun HautCampusRootApp(
                     onBack = { overlayScreen = null }
                 )
             }
+            "automation" -> {
+                AutomationRoute(
+                    activeSession = activeSession,
+                    onBack = { overlayScreen = null }
+                )
+            }
+            "dorm" -> {
+                DormRoute(
+                    activeSession = activeSession,
+                    onBack = { overlayScreen = null },
+                    onOpenElectricity = { overlayScreen = "electricity" }
+                )
+            }
+            "teamtime" -> {
+                TeamTimeRoute(
+                    activeSession = activeSession,
+                    onBack = { overlayScreen = null },
+                    onNavigateToCloudLogin = { overlayScreen = "xpeach_cloud" }
+                )
+            }
+            "opportunities" -> {
+                OpportunitiesRoute(
+                    activeSession = activeSession,
+                    onBack = { overlayScreen = null }
+                )
+            }
+            "facility_radar" -> {
+                FacilityRadarRoute(
+                    activeSession = activeSession,
+                    onBack = { overlayScreen = null },
+                    onNavigateToCloudLogin = { overlayScreen = "xpeach_cloud" }
+                )
+            }
             "xpeach_cloud" -> {
                 XPeachCloudAccountScreen(
                     repository = repository,
@@ -717,7 +758,13 @@ fun HautCampusRootApp(
                                 resetTrigger = if (currentTab == PrimaryBottomTab.TIMETABLE) tabResetCounter else 0
                             )
                             PrimaryBottomTab.GRADES -> GradesScreen(
-                                repository = repository,
+                                gradesRepository = repository.gradesRepository,
+                                examRepository = repository.examRepository,
+                                termRepository = repository.termRepository,
+                                timetableRepository = repository.timetableRepository,
+                                campusServicesRepository = repository.campusServicesRepository,
+                                profileId = repository.profileId,
+                                sessionGeneration = repository.sessionGeneration,
                                 onNavigateToImporter = { overlayScreen = "importer" },
                                 onNavigateToMapWithRoom = { room ->
                                     mapRoomQuery = room
@@ -790,6 +837,11 @@ fun HautCampusRootApp(
                                 onNavigateToSchoolCenter = { overlayScreen = "school_center" },
                                 onNavigateToParcelHub = { overlayScreen = "parcel_hub" },
                                 onNavigateToXpeachCloud = { overlayScreen = "xpeach_cloud" },
+                                onNavigateToAutomation = { overlayScreen = "automation" },
+                                onNavigateToDorm = { overlayScreen = "dorm" },
+                                onNavigateToTeamTime = { overlayScreen = "teamtime" },
+                                onNavigateToOpportunities = { overlayScreen = "opportunities" },
+                                onNavigateToFacilityRadar = { overlayScreen = "facility_radar" },
                                 activeSchool = activeSession.school,
                                 activeProfileLabel = activeSession.label,
                                 resetTrigger = if (currentTab == PrimaryBottomTab.PROFILE) tabResetCounter else 0

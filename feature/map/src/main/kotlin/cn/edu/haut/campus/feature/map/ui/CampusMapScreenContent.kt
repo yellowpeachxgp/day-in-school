@@ -169,6 +169,13 @@ internal fun CampusMapScreenContent(
             isLoadingFloorPlan = isLoadingIndoorFloorPlan,
             selectedFloorIndex = selectedIndoorFloorIndex,
             selectedRoom = selectedIndoorRoom,
+            outdoorLatitude = userLocation?.latitude ?: manualOriginBuilding?.latitude,
+            outdoorLongitude = userLocation?.longitude ?: manualOriginBuilding?.longitude,
+            outdoorStartLabel = if (userLocation != null) {
+                "当前位置（室外）"
+            } else {
+                manualOriginBuilding?.let { "手动室外起点：" + it.name }
+            },
             onSelectFloor = { floorIdx ->
                 onAction(MapUiAction.SelectIndoorFloor(floorIdx))
             },
@@ -895,6 +902,36 @@ internal fun CampusMapScreenContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                XPeachCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    onClick = { onAction(MapUiAction.OpenDayReplay) }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "一日回放",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "在 2.5D 底图上回放全天路线 · 两套课表通勤对比",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        XPeachStatusDotText(
+                            text = "回放 ›",
+                            dotColor = XPeachTheme.readablePrimary
                         )
                     }
                 }

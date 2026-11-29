@@ -88,7 +88,8 @@ internal fun SchoolCenterScreenContent(
     onSelectSchool: ((SchoolProfile) -> Unit)? = null,
     activeSession: ActiveSession? = null,
     onSwitchProfile: ((String) -> Unit)? = null,
-    onAction: (SchoolCenterUiAction) -> Unit = {}
+    onAction: (SchoolCenterUiAction) -> Unit = {},
+    extensionSlotContent: @Composable () -> Unit = {}
 ) {
     val query = state.query
     val selectedSchoolId = state.selectedSchoolId
@@ -221,6 +222,11 @@ internal fun SchoolCenterScreenContent(
                                     timeZone = selectedSchool.primaryCampus?.timeZone ?: ZoneId.of("Asia/Shanghai")
                                 )
                             }
+                        }
+                    }
+                    if (selectedSchool?.let { it.id == activeSession?.school?.id } == true) {
+                        item(key = "extension-campus-services") {
+                            extensionSlotContent()
                         }
                     }
                     if (onSelectSchool != null) {
@@ -724,6 +730,7 @@ private fun SchoolContributionCard(copyFeedback: String?, onAction: (SchoolCente
 }
 
 private fun verificationLabel(evidence: CapabilityEvidence?): String = when (evidence?.level) {
+    VerificationLevel.UNVERIFIED -> "尚未独立核验"
     VerificationLevel.SOURCE_CONFIRMED -> "源码已确认 · 学校待核验"
     VerificationLevel.MOCK_TESTED -> "协议测试通过 · 学校待核验"
     VerificationLevel.DEVICE_TESTED -> "设备已验证 · 学校待核验"

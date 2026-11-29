@@ -1,0 +1,69 @@
+{
+  "format": "dis-datapack/v1",
+  "packId": "example.procedures",
+  "schoolId": "example",
+  "kind": "procedure-guide",
+  "version": "2026.11.1",
+  "sources": [
+    {
+      "url": "https://example.org/campus/student-card",
+      "title": "示例大学校园卡补办公开指南",
+      "retrievedAt": "2026-11-01"
+    }
+  ],
+  "verifiedAt": "2026-11-01",
+  "reviewBy": "2027-05-01",
+  "maintainers": [
+    "github:example-maintainer"
+  ],
+  "verificationLevel": "UNVERIFIED",
+  "items": [
+    {
+      "id": "student-card-reissue",
+      "title": "校园卡补办（外部贡献示例）",
+      "summary": "示例大学的公开指南示例；该 fixture 只用于流水线自证，不代表真实学校数据。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://example.org/campus/student-card",
+            "title": "示例大学校园卡补办公开指南",
+            "retrievedAt": "2026-11-01"
+          }
+        ],
+        "verifiedAt": "2026-11-01",
+        "reviewBy": "2027-05-01",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "steps": [
+        {
+          "id": "prepare",
+          "title": "准备材料",
+          "instruction": "携带身份证明，前往校园卡服务窗口说明补办需求。",
+          "placeRef": "example/main/building/service-center",
+          "estimatedMinutes": 10
+        },
+        {
+          "id": "confirm",
+          "title": "确认办理",
+          "instruction": "核对身份信息并确认补办；具体收费与领取时间以现场公告为准。",
+          "placeRef": "example/main/building/service-center",
+          "estimatedMinutes": 15
+        }
+      ],
+      "materials": [
+        {
+          "name": "身份证明",
+          "required": true
+        }
+      ],
+      "placeRef": "example/main/building/service-center",
+      "contacts": [
+        {
+          "kind": "website",
+          "value": "https://example.org/campus/student-card",
+          "label": "公开指南"
+        }
+      ]
+    }
+  ]
+}

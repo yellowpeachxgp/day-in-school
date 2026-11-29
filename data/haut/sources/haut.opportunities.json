@@ -1,0 +1,663 @@
+{
+  "format": "dis-datapack/v1",
+  "packId": "haut.opportunities",
+  "schoolId": "haut",
+  "kind": "opportunity-catalog",
+  "version": "2026.11.28",
+  "sources": [
+    {
+      "url": "https://xgb.haut.edu.cn/info/1215/9187.htm",
+      "title": "河南工业大学国家奖学金管理办法",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://xgb.haut.edu.cn/info/1215/9188.htm",
+      "title": "河南工业大学国家励志奖学金管理办法",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://xgb.haut.edu.cn/info/1215/9189.htm",
+      "title": "河南工业大学国家助学金管理办法",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://xgb.haut.edu.cn/info/1215/9190.htm",
+      "title": "河南工业大学本专科学生奖学金评审办法",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://xgb.haut.edu.cn/info/1215/18183.htm",
+      "title": "河南工业大学研究生奖助学金管理办法",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://jwc.haut.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbtreeid=1103&wbnewsid=14321",
+      "title": "关于开展2026年大学生创新训练计划立项和结题验收的通知",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://jwc.haut.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbtreeid=1103&wbnewsid=14361",
+      "title": "关于开展2026年本科生科研训练（科教融汇）项目立项和结题验收的通知",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://jwc.haut.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbtreeid=1103&wbnewsid=14451",
+      "title": "关于举办河南工业大学第三届“讯飞杯”AI+创新应用大赛的通知",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://jwc.haut.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbtreeid=1103&wbnewsid=14411",
+      "title": "关于举办2026年全国大学生外语能力大赛河南赛区校内选拔赛的通知",
+      "retrievedAt": "2026-11-28"
+    },
+    {
+      "url": "https://jwc.haut.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbtreeid=1103&wbnewsid=14491",
+      "title": "关于举办第一届河南工业大学物理学术竞赛暨2026年中国大学生物理学术竞赛校级选拔赛的通知",
+      "retrievedAt": "2026-11-28"
+    }
+  ],
+  "verifiedAt": "2026-11-28",
+  "reviewBy": "2027-05-28",
+  "maintainers": [
+    "github:yellowpeachxgp"
+  ],
+  "verificationLevel": "UNVERIFIED",
+  "items": [
+    {
+      "id": "undergrad-national-scholarship",
+      "title": "本专科生国家奖学金",
+      "summary": "奖励特别优秀的二年级以上全日制在校本专科学生；公开办法标准为每生每年8000元，按学年评审。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://xgb.haut.edu.cn/info/1215/9187.htm",
+            "title": "河南工业大学国家奖学金管理办法",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "category": "scholarship",
+      "organizer": "河南工业大学学生资助管理中心",
+      "requirements": [
+        {
+          "id": "eligible-population",
+          "text": "纳入全国招生计划内、具有学校学籍并按时履行注册手续的二年级以上（含二年级）全日制在校本专科学生；超过基本修业年限者不再享受。",
+          "computable": false
+        },
+        {
+          "id": "basic-conduct",
+          "text": "具有中华人民共和国国籍，热爱祖国，遵守宪法法律和学校规章制度，诚实守信、道德品质优良。",
+          "computable": false
+        },
+        {
+          "id": "gpa-and-comprehensive-top10",
+          "text": "参评年度内平均学分绩点和综合测评排名均位于评选范围前10%以内（含10%）。",
+          "computable": false
+        },
+        {
+          "id": "no-failed-course",
+          "text": "参评年度内无任何不及格科目（含任选课）。",
+          "computable": true
+        },
+        {
+          "id": "exception-top30",
+          "text": "平均学分绩点未进前10%但达到前30%的学生，需在道德风尚、学术研究、学科竞赛、创新发明、社会实践、社会工作、体育竞赛、文艺展演等方面特别优秀并提交详细证明材料。",
+          "computable": false
+        }
+      ],
+      "materials": [
+        {
+          "name": "国家奖学金申请审批表",
+          "required": true
+        },
+        {
+          "name": "特别优秀表现详细证明材料",
+          "required": false,
+          "note": "仅未进入前10%但达到前30%的申请人需要"
+        }
+      ]
+    },
+    {
+      "id": "undergrad-national-endeavor-scholarship",
+      "title": "本专科生国家励志奖学金",
+      "summary": "奖励资助品学兼优的家庭经济困难二年级以上全日制在校本专科学生；公开办法标准为每生每年5000元。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://xgb.haut.edu.cn/info/1215/9188.htm",
+            "title": "河南工业大学国家励志奖学金管理办法",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "category": "scholarship",
+      "organizer": "河南工业大学学生资助管理中心",
+      "requirements": [
+        {
+          "id": "eligible-population",
+          "text": "纳入全国招生计划内、具有学校学籍并按时履行注册手续的二年级以上（含二年级）全日制在校本专科学生（含第二学士学位），且属于家庭经济困难学生。",
+          "computable": false
+        },
+        {
+          "id": "basic-conduct",
+          "text": "具有中华人民共和国国籍，热爱祖国，遵守宪法法律和学校规章制度，诚实守信、道德品质优良。",
+          "computable": false
+        },
+        {
+          "id": "gpa-and-comprehensive-top25",
+          "text": "评选年度内平均学分绩点和综合测评均位于评选范围前25%以内。",
+          "computable": false
+        },
+        {
+          "id": "no-failed-course",
+          "text": "评选年度内无任何不及格科目（含任选课）。",
+          "computable": true
+        },
+        {
+          "id": "hardship-simple",
+          "text": "家庭经济困难，生活俭朴。",
+          "computable": false
+        }
+      ],
+      "materials": [
+        {
+          "name": "国家励志奖学金申请审批表",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "undergrad-national-grant",
+      "title": "普通本专科生国家助学金",
+      "summary": "资助全日制在校本专科学生中家庭经济特别困难学生的生活费用；公开办法平均资助标准为每生每年3300元，可分档。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://xgb.haut.edu.cn/info/1215/9189.htm",
+            "title": "河南工业大学国家助学金管理办法",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "category": "grant",
+      "organizer": "河南工业大学学生资助管理中心",
+      "requirements": [
+        {
+          "id": "eligible-population",
+          "text": "纳入全国招生计划内、具备学校学籍并按时履行注册手续的全日制在校本专科学生（含第二学士学位，不含退役士兵学生）中的家庭经济特别困难学生。",
+          "computable": false
+        },
+        {
+          "id": "basic-conduct",
+          "text": "具有中华人民共和国国籍，热爱祖国，遵守宪法法律和学校规章制度，诚实守信、道德品质优良。",
+          "computable": false
+        },
+        {
+          "id": "hardship",
+          "text": "家庭经济困难，生活俭朴。",
+          "computable": false
+        },
+        {
+          "id": "annual-application",
+          "text": "国家助学金每学年评审一次；公开办法写明每年9月30日前学生向所在学院（书院）提出书面申请。",
+          "computable": false
+        }
+      ],
+      "materials": [
+        {
+          "name": "国家助学金申请审批表",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "undergrad-excellent-student-scholarship",
+      "title": "本专科优秀学生奖学金",
+      "summary": "学校设立的奖学金，用于奖励学习成绩优秀、综合素质全面的学生；名额和标准按当年校内资助资金预算方案执行。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://xgb.haut.edu.cn/info/1215/9190.htm",
+            "title": "河南工业大学本专科学生奖学金评审办法",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "category": "scholarship",
+      "organizer": "河南工业大学学生资助管理中心",
+      "requirements": [
+        {
+          "id": "eligible-population",
+          "text": "具备学校学籍并按时履行注册手续、品学兼优的全日制本专科学生；超过基本修业年限者不具备评审资格。",
+          "computable": false
+        },
+        {
+          "id": "second-year-or-above",
+          "text": "二年级及以上年级本专科学生方可申请。",
+          "computable": false
+        },
+        {
+          "id": "comprehensive-top20",
+          "text": "综合素质测评得分排序列本班前20%以内（含20%）。",
+          "computable": false
+        },
+        {
+          "id": "gpa-3",
+          "text": "学分平均绩点达到3.0及以上。",
+          "computable": true
+        },
+        {
+          "id": "no-failed-course",
+          "text": "评选上一学年无不及格科目（含任选课）。",
+          "computable": true
+        }
+      ],
+      "materials": []
+    },
+    {
+      "id": "undergrad-single-item-scholarship",
+      "title": "本专科单项奖学金",
+      "summary": "学校单项奖学金含学业奋进、精神文明、创新创业、竞赛优胜、社会工作等方向；实行申报制。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://xgb.haut.edu.cn/info/1215/9190.htm",
+            "title": "河南工业大学本专科学生奖学金评审办法",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "category": "scholarship",
+      "organizer": "河南工业大学学生资助管理中心",
+      "requirements": [
+        {
+          "id": "comprehensive-top50",
+          "text": "综合素质测评得分排序列本班前50%以内（含50%）。",
+          "computable": false
+        },
+        {
+          "id": "gpa-3",
+          "text": "学分平均绩点达到3.0及以上。",
+          "computable": true
+        },
+        {
+          "id": "achievement-direction",
+          "text": "申报成果或事迹需对应学业奋进、精神文明、创新创业、竞赛优胜、社会工作等单项方向；相同成果不能重复申报学校奖学金不同项目。",
+          "computable": false
+        },
+        {
+          "id": "no-double-reward",
+          "text": "已由学校其他职能部门或学院另发奖金的成果，不能再重复申报单项奖学金。",
+          "computable": false
+        }
+      ],
+      "materials": [
+        {
+          "name": "获奖证书、论文等支撑材料",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "graduate-national-scholarship",
+      "title": "研究生国家奖学金",
+      "summary": "奖励表现优异的全日制研究生；公开办法标准为博士每生每年30000元、硕士每生每年20000元，名额由上级下达。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://xgb.haut.edu.cn/info/1215/18183.htm",
+            "title": "河南工业大学研究生奖助学金管理办法",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "category": "scholarship",
+      "organizer": "河南工业大学学生资助管理中心",
+      "requirements": [
+        {
+          "id": "eligible-population",
+          "text": "纳入全国研究生招生计划、具有学校学籍并按时履行注册手续的全日制（全脱产学习）在校研究生；超过学制年限者不具备评审资格。",
+          "computable": false
+        },
+        {
+          "id": "basic-conduct",
+          "text": "具有中华人民共和国国籍，热爱祖国，遵守宪法法律和学校规章制度，诚实守信、道德品质优良、学术端正。",
+          "computable": false
+        },
+        {
+          "id": "academic-result",
+          "text": "申请国家奖学金所修课程平均成绩达到80分以上，单科成绩不低于70分，无不合格或重修记录。",
+          "computable": true
+        },
+        {
+          "id": "research-and-practice",
+          "text": "科研能力显著、发展潜力突出，有较高水平科研成果，成果第一署名单位须为河南工业大学，并在创新创业竞赛、学科竞赛、学术活动、社会实践等方面表现突出。",
+          "computable": false
+        }
+      ],
+      "materials": [
+        {
+          "name": "成绩单",
+          "required": true
+        },
+        {
+          "name": "获奖证书复印件等申请材料",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "graduate-national-grant",
+      "title": "研究生国家助学金",
+      "summary": "资助纳入全国研究生招生计划的全日制研究生（有固定工资收入者除外）基本生活支出；公开办法按月发放。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://xgb.haut.edu.cn/info/1215/18183.htm",
+            "title": "河南工业大学研究生奖助学金管理办法",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "category": "grant",
+      "organizer": "河南工业大学学生资助管理中心",
+      "requirements": [
+        {
+          "id": "eligible-population",
+          "text": "纳入全国研究生招生计划的全日制研究生，且有固定工资收入者除外。",
+          "computable": false
+        },
+        {
+          "id": "non-directed-and-files",
+          "text": "全日制非定向研究生适用；研究生档案和工资关系不转入学校者不享受国家助学金。",
+          "computable": false
+        },
+        {
+          "id": "basic-conduct",
+          "text": "具有中华人民共和国国籍，热爱祖国，遵守宪法法律和学校规章制度，诚实守信、道德品质优良、学术端正。",
+          "computable": false
+        }
+      ],
+      "materials": []
+    },
+    {
+      "id": "innovation-training-program",
+      "title": "大学生创新训练计划项目",
+      "summary": "校级大学生创新训练计划含创新训练、创业训练、创业实践项目；在校级基础上择优推荐国家级和省级项目。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://jwc.haut.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbtreeid=1103&wbnewsid=14321",
+            "title": "关于开展2026年大学生创新训练计划立项和结题验收的通知",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "category": "program",
+      "organizer": "河南工业大学教务处、学生处、团委、就业创业中心",
+      "requirements": [
+        {
+          "id": "project-leader",
+          "text": "项目负责人1人，须为学校在校本科生；往年已获得大创项目及本科生科研训练项目立项的项目负责人不得再主持申报。",
+          "computable": false
+        },
+        {
+          "id": "team-size",
+          "text": "每位学生作为负责人限主持1项（同时还可参与1项），作为成员最多同时参与2项；每个项目组人数不超过5人。",
+          "computable": false
+        },
+        {
+          "id": "mentors",
+          "text": "每个项目配备指导教师1—2名；每位指导教师本年度指导学生创新训练类项目合计不得超过2项。",
+          "computable": false
+        },
+        {
+          "id": "not-duplicated",
+          "text": "往年已获得大创项目及本科生科研训练项目立项的项目不得重复申报。",
+          "computable": false
+        },
+        {
+          "id": "completion-before-graduation",
+          "text": "原则上要求项目负责人在毕业前完成项目；项目研究周期一般为1年。",
+          "computable": false
+        }
+      ],
+      "materials": [
+        {
+          "name": "校级创新项目申报表或校级创业项目申报表",
+          "required": true
+        },
+        {
+          "name": "大学生创新训练计划项目申报详细信息汇总表",
+          "required": true
+        },
+        {
+          "name": "签字盖章后的申报汇总表纸质版",
+          "required": true
+        },
+        {
+          "name": "含指导教师签字、学院负责人签字、学院公章的申报表PDF",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "undergraduate-research-training",
+      "title": "本科生科研训练（科教融汇）项目",
+      "summary": "面向本科生的科研训练项目，强调科学性、创新性和实用性；2026年拟立项250项左右并给予经费资助。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://jwc.haut.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbtreeid=1103&wbnewsid=14361",
+            "title": "关于开展2026年本科生科研训练（科教融汇）项目立项和结题验收的通知",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "category": "program",
+      "organizer": "河南工业大学教务处、团委、就业创业中心",
+      "requirements": [
+        {
+          "id": "project-leader",
+          "text": "项目负责人仅限1人，须为学校全日制在校本科生；曾经获得过大创项目及科研训练项目立项的项目负责人不得再主持申报。",
+          "computable": false
+        },
+        {
+          "id": "team-size",
+          "text": "每位学生作为负责人限主持1项（同时还可参与1项），作为其他成员最多同时参与2项；每个项目组人数不超过5人（含负责人）。",
+          "computable": false
+        },
+        {
+          "id": "mentors",
+          "text": "每个项目须配备1—2名指导教师；指导教师指导在研学生创新训练类项目合计不得超过2项。",
+          "computable": false
+        },
+        {
+          "id": "topic-quality",
+          "text": "项目应结合学科前沿、社会需求和学生兴趣能力，具有科学性、创新性、实用性，研究目标明确且方案合理。",
+          "computable": false
+        },
+        {
+          "id": "completion-before-graduation",
+          "text": "项目研究期限为1—2年，原则上要求负责人在毕业前完成且不允许延期。",
+          "computable": false
+        }
+      ],
+      "materials": [
+        {
+          "name": "河南工业大学本科生科研训练（科教融汇）项目申报表",
+          "required": true
+        },
+        {
+          "name": "含指导教师签名、学院教学院长签名、学院公章的申报表PDF",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "xunfei-ai-innovation-contest",
+      "title": "“讯飞杯”AI+创新应用大赛",
+      "summary": "面向河南工业大学全体在校生，围绕AI+粮食、工业、城市、教育、医疗方向提交解决方案；设校级奖项。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://jwc.haut.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbtreeid=1103&wbnewsid=14451",
+            "title": "关于举办河南工业大学第三届“讯飞杯”AI+创新应用大赛的通知",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "category": "competition",
+      "organizer": "教务处、就业创业中心、校团委；人工智能与大数据学院与科大讯飞股份有限公司承办",
+      "requirements": [
+        {
+          "id": "eligible-population",
+          "text": "河南工业大学全体在校生可参赛。",
+          "computable": false
+        },
+        {
+          "id": "topic-fit",
+          "text": "参赛作品需运用人工智能等前沿技术，围绕粮食、工业、城市、教育、医疗及社会民生等领域现实挑战提出具备可行性与推广价值的解决方案。",
+          "computable": false
+        },
+        {
+          "id": "materials-deadline",
+          "text": "参赛队伍需按通知完成线上报名，并在规定时间前上传项目介绍PPT、项目策划书、项目视频等初赛材料。",
+          "computable": false
+        }
+      ],
+      "materials": [
+        {
+          "name": "项目介绍PPT",
+          "required": true,
+          "note": "通知建议控制在20页左右"
+        },
+        {
+          "name": "项目策划书",
+          "required": true,
+          "note": "通知建议不少于20页、10000字"
+        },
+        {
+          "name": "项目视频",
+          "required": true,
+          "note": "演示项目界面和功能，时长不超过7分钟"
+        },
+        {
+          "name": "项目源码、测试说明或部署说明",
+          "required": false,
+          "note": "可作为支撑评分材料"
+        }
+      ]
+    },
+    {
+      "id": "foreign-language-contest",
+      "title": "全国大学生外语能力大赛河南赛区校内选拔赛",
+      "summary": "“外研社·国才杯”“理解当代中国”全国大学生外语能力大赛校内选拔，设英语组、多语种组和国际中文组。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://jwc.haut.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbtreeid=1103&wbnewsid=14411",
+            "title": "关于举办2026年全国大学生外语能力大赛河南赛区校内选拔赛的通知",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "category": "competition",
+      "organizer": "河南工业大学教务处、外语学院",
+      "requirements": [
+        {
+          "id": "eligible-population",
+          "text": "河南工业大学全日制在校本科生、硕士研究生和外籍留学生；不同组别对中国籍/非中国籍和语种有差异要求。",
+          "computable": false
+        },
+        {
+          "id": "group-fit",
+          "text": "英语组面向全日制本科生、硕士研究生（含外籍留学生）；多语种组面向全日制本科生、硕士研究生（限中国籍学生）；国际中文组面向外籍留学生及进修生（限非中国籍学生）。",
+          "computable": false
+        },
+        {
+          "id": "registration",
+          "text": "按通知在对应分赛项报名截止前报名，并按专用QQ群通知查看比赛方式、时间和地点。",
+          "computable": false
+        }
+      ],
+      "materials": []
+    },
+    {
+      "id": "physics-cupt-school-selection",
+      "title": "中国大学生物理学术竞赛（CUPT）校级选拔",
+      "summary": "第一届河南工业大学物理学术竞赛暨CUPT校级选拔，面向2024级和2025级理工科专业学生。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://jwc.haut.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbtreeid=1103&wbnewsid=14491",
+            "title": "关于举办第一届河南工业大学物理学术竞赛暨2026年中国大学生物理学术竞赛校级选拔赛的通知",
+            "retrievedAt": "2026-11-28"
+          }
+        ],
+        "verifiedAt": "2026-11-28",
+        "reviewBy": "2027-05-28",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "category": "competition",
+      "organizer": "河南工业大学教务处、校团委、物理与新能源学院",
+      "applicationUrl": "https://docs.qq.com/form/page/DU3JCeXdNdHNrRHRL",
+      "requirements": [
+        {
+          "id": "eligible-population",
+          "text": "参赛人员需为河南工业大学2024级和2025级理工科专业学生。",
+          "computable": false
+        },
+        {
+          "id": "first-stage",
+          "text": "海选赛为个人赛，参赛者从CUPT 2026年17道题中任选其一，提交实验设计表，经专家评审选拔优秀参赛者。",
+          "computable": false
+        },
+        {
+          "id": "team-stage",
+          "text": "海选晋级者自行组队，每组3位同学，每位同学参与一个小组，对赛题开展理论分析与实验验证。",
+          "computable": false
+        }
+      ],
+      "materials": [
+        {
+          "name": "河南工业大学第一届大学生物理学术竞赛实验设计表",
+          "required": true
+        }
+      ]
+    }
+  ]
+}

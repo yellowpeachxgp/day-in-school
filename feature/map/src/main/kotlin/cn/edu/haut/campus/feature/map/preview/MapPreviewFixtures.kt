@@ -215,6 +215,7 @@ internal object MapPreviewFixtures {
     )
 
     fun baseState(): MapUiState = MapUiState(
+        dayReplayActive = false,
         activeSchool = SchoolDirectory.hautProfile(),
         preferences = AppPreferencesState(),
         mapProviderAvailable = true,

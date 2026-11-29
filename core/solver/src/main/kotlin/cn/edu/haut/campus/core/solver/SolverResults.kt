@@ -112,7 +112,8 @@ enum class UncertaintyKind {
     WEEKS,
     LOCATION,
     TRAVEL,
-    PROVENANCE
+    PROVENANCE,
+    CREDITS
 }
 
 data class SolverUncertainty(

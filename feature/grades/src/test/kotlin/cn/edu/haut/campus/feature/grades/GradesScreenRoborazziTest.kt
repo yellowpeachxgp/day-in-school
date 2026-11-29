@@ -39,6 +39,13 @@ class GradesScreenRoborazziTest {
     }
 
     @Test
+    fun termMismatchGolden() {
+        captureRoboImage {
+            GradesPreviewHarness(GradesPreviewFixtures.termMismatchContentState)
+        }
+    }
+
+    @Test
     fun partialGolden() {
         captureRoboImage {
             GradesPreviewHarness(GradesPreviewFixtures.stateFor(GradesScreenStatus.PARTIAL))

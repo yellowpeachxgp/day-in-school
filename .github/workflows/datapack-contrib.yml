@@ -1,0 +1,170 @@
+name: 数据包贡献流水线
+
+on:
+  push:
+    branches: ["main", "feat/**"]
+    paths:
+      - "data/**"
+      - "tools/datapack-contrib/**"
+      - ".github/workflows/datapack-contrib.yml"
+      - "CONTRIBUTING.md"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "data/**"
+      - "tools/datapack-contrib/**"
+      - ".github/workflows/datapack-contrib.yml"
+      - "CONTRIBUTING.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: datapack-contrib-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  schema-canonical:
+    name: Schema 校验与 canonical 一致性
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v7
+
+      - name: 配置 Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 运行语法、fixture 自证与真实数据校验
+        run: tools/datapack-contrib/run
+
+  diff-render:
+    name: 贡献差异渲染（人工核对视图）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: 检出源码（全量历史）
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 配置 Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 计算 diff 基线
+        id: range
+        run: |
+          set -Eeuo pipefail
+          BASE=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            BASE="${{ github.event.before }}"
+          fi
+          if [ -z "$BASE" ] || [[ "$BASE" =~ ^0+$ ]]; then
+            git fetch --no-tags --depth=1 origin main
+            BASE=$(git merge-base HEAD FETCH_HEAD)
+          else
+            git fetch --no-tags --depth=1 origin "$BASE" || true
+          fi
+          HEAD_SHA="${{ github.sha }}"
+          if [ -z "$HEAD_SHA" ]; then
+            HEAD_SHA=$(git rev-parse HEAD)
+          fi
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "head=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "diff range: $BASE..$HEAD_SHA"
+
+      - name: 渲染数据包差异
+        run: |
+          mkdir -p review-artifacts
+          node tools/datapack-contrib/render-diff.mjs \
+            --base "${{ steps.range.outputs.base }}" \
+            --head "${{ steps.range.outputs.head }}" \
+            --output review-artifacts/datapack-diff.md \
+            --summary-output review-artifacts/datapack-diff-summary.md
+          cat review-artifacts/datapack-diff-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传人工核对 artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: datapack-contribution-review
+          path: review-artifacts/*.md
+          if-no-files-found: warn
+          retention-days: 30
+
+  source-links:
+    name: 变更 source URL 可达性
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: schema-canonical
+    steps:
+      - name: 检出源码（全量历史）
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 配置 Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 找出本 diff 修改的 pretty source
+        id: changed
+        run: |
+          set -Eeuo pipefail
+          BASE=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            BASE="${{ github.event.before }}"
+          fi
+          if [ -z "$BASE" ] || [[ "$BASE" =~ ^0+$ ]]; then
+            git fetch --no-tags --depth=1 origin main
+            BASE=$(git merge-base HEAD FETCH_HEAD)
+          else
+            git fetch --no-tags --depth=1 origin "$BASE" || true
+          fi
+          HEAD_SHA="${{ github.sha }}"
+          if [ -z "$HEAD_SHA" ]; then
+            HEAD_SHA=$(git rev-parse HEAD)
+          fi
+          : > changed-sources.txt
+          while IFS= read -r file; do
+            if [ -f "$file" ]; then
+              printf '%s\n' "$file" >> changed-sources.txt
+            fi
+          done < <(git diff --name-only "$BASE" "$HEAD_SHA" -- data | grep -E '^data/[^/]+/sources/[^/]+\.json$' | sort -u)
+          count=$(wc -l < changed-sources.txt | tr -d ' ')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "head=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          cat changed-sources.txt
+
+      - name: 检查变更 source 中引用的公开 URL
+        if: steps.changed.outputs.count != '0'
+        run: |
+          mkdir -p review-artifacts
+          node tools/datapack-contrib/check-links.mjs \
+            --files-from changed-sources.txt \
+            --json-output review-artifacts/link-results.json
+
+      - name: 记录未变更时的跳过原因
+        if: steps.changed.outputs.count == '0'
+        run: echo '本 diff 未修改 data/*/sources/*.json；链接检查按变更范围跳过。' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传链接检查结果
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: datapack-link-check
+          path: |
+            changed-sources.txt
+            review-artifacts/link-results.json
+          if-no-files-found: warn
+          retention-days: 30
