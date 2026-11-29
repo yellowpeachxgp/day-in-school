@@ -10,8 +10,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.semantics.SemanticsActions
 import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
 import cn.edu.haut.campus.core.community.CommunityClient
 import cn.edu.haut.campus.core.community.CommunityFeatureGate
@@ -72,8 +73,9 @@ class FacilityRadarTimerRouteTest {
         assertNotEquals(first.dueAt, alarms().single().dueAt)
 
         click("完成")
-        compose.waitUntil(10_000L) { alarms().isEmpty() }
+        waitForText("计时已完成")
         assertEquals(FacilityTimerStatus.COMPLETED, runBlocking { stores.timers.read() }.single().status)
+        assertTrue(alarms().isEmpty())
     }
 
     @Test
@@ -103,7 +105,7 @@ class FacilityRadarTimerRouteTest {
 
     private fun click(text: String) {
         waitForText(text)
-        compose.onNodeWithText(text).performScrollTo().performClick()
+        compose.onNodeWithText(text).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick) { it() }
     }
 
     private fun showRoute(onOpenSettings: () -> Unit = {}) {

@@ -138,6 +138,25 @@ class FacilityTimerRemindersTest {
     }
 
     @Test
+    fun completingBeforeDueCancelsAScheduledAlarmAcrossRestore() = runBlocking {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val reminders = FacilityTimerReminders(app, clock)
+        reminders.sync(account) { listOf(timer()) }
+        val original = alarms().single()
+
+        reminders.sync(account) { previous ->
+            previous.map { it.copy(status = FacilityTimerStatus.COMPLETED, completedAtEpochMs = clock.millis()) }
+        }
+        assertTrue(alarms().isEmpty())
+        val restarted = FacilityTimerReminders(app, clock)
+        restarted.sync(account)
+        clock.now = Instant.ofEpochMilli(original.dueAt)
+        restarted.fire(original)
+        assertTrue(alarms().isEmpty())
+        assertTrue(notificationManager.activeNotifications.isEmpty())
+    }
+
+    @Test
     fun oldFileTimersRemainLocalWithoutSchedulingUntilExplicitlyEdited() = runBlocking {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val old = timer().copy(reminder = FacilityTimerReminder.NONE)

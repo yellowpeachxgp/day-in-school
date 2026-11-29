@@ -1,6 +1,10 @@
 package cn.edu.haut.campus.feature.facilityradar.preview
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
 import cn.edu.haut.campus.feature.facilityradar.FacilityReminderAvailability
@@ -164,7 +168,9 @@ internal fun FacilityRadarPreviewHarness(state: FacilityRadarUiState) {
         dynamicColor = false,
         themePaletteKey = "HAUT_BLUE",
     ) {
-        FacilityRadarScreen(state = state, onAction = {})
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            FacilityRadarScreen(state = state, onAction = {})
+        }
     }
 }
 
