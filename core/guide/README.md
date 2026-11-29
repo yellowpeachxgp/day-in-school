@@ -33,7 +33,7 @@ procedure 进度只保存答案、已完成步骤、同一 artifact 内的材料
 - procedure 计划时长使用整数 `durationMicros` 无损编码；非正、溢出或不能精确到微秒的时长在模型/codec 边界拒绝，不再用 `Duration.seconds` 截断；
 - procedure 答案值按 datapack schema 视为不透明字符串（1..80 个 Unicode code point），不套用 ID token 的空白/控制字符规则；
 - procedure 与 opportunity 都按 `(scope, packId, itemId)` 隔离；
-- procedure 材料用同一 artifact 内的下标记录完成时间和用户本地备注；空材料进度仍保持 v1 旧形状，非空时写入白名单可选字段，旧读取器会明确拒绝而不是静默丢弃；
+- procedure 的 v1 基础记录保留旧字段集合，覆盖答案、步骤和计划时间。材料状态留在逻辑快照中，由 Android store 按同一 artifact 的下标另存；
 - opportunity 材料用同一 artifact 内的下标记录完成时间，包变化后整份进度拒绝恢复。
 
 ## 资格判断三态

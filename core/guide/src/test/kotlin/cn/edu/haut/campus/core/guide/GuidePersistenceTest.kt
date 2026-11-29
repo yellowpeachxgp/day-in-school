@@ -33,7 +33,7 @@ class GuidePersistenceTest {
     }
 
     @Test
-    fun procedure_snapshot_codec_roundtrip_preserves_material_completion_and_notes() {
+    fun procedure_base_codec_keeps_legacy_bytes_when_material_progress_exists() {
         val snapshot = ProcedureRunSnapshot(
             scope = GuideTestFixtures.scope,
             packId = "haut.procedures",
@@ -47,12 +47,11 @@ class GuidePersistenceTest {
             revision = 3
         )
 
+        val base = snapshot.copy(completedMaterials = emptyMap(), materialNotes = emptyMap())
         val encoded = GuideProgressCodec.encodeProcedureRun(snapshot)
-        val decoded = GuideProgressCodec.decodeProcedureRun(encoded)
 
-        assertEquals(snapshot, decoded)
-        assertTrue(encoded.contains("\"completedMaterials\""))
-        assertTrue(encoded.contains("\"materialNotes\""))
+        assertEquals(GuideProgressCodec.encodeProcedureRun(base), encoded)
+        assertEquals(base, GuideProgressCodec.decodeProcedureRun(encoded))
     }
 
     @Test
