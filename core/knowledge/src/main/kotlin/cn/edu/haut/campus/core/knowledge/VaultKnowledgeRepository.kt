@@ -159,9 +159,12 @@ class VaultKnowledgeRepository internal constructor(
 
     override suspend fun readMaterialContent(scope: SchoolAccountScope, materialId: String): ByteArray? {
         val material = getMaterial(scope, materialId) ?: return null
-        return blobStore.get(material.contentBlobId, scope)
+        val bytes = blobStore.get(material.contentBlobId, scope)
             ?.takeIf { it.ref.sha256 == material.contentSha256 }
-            ?.content()
+            ?.content() ?: return null
+        if (sha256Hex(bytes) == material.contentSha256) return bytes
+        bytes.fill(0)
+        return null
     }
 
     override suspend fun listMaterials(scope: SchoolAccountScope, courseId: String?, teachingWeek: Int?): List<CourseMaterial> {
