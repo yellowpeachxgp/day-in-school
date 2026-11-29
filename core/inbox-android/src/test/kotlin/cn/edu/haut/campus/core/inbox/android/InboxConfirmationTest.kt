@@ -55,7 +55,10 @@ class InboxConfirmationTest {
         val context = RuntimeEnvironment.getApplication()
         VaultRuntimeInstaller.install()
         InboxRuntime.deactivateCurrent()
-        val active = AccountSessionCoordinator.getInstance(context).initialize()
+        val sessions = AccountSessionCoordinator.getInstance(context)
+        val initial = sessions.initialize()
+        val profile = sessions.createOfflineProfile(initial.school, "收件箱回归")
+        val active = sessions.switchProfile(profile.id)
         return Fixture(active, InboxRuntime.bind(context, active))
     }
 
