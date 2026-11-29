@@ -22,7 +22,6 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -227,12 +226,12 @@ class InboxIngestServiceTest {
         val service = newService()
         service.ingestText("高等数学2026-11-27第3-4节停课", InboxOrigin.SHARE_SHEET)
         val store = RoomInboxStore(database, scope)
-        val items = store.observeItems().first()
+        val items = store.getItemsSnapshot()
         assertEquals(1, items.size)
 
         val otherScope = scope.copy(accountId = AccountId("someone-else"))
         val otherStore = RoomInboxStore(database, otherScope)
-        assertEquals(0, otherStore.observeItems().first().size)
+        assertEquals(0, otherStore.getItemsSnapshot().size)
         Unit
     }
 }

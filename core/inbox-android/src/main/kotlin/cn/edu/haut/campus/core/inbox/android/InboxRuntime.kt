@@ -27,6 +27,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 /**
  * 当前账号的收件箱运行时组合根：Room store、blob 存取、OCR/PDF 抽取适配、
@@ -65,6 +66,15 @@ class InboxRuntime private constructor(
         combine(sessions.states, wipeState, sessionGuard.configuredAccessChanges) { _, wipe, configured ->
             wipe.generation.takeIf { configured && isCurrent(it) && isConfiguredForShare(it) == true }
         }.distinctUntilChanged()
+
+    /** 每次查询都持有同一 Profile 的短读取许可，订阅本身不持锁。 */
+    fun observeItems(generation: Long) = store.observeItemChanges().map {
+        withCurrentSession(generation) { store.getItemsSnapshot() }
+    }
+
+    fun observeProposals(itemId: String, generation: Long) = store.observeProposalChanges().map {
+        withCurrentSession(generation) { store.getProposals(itemId) }
+    }
 
     suspend fun awaitRevocation(generation: Long) {
         combine(sessions.states, wipeState) { _, _ -> !isCurrent(generation) }.first { it }

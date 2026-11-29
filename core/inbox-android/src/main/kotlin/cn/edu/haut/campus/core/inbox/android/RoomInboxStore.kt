@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.inbox.android
 
+import androidx.room.InvalidationTracker
 import androidx.room.withTransaction
 import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.database.InboxItemEntity
@@ -16,8 +17,12 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.model.json.JsonValue
 import java.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
 
 /** 解码后的候选视图：entity 承载状态与持久化元数据，action 是完整往返重建的提案。 */
 data class InboxProposalView(
@@ -36,8 +41,25 @@ class RoomInboxStore(
 ) {
     private val dao = database.inboxDao()
 
-    fun observeItems(): Flow<List<InboxItemEntity>> =
-        dao.observeItems().map { rows -> rows.filter { it.inScope() } }
+    internal fun observeItemChanges(): Flow<Unit> = observeChanges("inbox_items")
+
+    internal fun observeProposalChanges(): Flow<Unit> = observeChanges("inbox_proposals")
+
+    // Room 仅发失效信号；订阅和重发都不会在授权之外执行条目或候选查询。
+    private fun observeChanges(table: String): Flow<Unit> = callbackFlow {
+        val tracker = database.invalidationTracker
+        val observer = object : InvalidationTracker.Observer(table) {
+            override fun onInvalidated(tables: Set<String>) {
+                trySend(Unit)
+            }
+        }
+        tracker.addObserver(observer)
+        trySend(Unit)
+        awaitClose { tracker.removeObserver(observer) }
+    }.conflate().flowOn(Dispatchers.IO)
+
+    internal suspend fun getItemsSnapshot(): List<InboxItemEntity> =
+        dao.getItemsSnapshot().filter { it.inScope() }
 
     suspend fun getItem(itemId: String): InboxItemEntity? = dao.getItem(itemId)?.takeIf { it.inScope() }
 
@@ -63,9 +85,6 @@ class RoomInboxStore(
 
     suspend fun getProposals(itemId: String): List<InboxProposalView> =
         dao.getProposalsForItem(itemId).filter { it.inScope() }.mapNotNull { decodeProposal(it) }
-
-    fun observeProposals(itemId: String): Flow<List<InboxProposalView>> =
-        dao.observeProposalsForItem(itemId).map { rows -> rows.filter { it.inScope() }.mapNotNull { decodeProposal(it) } }
 
     suspend fun insertProposal(entity: InboxProposalEntity) {
         require(entity.scopeMatches()) { "只能写入本 scope 的收件箱候选" }

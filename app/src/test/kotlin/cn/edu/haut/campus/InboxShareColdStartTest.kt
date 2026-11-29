@@ -7,6 +7,8 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.Room
@@ -19,12 +21,15 @@ import cn.edu.haut.campus.core.database.ActiveProfileEntity
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.GlobalProfileRegistry
+import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.database.InboxItemEntity
 import cn.edu.haut.campus.core.database.ProfileDataWipePhase
 import cn.edu.haut.campus.core.database.inboxDatabase
 import cn.edu.haut.campus.core.database.inboxScope
 import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.inbox.InboxOrigin
 import cn.edu.haut.campus.core.inbox.android.InboxIngestOutcome
+import cn.edu.haut.campus.core.inbox.android.InboxProposalView
 import cn.edu.haut.campus.core.inbox.android.InboxRuntime
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.SchoolProfile
@@ -41,9 +46,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeout
@@ -68,6 +76,8 @@ import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.time.DayOfWeek
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executor
 
 /** 阻止清单中的 Application 在测试种入注册库之前启动。 */
 class InboxColdStartHostApplication : Application(), Configuration.Provider {
@@ -392,7 +402,8 @@ class InboxShareColdStartTest {
 
     @Test
     fun ordinaryInboxClosesOpenPreviewBeforeRoomWipeAndAfterFailedRestart() {
-        val active = configuredOfflineSession()
+        val recorder = InboxSelectRecorder()
+        val active = configuredOfflineSession(recorder)
         seedOrdinaryNotice(active, OLD_NOTICE)
         val database = active.repository.inboxDatabase
         val item = await(background.async { database.inboxDao().getItemsSnapshot().single() })
@@ -416,24 +427,12 @@ class InboxShareColdStartTest {
                     ShadowDialog.getLatestDialog()?.isShowing == true
                 }
                 val dialog = checkNotNull(ShadowDialog.getLatestDialog())
-
-                val roomLock = lockWiper(active, "bookingPlanStateMutex")
-                val wipe = background.async { runCatching { wiper.wipeAllPersonalData() } }
-                try {
-                    waitUntil("擦除已开始但尚未清除 Room") { wiper.wipeState.value.phase == ProfileDataWipePhase.WIPING }
+                assertTrue(failWipeWithRetainedCollectors(active, item, recorder) {
                     assertOrdinaryInboxClosed(route)
                     assertFalse(dialog.isShowing)
                     assertEquals(1, inboxCount(active))
                     assertEquals(1, originalCount(active))
-                    // 只改合成摘要，制造 Room 迟到的列表失效通知。
-                    assertEquals(1, await(background.async {
-                        database.inboxDao().updateItemExtraction(item.id, item.extractionBlobId, LATE_NOTICE, 1)
-                    }))
-                    assertOrdinaryInboxClosed(route)
-                } finally {
-                    roomLock.unlock()
-                }
-                assertTrue(await(wipe).isFailure)
+                }.isFailure)
                 assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
                 assertOrdinaryInboxClosed(route)
             }
@@ -462,6 +461,68 @@ class InboxShareColdStartTest {
             route.requireText(NEW_NOTICE, 10_000)
             route.requireNoText(OLD_NOTICE)
             route.requireNoText(LATE_NOTICE)
+            assertTrue(route.clickText(NEW_NOTICE))
+            route.requireText("新建日程", 10_000)
+        }
+    }
+
+    private fun failWipeWithRetainedCollectors(
+        active: ActiveSession,
+        item: InboxItemEntity,
+        recorder: InboxSelectRecorder,
+        assertClosed: () -> Unit
+    ): Result<Unit> {
+        val runtime = checkNotNull(InboxRuntime.current(active))
+        val wiper = active.repository.profileDataWiper
+        val generation = wiper.wipeState.value.generation
+        recorder.isWiping = { wiper.wipeState.value.phase == ProfileDataWipePhase.WIPING }
+        val items = Channel<List<InboxItemEntity>?>(Channel.UNLIMITED)
+        val proposals = Channel<List<InboxProposalView>?>(Channel.UNLIMITED)
+        // 独立保留生产读取流，刻意不接收 ViewModel 的取消，以验证 SQL 边界本身。
+        val listCollector = background.launch { runtime.observeItems(generation).collect { items.send(it) } }
+        val proposalCollector = background.launch {
+            runtime.observeProposals(item.id, generation).collect { proposals.send(it) }
+        }
+        try {
+            assertEquals(item.id, checkNotNull(await(background.async { items.receive() })).single().id)
+            val proposal = checkNotNull(await(background.async { proposals.receive() })).single()
+            val confirmation = await(background.async { runtime.applier.previewForProposal(proposal, emptyMap()) })
+            val before = recorder.counts(wiping = false)
+            assertTrue(before.first > 0 && before.second > 0)
+
+            val roomLock = lockWiper(active, "bookingPlanStateMutex")
+            val wipe = background.async { runCatching { wiper.wipeAllPersonalData() } }
+            try {
+                await(background.async { withTimeout(10_000) { wiper.configuredAccessChanges.first { !it } } })
+                assertEquals(ProfileDataWipePhase.WIPING, wiper.wipeState.value.phase)
+                val dao = active.repository.inboxDatabase.inboxDao()
+                // 写入合成夹具，确定两张表都发出真实失效信号，而旧 Collector 仍在线。
+                await(background.async {
+                    assertEquals(1, dao.updateItemExtraction(item.id, item.extractionBlobId, LATE_NOTICE, 1))
+                    dao.upsertProposal(proposal.entity.copy(updatedAtEpochMs = proposal.entity.updatedAtEpochMs + 1))
+                    withTimeout(10_000) {
+                        items.receiveAsFlow().first { it == null }
+                        proposals.receiveAsFlow().first { it == null }
+                    }
+                })
+                assertTrue(listCollector.isActive && proposalCollector.isActive)
+                assertEquals("session-changed", await(background.async {
+                    runtime.applier.applyConfirmed(confirmation, generation)
+                }).errorKind)
+                assertEquals(InboxIngestOutcome.Rejected("session-changed"), await(background.async {
+                    runtime.ingestText("合成擦除前的旧分享", InboxOrigin.SHARE_SHEET) { runtime.isCurrent(generation) }
+                }))
+                assertClosed()
+                assertEquals("WIPING 期间条目与候选取行 SELECT", 0 to 0, recorder.counts(wiping = true))
+            } finally {
+                roomLock.unlock()
+            }
+            return await(wipe)
+        } finally {
+            await(background.async {
+                listCollector.cancelAndJoin()
+                proposalCollector.cancelAndJoin()
+            })
         }
     }
 
@@ -525,12 +586,50 @@ class InboxShareColdStartTest {
         assertTrue(result is InboxIngestOutcome.Created)
     }
 
-    private fun configuredOfflineSession(): ActiveSession {
+    private fun configuredOfflineSession(recorder: InboxSelectRecorder? = null): ActiveSession {
         val initial = restoreWithoutShare()
         return await(background.async {
             val profile = sessions.createOfflineProfile(initial.school, "合成擦除测试身份")
+            if (recorder != null) installRecordedRoom(profile.id, recorder)
             sessions.switchProfile(profile.id)
         }).also { assertTrue(hasCompletedOnboarding(it)) }
+    }
+
+    private suspend fun installRecordedRoom(profileId: String, recorder: InboxSelectRecorder) {
+        val registry = ReflectionHelpers.getField<GlobalProfileRegistry>(sessions, "registry")
+        val profile = checkNotNull(registry.profiles().profile(profileId))
+        val database = Room.databaseBuilder(app, HautDatabase::class.java, profile.databaseName)
+            .setQueryCallback({ sql, _ -> recorder.record(sql) }, Executor { it.run() })
+            .build()
+        val preferences = PreferenceDataStoreFactory.create(
+            produceFile = { app.preferencesDataStoreFile(profile.preferencesName) }
+        )
+        // 只给尚未打开的合成 Profile 安装 Room 查询记录器；会话、擦除和重启走生产实现。
+        val constructor = CampusRepository::class.java.declaredConstructors.single { it.parameterCount == 6 }
+        val repository = constructor.newInstance(app, database, preferences, profile, null, null) as CampusRepository
+        val factory = ReflectionHelpers.getField<Any>(sessions, "factory")
+        val repositories = ReflectionHelpers.getField<MutableMap<String, CampusRepository>>(factory, "repositories")
+        check(repositories.putIfAbsent(profileId, repository) == null)
+    }
+
+    private class InboxSelectRecorder {
+        private val tables = Regex("""\bFROM\s+[`"]?(inbox_items|inbox_proposals)\b""", RegexOption.IGNORE_CASE)
+        private val queries = ConcurrentLinkedQueue<Pair<String, Boolean>>()
+        @Volatile var isWiping: () -> Boolean = { false }
+
+        fun record(sql: String) {
+            val statement = sql.trimStart()
+            // 残留数量由夹具另行断言，只记录应用读取条目或候选内容的 SELECT。
+            if (!statement.startsWith("SELECT ", ignoreCase = true) ||
+                statement.startsWith("SELECT COUNT(", ignoreCase = true)
+            ) return
+            val table = tables.find(statement)?.groupValues?.get(1)?.lowercase() ?: return
+            queries.add(table to isWiping())
+        }
+
+        fun counts(wiping: Boolean): Pair<Int, Int> =
+            queries.count { it == ("inbox_items" to wiping) } to
+                queries.count { it == ("inbox_proposals" to wiping) }
     }
 
     private fun seedShare(active: ActiveSession) {

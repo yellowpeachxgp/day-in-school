@@ -9,7 +9,6 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import kotlinx.coroutines.flow.Flow
 
 /** W2-05 收件箱原始导入行；原文二进制本体只放 blob_store，本表保留可回溯引用与解析状态。 */
 @Entity(
@@ -86,9 +85,6 @@ interface InboxDao {
     suspend fun getItemByContentHash(contentHash: String): InboxItemEntity?
 
     @Query("SELECT * FROM inbox_items ORDER BY receivedAtEpochMs DESC, id ASC")
-    fun observeItems(): Flow<List<InboxItemEntity>>
-
-    @Query("SELECT * FROM inbox_items ORDER BY receivedAtEpochMs DESC, id ASC")
     suspend fun getItemsSnapshot(): List<InboxItemEntity>
 
     @Query("UPDATE inbox_items SET status = :status, parserError = :parserError, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :itemId")
@@ -123,9 +119,6 @@ interface InboxDao {
 
     @Query("SELECT * FROM inbox_proposals WHERE inboxItemId = :itemId ORDER BY createdAtEpochMs ASC, id ASC")
     suspend fun getProposalsForItem(itemId: String): List<InboxProposalEntity>
-
-    @Query("SELECT * FROM inbox_proposals WHERE inboxItemId = :itemId ORDER BY createdAtEpochMs ASC, id ASC")
-    fun observeProposalsForItem(itemId: String): Flow<List<InboxProposalEntity>>
 
     @Query("SELECT * FROM inbox_proposals WHERE fingerprint = :fingerprint ORDER BY updatedAtEpochMs DESC, id ASC")
     suspend fun getProposalsByFingerprint(fingerprint: String): List<InboxProposalEntity>

@@ -122,7 +122,8 @@ class InboxViewModel(
         itemsJob?.cancel()
         itemsJob = grant.scope.launch {
             try {
-                store.observeItems().collectLatest { rows ->
+                runtime.observeItems(grant.generation).collectLatest { rows ->
+                    if (rows == null) return@collectLatest
                     val models = rows.map { row ->
                         val proposals = runtime.withCurrentSession(grant.generation) {
                             try {
@@ -288,8 +289,9 @@ class InboxViewModel(
     private fun observeProposals(grant: Access, itemId: String) {
         proposalsJob?.cancel()
         proposalsJob = grant.scope.launch {
-            combine(store.observeProposals(itemId), edits) { views, edits -> views to edits }
+            combine(runtime.observeProposals(itemId, grant.generation), edits) { views, edits -> views to edits }
                 .collectLatest { (views, input) ->
+                    if (views == null) return@collectLatest
                     val models = views.map {
                         runtime.withCurrentSession(grant.generation) { toUiModel(it, input[it.entity.id].orEmpty()) }
                             ?: return@collectLatest
