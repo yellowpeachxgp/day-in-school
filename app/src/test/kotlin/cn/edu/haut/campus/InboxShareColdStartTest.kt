@@ -44,6 +44,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -54,6 +55,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -491,11 +493,39 @@ class InboxShareColdStartTest {
             val before = recorder.counts(wiping = false)
             assertTrue(before.first > 0 && before.second > 0)
 
-            val roomLock = lockWiper(active, "bookingPlanStateMutex")
-            val wipe = background.async { runCatching { wiper.wipeAllPersonalData() } }
+            val beforeRoom = CompletableDeferred<Unit>()
+            val resumeWipe = CompletableDeferred<Unit>()
+            // 生产擦除在 WIPING 持久化后才调用此钩子，Room 清理仍在钩子之后。
+            wiper.registerBeforeWipeHook("test_inbox_before_room_wipe") {
+                beforeRoom.complete(Unit)
+                resumeWipe.await()
+            }
+            val wipe = background.async(start = CoroutineStart.UNDISPATCHED) {
+                runCatching { wiper.wipeAllPersonalData() }
+            }
             try {
-                await(background.async { withTimeout(10_000) { wiper.configuredAccessChanges.first { !it } } })
+                val configured = await(background.async {
+                    try {
+                        withTimeout(10_000) {
+                            select<Unit> {
+                                beforeRoom.onAwait { }
+                                wipe.onAwait {
+                                    throw AssertionError("擦除在持久化暂停点前结束", it.exceptionOrNull())
+                                }
+                            }
+                            wiper.configuredAccessChanges.first()
+                        }
+                    } catch (timeout: TimeoutCancellationException) {
+                        throw AssertionError(
+                            "等待擦除暂停超时，阶段=${wiper.wipeState.value.phase}，已到达暂停点=${beforeRoom.isCompleted}",
+                            timeout
+                        )
+                    }
+                })
+                assertFalse(configured)
+                assertTrue(hasCompletedOnboarding(active))
                 assertEquals(ProfileDataWipePhase.WIPING, wiper.wipeState.value.phase)
+                assertEquals(generation + 1, wiper.wipeState.value.generation)
                 val dao = active.repository.inboxDatabase.inboxDao()
                 // 写入合成夹具，确定两张表都发出真实失效信号，而旧 Collector 仍在线。
                 await(background.async {
@@ -516,7 +546,7 @@ class InboxShareColdStartTest {
                 assertClosed()
                 assertEquals("WIPING 期间条目与候选取行 SELECT", 0 to 0, recorder.counts(wiping = true))
             } finally {
-                roomLock.unlock()
+                resumeWipe.complete(Unit)
             }
             return await(wipe)
         } finally {
