@@ -17,16 +17,26 @@ import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
 import cn.edu.haut.campus.feature.settings.library.seat.state.BookingSubmissionIdentity
+import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatLoginResult
+import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatPlanScope
+import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatPlanSnapshot
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiAction
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiState
 import cn.edu.haut.campus.feature.settings.state.ProfileSessionScopedViewModel
 import java.time.LocalDate
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 
 /** 图书馆选座状态 holder：聚合偏好/计划/云身份，并委托全部既有座位动作。 */
+@OptIn(ExperimentalCoroutinesApi::class)
 class LibrarySeatViewModel(
     private val repository: CampusRepository,
     sessionStates: StateFlow<AccountSessionState>
@@ -35,12 +45,25 @@ class LibrarySeatViewModel(
     val uiState: StateFlow<LibrarySeatUiState> = mutableUiState.asStateFlow()
 
     init {
-        launchSessionCollect(repository.librarySeatRepository.sessionOwners) { owner ->
-            mutableUiState.update { it.copy(schoolSessionOwner = owner) }
+        val scopes = combine(
+            repository.librarySeatRepository.sessionOwners,
+            repository.campusServicesRepository.preferencesFlow,
+        ) { owner, prefs -> LibrarySeatPlanScope.from(owner, prefs) }.distinctUntilChanged()
+        launchSessionCollect(scopes.flatMapLatest { scope ->
+            flow {
+                emit(LibrarySeatUiState(planScope = scope))
+                if (scope != null) {
+                    repository.libraryBookingPlanRepository.observeLibrarySeatPagePlans(scope.schoolOwner).collect { plans ->
+                        emit(LibrarySeatUiState(
+                            planScope = scope,
+                            planSnapshot = plans?.let { LibrarySeatPlanSnapshot(scope, it) }
+                        ))
+                    }
+                }
+            }
+        }.buffer(0)) { state ->
+            mutableUiState.value = state
         }
-        launchSessionCollect(repository.campusServicesRepository.preferencesFlow) { value -> mutableUiState.update { it.copy(prefs = value) } }
-        launchSessionCollect(repository.libraryBookingPlanRepository.libraryBookingPlansFlow) { value -> mutableUiState.update { it.copy(bookingPlans = value) } }
-        launchSessionCollect(repository.cloudIdentityRepository.cloudIdentityBindingFlow) { value -> mutableUiState.update { it.copy(cloudBinding = value) } }
     }
 
     override suspend fun clearLibrarySeatSession() = repository.librarySeatRepository.clearLibrarySeatSession()
@@ -49,8 +72,20 @@ class LibrarySeatViewModel(
     override suspend fun ensureLibrarySeatSession(forceRefresh: Boolean): LibrarySeatSessionState = repository.librarySeatRepository.ensureLibrarySeatSession(forceRefresh)
     override suspend fun executeLibrarySeatAction(action: LibrarySeatActionType, bookingId: Long?): Result<LibrarySeatActionOutcome> =
         repository.librarySeatRepository.executeLibrarySeatAction(action, bookingId)
-    override suspend fun saveLibrarySeatCredentialsAndLogin(studentId: String, passwordPlain: String): LibrarySeatSessionState =
-        repository.librarySeatRepository.saveLibrarySeatCredentialsAndLogin(studentId, passwordPlain)
+    override suspend fun saveLibrarySeatCredentialsAndLogin(studentId: String, passwordPlain: String): LibrarySeatLoginResult {
+        val seats = repository.librarySeatRepository
+        val previousOwner = seats.sessionOwners.first()
+        val session = seats.saveLibrarySeatCredentialsAndLogin(studentId, passwordPlain)
+        val authenticatedOwner = (session as? LibrarySeatSessionState.Authenticated)?.snapshot?.owner
+        val confirmedOwner = seats.sessionOwners.first()?.takeIf { owner ->
+            isSessionValidForEmission() &&
+                owner.profileId == repository.profileId && owner.schoolId == repository.schoolId &&
+                owner.sessionGeneration == repository.sessionGeneration && owner.studentNo == studentId.trim() &&
+                owner.credentialAccountId != previousOwner?.credentialAccountId &&
+                (session !is LibrarySeatSessionState.Authenticated || owner == authenticatedOwner)
+        }
+        return LibrarySeatLoginResult(confirmedOwner, session)
+    }
     override suspend fun snapshotBookingSubmissionIdentity(): BookingSubmissionIdentity = repository.libraryBookingPlanRepository.snapshotBookingSubmissionIdentity()
     override suspend fun createDualEngineBookingPlan(
         executionMode: BookingExecutionMode,

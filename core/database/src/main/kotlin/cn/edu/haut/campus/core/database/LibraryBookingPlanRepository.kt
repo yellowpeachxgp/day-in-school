@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.DualEngineReservationPlanner
 import cn.edu.haut.campus.core.campusservices.HautLibrarySeatAuthClient
 import cn.edu.haut.campus.core.campusservices.LibraryBookingSchoolWindow
+import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionOwner
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import java.time.LocalDate
 import java.util.UUID
@@ -131,6 +132,29 @@ class LibraryBookingPlanRepository internal constructor(
                 )
             }
         }
+
+    /** 预约页每次换绑重新查询。只有相同身份下的空列表才代表当前没有计划。 */
+    fun observeLibrarySeatPagePlans(
+        expectedOwner: LibrarySeatSessionOwner?
+    ): Flow<LibrarySeatPagePlans?> = combine(
+        cloudAndParcelDao.observeLibraryBookingPlans(),
+        cloudAndParcelDao.observeCloudIdentityBinding()
+    ) { plans, binding ->
+        if (binding != null && binding.profileId != profileId) return@combine null
+        withBookingOwner { current ->
+            val studentId = expectedOwner?.studentNo.orEmpty()
+            if (current == null || current.studentId != studentId ||
+                current.credentialAccountId != expectedOwner?.credentialAccountId ||
+                (expectedOwner != null && (expectedOwner.profileId != profileId ||
+                    expectedOwner.schoolId != schoolId || expectedOwner.sessionGeneration != current.sessionGeneration))
+            ) return@withBookingOwner null
+            val visible = plans.filter { plan ->
+                plan.schoolId == schoolId && plan.ownerStudentId?.trim().orEmpty() == studentId &&
+                    cloudIdentityRepository.isBookingPlanVisibleToIdentity(plan, binding?.cloudUserId, studentId)
+            }
+            LibrarySeatPagePlans(visible, binding)
+        }
+    }
 
     suspend fun getAllLibraryBookingPlansForAuditSnapshot(): List<LibraryBookingPlanEntity> =
         cloudAndParcelDao.getLibraryBookingPlansSnapshot()
@@ -767,3 +791,9 @@ class LibraryBookingPlanRepository internal constructor(
         }
     }
 }
+
+/** 预约页一次读取所使用的计划与云绑定。 */
+class LibrarySeatPagePlans(
+    val plans: List<LibraryBookingPlanEntity>,
+    val cloudBinding: CloudIdentityBindingEntity?
+)

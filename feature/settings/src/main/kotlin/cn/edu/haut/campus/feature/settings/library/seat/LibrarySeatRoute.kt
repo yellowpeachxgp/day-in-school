@@ -2,6 +2,7 @@ package cn.edu.haut.campus.feature.settings.library.seat
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -9,10 +10,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.feature.settings.extension.ExtensionPluginSlot
+import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiAction
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiState
 import cn.edu.haut.campus.feature.settings.library.seat.ui.LibrarySeatBookingScreenContent
 import cn.edu.haut.campus.feature.settings.state.rememberSettingsSessionViewModelStoreOwner
 import cn.edu.haut.campus.feature.settings.state.settingsSessionKey
+import kotlinx.coroutines.flow.StateFlow
 
 /** 图书馆选座 Route。repository 为 null 时保持拆分前纯网页选座降级路径。 */
 @Composable
@@ -40,7 +43,6 @@ fun LibrarySeatRoute(
             key = sessionKey,
             factory = LibrarySeatViewModel.factory(repository, sessionStates)
         )
-        val state by viewModel.uiState.collectAsStateWithLifecycle()
         val extensionSlotContent: @Composable () -> Unit = {
             ExtensionPluginSlot(
                 profileId = repository.profileId,
@@ -57,9 +59,31 @@ fun LibrarySeatRoute(
                 }
             )
         }
+        LibrarySeatRoute(
+            states = viewModel.uiState,
+            actions = viewModel,
+            onBack = onBack,
+            initialViewMode = initialViewMode,
+            onNavigateToXpeachCloud = onNavigateToXpeachCloud,
+            extensionSlotContent = extensionSlotContent
+        )
+    }
+}
+
+@Composable
+internal fun LibrarySeatRoute(
+    states: StateFlow<LibrarySeatUiState>,
+    actions: LibrarySeatUiAction,
+    onBack: () -> Unit,
+    initialViewMode: Int = 1,
+    onNavigateToXpeachCloud: (() -> Unit)? = null,
+    extensionSlotContent: @Composable () -> Unit = {}
+) {
+    key(states, actions) {
+        val state by states.collectAsStateWithLifecycle()
         LibrarySeatBookingScreenContent(
             state = state,
-            actions = viewModel,
+            actions = actions,
             onBack = onBack,
             initialViewMode = initialViewMode,
             onNavigateToXpeachCloud = onNavigateToXpeachCloud,

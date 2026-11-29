@@ -51,7 +51,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -74,8 +73,8 @@ import cn.edu.haut.campus.core.campusservices.LibrarySeatOverviewSnapshot
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionOwner
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.campusservices.OfficialServiceRoutePolicy
-import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
+import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiAction
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiState
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
@@ -87,7 +86,6 @@ import cn.edu.haut.campus.core.designsystem.XPeachSegmentedTabs
 import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
 import cn.edu.haut.campus.core.designsystem.XPeachTopBar
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -103,16 +101,11 @@ internal fun LibrarySeatBookingScreenContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
-    val prefs = state.prefs
-
-    val schoolOwner = state.schoolSessionOwner
-    val latestOwner by rememberUpdatedState(schoolOwner)
     var selectedBookingViewMode by remember(initialViewMode) {
         mutableIntStateOf(initialViewMode.coerceIn(0, 1))
     }
     var showClearSessionDialog by remember { mutableStateOf(false) }
     var showBindCredentialDialog by remember { mutableStateOf(false) }
-    var showRecordsDialog by remember(actions, schoolOwner) { mutableStateOf(false) }
     var sessionResult by remember(actions) {
         mutableStateOf<Pair<LibrarySeatSessionOwner?, LibrarySeatSessionState>?>(null)
     }
@@ -122,29 +115,49 @@ internal fun LibrarySeatBookingScreenContent(
     var loginAttempt by remember(actions) { mutableIntStateOf(0) }
     var clearingSession by remember(actions) { mutableStateOf(false) }
     var isSavingCredentials by remember(actions) { mutableStateOf(false) }
+    var awaitingBinding by remember(actions) { mutableStateOf(false) }
+    val confirmedBinding = sessionResult?.first
+    val visiblePlans = state.confirmedPlans?.takeIf {
+        !isSavingCredentials && (!awaitingBinding ||
+            (confirmedBinding != null && it.scope.schoolOwner == confirmedBinding))
+    }
+    val planScope = visiblePlans?.scope
+    val schoolOwner = planScope?.schoolOwner
+    val latestScope by rememberUpdatedState(planScope)
+    var showRecordsDialog by remember(actions, schoolOwner) { mutableStateOf(false) }
     val sessionState = when {
         actions == null -> LibrarySeatSessionState.Idle
         isSavingCredentials || clearingSession -> LibrarySeatSessionState.Refreshing()
+        awaitingBinding && confirmedBinding == null ->
+            LibrarySeatSessionState.AuthError("无法确认当前学校账号，请重新绑定")
+        planScope == null -> LibrarySeatSessionState.Refreshing("正在核对当前账号的预约记录…")
         else -> sessionResult?.takeIf { it.first == schoolOwner }?.second
             ?: LibrarySeatSessionState.Refreshing()
     }
     val seatOverview = overviewResult?.takeIf {
         it.first == schoolOwner && sessionState is LibrarySeatSessionState.Authenticated
     }?.second
-    val bookingPlans = if (isSavingCredentials) emptyList() else state.bookingPlans.filter { plan ->
-        val boundStudent = schoolOwner?.studentNo ?: prefs?.savedStudentId
-        boundStudent.isNullOrBlank() || plan.ownerStudentId?.trim() == boundStudent
-    }
-    val cloudBinding = state.cloudBinding
+    val bookingPlans = visiblePlans?.data?.plans.orEmpty()
     var isRefreshingOverview by remember(actions, schoolOwner) { mutableStateOf(false) }
-    var actionFeedbackBanner by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var actionFeedbackBanner by remember(actions, planScope) { mutableStateOf<Pair<Boolean, String>?>(null) }
     var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    var inputStudentId by remember(prefs?.savedStudentId) {
-        mutableStateOf(prefs?.savedStudentId.orEmpty())
-    }
+    var inputStudentId by remember { mutableStateOf("") }
     var inputPassword by remember { mutableStateOf("") }
     var showPasswordPlain by remember { mutableStateOf(false) }
+
+    fun openBindingDialog() {
+        inputStudentId = schoolOwner?.studentNo.orEmpty()
+        inputPassword = ""
+        showPasswordPlain = false
+        showBindCredentialDialog = true
+    }
+
+    LaunchedEffect(planScope, confirmedBinding) {
+        if (!isSavingCredentials && planScope?.schoolOwner != null && planScope.schoolOwner == sessionResult?.first) {
+            awaitingBinding = false
+        }
+    }
 
     fun refreshSeatOverviewAsync() {
         val repo = actions ?: return
@@ -155,7 +168,7 @@ internal fun LibrarySeatBookingScreenContent(
             isRefreshingOverview = true
             try {
                 repo.fetchLibrarySeatOverview(requestOwner).onSuccess { snapshot ->
-                    if (latestOwner == requestOwner && attempt == loginAttempt && !isSavingCredentials) {
+                    if (latestScope?.schoolOwner == requestOwner && attempt == loginAttempt && !isSavingCredentials) {
                         overviewResult = requestOwner to snapshot
                     }
                 }
@@ -176,12 +189,13 @@ internal fun LibrarySeatBookingScreenContent(
 
     fun triggerSilentSessionEnsure(forceRefresh: Boolean, reasonHint: String) {
         val repo = actions ?: return
+        val requestScope = planScope ?: return
         val requestOwner = schoolOwner
         val attempt = ++loginAttempt
         sessionResult = requestOwner to LibrarySeatSessionState.Refreshing(reasonHint)
         scope.launch {
             val result = repo.ensureLibrarySeatSession(forceRefresh = forceRefresh)
-            if (attempt != loginAttempt || latestOwner != requestOwner || isSavingCredentials) return@launch
+            if (attempt != loginAttempt || latestScope != requestScope || isSavingCredentials) return@launch
             if (result is LibrarySeatSessionState.Authenticated &&
                 (requestOwner == null || result.snapshot.owner != requestOwner)
             ) return@launch
@@ -244,8 +258,8 @@ internal fun LibrarySeatBookingScreenContent(
     LaunchedEffect(actions) {
         runCatching { actions?.syncWithCampusCloud() }
     }
-    LaunchedEffect(actions, schoolOwner, isSavingCredentials, clearingSession) {
-        if (actions != null && !isSavingCredentials && !clearingSession) {
+    LaunchedEffect(actions, planScope, clearingSession) {
+        if (actions != null && planScope != null && !clearingSession) {
             if (sessionResult == null || sessionResult?.first != schoolOwner) {
                 triggerSilentSessionEnsure(false, "正在核验图书馆登录状态…")
             } else if (sessionState is LibrarySeatSessionState.Authenticated) {
@@ -332,6 +346,15 @@ internal fun LibrarySeatBookingScreenContent(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            if (planScope == null && !isSavingCredentials && !clearingSession) {
+                                TextButton(
+                                    onClick = ::openBindingDialog,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.height(28.dp)
+                                ) {
+                                    Text("登录学号", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
                         }
 
                         is LibrarySeatSessionState.Authenticated -> {
@@ -369,7 +392,7 @@ internal fun LibrarySeatBookingScreenContent(
                                     Text("刷新", style = MaterialTheme.typography.labelSmall)
                                 }
                                 TextButton(
-                                    onClick = { showBindCredentialDialog = true },
+                                    onClick = ::openBindingDialog,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     modifier = Modifier.height(28.dp)
                                 ) {
@@ -388,7 +411,7 @@ internal fun LibrarySeatBookingScreenContent(
                                 modifier = Modifier.weight(1f)
                             )
                             TextButton(
-                                onClick = { showBindCredentialDialog = true },
+                                onClick = ::openBindingDialog,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 modifier = Modifier.height(28.dp)
                             ) {
@@ -410,24 +433,21 @@ internal fun LibrarySeatBookingScreenContent(
                                 modifier = Modifier.weight(1f)
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(
-                                    onClick = {
-                                        triggerSilentSessionEnsure(
-                                            forceRefresh = true,
-                                            reasonHint = "正在重新登录…"
-                                        )
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(28.dp)
-                                ) {
-                                    Text("重试", style = MaterialTheme.typography.labelSmall)
+                                if (planScope != null) {
+                                    TextButton(
+                                        onClick = { triggerSilentSessionEnsure(true, "正在重新登录…") },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        modifier = Modifier.height(28.dp)
+                                    ) {
+                                        Text("重试", style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                                 TextButton(
-                                    onClick = { showBindCredentialDialog = true },
+                                    onClick = ::openBindingDialog,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     modifier = Modifier.height(28.dp)
                                 ) {
-                                    Text("改密码", style = MaterialTheme.typography.labelSmall)
+                                    Text(if (planScope == null) "重新绑定" else "改密码", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
@@ -439,7 +459,7 @@ internal fun LibrarySeatBookingScreenContent(
         }
 
         // 操作反馈提示条（如：取消预约成功 / 短暂离成功 / 暂离返回成功 / 签退成功）
-        AnimatedVisibility(
+        if (planScope != null || actionFeedbackBanner != null) AnimatedVisibility(
             visible = actionFeedbackBanner != null,
             enter = expandVertically(tween(200)) + fadeIn(tween(180)),
             exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
@@ -619,23 +639,25 @@ internal fun LibrarySeatBookingScreenContent(
         }
 
         if (selectedBookingViewMode == 1 && actions != null) {
-            key(actions, schoolOwner, isSavingCredentials) {
-                AutomatedLibrarySeatBookingWorkbench(
-                    actions = actions,
-                    sessionState = sessionState,
-                    seatOverview = seatOverview,
-                    bookingPlans = bookingPlans,
-                    cloudBinding = cloudBinding,
-                    onOpenOfficialSelection = { openOfficialSeatPage(manageBookings = false) },
-                    onOpenOfficialManagement = { openOfficialSeatPage(manageBookings = true) },
-                    onRequireLogin = { showBindCredentialDialog = true },
-                    onNavigateToXpeachCloud = onNavigateToXpeachCloud,
-                    onRefreshSeatOverview = { refreshSeatOverviewAsync() },
-                    onFeedback = { ok, msg -> actionFeedbackBanner = ok to msg },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                )
+            if (visiblePlans != null) {
+                key(actions, planScope) {
+                    AutomatedLibrarySeatBookingWorkbench(
+                        actions = actions,
+                        sessionState = sessionState,
+                        seatOverview = seatOverview,
+                        bookingPlans = bookingPlans,
+                        cloudBinding = visiblePlans.data.cloudBinding,
+                        onOpenOfficialSelection = { openOfficialSeatPage(manageBookings = false) },
+                        onOpenOfficialManagement = { openOfficialSeatPage(manageBookings = true) },
+                        onRequireLogin = ::openBindingDialog,
+                        onNavigateToXpeachCloud = onNavigateToXpeachCloud,
+                        onRefreshSeatOverview = { refreshSeatOverviewAsync() },
+                        onFeedback = { ok, msg ->
+                            if (latestScope == planScope) actionFeedbackBanner = ok to msg
+                        },
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    )
+                }
             }
         } else {
             Column(
@@ -662,7 +684,7 @@ internal fun LibrarySeatBookingScreenContent(
     }
 
     // 展示学校预约记录与历史，并提供官方管理入口。
-    if (showRecordsDialog) {
+    if (showRecordsDialog && sessionState is LibrarySeatSessionState.Authenticated) {
         val activeItems = remember(seatOverview) {
             val cur = seatOverview?.currentBooking
             val inProg = seatOverview?.inProgressBookings.orEmpty()
@@ -888,22 +910,19 @@ internal fun LibrarySeatBookingScreenContent(
                         loginAttempt++
                         sessionResult = null
                         overviewResult = null
+                        actionFeedbackBanner = null
                         showRecordsDialog = false
+                        awaitingBinding = true
                         isSavingCredentials = true
                         scope.launch {
                             try {
                                 val result = actions.saveLibrarySeatCredentialsAndLogin(student, enteredPassword)
-                                val resultOwner = (result as? LibrarySeatSessionState.Authenticated)?.snapshot?.owner
-                                    ?: latestOwner?.takeIf { it.studentNo == student }
-                                if (resultOwner != null && resultOwner.studentNo == student) {
-                                    sessionResult = resultOwner to result
-                                }
-                                if (result is LibrarySeatSessionState.AuthError) {
-                                    actionFeedbackBanner = false to result.message
-                                }
-                                if (result is LibrarySeatSessionState.Authenticated) {
-                                    inputPassword = ""
-                                    showBindCredentialDialog = false
+                                if (result.owner != null) {
+                                    sessionResult = result.owner to result.session
+                                    if (result.session is LibrarySeatSessionState.Authenticated) {
+                                        inputPassword = ""
+                                        showBindCredentialDialog = false
+                                    }
                                 }
                             } finally {
                                 isSavingCredentials = false

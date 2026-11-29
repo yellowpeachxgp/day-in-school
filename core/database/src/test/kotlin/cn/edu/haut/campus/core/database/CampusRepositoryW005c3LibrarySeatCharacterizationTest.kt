@@ -242,6 +242,32 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
     }
 
     @Test
+    fun seatPagePlansRejectPreviousBindingEvenWhenTheStudentIsTheSame() = runBlocking {
+        val seats = repo.librarySeatRepository
+        val plans = repo.libraryBookingPlanRepository
+        val first = subjectSnapshot("fixture-student-a")
+        val second = subjectSnapshot("fixture-student-b")
+        val transport = SeatFixtureTransport(first, second)
+        seats.readTransportForTest = transport
+        seats.saveLibrarySeatCredentialsAndLogin(first.userInfo.userNo, "合成读取夹具")
+        val originalOwner = checkNotNull(seats.sessionOwners.first())
+        assertTrue(checkNotNull(plans.observeLibrarySeatPagePlans(originalOwner).first()).plans.isEmpty())
+
+        transport.rejectNext = true
+        assertTrue(seats.saveLibrarySeatCredentialsAndLogin(second.userInfo.userNo, "合成读取夹具") is LibrarySeatSessionState.AuthError)
+        val boundOwner = checkNotNull(seats.sessionOwners.first())
+        assertNull(plans.observeLibrarySeatPagePlans(originalOwner).first())
+        assertTrue(checkNotNull(plans.observeLibrarySeatPagePlans(boundOwner).first()).plans.isEmpty())
+
+        seats.saveLibrarySeatCredentialsAndLogin(first.userInfo.userNo, "合成读取夹具")
+        val restoredOwner = checkNotNull(seats.sessionOwners.first())
+        assertEquals(originalOwner.studentNo, restoredOwner.studentNo)
+        assertNull(plans.observeLibrarySeatPagePlans(originalOwner).first())
+        assertNull(plans.observeLibrarySeatPagePlans(restoredOwner.copy(sessionGeneration = restoredOwner.sessionGeneration + 1)).first())
+        assertTrue(checkNotNull(plans.observeLibrarySeatPagePlans(restoredOwner).first()).plans.isEmpty())
+    }
+
+    @Test
     fun failedStudentSwitchDropsOldNativeReadsAndOpensCredentialFreeOfficialPages() = runBlocking {
         val seats = repo.librarySeatRepository
         val old = subjectSnapshot("fixture-student-a")
