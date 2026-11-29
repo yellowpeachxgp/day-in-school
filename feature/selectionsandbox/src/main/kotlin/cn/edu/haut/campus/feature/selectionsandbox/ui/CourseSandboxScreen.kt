@@ -113,8 +113,11 @@ private fun SummaryCard(state: CourseSandboxUiState) {
     Card {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("本地选课沙盘", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            val degreeSummary = state.degreeGapCount?.let { count ->
+                "培养方案缺口 $count 个 · 可匹配缺口课程 ${state.requirementMatchCount} 门"
+            } ?: "培养方案缺口未知"
             Text(
-                "学期：" + state.termLabel + " · 草稿 " + state.draftEntryCount + " 门 · 培养方案缺口 " + (state.degreeGapCount ?: "未知") + " 个 · 可匹配缺口课程 " + state.requirementMatchCount + " 门",
+                "学期：" + state.termLabel + " · 草稿 " + state.draftEntryCount + " 门 · " + degreeSummary,
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
