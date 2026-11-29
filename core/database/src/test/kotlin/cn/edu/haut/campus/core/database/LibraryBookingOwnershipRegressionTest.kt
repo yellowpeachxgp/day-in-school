@@ -795,6 +795,38 @@ class LibraryBookingOwnershipRegressionTest {
     }
 
     @Test
+    fun cloudAccountProjectionUsesOneBindingAndRejectsVerifiedLoginFromPreviousGeneration() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val identity = repo.cloudIdentityRepository
+        val previous = identity.captureCloudLoginScope()
+        val cloudA = checkNotNull(identity.snapshotCloudIdentitySession()).cloudUserId
+        val cloudB = "fixture-projection-target"
+        val planA = createPlan().getOrThrow().copy(
+            executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName, ownerCloudUserId = cloudA, status = "CONFIRMED"
+        )
+        val planB = planA.copy(id = "fixture-projection-plan", ownerCloudUserId = cloudB, preferredSeatLabel = "合成乙座")
+        dao.upsertLibraryBookingPlan(planA)
+        dao.upsertLibraryBookingPlan(planB)
+        suspend fun account(): CloudAccountBookings {
+            var published: CloudAccountBookings? = null
+            plans.publishCloudAccountBookings { published = it }
+            return checkNotNull(published)
+        }
+        assertEquals(listOf(planA.id), account().plans.map { it.id })
+        loginCloud(cloudB, 55_000L)
+        val active = account()
+        assertEquals(cloudB, active.binding?.cloudUserId)
+        assertEquals(previous.cloudGeneration + 1L, active.cloudGeneration)
+        assertEquals(listOf(planB.id), active.plans.map { it.id })
+        assertTrue(runCatching {
+            loginCloud(cloudA, 56_000L, revision = "late", expected = previous)
+        }.exceptionOrNull() is CloudLoginSupersededException)
+        assertEquals(active, account())
+        loginCloud(cloudA, 57_000L, revision = "verified-return")
+        assertEquals(listOf(planA.id), account().plans.map { it.id })
+    }
+
+    @Test
     fun studentSwitchCancelsArchivedReminderAndPreservesOtherProfileAndStudent() = runBlocking {
         saveStudent("fixture-student-a")
         val original = createPlan(repeatDays = 2).getOrThrow()
@@ -874,7 +906,7 @@ class LibraryBookingOwnershipRegressionTest {
         loginCloud("fixture-cloud-owner", balance)
     }
 
-    private suspend fun loginCloud(account: String, balance: Long, revision: String = "initial") {
+    private suspend fun loginCloud(account: String, balance: Long, revision: String = "initial", expected: CloudLoginScope? = null) {
         repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             XpeachCloudAccountProfile(
                 cloudUserId = account,
@@ -886,7 +918,8 @@ class LibraryBookingOwnershipRegressionTest {
                 accessToken = fixtureAccessToken(account, revision),
                 refreshToken = "",
                 linkedAtEpochMillis = 1_000L
-            )
+            ),
+            expectedLogin = expected
         )
     }
 

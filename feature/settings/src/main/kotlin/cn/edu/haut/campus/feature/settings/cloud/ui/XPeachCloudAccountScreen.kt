@@ -53,11 +53,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.CloudLogoutException
-import cn.edu.haut.campus.core.campusservices.MobileAuthTransactionStart
 import cn.edu.haut.campus.core.campusservices.NativeOidcLoginResult
 import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
 import cn.edu.haut.campus.core.database.CloudUnlinkConfirmation
 import cn.edu.haut.campus.core.database.CloudUnlinkResult
+import cn.edu.haut.campus.core.database.CloudLoginScope
+import cn.edu.haut.campus.core.database.CloudLoginSupersededException
 import cn.edu.haut.campus.feature.settings.cloud.state.XPeachCloudUiAction
 import cn.edu.haut.campus.feature.settings.cloud.state.XPeachCloudUiState
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiAction
@@ -75,6 +76,7 @@ import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachTopBar
 import cn.edu.haut.campus.core.designsystem.XPeachWell
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -82,24 +84,28 @@ import kotlinx.coroutines.withContext
 internal fun XPeachCloudAccountScreenContent(
     state: XPeachCloudUiState,
     actions: XPeachCloudUiAction,
+    profileGeneration: Long,
+    cloudGeneration: Long?,
     onBack: () -> Unit,
     onNavigateToCloudSeatBooking: () -> Unit = {},
     pluginManagementState: PluginManagementUiState = PluginManagementUiState(),
-    onPluginManagementAction: (PluginManagementUiAction) -> Unit = {}
+    onPluginManagementAction: (PluginManagementUiAction) -> Unit = {},
+    login: NativeCloudLogin = nativeCloudLogin
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val cloudBinding = state.cloudBinding
-    val bookingPlans = state.bookingPlans
+    val cloudBinding = state.accountBookings?.binding
+    val bookingPlans = state.accountBookings?.plans.orEmpty()
     val plugins = state.plugins
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showBindDialog by remember { mutableStateOf(false) }
-    var isSyncingSnapshot by remember { mutableStateOf(false) }
-    var feedbackBanner by remember { mutableStateOf<String?>(null) }
+    var isSyncingSnapshot by remember(cloudGeneration) { mutableStateOf(false) }
+    var feedbackBanner by remember(cloudGeneration) { mutableStateOf<String?>(null) }
     var unlinkConfirmation by remember(actions) { mutableStateOf<CloudUnlinkConfirmation?>(null) }
     var isCheckingUnlink by remember(actions) { mutableStateOf(false) }
+    var resumingBrowserLogin by remember(actions) { mutableStateOf(false) }
 
     fun reportUnlink(action: suspend () -> CloudUnlinkResult) {
         if (isCheckingUnlink) return
@@ -116,38 +122,22 @@ internal fun XPeachCloudAccountScreenContent(
         }
     }
 
-    DisposableEffect(lifecycleOwner, showBindDialog) {
+    DisposableEffect(lifecycleOwner, actions, showBindDialog) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && !showBindDialog) {
-                val txn = CampusCloudOidcHelper.getLatestBrowserTxn() ?: return@LifecycleEventObserver
-                if (System.currentTimeMillis() > txn.expiresAtEpochMillis) {
-                    CampusCloudOidcHelper.clearLatestBrowserTxn()
-                    return@LifecycleEventObserver
-                }
-                val deepLinkPair = CampusCloudOidcHelper.consumeDeepLinkCallback(txn.loginTxn)
-                scope.launch {
-                    val ticket = deepLinkPair?.first ?: withContext(Dispatchers.IO) {
-                        CampusCloudOidcHelper.pollMobileAuthTransactionTicket(txn.loginTxn)
-                    }
-                    if (!ticket.isNullOrBlank()) {
-                        CampusCloudOidcHelper.clearLatestBrowserTxn()
-                        val res = withContext(Dispatchers.IO) {
-                            runCatching {
-                                CampusCloudOidcHelper.exchangeMobileTicketForAccount(
-                                    loginTxn = txn.loginTxn,
-                                    appTicket = ticket,
-                                    codeVerifier = txn.pkce.codeVerifier
-                                )
-                            }
-                        }
-                        res.onSuccess { profile ->
-                            val saved = actions.saveVerifiedXpeachCloudAccount(profile)
-                            runCatching { actions.syncWithCampusCloud() }
-                            feedbackBanner = "已登录并同步 XPeach 账户：${saved.displayName}（余额 🍑 %.2f）".format(
-                                saved.peachBalanceMicropeach / 10_000.0
-                            )
-                        }
-                    }
+            if (event != Lifecycle.Event.ON_RESUME || showBindDialog || resumingBrowserLogin ||
+                !actions.isCurrentProfileSession()
+            ) return@LifecycleEventObserver
+            val pending = CloudBrowserLogin.current(actions.profileId, profileGeneration) ?: return@LifecycleEventObserver
+            resumingBrowserLogin = true
+            scope.launch {
+                try {
+                    val profile = CloudBrowserLogin.consume(pending, actions) ?: return@launch
+                    actions.saveVerifiedXpeachCloudAccount(profile, pending.owner)
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                    if (actions.isCurrentProfileSession()) feedbackBanner = "浏览器登录未完成，请重新发起"
+                } finally {
+                    resumingBrowserLogin = false
                 }
             }
         }
@@ -256,6 +246,7 @@ internal fun XPeachCloudAccountScreenContent(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Button(
+                                enabled = !resumingBrowserLogin,
                                 onClick = { showBindDialog = true },
                                 shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
@@ -359,7 +350,7 @@ internal fun XPeachCloudAccountScreenContent(
                         }
 
                         TextButton(
-                            enabled = !isCheckingUnlink,
+                            enabled = !isCheckingUnlink && !resumingBrowserLogin,
                             onClick = { showBindDialog = true },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("切换或重新登录云账号") }
@@ -672,18 +663,9 @@ internal fun XPeachCloudAccountScreenContent(
     }
     if (showBindDialog) {
         XpeachNativeOidcLoginDialog(
-            installEphemeralId = "eph_${actions.profileId}",
-            onDismiss = { showBindDialog = false },
-            onBound = { profile ->
-                scope.launch {
-                    val saved = actions.saveVerifiedXpeachCloudAccount(profile)
-                    runCatching { actions.syncWithCampusCloud() }
-                    showBindDialog = false
-                    feedbackBanner = "已登录并同步 XPeach 账户：${saved.displayName}（余额 🍑 %.2f）".format(
-                        saved.peachBalanceMicropeach / 10_000.0
-                    )
-                }
-            }
+            actions = actions,
+            login = login,
+            onDismiss = { showBindDialog = false }
         )
     }
 }
@@ -699,15 +681,28 @@ private fun CloudUnlinkResult.feedbackText(): String = when (this) {
     CloudUnlinkResult.ENDED_UNVERIFIED -> "原动作已结束，解绑结果仍未确认。请重新登录后查看当前状态。"
 }
 
+internal fun interface NativeCloudLogin {
+    suspend fun authenticate(identifier: String, password: String, totp: String?, installId: String): NativeOidcLoginResult
+}
+
+internal val nativeCloudLogin = NativeCloudLogin { identifier, password, totp, installId ->
+    withContext(Dispatchers.IO) {
+        CampusCloudOidcHelper.loginWithNativeOidcCredentials(
+            identifier = identifier, password = password, totpCode = totp, installEphemeralId = installId
+        )
+    }
+}
+
 @Composable
 private fun XpeachNativeOidcLoginDialog(
-    installEphemeralId: String,
-    onDismiss: () -> Unit,
-    onBound: (XpeachCloudAccountProfile) -> Unit
+    actions: XPeachCloudUiAction,
+    login: NativeCloudLogin,
+    onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val installEphemeralId = "eph_${actions.profileId}"
 
     var identifierInput by remember { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
@@ -716,55 +711,55 @@ private fun XpeachNativeOidcLoginDialog(
     var needsTotp by remember { mutableStateOf(false) }
 
     var isSubmitting by remember { mutableStateOf(false) }
-    var statusHint by remember { mutableStateOf("输入 XPeach 账号密码登录后将自动同步 🍑 余额与云端抢座计划") }
+    var statusHint by remember { mutableStateOf("登录 XPeach 后可同步余额和云端预约记录") }
     var errorHint by remember { mutableStateOf<String?>(null) }
+    var activeBrowserLogin by remember { mutableStateOf<OwnedBrowserLogin?>(null) }
 
-    var activeBrowserTxn by remember { mutableStateOf<MobileAuthTransactionStart?>(null) }
-
-    fun exchangeTicketAndBind(ticket: String, txn: MobileAuthTransactionStart) {
-        if (isSubmitting) return
+    fun runLogin(hint: String, work: suspend () -> Unit) {
+        if (isSubmitting || !actions.isCurrentProfileSession()) return
         isSubmitting = true
         errorHint = null
-        statusHint = "授权成功，正在同步您的昵称与 🍑 余额…"
+        statusHint = hint
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    CampusCloudOidcHelper.exchangeMobileTicketForAccount(
-                        loginTxn = txn.loginTxn,
-                        appTicket = ticket.trim(),
-                        codeVerifier = txn.pkce.codeVerifier
-                    )
+            try {
+                work()
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                if (actions.isCurrentProfileSession()) {
+                    errorHint = if (failure is CloudLoginSupersededException) {
+                        "云端会话已变化，请重新发起登录"
+                    } else {
+                        "登录未能完成，请重试"
+                    }
                 }
+            } finally {
+                isSubmitting = false
             }
-            isSubmitting = false
-            result.fold(
-                onSuccess = { profile ->
-                    CampusCloudOidcHelper.clearLatestBrowserTxn()
-                    onBound(profile)
-                },
-                onFailure = { err ->
-                    errorHint = "登录同步失败：${err.message}"
-                }
-            )
         }
     }
 
-    DisposableEffect(lifecycleOwner, activeBrowserTxn) {
+    fun dismissLogin() {
+        activeBrowserLogin?.let { CloudBrowserLogin.discard(it) }
+        onDismiss()
+    }
+
+    suspend fun saveBinding(profile: XpeachCloudAccountProfile, owner: CloudLoginScope) {
+        statusHint = "正在保存云账号…"
+        actions.saveVerifiedXpeachCloudAccount(profile, owner)
+        if (actions.isCurrentProfileSession()) dismissLogin()
+    }
+
+    DisposableEffect(lifecycleOwner, activeBrowserLogin) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val deepLinkPair = CampusCloudOidcHelper.consumeDeepLinkCallback()
-                val currentTxn = activeBrowserTxn
-                if (deepLinkPair != null && currentTxn != null) {
-                    exchangeTicketAndBind(deepLinkPair.first, currentTxn)
-                } else if (currentTxn != null && !isSubmitting) {
-                    scope.launch {
-                        val polledTicket = withContext(Dispatchers.IO) {
-                            CampusCloudOidcHelper.pollMobileAuthTransactionTicket(currentTxn.loginTxn)
-                        }
-                        if (!polledTicket.isNullOrBlank()) {
-                            exchangeTicketAndBind(polledTicket, currentTxn)
-                        }
-                    }
+            val pending = activeBrowserLogin ?: return@LifecycleEventObserver
+            if (event != Lifecycle.Event.ON_RESUME || isSubmitting) return@LifecycleEventObserver
+            runLogin("正在读取浏览器授权结果…") {
+                val profile = CloudBrowserLogin.consume(pending, actions)
+                if (profile == null) {
+                    statusHint = "请在系统浏览器完成授权"
+                } else {
+                    activeBrowserLogin = null
+                    saveBinding(profile, pending.owner)
                 }
             }
         }
@@ -782,30 +777,23 @@ private fun XpeachNativeOidcLoginDialog(
             errorHint = "请输入 6 位两步验证码（或 2FA 恢复码）"
             return
         }
-        isSubmitting = true
-        errorHint = null
-        statusHint = "正在验证账号并同步 🍑 余额…"
-        scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                CampusCloudOidcHelper.loginWithNativeOidcCredentials(
-                    identifier = identifierInput.trim(),
-                    password = passwordInput,
-                    totpCode = totpInput.trim().takeIf { it.isNotEmpty() },
-                    installEphemeralId = installEphemeralId
-                )
-            }
-            isSubmitting = false
-            when (res) {
-                is NativeOidcLoginResult.Success -> {
-                    onBound(res.profile)
-                }
+        activeBrowserLogin?.let { CloudBrowserLogin.discard(it) }
+        activeBrowserLogin = null
+        runLogin("正在验证云账号…") {
+            val owner = actions.captureCloudLoginScope()
+            val result = login.authenticate(
+                identifierInput.trim(), passwordInput, totpInput.trim().takeIf { it.isNotEmpty() }, installEphemeralId
+            )
+            if (actions.captureCloudLoginScope() != owner) throw CloudLoginSupersededException()
+            when (result) {
+                is NativeOidcLoginResult.Success -> saveBinding(result.profile, owner)
                 is NativeOidcLoginResult.TotpRequired -> {
                     needsTotp = true
                     statusHint = "密码验证通过，请继续输入 6 位两步验证码"
-                    errorHint = res.message
+                    errorHint = result.message
                 }
                 is NativeOidcLoginResult.Failure -> {
-                    errorHint = res.message
+                    errorHint = result.message
                     statusHint = "请核对账号信息后重试"
                 }
             }
@@ -813,7 +801,7 @@ private fun XpeachNativeOidcLoginDialog(
     }
 
     Dialog(
-        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        onDismissRequest = { if (!isSubmitting) dismissLogin() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         XPeachGlassSurface(
@@ -853,7 +841,7 @@ private fun XpeachNativeOidcLoginDialog(
                     }
                     TextButton(
                         enabled = !isSubmitting,
-                        onClick = onDismiss,
+                        onClick = { dismissLogin() },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text("关闭")
@@ -959,34 +947,17 @@ private fun XpeachNativeOidcLoginDialog(
                 OutlinedButton(
                     enabled = !isSubmitting,
                     onClick = {
-                        scope.launch {
-                            isSubmitting = true
-                            errorHint = null
-                            statusHint = "正在打开浏览器授权…"
-                            val res = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    CampusCloudOidcHelper.startRemoteMobileAuthTransaction(
-                                        installEphemeralId = installEphemeralId
-                                    )
-                                }
+                        runLogin("正在打开浏览器授权…") {
+                            val owner = actions.captureCloudLoginScope()
+                            val txn = withContext(Dispatchers.IO) {
+                                CampusCloudOidcHelper.startRemoteMobileAuthTransaction(installEphemeralId = installEphemeralId)
                             }
-                            isSubmitting = false
-                            res.fold(
-                                onSuccess = { txn ->
-                                    activeBrowserTxn = txn
-                                    statusHint = "请在系统浏览器完成授权，完成后将自动跳回 App"
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse(txn.authorizeUrl)).apply {
-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            }
-                                        )
-                                    }
-                                },
-                                onFailure = { err ->
-                                    errorHint = "无法发起浏览器授权：${err.message}"
-                                }
-                            )
+                            if (actions.captureCloudLoginScope() != owner) throw CloudLoginSupersededException()
+                            activeBrowserLogin = CloudBrowserLogin.register(txn, owner)
+                            statusHint = "请在系统浏览器完成授权，完成后将自动跳回 App"
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(txn.authorizeUrl)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            })
                         }
                     },
                     shape = RoundedCornerShape(12.dp),
