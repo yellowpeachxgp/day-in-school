@@ -69,7 +69,7 @@ data class LibrarySearchPageResult(
  *
  * 直接对接汇文 OPAC `/meta-local/opac/` 公开只读接口：
  * - 零 Cookie、零账号凭据、强制 HTTPS 与官方域名校验；
- * - 针对 `libspace.haut.edu.cn` 权威 DNS 存在不可达 IPv6 (`2001:250:4803::31`) 导致 Android 默认
+ * - 针对 `libspace.haut.edu.cn` 权威 DNS 存在不可达 IPv6 (`【IPv6 地址】`) 导致 Android 默认
  *   `HttpURLConnection` 阻塞超时且不回退 IPv4 的问题，采用 IPv4 优先 + 严格 TLS SNI 与系统证书主机名校验；
  * - 毫秒级返回书目列表、实时在馆/可借册数、单册条码级馆藏位置及封面图。
  */
@@ -695,7 +695,7 @@ object HautLibraryOpacClient {
 
         val bodyBytes = jsonBody?.toByteArray(StandardCharsets.UTF_8)
 
-        // 优先走 IPv4 优先 + 严格 TLS SNI 直连，彻底规避 libspace.haut.edu.cn 死 IPv6 (2001:250:4803::31) 导致的 10s 超时且不回退问题
+        // 优先走 IPv4 优先 + 严格 TLS SNI 直连，彻底规避 libspace.haut.edu.cn 死 IPv6 (【IPv6 地址】) 导致的 10s 超时且不回退问题
         val directAttempt = runCatching {
             executeDirectTlsHttp11(
                 endpoint = endpoint,
