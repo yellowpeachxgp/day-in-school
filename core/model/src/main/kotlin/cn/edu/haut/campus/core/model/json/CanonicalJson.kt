@@ -251,7 +251,10 @@ object Json {
                             'u' -> {
                                 if (index + 4 > text.length) fail("Unicode 转义未完成")
                                 val hex = text.substring(index, index + 4)
-                                val code = hex.toIntOrNull(16) ?: fail("Unicode 转义非法")
+                                if (hex.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) {
+                                    fail("Unicode 转义非法")
+                                }
+                                val code = hex.toInt(16)
                                 builder.append(code.toChar())
                                 index += 4
                             }
