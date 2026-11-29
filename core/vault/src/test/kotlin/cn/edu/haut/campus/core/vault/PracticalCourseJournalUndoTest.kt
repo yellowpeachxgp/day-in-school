@@ -23,8 +23,13 @@ import cn.edu.haut.campus.core.timeline.ScheduleOccurrenceExpander
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -35,6 +40,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31])
@@ -44,7 +50,7 @@ class PracticalCourseJournalUndoTest {
     private val otherTerm = Term("2026-2027-2", "2026-2027", 2, date)
 
     @Test
-    fun recentDeletionRestoresOneOccurrenceAndRemovesGeneratedPendingIdempotently() = runBlocking {
+    fun recentDeletionRestoresOneOccurrenceAndRemovesGeneratedPendingIdempotently() = runSessionTest {
         val fixture = openProfile()
         val (course, rule) = fixture.schedule(pending())
         val before = fixture.occurrenceRules(term)
@@ -79,7 +85,7 @@ class PracticalCourseJournalUndoTest {
     }
 
     @Test
-    fun undoRestoresOriginalPendingAndKeepsSameNameAndOtherTerms() = runBlocking {
+    fun undoRestoresOriginalPendingAndKeepsSameNameAndOtherTerms() = runSessionTest {
         val fixture = openProfile()
         val original = pending()
         val (course, rule) = fixture.schedule(original)
@@ -104,12 +110,14 @@ class PracticalCourseJournalUndoTest {
     }
 
     @Test
-    fun undoOrdinaryCourseDeletionRestoresRuleWithoutTouchingPending() = runBlocking {
+    fun undoOrdinaryCourseDeletionRestoresRuleWithoutTouchingPending() = runSessionTest {
         val fixture = openProfile()
         val unscheduled = pending()
         val (practice, practiceRule) = fixture.schedule(unscheduled.copy(sourceKey = "other-practice"))
         val course = practice.copy(id = "ordinary-course", externalId = null, source = CourseSource.MANUAL.name)
-        val rule = practiceRule.copy(id = "ordinary-rule", courseId = course.id, rawRoom = "合成普通教室")
+        val rule = practiceRule.copy(
+            id = "ordinary-rule", courseId = course.id, startPeriod = 3, endPeriod = 4, rawRoom = "合成普通教室"
+        )
         fixture.dao.upsertCourse(course)
         fixture.dao.upsertRule(rule)
         fixture.dao.upsertUnscheduledCourses(listOf(unscheduled))
@@ -123,7 +131,7 @@ class PracticalCourseJournalUndoTest {
     }
 
     @Test
-    fun undoLeavesMatchingKeyInAnotherProfile() = runBlocking {
+    fun undoLeavesMatchingKeyInAnotherProfile() = runSessionTest {
         val first = openProfile("合成身份一")
         val original = pending()
         val (course, rule) = first.schedule(original)
@@ -143,7 +151,7 @@ class PracticalCourseJournalUndoTest {
     }
 
     @Test
-    fun undoPreservesNewerPendingAndDoesNotRestoreHalfOfTransaction() = runBlocking {
+    fun undoPreservesNewerPendingAndDoesNotRestoreHalfOfTransaction() = runSessionTest {
         val fixture = openProfile()
         val (course, rule) = fixture.schedule(pending())
         fixture.timetable.deleteCourseScheduleRules(listOf(rule.id))
@@ -160,7 +168,7 @@ class PracticalCourseJournalUndoTest {
     }
 
     @Test
-    fun undoCannotCreateASecondCourseAfterPendingWasScheduledAgain() = runBlocking {
+    fun undoCannotCreateASecondCourseAfterPendingWasScheduledAgain() = runSessionTest {
         val fixture = openProfile()
         val (course, rule) = fixture.schedule(pending())
         fixture.timetable.deleteCourseScheduleRules(listOf(rule.id))
@@ -177,7 +185,7 @@ class PracticalCourseJournalUndoTest {
     }
 
     @Test
-    fun legacyCourseSnapshotStillRestoresWhenNoPendingConflicts() = runBlocking {
+    fun legacyCourseSnapshotStillRestoresWhenNoPendingConflicts() = runSessionTest {
         val fixture = openProfile()
         val (course, rule) = fixture.schedule(pending())
         val deletion = fixture.legacyDelete(course, rule)
@@ -189,7 +197,7 @@ class PracticalCourseJournalUndoTest {
     }
 
     @Test
-    fun legacyCourseSnapshotLeavesUnattributedPendingUntouched() = runBlocking {
+    fun legacyCourseSnapshotLeavesUnattributedPendingUntouched() = runSessionTest {
         val fixture = openProfile()
         val original = pending()
         val (course, rule) = fixture.schedule(original)
@@ -204,6 +212,25 @@ class PracticalCourseJournalUndoTest {
     }
 
     private fun sessions() = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+
+    private fun runSessionTest(block: suspend () -> Unit) {
+        val finished = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>()
+        thread(name = "排课撤销回归", isDaemon = true) {
+            try {
+                runBlocking { withTimeout(45_000) { block() } }
+            } catch (error: Throwable) {
+                failure.set(error)
+            } finally {
+                finished.countDown()
+            }
+        }
+        // 账号切换需要在主线程清理 WebView 会话。
+        while (!finished.await(20, TimeUnit.MILLISECONDS)) {
+            ShadowLooper.shadowMainLooper().idle()
+        }
+        failure.get()?.let { throw it }
+    }
 
     private suspend fun openProfile(label: String = "合成排课身份"): Fixture {
         VaultRuntimeInstaller.install()
@@ -273,7 +300,9 @@ class PracticalCourseJournalUndoTest {
                 rules = timetable.rulesFlow.first(),
                 periodTimes = listOf(
                     PeriodTime("fixture-period-1", forTerm.timeTableId, 1, LocalTime.of(8, 0), LocalTime.of(8, 45)),
-                    PeriodTime("fixture-period-2", forTerm.timeTableId, 2, LocalTime.of(8, 55), LocalTime.of(9, 40))
+                    PeriodTime("fixture-period-2", forTerm.timeTableId, 2, LocalTime.of(8, 55), LocalTime.of(9, 40)),
+                    PeriodTime("fixture-period-3", forTerm.timeTableId, 3, LocalTime.of(10, 0), LocalTime.of(10, 45)),
+                    PeriodTime("fixture-period-4", forTerm.timeTableId, 4, LocalTime.of(10, 55), LocalTime.of(11, 40))
                 ),
                 calendarOverrides = emptyList(),
                 occurrenceOverrides = timetable.occurrenceOverridesFlow.first()
