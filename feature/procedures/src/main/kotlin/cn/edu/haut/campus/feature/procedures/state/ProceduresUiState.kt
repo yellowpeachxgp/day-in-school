@@ -2,11 +2,13 @@ package cn.edu.haut.campus.feature.procedures.state
 
 import cn.edu.haut.campus.core.guide.GuideRunStatus
 import cn.edu.haut.campus.core.guide.GuideStepStatus
+import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DataPackContactKind
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.core.packages.datapack.DataPackSource
 import java.time.Instant
+import java.time.ZoneId
 
 enum class ProceduresStatus {
     LOADING,
@@ -34,7 +36,8 @@ data class ProcedureMaterialUi(
     val validDays: Int?,
     val sourceNote: String?,
     val completedAt: Instant?,
-    val userNote: String?
+    val userNote: String?,
+    val awaitingBranch: Boolean = false
 ) {
     val completed: Boolean get() = completedAt != null
 }
@@ -90,6 +93,7 @@ data class ProcedureItemUi(
     val questions: List<ProcedureQuestionUi>,
     val currentStepId: String?,
     val itemMapTarget: ProcedureMapTargetUi?,
+    val zone: ZoneId = HAUT_ZONE_ID,
     /** 目录搜索索引来自完整已验签 item 定义；不受当前未答分支导致的个人路径截断影响。 */
     val searchKeywords: List<String> = emptyList()
 ) {

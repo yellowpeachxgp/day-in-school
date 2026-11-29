@@ -81,7 +81,7 @@ class ProceduresViewModelTest {
         ),
         materials = listOf(
             DataPackMaterial("门诊收费票据", required = true),
-            DataPackMaterial("转诊证明", required = false, note = "急诊不需要")
+            DataPackMaterial("转诊证明", required = false, note = "普通转外门诊需要；急诊不需要")
         ),
         placeRef = "haut/lianhuajie/building/b_hospital",
         officeHours = "每周二下午（测试）"
@@ -117,12 +117,15 @@ class ProceduresViewModelTest {
             waitFor { vm.uiState.value.status == ProceduresStatus.READY }
             vm.onAction(ProceduresUiAction.Start(item.id))
             waitFor { vm.uiState.value.items.single().tracked }
+            assertTrue(vm.uiState.value.items.single().materials[1].awaitingBranch)
 
             vm.onAction(ProceduresUiAction.Answer(item.id, "reimbursement-kind", "regular-referral"))
             waitFor { vm.uiState.value.items.single().steps.map { it.id }.contains("regular-referral") }
             var uiItem = vm.uiState.value.items.single()
             assertEquals(listOf("confirm-scope", "regular-referral", "submit-review"), uiItem.steps.map { it.id })
             assertTrue(uiItem.pathComplete)
+            assertTrue(uiItem.materials[1].required)
+            assertEquals(2, uiItem.requiredMaterialCount)
 
             vm.onAction(ProceduresUiAction.SetMaterialCompleted(item.id, 0, true))
             vm.onAction(ProceduresUiAction.SetMaterialNote(item.id, 1, "急诊不需要；普通转外需要"))
@@ -157,6 +160,24 @@ class ProceduresViewModelTest {
             val reminder = events.singleOrNull { it.kind == TimelineKind.PROCEDURE_STEP }
             assertNotNull(reminder)
             assertEquals("regular-referral", reminder!!.sourceMetadata["stepId"])
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
+    @Test
+    fun emergencyBranchOmitsReferralProofFromPersonalChecklist() = runBlocking {
+        val vm = createViewModel(InMemoryGuideProgressStore())
+        try {
+            waitFor { vm.uiState.value.status == ProceduresStatus.READY }
+            vm.onAction(ProceduresUiAction.Start(item.id))
+            waitFor { vm.uiState.value.items.single().questions.single().actionable }
+            vm.onAction(ProceduresUiAction.Answer(item.id, "reimbursement-kind", "emergency"))
+            waitFor { vm.uiState.value.items.single().pathComplete }
+
+            val checklist = vm.uiState.value.items.single().materials
+            assertEquals(listOf("门诊收费票据"), checklist.map { it.name })
+            assertEquals(0, checklist.single().index)
         } finally {
             vm.closeForSessionEnd()
         }

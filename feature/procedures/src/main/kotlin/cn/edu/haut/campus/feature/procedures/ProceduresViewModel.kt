@@ -427,17 +427,7 @@ class ProceduresViewModel internal constructor(
             resolvedStepCount = evaluation.resolvedStepCount,
             pathComplete = evaluation.path.complete,
             hasConditionalBranch = item.questions.isNotEmpty(),
-            materials = item.materials.mapIndexed { index, material ->
-                ProcedureMaterialUi(
-                    index = index,
-                    name = material.name,
-                    required = material.required,
-                    validDays = material.validDays,
-                    sourceNote = material.note,
-                    completedAt = if (definitionChanged) null else snapshot?.completedMaterials?.get(index),
-                    userNote = if (definitionChanged) null else snapshot?.materialNotes?.get(index)
-                )
-            },
+            materials = projectMaterials(item, snapshot.takeUnless { definitionChanged }),
             steps = evaluation.stepStates.map { step ->
                 val schedule = scheduled[step.id]
                 ProcedureStepUi(
@@ -464,7 +454,31 @@ class ProceduresViewModel internal constructor(
             },
             currentStepId = evaluation.currentStep?.id,
             itemMapTarget = item.placeRef?.let(ProcedureMapTargetResolver::resolve),
+            zone = zone,
             searchKeywords = procedureSearchKeywords(item)
+        )
+    }
+
+    private fun projectMaterials(
+        item: DisDatapackItem.ProcedureGuide,
+        snapshot: ProcedureRunSnapshot?
+    ): List<ProcedureMaterialUi> = item.materials.mapIndexedNotNull { index, material ->
+        // 数据包 v1 中的条件只存在于来源备注。仅解释这条明确的 HAUT 材料规则，沿用签名包材料下标。
+        val conditionalReferral = guidePackage.packId == "haut.procedures" &&
+            item.id == "medical-expense-reimbursement" && material.name == "转诊证明" &&
+            !material.required && material.note == "普通转外门诊需要；急诊不需要"
+        val answer = snapshot?.answers?.get("reimbursement-kind")
+        if (conditionalReferral && answer == "emergency") return@mapIndexedNotNull null
+        val awaitingBranch = conditionalReferral && answer != "regular-referral"
+        ProcedureMaterialUi(
+            index = index,
+            name = material.name,
+            required = material.required || conditionalReferral && !awaitingBranch,
+            validDays = material.validDays,
+            sourceNote = material.note,
+            completedAt = snapshot?.completedMaterials?.get(index).takeUnless { awaitingBranch },
+            userNote = snapshot?.materialNotes?.get(index).takeUnless { awaitingBranch },
+            awaitingBranch = awaitingBranch
         )
     }
 

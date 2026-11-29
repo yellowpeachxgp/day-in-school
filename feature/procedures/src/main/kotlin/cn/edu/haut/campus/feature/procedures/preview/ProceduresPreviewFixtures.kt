@@ -12,6 +12,7 @@ import cn.edu.haut.campus.feature.procedures.state.ProcedureContactUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureFeedbackDraft
 import cn.edu.haut.campus.feature.procedures.state.ProcedureFeedbackKind
 import cn.edu.haut.campus.feature.procedures.state.ProcedureItemUi
+import cn.edu.haut.campus.feature.procedures.state.ProcedureLinkOpenFailure
 import cn.edu.haut.campus.feature.procedures.state.ProcedureMapTargetUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureMaterialUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureQuestionOptionUi
@@ -83,9 +84,20 @@ object ProceduresPreviewFixtures {
         definitionChanged: Boolean = false,
         scheduled: Boolean = false,
         materialCompleted: Boolean = false,
-        answered: Boolean = false
+        answer: String? = null
     ): ProcedureItemUi {
-        val effectiveStatus = runStatus ?: if (tracked) GuideRunStatus.AWAITING_QUESTION else null
+        val effectiveStatus = if (tracked && !definitionChanged) runStatus ?: GuideRunStatus.AWAITING_QUESTION else null
+        val route = buildList {
+            add("confirm-scope" to "确认报销范围")
+            add("prepare-materials" to "准备报销材料")
+            if (answer == "regular-referral") add("regular-referral" to "取得转诊证明")
+            if (answer != null) add("submit-review" to "提交审核")
+        }
+        val completedCount = when {
+            effectiveStatus == GuideRunStatus.COMPLETED -> route.size
+            tracked && !definitionChanged -> 1
+            else -> 0
+        }
         return ProcedureItemUi(
             id = id,
             title = "转外门诊或急诊医疗费报销（示例）",
@@ -102,25 +114,32 @@ object ProceduresPreviewFixtures {
             tracked = tracked,
             definitionChanged = definitionChanged,
             runStatus = effectiveStatus,
-            completedCount = if (effectiveStatus == GuideRunStatus.COMPLETED) 3 else if (tracked) 1 else 0,
-            resolvedStepCount = 3,
-            pathComplete = answered || effectiveStatus == GuideRunStatus.COMPLETED,
+            completedCount = completedCount,
+            resolvedStepCount = route.size,
+            pathComplete = answer != null,
             hasConditionalBranch = true,
-            materials = listOf(material(materialCompleted, if (materialCompleted) "发票已按页打印（示例备注）" else null)),
-            steps = when (effectiveStatus) {
-                GuideRunStatus.COMPLETED -> listOf(
-                    step("confirm-scope", "确认报销范围", GuideStepStatus.COMPLETED),
-                    step("regular-referral", "取得转诊证明", GuideStepStatus.COMPLETED),
-                    step("submit-review", "提交审核", GuideStepStatus.COMPLETED)
-                )
-                else -> listOf(
-                    step("confirm-scope", "确认报销范围", if (tracked) GuideStepStatus.COMPLETED else GuideStepStatus.CURRENT),
-                    step("regular-referral", "取得转诊证明", if (tracked) GuideStepStatus.CURRENT else GuideStepStatus.UPCOMING, scheduled),
-                    step("submit-review", "提交审核", GuideStepStatus.UPCOMING)
-                )
+            materials = buildList {
+                add(material(materialCompleted, if (materialCompleted) "发票已按页打印（示例备注）" else null))
+                if (answer != "emergency") {
+                    add(material().copy(
+                        index = 1,
+                        name = "转诊证明",
+                        required = answer == "regular-referral",
+                        sourceNote = "普通转外门诊需要，急诊无需提交",
+                        awaitingBranch = answer == null
+                    ))
+                }
             },
-            questions = listOf(question(actionable = tracked && effectiveStatus == GuideRunStatus.AWAITING_QUESTION, answered = if (answered) "regular-referral" else null)),
-            currentStepId = if (effectiveStatus == GuideRunStatus.COMPLETED) null else if (tracked) "regular-referral" else "confirm-scope",
+            steps = route.mapIndexed { index, (stepId, title) ->
+                val status = when {
+                    index < completedCount -> GuideStepStatus.COMPLETED
+                    index == completedCount -> GuideStepStatus.CURRENT
+                    else -> GuideStepStatus.UPCOMING
+                }
+                step(stepId, title, status, scheduled && stepId == "regular-referral")
+            },
+            questions = listOf(question(actionable = effectiveStatus == GuideRunStatus.AWAITING_QUESTION, answered = answer)),
+            currentStepId = route.getOrNull(completedCount)?.first,
             itemMapTarget = mapTarget
         )
     }
@@ -148,11 +167,13 @@ object ProceduresPreviewFixtures {
 
     fun awaitingQuestion() = ready(item(tracked = true, runStatus = GuideRunStatus.AWAITING_QUESTION))
 
-    fun inProgress() = ready(item(tracked = true, runStatus = GuideRunStatus.IN_PROGRESS, answered = true, materialCompleted = true))
+    fun inProgress() = ready(item(tracked = true, runStatus = GuideRunStatus.IN_PROGRESS, answer = "regular-referral", materialCompleted = true))
 
-    fun scheduledReminder() = ready(item(tracked = true, runStatus = GuideRunStatus.IN_PROGRESS, answered = true, scheduled = true))
+    fun emergencyBranch() = ready(item(tracked = true, runStatus = GuideRunStatus.IN_PROGRESS, answer = "emergency"))
 
-    fun completed() = ready(item(tracked = true, runStatus = GuideRunStatus.COMPLETED, answered = true, materialCompleted = true))
+    fun scheduledReminder() = ready(item(tracked = true, runStatus = GuideRunStatus.IN_PROGRESS, answer = "regular-referral", scheduled = true))
+
+    fun completed() = ready(item(tracked = true, runStatus = GuideRunStatus.COMPLETED, answer = "regular-referral", materialCompleted = true))
 
     fun reviewDue() = ready(item(freshness = DataPackFreshness.REVIEW_DUE))
 
@@ -180,6 +201,17 @@ object ProceduresPreviewFixtures {
         )
     )
 
+    fun invalidSchedule() = scheduleDialog().let { state ->
+        state.copy(scheduleDraft = state.scheduleDraft?.copy(
+            dateTimeInput = "2026-02-30 09:00",
+            errorMessage = "提醒时间不是真实存在的日期时间"
+        ))
+    }
+
+    fun linkOpenFailure() = inProgress().copy(
+        linkOpenFailure = ProcedureLinkOpenFailure(source.url, "medical-expense-reimbursement")
+    )
+
     fun restartConfirmation() = inProgress().copy(restartConfirmItemId = "medical-expense-reimbursement")
 
     val matrix: Map<String, ProceduresUiState> = linkedMapOf(
@@ -190,13 +222,16 @@ object ProceduresPreviewFixtures {
         "untracked" to untracked(),
         "awaiting-question" to awaitingQuestion(),
         "in-progress-materials" to inProgress(),
+        "emergency-branch" to emergencyBranch(),
         "scheduled-reminder" to scheduledReminder(),
         "completed" to completed(),
         "review-due" to reviewDue(),
         "definition-changed" to definitionChanged(),
         "busy" to busy(),
         "schedule-dialog" to scheduleDialog(),
+        "invalid-schedule" to invalidSchedule(),
         "feedback-dialog" to feedbackDialog(),
+        "link-open-failure" to linkOpenFailure(),
         "restart-confirmation" to restartConfirmation()
     )
 

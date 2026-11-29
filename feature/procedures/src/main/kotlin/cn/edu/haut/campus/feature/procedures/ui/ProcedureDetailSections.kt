@@ -197,7 +197,8 @@ private fun ProcedureMaterialsSection(
                 MaterialRow(
                     material = material,
                     itemId = item.id,
-                    enabled = item.tracked && !item.definitionChanged && !busy,
+                    zone = item.zone,
+                    enabled = item.tracked && !item.definitionChanged && !busy && !material.awaitingBranch,
                     onAction = onAction
                 )
             }
@@ -209,6 +210,7 @@ private fun ProcedureMaterialsSection(
 private fun MaterialRow(
     material: ProcedureMaterialUi,
     itemId: String,
+    zone: ZoneId,
     enabled: Boolean,
     onAction: (ProceduresUiAction) -> Unit
 ) {
@@ -223,14 +225,16 @@ private fun MaterialRow(
             }
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                material.name + if (material.required) "（必需）" else "（可选）",
-                style = MaterialTheme.typography.bodyMedium
-            )
+            val requirement = when {
+                material.awaitingBranch -> "按分支确认"
+                material.required -> "必需"
+                else -> "可选"
+            }
+            Text(material.name + "（" + requirement + "）", style = MaterialTheme.typography.bodyMedium)
             val evidence = buildList {
                 material.validDays?.let { add("来源写明有效期 " + it + " 天") }
                 material.sourceNote?.let(::add)
-                material.completedAt?.let { add("已于 " + INSTANT_DISPLAY.withZone(ZoneId.systemDefault()).format(it) + " 勾选") }
+                material.completedAt?.let { add("已于 " + INSTANT_DISPLAY.withZone(zone).format(it) + " 勾选") }
             }.joinToString(" · ")
             if (evidence.isNotEmpty()) {
                 Text(evidence, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -331,7 +335,7 @@ private fun StepRow(
             step.estimatedMinutes?.let { add("来源估计约 " + it + " 分钟") }
             step.mapTarget?.let { add("地点：" + it.label) }
             step.scheduledStartAt?.let {
-                add("提醒 " + INSTANT_DISPLAY.withZone(ZoneId.systemDefault()).format(it) + (step.scheduledDurationMinutes?.let { minutes -> " · " + minutes + " 分钟" } ?: ""))
+                add("提醒 " + INSTANT_DISPLAY.withZone(item.zone).format(it) + (step.scheduledDurationMinutes?.let { minutes -> " · " + minutes + " 分钟" } ?: ""))
             }
         }.joinToString(" · ")
         if (meta.isNotEmpty()) {
