@@ -89,7 +89,7 @@ class ExamTermRepairTest {
     fun `V2 凭 originTermId 权威来源修复被错标学期的行并写审计`() = runBlocking {
         // 可信管线写入 originTermId=2025-2026-2，termId 后被错改为 2026-2027-1
         dao.upsertExamSchedules(listOf(exam("ex_1", poisonTerm, originTermId = springTerm)))
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         val row = exams().single { it.id == "ex_1" }
         assertEquals(springTerm, row.termId)
         // originTermId 保持不变，作为永久权威证据
@@ -108,10 +108,10 @@ class ExamTermRepairTest {
             exam("ex_rep", poisonTerm, originTermId = springTerm),
             exam("ex_ok", springTerm, originTermId = springTerm)
         ))
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         val firstExams = exams()
         val firstAudits = audits()
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         assertEquals(firstExams, exams())
         assertEquals(firstAudits, audits())
         assertEquals(1, audits().size)
@@ -121,7 +121,7 @@ class ExamTermRepairTest {
     fun `旧 V1 标志为 true 不阻止 V2 核查与修复`() = runBlocking {
         fixture.dataStore.edit { it[booleanPreferencesKey("exam_term_poison_repaired_v1")] = true }
         dao.upsertExamSchedules(listOf(exam("ex_v1flag", poisonTerm, originTermId = springTerm)))
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         assertEquals(springTerm, exams().single().termId)
         assertEquals(1, audits().size)
     }
@@ -133,7 +133,7 @@ class ExamTermRepairTest {
             exam("ex_jan", poisonTerm, examDateIso = "2027-01-12", originTermId = null),
             exam("ex_nodate", poisonTerm, examDateIso = null, originTermId = null)
         ))
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         // 行原样保留（V2 不按显示日期猜学期）
         assertEquals(2, exams().size)
         assertTrue(exams().all { it.termId == poisonTerm })
@@ -160,7 +160,7 @@ class ExamTermRepairTest {
             exam("ex_evidenced", poisonTerm, originTermId = null),   // 2026-2027-1 = savedSyncTermId
             exam("ex_audit", "2024-2025-1", originTermId = null)      // 有导入审计
         ))
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         assertEquals(2, exams().size)
         assertTrue(audits().isEmpty())
     }
@@ -170,7 +170,7 @@ class ExamTermRepairTest {
         dao.upsertExamSchedules(listOf(
             exam("ex_bad", "unknown-term", originTermId = null)
         ))
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         assertEquals("unknown-term", exams().single().termId)
         assertEquals(ExamTermRepairAuditEntity.DISPOSITION_REVIEW_REQUIRED, audits().single().disposition)
     }
@@ -180,7 +180,7 @@ class ExamTermRepairTest {
         val correct = exam("ex_correct", springTerm, originTermId = springTerm)
         val stale = exam("ex_stale", poisonTerm, originTermId = springTerm)
         dao.upsertExamSchedules(listOf(correct, stale))
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         val rows = exams()
         assertEquals(1, rows.size)
         assertEquals("ex_correct", rows.single().id)
@@ -200,7 +200,7 @@ class ExamTermRepairTest {
     fun `权威重同步清除同指纹旧错标行并审计`() = runBlocking {
         dao.upsertExamSchedules(listOf(exam("ex_legacy", poisonTerm, originTermId = null)))
         val newId = trustedExamId("ex_new")
-        repo.saveImportedExams(
+        repo.examRepository.saveImportedExams(
             exams = listOf(
                 ExamScheduleItem(
                     id = newId, termId = springTerm, courseCode = "CS101",
@@ -227,14 +227,14 @@ class ExamTermRepairTest {
     @Test
     fun `待核对行经权威重同步修正后审计标记为已解决`() = runBlocking {
         dao.upsertExamSchedules(listOf(exam("ex_review", poisonTerm, originTermId = null)))
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         assertEquals(
             ExamTermRepairAuditEntity.DISPOSITION_REVIEW_REQUIRED,
             audits().single().disposition
         )
         // 权威重同步：该行被写入正确学期并带来源
         dao.upsertExamSchedules(listOf(exam("ex_review", springTerm, originTermId = springTerm)))
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         val audit = audits().single { it.examRowId == "ex_review" }
         assertEquals(ExamTermRepairAuditEntity.DISPOSITION_RESOLVED_BY_RESYNC, audit.disposition)
         assertEquals(springTerm, audit.newTermId)
@@ -248,10 +248,10 @@ class ExamTermRepairTest {
             exam("ex_crash", poisonTerm, originTermId = springTerm),
             exam("ex_review2", poisonTerm, originTermId = null)
         ))
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         val afterFirst = Pair(exams(), audits())
         // 再次启动重跑：结果完全一致（行不重复修、审计不重复写）
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         assertEquals(afterFirst, Pair(exams(), audits()))
         assertEquals(2, audits().size)
         assertEquals(
@@ -267,7 +267,7 @@ class ExamTermRepairTest {
     fun `来源正确的行不产生审计也不被修改`() = runBlocking {
         val good = exam("ex_good", springTerm, originTermId = springTerm)
         dao.upsertExamSchedules(listOf(good))
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         assertEquals(listOf(good), exams())
         assertTrue(audits().isEmpty())
     }
@@ -278,7 +278,7 @@ class ExamTermRepairTest {
             exam("ex_t1", "2025-2026-1", courseCode = "K1", originTermId = "2025-2026-1"),
             exam("ex_t2", poisonTerm, courseCode = "K1", originTermId = poisonTerm)
         ))
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         assertEquals(2, exams().size)
         assertTrue(audits().isEmpty())
     }
@@ -291,7 +291,7 @@ class ExamTermRepairTest {
         dao.upsertExamSchedules(listOf(
             exam("ex_jan_init", poisonTerm, examDateIso = "2026-01-12", originTermId = null)
         ))
-        repo.ensureInitialSeedIfNeeded()
+        repo.termRepository.ensureInitialSeedIfNeeded()
         val row = exams().single { it.id == "ex_jan_init" }
         assertEquals(poisonTerm, row.termId)
         assertNull(row.originTermId)
@@ -299,7 +299,7 @@ class ExamTermRepairTest {
         assertEquals(ExamTermRepairAuditEntity.DISPOSITION_REVIEW_REQUIRED, audit.disposition)
         // 重复启动幂等：行与审计完全一致
         val firstState = Pair(exams(), audits())
-        repo.ensureInitialSeedIfNeeded()
+        repo.termRepository.ensureInitialSeedIfNeeded()
         assertEquals(firstState, Pair(exams(), audits()))
         assertEquals(1, audits().size)
     }
@@ -310,7 +310,7 @@ class ExamTermRepairTest {
         dao.upsertExamSchedules(listOf(
             exam("ex_v1flag_init", poisonTerm, examDateIso = "2026-01-12", originTermId = null)
         ))
-        repo.ensureInitialSeedIfNeeded()
+        repo.termRepository.ensureInitialSeedIfNeeded()
         assertEquals(poisonTerm, exams().single { it.id == "ex_v1flag_init" }.termId)
         assertEquals(
             ExamTermRepairAuditEntity.DISPOSITION_REVIEW_REQUIRED,
@@ -327,7 +327,7 @@ class ExamTermRepairTest {
             legacy.dao.upsertExamSchedules(listOf(
                 exam("ex_legacy_jan", poisonTerm, examDateIso = "2026-01-12", originTermId = null)
             ))
-            legacy.repository.ensureInitialSeedIfNeeded()
+            legacy.repository.termRepository.ensureInitialSeedIfNeeded()
             assertEquals(poisonTerm, legacy.dao.getExamSchedulesSnapshot().single { it.id == "ex_legacy_jan" }.termId)
             assertEquals(
                 ExamTermRepairAuditEntity.DISPOSITION_REVIEW_REQUIRED,
@@ -344,7 +344,7 @@ class ExamTermRepairTest {
         dao.upsertExamSchedules(listOf(
             exam("ex_v1done", springTerm, examDateIso = "2026-01-12", originTermId = null)
         ))
-        repo.ensureInitialSeedIfNeeded()
+        repo.termRepository.ensureInitialSeedIfNeeded()
         val row = exams().single { it.id == "ex_v1done" }
         assertEquals(springTerm, row.termId)
         // 学期格式合法且非已知污染签名 → 不产生审计，需权威重同步纠正
@@ -359,8 +359,8 @@ class ExamTermRepairTest {
         try {
             dao.upsertExamSchedules(listOf(exam("ex_a", poisonTerm, examDateIso = "2026-01-12", originTermId = null)))
             fixtureB.dao.upsertExamSchedules(listOf(exam("ex_b", poisonTerm, examDateIso = "2026-01-13", originTermId = null)))
-            repo.ensureInitialSeedIfNeeded()
-            fixtureB.repository.ensureInitialSeedIfNeeded()
+            repo.termRepository.ensureInitialSeedIfNeeded()
+            fixtureB.repository.termRepository.ensureInitialSeedIfNeeded()
             assertEquals(poisonTerm, exams().single { it.id == "ex_a" }.termId)
             assertEquals(poisonTerm, fixtureB.dao.getExamSchedulesSnapshot().single { it.id == "ex_b" }.termId)
             assertEquals(1, audits().size)
@@ -376,7 +376,7 @@ class ExamTermRepairTest {
     @Test
     fun `学期级证据不再解除 REVIEW_REQUIRED 待核对维持到行自身证据出现`() = runBlocking {
         dao.upsertExamSchedules(listOf(exam("ex_hold", poisonTerm, originTermId = null)))
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         assertEquals(
             ExamTermRepairAuditEntity.DISPOSITION_REVIEW_REQUIRED,
             audits().single { it.examRowId == "ex_hold" }.disposition
@@ -392,7 +392,7 @@ class ExamTermRepairTest {
                 importedAtEpochMilli = 1L, rowCount = 20, conflictCount = 0, outcome = "导入"
             )
         )
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         // 行自身仍无来源证明 → 维持待核对，绝不因学期级证据翻转
         assertEquals(poisonTerm, exams().single { it.id == "ex_hold" }.termId)
         val audit = audits().single { it.examRowId == "ex_hold" }
@@ -401,7 +401,7 @@ class ExamTermRepairTest {
 
         // 行自身证据出现（权威重同步落库带来 originTermId）→ 才真正解决
         dao.upsertExamSchedules(listOf(exam("ex_hold", poisonTerm, originTermId = poisonTerm)))
-        repo.ensureExamTermRepairV2IfNeeded()
+        repo.examRepository.ensureExamTermRepairV2IfNeeded()
         assertEquals(
             ExamTermRepairAuditEntity.DISPOSITION_RESOLVED_BY_RESYNC,
             audits().single { it.examRowId == "ex_hold" }.disposition
@@ -419,7 +419,7 @@ class ExamTermRepairTest {
             )
         ))
         val newId = trustedExamId("pending_new")
-        repo.saveImportedExams(
+        repo.examRepository.saveImportedExams(
             exams = listOf(
                 ExamScheduleItem(
                     id = newId, termId = poisonTerm, courseCode = "CS101",
@@ -446,7 +446,7 @@ class ExamTermRepairTest {
     @Test
     fun `明确日期但来源 id 非可信形态的同指纹考试不误删旧行`() = runBlocking {
         dao.upsertExamSchedules(listOf(exam("ex_stale2", springTerm, originTermId = null)))
-        repo.saveImportedExams(
+        repo.examRepository.saveImportedExams(
             exams = listOf(
                 ExamScheduleItem(
                     id = "ex_handcrafted", termId = poisonTerm, courseCode = "CS101",
@@ -488,10 +488,10 @@ class ExamTermRepairTest {
             examDate = null, startTime = null, endTime = null,
             rawRoom = "1号教学楼1204", seatNumber = null
         )
-        repo.saveImportedExams(listOf(item), replaceExisting = true, targetTermId = poisonTerm)
+        repo.examRepository.saveImportedExams(listOf(item), replaceExisting = true, targetTermId = poisonTerm)
         val firstAudits = audits()
         assertEquals(1, firstAudits.size)
-        repo.saveImportedExams(listOf(item), replaceExisting = true, targetTermId = poisonTerm)
+        repo.examRepository.saveImportedExams(listOf(item), replaceExisting = true, targetTermId = poisonTerm)
         assertEquals(firstAudits, audits())
     }
 }

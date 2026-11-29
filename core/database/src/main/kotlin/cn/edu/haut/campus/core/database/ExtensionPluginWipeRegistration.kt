@@ -25,7 +25,7 @@ object ExtensionPluginWipeRegistration {
     }
 
     fun register(repository: CampusRepository, pluginStoreRoot: File) {
-        repository.registerBeforeWipeHook(HOOK_KEY) {
+        repository.profileDataWiper.registerBeforeWipeHook(HOOK_KEY) {
             ExtensionPluginRuntimeRegistry.installerForRoot(pluginStoreRoot).wipeAll("USER_DATA_DELETE")
             repository.databaseForAdoption().cloudAndParcelDao().clearInstalledExtensionPlugins()
         }

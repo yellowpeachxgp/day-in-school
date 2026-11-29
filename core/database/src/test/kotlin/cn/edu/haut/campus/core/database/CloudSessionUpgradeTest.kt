@@ -98,7 +98,7 @@ class CloudSessionUpgradeTest {
                 else -> error("不允许未预期网络请求")
             }
         }
-        f.repository.syncWithCampusCloud().getOrThrow()
+        f.repository.syncOrchestrator.syncWithCampusCloud().getOrThrow()
         assertEquals(1, refreshCalls)
         val prefs = f.dataStore.data.first()
         assertTrue(prefs[at]!!.startsWith(CloudTokenSecureVault.SEALED_PREFIX))
@@ -110,19 +110,19 @@ class CloudSessionUpgradeTest {
         recreated.cloudHttpTransportForTest = { method, url, _, token, _ ->
             assertEquals("POST", method); assertTrue(url.endsWith("/sync/snapshot")); assertEquals(live, token); syncBody()
         }
-        recreated.syncWithCampusCloud().getOrThrow()
+        recreated.syncOrchestrator.syncWithCampusCloud().getOrThrow()
         Unit
     }
     @Test fun `没有云账号绑定时不迁移旧令牌且不联网`() = runBlocking {
         val f = fixture(false); var calls = 0
         f.database.cloudAndParcelDao().clearCloudIdentityBinding()
         f.repository.cloudHttpTransportForTest = { _, _, _, _, _ -> calls++; error("禁止发送") }
-        assertTrue(f.repository.syncWithCampusCloud().isFailure); assertEquals(0, calls)
+        assertTrue(f.repository.syncOrchestrator.syncWithCampusCloud().isFailure); assertEquals(0, calls)
         assertEquals("legacy-refresh-secret", f.dataStore.data.first()[rt])
     }
     @Test fun `旧令牌属其他云账号时不迁移不串号且零网络请求`() = runBlocking {
         val f = fixture(true, "another-user"); var calls = 0
         f.repository.cloudHttpTransportForTest = { _, _, _, _, _ -> calls++; error("禁止发送") }
-        assertTrue(f.repository.syncWithCampusCloud().isFailure); assertEquals(0, calls)
+        assertTrue(f.repository.syncOrchestrator.syncWithCampusCloud().isFailure); assertEquals(0, calls)
     }
 }

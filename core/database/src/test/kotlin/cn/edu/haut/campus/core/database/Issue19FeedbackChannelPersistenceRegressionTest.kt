@@ -134,33 +134,33 @@ class Issue19FeedbackChannelPersistenceRegressionTest {
         val repo = newRepository("qq_rt", restartStore())
 
         // 初始未配置：UI 两级解析链第一层必须拿不到值
-        assertNull(repo.preferencesFlow.first().customClubGroupNumbers[qqKey])
+        assertNull(repo.campusServicesRepository.preferencesFlow.first().customClubGroupNumbers[qqKey])
 
         // 保存（含前后空白）→ trim 后可经 UI 同一消费面读回
-        repo.saveCustomClubGroupNumber(qqKey, "  987654321  ")
+        repo.campusServicesRepository.saveCustomClubGroupNumber(qqKey, "  987654321  ")
         assertEquals(
             "987654321",
-            repo.preferencesFlow.first().customClubGroupNumbers[qqKey]
+            repo.campusServicesRepository.preferencesFlow.first().customClubGroupNumbers[qqKey]
         )
 
         // 覆盖写生效（修改群号路径）
-        repo.saveCustomClubGroupNumber(qqKey, "123456789")
+        repo.campusServicesRepository.saveCustomClubGroupNumber(qqKey, "123456789")
         assertEquals(
             "123456789",
-            repo.preferencesFlow.first().customClubGroupNumbers[qqKey]
+            repo.campusServicesRepository.preferencesFlow.first().customClubGroupNumbers[qqKey]
         )
 
         // 空白保存 = 删除键；否则云端 officialChannels 回退值永远无法重新生效（#19 两级链前提）
-        repo.saveCustomClubGroupNumber(qqKey, "")
+        repo.campusServicesRepository.saveCustomClubGroupNumber(qqKey, "")
         assertFalse(
             "空白保存必须移除键以恢复云端回退",
-            repo.preferencesFlow.first().customClubGroupNumbers.containsKey(qqKey)
+            repo.campusServicesRepository.preferencesFlow.first().customClubGroupNumbers.containsKey(qqKey)
         )
 
         // 纯空白同样视为清除
-        repo.saveCustomClubGroupNumber(qqKey, "555666777")
-        repo.saveCustomClubGroupNumber(qqKey, "   ")
-        assertFalse(repo.preferencesFlow.first().customClubGroupNumbers.containsKey(qqKey))
+        repo.campusServicesRepository.saveCustomClubGroupNumber(qqKey, "555666777")
+        repo.campusServicesRepository.saveCustomClubGroupNumber(qqKey, "   ")
+        assertFalse(repo.campusServicesRepository.preferencesFlow.first().customClubGroupNumbers.containsKey(qqKey))
         Unit
     }
 
@@ -168,24 +168,24 @@ class Issue19FeedbackChannelPersistenceRegressionTest {
     fun channelUrlSaveTrimOverwriteAndBlankClearRoundTrip() = runBlocking {
         val repo = newRepository("ch_rt", restartStore())
 
-        assertNull(repo.preferencesFlow.first().customChannelUrls[channelKey])
+        assertNull(repo.campusServicesRepository.preferencesFlow.first().customChannelUrls[channelKey])
 
-        repo.saveCustomChannelUrl(channelKey, "  https://pd.qq.com/s/dayinschool  ")
+        repo.campusServicesRepository.saveCustomChannelUrl(channelKey, "  https://pd.qq.com/s/dayinschool  ")
         assertEquals(
             "https://pd.qq.com/s/dayinschool",
-            repo.preferencesFlow.first().customChannelUrls[channelKey]
+            repo.campusServicesRepository.preferencesFlow.first().customChannelUrls[channelKey]
         )
 
-        repo.saveCustomChannelUrl(channelKey, "https://pd.qq.com/s/updated")
+        repo.campusServicesRepository.saveCustomChannelUrl(channelKey, "https://pd.qq.com/s/updated")
         assertEquals(
             "https://pd.qq.com/s/updated",
-            repo.preferencesFlow.first().customChannelUrls[channelKey]
+            repo.campusServicesRepository.preferencesFlow.first().customChannelUrls[channelKey]
         )
 
-        repo.saveCustomChannelUrl(channelKey, "")
+        repo.campusServicesRepository.saveCustomChannelUrl(channelKey, "")
         assertFalse(
             "空白保存必须移除频道键以恢复云端回退",
-            repo.preferencesFlow.first().customChannelUrls.containsKey(channelKey)
+            repo.campusServicesRepository.preferencesFlow.first().customChannelUrls.containsKey(channelKey)
         )
         Unit
     }
@@ -194,20 +194,20 @@ class Issue19FeedbackChannelPersistenceRegressionTest {
     fun feedbackConfigSurvivesDataStoreRecreation() = runBlocking {
         // 进程重启场景：配置必须持久，不能要求用户每次重进 App 重新绑定
         var repo = newRepository("persist_a", restartStore())
-        repo.saveCustomClubGroupNumber(qqKey, "987654321")
-        repo.saveCustomChannelUrl(channelKey, "https://pd.qq.com/s/dayinschool")
-        assertEquals("987654321", repo.preferencesFlow.first().customClubGroupNumbers[qqKey])
+        repo.campusServicesRepository.saveCustomClubGroupNumber(qqKey, "987654321")
+        repo.campusServicesRepository.saveCustomChannelUrl(channelKey, "https://pd.qq.com/s/dayinschool")
+        assertEquals("987654321", repo.campusServicesRepository.preferencesFlow.first().customClubGroupNumbers[qqKey])
 
         repo = newRepository("persist_b", restartStore())
         assertEquals(
             "重启后 QQ 群配置必须保留",
             "987654321",
-            repo.preferencesFlow.first().customClubGroupNumbers[qqKey]
+            repo.campusServicesRepository.preferencesFlow.first().customClubGroupNumbers[qqKey]
         )
         assertEquals(
             "重启后频道链接配置必须保留",
             "https://pd.qq.com/s/dayinschool",
-            repo.preferencesFlow.first().customChannelUrls[channelKey]
+            repo.campusServicesRepository.preferencesFlow.first().customChannelUrls[channelKey]
         )
         Unit
     }
@@ -218,21 +218,21 @@ class Issue19FeedbackChannelPersistenceRegressionTest {
         val regularClub = "club_partner_computer_service"
         val regularChannel = "preset_channel_campus"
 
-        repo.saveCustomClubGroupNumber(regularClub, "1043885481")
-        repo.saveCustomChannelUrl(regularChannel, "https://pd.qq.com/s/regular")
-        repo.saveCustomClubGroupNumber(qqKey, "987654321")
-        repo.saveCustomChannelUrl(channelKey, "https://pd.qq.com/s/feedback")
+        repo.campusServicesRepository.saveCustomClubGroupNumber(regularClub, "1043885481")
+        repo.campusServicesRepository.saveCustomChannelUrl(regularChannel, "https://pd.qq.com/s/regular")
+        repo.campusServicesRepository.saveCustomClubGroupNumber(qqKey, "987654321")
+        repo.campusServicesRepository.saveCustomChannelUrl(channelKey, "https://pd.qq.com/s/feedback")
 
-        var prefs = repo.preferencesFlow.first()
+        var prefs = repo.campusServicesRepository.preferencesFlow.first()
         assertEquals("1043885481", prefs.customClubGroupNumbers[regularClub])
         assertEquals("987654321", prefs.customClubGroupNumbers[qqKey])
         assertEquals("https://pd.qq.com/s/regular", prefs.customChannelUrls[regularChannel])
         assertEquals("https://pd.qq.com/s/feedback", prefs.customChannelUrls[channelKey])
 
         // 清除哨兵键不得波及普通社团/频道键；反之亦然
-        repo.saveCustomClubGroupNumber(qqKey, "")
-        repo.saveCustomChannelUrl(channelKey, "")
-        prefs = repo.preferencesFlow.first()
+        repo.campusServicesRepository.saveCustomClubGroupNumber(qqKey, "")
+        repo.campusServicesRepository.saveCustomChannelUrl(channelKey, "")
+        prefs = repo.campusServicesRepository.preferencesFlow.first()
         assertFalse(prefs.customClubGroupNumbers.containsKey(qqKey))
         assertFalse(prefs.customChannelUrls.containsKey(channelKey))
         assertEquals(

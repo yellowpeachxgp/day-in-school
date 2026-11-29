@@ -98,7 +98,7 @@ class ParcelAppWidgetProvider : AppWidgetProvider() {
 
             val active = AccountSessionCoordinator.getInstance(context).currentSnapshot()
                 ?: run { WidgetRefreshCoordinator.showSwitching(context, intArrayOf(appWidgetId)); return }
-            val allParcels = runCatching { active.repository.parcelItemsFlow.first() }.getOrDefault(emptyList())
+            val allParcels = runCatching { active.repository.parcelHubRepository.parcelItemsFlow.first() }.getOrDefault(emptyList())
             val pending = allParcels.filter {
                 val code = it.pickupCode.cleanWidgetText()
                 val station = it.stationName.cleanWidgetText()

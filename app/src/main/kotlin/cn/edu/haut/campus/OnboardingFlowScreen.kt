@@ -176,7 +176,7 @@ fun OnboardingFlowScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val prefs by repository.preferencesFlow.collectAsState(initial = AppPreferencesState())
+    val prefs by repository.campusServicesRepository.preferencesFlow.collectAsState(initial = AppPreferencesState())
     val isHautSchool = activeSchool.id == SchoolDirectory.HAUT_SCHOOL_ID
 
     var currentStepIndex by rememberSaveable { mutableIntStateOf(0) }
@@ -221,7 +221,7 @@ fun OnboardingFlowScreen(
             scope.launch {
                 WallpaperThemeEngine.importWallpaperAndExtractPalette(context, uri)
                     .onSuccess { imported ->
-                        repository.saveCustomWallpaperTheme(
+                        repository.campusServicesRepository.saveCustomWallpaperTheme(
                             localPath = imported.localFilePath,
                             primarySeedArgb = imported.primarySeedArgb,
                             extractedSwatches = imported.extractedSwatches,
@@ -298,7 +298,7 @@ fun OnboardingFlowScreen(
                 TextButton(
                     onClick = {
                         scope.launch {
-                            repository.completeOnboarding()
+                            repository.campusServicesRepository.completeOnboarding()
                             WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
                         }
                     },
@@ -417,7 +417,7 @@ fun OnboardingFlowScreen(
                             prefs = prefs,
                             onSelectDesignStyle = { style ->
                                 scope.launch {
-                                    repository.setUiDesignStyle(style.key)
+                                    repository.campusServicesRepository.setUiDesignStyle(style.key)
                                     bannerTone = XPeachFeedbackTone.SUCCESS
                                     bannerMessage = "已切换为「${style.label}」风格"
                                 }
@@ -426,7 +426,7 @@ fun OnboardingFlowScreen(
                                 scope.launch {
                                     WallpaperThemeEngine.syncSystemDesktopWallpaper(context)
                                         .onSuccess { res ->
-                                            repository.saveCustomWallpaperTheme(
+                                            repository.campusServicesRepository.saveCustomWallpaperTheme(
                                                 localPath = res.localFilePath,
                                                 primarySeedArgb = res.primarySeedArgb,
                                                 extractedSwatches = res.extractedSwatches,
@@ -446,7 +446,7 @@ fun OnboardingFlowScreen(
                                     WallpaperThemeEngine.extractSystemDesktopColorsOnly(context)
                                         .onSuccess { swatches ->
                                             val primarySeed = swatches.firstOrNull() ?: 0xFF0EA5E9L
-                                            repository.saveExtractedDesktopSwatches(
+                                            repository.campusServicesRepository.saveExtractedDesktopSwatches(
                                                 primarySeedArgb = primarySeed,
                                                 extractedSwatches = swatches,
                                             )
@@ -462,23 +462,23 @@ fun OnboardingFlowScreen(
                             onPickGalleryWallpaper = { wallpaperPickerLauncher.launch("image/*") },
                             onClearWallpaper = {
                                 scope.launch {
-                                    repository.clearCustomWallpaperTheme()
+                                    repository.campusServicesRepository.clearCustomWallpaperTheme()
                                     bannerTone = XPeachFeedbackTone.INFO
                                     bannerMessage = "已移除自定义背景"
                                 }
                             },
                             onSelectThemeMode = { mode ->
-                                scope.launch { repository.setThemeMode(mode) }
+                                scope.launch { repository.campusServicesRepository.setThemeMode(mode) }
                             },
                             onToggleDynamicColor = { enabled ->
-                                scope.launch { repository.setUseDynamicColor(enabled) }
+                                scope.launch { repository.campusServicesRepository.setUseDynamicColor(enabled) }
                             },
                             onSelectPalette = { key, customSeed ->
-                                scope.launch { repository.setThemePalette(key, customSeed) }
+                                scope.launch { repository.campusServicesRepository.setThemePalette(key, customSeed) }
                             },
                             onUpdateGlassParams = { alpha, blurDp, cardAlpha ->
                                 scope.launch {
-                                    repository.updateWallpaperVisualParams(
+                                    repository.campusServicesRepository.updateWallpaperVisualParams(
                                         alpha = alpha,
                                         blurDp = blurDp,
                                         cardAlpha = cardAlpha,
@@ -499,7 +499,7 @@ fun OnboardingFlowScreen(
                             onOpenSchoolCenter = onOpenSchoolCenter,
                             onSelectCampusId = { campusId ->
                                 scope.launch {
-                                    repository.setSelectedCampusId(campusId)
+                                    repository.campusServicesRepository.setSelectedCampusId(campusId)
                                     bannerTone = XPeachFeedbackTone.SUCCESS
                                     bannerMessage = when (campusId) {
                                         "lianhuajie" -> "已设为莲花街校区"
@@ -538,12 +538,12 @@ fun OnboardingFlowScreen(
                             },
                             onToggleRemindersEnabled = { enabled ->
                                 scope.launch {
-                                    repository.updateReminderGlobalConfig { it.copy(enabled = enabled) }
+                                    repository.campusServicesRepository.updateReminderGlobalConfig { it.copy(enabled = enabled) }
                                 }
                             },
                             onSelectClassLeadMinutes = { minutes ->
                                 scope.launch {
-                                    repository.updateReminderGlobalConfig { it.copy(classLeadMinutes = minutes) }
+                                    repository.campusServicesRepository.updateReminderGlobalConfig { it.copy(classLeadMinutes = minutes) }
                                 }
                             },
                         )
@@ -623,7 +623,7 @@ fun OnboardingFlowScreen(
                     Button(
                         onClick = {
                             scope.launch {
-                                repository.completeOnboarding()
+                                repository.campusServicesRepository.completeOnboarding()
                                 WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
                             }
                         },
@@ -1522,7 +1522,7 @@ private fun OnboardingAcademicDataSetupStep(
 
                         result.onSuccess { syncData ->
                             val applied = runCatching {
-                                repository.applyLiveSyncData(syncData, overwriteUserConflicts = false)
+                                repository.syncOrchestrator.applyLiveSyncData(syncData, overwriteUserConflicts = false)
                             }
                             if (applied.isFailure) {
                                 isErrorStatus = true
@@ -1530,17 +1530,17 @@ private fun OnboardingAcademicDataSetupStep(
                                 return@onSuccess
                             }
                             val saved = runCatching {
-                                repository.saveAuthorizedSyncCredentials(
+                                repository.syncOrchestrator.saveAuthorizedSyncCredentials(
                                     studentIdInput.trim(),
                                     plainPwd,
                                     selectedXnm,
                                     selectedXqm,
                                 )
                             }
-                            repository.setAutoSyncEnabled(saved.isSuccess)
+                            repository.syncOrchestrator.setAutoSyncEnabled(saved.isSuccess)
                             syncStatusMessage = syncData.syncSummaryText() +
                                 if (saved.isFailure) "\n密码保存失败，已关闭自动同步" else ""
-                            repository.completeOnboarding()
+                            repository.campusServicesRepository.completeOnboarding()
                             onCompleted()
                         }.onFailure { err ->
                             isErrorStatus = true
@@ -1692,8 +1692,8 @@ private fun OnboardingAcademicDataSetupStep(
                 OutlinedButton(
                     onClick = {
                         scope.launch {
-                            runCatching { repository.resetToDemoSeedData() }
-                            repository.completeOnboarding()
+                            runCatching { repository.timetableRepository.resetToDemoSeedData() }
+                            repository.campusServicesRepository.completeOnboarding()
                             onCompleted()
                         }
                     },
@@ -1710,7 +1710,7 @@ private fun OnboardingAcademicDataSetupStep(
         TextButton(
             onClick = {
                 scope.launch {
-                    repository.completeOnboarding()
+                    repository.campusServicesRepository.completeOnboarding()
                     onCompleted()
                 }
             },

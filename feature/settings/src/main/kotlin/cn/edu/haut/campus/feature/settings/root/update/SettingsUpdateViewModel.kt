@@ -45,7 +45,7 @@ class SettingsUpdateViewModel(
 
     init {
         viewModelScope.launch {
-            repository.preferencesFlow.collect { prefs ->
+            repository.campusServicesRepository.preferencesFlow.collect { prefs ->
                 val key = prefs.networkProxyConfig.mode.key + ":" + prefs.networkProxyConfig.presetMirrorKey
                 val shouldRestartAutoCheck = key != lastAutoCheckKey
                 lastAutoCheckKey = key
@@ -65,7 +65,7 @@ class SettingsUpdateViewModel(
     fun onAction(action: SettingsUpdateUiAction) {
         when (action) {
             is SettingsUpdateUiAction.SetAutoCheckUpdateEnabled -> viewModelScope.launch {
-                repository.setAutoCheckUpdateEnabled(action.enabled)
+                repository.campusServicesRepository.setAutoCheckUpdateEnabled(action.enabled)
             }
             SettingsUpdateUiAction.CheckNow -> checkLatestRelease(manual = true)
             SettingsUpdateUiAction.DownloadOrInstall -> downloadOrInstall()
