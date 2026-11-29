@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.database.inboxDatabase
 import cn.edu.haut.campus.core.inbox.InboxOrigin
 import cn.edu.haut.campus.core.inbox.InboxProposalStatus
+import cn.edu.haut.campus.core.inbox.ProposedAction
 import cn.edu.haut.campus.core.model.OccurrenceOverride
 import cn.edu.haut.campus.core.vault.VaultRuntimeInstaller
 import java.time.LocalDate
@@ -19,6 +20,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -126,6 +128,75 @@ class InboxConfirmationTest {
         }
         assertTrue(fixture.runtime.applier.applyConfirmed(confirmed).applied)
         assertEquals(1, fixture.targetCount())
+    }
+
+    @Test
+    fun revisionWithOriginalTimeUpdatesSameEventAndRetainsBothSources() = runBlocking {
+        val fixture = fixture()
+        val firstText = "学术讲座 2026-12-03 14:00 在 A101 举行"
+        val original = applyText(fixture, firstText).refs.single()
+        val revisedText = "学术讲座原定 2026-12-03 14:00，现改至 2026-12-04 15:00 在 B202 举行"
+        val outcome = fixture.runtime.ingestText(revisedText, InboxOrigin.SHARE_SHEET) as InboxIngestOutcome.Created
+        val proposal = fixture.runtime.store.getProposals(outcome.itemId).single()
+        assertTrue(proposal.action is ProposedAction.UpdateExisting)
+        val preview = fixture.runtime.applier.previewForProposal(proposal, emptyMap())
+        val time = preview.preview.fields.single { it.label == "时间" }
+        assertEquals("2026-12-03 14:00", time.before)
+        assertEquals("2026-12-04 15:00", time.after)
+        assertEquals(1, fixture.database.vaultDao().countPersonalEvents())
+        val update = fixture.runtime.applier.applyConfirmed(preview)
+        assertEquals(listOf(original), update.refs)
+        assertEquals(1, fixture.database.vaultDao().countPersonalEvents())
+        val revised = checkNotNull(fixture.database.vaultDao().getPersonalEvent(original.id))
+        assertEquals(2L, revised.revision)
+        assertTrue(revised.linksJson.contains(outcome.itemId))
+        val ref = fixture.runtime.originalsForItem(outcome.itemId).single()
+        assertEquals(revisedText, fixture.runtime.openOriginal(outcome.itemId, ref.blobId)?.content()?.toString(Charsets.UTF_8))
+        assertNotNull(fixture.runtime.store.getItem(checkNotNull(revised.sourceEntityId)))
+        Unit
+    }
+
+    @Test
+    fun ambiguousRevisionDoesNotCreateOrChangeAnEvent() = runBlocking {
+        val fixture = fixture()
+        applyText(fixture, "学术讲座 2026-12-03 14:00 在 A101 举行")
+        applyText(fixture, "学术讲座 2026-12-03 14:00 在 B202 举行")
+        val before = fixture.database.vaultDao().getPersonalEventsSnapshot()
+        val revised = fixture.runtime.ingestText(
+            "学术讲座原定 2026-12-03 14:00，现改至 2026-12-04 15:00",
+            InboxOrigin.SHARE_SHEET
+        ) as InboxIngestOutcome.ParseFailed
+        assertTrue(fixture.runtime.store.getProposals(revised.itemId).isEmpty())
+        assertTrue(fixture.runtime.store.getItem(revised.itemId)?.parserError.orEmpty().contains("UPDATE_TARGET_UNRESOLVED"))
+        assertEquals(before, fixture.database.vaultDao().getPersonalEventsSnapshot())
+    }
+
+    @Test
+    fun courseRevisionMovesTheIdentifiedTargetWithoutAddingASecondMove() = runBlocking {
+        val fixture = fixture()
+        fixture.seedCourse()
+        val ref = fixture.sourceDate.minusDays(1)
+        val original = applyText(fixture, "通知编号：K42\n事务回归课程明天第3-4节调到后天第5-6节，教室B202", ref)
+        val revised = fixture.runtime.ingestText(
+            "通知编号：K42\n更新通知：事务回归课程明天第3-4节调到大后天第7-8节，教室C303", InboxOrigin.SHARE_SHEET, ref
+        ) as InboxIngestOutcome.Created
+        val view = fixture.runtime.store.getProposals(revised.itemId).single()
+        assertEquals(original.refs.single().id, (view.action as ProposedAction.ModifyCourseOccurrence).expectedOccurrenceId)
+        val preview = fixture.runtime.applier.previewForProposal(view, emptyMap())
+        assertEquals(fixture.sourceDate.plusDays(1).toString(), preview.preview.fields.single { it.key == "date" }.before)
+        assertTrue(fixture.runtime.applier.applyConfirmed(preview).applied)
+        assertEquals(1, fixture.targetCount())
+        assertEquals(fixture.sourceDate.plusDays(2).toString(), fixture.database.campusDao().getOccurrenceOverridesSnapshot()
+            .single { it.moveRole == OccurrenceOverride.MOVE_ROLE_TARGET }.dateIso)
+    }
+
+    private suspend fun applyText(fixture: Fixture, text: String, referenceDate: LocalDate? = null): InboxApplyItemResult {
+        val imported = fixture.runtime.ingestText(text, InboxOrigin.SHARE_SHEET, referenceDate)
+        check(imported is InboxIngestOutcome.Created) { "样本解析失败：$imported" }
+        val view = fixture.runtime.store.getProposals(imported.itemId).single()
+        val preview = fixture.runtime.applier.previewForProposal(view, emptyMap())
+        assertTrue(preview.preview.blockingIssues.toString(), preview.preview.applicable)
+        return fixture.runtime.applier.applyConfirmed(preview).also { assertTrue(it.toString(), it.applied) }
     }
 
     @Test

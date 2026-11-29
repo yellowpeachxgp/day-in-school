@@ -12,6 +12,7 @@ import cn.edu.haut.campus.core.inbox.android.InboxRuntime
 import cn.edu.haut.campus.core.inbox.android.RoomInboxStore
 import cn.edu.haut.campus.feature.inbox.state.InboxDetailUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxItemUiModel
+import cn.edu.haut.campus.feature.inbox.state.InboxOriginalUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxProposalUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxScreenStatus
 import cn.edu.haut.campus.feature.inbox.state.InboxTab
@@ -46,6 +47,7 @@ class InboxViewModel(
     private var itemsJob: Job? = null
     private var detailJob: Job? = null
     private var proposalsJob: Job? = null
+    private var originalJob: Job? = null
     private val edits = MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
     private val dateTimeLabel = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 
@@ -107,6 +109,8 @@ class InboxViewModel(
             InboxUiAction.ClearMessage -> mutableState.update { it.copy(message = null, error = null) }
             is InboxUiAction.SelectTab -> mutableState.update { it.copy(tab = action.tab) }
             is InboxUiAction.OpenItem -> openItem(action.itemId)
+            is InboxUiAction.OpenOriginal -> openOriginal(action.blobId)
+            InboxUiAction.CloseOriginal -> closeOriginal()
             is InboxUiAction.UpdateReferenceDateEdit -> updateReferenceDateEdit(action.text)
             InboxUiAction.ReparseWithReferenceDate -> reparse()
             is InboxUiAction.UpdateEdit -> updateEdit(action.proposalId, action.fieldKey, action.value)
@@ -121,12 +125,14 @@ class InboxViewModel(
     }
 
     private fun backToList() {
+        originalJob?.cancel()
         detailJob?.cancel()
         proposalsJob?.cancel()
         mutableState.update { it.copy(detail = null) }
     }
 
     private fun openItem(itemId: String) {
+        originalJob?.cancel()
         detailJob?.cancel()
         proposalsJob?.cancel()
         edits.value = emptyMap()
@@ -135,7 +141,7 @@ class InboxViewModel(
                 detail = InboxDetailUiModel(
                     itemId = itemId,
                     extractedText = "",
-                    originalMimeLabels = emptyList(),
+                    originals = emptyList(),
                     referenceDateIso = null,
                     referenceDateEdit = "",
                     parseIssueKinds = emptyList(),
@@ -151,14 +157,16 @@ class InboxViewModel(
                 return@launch
             }
             val extracted = runtime.extractedTextForItem(itemId) ?: ""
-            val mimeLabels = runtime.originalMimeTypesForItem(itemId).map { mimeLabel(it) }
+            val originals = runtime.originalsForItem(itemId).map {
+                InboxOriginalUiModel(it.blobId, mimeLabel(it.mimeType))
+            }
             val issueKinds = parseIssueKinds(item.parserError)
             mutableState.update { state ->
                 state.detail?.let { detail ->
                     state.copy(
                         detail = detail.copy(
                             extractedText = extracted,
-                            originalMimeLabels = mimeLabels,
+                            originals = originals,
                             referenceDateIso = item.referenceDateIso,
                             referenceDateEdit = item.referenceDateIso ?: "",
                             parseIssueKinds = issueKinds,
@@ -169,6 +177,33 @@ class InboxViewModel(
             }
             observeProposals(itemId)
         }
+    }
+
+    private fun openOriginal(blobId: String) {
+        val itemId = mutableState.value.detail?.itemId ?: return
+        originalJob?.cancel()
+        originalJob = viewModelScope.launch {
+            val original = try {
+                runtime.openOriginal(itemId, blobId)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            }
+            mutableState.update { state ->
+                val detail = state.detail?.takeIf { it.itemId == itemId } ?: return@update state
+                if (original != null) {
+                    state.copy(detail = detail.copy(openOriginal = original))
+                } else {
+                    state.copy(message = "无法读取此原件")
+                }
+            }
+        }
+    }
+
+    private fun closeOriginal() {
+        originalJob?.cancel()
+        mutableState.update { state -> state.copy(detail = state.detail?.copy(openOriginal = null)) }
     }
 
     private fun observeProposals(itemId: String) {

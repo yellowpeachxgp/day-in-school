@@ -54,6 +54,7 @@ object InboxActionJsonCodec {
                 fields["type"] = JsonValue.Str("modify-course-occurrence")
                 fields["courseRef"] = encodeEntityRef(action.courseRef)
                 fields["date"] = JsonValue.Str(action.date.toString())
+                action.expectedOccurrenceId?.let { fields["expectedOccurrenceId"] = JsonValue.Str(it) }
                 fields["change"] = encodeOccurrenceChange(action.change)
             }
             is ProposedAction.UpdateExisting -> {
@@ -86,7 +87,8 @@ object InboxActionJsonCodec {
                 date = LocalDate.parse(obj.str("date") ?: throw IllegalArgumentException("缺少 date")),
                 change = decodeOccurrenceChange(requireObj(obj, "change")),
                 confidence = DECODE_PLACEHOLDER_CONFIDENCE,
-                sourceSpans = listOf(TextSpan(0, 1))
+                sourceSpans = listOf(TextSpan(0, 1)),
+                expectedOccurrenceId = obj.str("expectedOccurrenceId")
             )
             "update-existing" -> ProposedAction.UpdateExisting(
                 target = decodeEntityRef(requireObj(obj, "target")),

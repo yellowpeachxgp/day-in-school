@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.inbox.ApplyPreviewField
 import cn.edu.haut.campus.core.inbox.Confidence
 import cn.edu.haut.campus.feature.inbox.state.InboxDetailUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxItemUiModel
+import cn.edu.haut.campus.feature.inbox.state.InboxOriginalUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxProposalUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxScreenStatus
 import cn.edu.haut.campus.feature.inbox.state.InboxUiState
@@ -46,7 +47,7 @@ object InboxPreviewFixtures {
     private val sampleDetail = InboxDetailUiModel(
         itemId = "inbox-preview-1",
         extractedText = "高等数学本周五第3-4节停课，请同学们留意后续安排",
-        originalMimeLabels = listOf("文本"),
+        originals = listOf(InboxOriginalUiModel("text-preview", "文本原件")),
         referenceDateIso = "2026-11-25",
         referenceDateEdit = "2026-11-25",
         parseIssueKinds = emptyList(),

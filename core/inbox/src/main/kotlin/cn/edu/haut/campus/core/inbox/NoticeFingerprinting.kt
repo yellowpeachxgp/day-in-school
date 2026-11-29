@@ -63,6 +63,7 @@ object NoticeFingerprintFactory {
         appendField(out, "action", "modify-course-occurrence")
         appendField(out, "course", entityRefToken(action.courseRef))
         appendField(out, "date", action.date.toString())
+        action.expectedOccurrenceId?.let { appendField(out, "occurrence", it) }
         when (val change = action.change) {
             is OccurrenceChange.Cancel -> {
                 appendField(out, "change", "cancel")

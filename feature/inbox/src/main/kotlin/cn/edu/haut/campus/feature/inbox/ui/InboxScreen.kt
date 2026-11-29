@@ -184,11 +184,14 @@ private fun InboxDetailContent(
             return@Column
         }
 
+        detail.openOriginal?.let {
+            InboxOriginalDialog(it, onClose = { onAction(InboxUiAction.CloseOriginal) })
+        }
         // 原件与抽取结果对照
         Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Text(
-                    "抽取文本（" + detail.originalMimeLabels.joinToString("、").ifBlank { "文本" } + "）",
+                    "抽取文本",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -197,6 +200,11 @@ private fun InboxDetailContent(
                     detail.extractedText.ifBlank { "（无抽取文本）" },
                     style = MaterialTheme.typography.bodySmall
                 )
+                detail.originals.forEach { original ->
+                    TextButton(onClick = { onAction(InboxUiAction.OpenOriginal(original.blobId)) }) {
+                        Text("查看" + original.label)
+                    }
+                }
                 if (detail.parseIssueKinds.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -204,6 +212,8 @@ private fun InboxDetailContent(
                             when (kind) {
                                 "MISSING_REFERENCE_DATE" -> "缺少原消息日期，请补充后重解析"
                                 "MISSING_DATE", "DATE_UNRESOLVED" -> "事项日期待核对"
+                                "UPDATE_TARGET_UNRESOLVED" -> "无法确定原事项，请核对通知编号和原定时间"
+                                "UPDATE_ALREADY_CURRENT" -> "已有事项的时间与地点已一致"
                                 "COURSE_NOT_MATCHED" -> "课程指代待核对"
                                 "TIME_NOT_FOUND" -> "事项钟点待核对"
                                 else -> null

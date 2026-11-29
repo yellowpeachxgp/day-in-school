@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.inbox.state
 import androidx.compose.runtime.Immutable
 import cn.edu.haut.campus.core.inbox.ApplyPreviewField
 import cn.edu.haut.campus.core.inbox.android.InboxConfirmation
+import cn.edu.haut.campus.core.vault.StoredBlob
 
 /** MASTER_PLAN §10.2 的统一状态矩阵。 */
 enum class InboxScreenStatus {
@@ -61,16 +62,20 @@ data class InboxProposalUiModel(
 }
 
 @Immutable
+data class InboxOriginalUiModel(val blobId: String, val label: String)
+
+@Immutable
 data class InboxDetailUiModel(
     val itemId: String,
     val extractedText: String,
-    val originalMimeLabels: List<String>,
+    val originals: List<InboxOriginalUiModel>,
     val referenceDateIso: String?,
     val referenceDateEdit: String,
     val parseIssueKinds: List<String>,
     val proposals: List<InboxProposalUiModel>,
     val loading: Boolean = false,
-    val reparseInFlight: Boolean = false
+    val reparseInFlight: Boolean = false,
+    val openOriginal: StoredBlob? = null
 )
 
 @Immutable
@@ -100,6 +105,8 @@ sealed interface InboxUiAction {
     data object ClearMessage : InboxUiAction
     data class SelectTab(val tab: InboxTab) : InboxUiAction
     data class OpenItem(val itemId: String) : InboxUiAction
+    data class OpenOriginal(val blobId: String) : InboxUiAction
+    data object CloseOriginal : InboxUiAction
     data class UpdateReferenceDateEdit(val text: String) : InboxUiAction
     data object ReparseWithReferenceDate : InboxUiAction
     data class UpdateEdit(val proposalId: String, val fieldKey: String, val value: String) : InboxUiAction

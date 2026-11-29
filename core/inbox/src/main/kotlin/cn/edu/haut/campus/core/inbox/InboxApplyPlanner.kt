@@ -3,8 +3,10 @@ package cn.edu.haut.campus.core.inbox
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.PeriodTime
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** 课表实际写入的调课参数与目标日期作息。 */
@@ -25,7 +27,9 @@ object InboxApplyPlanner {
         occurrence: InboxOccurrenceSnapshot? = null,
         targetPeriods: Map<Int, PeriodTime> = emptyMap(),
         duplicates: List<EntityRef> = emptyList(),
-        courseIssue: String? = null
+        courseIssue: String? = null,
+        existingTitle: String? = null,
+        zone: ZoneId = ZoneId.of("Asia/Shanghai")
     ): ApplyPreviewItem {
         val duplicateWarnings = if (duplicates.isNotEmpty()) {
             listOf("此通知已应用。确认后会关联原记录")
@@ -36,8 +40,8 @@ object InboxApplyPlanner {
             is ProposedAction.ModifyCourseOccurrence ->
                 buildCourseChangeItem(key, action, occurrence, targetPeriods, courseIssue, duplicates, duplicateWarnings)
             is ProposedAction.CreateEvent -> buildCreateEventItem(key, action, duplicates, duplicateWarnings)
-            is ProposedAction.CreateTask -> buildCreateTaskItem(key, action, duplicates, duplicateWarnings)
-            is ProposedAction.UpdateExisting -> buildUpdateExistingItem(key, action, duplicates, duplicateWarnings)
+            is ProposedAction.CreateTask -> buildCreateTaskItem(key, action, duplicates, duplicateWarnings, zone)
+            is ProposedAction.UpdateExisting -> buildUpdateExistingItem(key, action, duplicates, duplicateWarnings, existingTitle, zone)
         }
     }
 
@@ -52,6 +56,7 @@ object InboxApplyPlanner {
     ): ApplyPreviewItem {
         val blocking = ArrayList<String>()
         val warnings = ArrayList<String>(duplicateWarnings)
+        if (action.expectedOccurrenceId != null) warnings += "此通知将更新已识别的课程实例"
         if (duplicates.isEmpty()) {
             if (courseIssue != null) blocking += courseIssue
             if (occurrence == null && courseIssue == null) {
@@ -164,7 +169,7 @@ object InboxApplyPlanner {
             fields = listOf(
                 ApplyPreviewField("title", "标题", null, draft.title, action.confidence["title"], editable = true),
                 ApplyPreviewField("start", "开始", null, startText, action.confidence["date"], editable = true),
-                ApplyPreviewField("end", "结束", null, endText ?: "（截止点）", action.confidence["date"], editable = true),
+                ApplyPreviewField("end", "结束", null, endText ?: "（未注明）", action.confidence["date"], editable = true),
                 ApplyPreviewField("place", "地点", null, draft.placeText ?: "（无）", action.confidence["place"], editable = true),
                 ApplyPreviewField("note", "备注", null, draft.note ?: "（无）", null, editable = true)
             ),
@@ -178,9 +183,10 @@ object InboxApplyPlanner {
         key: String,
         action: ProposedAction.CreateTask,
         duplicates: List<EntityRef>,
-        duplicateWarnings: List<String>
+        duplicateWarnings: List<String>,
+        zone: ZoneId
     ): ApplyPreviewItem {
-        val dueText = action.due?.toString() ?: "（无截止时间）"
+        val dueText = action.due?.let { displayInstant(it, zone) } ?: "（无截止时间）"
         val warnings = ArrayList<String>(duplicateWarnings)
         if (action.due == null) {
             warnings += "未识别截止时间；可在确认前补充，或按无截止待办创建"
@@ -212,29 +218,36 @@ object InboxApplyPlanner {
         key: String,
         action: ProposedAction.UpdateExisting,
         duplicates: List<EntityRef>,
-        duplicateWarnings: List<String>
+        duplicateWarnings: List<String>,
+        existingTitle: String?,
+        zone: ZoneId
     ): ApplyPreviewItem {
-        val blocking = ArrayList<String>()
-        // 切片二范围内没有任何解析器会产生 UpdateExisting；一旦未来解析器输出它，
-        // 也必须等逐字段更新写入实现后才能应用，这里 fail-closed 而不是静默创建。
-        blocking += "「更新已有事项」将在后续切片支持写入；本期仅展示差异，不可应用"
-        if (action.target.type != EntityType.PERSONAL_EVENT) {
-            blocking += "首期仅计划支持个人日程类目标；该目标类型不在支持范围"
-        }
+        val blocking = if (
+            action.target.type != EntityType.PERSONAL_EVENT || existingTitle == null && duplicates.isEmpty()
+        ) listOf("原事项缺失或已经变化，请核对原记录") else emptyList()
         val fields = action.diff.changes.map { change ->
+            val label = when (change.path) {
+                "/start" -> "时间"
+                "/end" -> "结束时间"
+                "/placeText" -> "地点"
+                else -> "事项字段"
+            }
+            fun display(value: String?): String? {
+                return if (value != null && change.path in setOf("/start", "/end")) {
+                    displayInstant(Instant.parse(value), zone)
+                } else {
+                    value
+                }
+            }
             ApplyPreviewField(
-                key = change.path,
-                label = change.path,
-                before = change.before?.toString(),
-                after = change.after?.toString(),
-                confidence = action.confidence[change.path],
-                editable = false
+                change.path, label, display(change.before?.stringOrNull()), display(change.after?.stringOrNull()),
+                action.confidence[change.path]
             )
         }
         return ApplyPreviewItem(
             key = key,
             action = action,
-            title = "更新 " + action.target.id,
+            title = existingTitle ?: "更新已有事项",
             kindLabel = "更新已有事项",
             fields = fields,
             warnings = duplicateWarnings,
@@ -242,6 +255,9 @@ object InboxApplyPlanner {
             duplicateAppliedRefs = duplicates
         )
     }
+
+    private fun displayInstant(instant: Instant, zone: ZoneId): String =
+        instant.atZone(zone).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
 
     private fun resolveRescheduleParams(
         change: OccurrenceChange.Reschedule,

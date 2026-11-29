@@ -167,11 +167,13 @@ sealed interface ProposedAction {
         val date: LocalDate,
         val change: OccurrenceChange,
         override val confidence: Map<String, Confidence>,
-        override val sourceSpans: List<TextSpan>
+        override val sourceSpans: List<TextSpan>,
+        val expectedOccurrenceId: String? = null
     ) : ProposedAction {
         init {
             requireProposalMetadata(confidence, sourceSpans)
             require(courseRef.type == EntityType.COURSE) { "ModifyCourseOccurrence 目标必须是 COURSE" }
+            expectedOccurrenceId?.let { requireStableToken(it, "课程实例") }
         }
     }
 
@@ -200,6 +202,8 @@ interface NoticeFingerprinter {
 
 enum class ParseIssueKind {
     MISSING_REFERENCE_DATE,
+    UPDATE_TARGET_UNRESOLVED,
+    UPDATE_ALREADY_CURRENT,
     MISSING_DATE,
     DATE_UNRESOLVED,
     COURSE_NOT_MATCHED,

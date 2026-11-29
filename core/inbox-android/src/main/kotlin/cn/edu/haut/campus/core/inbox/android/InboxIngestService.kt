@@ -49,6 +49,7 @@ class InboxIngestService internal constructor(
     private val extractionAdapter: InboxTextExtractionAdapter?,
     private val scope: SchoolAccountScope,
     private val sessionGuard: InboxSessionGuard? = null,
+    private val updates: InboxNoticeUpdateResolver? = null,
     private val clock: () -> Instant = Instant::now,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     private val parser: RuleNoticeParser = RuleNoticeParser(),
@@ -172,7 +173,8 @@ class InboxIngestService internal constructor(
         val now = clock()
         val parseContext = buildParseContext(referenceDate, now) ?: return failItem(itemId, "term-context-missing")
         val report = try {
-            parser.parseReport(extracted, parseContext)
+            val standard = parser.parseReport(extracted, parseContext)
+            updates?.resolve(extracted, parseContext, parser, standard) ?: standard
         } catch (_: IllegalArgumentException) {
             return failItem(itemId, "parser-failed")
         }

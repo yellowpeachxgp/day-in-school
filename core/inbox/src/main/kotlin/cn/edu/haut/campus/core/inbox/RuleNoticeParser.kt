@@ -431,7 +431,7 @@ object PersonalEventRule : InboxRule {
         )
         val room = NoticeRoomParser.find(input, sentenceBounds.first, sentenceBounds.second)
         val start = dateValue.atTime(time.time).atZone(ctx.zone).toInstant()
-        val title = titleNear(input, trigger.range.first, "活动安排")
+        val title = titleNear(input, trigger.range.first, dateResolution, "活动安排")
         val dateSpan = dateResolution.span?.let { input.span(it.startOffset, it.endOffset) }
         val triggerSpan = input.span(trigger.range.first, trigger.range.last + 1)
         val draft = PersonalEventDraft(
@@ -493,7 +493,7 @@ object TaskDeadlineRule : InboxRule {
         val time = selectTimeNear(input, trigger.range.first)
         val clock = time?.time ?: LocalTime.of(23, 59)
         val due = dateValue.atTime(clock).atZone(ctx.zone).toInstant()
-        val title = titleNear(input, trigger.range.first, "待提交事项")
+        val title = titleNear(input, trigger.range.first, dateResolution, "待提交事项")
         val triggerSpan = input.span(trigger.range.first, trigger.range.last + 1)
         val dateSpan = dateResolution.span?.let { input.span(it.startOffset, it.endOffset) }
         return RuleOutcome(
@@ -575,9 +575,14 @@ private fun distanceToAnchor(span: TextSpan, anchor: Int): Int = when {
     else -> 0
 }
 
-private fun titleNear(input: ExtractedText, offset: Int, fallback: String): String {
+private fun titleNear(input: ExtractedText, offset: Int, date: DateResolution, fallback: String): String {
     val row = input.lines.firstOrNull { offset >= it.startOffset && offset <= it.endOffset }
-    val raw = row?.text ?: input.plainText
+    val dateStart = date.span?.startOffset
+    val raw = if (row != null && dateStart != null && dateStart in (offset + 1)..row.endOffset) {
+        row.text.take(dateStart - row.startOffset)
+    } else {
+        row?.text ?: input.plainText
+    }
     var title = raw
         .replace(Regex("""^\s*(?:【[^】]{0,24}】)?\s*(?:紧急)?通知\s*[：:]?\s*"""), "")
         .replace(Regex("""^关于"""), "")

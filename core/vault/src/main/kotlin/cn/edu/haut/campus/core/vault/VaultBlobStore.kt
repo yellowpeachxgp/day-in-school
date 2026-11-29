@@ -90,28 +90,21 @@ class VaultBlobStore(
         }
     }
 
+    suspend fun getRef(blobId: String, scope: SchoolAccountScope): StoredBlobRef? =
+        dao.getBlobMetadata(blobId)?.takeIf { it.inScope(scope) }?.toRef(scope)
+
     suspend fun get(blobId: String, scope: SchoolAccountScope): StoredBlob? {
-        val row = dao.getBlobMetadata(blobId) ?: return null
-        if (!row.inScope(scope)) return null
-        val ownerType = row.ownerEntityType
-        val ownerId = row.ownerEntityId
-        val owner = if (ownerType != null && ownerId != null) {
-            EntityRef(cn.edu.haut.campus.core.model.EntityType.valueOf(ownerType), ownerId, scope)
+        val row = dao.getBlobMetadata(blobId)?.takeIf { it.inScope(scope) } ?: return null
+        return StoredBlob(row.toRef(scope), readBlobContent(row.blobId, row.byteCount), Instant.ofEpochMilli(row.createdAtEpochMs))
+    }
+
+    private fun BlobStoreMetadataRow.toRef(scope: SchoolAccountScope): StoredBlobRef {
+        val owner = if (ownerEntityType != null && ownerEntityId != null) {
+            EntityRef(cn.edu.haut.campus.core.model.EntityType.valueOf(ownerEntityType), ownerEntityId, scope)
         } else {
             null
         }
-        return StoredBlob(
-            ref = StoredBlobRef(
-                blobId = row.blobId,
-                scope = scope,
-                sha256 = row.sha256,
-                mimeType = row.mimeType,
-                byteCount = row.byteCount,
-                owner = owner
-            ),
-            content = readBlobContent(row.blobId, row.byteCount),
-            createdAt = Instant.ofEpochMilli(row.createdAtEpochMs)
-        )
+        return StoredBlobRef(blobId, scope, sha256, mimeType, byteCount, owner)
     }
 
     suspend fun delete(blobId: String, scope: SchoolAccountScope): Boolean {

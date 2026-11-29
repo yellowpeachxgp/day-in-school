@@ -45,7 +45,8 @@ internal data class InboxApplicationPlan(
     val fingerprint: String,
     val intentFingerprint: String,
     val source: ClassOccurrence?,
-    val termId: String?
+    val termId: String?,
+    val eventUpdate: InboxEventUpdate.Plan? = null
 )
 
 /** 将已展示的预览与当前 Profile、Room 事务及业务审计链绑定。 */
@@ -117,7 +118,13 @@ class InboxProposalApplier internal constructor(
                 is ProposedAction.ModifyCourseOccurrence -> listOf(applyCourseChange(action, current))
                 is ProposedAction.CreateEvent -> listOf(applyCreateEvent(action, itemRef, plan.fingerprint))
                 is ProposedAction.CreateTask -> listOf(applyCreateTask(action, itemRef, plan.fingerprint))
-                is ProposedAction.UpdateExisting -> error("尚无可应用的更新")
+                is ProposedAction.UpdateExisting -> {
+                    val draft = checkNotNull(current.eventUpdate).draft
+                    val events = checkNotNull(personalEventStore)
+                    val updated = events.upsert(draft.copy(links = (draft.links + itemRef).distinct()), Actor.INBOX)
+                    check(updated.value == action.target.id)
+                    listOf(action.target)
+                }
             }
         }
         val now = clock()
@@ -130,8 +137,15 @@ class InboxProposalApplier internal constructor(
         val intent = NoticeFingerprintFactory.fingerprint(scope, action)
         val selection = (action as? ProposedAction.ModifyCourseOccurrence)?.let { occurrenceResolver.resolve(it) }
         val source = selection?.occurrence
+        val target = (action as? ProposedAction.UpdateExisting)?.takeIf {
+            it.target.type == EntityType.PERSONAL_EVENT && it.target.scope == scope
+        }
+        val previous = target?.let { personalEventStore?.readDraft(TimelineEventId(it.target.id)) }
+        val eventUpdate = if (target != null && previous != null) InboxEventUpdate.plan(previous, target) else null
         val base = InboxApplyPlanner.buildItem(
-            id, action, selection?.snapshot(), selection?.periods.orEmpty(), courseIssue = selection?.issue
+            id, action, selection?.snapshot(), selection?.periods.orEmpty(), courseIssue = selection?.issue,
+            existingTitle = eventUpdate?.original?.draft?.title,
+            zone = previous?.draft?.zone ?: repository.timeZone
         )
         val effective = base.effectiveReschedule
         val normalized = if (action is ProposedAction.ModifyCourseOccurrence && effective != null) {
@@ -154,7 +168,8 @@ class InboxProposalApplier internal constructor(
         }
         val preview = if (duplicates.size == 1 && (base.applicable || source == null)) {
             InboxApplyPlanner.buildItem(
-                id, action, selection?.snapshot(), selection?.periods.orEmpty(), duplicates
+                id, action, selection?.snapshot(), selection?.periods.orEmpty(), duplicates,
+                existingTitle = previous?.draft?.title, zone = previous?.draft?.zone ?: repository.timeZone
             )
         } else if (duplicates.size > 1) {
             base.copy(blockingIssues = base.blockingIssues + "重复通知对应多个原记录，请核对")
@@ -166,7 +181,7 @@ class InboxProposalApplier internal constructor(
         } else {
             base
         }
-        return InboxApplicationPlan(preview, fingerprint, intent, source, selection?.termId)
+        return InboxApplicationPlan(preview, fingerprint, intent, source, selection?.termId, eventUpdate)
     }
 
     private suspend fun applyCourseChange(

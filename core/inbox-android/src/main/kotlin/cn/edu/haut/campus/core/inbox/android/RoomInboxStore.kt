@@ -107,6 +107,16 @@ class RoomInboxStore(
             .distinct()
     }
 
+    internal suspend fun appliedSources(): List<Pair<InboxItemEntity, List<EntityRef>>> =
+        dao.getAppliedProposalsForProfile(scope.profileId.value)
+            .filter { it.inScope() }
+            .groupBy { it.inboxItemId }
+            .mapNotNull { (itemId, proposals) ->
+                val item = getItem(itemId) ?: return@mapNotNull null
+                val refs = proposals.flatMap { decodeAppliedRefs(it.appliedRefsJson) }.filter { it.scope == scope }.distinct()
+                item to refs
+            }
+
     internal suspend fun markApplied(
         proposalId: String,
         fingerprint: String,

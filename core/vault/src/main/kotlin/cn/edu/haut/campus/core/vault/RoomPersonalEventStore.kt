@@ -37,6 +37,29 @@ class RoomPersonalEventStore(
 ) : PersonalEventStore, PersonalEventTimelineInputProvider {
     private val dao = database.vaultDao()
 
+    data class VersionedDraft(val draft: PersonalEventDraft, val revision: Long)
+
+    suspend fun readDraft(id: TimelineEventId): VersionedDraft? =
+        dao.getPersonalEvent(id.value)?.takeIf { it.inScope(scope) }?.let(::asVersionedDraft)
+
+    suspend fun readDraftsStartingAt(start: Instant): List<VersionedDraft> =
+        dao.getPersonalEventsStartingAt(start.toEpochMilli(), scope.profileId.value)
+            .filter { it.inScope(scope) }.map(::asVersionedDraft)
+
+    private fun asVersionedDraft(row: PersonalEventEntity): VersionedDraft {
+        val record = row.toPersonalEventRecord()
+        return VersionedDraft(
+            PersonalEventDraft(
+                id = record.id, scope = record.scope, kind = record.kind, title = record.title,
+                note = record.note, start = record.start, end = record.end, timeSemantics = record.timeSemantics,
+                zone = record.zone, placeText = row.placeText, place = record.place, status = record.status,
+                busy = record.busy, termId = row.termId, provenance = record.provenance,
+                sourceEntity = record.sourceEntity, links = record.links
+            ),
+            record.revision
+        )
+    }
+
     override suspend fun upsert(event: PersonalEventDraft, actor: Actor): TimelineEventId =
         upsert(event = event, actor = actor, writeGroupId = null)
 

@@ -11,7 +11,11 @@ import cn.edu.haut.campus.core.database.inboxScope
 import cn.edu.haut.campus.core.inbox.ChineseRelativeDateResolver
 import cn.edu.haut.campus.core.inbox.InboxOrigin
 import cn.edu.haut.campus.core.inbox.ParseIssueKind
+import cn.edu.haut.campus.core.model.EntityRef
+import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.core.model.StoredBlobRef
+import cn.edu.haut.campus.core.vault.StoredBlob
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import cn.edu.haut.campus.core.vault.EntityWriter
 import cn.edu.haut.campus.core.vault.RoomPersonalEventStore
@@ -46,16 +50,6 @@ class InboxRuntime private constructor(
     private val occurrenceResolver = InboxOccurrenceResolver(repository)
     private val sessionGuard = InboxSessionGuard(AccountSessionCoordinator.getInstance(appContext), session)
 
-    val ingest: InboxIngestService = InboxIngestService(
-        repository = repository,
-        store = store,
-        blobStore = blobStore,
-        extractionAdapter = extractionAdapter,
-        scope = scope,
-        sessionGuard = sessionGuard,
-        clock = clockFn
-    )
-
     private val personalEventStore: RoomPersonalEventStore? =
         (repository.inboxEntityWritePort as? EntityWriter)?.let { writer ->
             RoomPersonalEventStore(
@@ -65,6 +59,19 @@ class InboxRuntime private constructor(
                 searchIndex = RoomSearchIndex(database)
             )
         }
+
+    val ingest: InboxIngestService = InboxIngestService(
+        repository = repository,
+        store = store,
+        blobStore = blobStore,
+        extractionAdapter = extractionAdapter,
+        scope = scope,
+        sessionGuard = sessionGuard,
+        updates = InboxNoticeUpdateResolver(store, personalEventStore, occurrenceResolver) { item ->
+            loadExtractedText(item, blobStore, scope)
+        },
+        clock = clockFn
+    )
 
     val applier: InboxProposalApplier = InboxProposalApplier(
         repository = repository,
@@ -100,12 +107,19 @@ class InboxRuntime private constructor(
         return loadExtractedText(item, blobStore, scope)
     }
 
-    /** 原件 blob 的 mime 清单，用于详情页说明原件类型（图片/PDF/文本）。 */
-    suspend fun originalMimeTypesForItem(itemId: String): List<String> {
+    /** 原件须同时属于当前 Profile 及正在查看的收件箱条目。 */
+    suspend fun originalsForItem(itemId: String): List<StoredBlobRef> {
+        if (!sessionGuard.isCurrent()) return emptyList()
         val item = store.getItem(itemId) ?: return emptyList()
+        val owner = EntityRef(EntityType.INBOX_ITEM, item.id, scope)
         return InboxIngestService.decodeStringList(item.originalBlobIdsJson).mapNotNull { blobId ->
-            blobStore.get(blobId, scope)?.ref?.mimeType
-        }
+            blobStore.getRef(blobId, scope)?.takeIf { it.owner == owner }
+        }.takeIf { sessionGuard.isCurrent() }.orEmpty()
+    }
+
+    suspend fun openOriginal(itemId: String, blobId: String): StoredBlob? {
+        if (originalsForItem(itemId).none { it.blobId == blobId }) return null
+        return blobStore.get(blobId, scope)?.takeIf { sessionGuard.isCurrent() }
     }
 
     companion object {

@@ -50,7 +50,10 @@ internal class InboxOccurrenceResolver(private val repository: CampusRepository)
     suspend fun resolve(action: ProposedAction.ModifyCourseOccurrence): InboxCourseSelection {
         val data = read()
         val term = data.term ?: return InboxCourseSelection(null, null)
-        val sources = activeOn(data, action.date).filter { it.courseId == action.courseRef.id }
+        val sources = activeOn(data, action.date).filter {
+            it.courseId == action.courseRef.id &&
+                (action.expectedOccurrenceId == null || it.occurrenceId == action.expectedOccurrenceId)
+        }
         if (sources.size > 1) {
             return InboxCourseSelection(null, term.id, issue = "同日有多节该课程，请核对课表中的具体实例")
         }
