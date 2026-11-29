@@ -260,6 +260,47 @@ class KnowledgeQaViewModelTest {
     }
 
     @Test
+    fun explicitReviewConfirmationRequiresCurrentCourseAndEveryOriginalPage() = runBlocking {
+        val repository = FakeQaRepository(pendingPdf = true)
+        val provider = FakeProvider()
+        val viewModel = KnowledgeQaViewModel(
+            serviceFactory = { KnowledgeQaService(repository, provider, closeRepositoryOnClose = false) },
+            scope = scope,
+            aiSettings = flowOf(AiSettings()),
+            issueConsent = { _, _ -> error("确认本机原文不签发 AI 同意") }
+        )
+        val pending = awaitState(viewModel) { it.visiblePendingExtractions.isNotEmpty() }.visiblePendingExtractions.single()
+        viewModel.onAction(KnowledgeQaUiAction.CourseSelected("另一门课程"))
+        assertTrue(viewModel.uiState.value.visiblePendingExtractions.isEmpty())
+        viewModel.onAction(KnowledgeQaUiAction.OpenExtractionReview(pending.id))
+        assertNull(viewModel.uiState.value.extractionReview)
+
+        viewModel.onAction(KnowledgeQaUiAction.CourseSelected(course.courseId))
+        viewModel.onAction(KnowledgeQaUiAction.OpenExtractionReview(pending.id))
+        val first = requireNotNull(awaitState(viewModel) { it.extractionReview != null }.extractionReview)
+        val confirm = KnowledgeQaUiAction.ConfirmExtraction(first.id)
+        viewModel.onAction(confirm)
+        assertEquals(0, repository.confirmations.get())
+        assertTrue(checkNotNull(viewModel.readReviewOriginal(first.id)).contentEquals(byteArrayOf(1, 2, 3)))
+        viewModel.originalPageDisplayed(first.id, first.page.index)
+        viewModel.onAction(confirm)
+        assertEquals(0, repository.confirmations.get())
+
+        viewModel.onAction(KnowledgeQaUiAction.ShowReviewPage(first.id, 1))
+        val last = requireNotNull(viewModel.uiState.value.extractionReview)
+        viewModel.originalPageDisplayed(last.id, last.page.index)
+        assertTrue(requireNotNull(viewModel.uiState.value.extractionReview).canConfirm)
+        assertEquals(0, repository.confirmations.get())
+        viewModel.onAction(confirm)
+        viewModel.onAction(confirm)
+
+        awaitState(viewModel) { it.pendingExtractions.isEmpty() && it.notice?.contains("已确认原文") == true }
+        assertEquals(1, repository.confirmations.get())
+        assertNull(viewModel.uiState.value.extractionReview)
+        assertTrue(provider.sentRequests.isEmpty() && provider.previewRequests.isEmpty())
+    }
+
+    @Test
     fun disabledByokKeepsQaUnavailableAndSkipsProvider() = runBlocking {
         val repository = FakeQaRepository()
         val provider = FakeProvider()
@@ -351,9 +392,25 @@ class KnowledgeQaViewModelTest {
         )
     }
 
-    private inner class FakeQaRepository(initiallyEmpty: Boolean = false) : KnowledgeRepository {
-        private var storedMaterial = if (initiallyEmpty) null else material()
+    private inner class FakeQaRepository(initiallyEmpty: Boolean = false, pendingPdf: Boolean = false) : KnowledgeRepository {
+        private var storedMaterial = when {
+            initiallyEmpty -> null
+            pendingPdf -> material().let {
+                it.copy(
+                    kind = CourseMaterialKind.PDF,
+                    fileName = "讲义.pdf",
+                    mimeType = "application/pdf",
+                    extraction = it.extraction?.copy(
+                        lineCount = 2,
+                        pageCount = 3,
+                        confirmationState = ExtractionConfirmationState.UNCONFIRMED
+                    )
+                )
+            }
+            else -> material()
+        }
         var importedText: String? = null
+        val confirmations = AtomicInteger()
 
         override fun close() = Unit
 
@@ -365,7 +422,10 @@ class KnowledgeQaViewModelTest {
         }
 
         override suspend fun getMaterial(scope: SchoolAccountScope, materialId: String): CourseMaterial? =
-            material().takeIf { it.id == materialId }
+            storedMaterial?.takeIf { it.scope == scope && it.id == materialId }
+
+        override suspend fun readMaterialContent(scope: SchoolAccountScope, materialId: String): ByteArray? =
+            getMaterial(scope, materialId)?.let { byteArrayOf(1, 2, 3) }
 
         override suspend fun listMaterials(scope: SchoolAccountScope, courseId: String?, teachingWeek: Int?): List<CourseMaterial> =
             listOfNotNull(storedMaterial).filter { courseId == null || it.course.courseId == courseId }
@@ -399,8 +459,9 @@ class KnowledgeQaViewModelTest {
             scope: SchoolAccountScope,
             materialId: String,
             pageIndex: Int?
-        ): List<KnowledgeTextLine> = listOf(
-            KnowledgeTextLine(
+        ): List<KnowledgeTextLine> {
+            val material = getMaterial(scope, materialId) ?: return emptyList()
+            val first = KnowledgeTextLine(
                 lineIndex = 0,
                 pageIndex = 0,
                 text = "矩阵的秩是行向量组的极大无关组个数。",
@@ -408,14 +469,28 @@ class KnowledgeQaViewModelTest {
                 bounds = null,
                 coordinateSpace = KnowledgeCoordinateSpace.TEXT_LINE
             )
-        ).filter { pageIndex == null || it.pageIndex == pageIndex }
+            val lines = if (material.kind == CourseMaterialKind.PDF) {
+                listOf(first, first.copy(pageIndex = 2, text = "初等变换不改变矩阵的秩。"))
+            } else {
+                listOf(first)
+            }
+            return lines.filter { pageIndex == null || it.pageIndex == pageIndex }
+        }
 
         override suspend fun setExtractionConfirmed(
             scope: SchoolAccountScope,
             materialId: String,
             confirmed: Boolean,
-            actor: Actor
-        ): CourseMaterial = material()
+            actor: Actor,
+            expectedMaterial: CourseMaterial?
+        ): CourseMaterial {
+            val current = checkNotNull(getMaterial(scope, materialId))
+            check(expectedMaterial == current)
+            confirmations.incrementAndGet()
+            return current.copy(
+                extraction = current.extraction?.copy(confirmationState = ExtractionConfirmationState.USER_CONFIRMED)
+            ).also { storedMaterial = it }
+        }
 
         override suspend fun upsertReviewTask(task: ReviewTask, actor: Actor): ReviewTask = task
 

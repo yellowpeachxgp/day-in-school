@@ -9,5 +9,9 @@ sealed interface KnowledgeQaUiAction {
     data class SendWithConsentClicked(val previewId: Long) : KnowledgeQaUiAction
     data object RetryClicked : KnowledgeQaUiAction
     data object ImportClicked : KnowledgeQaUiAction
+    data class OpenExtractionReview(val materialId: String) : KnowledgeQaUiAction
+    data class ShowReviewPage(val reviewId: Long, val position: Int) : KnowledgeQaUiAction
+    data class CloseExtractionReview(val reviewId: Long) : KnowledgeQaUiAction
+    data class ConfirmExtraction(val reviewId: Long) : KnowledgeQaUiAction
     data object LoginRequested : KnowledgeQaUiAction
 }

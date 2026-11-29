@@ -31,6 +31,7 @@ import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -339,31 +340,36 @@ class KnowledgeQaServiceTest {
     }
 
     @Test
-    fun unconfirmedPdfEvidenceKeepsConfirmationBoundaryInPrompt() = runBlocking {
+    fun pdfReviewWithholdsBodyUntilTheExactVaultRevisionIsConfirmed() = runBlocking {
         extractor.pdfLines = listOf(
             extractedLine(0, 2, "特征值与特征向量", 10f, 20f, 180f, 34f)
         )
-        repository.archiveMaterial(
-            ArchiveMaterialRequest(
+        val bytes = byteArrayOf(1, 2, 3, 4)
+        fun request(title: String) = ArchiveMaterialRequest(
                 scope = scope,
                 course = course,
                 kind = CourseMaterialKind.PDF,
-                title = "第五章课件",
+                title = title,
                 note = null,
                 fileName = "chapter5.pdf",
                 mimeType = "application/pdf",
-                contentBytes = byteArrayOf(1, 2, 3, 4)
-            )
+                contentBytes = bytes
         )
+        val material = repository.archiveMaterial(request("第五章课件"))
         val provider = FakeAiProvider()
         val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
 
         val preparation = service.prepare(KnowledgeQaRequest(scope, "特征值是什么"))
 
-        assertEquals(1, preparation.evidence.size)
-        assertEquals(2, preparation.evidence.single().pageIndex)
-        assertEquals(ExtractionConfirmationState.UNCONFIRMED, preparation.evidence.single().confirmationState)
-        assertTrue(preparation.aiRequest.messages[1].text.contains("待用户确认"))
+        assertTrue(preparation.evidence.isEmpty())
+        assertFalse(preparation.aiRequest.messages[1].text.contains("特征值与特征向量"))
+        assertTrue(repository.searchMaterials(scope, "特征向量").isEmpty())
+        assertEquals(listOf(material.id), service.catalog(scope).pendingExtractions.map { it.id })
+        assertEquals(null, service.loadExtractionReview(scope, material.id, "另一门课"))
+        val review = checkNotNull(service.loadExtractionReview(scope, material.id, course.courseId))
+        assertEquals(2, review.lines.single().pageIndex)
+        assertArrayEquals(bytes, service.readReviewOriginal(review))
+        assertTrue(provider.previewRequests.isEmpty() && provider.sentRequests.isEmpty())
 
         provider.result = AiResult.Success(
             text = """{"segments":[{"text":"特征值与特征向量","citations":["E1"]}],"insufficient_evidence":false}""",
@@ -376,6 +382,21 @@ class KnowledgeQaServiceTest {
         assertTrue(result.answer.segments.single().citationIds.isEmpty())
         assertEquals(1, result.answer.invalidCitationCount)
         assertTrue("没有已确认证据时必须由客户端强制标不足", result.answer.insufficientEvidence)
+
+        repository.archiveMaterial(request("第五章课件修订"))
+        assertTrue(runCatching { service.confirmExtraction(review) }.isFailure)
+        assertEquals(null, service.readReviewOriginal(review))
+        val current = checkNotNull(service.loadExtractionReview(scope, material.id, course.courseId))
+        service.confirmExtraction(current)
+
+        assertTrue(service.catalog(scope).pendingExtractions.isEmpty())
+        assertEquals(2, repository.searchMaterials(scope, "特征向量").single().pageIndex)
+        val confirmed = service.prepare(KnowledgeQaRequest(scope, "特征值是什么", courseId = course.courseId))
+        assertTrue(confirmed.evidence.single().canQuote)
+        assertTrue(service.preview(confirmed).outboundMessages[1].text.contains("特征值与特征向量"))
+        val answer = (service.answer(confirmed, consentToken()) as KnowledgeQaResult.Success).answer
+        assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, answer.segments.single().kind)
+        assertEquals("第五章课件修订", answer.evidence.single().materialTitle)
     }
 
     @Test

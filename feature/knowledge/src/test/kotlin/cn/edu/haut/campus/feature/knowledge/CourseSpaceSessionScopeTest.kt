@@ -155,6 +155,7 @@ class CourseSpaceSessionScopeTest {
             throw UnsupportedOperationException("test repository does not archive")
 
         override suspend fun getMaterial(scope: SchoolAccountScope, materialId: String): CourseMaterial? = null
+        override suspend fun readMaterialContent(scope: SchoolAccountScope, materialId: String): ByteArray? = null
 
         override suspend fun listMaterials(scope: SchoolAccountScope, courseId: String?, teachingWeek: Int?): List<CourseMaterial> =
             emptyList()
@@ -177,7 +178,8 @@ class CourseSpaceSessionScopeTest {
             scope: SchoolAccountScope,
             materialId: String,
             confirmed: Boolean,
-            actor: Actor
+            actor: Actor,
+            expectedMaterial: CourseMaterial?
         ): CourseMaterial = throw UnsupportedOperationException("test repository has no materials")
 
         override suspend fun upsertReviewTask(task: ReviewTask, actor: Actor): ReviewTask = task

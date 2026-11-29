@@ -3,6 +3,7 @@ package cn.edu.haut.campus.core.knowledge
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.core.textextract.ExtractionConfirmationState
 import cn.edu.haut.campus.core.vault.RoomSearchIndex
 import cn.edu.haut.campus.core.vault.SearchDocument
 import cn.edu.haut.campus.core.vault.VaultBlobStore
@@ -23,7 +24,8 @@ internal class KnowledgeSearchProjector(
             projectionDocuments(oldMaterial, oldLines).forEach { searchIndex.delete(it.ref) }
         }
         if (newMaterial != null) {
-            val effectiveLines = newLines ?: newMaterial.extraction?.let { readExtractionLines(it.blobId) }
+            val confirmed = newMaterial.extraction?.takeIf { it.confirmationState == ExtractionConfirmationState.USER_CONFIRMED }
+            val effectiveLines = confirmed?.let { newLines ?: readExtractionLines(it.blobId) }
             projectionDocuments(newMaterial, effectiveLines).forEach { searchIndex.upsert(it) }
         }
     }

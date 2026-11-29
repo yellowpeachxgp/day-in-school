@@ -46,7 +46,8 @@ import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiState
 fun KnowledgeQaScreen(
     state: KnowledgeQaUiState,
     onAction: (KnowledgeQaUiAction) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    profileLabel: String = "当前身份"
 ) {
     Column(
         modifier = Modifier
@@ -76,6 +77,7 @@ fun KnowledgeQaScreen(
         ) {
             if (state.importing) QaNoticeCard("正在把资料归档到当前身份…")
             state.notice?.let { QaNoticeCard(it) }
+            PendingExtractionsBlock(state, profileLabel, onAction)
             when (state.status) {
                 KnowledgeQaStatus.LOADING -> QaLoadingBlock()
                 KnowledgeQaStatus.EMPTY -> XPeachEmptyState(

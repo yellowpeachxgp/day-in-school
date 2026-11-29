@@ -25,6 +25,36 @@ data class KnowledgeQaCourseUi(
 )
 
 @Immutable
+data class KnowledgeQaPendingMaterialUi(
+    val id: String,
+    val title: String,
+    val courseId: String,
+    val courseName: String,
+    val teachingWeek: Int,
+    val hasText: Boolean
+)
+
+@Immutable
+data class KnowledgeQaReviewLineUi(val index: Int, val text: String)
+
+@Immutable
+data class KnowledgeQaReviewPageUi(val index: Int, val lines: List<KnowledgeQaReviewLineUi>)
+
+@Immutable
+data class KnowledgeQaReviewUi(
+    val id: Long,
+    val material: KnowledgeQaPendingMaterialUi,
+    val pdf: Boolean,
+    val pages: List<KnowledgeQaReviewPageUi>,
+    val position: Int = 0,
+    val originalsOpened: Set<Int> = emptySet(),
+    val confirming: Boolean = false
+) {
+    val page: KnowledgeQaReviewPageUi get() = pages[position]
+    val canConfirm: Boolean get() = !confirming && pages.all { it.index in originalsOpened }
+}
+
+@Immutable
 data class KnowledgeQaEvidenceUi(
     val id: String,
     val materialId: String,
@@ -81,6 +111,9 @@ data class KnowledgeQaUiState(
     val preparing: Boolean = false,
     val sending: Boolean = false,
     val importing: Boolean = false,
+    val reviewLoading: Boolean = false,
+    val pendingExtractions: List<KnowledgeQaPendingMaterialUi> = emptyList(),
+    val extractionReview: KnowledgeQaReviewUi? = null,
     val preview: KnowledgeQaPreviewUi? = null,
     val previewEvidence: List<KnowledgeQaEvidenceUi> = emptyList(),
     val answer: KnowledgeQaAnswerUi? = null,
@@ -91,5 +124,8 @@ data class KnowledgeQaUiState(
         get() = question.isNotBlank() && byokConfigured && byokEnabled && canImport
 
     val canImport: Boolean
-        get() = !importing && !preparing && !sending && preview == null
+        get() = !importing && !preparing && !sending && preview == null && !reviewLoading && extractionReview == null
+
+    val visiblePendingExtractions: List<KnowledgeQaPendingMaterialUi>
+        get() = pendingExtractions.filter { selectedCourseId == null || it.courseId == selectedCourseId }
 }

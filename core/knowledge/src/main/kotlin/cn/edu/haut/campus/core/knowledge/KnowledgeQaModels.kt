@@ -73,6 +73,17 @@ data class KnowledgeQaEvidence(
     }
 }
 
+data class KnowledgeQaCatalog(
+    val courses: List<CourseAssociation>,
+    val pendingExtractions: List<CourseMaterial>
+)
+
+/** 本机复核快照，确认时由 Vault 在同一事务中校验资料版本。 */
+data class KnowledgeExtractionReview(
+    val material: CourseMaterial,
+    val lines: List<KnowledgeTextLine>
+)
+
 /** prepare 的不可变快照。之后预览/发送必须继续使用同一个 aiRequest，才能保证同意指纹与出站内容一致。 */
 data class KnowledgeQaPreparation(
     val scope: SchoolAccountScope,

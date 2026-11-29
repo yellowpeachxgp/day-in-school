@@ -11,6 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -23,8 +25,12 @@ import cn.edu.haut.campus.core.knowledge.KnowledgeQaService
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiEffect
 import cn.edu.haut.campus.feature.knowledge.ui.CourseMaterialImportDialog
+import cn.edu.haut.campus.feature.knowledge.ui.ExtractionReviewDialog
 import cn.edu.haut.campus.feature.knowledge.ui.KnowledgeQaScreen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 
 internal class KnowledgeQaViewModelFactory(
     private val serviceFactory: () -> KnowledgeQaService,
@@ -55,6 +61,7 @@ fun KnowledgeQaRoute(
     aiSettings: Flow<AiSettings>,
     issueConsent: (endpoint: AiEndpoint, preview: AiSendPreview) -> AiConsentToken,
     sessionGeneration: Long?,
+    profileLabel: String,
     onNavigateToLogin: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -85,7 +92,34 @@ fun KnowledgeQaRoute(
         }
     }
 
-    KnowledgeQaScreen(state = state, onAction = viewModel::onAction, onBack = onBack)
+    KnowledgeQaScreen(state = state, onAction = viewModel::onAction, onBack = onBack, profileLabel = profileLabel)
+
+    state.extractionReview?.let { review ->
+        val context = LocalContext.current
+        val pageIndex = review.page.index
+        var original by remember(review.id, pageIndex) { mutableStateOf<ImageBitmap?>(null) }
+        var loadingOriginal by remember(review.id, pageIndex) { mutableStateOf(true) }
+        LaunchedEffect(viewModel, review.id, pageIndex) {
+            try {
+                original = withContext(Dispatchers.IO) {
+                    val bytes = viewModel.readReviewOriginal(review.id) ?: return@withContext null
+                    try {
+                        renderCourseMaterialOriginalPage(context, bytes, review.pdf, pageIndex).asImageBitmap()
+                    } finally {
+                        bytes.fill(0)
+                    }
+                }
+                if (original != null) viewModel.originalPageDisplayed(review.id, pageIndex)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                original = null
+            } finally {
+                loadingOriginal = false
+            }
+        }
+        ExtractionReviewDialog(review, original, loadingOriginal, viewModel::onAction)
+    }
 
     // 挑选结果和课程输入随会话 owner 一起销毁，旧身份的返回结果不能落进新身份。
     key(viewModel) {

@@ -139,6 +139,8 @@ class VaultKnowledgeRepositoryTest {
             )
         )
 
+        assertTrue(repository.searchMaterials(scope, "对角化").isEmpty())
+        val confirmed = repository.setExtractionConfirmed(scope, material.id, confirmed = true, expectedMaterial = material)
         val hits = repository.searchMaterials(scope, "对角化")
         assertEquals(1, hits.size)
         assertEquals(material.id, hits[0].materialId)
@@ -146,12 +148,13 @@ class VaultKnowledgeRepositoryTest {
         assertEquals(1, hits[0].lineIndex)
         assertEquals(KnowledgeCoordinateSpace.PDF_POINT_TOP_LEFT, hits[0].coordinateSpace)
         assertEquals(10f, hits[0].bounds?.left)
-        assertEquals(ExtractionConfirmationState.UNCONFIRMED, hits[0].confirmationState)
+        assertEquals(ExtractionConfirmationState.USER_CONFIRMED, hits[0].confirmationState)
 
-        val confirmed = repository.setExtractionConfirmed(scope, material.id, confirmed = true)
         assertEquals(ExtractionConfirmationState.USER_CONFIRMED, confirmed.extraction?.confirmationState)
         assertEquals(2L, confirmed.revision)
         assertEquals(2, database.vaultDao().countEntityJournal())
+        repository.setExtractionConfirmed(scope, material.id, confirmed = false)
+        assertTrue(repository.searchMaterials(scope, "对角化").isEmpty())
     }
 
     @Test

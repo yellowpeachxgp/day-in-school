@@ -157,9 +157,17 @@ class VaultKnowledgeRepository internal constructor(
         return decodeCourseMaterialDocument(document)?.takeIf { it.id == materialId && it.scope == scope }
     }
 
+    override suspend fun readMaterialContent(scope: SchoolAccountScope, materialId: String): ByteArray? {
+        val material = getMaterial(scope, materialId) ?: return null
+        return blobStore.get(material.contentBlobId, scope)
+            ?.takeIf { it.ref.sha256 == material.contentSha256 }
+            ?.content()
+    }
+
     override suspend fun listMaterials(scope: SchoolAccountScope, courseId: String?, teachingWeek: Int?): List<CourseMaterial> {
         requireScope(scope)
         return materialDocuments.listDocuments().values.mapNotNull(::decodeCourseMaterialDocument)
+            .filter { it.scope == scope }
             .filter { courseId == null || it.course.courseId == courseId }
             .filter { teachingWeek == null || it.course.teachingWeek == teachingWeek }
             .sortedWith(compareBy<CourseMaterial> { it.course.courseName }.thenBy { it.course.teachingWeek }.thenBy { it.title })
@@ -197,7 +205,11 @@ class VaultKnowledgeRepository internal constructor(
             if (teachingWeek != null && material.course.teachingWeek != teachingWeek) continue
             val indexedPageIndex = hit.document.facets["pageIndex"]?.toIntOrNull()
                 ?.takeIf { hit.document.type == EntityType.COURSE_MATERIAL_PAGE }
-            val extractionLines = material.extraction?.let { readExtractionLines(it.blobId) }.orEmpty()
+            // 旧版可能留下待确认的正文页索引。知识空间查询按当前资料快照过滤。
+            val awaitingConfirmation = material.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED
+            if (awaitingConfirmation && hit.document.type == EntityType.COURSE_MATERIAL_PAGE) continue
+            val extractionLines = material.extraction?.takeUnless { awaitingConfirmation }
+                ?.let { readExtractionLines(it.blobId) }.orEmpty()
             val located = locateLine(extractionLines, text, indexedPageIndex)
             val bodyPageMatches = indexedPageIndex != null && pageMatchesLines(extractionLines, text, indexedPageIndex)
             // 页文档只有正文证据 verified 后才能作为页结果；title/alias/code 命中统一由材料级文档表达。
@@ -258,16 +270,19 @@ class VaultKnowledgeRepository internal constructor(
         scope: SchoolAccountScope,
         materialId: String,
         confirmed: Boolean,
-        actor: Actor
+        actor: Actor,
+        expectedMaterial: CourseMaterial?
     ): CourseMaterial {
         requireScope(scope)
-        val existing = getMaterial(scope, materialId) ?: throw IllegalArgumentException("课程资料不存在: " + materialId)
-        val extraction = existing.extraction ?: throw IllegalArgumentException("课程资料没有可确认的抽取结果")
         val nextState = if (confirmed) ExtractionConfirmationState.USER_CONFIRMED else ExtractionConfirmationState.UNCONFIRMED
-        if (extraction.confirmationState == nextState) return existing
-        val lines = readExtractionLines(extraction.blobId)
         val ref = EntityRef(EntityType.COURSE_MATERIAL, materialId, scope)
         return writer.write(ref = ref, actor = actor, actorDetail = "knowledge-extraction-confirmation") {
+            val existing = requireNotNull(getMaterial(scope, materialId)) { "课程资料已不存在" }
+            check(expectedMaterial == null || existing == expectedMaterial) { "课程资料已变更，请重新核对" }
+            val extraction = requireNotNull(existing.extraction) { "课程资料没有可确认的抽取结果" }
+            if (extraction.confirmationState == nextState) return@write existing
+            val lines = readExtractionLines(extraction.blobId)
+            check(!confirmed || lines.any { it.text.isNotBlank() }) { "课程资料没有可确认的抽取行" }
             val updated = existing.copy(
                 extraction = extraction.copy(confirmationState = nextState),
                 revision = existing.revision + 1L,

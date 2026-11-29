@@ -10,6 +10,9 @@ import cn.edu.haut.campus.core.ai.AiMessageRole
 import cn.edu.haut.campus.core.ai.RedactionKind
 import cn.edu.haut.campus.core.knowledge.ArchiveMaterialRequest
 import cn.edu.haut.campus.core.knowledge.CourseAssociation
+import cn.edu.haut.campus.core.knowledge.CourseMaterial
+import cn.edu.haut.campus.core.knowledge.CourseMaterialKind
+import cn.edu.haut.campus.core.knowledge.KnowledgeExtractionReview
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaAnswer
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaEvidence
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaPreparation
@@ -23,8 +26,12 @@ import cn.edu.haut.campus.core.textextract.ExtractionConfirmationState
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaAnswerUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaCourseUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaEvidenceUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaPendingMaterialUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaPreviewMessageUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaPreviewUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaReviewLineUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaReviewPageUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaReviewUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaSegmentUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaStatus
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiAction
@@ -63,6 +70,9 @@ class KnowledgeQaViewModel(
     private var prepareJob: Job? = null
     private var sendJob: Job? = null
     private var settingsJob: Job? = null
+    private var reviewJob: Job? = null
+    private var reviewGeneration = 0L
+    private var activeReview: KnowledgeExtractionReview? = null
     private data class PendingPreview(
         val id: Long,
         val preparation: KnowledgeQaPreparation,
@@ -97,6 +107,10 @@ class KnowledgeQaViewModel(
             is KnowledgeQaUiAction.SendWithConsentClicked -> sendWithConsent(action.previewId)
             KnowledgeQaUiAction.RetryClicked -> refresh()
             KnowledgeQaUiAction.ImportClicked -> if (_uiState.value.canImport) emit(KnowledgeQaUiEffect.OpenImportDialog)
+            is KnowledgeQaUiAction.OpenExtractionReview -> openReview(action.materialId)
+            is KnowledgeQaUiAction.ShowReviewPage -> showReviewPage(action.reviewId, action.position)
+            is KnowledgeQaUiAction.CloseExtractionReview -> closeReview(action.reviewId)
+            is KnowledgeQaUiAction.ConfirmExtraction -> confirmExtraction(action.reviewId)
             KnowledgeQaUiAction.LoginRequested -> emit(KnowledgeQaUiEffect.NavigateToLogin)
         }
     }
@@ -128,7 +142,8 @@ class KnowledgeQaViewModel(
         refreshJob = coroutineScope.launch {
             _uiState.update { it.copy(status = KnowledgeQaStatus.LOADING, errorMessage = null, notice = null) }
             try {
-                val courses = service.listCourses(scope).map { course ->
+                val catalog = service.catalog(scope)
+                val courses = catalog.courses.map { course ->
                     KnowledgeQaCourseUi(
                         id = course.courseId,
                         name = course.courseName,
@@ -141,6 +156,7 @@ class KnowledgeQaViewModel(
                     it.copy(
                         status = if (courses.isEmpty()) KnowledgeQaStatus.EMPTY else KnowledgeQaStatus.CONTENT,
                         courses = courses,
+                        pendingExtractions = catalog.pendingExtractions.map(::toPendingMaterialUi),
                         selectedCourseId = selected,
                         errorMessage = null,
                         notice = successNotice
@@ -186,7 +202,7 @@ class KnowledgeQaViewModel(
                     request.contentBytes.fill(0)
                 }
                 val notice = if (material.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED) {
-                    "资料已归档。抽取文本待确认，当前仅供参考。"
+                    "资料已归档。请在待确认列表中核对原件，确认后即可检索。"
                 } else {
                     "资料已归档到当前身份。"
                 }
@@ -212,7 +228,122 @@ class KnowledgeQaViewModel(
 
     private fun selectCourse(courseId: String?) = synchronized(inputLock) {
         invalidatePendingInputs()
+        discardReview()
         _uiState.update { it.copy(selectedCourseId = courseId, answer = null, notice = null) }
+    }
+
+    private fun openReview(materialId: String) = synchronized(inputLock) {
+        val state = _uiState.value
+        if (!state.canImport) return
+        val entry = state.visiblePendingExtractions.find { it.id == materialId && it.hasText } ?: return
+        val generation = ++reviewGeneration
+        _uiState.update { it.copy(reviewLoading = true, notice = null) }
+        reviewJob = coroutineScope.launch {
+            try {
+                val review = service.loadExtractionReview(scope, entry.id, entry.courseId)
+                synchronized(inputLock) {
+                    if (generation != reviewGeneration) return@launch
+                    activeReview = review
+                    _uiState.update {
+                        it.copy(
+                            reviewLoading = false,
+                            extractionReview = review?.let { snapshot -> toReviewUi(generation, snapshot) },
+                            notice = if (review == null) "资料已变更或没有可核对的抽取行，请重新加载。" else null
+                        )
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                finishReview(generation, "读取抽取文本失败，请重新打开资料。")
+            }
+        }
+    }
+
+    internal suspend fun readReviewOriginal(reviewId: Long): ByteArray? {
+        val review = synchronized(inputLock) {
+            activeReview.takeIf { _uiState.value.extractionReview?.id == reviewId }
+        } ?: return null
+        return service.readReviewOriginal(review)
+    }
+
+    internal fun originalPageDisplayed(reviewId: Long, pageIndex: Int) {
+        synchronized(inputLock) {
+            val review = _uiState.value.extractionReview ?: return
+            if (review.id != reviewId || review.page.index != pageIndex) return
+            _uiState.update { it.copy(extractionReview = review.copy(originalsOpened = review.originalsOpened + pageIndex)) }
+        }
+    }
+
+    private fun showReviewPage(reviewId: Long, position: Int) {
+        synchronized(inputLock) {
+            val review = _uiState.value.extractionReview ?: return
+            if (review.id != reviewId || review.confirming || position !in review.pages.indices) return
+            _uiState.update { it.copy(extractionReview = review.copy(position = position)) }
+        }
+    }
+
+    private fun closeReview(reviewId: Long) {
+        synchronized(inputLock) {
+            val review = _uiState.value.extractionReview ?: return
+            if (review.id == reviewId && !review.confirming) discardReview()
+        }
+    }
+
+    private fun confirmExtraction(reviewId: Long) = synchronized(inputLock) {
+        val review = _uiState.value.extractionReview ?: return
+        val snapshot = activeReview ?: return
+        if (review.id != reviewId || !review.canConfirm) return
+        _uiState.update { it.copy(extractionReview = review.copy(confirming = true)) }
+        reviewJob = coroutineScope.launch {
+            try {
+                service.confirmExtraction(snapshot)
+                finishReview(reviewId, "已确认原文，资料正文可用于检索和问答。")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                finishReview(reviewId, "确认失败，请刷新并重新核对原件。")
+            }
+        }
+    }
+
+    private fun finishReview(generation: Long, notice: String) {
+        synchronized(inputLock) {
+            if (generation != reviewGeneration) return
+            activeReview = null
+            _uiState.update { it.copy(extractionReview = null, reviewLoading = false) }
+            refresh(successNotice = notice)
+        }
+    }
+
+    private fun discardReview() {
+        reviewGeneration++
+        activeReview = null
+        reviewJob?.cancel()
+        _uiState.update { it.copy(extractionReview = null, reviewLoading = false) }
+    }
+
+    private fun toPendingMaterialUi(material: CourseMaterial): KnowledgeQaPendingMaterialUi =
+        KnowledgeQaPendingMaterialUi(
+            id = material.id,
+            title = material.title,
+            courseId = material.course.courseId,
+            courseName = material.course.courseName,
+            teachingWeek = material.course.teachingWeek,
+            hasText = (material.extraction?.lineCount ?: 0) > 0
+        )
+
+    private fun toReviewUi(id: Long, review: KnowledgeExtractionReview): KnowledgeQaReviewUi {
+        val material = review.material
+        return KnowledgeQaReviewUi(
+            id = id,
+            material = toPendingMaterialUi(material),
+            pdf = material.kind == CourseMaterialKind.PDF || material.mimeType.equals("application/pdf", ignoreCase = true) ||
+                material.fileName.endsWith(".pdf", ignoreCase = true),
+            pages = review.lines.groupBy { it.pageIndex }.toSortedMap().map { (index, lines) ->
+                KnowledgeQaReviewPageUi(index, lines.map { KnowledgeQaReviewLineUi(it.lineIndex, it.text) })
+            }
+        )
     }
 
     private fun preparePreview() = synchronized(inputLock) {
@@ -457,6 +588,7 @@ class KnowledgeQaViewModel(
         synchronized(inputLock) {
             coroutineScope.cancel()
             invalidatePendingInputs()
+            discardReview()
         }
         if (serviceLazy.isInitialized()) service.close()
     }

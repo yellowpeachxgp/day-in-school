@@ -62,6 +62,7 @@ fun KnowledgeQaOverlayRoute(
         aiSettings = aiSettings,
         issueConsent = { endpoint, preview -> aiService.issueConsent(scope, endpoint, preview) },
         sessionGeneration = activeSession.generation,
+        profileLabel = activeSession.label,
         onNavigateToLogin = onBack,
         onBack = onBack
     )

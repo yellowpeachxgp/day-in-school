@@ -42,11 +42,49 @@ class KnowledgeQaService(
     }
 
     /** 课程筛选只按稳定 courseId 去重；教学周仍留在 CourseAssociation 中供证据卡片展示。 */
-    suspend fun listCourses(scope: SchoolAccountScope): List<CourseAssociation> =
-        repository.listMaterials(scope)
-            .map { it.course }
-            .distinctBy { it.courseId }
-            .sortedWith(compareBy<CourseAssociation> { it.courseName }.thenBy { it.courseId })
+    suspend fun listCourses(scope: SchoolAccountScope): List<CourseAssociation> = catalog(scope).courses
+
+    suspend fun catalog(scope: SchoolAccountScope): KnowledgeQaCatalog {
+        val materials = repository.listMaterials(scope).filter { it.scope == scope }
+        return KnowledgeQaCatalog(
+            courses = materials.map { it.course }.distinctBy { it.courseId }
+                .sortedWith(compareBy<CourseAssociation> { it.courseName }.thenBy { it.courseId }),
+            pendingExtractions = materials.filter { it.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED }
+        )
+    }
+
+    suspend fun loadExtractionReview(
+        scope: SchoolAccountScope,
+        materialId: String,
+        courseId: String
+    ): KnowledgeExtractionReview? {
+        val material = repository.getMaterial(scope, materialId) ?: return null
+        if (material.scope != scope || material.course.courseId != courseId ||
+            material.extraction?.confirmationState != ExtractionConfirmationState.UNCONFIRMED
+        ) return null
+        val lines = repository.readExtractionLines(scope, materialId).filter { it.text.isNotBlank() }
+        if (lines.isEmpty() || repository.getMaterial(scope, materialId) != material) return null
+        return KnowledgeExtractionReview(material, lines)
+    }
+
+    suspend fun readReviewOriginal(review: KnowledgeExtractionReview): ByteArray? {
+        val material = review.material
+        if (repository.getMaterial(material.scope, material.id) != material) return null
+        val bytes = repository.readMaterialContent(material.scope, material.id) ?: return null
+        var current = false
+        try {
+            current = repository.getMaterial(material.scope, material.id) == material
+            return bytes.takeIf { current }
+        } finally {
+            if (!current) bytes.fill(0)
+        }
+    }
+
+    suspend fun confirmExtraction(review: KnowledgeExtractionReview) {
+        val material = review.material
+        check(material.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED && review.lines.isNotEmpty())
+        repository.setExtractionConfirmed(material.scope, material.id, confirmed = true, expectedMaterial = material)
+    }
 
     /** 复用课程知识空间归档，读取和新增资料共享当前 Profile 的仓库与索引。 */
     suspend fun archiveMaterial(request: ArchiveMaterialRequest): CourseMaterial =
@@ -119,6 +157,10 @@ class KnowledgeQaService(
         return selected.mapIndexedNotNull { index, candidate ->
             val material = repository.getMaterial(request.scope, candidate.materialId)
                 ?: return@mapIndexedNotNull null
+            if (material.scope != request.scope ||
+                (request.courseId != null && material.course.courseId != request.courseId) ||
+                material.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED
+            ) return@mapIndexedNotNull null
             val lines = repository.readExtractionLines(
                 scope = request.scope,
                 materialId = candidate.materialId,

@@ -11,6 +11,9 @@ interface KnowledgeRepository : AutoCloseable {
 
     suspend fun getMaterial(scope: SchoolAccountScope, materialId: String): CourseMaterial?
 
+    /** 读取当前身份归档的原件，供本机核对抽取结果。 */
+    suspend fun readMaterialContent(scope: SchoolAccountScope, materialId: String): ByteArray?
+
     suspend fun listMaterials(
         scope: SchoolAccountScope,
         courseId: String? = null,
@@ -39,7 +42,8 @@ interface KnowledgeRepository : AutoCloseable {
         scope: SchoolAccountScope,
         materialId: String,
         confirmed: Boolean,
-        actor: Actor = Actor.USER
+        actor: Actor = Actor.USER,
+        expectedMaterial: CourseMaterial? = null
     ): CourseMaterial
 
     suspend fun upsertReviewTask(task: ReviewTask, actor: Actor = Actor.USER): ReviewTask
