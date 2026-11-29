@@ -1,14 +1,17 @@
 package cn.edu.haut.campus.widget.common
 
+import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
+import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.widget.Chronometer
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.view.drawToBitmap
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
@@ -24,10 +27,12 @@ import cn.edu.haut.campus.widget.week.WeekAppWidgetProvider
 import cn.edu.haut.campus.widget.week.R as WeekR
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -36,6 +41,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.LooperMode
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadow.api.Shadow
 import java.time.DayOfWeek
 import java.time.Duration
@@ -54,6 +60,12 @@ class LegacyWidgetRoborazziTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private val fixture = WidgetScheduleFixture
     private val mondayHeader = "09月07日 周一 · 第 1 教学周"
+    private lateinit var activity: ActivityController<Activity>
+
+    @After
+    fun closeHost() {
+        if (::activity.isInitialized) activity.pause().stop().destroy()
+    }
 
     @Test
     fun todayUpcomingAndTwoFollowingCourses() {
@@ -201,6 +213,10 @@ class LegacyWidgetRoborazziTest {
         update: suspend (AppWidgetManager, Int, Bundle) -> Unit
     ): View = runBlocking {
         SystemClock.setCurrentTimeMillis(now.toInstant().toEpochMilli())
+        activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val widgetContainer = FrameLayout(activity.get())
+        activity.get().setContentView(widgetContainer)
+
         val session = AccountSessionCoordinator.getInstance(context).initialize()
         val config = fixture.config.copy(widgetType = type)
         Shadow.extract<FixedWidgetScheduleShadow>(ScheduleSnapshotUseCase).snapshot = fixture.compose(
@@ -224,6 +240,10 @@ class LegacyWidgetRoborazziTest {
         val density = context.resources.displayMetrics.density
         val width = (widthDp * density).toInt()
         val height = (heightDp * density).toInt()
+        // 倒计时首次以配置的格式显示时，组件已经挂到可见窗口。
+        widgetContainer.addView(root, FrameLayout.LayoutParams(width, height))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(root.isAttachedToWindow)
         root.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
