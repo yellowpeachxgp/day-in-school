@@ -202,7 +202,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             preferences = testDataStore,
             accountProfile = profileEntity
         ).also { it.activateSession(1L) }
-
+        repo.cloudHttpTransportForTest = { _, _, _, _, _ -> """{"ok":false}""" }
         val unlockedSnapshotForAccountA = """
             {
               "updated_at": "2026-11-10T01:30:00Z",

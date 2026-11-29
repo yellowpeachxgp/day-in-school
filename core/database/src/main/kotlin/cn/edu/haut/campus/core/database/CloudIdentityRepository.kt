@@ -89,7 +89,8 @@ class CloudIdentityRepository internal constructor(
     private val preferences = environment.preferences
     private val database = environment.database
     private val cloudAndParcelDao = database.cloudAndParcelDao()
-    private val unlinkRequestMutex = Mutex()
+    // 同一档案重建仓储时，核验也要等待本进程尚在返回途中的原请求。
+    private val unlinkRequestMutex = cloudUnlinkRequestLocks.computeIfAbsent(environment.accountProfile.id) { Mutex() }
 
     val cloudUnlinkNeedsVerification: Flow<Boolean> = preferences.data.map {
         it.unlinkAttempt()?.phase?.let { phase -> phase != CloudUnlinkPhase.ENDED_UNVERIFIED } == true
@@ -685,8 +686,7 @@ class CloudIdentityRepository internal constructor(
             }
             withCloudIdentityChangeLock {
                 val snapshot = observed.getOrNull()
-                val ended = if (snapshot == null) attempt.copy(phase = CloudUnlinkPhase.ENDED_UNVERIFIED) else null
-                replaceUnlinkAttemptLocked(attempt, ended)
+                replaceUnlinkAttemptLocked(attempt, attempt.copy(phase = CloudUnlinkPhase.ENDED_UNVERIFIED))
                 if (cloudIdentityChangeOwnerLocked() != owner) return@withCloudIdentityChangeLock CloudUnlinkResult.SESSION_CHANGED
                 when {
                     snapshot == null -> CloudUnlinkResult.ENDED_UNVERIFIED
@@ -726,6 +726,10 @@ class CloudIdentityRepository internal constructor(
         } ?: return CloudUnlinkResult.SESSION_CHANGED
         commitCloudIdentityChange(owner, null, confirmedUnlink = attempt)
         return CloudUnlinkResult.COMPLETED
+    }
+
+    private companion object {
+        val cloudUnlinkRequestLocks = ConcurrentHashMap<String, Mutex>()
     }
 
     private suspend fun commitCloudIdentityChange(

@@ -517,6 +517,42 @@ class LibraryBookingOwnershipRegressionTest {
     }
 
     @Test
+    fun unknownServerCommitRequiresReadThenNewExplicitConfirmation() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val binding = checkNotNull(dao.getCloudIdentityBindingSnapshot())
+        val writes = AtomicInteger()
+        val reads = AtomicInteger()
+        repo.cloudHttpTransportForTest = { method, url, body, _, _ ->
+            when {
+                url.endsWith(fixtureCloudUnlinkPreviewPath) -> {
+                    check(method == "GET")
+                    reads.incrementAndGet()
+                    fixtureUnlinkPreview(binding)
+                }
+                url.endsWith(fixtureCloudUnlinkPath) -> {
+                    check(method == "POST" && JSONObject(body.orEmpty()).optString("logout_all_precondition") == fixtureLogoutPrecondition)
+                    if (writes.incrementAndGet() == 1) """{"ok":false,"error":{"code":"STORAGE_COMMIT_UNKNOWN"}}"""
+                    else fixtureUnlinkAck(binding.cloudUserId)
+                }
+                else -> notFound
+            }
+        }
+        val identity = repo.cloudIdentityRepository
+        val first = identity.prepareCloudUnlink(binding.cloudUserId)
+        assertEquals(CloudUnlinkResult.PENDING_VERIFICATION, identity.unlinkXpeachCloudAccountAndRevokeCloudPlans(first))
+        assertEquals(CloudUnlinkResult.SESSION_STILL_ACTIVE, identity.verifyPendingCloudUnlink())
+        assertEquals(2, reads.get())
+        assertEquals(1, writes.get())
+        assertEquals(CloudUnlinkResult.SESSION_CHANGED, identity.unlinkXpeachCloudAccountAndRevokeCloudPlans(first))
+        val newConfirmation = identity.prepareCloudUnlink(binding.cloudUserId)
+        assertEquals(3, reads.get())
+        assertEquals(1, writes.get())
+        assertEquals(CloudUnlinkResult.COMPLETED, identity.unlinkXpeachCloudAccountAndRevokeCloudPlans(newConfirmation))
+        assertEquals(2, writes.get())
+        assertNull(identity.snapshotCloudIdentitySession())
+    }
+
+    @Test
     fun acknowledgedGlobalUnlinkRecoversAfterRoomCommitWithoutAnotherRemoteRequest() = runBlocking {
         bindCloud { _, _ -> notFound }
         val cloud = checkNotNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
