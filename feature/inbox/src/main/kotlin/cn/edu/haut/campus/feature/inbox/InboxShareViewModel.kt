@@ -16,6 +16,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal sealed interface InboxShareState {
@@ -54,9 +55,10 @@ internal class InboxShareViewModel(application: Application) : AndroidViewModel(
         val atDelivery = sessions.states.value
         intake = viewModelScope.launch {
             try {
-                val restored = if (atDelivery is AccountSessionState.Loading) sessions.awaitInitialRestore() else atDelivery
+                val waitingForRestore = atDelivery is AccountSessionState.Loading
+                val restored = if (waitingForRestore) sessions.awaitInitialRestore() else atDelivery
                 when (restored) {
-                    is AccountSessionState.Ready -> importInto(restored, incoming)
+                    is AccountSessionState.Ready -> importInto(restored, incoming, waitingForRestore)
                     is AccountSessionState.Switching -> close(SESSION_CHANGED)
                     is AccountSessionState.Failure -> close("身份恢复失败，请打开应用重试后重新分享")
                     AccountSessionState.Loading -> close("无法确认本次分享的身份")
@@ -69,7 +71,7 @@ internal class InboxShareViewModel(application: Application) : AndroidViewModel(
         }
     }
 
-    private suspend fun importInto(ready: AccountSessionState.Ready, intent: Intent) {
+    private suspend fun importInto(ready: AccountSessionState.Ready, intent: Intent, waitedForRestore: Boolean) {
         val active = ready.active
         if (sessions.currentSnapshot() !== active) {
             close(SESSION_CHANGED)
@@ -77,7 +79,12 @@ internal class InboxShareViewModel(application: Application) : AndroidViewModel(
         }
         val context = getApplication<Application>()
         val runtime = InboxRuntime.current(active) ?: InboxRuntime.bind(context, active)
-        val generation = runtime.wipeGeneration.value
+        // Runtime 在首次发布 Ready 前绑定；等待中的分享不能越过这期间开始的擦除。
+        val generation = if (waitedForRestore) InboxRuntime.INITIAL_WIPE_GENERATION else runtime.wipeGeneration.value
+        if (!runtime.isCurrent(generation)) {
+            close(SESSION_CHANGED)
+            return
+        }
         mutableState.value = InboxShareState.Processing("正在导入…")
         coroutineScope {
             val work = async(start = CoroutineStart.LAZY) {
@@ -85,7 +92,9 @@ internal class InboxShareViewModel(application: Application) : AndroidViewModel(
                     close("请先打开应用设置身份，再重新分享")
                     return@async
                 }
-                val result = InboxShareImport(context, runtime, generation).read(intent)
+                val result = InboxShareImport(context, runtime) {
+                    isActive && runtime.isCurrent(generation)
+                }.read(intent)
                 if (!runtime.isCurrent(generation)) {
                     close(SESSION_CHANGED)
                 } else if (result.imported) {

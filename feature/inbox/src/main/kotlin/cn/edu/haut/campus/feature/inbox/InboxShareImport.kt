@@ -21,7 +21,7 @@ internal data class InboxShareImportResult(val imported: Boolean, val message: S
 internal class InboxShareImport(
     private val context: Context,
     private val runtime: InboxRuntime,
-    private val wipeGeneration: Long
+    private val sessionIsCurrent: () -> Boolean
 ) {
     suspend fun read(intent: Intent): InboxShareImportResult = when {
         intent.action == Intent.ACTION_SEND &&
@@ -35,7 +35,7 @@ internal class InboxShareImport(
     private suspend fun readText(intent: Intent): InboxShareImportResult {
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
         if (text.isBlank()) return failed("分享的文本为空")
-        val outcome = runtime.ingestText(text, InboxOrigin.SHARE_SHEET, isAuthorized = ::sessionIsCurrent)
+        val outcome = runtime.ingestText(text, InboxOrigin.SHARE_SHEET, isAuthorized = sessionIsCurrent)
         return when (outcome) {
             is InboxIngestOutcome.Created -> imported("已导入，生成 ${outcome.proposalCount} 条待确认候选")
             is InboxIngestOutcome.Duplicate -> imported("相同内容此前已导入")
@@ -86,8 +86,6 @@ internal class InboxShareImport(
         }
     }
 
-    private fun sessionIsCurrent() = runtime.isCurrent(wipeGeneration)
-
     private fun imported(message: String) = InboxShareImportResult(true, message)
     private fun failed(message: String) = InboxShareImportResult(false, message)
 }
@@ -112,6 +110,7 @@ internal class SharedContentAccess(private val context: Context, intent: Intent,
                 val resolver = context.contentResolver
                 val mime = intentType?.takeUnless { '*' in it } ?: resolver.getType(uri) ?: return@runInterruptible null
                 if (mime != "application/pdf" && !mime.startsWith("image/")) return@runInterruptible null
+                if (!isAuthorized()) return@runInterruptible null
                 val bytes = resolver.openInputStream(uri)?.use { input ->
                     val buffer = ByteArray(64 * 1024)
                     val output = ByteArrayOutputStream()
@@ -119,8 +118,8 @@ internal class SharedContentAccess(private val context: Context, intent: Intent,
                     while (true) {
                         if (Thread.currentThread().isInterrupted) return@runInterruptible null
                         val count = input.read(buffer, 0, minOf(buffer.size, cap - output.size() + 1))
-                        if (count <= 0) break
-                        if (count > cap - output.size()) return@runInterruptible null
+                        if (count < 0) break
+                        if (count == 0 || count > cap - output.size()) return@runInterruptible null
                         output.write(buffer, 0, count)
                     }
                     output.toByteArray()

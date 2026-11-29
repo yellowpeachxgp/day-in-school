@@ -226,7 +226,8 @@ class InboxShareColdStartTest {
     }
 
     private fun writeSavedProfile() = runBlocking {
-        Room.databaseBuilder(app, GlobalProfileRegistry::class.java, "campus_profile_registry.db").build().use { registry ->
+        val registry = Room.databaseBuilder(app, GlobalProfileRegistry::class.java, "campus_profile_registry.db").build()
+        try {
             val school = SchoolDirectory.hautProfile()
             registry.profiles().insertProfile(AccountProfileEntity(
                 id = SAVED_PROFILE, accountId = SAVED_ACCOUNT, schoolId = school.id.value,
@@ -236,6 +237,8 @@ class InboxShareColdStartTest {
                 databaseName = "haut_campus_assistant.db", preferencesName = "haut_campus_prefs", createdAtEpochMs = 1
             ))
             registry.profiles().saveActive(ActiveProfileEntity(profileId = SAVED_PROFILE, generation = 7))
+        } finally {
+            registry.close()
         }
     }
 

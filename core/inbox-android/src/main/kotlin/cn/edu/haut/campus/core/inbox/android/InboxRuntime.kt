@@ -55,7 +55,7 @@ class InboxRuntime private constructor(
     private val occurrenceResolver = InboxOccurrenceResolver(repository)
     private val sessions = AccountSessionCoordinator.getInstance(appContext)
     private val sessionGuard = InboxSessionGuard(sessions, session)
-    private val mutableWipeGeneration = MutableStateFlow(0L)
+    private val mutableWipeGeneration = MutableStateFlow(INITIAL_WIPE_GENERATION)
     val wipeGeneration = mutableWipeGeneration.asStateFlow()
 
     init {
@@ -153,6 +153,8 @@ class InboxRuntime private constructor(
     }
 
     companion object {
+        const val INITIAL_WIPE_GENERATION = 0L
+
         @Volatile private var instance: InboxRuntime? = null
 
         fun bind(context: Context, session: ActiveSession): InboxRuntime = synchronized(this) {

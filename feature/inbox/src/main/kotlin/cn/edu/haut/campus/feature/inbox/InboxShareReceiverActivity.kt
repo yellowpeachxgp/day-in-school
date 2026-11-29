@@ -49,10 +49,7 @@ class InboxShareReceiverActivity : ComponentActivity() {
                     }
                     Text(state.message, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(16.dp))
-                    Button(onClick = {
-                        share.cancel()
-                        finish()
-                    }) {
+                    Button(onClick = { finish() }) {
                         Text(if (state is InboxShareState.Processing) "取消" else "关闭")
                     }
                 }
