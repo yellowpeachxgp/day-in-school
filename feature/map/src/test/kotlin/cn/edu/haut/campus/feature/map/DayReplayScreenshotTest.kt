@@ -54,7 +54,7 @@ class DayReplayScreenshotTest {
                 DayReplayPreviewScenario(DayReplayPreviewFixtures.loading)
                 LaunchedEffect(Unit) {
                     // 推进固定的虚拟帧，采样原基线的进度弧，然后停止后续帧。
-                    repeat(164) { withFrameNanos { } }
+                    repeat(163) { withFrameNanos { } }
                     ShadowChoreographer.setPaused(true)
                 }
             }
