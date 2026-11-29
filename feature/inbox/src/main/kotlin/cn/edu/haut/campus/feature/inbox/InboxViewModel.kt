@@ -125,14 +125,12 @@ class InboxViewModel(
                 runtime.observeItems(grant.generation).collectLatest { rows ->
                     if (rows == null) return@collectLatest
                     val models = rows.map { row ->
-                        val proposals = runtime.withCurrentSession(grant.generation) {
-                            try {
-                                store.getProposals(row.id)
-                            } catch (error: CancellationException) {
-                                throw error
-                            } catch (_: Exception) {
-                                emptyList()
-                            }
+                        val proposals = try {
+                            runtime.readProposals(row.id, grant.generation)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            emptyList()
                         } ?: return@collectLatest
                         val pending = proposals.count { it.status == InboxProposalStatus.PENDING }
                         InboxItemUiModel(

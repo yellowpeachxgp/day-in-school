@@ -24,10 +24,14 @@ import cn.edu.haut.campus.core.vault.VaultBlobStore
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /**
  * 当前账号的收件箱运行时组合根：Room store、blob 存取、OCR/PDF 抽取适配、
@@ -69,12 +73,24 @@ class InboxRuntime private constructor(
 
     /** 每次查询都持有同一 Profile 的短读取许可，订阅本身不持锁。 */
     fun observeItems(generation: Long) = store.observeItemChanges().map {
-        withCurrentSession(generation) { store.getItemsSnapshot() }
+        readSnapshot(generation) { store.getItemsSnapshot() }
     }
 
     fun observeProposals(itemId: String, generation: Long) = store.observeProposalChanges().map {
-        withCurrentSession(generation) { store.getProposals(itemId) }
+        readProposals(itemId, generation)
     }
+
+    suspend fun readProposals(itemId: String, generation: Long): List<InboxProposalView>? =
+        readSnapshot(generation) { store.getProposals(itemId) }
+
+    private suspend fun <T> readSnapshot(generation: Long, query: suspend () -> T): T? =
+        withCurrentSession(generation) {
+            currentCoroutineContext().ensureActive()
+            // Room 会独立调度挂起查询；已获准的单次查询返回前不能因 Collector 取消而释放屏障。
+            val snapshot = withContext(NonCancellable) { query() }
+            currentCoroutineContext().ensureActive()
+            snapshot
+        }
 
     suspend fun awaitRevocation(generation: Long) {
         combine(sessions.states, wipeState) { _, _ -> !isCurrent(generation) }.first { it }
