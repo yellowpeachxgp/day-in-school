@@ -597,6 +597,68 @@ class InboxShareColdStartTest {
     }
 
     @Test
+    fun canceledInboxDetailKeepsPermitUntilRoomSelectReturns() {
+        val recorder = InboxSelectRecorder()
+        val active = configuredOfflineSession(recorder)
+        seedOrdinaryNotice(active, OLD_NOTICE)
+        val wiper = active.repository.profileDataWiper
+        val generation = wiper.wipeState.value.generation
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val beforeRoom = CompletableDeferred<Unit>()
+        val resumeWipe = CompletableDeferred<Unit>()
+        recorder.isWiping = { wiper.wipeState.value.phase == ProfileDataWipePhase.WIPING }
+        wiper.registerBeforeWipeHook("test_inbox_canceled_detail_before_room") {
+            beforeRoom.complete(Unit)
+            resumeWipe.await()
+        }
+
+        launchOrdinaryInbox { active }.use { route ->
+            route.requireText(OLD_NOTICE, 10_000)
+            recorder.beforeDetailSelect = {
+                if (entered.complete(Unit)) runBlocking { withTimeout(15_000) { release.await() } }
+            }
+            try {
+                assertTrue(route.clickText(OLD_NOTICE))
+                await(entered)
+                route.requireText("原文与候选对照")
+                assertTrue(route.clickText("← 列表"))
+                route.requireText(OLD_NOTICE, 10_000)
+                route.requireNoText("原文与候选对照")
+
+                val wipe = background.async(start = CoroutineStart.UNDISPATCHED) { wiper.wipeAllPersonalData() }
+                assertEquals(ProfileDataWipePhase.IDLE, wiper.wipeState.value.phase)
+                assertEquals(generation, wiper.wipeState.value.generation)
+                assertTrue(await(background.async { wiper.configuredAccessChanges.first() }))
+                assertFalse(beforeRoom.isCompleted)
+
+                release.complete(Unit)
+                val configured = await(background.async {
+                    withTimeout(10_000) {
+                        beforeRoom.await()
+                        wiper.configuredAccessChanges.first()
+                    }
+                })
+                assertFalse(configured)
+                assertEquals(ProfileDataWipePhase.WIPING, wiper.wipeState.value.phase)
+                assertEquals(generation + 1, wiper.wipeState.value.generation)
+                assertOrdinaryInboxClosed(route)
+                assertEquals(0 to 0, recorder.counts(wiping = true))
+
+                resumeWipe.complete(Unit)
+                await(wipe)
+                assertOrdinaryInboxClosed(route)
+                assertEquals(0, inboxCount(active))
+                assertEquals(0, originalCount(active))
+            } finally {
+                recorder.beforeDetailSelect = null
+                release.complete(Unit)
+                resumeWipe.complete(Unit)
+            }
+        }
+    }
+
+    @Test
     fun canceledWipeHidesRetainedInboxAfterRestartWhileOtherProfileWorks() {
         val active = configuredOfflineSession()
         seedOrdinaryNotice(active, OLD_NOTICE)
@@ -687,6 +749,7 @@ class InboxShareColdStartTest {
         private val queries = ConcurrentLinkedQueue<Pair<String, Boolean>>()
         @Volatile var isWiping: () -> Boolean = { false }
         @Volatile var beforeItemSelect: (() -> Unit)? = null
+        @Volatile var beforeDetailSelect: (() -> Unit)? = null
 
         fun record(sql: String) {
             val statement = sql.trimStart()
@@ -695,7 +758,10 @@ class InboxShareColdStartTest {
                 statement.startsWith("SELECT COUNT(", ignoreCase = true)
             ) return
             val table = tables.find(statement)?.groupValues?.get(1)?.lowercase() ?: return
-            if (table == "inbox_items") beforeItemSelect?.invoke()
+            if (table == "inbox_items") {
+                beforeItemSelect?.invoke()
+                if (statement.contains(" WHERE id = ?", ignoreCase = true)) beforeDetailSelect?.invoke()
+            }
             queries.add(table to isWiping())
         }
 

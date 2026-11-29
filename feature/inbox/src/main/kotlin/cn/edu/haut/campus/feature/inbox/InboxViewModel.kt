@@ -229,7 +229,7 @@ class InboxViewModel(
             )
         }
         detailJob = grant.scope.launch {
-            val item = runtime.withCurrentSession(grant.generation) { store.getItem(itemId) }
+            val item = runtime.readItem(itemId, grant.generation)
             if (item == null) {
                 publish(grant) { it.copy(detail = null, message = "条目不存在或已被清理") }
                 return@launch
@@ -368,7 +368,7 @@ class InboxViewModel(
             } catch (_: Exception) {
                 InboxIngestOutcome.Rejected("reparse-crash")
             }
-            val item = runtime.withCurrentSession(grant.generation) { store.getItem(detail.itemId) }
+            val item = runtime.readItem(detail.itemId, grant.generation)
             val message = when (outcome) {
                 is InboxIngestOutcome.Created -> "已按新参考日期重新解析，生成 " + outcome.proposalCount + " 条候选"
                 is InboxIngestOutcome.ParseFailed -> "重新解析未得到可执行候选；请核对原文或日期"

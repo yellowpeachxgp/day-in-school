@@ -5,6 +5,7 @@ import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.database.InboxItemEntity
 import cn.edu.haut.campus.core.database.inboxDatabase
 import cn.edu.haut.campus.core.database.inboxEntityWritePort
 import cn.edu.haut.campus.core.database.inboxScope
@@ -83,10 +84,13 @@ class InboxRuntime private constructor(
     suspend fun readProposals(itemId: String, generation: Long): List<InboxProposalView>? =
         readSnapshot(generation) { store.getProposals(itemId) }
 
+    suspend fun readItem(itemId: String, generation: Long): InboxItemEntity? =
+        readSnapshot(generation) { store.getItem(itemId) }
+
     private suspend fun <T> readSnapshot(generation: Long, query: suspend () -> T): T? =
         withCurrentSession(generation) {
             currentCoroutineContext().ensureActive()
-            // Room 会独立调度挂起查询；已获准的单次查询返回前不能因 Collector 取消而释放屏障。
+            // Room 会独立调度挂起查询；已获准的单次读取返回前不能因调用方取消而释放屏障。
             val snapshot = withContext(NonCancellable) { query() }
             currentCoroutineContext().ensureActive()
             snapshot
@@ -159,8 +163,8 @@ class InboxRuntime private constructor(
     suspend fun extractedTextForItem(
         itemId: String,
         generation: Long = wipeState.value.generation
-    ): String? = withCurrentSession(generation) {
-        val item = store.getItem(itemId) ?: return@withCurrentSession null
+    ): String? = readSnapshot(generation) {
+        val item = store.getItem(itemId) ?: return@readSnapshot null
         loadExtractedText(item, blobStore, scope)
     }
 
@@ -168,7 +172,7 @@ class InboxRuntime private constructor(
     suspend fun originalsForItem(
         itemId: String,
         generation: Long = wipeState.value.generation
-    ): List<StoredBlobRef> = withCurrentSession(generation) { originalRefs(itemId) }.orEmpty()
+    ): List<StoredBlobRef> = readSnapshot(generation) { originalRefs(itemId) }.orEmpty()
 
     private suspend fun originalRefs(itemId: String): List<StoredBlobRef> {
         val item = store.getItem(itemId) ?: return emptyList()
@@ -182,7 +186,7 @@ class InboxRuntime private constructor(
         itemId: String,
         blobId: String,
         generation: Long = wipeState.value.generation
-    ): StoredBlob? = withCurrentSession(generation) {
+    ): StoredBlob? = readSnapshot(generation) {
         store.transaction {
             if (originalRefs(itemId).none { it.blobId == blobId }) return@transaction null
             blobStore.get(blobId, scope)
