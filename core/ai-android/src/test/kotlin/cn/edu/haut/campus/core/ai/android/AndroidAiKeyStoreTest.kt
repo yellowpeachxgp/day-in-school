@@ -22,6 +22,7 @@ import cn.edu.haut.campus.core.model.SchoolId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import java.io.File
 import java.io.IOException
@@ -43,6 +45,7 @@ import java.net.UnknownHostException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
@@ -60,15 +63,20 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import okhttp3.Call
+import okhttp3.Authenticator
 import okhttp3.Callback
 import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.EventListener
+import okhttp3.MediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.BufferedSource
 import okio.Timeout
 
 @RunWith(RobolectricTestRunner::class)
@@ -301,6 +309,15 @@ class AndroidAiKeyStoreTest {
 
     @Test
     fun clearCancelsARealQueuedClientCallBeforeAnyDnsLookup(): Unit = runBlocking {
+        assertQueuedCallDoesNotReachDns(cancelCaller = false)
+    }
+
+    @Test
+    fun cancellingOnlyThePausedCallerCancelsQueuedClientBeforeDispatch(): Unit = runBlocking {
+        assertQueuedCallDoesNotReachDns(cancelCaller = true)
+    }
+
+    private suspend fun CoroutineScope.assertQueuedCallDoesNotReachDns(cancelCaller: Boolean) {
         val release = CountDownLatch(1)
         val executor = Executors.newSingleThreadExecutor()
         val submitted = CompletableDeferred<Call>()
@@ -328,18 +345,142 @@ class AndroidAiKeyStoreTest {
                 })
                 .build()
             val fixture = pendingSend("queued-client", OkHttpAiTransport(client))
-            val request = async { fixture.send() }
-            val call = withTimeout(5_000) { submitted.await() }
-            withTimeout(5_000) { fixture.writer.clear(scope) }
-            assertTrue(call.isCanceled())
-            assertRevoked(withTimeout(5_000) { request.await() }, fixture.material.await())
-            release.countDown()
-            withTimeout(5_000) { finished.await() }
-            assertEquals(0, dnsLookups.get())
+            PausedCallerDispatcher().use { caller ->
+                val request = async(caller, start = CoroutineStart.UNDISPATCHED) { fixture.send() }
+                caller.awaitReturn().run()
+                caller.awaitReturn().run()
+                val call = withTimeout(5_000) { submitted.await() }
+
+                if (cancelCaller) request.cancel()
+                else withTimeout(5_000) { fixture.writer.clear(scope) }
+
+                assertTrue(call.isCanceled())
+                assertFalse(request.isCompleted)
+                release.countDown()
+                withTimeout(5_000) { finished.await() }
+                assertEquals(0, dnsLookups.get())
+                caller.awaitReturn().run()
+                if (cancelCaller) {
+                    withTimeout(5_000) { request.join() }
+                    assertTrue(request.isCancelled)
+                    assertTrue(fixture.material.await().all { it == '\u0000' })
+                    fixture.writer.clear(scope)
+                } else {
+                    assertRevoked(withTimeout(5_000) { request.await() }, fixture.material.await())
+                }
+            }
         } finally {
             release.countDown()
             executor.shutdownNow()
         }
+    }
+
+    @Test
+    fun revocationWaitsForCallerCancellationToFinishCancellingTheRealCall(): Unit = runBlocking {
+        for (change in ConfigurationChange.entries) {
+            val calls = SyntheticCalls(answerOnEnqueue = false, pauseCancellation = true)
+            val observeWrite = AtomicBoolean()
+            val mutationReached = CompletableDeferred<Unit>()
+            val writerKeys = object : AiAesKeyProvider by fakeKeys {
+                override fun existing(scope: SchoolAccountScope): SecretKey? =
+                    fakeKeys.existing(scope).also { if (observeWrite.get()) mutationReached.complete(Unit) }
+
+                override fun delete(scope: SchoolAccountScope) {
+                    fakeKeys.delete(scope)
+                    if (observeWrite.get()) mutationReached.complete(Unit)
+                }
+            }
+            val fixture = pendingSend("cancel-and-$change", OkHttpAiTransport(calls), writerKeys)
+            PausedCallerDispatcher().use { caller ->
+                val request = async(caller, start = CoroutineStart.UNDISPATCHED) { fixture.send() }
+                caller.awaitReturn().run()
+                caller.awaitReturn().run()
+                val call = withTimeout(5_000) { calls.enqueued.await() }
+                val cancelling = async(Dispatchers.Default) { request.cancel() }
+                val revoking = try {
+                    withTimeout(5_000) { calls.cancellationEntered.await() }
+                    observeWrite.set(true)
+                    val mutation = async { changeConfiguration(fixture.writer, change) }
+                    withTimeout(5_000) { mutationReached.await() }
+                    assertFalse(call.isCanceled())
+                    assertEquals(null, withTimeoutOrNull(300) { mutation.await(); true })
+                    mutation
+                } finally {
+                    calls.finishCancellation.countDown()
+                }
+
+                withTimeout(5_000) { cancelling.await(); revoking.await() }
+                caller.awaitReturn().run()
+                withTimeout(5_000) { request.join() }
+                assertTrue(request.isCancelled)
+                assertEquals(1, call.cancellationCount)
+                assertTrue(fixture.material.await().all { it == '\u0000' })
+            }
+            fixture.writer.clear(scope)
+        }
+    }
+
+    @Test
+    fun responseConversionExceptionCompletesTheRequestAndWipesItsCopy(): Unit = runBlocking {
+        val calls = SyntheticCalls(answerOnEnqueue = false)
+        val fixture = pendingSend("response-conversion", OkHttpAiTransport(calls))
+        val request = async { fixture.send() }
+        val call = withTimeout(5_000) { calls.enqueued.await() }
+        call.respond(body = object : ResponseBody() {
+            override fun contentType(): MediaType? = null
+            override fun contentLength(): Long = -1L
+            override fun source(): BufferedSource = error("合成响应转换异常")
+        })
+
+        val failure = withTimeout(5_000) { request.await() } as AiResult.Failure
+
+        assertEquals(AiError.INVALID_RESPONSE, failure.error)
+        assertEquals("AI 响应转换失败", failure.detail)
+        assertTrue(fixture.material.await().all { it == '\u0000' })
+        fixture.writer.clear(scope)
+    }
+
+    @Test
+    fun validHttpErrorsKeepTheirStatusMapping(): Unit = runBlocking {
+        for ((status, expected) in listOf(401 to AiError.AUTH_REJECTED, 429 to AiError.RATE_LIMITED)) {
+            val calls = SyntheticCalls(answerOnEnqueue = false)
+            val fixture = pendingSend("http-error-$status", OkHttpAiTransport(calls))
+            val request = async { fixture.send() }
+            withTimeout(5_000) { calls.enqueued.await() }.respond(code = status)
+            assertEquals(expected, (withTimeout(5_000) { request.await() } as AiResult.Failure).error)
+            assertTrue(fixture.material.await().all { it == '\u0000' })
+            fixture.writer.clear(scope)
+        }
+    }
+
+    @Test
+    fun oneConsentCanSubmitOnlyOneNonReplayablePost(): Unit = runBlocking {
+        val client = OkHttpAiTransport.newClient()
+        assertFalse(client.retryOnConnectionFailure)
+        assertFalse(client.followRedirects)
+        assertFalse(client.followSslRedirects)
+        assertSame(Authenticator.NONE, client.authenticator)
+        assertSame(Authenticator.NONE, client.proxyAuthenticator)
+
+        val calls = SyntheticCalls(answerOnEnqueue = false)
+        val fixture = pendingSend("single-post", OkHttpAiTransport(calls))
+        val request = async { fixture.send() }
+        val call = withTimeout(5_000) { calls.enqueued.await() }
+        assertEquals("POST", call.request().method)
+        val body = checkNotNull(call.request().body)
+        assertTrue(body.isOneShot())
+        body.writeTo(Buffer())
+        val replay = Buffer()
+        assertThrows(IOException::class.java) { body.writeTo(replay) }
+        assertEquals(0L, replay.size)
+        call.respond(code = 503, retryAfter = "0")
+
+        assertEquals(AiError.HTTP_ERROR, (withTimeout(5_000) { request.await() } as AiResult.Failure).error)
+        assertEquals(AiError.CONSENT_CONSUMED, (fixture.send() as AiResult.Failure).error)
+        assertEquals(1, calls.creations.get())
+        assertEquals(1, calls.submissions.get())
+        assertTrue(fixture.material.await().all { it == '\u0000' })
+        fixture.writer.clear(scope)
     }
 
     @Test
@@ -597,13 +738,17 @@ class AndroidAiKeyStoreTest {
         assertTrue(copy.all { it == '\u0000' })
     }
 
-    private suspend fun pendingSend(name: String, transport: AiTransport): PendingSend {
+    private suspend fun pendingSend(
+        name: String,
+        transport: AiTransport,
+        writerKeys: AiAesKeyProvider = fakeKeys
+    ): PendingSend {
         val root = testRoot(name)
         val observed = CompletableDeferred<CharArray>()
         val reader = AndroidAiKeyStore(context, root, fakeKeys, allocateKeyChars = { size ->
             CharArray(size).also { observed.complete(it) }
         })
-        val writer = AndroidAiKeyStore(context, root, fakeKeys)
+        val writer = AndroidAiKeyStore(context, root, writerKeys)
         writer.put(scope, endpoint, keyCanary().toCharArray())
         writer.setEnabled(scope, true)
         val consent = AiConsentCenter()
@@ -627,14 +772,19 @@ class AndroidAiKeyStoreTest {
 
     private class SyntheticCalls(
         private val pauseBeforeEnqueue: Boolean = false,
-        val answerOnEnqueue: Boolean = true
+        val answerOnEnqueue: Boolean = true,
+        val pauseCancellation: Boolean = false
     ) : Call.Factory {
         val prepared = CompletableDeferred<SyntheticCall>()
         val enqueued = CompletableDeferred<SyntheticCall>()
         val resumePreparation = CountDownLatch(1)
+        val cancellationEntered = CompletableDeferred<Unit>()
+        val finishCancellation = CountDownLatch(1)
+        val creations = AtomicInteger()
         val submissions = AtomicInteger()
 
         override fun newCall(request: Request): Call {
+            creations.incrementAndGet()
             val call = SyntheticCall(request, this)
             prepared.complete(call)
             if (pauseBeforeEnqueue) check(resumePreparation.await(10, TimeUnit.SECONDS)) { "合成准备超时" }
@@ -647,6 +797,7 @@ class AndroidAiKeyStoreTest {
         private val factory: SyntheticCalls
     ) : Call {
         private val cancellations = AtomicInteger()
+        val cancellationCount: Int get() = cancellations.get()
         private var callback: Callback? = null
 
         override fun request(): Request = request
@@ -658,6 +809,10 @@ class AndroidAiKeyStoreTest {
             if (factory.answerOnEnqueue) respond()
         }
         override fun cancel() {
+            factory.cancellationEntered.complete(Unit)
+            if (factory.pauseCancellation) {
+                check(factory.finishCancellation.await(10, TimeUnit.SECONDS)) { "合成取消超时" }
+            }
             cancellations.incrementAndGet()
         }
         override fun isExecuted(): Boolean = callback != null
@@ -665,13 +820,18 @@ class AndroidAiKeyStoreTest {
         override fun timeout(): Timeout = Timeout.NONE
         override fun clone(): Call = SyntheticCall(request, factory)
 
-        fun respond() {
+        fun respond(
+            code: Int = 200,
+            body: ResponseBody = """{"choices":[{"message":{"content":"合成响应"}}]}""".toResponseBody(),
+            retryAfter: String? = null
+        ) {
             val response = Response.Builder()
                 .request(request)
                 .protocol(Protocol.HTTP_1_1)
-                .code(200)
+                .code(code)
                 .message("合成响应")
-                .body("""{"choices":[{"message":{"content":"合成响应"}}]}""".toResponseBody())
+                .body(body)
+                .apply { if (retryAfter != null) header("Retry-After", retryAfter) }
                 .build()
             checkNotNull(callback).onResponse(this, response)
         }
