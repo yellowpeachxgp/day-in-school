@@ -143,7 +143,7 @@ private fun KnowledgeQaPreviewHarness(state: KnowledgeQaUiState) {
     }
 }
 
-@Preview(name = "课程问答 Content", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "课程问答 有出处的回答", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun KnowledgeQaContentPreview() {
     KnowledgeQaPreviewHarness(KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.CONTENT))
@@ -161,13 +161,13 @@ private fun KnowledgeQaSendPreview() {
     KnowledgeQaPreviewHarness(KnowledgeQaPreviewFixtures.sendPreview)
 }
 
-@Preview(name = "课程问答 Empty", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "课程问答 无课程资料", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun KnowledgeQaEmptyPreview() {
     KnowledgeQaPreviewHarness(KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.EMPTY))
 }
 
-@Preview(name = "课程问答 Offline", showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(name = "课程问答 离线", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun KnowledgeQaOfflinePreview() {
     KnowledgeQaPreviewHarness(KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.OFFLINE))
