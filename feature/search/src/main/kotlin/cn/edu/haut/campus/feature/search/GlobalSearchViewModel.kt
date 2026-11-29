@@ -340,7 +340,7 @@ class GlobalSearchViewModel(
                     RevertStatus.APPLIED -> "已按 journal before 快照撤销变更 #" + changeId + "；反向恢复记录已写入同一时间线"
                     RevertStatus.ALREADY_REVERTED -> "变更 #" + changeId + "此前已经撤销，未重复写入"
                 }
-                performSearch(reset = true)
+                scheduleSearch(debounce = false)
                 mutableState.update { current ->
                     current.copy(
                         notice = message,
