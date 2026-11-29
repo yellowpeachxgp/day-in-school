@@ -11,6 +11,8 @@ import cn.edu.haut.campus.core.ai.AiProviderException
 import cn.edu.haut.campus.core.ai.AiPurpose
 import cn.edu.haut.campus.core.ai.AiRequest
 import cn.edu.haut.campus.core.ai.AiResult
+import cn.edu.haut.campus.core.ai.AiSendPreview
+import cn.edu.haut.campus.core.ai.AiSettings
 import cn.edu.haut.campus.core.ai.HttpsUrl
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.CampusRepository
@@ -48,31 +50,30 @@ class AiServiceViewModel(
     private val mutableUiState = MutableStateFlow(AiServiceUiState())
     val uiState: StateFlow<AiServiceUiState> = mutableUiState.asStateFlow()
 
-    @Volatile
-    private var currentEndpoint: AiEndpoint? = null
-
-    @Volatile
+    private val connectivityLock = Any()
+    private var currentSettings: AiSettings? = null
     private var pendingConnectivityRequest: AiRequest? = null
 
     init {
         launchSessionCollect(gateway.settings) { settings ->
-            currentEndpoint = settings.endpoint
-            mutableUiState.update { state ->
-                val nextMatrix = if (settings.endpoint == null) SettingsUiMatrix.Empty else SettingsUiMatrix.Content
-                val endpointChanged = state.endpointBaseUrl != settings.endpoint?.baseUrl?.withoutTrailingSlash ||
-                    state.model != settings.endpoint?.model
-                if (endpointChanged) pendingConnectivityRequest = null
-                state.copy(
-                    matrix = nextMatrix,
-                    serviceAvailable = true,
-                    keyStatus = settings.keyStatus,
-                    enabled = settings.enabled,
-                    endpointHost = settings.endpoint?.host,
-                    endpointBaseUrl = settings.endpoint?.baseUrl?.withoutTrailingSlash,
-                    model = settings.endpoint?.model,
-                    supportsVision = settings.endpoint?.supportsVision == true,
-                    connectivity = if (endpointChanged) AiConnectivityUiState() else state.connectivity
-                )
+            synchronized(connectivityLock) {
+                val configurationChanged = currentSettings != settings
+                currentSettings = settings
+                if (configurationChanged) pendingConnectivityRequest = null
+                mutableUiState.update { state ->
+                    val endpoint = settings.endpoint
+                    state.copy(
+                        matrix = if (endpoint == null) SettingsUiMatrix.Empty else SettingsUiMatrix.Content,
+                        serviceAvailable = true,
+                        keyStatus = settings.keyStatus,
+                        enabled = settings.enabled,
+                        endpointHost = endpoint?.host,
+                        endpointBaseUrl = endpoint?.baseUrl?.withoutTrailingSlash,
+                        model = endpoint?.model,
+                        supportsVision = endpoint?.supportsVision == true,
+                        connectivity = if (configurationChanged) AiConnectivityUiState() else state.connectivity
+                    )
+                }
             }
         }
     }
@@ -157,114 +158,131 @@ class AiServiceViewModel(
     override fun clearConfiguration() {
         launchSessionJob {
             gateway.clear()
-            pendingConnectivityRequest = null
-            mutableUiState.update {
-                it.copy(
-                    confirmClearVisible = false,
-                    connectivity = AiConnectivityUiState(),
-                    statusMessage = "已清除本 Profile 的 AI endpoint、Key 与开关状态。"
-                )
+            synchronized(connectivityLock) {
+                pendingConnectivityRequest = null
+                mutableUiState.update {
+                    it.copy(
+                        confirmClearVisible = false,
+                        connectivity = AiConnectivityUiState(),
+                        statusMessage = "已清除本 Profile 的 AI endpoint、Key 与开关状态。"
+                    )
+                }
             }
         }
     }
 
     override fun startConnectivityTest() {
-        if (mutableUiState.value.connectivity.stage in setOf(AiConnectivityStage.PREPARING, AiConnectivityStage.SENDING)) return
-        pendingConnectivityRequest = null
-        mutableUiState.update {
-            it.copy(
-                connectivity = AiConnectivityUiState(stage = AiConnectivityStage.PREPARING),
-                statusMessage = null
-            )
+        val preparing = AiConnectivityUiState(stage = AiConnectivityStage.PREPARING)
+        synchronized(connectivityLock) {
+            val stage = mutableUiState.value.connectivity.stage
+            if (stage == AiConnectivityStage.PREPARING || stage == AiConnectivityStage.SENDING) return
+            pendingConnectivityRequest = null
+            mutableUiState.update { it.copy(connectivity = preparing, statusMessage = null) }
         }
         launchSessionJob {
+            if (!isSessionValidForEmission() || mutableUiState.value.connectivity !== preparing) return@launchSessionJob
             try {
                 val request = connectivityRequest()
                 val preview = gateway.preview(request)
-                pendingConnectivityRequest = request
-                mutableUiState.update {
-                    it.copy(
-                        connectivity = AiConnectivityUiState(
-                            stage = AiConnectivityStage.PREVIEW_READY,
-                            preview = preview
-                        )
-                    )
-                }
-            } catch (error: Throwable) {
-                if (error is CancellationException) throw error
-                pendingConnectivityRequest = null
-                mutableUiState.update {
-                    it.copy(
-                        connectivity = AiConnectivityUiState(
-                            stage = AiConnectivityStage.FAILED,
-                            errorMessage = userSafeMessage(error, "无法生成发送预览"),
-                            errorRetryable = true
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    override fun cancelConnectivityTest() {
-        pendingConnectivityRequest = null
-        mutableUiState.update { it.copy(connectivity = AiConnectivityUiState()) }
-    }
-
-    override fun confirmConnectivitySend() {
-        val preview = mutableUiState.value.connectivity.preview ?: return
-        val request = pendingConnectivityRequest ?: return
-        val endpoint = currentEndpoint ?: return
-        mutableUiState.update {
-            it.copy(connectivity = it.connectivity.copy(stage = AiConnectivityStage.SENDING, errorMessage = null))
-        }
-        launchSessionJob {
-            try {
-                // consent token 只在这个局部变量中存在一次，立刻交给 send 原子消费；
-                // 不写入 UiState、日志或任何持久层。
-                val consent = gateway.issueConsent(endpoint, preview)
-                when (val result = gateway.send(request, consent)) {
-                    is AiResult.Success -> mutableUiState.update {
+                synchronized(connectivityLock) {
+                    if (mutableUiState.value.connectivity !== preparing) return@launchSessionJob
+                    pendingConnectivityRequest = request
+                    mutableUiState.update {
                         it.copy(
                             connectivity = AiConnectivityUiState(
-                                stage = AiConnectivityStage.SUCCESS,
-                                usage = result.usage,
-                                resultSummary = successSummary(result)
-                            ),
-                            statusMessage = "连通性测试成功；结果未写入任何日志或诊断。"
-                        )
-                    }
-                    is AiResult.Failure -> mutableUiState.update {
-                        it.copy(
-                            connectivity = AiConnectivityUiState(
-                                stage = AiConnectivityStage.FAILED,
-                                errorMessage = failureMessage(result),
-                                errorRetryable = result.retryable
+                                stage = AiConnectivityStage.PREVIEW_READY,
+                                preview = preview
                             )
                         )
                     }
                 }
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
-                mutableUiState.update {
-                    it.copy(
-                        connectivity = AiConnectivityUiState(
-                            stage = AiConnectivityStage.FAILED,
-                            errorMessage = userSafeMessage(error, "连通性测试发送失败"),
-                            errorRetryable = true
-                        )
+                completeConnectivity(
+                    preparing,
+                    AiConnectivityUiState(
+                        stage = AiConnectivityStage.FAILED,
+                        errorMessage = userSafeMessage(error, "无法生成发送预览"),
+                        errorRetryable = true
                     )
-                }
-            } finally {
-                pendingConnectivityRequest = null
+                )
             }
         }
     }
 
+    override fun cancelConnectivityTest() {
+        synchronized(connectivityLock) {
+            val stage = mutableUiState.value.connectivity.stage
+            if (stage != AiConnectivityStage.PREPARING && stage != AiConnectivityStage.PREVIEW_READY) return
+            pendingConnectivityRequest = null
+            mutableUiState.update { it.copy(connectivity = AiConnectivityUiState()) }
+        }
+    }
+
+    override fun confirmConnectivitySend(preview: AiSendPreview) {
+        val sending = AiConnectivityUiState(stage = AiConnectivityStage.SENDING, preview = preview)
+        val (request, endpoint) = synchronized(connectivityLock) {
+            val connectivity = mutableUiState.value.connectivity
+            if (connectivity.stage != AiConnectivityStage.PREVIEW_READY || connectivity.preview !== preview) return
+            val request = pendingConnectivityRequest ?: return
+            val endpoint = currentSettings?.endpoint ?: return
+            // 在同一临界区领取请求并发布发送中状态；重复回调无法再领到同一份请求。
+            pendingConnectivityRequest = null
+            mutableUiState.update { it.copy(connectivity = sending) }
+            request to endpoint
+        }
+        launchSessionJob {
+            if (!isSessionValidForEmission() || mutableUiState.value.connectivity !== sending) return@launchSessionJob
+            val outcome = try {
+                // consent token 只在这个局部变量中存在一次，立刻交给 send 原子消费；
+                // 不写入 UiState、日志或任何持久层。
+                val consent = gateway.issueConsent(endpoint, preview)
+                when (val result = gateway.send(request, consent)) {
+                    is AiResult.Success -> AiConnectivityUiState(
+                        stage = AiConnectivityStage.SUCCESS,
+                        usage = result.usage,
+                        resultSummary = successSummary(result)
+                    )
+                    is AiResult.Failure -> AiConnectivityUiState(
+                        stage = AiConnectivityStage.FAILED,
+                        errorMessage = failureMessage(result),
+                        errorRetryable = result.retryable
+                    )
+                }
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                AiConnectivityUiState(
+                    stage = AiConnectivityStage.FAILED,
+                    errorMessage = userSafeMessage(error, "连通性测试发送失败"),
+                    errorRetryable = true
+                )
+            }
+            val statusMessage = if (outcome.stage == AiConnectivityStage.SUCCESS) {
+                "连通性测试成功；结果未写入任何日志或诊断。"
+            } else {
+                null
+            }
+            completeConnectivity(sending, outcome, statusMessage)
+        }
+    }
+
+    private fun completeConnectivity(
+        active: AiConnectivityUiState,
+        outcome: AiConnectivityUiState,
+        statusMessage: String? = null
+    ) {
+        mutableUiState.update {
+            if (it.connectivity !== active) it
+            else it.copy(connectivity = outcome, statusMessage = statusMessage ?: it.statusMessage)
+        }
+    }
+
     override fun resetStateForInvalidSession() {
-        pendingConnectivityRequest = null
-        currentEndpoint = null
-        mutableUiState.value = AiServiceUiState(matrix = SettingsUiMatrix.Empty, serviceAvailable = false)
+        synchronized(connectivityLock) {
+            pendingConnectivityRequest = null
+            currentSettings = null
+            mutableUiState.value = AiServiceUiState(matrix = SettingsUiMatrix.Empty, serviceAvailable = false)
+        }
     }
 
     private fun connectivityRequest(): AiRequest = AiRequest(

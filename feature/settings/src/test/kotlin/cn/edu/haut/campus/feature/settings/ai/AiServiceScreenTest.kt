@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import cn.edu.haut.campus.core.ai.AiSendPreview
 import cn.edu.haut.campus.feature.settings.ai.preview.AiServicePreviewFixtures
 import cn.edu.haut.campus.feature.settings.ai.state.AiServiceUiAction
 import cn.edu.haut.campus.feature.settings.ai.ui.AiServiceScreenContent
@@ -133,6 +134,6 @@ class AiServiceScreenTest {
         override fun clearConfiguration() { events += "clear" }
         override fun startConnectivityTest() { events += "start-test" }
         override fun cancelConnectivityTest() { events += "cancel-test" }
-        override fun confirmConnectivitySend() { events += "confirm-send" }
+        override fun confirmConnectivitySend(preview: AiSendPreview) { events += "confirm-send" }
     }
 }

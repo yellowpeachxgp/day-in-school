@@ -142,11 +142,59 @@ class AiServiceViewModelTest {
         assertEquals(listOf("preview"), gateway.events)
         assertEquals(AiConnectivityStage.PREVIEW_READY, viewModel.uiState.value.connectivity.stage)
 
-        viewModel.confirmConnectivitySend()
+        viewModel.confirmConnectivitySend(checkNotNull(viewModel.uiState.value.connectivity.preview))
         advanceUntilIdle()
 
         assertEquals(listOf("preview", "issue", "send"), gateway.events)
         assertEquals(AiConnectivityStage.SUCCESS, viewModel.uiState.value.connectivity.stage)
+    }
+
+    @Test
+    fun duplicateConfirmationEnqueuesOnlyOnceWhileSendIsPendingAndInFlight() = runTest {
+        val response = CompletableDeferred<AiResult>()
+        val gateway = FakeGateway().apply { sendCompletion = response }
+        val viewModel = viewModel(gateway)
+        runCurrent()
+        viewModel.startConnectivityTest()
+        runCurrent()
+        val preview = checkNotNull(viewModel.uiState.value.connectivity.preview)
+
+        viewModel.confirmConnectivitySend(preview)
+        viewModel.confirmConnectivitySend(preview)
+        runCurrent()
+
+        assertEquals(AiConnectivityStage.SENDING, viewModel.uiState.value.connectivity.stage)
+        assertEquals(listOf("preview", "issue", "send"), gateway.events)
+        viewModel.confirmConnectivitySend(preview)
+        runCurrent()
+        assertEquals(listOf("preview", "issue", "send"), gateway.events)
+
+        response.complete(gateway.sendResult)
+        runCurrent()
+        assertEquals(AiConnectivityStage.SUCCESS, viewModel.uiState.value.connectivity.stage)
+    }
+
+    @Test
+    fun delayedConfirmationCannotSendANewerPreview() = runTest {
+        val gateway = FakeGateway()
+        val viewModel = viewModel(gateway)
+        runCurrent()
+        viewModel.startConnectivityTest()
+        runCurrent()
+        val oldPreview = checkNotNull(viewModel.uiState.value.connectivity.preview)
+        viewModel.cancelConnectivityTest()
+        viewModel.startConnectivityTest()
+        runCurrent()
+        val newPreview = checkNotNull(viewModel.uiState.value.connectivity.preview)
+
+        viewModel.confirmConnectivitySend(oldPreview)
+        runCurrent()
+        assertEquals(listOf("preview", "preview"), gateway.events)
+        assertEquals(AiConnectivityStage.PREVIEW_READY, viewModel.uiState.value.connectivity.stage)
+
+        viewModel.confirmConnectivitySend(newPreview)
+        runCurrent()
+        assertEquals(listOf("preview", "preview", "issue", "send"), gateway.events)
     }
 
     @Test
@@ -156,7 +204,7 @@ class AiServiceViewModelTest {
         advanceUntilIdle()
         viewModel.startConnectivityTest()
         advanceUntilIdle()
-        viewModel.confirmConnectivitySend()
+        viewModel.confirmConnectivitySend(checkNotNull(viewModel.uiState.value.connectivity.preview))
         advanceUntilIdle()
 
         val stateText = viewModel.uiState.value.toString()
@@ -171,7 +219,7 @@ class AiServiceViewModelTest {
         advanceUntilIdle()
         viewModel.startConnectivityTest()
         advanceUntilIdle()
-        viewModel.confirmConnectivitySend()
+        viewModel.confirmConnectivitySend(checkNotNull(viewModel.uiState.value.connectivity.preview))
         advanceUntilIdle()
 
         val usage = viewModel.uiState.value.connectivity.usage
@@ -188,7 +236,7 @@ class AiServiceViewModelTest {
         advanceUntilIdle()
         viewModel.startConnectivityTest()
         advanceUntilIdle()
-        viewModel.confirmConnectivitySend()
+        viewModel.confirmConnectivitySend(checkNotNull(viewModel.uiState.value.connectivity.preview))
         advanceUntilIdle()
 
         val connectivity = viewModel.uiState.value.connectivity
@@ -236,6 +284,7 @@ class AiServiceViewModelTest {
         var savedKeyCopy: String? = null
         var receivedKey: CharArray? = null
         var saveCompletion: CompletableDeferred<Unit>? = null
+        var sendCompletion: CompletableDeferred<AiResult>? = null
         var sendResult: AiResult = AiResult.Success(
             text = "ok",
             model = "chat-vision-test",
@@ -260,7 +309,7 @@ class AiServiceViewModelTest {
 
         override suspend fun preview(request: AiRequest): AiSendPreview {
             events += "preview"
-            return AiServicePreviewFixtures.connectivityPreview
+            return AiServicePreviewFixtures.connectivityPreview.copy()
         }
 
         override fun issueConsent(endpoint: AiEndpoint, preview: AiSendPreview): AiConsentToken {
@@ -275,7 +324,7 @@ class AiServiceViewModelTest {
 
         override suspend fun send(request: AiRequest, consent: AiConsentToken): AiResult {
             events += "send"
-            return sendResult
+            return sendCompletion?.await() ?: sendResult
         }
     }
 

@@ -178,7 +178,7 @@ fun AiServiceScreenContent(
             preview = preview,
             sending = state.connectivity.stage == AiConnectivityStage.SENDING,
             onCancel = actions::cancelConnectivityTest,
-            onSend = actions::confirmConnectivitySend
+            onSend = { actions.confirmConnectivitySend(preview) }
         )
     }
 }
