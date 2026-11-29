@@ -687,6 +687,13 @@ fun HautCampusRootApp(
                     onNavigateToCloudLogin = { overlayScreen = "xpeach_cloud" }
                 )
             }
+            "degree" -> {
+                AccountDegreeRoute(
+                    activeSession = activeSession,
+                    sessions = sessions,
+                    onBack = { overlayScreen = null }
+                )
+            }
             "xpeach_cloud" -> {
                 XPeachCloudAccountScreen(
                     repository = repository,
@@ -801,7 +808,8 @@ fun HautCampusRootApp(
                                     communityInitialTab = 1
                                     overlayScreen = "community"
                                 },
-                                resetTrigger = if (currentTab == PrimaryBottomTab.GRADES) tabResetCounter else 0
+                                resetTrigger = if (currentTab == PrimaryBottomTab.GRADES) tabResetCounter else 0,
+                                onNavigateToDegree = { overlayScreen = "degree" }
                             )
                             PrimaryBottomTab.CAMPUS -> CampusMapScreen(
                                 repository = repository,
