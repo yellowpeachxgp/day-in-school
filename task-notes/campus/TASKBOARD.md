@@ -1,22 +1,22 @@
 # 阶段 S 任务板（TASKBOARD）
 
 > 本文件是阶段 S 进度的唯一来源。每次派发、交回、阻塞、PR 创建、合并都必须立即更新，并经 PR 合入。
-> 当前快照：2026-11-29 15:08（Asia/Shanghai）接续 DSH。核对 GitHub `main`：Android `61b29b6142ca0718d44777d4033957726aad98ac`、云端 `a95e65138b7ebf663dae330f57a7e63e60d860d5`。历史分段门禁与 PR 合并记录不代表 §14 最终终验。
+> 当前快照：2026-11-29 16:21（Asia/Shanghai）。Android main 为 `33fae5e14db1343ab73b8fb9aee85fc1e3092b86`，Cloud main 为 `a95e65138b7ebf663dae330f57a7e63e60d860d5`。#181 已完成首趟列车，§14 终验尚未启动。
 
 ## 10 槽位状态
 
 | 槽位 | 子代理 | 当前任务 | 分支或 PR | 开始时间 | 状态 | 阻塞项 |
 |---|---|---|---|---|---|---|
-| 1 | W0-11 恢复 | 三阶段预约接线恢复 | `feat/cis-w0-11-remainder` | 2026-11-29 | 进行中 | 续用远端 `fed49494` |
-| 2 | W1-03b 返修 | 全局搜索分页与页级定位 | PR#179 | 2026-11-29 | 进行中 | 按最新 PR head 复核历史阻断 |
-| 3 | W3-06 返修 | 课程资料问答只认可可核验原文 | PR#173 | 2026-11-29 | 进行中 | 第一轮独立复审查明错误归因 |
-| 4 | W5-04 返修 | 办事提醒、来源、地图和分支材料 | PR#178 | 2026-11-29 | 进行中 | 首审列出六项阻断及截图缺口 |
-| 5 | W0-05 第二审 | 仓储外观压缩、锁和 Profile 隔离 | PR#181 | 2026-11-29 | 进行中 | — |
-| 6 | W6 契约补卡 | W6-00 正式 Schema、共享夹具与六槽权威 | feat/cis-w6-contract-surface | 2026-11-29 | 进行中 | 终验准备确认 AC-01/02/03 尚未闭合 |
-| 7 | — | W2-05 后半切片独立审阅 | PR#180 | 2026-11-29 | 排队 | 托管 CI 红，待接续 |
-| 8 | — | W2-06 设置页与预览第二审 | PR#182 | 2026-11-29 | 排队 | 第一审通过 |
-| 9 | — | 集成列车 | — | 2026-11-29 | 待就绪 | 先收齐独立审阅和验证 |
-| 10 | — | 双人独立终验 | — | 2026-11-29 | 待就绪 | 已盘点证据；冻结后初验，独立复核重跑 |
+| 1 | W0-11 归并 | 按新预约仓储结构继续接线交付 | feat/cis-w0-11-remainder | 2026-11-29 | 进行中 | 已解锁 #181，同 SHA 重验后提交 |
+| 2 | 截图时钟 | 修复地图、成绩、宿舍的加载态测试卡死 | test/cis-c24-replay-loading-clock | 2026-11-29 | 进行中 | 解锁 #179 和 #178 整仓门禁 |
+| 3 | W2-05 返修 | 收件箱幂等、日期、身份和原件 | PR#180 | 2026-11-29 | 进行中 | 首审发现正确性阻断 |
+| 4 | R0-6 预检 | 两仓历史命中的证据闭环 | PR#185 | 2026-11-29 | 进行中 | 全历史已读，仍有待复核项 |
+| 5 | Cloud 迁移审阅 | PostgreSQL 0005–0011 真实回滚和复跑 | 云端 PR#40 | 2026-11-29 | 进行中 | 开发机 7/7，须双审 |
+| 6 | W6 契约返修 | 正式校验与两端运行时的判定统一 | Android PR#184 / 云端 PR#39 | 2026-11-29 | 进行中 | AC-03 通过，AC-01/02 仍有阻断 |
+| 7 | — | #182 独立复审和 #173 接线复审 | PR#182/#173 | 2026-11-29 | 排队 | 两个候选现场通过 |
+| 8 | — | W5-04、W1-03b 独立复审和整仓门禁 | PR#178/#179 | 2026-11-29 | 等待 | 截图阻断处理后恢复 |
+| 9 | 集成列车 | #181 单车已合入，等下一趟 | train/cis-019 | 2026-11-29 | 已完成 | 现场和列车托管全绿 |
+| 10 | — | stage-9 联调和后续 §14 双人终验 | acceptance/stage-9 | 2026-11-29 | 排队 | 冻结前完成分段联调 |
 
 ## 阶段 S 卡片总表
 
@@ -34,19 +34,19 @@
 | W0-02 | #24 实况进度条 | Android | INF-00 | — | C01 | 已合并 | s6b-w002finish | feat/cis-w0-02-live-progress | PR#65 | — | 0e83b78 | — |
 | W0-03 | #12 学期上下文与提示条 | Android | W0-05 | — | C02 | 已合并 | — | — | PR#177 | — | f99191fb | — |
 | W0-04 | #22 / #8 / #15 节次与作息方案、实践课多日排课 | Android | W0-05 | Room v11 | C03 | 已合并 | m-w004 等 | feat/cis-w0-04-schedule-schemes | PR#130 | — | eed7eeac | — |
-| W0-05 | 拆分 `CampusRepository`；AUTO-019 分批 | Android | INF-00、R05 | — | C25 | 已有拆分合入，收官压缩待第二审 | — | feat/cis-w0-05-final-compression | PR#181 | 2e3143a6 | 保留前切片合并记录，收官候选尚未合入 | 第一审通过；AUTO-045 待落库 |
+| W0-05 | 拆分 `CampusRepository`；AUTO-019 分批 | Android | INF-00、R05 | — | C25 | 全部切片已合并 | — | feat/cis-w0-05-final-compression | 收官 PR#181 | 2e3143a6 | 33fae5e1（收官；前切片见 PR#69/#82/#93/#100/#106/#112/#117/#119/#121/#126/#127） | 两独立审阅、现场 android-full 与列车托管通过，等待 stage-9 |
 | W0-06a/b/c/d | 拆分 Grades/Map/Settings/Today·Timetable 为 Route·State·UI | Android | W0-07、R05 | — | C25 | 已合并 | m-w006ttfix5 | feat/cis-w0-06d | PR#89/#94/#92/#104 | — | 6f26b71c / 56a80cfc / f3d857f8 / 1a192962 | — |
 | W0-07 | 测试与架构护栏：Roborazzi、依赖方向检查、文件行数门禁 | Android | INF-00 | — | C25 | 已合并：a b754cc4（PR#61）；b 338e5c3（PR#81）；c ba548cb+b1b81b2（PR#76/#79，cloud b3126b8） | s1-w007 等 | feat/cis-w0-07-guardrails 等 | PR#61/#76/#79/#81 | — | 见左 | — |
 | W0-08 | 云端 `app.mjs` 拆成路由表，与 OpenAPI 双向比对 | 云端 | INF-00 | — | C28 | 已合并 | s2-w008 | feat/cis-w0-08-router-split | cloud PR#8 | — | cloud dc990d6 | — |
 | W0-09 | 已修复 issue 的回复草稿（D13，`high`） | — | — | — | — | 已合并 | s8-w009 | docs/cis-w0-09-issue-replies | PR#47 | — | 062d17d | D13：仅草稿，待用户确认 |
 | W0-10 | 已修复 issue 的回归测试补齐（#5 #6 #7 #10 #13 #14 #16 #17 #19） | Android | W0-07 | — | C26 | 已合并：切片1-4（PR#88/#97/#101/#107） | s-w010 等 | test/cis-w0-10-* | — | — | 见各 PR | — |
-| W0-11 | 预约窗口语义与三阶段持久调度接线 | Android | — | — | C26 | a 切片已合入；三阶段接线收尾恢复中 | s-w011a | feat/cis-w0-11-remainder | PR#70（a） | — | d3432d8（a） | 收尾远端分支已存在，尚待合入 |
+| W0-11 | 预约窗口语义与三阶段持久调度接线 | Android | — | — | C26 | a 切片已合并；接线初验通过，按 #181 归并 | s-w011a | feat/cis-w0-11-remainder | PR#70（a） | bce8d797（旧基线） | d3432d8（a） | 新仓储结构归并完成后重跑 |
 | W1-00 | 统一实体引用类型（shared kernel refs 微卡） | Android | INF-00 | — | C04 C05 | 已合并 | s2c-w102a | feat/cis-w1-00-kernel-refs | PR#62 | — | e46f02e | — |
 | W1-01 | `:core:events` 与 outbox 协议 | Android | INF-00 | — | C05 | 已合并：a e27732c（PR#64）；b（PR#85） | m-w101bfix 等 | feat/cis-w1-01b-domain-events | PR#64/#85 | — | 942fd3bc（b） | — |
 | W1-02a | `:core:timeline` 核心（纯 JVM，含 ICS 导出） | Android | INF-00 | — | C04 | 已合并 | s-w102a | feat/cis-w1-02a-timeline | PR#71 | — | 18925c0 | — |
 | W1-02b | Timeline 首批 Source：课程、考试、实践课、个人日程 | Android | W1-02a、W0-04 | — | C04 | 已合并 | m-w102b | feat/cis-w1-02b-timeline-sources | PR#136 | — | e8cacae6 | — |
 | W1-03 | `:core:vault`：journal、FTS、outbox 落库、`personal_events`、`blob_store` | Android | W1-01、W0-05、R01、R06 | Room v12 | C05 C06 C27 | 已合并（核心）；骨架见 W1-03b | m-w103c 等 | feat/cis-w1-03-vault | PR#133 | — | a1144164 | AUTO-035 切分 |
-| W1-03b | 全局搜索与历史抽屉骨架 | Android | W1-03 | — | C05 C06 | 复核与返修 | — | feat/cis-w1-03b-vault-ui | PR#179 | — | — | 分页排序与页级定位须在最新提交消除 |
+| W1-03b | 全局搜索与历史抽屉骨架 | Android | W1-03 | — | C05 C06 | 候选可复验，待整仓门禁 | — | feat/cis-w1-03b-vault-ui | PR#179 | 335b5d7d（开发机） | — | 跨 500 条搜索回归和 14 张截图通过，依赖截图阻断修复 |
 | W1-04 | 备份与恢复 `dis-backup/v1` | Android | W1-03 | — | C07 C27 | 已合并 | m-w104 等 | feat/cis-w1-04-backup | PR#144 | — | 7cae54f2 | — |
 | W1-05 | Today、Timetable、小组件改为读取 Timeline（截图不变） | Android | W1-02b、W0-06a | — | C04 C26 | 已合并 | m-w105ttrev | feat/cis-w1-05b-timetable-timeline | PR#151/#157/#164 | — | 188f7384 / 31502629 / 61b29b61 | — |
 | W1-07 | `:core:campus-graph`：统一楼宇、教室、设施、入口、流程实体，迁入现有目录数据 | Android | W0-05 | — | C17 C20 C23 | 已合并 | m-w107b 等 | feat/cis-w1-07-campus-graph | PR#135 | — | 56fd280f | — |
@@ -54,15 +54,15 @@
 | W2-02 | 内置触发器、条件与动作，Android 调度与 outbox 消费 | Android | W2-01、W1-03 | Room v13 | C08 | 已合并 | m-w202 等 | feat/cis-w2-02-automation-runtime | PR#145 | — | ccc3ecac | — |
 | W2-03 | 4 个规则模板与 `WeatherProvider` SPI | Android | W2-02、R03 | — | C08 | 已合并 | m-w203 等 | feat/cis-w2-03-rule-templates | PR#148 | — | 2dc95f7d | MET ToS 复核属用户待办 |
 | W2-04 | `:core:textextract`：端侧 OCR 与 PDF 文本抽取 | Android | R02、INF-00 | — | C09 | 已合并 | s7-w204 等 | feat/cis-w2-04-textextract | PR#78 | — | cddfb54 | — |
-| W2-05 | `:core:inbox`：分享入口、相对日期、规则解析器、指纹去重、改课预览与应用 | Android | W1-02b、W1-03、W2-04 | Room v14 | C09 | 切片一已合入，切片二待独立审阅 | — | feat/cis-w2-05b-inbox-ui | PR#155/#180 | — | 438fa000（切片一） | PR#180 托管 CI 红 |
-| W2-06 | `:core:ai` BYOK 通道（§6.8） | Android | W1-04 | — | C10 C27 | 切片一已合入，切片二第一审通过 | — | feat/cis-w2-06b-byok-ui | PR#150/#182 | 389097fa（切片二） | ccda0234（切片一） | 第二审待接续 |
+| W2-05 | `:core:inbox`：分享入口、相对日期、规则解析器、指纹去重、改课预览与应用 | Android | W1-02b、W1-03、W2-04 | Room v14 | C09 | 切片一已合并，切片二首审阻断并返修 | — | feat/cis-w2-05b-inbox-ui | PR#155/#180 | — | 438fa000（切片一） | 确认与写入一致、幂等、相对日期、身份世代、原件回看 |
+| W2-06 | `:core:ai` BYOK 通道（§6.8） | Android | W1-04 | — | C10 C27 | 切片一已合并，切片二已返修待双审 | — | feat/cis-w2-06b-byok-ui | PR#150/#182 | 13a3bf9c | ccda0234（切片一） | 密钥清零、预览消费与两张截图已在开发机验证 |
 | W2-07 | 收件箱的 AI 解析器（可选路径，需预览和单次同意） | Android | W2-05、W2-06 | — | C09 C10 | 已合并 | m-w207 | feat/cis-w2-07-ai-parser | PR#176 | be2a4495（quick/android/secrets） | e8c96e92 | — |
 | W3-01 | 培养方案导入、`DegreeAuditor`、人工认定、依据追踪 | Android | W0-05 | Room v15（过渡 AUTO-042） | C11 | 已合并 | m-w301fix3 | feat/cis-w3-01-degree-audit | PR#153 | — | 80ba1503 | — |
 | W3-02 | `:core:solver` 与 `TravelTimeMatrix`、无解解释 | Android | R04、W1-02a | — | C12 | 已合并 | w302-solver 等 | feat/cis-w3-02-solver | PR#87 | — | 240eb54 | — |
 | W3-03 | 选课沙盘：求解器 ↔ 选课草稿 ↔ 培养方案 | Android | W3-01、W3-02 | — | C12 | 已合并 | — | — | PR#169 | — | 7fafa2df | — |
 | W3-04 | `:core:knowledge`：资料归档、关联课程与教学周、全文搜索、作业截止 | Android | W1-03、W2-04、W1-02b | Room v16（过渡 AUTO-041） | C13 | 已合并 | m-w304 等 | feat/cis-w3-04-knowledge | PR#142 | — | 6658d50c | — |
 | W3-05 | 复习排程（求解器复用） | Android | W3-02、W3-04 | — | C13 | 已合并 | m-w305 等 | feat/cis-w3-05-review-scheduler | PR#149 | — | 0282a63e | — |
-| W3-06 | 课程资料问答（BYOK，答案附出处） | Android | W3-04、W2-06 | — | C13 C10 | 独立复审阻断，返修中 | — | feat/cis-w3-06-knowledge-qa | PR#173 | — | — | 错误页行、材料名及纯文本误归因；托管限流已重跑 |
+| W3-06 | 课程资料问答（BYOK，答案附出处） | Android | W3-04、W2-06 | — | C13 C10 | 已复审出处判定，当前接线续版待复审 | — | feat/cis-w3-06-knowledge-qa | PR#173 | 4237b316 | — | 五张截图通过；BYOK 设置前置 #182 |
 | CT-01 | 群组、邀请、成员 | 两仓 contracts | INF-02 | — | C14 C28 | 已合并 | ct01-contract 等 | feat/cis-ct-01-group-contract | cloud PR#12；Android PR#95 | — | cloud 9ba3a2f；Android 43d58a6 | 11 端点已随 W4-01 翻 active |
 | CT-02 | 忙闲块与投票 | 两仓 contracts | CT-01 | — | C15 C28 | 已合并 | m-ct02 等 | feat/cis-ct-02-availability-contract | cloud PR#14；Android PR#99 | — | cloud a0d9cd4；Android 2b951004 | 忙闲和投票实现已随 W4-02 合入，补充投票列表见 W4-07。 |
 | CT-03 | 账本、值日、报修 | 两仓 contracts | CT-01 | — | C16 C28 | 已合并 | m-ct03b 等 | feat/cis-ct-03-dorm-contract | cloud PR#16；Android PR#108 | — | cloud 6808fba；Android 95e6650f | 对应运行时实现见 W4-03。 |
@@ -85,12 +85,12 @@
 | W5-01 | `dis-datapack/v1` Schema、加载器、签名 | 两仓 | W1-07、INF-02 | Room v18（过渡 AUTO-040） | C19 | 已合并 | m-w501 等 | feat/cis-w5-01-datapack | cloud PR#29；Android PR#140 | — | cloud 44b14e6；Android b896a5ff | — |
 | W5-02 | `packages/content-catalog` | 云端 | CT-06、W5-01 | SQL 0009 | C19 | 已合并 | m-w502 等 | feat/cis-w5-02-content-catalog | cloud PR#33；Android PR#156 | — | cloud ff0e72d；Android 735483ea | — |
 | W5-03 | `:core:guide` FlowRunner | Android | W5-01、W1-02b | — | C20 C21 | 已合并 | m-w503fix | feat/cis-w5-03-guide-flowrunner | PR#159 | — | 0a6eae9c | — |
-| W5-04 | 办事流程导航（#38） | Android | W5-03 | — | C20 | 独立首审阻断，返修中 | — | feat/cis-w5-04-procedure-guide | PR#178 | — | — | 提醒、来源状态、跨校区、分支材料、日期和截图 |
+| W5-04 | 办事流程导航（#38） | Android | W5-03 | — | C20 | 返修候选定向验证通过，等待整仓门禁 | — | feat/cis-w5-04-procedure-guide | PR#178 | 308c4225（临时测试头） | — | C20 五模块 quick 与四张截图通过，待正式截图卡合入后归并 |
 | W5-05 | 考证、竞赛与奖助中心（#41） | Android | W5-03、W3-01 | — | C21 | 已合并 | — | — | PR#170 | — | 84c9bbee | — |
 | W5-06 | 首批数据包草稿：10 个高频事项、机会目录、设施目录（只用公开来源，一律 `UNVERIFIED`，D1） | 数据 | W5-01 | — | C19 | 已合并 | — | — | PR#163 | — | a6da7cbe | 公开源草稿为 UNVERIFIED，待人工核对 |
 | W5-07 | 贡献流水线：Schema 校验、链接检查、差异渲染 | 两仓 | W5-01 | — | C19 | 已合并 | — | — | PR#175 | — | a90d83fc | — |
 | W6-HOTFIX | 插件安全热修：S1 升级权限确认、S2 回滚收权、S3 Android 手填入口隐藏或禁用、S5 公钥放行使参考插件恢复加载（I43） | 两仓 | INF-01 | 无迁移 | C22 | 已合并 | s-w6hotfix | feat/cis-w6-hotfix-plugin-safety | Android PR#77；cloud PR#10 | — | Android 4fc3207；cloud cddd2e5 | — |
-| W6-00 | 插件规范收敛：统一运行时 snake_case `dis-extension/v2`、6 个槽位、host API 矩阵、共享夹具、示例可加载与诚实文档 | 两仓 | INF-02 | — | C22 C28 | 已合并 | m-w600b 等 | feat/cis-w6-00-plugin-spec | cloud PR#13；Android PR#98 | — | cloud ada9806；Android 63cc901f | AC-01/02/03 契约补卡已恢复。分支 feat/cis-w6-contract-surface（AUTO-022） |
+| W6-00 | 插件规范收敛：统一运行时 snake_case `dis-extension/v2`、6 个槽位、host API 矩阵、共享夹具、示例可加载与诚实文档 | 两仓 | INF-02 | — | C22 C28 | 运行时切片已合并，契约补卡双审后返修 | m-w600b 等 | feat/cis-w6-00-plugin-spec | 云端 PR#13/#39；Android PR#98/#184 | 云端 a8c7e443；Android 29f26cf7（返修前） | cloud ada9806；Android 63cc901f | AC-03 通过，AC-01/02 的混合输入与跨端判定需修（AUTO-022） |
 | W6-01a | 插件安全底座 | 两仓 | W6-00、W0-08、W0-06c | SQL 0011；Room v19 预留 | C22 | 已合并 | m-w601a 等 | feat/cis-w6-01a-plugin-security | cloud PR#19；Android PR#114 | — | cloud 925c0df；Android 490e85de | 双独立审阅通过 |
 | W6-01b | 插件开发者工具：keygen / pack / simulate / doctor、三种 init 模板与从零到上架指南 | 两仓 | W6-00 | — | C22 | 已合并 | m-w601b 等 | feat/cis-w6-01b-plugin-tools | cloud PR#18；Android PR#111 | — | cloud e8d6e5f；Android ae91fff6 | — |
 | W6-02 | `:core:ui-runtime` 声明式渲染器、6 个槽位接入与插件管理页（阶段2） | Android | W6-01a | — | C22 | 已合并 | m-w602 等 | feat/cis-w6-02-ui-runtime | PR#131 | — | b2160486 | — |
@@ -100,8 +100,8 @@
 
 ## 终验准备
 
-- 开发机裸库两仓主分支与 GitHub 一致，预检时 `contracts/` 边界逐字节一致。Android 当前主分支托管作业因 Maven 429 失败，既有作业已重跑，恢复全绿后再合并。
-- 补齐 R0-1 清洁构建、R0-2 每起始版本迁移证据、R0-3 SQL 0011 实库验证、R0-6 全历史扫描、R0-7 四款小组件截图和预约整链。C28 仍需核对 OpenAPI 外的已有 Moments 路由。
+- 开发机裸库两仓主分支与 GitHub 一致，预检时 `contracts/` 边界逐字节一致。接手时 Android 主分支托管作业与部分 PR 因 Maven 429 失败。接手基线重跑全绿后合并 #181，待验证新 main。
+- R0-3 云端 PR#40 在开发机实跑 0005–0011 共 7 项，待独立审阅。R0-6 Android PR#185 全扫初始成对提交 1,584 和 412 个，待核对剩余历史命中。R0-1 清洁构建、R0-2 逐版本证据、R0-7 四款小组件截图与预约整链须继续补齐。C28 仍需核对 OpenAPI 外的已有 Moments 路由。
 - C22 的 AC-01/02/03 已转契约补卡。AC-34 保留报名页来源待核验，AC-35 待冻结后双端产物等值证据。终验尚未启动。
 
 ## 更新规则
