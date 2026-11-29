@@ -6,17 +6,15 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.ViewRootForTest
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.room.Room
 import androidx.work.Configuration
 import cn.edu.haut.campus.core.automation.android.AutomationRuntime
@@ -42,8 +40,11 @@ import cn.edu.haut.campus.core.model.SchoolProfile
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
-import cn.edu.haut.campus.feature.inbox.InboxShareReceiverActivity
 import cn.edu.haut.campus.feature.inbox.InboxRoute
+import cn.edu.haut.campus.feature.inbox.InboxShareReceiverActivity
+import cn.edu.haut.campus.feature.inbox.InboxViewModel
+import cn.edu.haut.campus.feature.inbox.state.InboxUiAction
+import cn.edu.haut.campus.feature.inbox.ui.InboxScreen
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -87,7 +88,6 @@ import java.time.DayOfWeek
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executor
-import java.util.concurrent.TimeUnit
 
 /** 阻止清单中的 Application 在测试种入注册库之前启动。 */
 class InboxColdStartHostApplication : Application(), Configuration.Provider {
@@ -603,7 +603,6 @@ class InboxShareColdStartTest {
         assertEquals(0, originalCount(active))
     }
 
-    @OptIn(ExperimentalComposeUiApi::class)
     @Test
     fun canceledInboxDetailKeepsPermitUntilRoomSelectReturns() {
         val recorder = InboxSelectRecorder()
@@ -621,26 +620,37 @@ class InboxShareColdStartTest {
             resumeWipe.await()
         }
 
-        lateinit var root: ViewRootForTest
-        ComposeSemanticsHarness.launch {
-            root = LocalView.current as ViewRootForTest
-            MaterialTheme { InboxRoute(active, onBack = {}) }
-        }.use { route ->
-            route.requireText(OLD_NOTICE, 10_000)
+        val owner = object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore()
+        }
+        val runtime = checkNotNull(InboxRuntime.current(active))
+        val viewModel = ViewModelProvider(owner, InboxViewModel.factory(runtime))[InboxViewModel::class.java]
+        try {
+            waitUntil("普通收件箱读取合成条目") { viewModel.uiState.value.items.size == 1 }
+            val itemId = viewModel.uiState.value.items.single().id
             recorder.beforeDetailSelect = {
                 if (entered.complete(Unit)) runBlocking { withTimeout(15_000) { release.await() } }
             }
-            try {
-                clickInboxTextWithBoundedFrame(root, OLD_NOTICE)
-                await(entered)
-                clickInboxTextWithBoundedFrame(root, "← 列表")
+            viewModel.dispatch(InboxUiAction.OpenItem(itemId))
+            await(entered)
+            assertEquals(itemId, viewModel.uiState.value.detail?.itemId)
+            assertTrue(viewModel.uiState.value.detail?.loading == true)
+            viewModel.dispatch(InboxUiAction.BackToList)
+            assertNull(viewModel.uiState.value.detail)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            val wipe = background.async(start = CoroutineStart.UNDISPATCHED) { wiper.wipeAllPersonalData() }
+            assertEquals(ProfileDataWipePhase.IDLE, wiper.wipeState.value.phase)
+            assertEquals(generation, wiper.wipeState.value.generation)
+            assertTrue(await(background.async { wiper.configuredAccessChanges.first() }))
+
+            // 暂停读取阶段走真实 ViewModel 动作，返回列表后再安装同一状态驱动的页面。
+            ComposeSemanticsHarness.launch {
+                val state by viewModel.uiState.collectAsState()
+                MaterialTheme { InboxScreen(state = state, onAction = viewModel::dispatch) }
+            }.use { route ->
                 route.requireText(OLD_NOTICE, 10_000)
                 route.requireNoText("原文与候选对照")
-
-                val wipe = background.async(start = CoroutineStart.UNDISPATCHED) { wiper.wipeAllPersonalData() }
-                assertEquals(ProfileDataWipePhase.IDLE, wiper.wipeState.value.phase)
-                assertEquals(generation, wiper.wipeState.value.generation)
-                assertTrue(await(background.async { wiper.configuredAccessChanges.first() }))
                 assertFalse(beforeRoom.isCompleted)
 
                 release.complete(Unit)
@@ -653,6 +663,7 @@ class InboxShareColdStartTest {
                 assertFalse(configured)
                 assertEquals(ProfileDataWipePhase.WIPING, wiper.wipeState.value.phase)
                 assertEquals(generation + 1, wiper.wipeState.value.generation)
+                assertNull(viewModel.uiState.value.detail)
                 assertOrdinaryInboxClosed(route)
                 assertEquals(0 to 0, recorder.counts(wiping = true))
 
@@ -661,31 +672,13 @@ class InboxShareColdStartTest {
                 assertOrdinaryInboxClosed(route)
                 assertEquals(0, inboxCount(active))
                 assertEquals(0, originalCount(active))
-            } finally {
-                recorder.beforeDetailSelect = null
-                release.complete(Unit)
-                resumeWipe.complete(Unit)
             }
+        } finally {
+            recorder.beforeDetailSelect = null
+            release.complete(Unit)
+            resumeWipe.complete(Unit)
+            owner.viewModelStore.clear()
         }
-    }
-
-    @OptIn(ExperimentalComposeUiApi::class)
-    private fun clickInboxTextWithBoundedFrame(root: ViewRootForTest, text: String) {
-        val looper = shadowOf(Looper.getMainLooper())
-        // 查询被夹具暂停时，进度动画会持续排帧，只推进有限的虚拟帧时间。
-        looper.idleFor(32, TimeUnit.MILLISECONDS)
-        root.measureAndLayoutForTest()
-        val label = checkNotNull(root.semanticsOwner.getAllSemanticsNodes(
-            mergingEnabled = false,
-            skipDeactivatedNodes = true
-        ).firstOrNull {
-            it.config.contains(SemanticsProperties.Text) &&
-                it.config[SemanticsProperties.Text].any { nodeText -> text in nodeText.text }
-        }) { "页面找不到文本：$text" }
-        val button = generateSequence(label) { it.parent }
-            .firstOrNull { it.config.contains(SemanticsActions.OnClick) }
-        assertTrue("页面无法点击：$text", button?.config?.get(SemanticsActions.OnClick)?.action?.invoke() == true)
-        looper.idleFor(32, TimeUnit.MILLISECONDS)
     }
 
     @Test
