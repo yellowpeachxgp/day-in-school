@@ -34,4 +34,8 @@ if [ "${1:-}" = "--history" ]; then
   shift
   exec node "$script_dir/history.mjs" "$@"
 fi
+if [ "${CIS_SECRET_SCAN_HISTORY_SELFTEST:-}" = "1" ]; then
+  node "$script_dir/selftest.mjs"
+  node "$script_dir/history-selftest.mjs"
+fi
 exec node "$script_dir/scan.mjs" --root "$repo_root" "$@"

@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { deflateSync } from "node:zlib";
+
+const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "cis-history-selftest-"));
+const repo = path.join(fixtureDir, "repo");
+const rules = "tools/secret-scan/scan.mjs";
+const allowlist = "tools/secret-scan/allowlist.txt";
+const key = randomBytes(32).toString("hex");
+const values = ["root", "side", "merge", "exact", "message", "binary", "link", "old-rules", "topology"]
+  .map(label => "cis-history-fixture-" + label + "-" + randomBytes(8).toString("hex"));
+const [rootValue, sideValue, mergeValue, exactValue, messageValue, binaryValue, linkValue, oldValue, topologyValue] = values;
+const pathValue = ["ghp", "_", randomBytes(15).toString("hex")].join("");
+const extraValue = "cis-history-extra-" + randomBytes(8).toString("hex");
+const gitEnv = { ...process.env, GIT_ALLOW_PROTOCOL: "file", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+
+function git(directory, ...args) {
+  return execFileSync("git", ["-C", directory, ...args], {
+    env: gitEnv, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8"
+  }).trim();
+}
+
+function write(file, body) {
+  const target = path.join(repo, file);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, body);
+}
+
+function assignment(value) {
+  return "password" + " = " + JSON.stringify(value) + "\n";
+}
+
+function allowEntry(value, file, line, classification = "synthetic-fixture") {
+  const hash = createHash("sha256").update(value).digest("hex");
+  const expiry = new Date(Date.now() + 86400 * 1000).toISOString().slice(0, 10);
+  return ["sensitive-assignment", hash, file, line].join(" ") +
+    " # owner=R0-6 expiry=" + expiry + " class=" + classification + " reason=现场生成的合成对照\n";
+}
+
+function commit(message) {
+  git(repo, "add", "--all");
+  git(repo, "commit", "--quiet", "-m", message);
+  return git(repo, "rev-parse", "HEAD");
+}
+
+function scan(directory, sha, code, error) {
+  const script = fileURLToPath(new URL("./history.mjs", import.meta.url));
+  const result = spawnSync(process.execPath, [script, "--repo", directory, "--sha", sha], {
+    env: {
+      ...process.env, CIS_SECRET_SCAN_HISTORY_KEY: key, CIS_SECRET_SCAN_EXTRA_LITERALS: extraValue,
+      CIS_CAMPUS_ROOT: "", CIS_DEVBOX: ""
+    }, encoding: "utf8"
+  });
+  assert.equal(result.status, code, "历史扫描退出码不符");
+  assert.equal(result.stderr, "", "历史扫描输出了标准错误");
+  for (const sample of [...values, pathValue, extraValue, fixtureDir, "removed-only.txt", "side-only.txt"]) {
+    assert.ok(!result.stdout.includes(sample), "报告泄露了夹具原文、文件名或路径");
+  }
+  const json = JSON.parse(result.stdout);
+  if (error) assert.match(json.error, error, "失败类型不符");
+  return json;
+}
+
+function hits(report, rule, value, classification = "待复核", scope = "文件") {
+  const fingerprint = createHmac("sha256", Buffer.from(key, "hex")).update(rule + "\0" + value).digest("hex").slice(0, 16);
+  return report.findings.find(finding =>
+    finding.rule === rule && finding.fingerprint === fingerprint &&
+    finding.classification === classification && finding.scope === scope)?.count ?? 0;
+}
+
+function withObjectParked(oid, test) {
+  const file = path.join(repo, ".git", "objects", oid.slice(0, 2), oid.slice(2));
+  fs.renameSync(file, file + ".fixture");
+  try {
+    test(file);
+  } finally {
+    fs.renameSync(file + ".fixture", file);
+  }
+}
+
+try {
+  fs.mkdirSync(repo);
+  git(repo, "init", "--quiet", "--initial-branch=main");
+  git(repo, "config", "user.name", "R0-6 合成测试");
+  git(repo, "config", "user.email", "fixture" + "@" + "example.invalid");
+  write(rules, fs.readFileSync(new URL("./scan.mjs", import.meta.url)));
+  write(allowlist, allowEntry(exactValue, "shared.yml", 1));
+  const fixedBlob = "password" + ": " + exactValue + "\n";
+  write("shared.yml", fixedBlob);
+  const clean = commit("合成基线");
+  const cleanReport = scan(repo, clean, 0);
+  assert.equal(cleanReport.status, "通过");
+  assert.equal(hits(cleanReport, "sensitive-assignment", exactValue, "已登记合成夹具"), 1);
+
+  write("removed-only.txt", assignment(rootValue));
+  write(".env", "");
+  write("shared.yml", "\n" + fixedBlob);
+  const oldest = commit(assignment(messageValue));
+  const oldBlob = git(repo, "rev-parse", oldest + ":removed-only.txt");
+  git(repo, "branch", "side", oldest);
+
+  fs.unlinkSync(path.join(repo, "removed-only.txt"));
+  fs.unlinkSync(path.join(repo, ".env"));
+  write("shared.yml", fixedBlob);
+  write("copied.yml", fixedBlob);
+  write("copied.txt", fixedBlob);
+  write(pathValue + ".txt", extraValue + "\n");
+  write("binary.bin", Buffer.concat([Buffer.from([0, 0]), Buffer.from(assignment(binaryValue))]));
+  fs.symlinkSync(assignment(linkValue).trim(), path.join(repo, "dangling-link"));
+  const main = commit("从主线移除历史文件并复制同一对象");
+
+  git(repo, "switch", "--quiet", "side");
+  write("side-only.txt", assignment(sideValue));
+  const side = commit("旁支独有内容");
+  git(repo, "switch", "--quiet", "main");
+  git(repo, "merge", "--quiet", "--no-ff", "--no-commit", "-s", "ours", "side");
+  write("merge-only.txt", assignment(mergeValue));
+  write("topology.txt", assignment(topologyValue));
+  write(allowlist, allowEntry(exactValue, "shared.yml", 1) +
+    allowEntry(topologyValue, "topology.txt", 1, "topology-pending-user-review"));
+  const frozen = commit("合并两个父提交并写入合并独有内容");
+  write(allowlist, allowEntry(oldValue, "other.txt", "*"));
+  const newer = commit("写入只用于失败用例的宽泛白名单");
+  git(repo, "replace", side, main);
+
+  const report = scan(repo, frozen, 1);
+  assert.equal(report.coverage.commits, 5, "必须遍历根提交和合并的全部父链");
+  assert.equal(report.coverage.rootCommits, 1, "必须遍历真实根提交");
+  assert.equal(report.coverage.pathObjects, 15, "必须按路径和 blob 去重");
+  assert.equal(report.coverage.scannedPathObjects, report.coverage.pathObjects);
+  assert.equal(report.coverage.binaryPathObjects, 1);
+  for (const sample of [rootValue, sideValue, mergeValue, binaryValue, linkValue]) {
+    assert.equal(hits(report, "sensitive-assignment", sample), 1, "缺少历史文件命中");
+  }
+  assert.equal(hits(report, "sensitive-assignment", messageValue, "待复核", "提交说明"), 1);
+  assert.equal(hits(report, "sensitive-assignment", exactValue), 2, "异路径或移行应分别匹配");
+  assert.equal(hits(report, "sensitive-assignment", exactValue, "已登记合成夹具"), 1);
+  assert.equal(hits(report, "sensitive-assignment", topologyValue, "拓扑待复核"), 1);
+  assert.equal(report.findings.find(finding => finding.rule === "dotenv-file")?.count, 1);
+  assert.equal(hits(report, "github-token", pathValue, "待复核", "路径"), 1);
+  assert.equal(hits(report, "extra-literal", extraValue, "运行时字面值匹配"), 1);
+  scan(repo, newer, 2, /冻结白名单必须精确/);
+
+  git(repo, "clone", "--quiet", "--no-local", "--depth=1", repo, path.join(fixtureDir, "shallow"));
+  scan(path.join(fixtureDir, "shallow"), newer, 2, /浅克隆/);
+  withObjectParked(oldBlob, () => scan(repo, frozen, 2, /对象.*(?:失败|缺失)/));
+  withObjectParked(clean, () => scan(repo, frozen, 2, /(?:对象枚举失败|父链断裂)/));
+  withObjectParked(oldBlob, file => {
+    fs.writeFileSync(file, deflateSync(Buffer.from("blob 4\0fake")));
+    scan(repo, frozen, 2, /对象(?:内容|元数据|枚举)/);
+  });
+  scan(repo, "HEAD", 2, /完整提交 SHA/);
+  console.log("R0_6_HISTORY_SELFTEST_PASS cases=8 commits=5 pathObjects=15");
+} catch (error) {
+  const detail = error.code === "ERR_ASSERTION" ? error.message : "合成夹具执行失败";
+  console.error("R0_6_HISTORY_SELFTEST_FAIL " + detail);
+  process.exitCode = 1;
+} finally {
+  fs.rmSync(fixtureDir, { recursive: true, force: true });
+}
