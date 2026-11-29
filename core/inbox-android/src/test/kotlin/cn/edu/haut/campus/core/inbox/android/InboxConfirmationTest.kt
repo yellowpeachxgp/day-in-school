@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.inbox.android
 
+import android.os.Looper
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.HautDatabase
@@ -12,6 +13,9 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -58,9 +63,21 @@ class InboxConfirmationTest {
         val sessions = AccountSessionCoordinator.getInstance(context)
         val initial = sessions.initialize()
         val profile = sessions.createOfflineProfile(initial.school, "收件箱回归")
-        val active = sessions.switchProfile(profile.id)
+        val active = switchProfile(sessions, profile.id)
         return Fixture(active, InboxRuntime.bind(context, active))
     }
+
+    private suspend fun switchProfile(sessions: AccountSessionCoordinator, profileId: String): ActiveSession =
+        coroutineScope {
+            val switch = async(Dispatchers.IO) { sessions.switchProfile(profileId) }
+            withTimeout(20_000) {
+                while (!switch.isCompleted) {
+                    Shadows.shadowOf(Looper.getMainLooper()).idle()
+                    delay(10)
+                }
+                switch.await()
+            }
+        }
 
     @Test
     fun concurrentCorrectedNoticesWriteExactlyOneMove() = runBlocking {
