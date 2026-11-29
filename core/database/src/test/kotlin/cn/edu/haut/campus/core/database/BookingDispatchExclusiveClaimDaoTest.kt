@@ -1496,11 +1496,11 @@ class BookingDispatchExclusiveClaimDaoTest {
     @Test
     fun stopDelegationRaceWithFireNeverCallsLiveSeatCancel() = runBlocking {
         val repo = buildInMemoryTestRepo("stop_race_zero_cancel")
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "合成夹具", "2026", "1")
         var liveSeatCancelCount = 0
         repo.liveSeatCancelObserverForTest = { _, _ ->
             liveSeatCancelCount += 1
         }
-
         // UI saw plan in EXECUTING and user clicked "停止委托", but right before click handler runs, FIRE succeeded -> CONFIRMED!
         dao.upsertLibraryBookingPlan(
             LibraryBookingPlanEntity(

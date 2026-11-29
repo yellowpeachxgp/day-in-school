@@ -1175,8 +1175,6 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                 }
             )
 
-            // 提交事件统一落反馈：Accepted → 成功 toast；PriceReconfirmationRequired →
-            // 弹窗由状态机 pending 驱动；Stale* 一律诚实吸收，绝不污染新上下文
             fun reportSubmitEvent(ev: BookingSubmitEvent) {
                 when (ev) {
                     is BookingSubmitEvent.Accepted -> {
@@ -1185,13 +1183,8 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                         onFeedback(true, "已开启到点提醒：${created.targetDate} ${created.targetTime}$repeatTag · ${created.areaName}")
                     }
                     is BookingSubmitEvent.PriceReconfirmationRequired -> {
-                        val newPrice = ev.pending.effectiveProposedPriceMicropeach
-                        if (newPrice == null || newPrice == ev.pending.oldPriceMicropeach) {
-                            // 无有效新价可确认：不弹死框，直接反馈
-                            submitter.cancelPendingReconfirmation()
-                            onFeedback(false, "云端抢座价格已调整，请核实最新价格后重新创建计划")
-                        }
-                        // 有效新价：弹窗由 submitMachine.visiblePendingReconfirmation() 渲染
+                        submitter.cancelPendingReconfirmation()
+                        onFeedback(false, "请前往学校官方入口手动选座")
                     }
                     is BookingSubmitEvent.Failed -> onFeedback(false, ev.message)
                     is BookingSubmitEvent.StaleConfirmationRefused ->
@@ -1266,10 +1259,6 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                 )
             }
 
-            // 云端调价再确认弹窗（PRICE_CHANGED）：渲染复核（状态机仅当 pending 仍属
-            // 当前草稿才可见）。如实展示账户 + 计划摘要 + 旧价 vs 新价 + 按次计费规则。
-            // 「取消」仅关闭弹窗——前次 409 已被云端证明 pre-persist，本机排队计划已被恢复，绝不自动重发；
-            // 「接受新价」经确认按钮复核（同一不可变 draft）后才以新价发起全新业务键的重新创建。
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1327,8 +1316,8 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                             XPeachInsetDivider(verticalPadding = 8.dp)
                         }
                         val friendlyStatus = when (plan.status) {
-                            "ARMED" -> "等待开抢"
-                            "PRECHECK_OK", "FINAL_CHECK_OK" -> "就绪待抢"
+                            "ARMED", "PRECHECK_OK", "FINAL_CHECK_OK" ->
+                                if (plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) "云端排队" else "等待提醒"
                             "EXECUTING" -> "正在执行"
                             "CONFIRMED" -> "抢座成功"
                             "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> "委托已停·预约已成"
@@ -1346,11 +1335,11 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                         val friendlyMode = when (plan.executionMode) {
                             "CLOUD_HOSTED" -> "云端抢座"
                             "NOTIFICATION_ONLY", "MANUAL_REMINDER" -> "到点提醒"
-                            else -> "本机抢座"
+                            else -> "本机预约提醒"
                         }
                         val cleanAreaName = plan.preferredAreaName.cleanNullLiteral("图书馆自习区")
                         val cleanSeatLabel = plan.preferredSeatLabel.cleanNullLiteral("自动优选")
-                        val cleanDiag = plan.lastDiagnosticMessage.cleanNullableLiteral() ?: "等待到点自动抢座"
+                        val cleanDiag = plan.lastDiagnosticMessage.cleanNullableLiteral() ?: "等待预约时间"
                         val repeatBadge = if (plan.repeatDays > 1 && plan.remainingDays > 0) {
                             " · 连续${plan.repeatDays}天(剩${plan.remainingDays}天)"
                         } else {

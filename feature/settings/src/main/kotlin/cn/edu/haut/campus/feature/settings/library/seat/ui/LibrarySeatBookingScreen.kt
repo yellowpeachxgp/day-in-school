@@ -293,7 +293,7 @@ internal fun LibrarySeatBookingScreenContent(
         actionFeedbackBanner = null
     }
 
-    // 1 秒级实时倒计时与后台状态同步（确保选座后 5 分钟免入馆取消倒计时实时跳动，且自动触发 T-30m / T-5m / T 三阶段抢座计划）
+    // 1 秒级实时倒计时与后台状态同步（确保选座后 5 分钟免入馆取消倒计时实时跳动，同时推进三阶段到点提醒）
     LaunchedEffect(actions, sessionState, bookingPlans) {
         if (actions == null) return@LaunchedEffect
         var tickCount = 0
@@ -315,13 +315,7 @@ internal fun LibrarySeatBookingScreenContent(
                                 actions.syncWithCampusCloud()
                             }
                         } else {
-                            val updated = actions.advanceBookingPlanStage(plan.id, TripleScheduleStage.FIRE).getOrNull()
-                            if (updated?.status == "CONFIRMED") {
-                                actionFeedbackBanner = true to (updated.lastDiagnosticMessage ?: "自动抢座成功！")
-                                refreshSeatOverviewAsync()
-                            } else if (updated?.status == "FAILED") {
-                                actionFeedbackBanner = false to (updated.lastDiagnosticMessage ?: "自动抢座未命中")
-                            }
+                            actions.advanceBookingPlanStage(plan.id, TripleScheduleStage.FIRE)
                         }
                     }
                     now >= plan.finalCheckAtEpochMillis && now < plan.fireAtEpochMillis && plan.status in setOf("ARMED", "PRECHECK_OK") -> {

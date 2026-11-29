@@ -476,9 +476,6 @@ class CampusRepository internal constructor(
         override val repoScope: CoroutineScope
             get() = this@CampusRepository.repoScope
 
-        override val isSessionActive: Boolean
-            get() = this@CampusRepository.isSessionActive
-
         override val activeSessionGeneration: Long?
             get() = this@CampusRepository.activeSessionGeneration
 

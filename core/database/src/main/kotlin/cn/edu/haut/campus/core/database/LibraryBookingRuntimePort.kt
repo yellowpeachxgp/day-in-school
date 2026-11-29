@@ -16,8 +16,6 @@ internal interface LibraryBookingRuntimePort {
     /** 门面同一 CoroutineScope：后台 syncWithCampusCloud 火后即忘顺序不得改变。 */
     val repoScope: CoroutineScope
 
-    val isSessionActive: Boolean
-
     /** 当前 Profile 会话世代；闹钟 PendingIntent 必须绑定它，账号切换后旧唤醒 fail-closed。 */
     val activeSessionGeneration: Long?
 
