@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.selectionsandbox
 
+import android.os.Looper
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.core.model.ProfileId
@@ -13,6 +14,12 @@ import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxUiState
 import java.math.BigDecimal
 import java.time.DayOfWeek
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -24,6 +31,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 /** 离线合成候选与真实账号库的最小运行切片。 */
@@ -31,9 +39,29 @@ import org.robolectric.annotation.Config
 @Config(sdk = [31])
 class ScopedCourseSandboxRuntimeTest {
     @Test
-    fun runsAgainstLocalOccupancyAndRestoresDraftOnlyInCurrentSession() = runBlocking {
+    fun runsAgainstLocalOccupancyAndRestoresDraftOnlyInCurrentSession() {
         val coordinator = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val phase = AtomicReference("初始化本地账号")
+        val worker = scope.async { exercise(coordinator, phase) }
+        try {
+            val mainLooper = Shadows.shadowOf(Looper.getMainLooper())
+            // 账号初始化使用 Android 本地组件，推进主循环以处理其回调。
+            for (attempt in 0 until 2_000) {
+                if (worker.isCompleted) break
+                mainLooper.idle()
+                Thread.sleep(15)
+            }
+            assertTrue("本地集成未结束，当前步骤 " + phase.get(), worker.isCompleted)
+            runBlocking { worker.await() }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    private suspend fun exercise(coordinator: AccountSessionCoordinator, phase: AtomicReference<String>) {
         val session = coordinator.initialize()
+        phase.set("写入合成课表")
         val repository = session.repository
         val termId = repository.termRepository.currentTermContext().viewingTermId
         repository.timetableRepository.addManualCourseWithRule(
@@ -54,6 +82,7 @@ class ScopedCourseSandboxRuntimeTest {
             CourseSandboxCatalog(scope, termId, listOf(offering(termId)))
         }
 
+        phase.set("沙盘加载")
         val runtime = ScopedCourseSandboxRuntime(coordinator, session, catalog, Instant::now)
         val model = CourseSandboxViewModel(runtime::loadContext, runtime, runtime::export)
         try {
@@ -63,6 +92,7 @@ class ScopedCourseSandboxRuntimeTest {
             val input = runtime.loadContext()
             assertTrue(input.fixedEvents.isNotEmpty())
             assertNull(input.auditReport)
+            phase.set("无解与多方案")
             model.onAction(CourseSandboxUiAction.CreditMinimumChanged("4"))
             model.onAction(CourseSandboxUiAction.SolveClicked)
             val blocked = waitFor(model) { !it.working && it.infeasibleStatusLabel != null }
@@ -73,6 +103,7 @@ class ScopedCourseSandboxRuntimeTest {
             val solved = waitFor(model) { !it.working && it.generatedPlans.size >= 2 }
             assertTrue(solved.generatedPlans.all { it.selections.none { choice -> "冲突班" in choice } })
 
+            phase.set("保存与导出")
             model.onAction(CourseSandboxUiAction.SaveGeneratedPlanClicked(0))
             val savedId = waitFor(model) { it.savedScenarios.isNotEmpty() }.savedScenarios.single().id
             model.onAction(CourseSandboxUiAction.ExportScenarioClicked(savedId))
@@ -82,6 +113,7 @@ class ScopedCourseSandboxRuntimeTest {
             model.closeForSessionEnd()
         }
 
+        phase.set("重新打开与会话隔离")
         val restored = ScopedCourseSandboxRuntime(coordinator, session, catalog, Instant::now)
         try {
             val stored = restored.loadContext().draft
