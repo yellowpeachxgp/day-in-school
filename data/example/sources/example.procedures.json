@@ -1,0 +1,51 @@
+{
+  "format": "dis-datapack/v1",
+  "packId": "example.procedures",
+  "schoolId": "example",
+  "kind": "procedure-guide",
+  "version": "2026.11.1",
+  "sources": [
+    {
+      "url": "https://www.iana.org/help/example-domains",
+      "title": "IANA 示例域名说明（模拟数据的引用入口）",
+      "retrievedAt": "2026-11-30"
+    }
+  ],
+  "verifiedAt": "2026-11-30",
+  "reviewBy": "2027-05-15",
+  "maintainers": [
+    "github:example-maintainer"
+  ],
+  "verificationLevel": "UNVERIFIED",
+  "items": [
+    {
+      "id": "practice-source-label",
+      "title": "公开来源标注演练（模拟外部贡献）",
+      "summary": "虚构的示例大学用此条目演练来源标注和独立复核流程。条目只用于 W5-07 流水线验收。",
+      "provenance": {
+        "sources": [
+          {
+            "url": "https://www.iana.org/help/example-domains",
+            "title": "IANA 示例域名说明（模拟数据的引用入口）",
+            "retrievedAt": "2026-11-30"
+          }
+        ],
+        "verifiedAt": "2026-11-30",
+        "reviewBy": "2027-05-15",
+        "verificationLevel": "UNVERIFIED"
+      },
+      "steps": [
+        {
+          "id": "check-reference",
+          "title": "检查示例引用",
+          "instruction": "打开 IANA 的示例域名说明，确认该域名保留供文档演示。"
+        },
+        {
+          "id": "record-source",
+          "title": "记录来源",
+          "instruction": "保留来源标题和查阅日期，把条目的核验等级记为待核验。"
+        }
+      ]
+    }
+  ]
+}
