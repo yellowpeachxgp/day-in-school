@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { HistoryEvidenceError, loadHistoryEvidence } from "./history-evidence.mjs";
 import { isDotEnvName, isProbablyBinary, parseAllowlist, runtimeSensitiveNeedles, scanLines } from "./scan.mjs";
 
 const RULES_PATH = "tools/secret-scan/scan.mjs";
@@ -11,7 +12,8 @@ const INF01_RULES_BLOB = "c6edc33a8218c0b6a5de728e46a08876f7d276c6";
 const BATCH_BYTES = 16 * 1024 * 1024;
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const PATH_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-const USAGE = "用法：tools/secret-scan/run --history --repo <裸库或工作树> --sha <完整提交 SHA>";
+const USAGE = "用法：tools/secret-scan/run --history --repo <裸库或工作树> --sha <完整提交 SHA> [--evidence <已审阅证据文件>]";
+const CLOSED_CLASSES = new Set(["已登记合成夹具", "已核合成夹具", "二进制结构误报", "依赖版本", "已证公开拓扑"]);
 const gitEnv = {
   ...process.env,
   GIT_NO_REPLACE_OBJECTS: "1",
@@ -191,7 +193,7 @@ function collectBlobPaths(roots, trees, blobIds, inspect, coverage) {
       }
       if (isDotEnvName(entry.name) && !inspectedDotenvPaths.has(file)) {
         inspectedDotenvPaths.add(file);
-        inspect(file, [], "路径", true);
+        inspect(file, [], "路径", { dotenv: true });
       }
       if (!blobIds.has(entry.oid)) throw new ScanError("文件对象链断裂");
       if (!blobPaths.has(entry.oid)) blobPaths.set(entry.oid, new Set());
@@ -226,7 +228,23 @@ function readRules(repo, sha, format, report) {
   return entries;
 }
 
-function makeInspector(allowlist, findings) {
+function verifyRegisteredLine(repo, baseline, format) {
+  const sources = new Map();
+  let entries;
+  return ({ file, line, rule, value, sourceLine }) => {
+    entries ??= readRules(repo, baseline, format, {});
+    const hash = createHash("sha256").update(value).digest("hex");
+    if (!entries.some(entry => entry.classification === "synthetic-fixture" &&
+        entry.rule === rule && entry.hash === hash && entry.pathGlob === file && entry.line === line)) return false;
+    if (!sources.has(file)) {
+      const body = git(repo, ["cat-file", "blob", baseline + ":" + file], "冻结登记锚点无法读取");
+      sources.set(file, body.toString("utf8").split(/\r?\n/));
+    }
+    return sources.get(file)[line - 1] === sourceLine;
+  };
+}
+
+function makeInspector(allowlist, findings, evidence, registeredProof) {
   const configuredKey = process.env.CIS_SECRET_SCAN_HISTORY_KEY;
   if (configuredKey !== undefined && !/^[0-9a-fA-F]{64}$/.test(configuredKey)) {
     throw new ScanError("指纹密钥格式无效");
@@ -235,18 +253,25 @@ function makeInspector(allowlist, findings) {
   const runtimeNeedles = runtimeSensitiveNeedles([]);
   const runtimeRules = new Set(runtimeNeedles.map(needle => needle.rule));
 
-  return function inspect(file, lines, scope, dotenv = false) {
-    const seen = new Set();
+  return function inspect(file, lines, scope, { dotenv = false, blob, body } = {}) {
+    const valuesByRuleAndLine = new Map();
     function onMatch(rule, value, line, entry) {
-      const fingerprint = createHmac("sha256", key).update(rule + "\0" + value).digest("hex").slice(0, 16);
+      const ruleAndLine = rule + "\0" + line;
+      if (!valuesByRuleAndLine.has(ruleAndLine)) valuesByRuleAndLine.set(ruleAndLine, new Set());
+      const values = valuesByRuleAndLine.get(ruleAndLine);
+      const digest = createHmac("sha256", key).update(rule + "\0" + value).digest("hex");
+      if (values.has(digest)) return;
+      values.add(digest);
+      const fingerprint = digest.slice(0, 16);
+      const reviewed = blob && evidence?.classify({
+        file, blob, line, rule, ordinal: values.size, value, sourceLine: lines[line - 1], body, registeredProof
+      });
       let classification = "待复核";
       if (runtimeRules.has(rule)) classification = "运行时字面值匹配";
       else if (entry?.classification === "synthetic-fixture") classification = "已登记合成夹具";
+      else if (reviewed) classification = reviewed;
       else if (entry?.classification === "topology-pending-user-review") classification = "拓扑待复核";
       const group = [scope, rule, classification, fingerprint].join("\0");
-      const occurrence = group + "\0" + line;
-      if (seen.has(occurrence)) return;
-      seen.add(occurrence);
       if (!findings.has(group)) findings.set(group, { scope, rule, classification, fingerprint, count: 0 });
       findings.get(group).count += 1;
     }
@@ -258,7 +283,7 @@ function makeInspector(allowlist, findings) {
   };
 }
 
-function scan(repo, sha, report, findings) {
+function scan(repo, sha, report, findings, evidenceFile) {
   const shallow = gitText(repo, ["rev-parse", "--is-shallow-repository"], "无法确认仓库完整性");
   if (shallow === "true") throw new ScanError("浅克隆");
   if (shallow !== "false") throw new ScanError("无法确认仓库完整性");
@@ -269,7 +294,10 @@ function scan(repo, sha, report, findings) {
   if (gitText(repo, ["cat-file", "-t", sha], "冻结提交无法读取") !== "commit") {
     throw new ScanError("冻结 SHA 必须指向提交");
   }
-  const inspect = makeInspector(readRules(repo, sha, format, report), findings);
+  const evidence = evidenceFile ? loadHistoryEvidence(evidenceFile, sha.length) : undefined;
+  if (evidence) report.evidence = evidence.summary;
+  const registeredProof = evidence && verifyRegisteredLine(repo, evidence.summary.baseline, format);
+  const inspect = makeInspector(readRules(repo, sha, format, report), findings, evidence, registeredProof);
   const entries = listObjects(repo, sha, sha.length);
   const blobs = entries.filter(entry => entry.type === "blob");
   const commits = new Map();
@@ -287,17 +315,19 @@ function scan(repo, sha, report, findings) {
     }
   });
   const roots = collectRootTrees(sha, commits, coverage);
+  if (evidence && !commits.has(evidence.summary.baseline)) throw new ScanError("历史证据基线不在扫描父链");
   const pathsByBlob = collectBlobPaths(roots, trees, new Set(blobs.map(entry => entry.oid)), inspect, coverage);
-  readObjects(repo, format, blobs, (oid, type, body) => {
+  readObjects(repo, format, blobs, (oid, _type, body) => {
     const paths = pathsByBlob.get(oid);
     const lines = body.toString("utf8").split(/\r?\n/);
     if (isProbablyBinary(body)) coverage.binaryPathObjects += paths.size;
     for (const file of paths) {
-      inspect(file, lines, "文件");
+      inspect(file, lines, "文件", { blob: oid, body });
       coverage.scannedPathObjects += 1;
     }
     coverage.blobs += 1;
   });
+  evidence?.finish();
 }
 
 const args = process.argv.slice(2);
@@ -310,16 +340,17 @@ if (args.length === 1 && ["--help", "-h"].includes(args[0])) {
   };
   const findings = new Map();
   try {
-    if (args.length !== 4 || args[0] !== "--repo" || !args[1] || args[2] !== "--sha" || !OID.test(args[3])) {
+    const hasEvidence = args.length === 6 && args[4] === "--evidence" && args[5];
+    if ((args.length !== 4 && !hasEvidence) || args[0] !== "--repo" || !args[1] || args[2] !== "--sha" || !OID.test(args[3])) {
       throw new ScanError(USAGE);
     }
     report.sha = args[3];
-    scan(args[1], report.sha, report, findings);
-    const needsReview = [...findings.values()].some(finding => finding.classification !== "已登记合成夹具");
+    scan(args[1], report.sha, report, findings, args[5]);
+    const needsReview = [...findings.values()].some(finding => !CLOSED_CLASSES.has(finding.classification));
     report.status = needsReview ? "需复核" : "通过";
     process.exitCode = Number(needsReview);
   } catch (error) {
-    report.error = error instanceof ScanError ? error.message : "扫描器内部错误";
+    report.error = error instanceof ScanError || error instanceof HistoryEvidenceError ? error.message : "扫描器内部错误";
     process.exitCode = 2;
   }
   report.findings = [...findings.values()].sort((a, b) =>

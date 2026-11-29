@@ -12,9 +12,10 @@ const repo = path.join(fixtureDir, "repo");
 const rules = "tools/secret-scan/scan.mjs";
 const allowlist = "tools/secret-scan/allowlist.txt";
 const key = randomBytes(32).toString("hex");
-const values = ["root", "side", "merge", "exact", "message", "binary", "link", "old-rules", "topology"]
+const values = ["root", "side", "merge", "exact", "message", "binary", "link", "old-rules", "topology", "scope-first", "scope-second"]
   .map(label => "cis-history-fixture-" + label + "-" + randomBytes(8).toString("hex"));
-const [rootValue, sideValue, mergeValue, exactValue, messageValue, binaryValue, linkValue, oldValue, topologyValue] = values;
+const [rootValue, sideValue, mergeValue, exactValue, messageValue, binaryValue, linkValue, oldValue, topologyValue,
+  scopeFirst, scopeSecond] = values;
 const pathValue = ["ghp", "_", randomBytes(15).toString("hex")].join("");
 const extraValue = "cis-history-extra-" + randomBytes(8).toString("hex");
 const gitEnv = { ...process.env, GIT_ALLOW_PROTOCOL: "file", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
@@ -48,9 +49,11 @@ function commit(message) {
   return git(repo, "rev-parse", "HEAD");
 }
 
-function scan(directory, sha, code, error) {
+function scan(directory, sha, code, error, evidence) {
   const script = fileURLToPath(new URL("./history.mjs", import.meta.url));
-  const result = spawnSync(process.execPath, [script, "--repo", directory, "--sha", sha], {
+  const args = [script, "--repo", directory, "--sha", sha];
+  if (evidence) args.push("--evidence", evidence);
+  const result = spawnSync(process.execPath, args, {
     env: {
       ...process.env, CIS_SECRET_SCAN_HISTORY_KEY: key, CIS_SECRET_SCAN_EXTRA_LITERALS: extraValue,
       CIS_CAMPUS_ROOT: "", CIS_DEVBOX: ""
@@ -155,7 +158,48 @@ try {
     scan(repo, frozen, 2, /对象(?:内容|元数据|枚举)/);
   });
   scan(repo, "HEAD", 2, /完整提交 SHA/);
-  console.log("R0_6_HISTORY_SELFTEST_PASS cases=8 commits=5 pathObjects=15");
+
+  git(repo, "switch", "--quiet", "-c", "review-scope", frozen);
+  const sameLine = assignment(scopeFirst).trimEnd() + "; " + assignment(scopeSecond);
+  write("scoped-test.txt", sameLine);
+  write("production/identical.txt", sameLine);
+  const identical = commit("复制同一对象到另一条路径");
+  const scopedBlob = git(repo, "rev-parse", identical + ":scoped-test.txt");
+  write("scoped-test.txt", sameLine + "\n");
+  const edited = commit("在已审核路径生成新对象");
+  const movedBlob = git(repo, "rev-parse", oldest + ":shared.yml");
+  const manifest = path.join(fixtureDir, "history-evidence.json");
+  const evidence = {
+    version: 1,
+    baseline: frozen,
+    proofs: [
+      { id: "fixture", kind: "local-fixture", description: "此合成自测写入首个字面值" },
+      { id: "shift", kind: "registered-line", description: "此合成自测将登记行移动到第二行" }
+    ],
+    paths: [
+      { path: "scoped-test.txt", events: [[scopedBlob, 1, "sensitive-assignment", 1, "fixture"]] },
+      { path: "shared.yml", events: [[movedBlob, 2, "sensitive-assignment", 1, "shift", 1]] }
+    ]
+  };
+  fs.writeFileSync(manifest, JSON.stringify(evidence));
+  const scopedReport = scan(repo, edited, 1, undefined, manifest);
+  assert.equal(scopedReport.evidence.matched, 2);
+  assert.equal(hits(scopedReport, "sensitive-assignment", scopeFirst, "已核合成夹具"), 1);
+  assert.equal(hits(scopedReport, "sensitive-assignment", scopeFirst), 2, "生产路径和新对象仍应报警");
+  assert.equal(hits(scopedReport, "sensitive-assignment", scopeSecond), 3, "同一行的第二个值仍应报警");
+  assert.equal(hits(scopedReport, "sensitive-assignment", exactValue), 1, "异路径登记值仍应报警");
+
+  evidence.paths[1].events[0][5] = 2;
+  fs.writeFileSync(manifest, JSON.stringify(evidence));
+  scan(repo, edited, 2, /历史移行与冻结登记证据不符/, manifest);
+  evidence.paths[1].events[0][5] = 1;
+  evidence.paths[0].path = "absent.txt";
+  fs.writeFileSync(manifest, JSON.stringify(evidence));
+  scan(repo, edited, 2, /存在未匹配的历史证据/, manifest);
+  evidence.paths[0].path = "production/*";
+  fs.writeFileSync(manifest, JSON.stringify(evidence));
+  scan(repo, edited, 2, /历史证据格式无效/, manifest);
+  console.log("R0_6_HISTORY_SELFTEST_PASS cases=12 commits=5 pathObjects=15");
 } catch (error) {
   const detail = error.code === "ERR_ASSERTION" ? error.message : "合成夹具执行失败";
   console.error("R0_6_HISTORY_SELFTEST_FAIL " + detail);
