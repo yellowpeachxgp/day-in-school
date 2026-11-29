@@ -21,13 +21,16 @@ class CourseMaterialOriginalPageTest {
         val context = RuntimeEnvironment.getApplication()
         val before = context.cacheDir.list().orEmpty().filter { it.startsWith("knowledge-review-") }.toSet()
         val bytes = ByteArrayOutputStream().use { output ->
-            PdfDocument().use { pdf ->
+            val pdf = PdfDocument()
+            try {
                 listOf(Color.RED, Color.BLUE).forEachIndexed { i, color ->
                     val page = pdf.startPage(PdfDocument.PageInfo.Builder(320, 160, i + 1).create())
                     page.canvas.drawColor(color)
                     pdf.finishPage(page)
                 }
                 pdf.writeTo(output)
+            } finally {
+                pdf.close()
             }
             output.toByteArray()
         }
