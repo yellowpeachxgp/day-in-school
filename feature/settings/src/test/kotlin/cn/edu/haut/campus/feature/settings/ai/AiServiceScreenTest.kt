@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.feature.settings.ai
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -7,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -14,6 +17,8 @@ import cn.edu.haut.campus.core.ai.AiSendPreview
 import cn.edu.haut.campus.feature.settings.ai.preview.AiServicePreviewFixtures
 import cn.edu.haut.campus.feature.settings.ai.state.AiServiceUiAction
 import cn.edu.haut.campus.feature.settings.ai.ui.AiServiceScreenContent
+import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
+import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -21,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -86,6 +92,32 @@ class AiServiceScreenTest {
         composeRule.onNodeWithText("连通性测试：请只回复 ok。[已脱敏:手机号]").assertIsDisplayed()
         composeRule.onNodeWithText("目标：provider.example · 模型：chat-vision-test").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText("13812345678").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = RobolectricDeviceQualifiers.Pixel5)
+    fun aiServiceContentBaseline() {
+        composeRule.setContent {
+            MaterialTheme {
+                AiServiceScreenContent(state = AiServicePreviewFixtures.content, onBack = {}, actions = RecordingActions())
+            }
+        }
+        composeRule.onNodeWithText("AI 服务").assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = RobolectricDeviceQualifiers.Pixel5)
+    fun aiSendPreviewBaseline() {
+        composeRule.setContent {
+            MaterialTheme {
+                AiServiceScreenContent(state = AiServicePreviewFixtures.previewReady, onBack = {}, actions = RecordingActions())
+            }
+        }
+        composeRule.onNodeWithText("发送前预览").assertIsDisplayed()
+        composeRule.onNode(isDialog()).captureRoboImage()
     }
 
     @Test
