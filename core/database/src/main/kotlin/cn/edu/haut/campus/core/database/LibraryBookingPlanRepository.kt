@@ -466,67 +466,38 @@ class LibraryBookingPlanRepository internal constructor(
 
             suspend fun restoreStoppedLocalPlansSafely() {
                 if (stoppedLocalLeases.isEmpty()) return
-                val liveBindingNow = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-                val liveStuNow = (cloudIdentityRepository.buildDelegatedCredentialBundle().first ?: preferencesFlow.first().savedStudentId.orEmpty()).trim()
-                if (liveBindingNow?.cloudUserId?.trim() != binding.cloudUserId.trim() ||
-                    (currentStudentNo.isNotEmpty() && liveStuNow != currentStudentNo) ||
-                    (currentStudentNo.isEmpty() && liveStuNow.isNotEmpty())
-                ) {
-                    // 等待云端响应期间已切换云账号或学号：严禁恢复旧快照或重排闹钟！
-                    return
-                }
-                val restoredForAlarm = mutableListOf<LibraryBookingPlanEntity>()
-                bookingPlanStateMutex.withLock {
-                    val liveBindingLocked = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-                    val liveStuLocked = (cloudIdentityRepository.buildDelegatedCredentialBundle().first ?: preferencesFlow.first().savedStudentId.orEmpty()).trim()
-                    if (liveBindingLocked?.cloudUserId?.trim() != binding.cloudUserId.trim() ||
-                        (currentStudentNo.isNotEmpty() && liveStuLocked != currentStudentNo) ||
-                        (currentStudentNo.isEmpty() && liveStuLocked.isNotEmpty())
-                    ) {
-                        return@withLock
-                    }
-                    database.withTransaction {
-                        val restoreTs = System.currentTimeMillis()
-                        for (lease in stoppedLocalLeases) {
-                            val currentDbRow = cloudAndParcelDao.getLibraryBookingPlanById(lease.snapshotBeforeStop.id)
-                                ?: continue
-                            val unchangedSinceTempStop =
-                                currentDbRow.status == "CANCELLED" &&
-                                    currentDbRow.generation == lease.expectedStoppedGeneration &&
-                                    currentDbRow.stateVersion == lease.expectedStoppedStateVersion &&
-                                    currentDbRow.ownerCloudUserId.orEmpty() == lease.expectedOwnerCloudUserId.orEmpty() &&
-                                    currentDbRow.ownerStudentId.orEmpty() == lease.expectedOwnerStudentId.orEmpty() &&
-                                    currentDbRow.lastDiagnosticMessage == lease.handoffDiagnosticMarker
-                            if (!unchangedSinceTempStop) {
-                                // 等待期间用户已取消、编辑或变更了该计划：保留用户最新决定，绝不用旧快照覆盖！
-                                continue
+                cloudIdentityRepository.withBookingStudentId { liveStudent ->
+                    bookingPlanStateMutex.withLock {
+                        val sessionGeneration = runtimePort.activeSessionGeneration ?: return@withLock
+                        val liveBinding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
+                        if (liveBinding?.cloudUserId?.trim() != binding.cloudUserId.trim() ||
+                            liveStudent != currentStudentNo
+                        ) return@withLock
+
+                        val restoredForAlarm = database.withTransaction {
+                            val restoredPlans = mutableListOf<LibraryBookingPlanEntity>()
+                            for (lease in stoppedLocalLeases) {
+                                val current = cloudAndParcelDao.getLibraryBookingPlanById(lease.snapshotBeforeStop.id)
+                                    ?: continue
+                                if (current.status != "CANCELLED" ||
+                                    current.generation != lease.expectedStoppedGeneration ||
+                                    current.stateVersion != lease.expectedStoppedStateVersion ||
+                                    current.ownerCloudUserId.orEmpty() != lease.expectedOwnerCloudUserId.orEmpty() ||
+                                    current.ownerStudentId.orEmpty() != lease.expectedOwnerStudentId.orEmpty() ||
+                                    current.lastDiagnosticMessage != lease.handoffDiagnosticMarker
+                                ) continue
+                                cloudAndParcelDao.upsertLibraryBookingPlan(
+                                    lease.snapshotBeforeStop.copy(
+                                        generation = current.generation + 1,
+                                        stateVersion = current.stateVersion + 1
+                                    ).also(restoredPlans::add)
+                                )
                             }
-                            val restored = lease.snapshotBeforeStop.copy(
-                                generation = currentDbRow.generation + 1,
-                                stateVersion = currentDbRow.stateVersion + 1,
-                                updatedAtEpochMillis = restoreTs
-                            )
-                            cloudAndParcelDao.upsertLibraryBookingPlan(restored)
-                            val reread = cloudAndParcelDao.getLibraryBookingPlanById(restored.id)
-                            if (reread != null && reread.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")) {
-                                restoredForAlarm += reread
-                            }
+                            restoredPlans
                         }
-                    }
-                }
-                for (rereadPlan in restoredForAlarm) {
-                    val latestVerify = cloudAndParcelDao.getLibraryBookingPlanById(rereadPlan.id)
-                    if (latestVerify != null &&
-                        latestVerify.generation == rereadPlan.generation &&
-                        latestVerify.stateVersion == rereadPlan.stateVersion &&
-                        latestVerify.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
-                    ) {
-                        LibrarySeatAlarmSubsystem.schedulePlanAlarms(
-                            context = appContext,
-                            plan = latestVerify,
-                            profileId = environment.accountProfile.id,
-                            sessionGeneration = runtimePort.activeSessionGeneration ?: -1L
-                        )
+                        for (restored in restoredForAlarm) {
+                            LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, restored, profileId, sessionGeneration)
+                        }
                     }
                 }
             }
@@ -790,10 +761,8 @@ class LibraryBookingPlanRepository internal constructor(
             lastDiagnosticMessage = when (planMode) {
                 BookingExecutionMode.CLOUD_HOSTED ->
                     "已交由云端托管（任务号 ${remoteCloudJobId ?: planId.takeLast(8)}）：将在 ${targetDate} ${DualEngineReservationPlanner.formatLocalTimeHms(parsedTime)} 自动登录并准点抢座$repeatHint"
-                BookingExecutionMode.MANUAL_REMINDER ->
+                BookingExecutionMode.MANUAL_REMINDER, BookingExecutionMode.LOCAL_DEVICE ->
                     "已开启到点提醒：将在 ${targetDate} ${DualEngineReservationPlanner.formatLocalTimeHms(parsedTime)} 提醒前往学校官方入口手动选座$repeatHint"
-                BookingExecutionMode.LOCAL_DEVICE ->
-                    "已开启本机准点抢座：将在 ${targetDate} ${DualEngineReservationPlanner.formatLocalTimeHms(parsedTime)} 唤醒本机执行自动抢座$repeatHint"
             },
             createdAtEpochMillis = requestedAt,
             updatedAtEpochMillis = requestedAt,

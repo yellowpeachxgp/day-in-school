@@ -171,9 +171,9 @@ class LibraryBookingExecutionEngine internal constructor(
             LibraryBookingStageGateDecision.FIRE_WINDOW_CLOSED,
             LibraryBookingStageGateDecision.TARGET_OUTSIDE_SCHOOL_WINDOW -> {
                 val message = if (gate.decision == LibraryBookingStageGateDecision.FIRE_WINDOW_CLOSED) {
-                    "已超过本日预约提醒截止时刻"
+                    "已超过本日预约执行截止时刻，已停止迟到闹钟与后续自动续期"
                 } else {
-                    "目标时刻不在学校允许窗口内"
+                    "预约目标时刻不在学校允许窗口内，已停止本地执行"
                 }
                 expireActivePlanIfStillCurrent(plan, now, message)
             }
@@ -457,7 +457,7 @@ class LibraryBookingExecutionEngine internal constructor(
                                     fireStatus = "RESULT_UNKNOWN",
                                     remainingDays = 0,
                                     stateVersion = plan.stateVersion + 1,
-                                    lastDiagnosticMessage = "旧预约派发结果待核对，已停止重新发送",
+                                    lastDiagnosticMessage = "进程中断恢复：此前抢座请求可能已发出，已转入结果待核对状态（禁止重复提交）",
                                     updatedAtEpochMillis = now
                                 )
                             )

@@ -910,7 +910,8 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         val context = RuntimeEnvironment.getApplication()
         val alarmManager = context.getSystemService(AlarmManager::class.java)
         val scheduled = shadowOf(alarmManager).scheduledAlarms.single {
-            LibrarySeatAlarmSubsystem.decodeStrictStageAlarmCommand(shadowOf(it.operation).savedIntent)?.planId == rebuilt.id
+            val command = LibrarySeatAlarmSubsystem.decodeStrictStageAlarmCommand(shadowOf(it.operation).savedIntent)
+            command?.planId == rebuilt.id && command.stage == TripleScheduleStage.FIRE
         }
         assertEquals(cutoff - 1L, scheduled.triggerAtTime)
     }

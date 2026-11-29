@@ -1815,7 +1815,7 @@ class BookingDispatchExclusiveClaimDaoTest {
     }
 
     @Test
-    fun fireConflictIsolatesStudentsAndBlocksSameStudentAcrossCloud() = runBlocking {
+    fun legacyFireRemindsCurrentStudentAndRejectsForeignCloudOwner() = runBlocking {
         val repo = buildInMemoryTestRepo("fire_conflict_scope")
         val nowMs = java.time.ZonedDateTime.of(2026, 11, 29, 7, 0, 0, 0, java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli()
 
@@ -1853,9 +1853,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             )
         )
 
-        // 8a: Independent Student B (20240002) runs LOCAL_DEVICE FIRE on 2026-11-29 (with no library token so it reaches token check AFTER conflictSameDay!)
-        // If A's record falsely blocked B, B would become RESULT_UNKNOWN with "检测到同一学号/账号在同日存在另一笔有效或待核对的预约任务"!
-        // Because B is isolated from A, B passes conflictSameDay and fails pre-dispatch as FAILED (no library session), NEVER RESULT_UNKNOWN!
+        // 学号 B 的遗留本机预约只发手动提醒，学号 A 的确认证据保留。
         repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
         dao.upsertLibraryBookingPlan(
             LibraryBookingPlanEntity(
@@ -1894,16 +1892,10 @@ class BookingDispatchExclusiveClaimDaoTest {
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE,
             nowEpochMillis = nowMs
         ).getOrThrow()
-        org.junit.Assert.assertNotEquals(
-            "Student B must NOT be blocked into RESULT_UNKNOWN by Student A's confirmed record",
-            "RESULT_UNKNOWN",
-            fireResB.status
-        )
-        org.junit.Assert.assertFalse(
-            fireResB.lastDiagnosticMessage.orEmpty().contains("检测到同一学号/账号在同日存在另一笔")
-        )
+        assertEquals("REMINDER_SENT", fireResB.status)
+        assertEquals("CONFIRMED", dao.getLibraryBookingPlanById("plan_fire_A_confirmed")?.status)
 
-        // 同一学号在有既有预约证据时，遗留本机计划只发手动提醒。
+        // 同一学号也必须匹配旧计划绑定的云端身份。
         repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
         dao.upsertLibraryBookingPlan(
             LibraryBookingPlanEntity(
@@ -1941,9 +1933,9 @@ class BookingDispatchExclusiveClaimDaoTest {
             planId = "plan_fire_same_stu_cross_cloud",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE,
             nowEpochMillis = nowMs
-        ).getOrThrow()
-        assertEquals("REMINDER_SENT", fireResSameStu.status)
-        org.junit.Assert.assertNull(fireResSameStu.externalBookingId)
+        )
+        org.junit.Assert.assertTrue(fireResSameStu.isFailure)
+        assertEquals("FINAL_CHECK_OK", dao.getLibraryBookingPlanById("plan_fire_same_stu_cross_cloud")?.status)
     }
 
     @Test
