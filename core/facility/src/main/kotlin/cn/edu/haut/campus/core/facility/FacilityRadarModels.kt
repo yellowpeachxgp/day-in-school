@@ -326,8 +326,8 @@ enum class FacilityTimerStatus(val wireName: String) {
     }
 }
 
-/** 旧记录没有系统提醒授权。CLAIMED 用于阻止重启或重复广播再次提醒。 */
-enum class FacilityTimerReminder { NONE, PENDING, CLAIMED }
+/** 投递前记为 PUBLISHING，系统接受或有系统回执后才记为 PUBLISHED。 */
+enum class FacilityTimerReminder { NONE, PENDING, PUBLISHING, PUBLISHED }
 
 /** 用户手动启动的设施使用计时；它绝不是设备剩余运行时间或排队预测。 */
 data class FacilityTimer(

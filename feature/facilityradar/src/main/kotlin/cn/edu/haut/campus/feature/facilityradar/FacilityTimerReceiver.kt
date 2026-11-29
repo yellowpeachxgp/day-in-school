@@ -13,6 +13,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** 注册模块钩子，保证未进入雷达页面时也能处理启动和档案切换。 */
 class FacilityTimerStartup : ContentProvider() {
@@ -32,6 +35,7 @@ class FacilityTimerStartup : ContentProvider() {
 class FacilityTimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val alarm = FacilityTimerAlarm.read(intent)
+        val dismissed = intent.action == FacilityTimerAlarm.ACTION_DISMISSED
         if (alarm == null && intent.action != Intent.ACTION_BOOT_COMPLETED &&
             intent.action != Intent.ACTION_MY_PACKAGE_REPLACED
         ) return
@@ -40,13 +44,22 @@ class FacilityTimerReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         receiverScope.launch {
             try {
-                runFacilityReminderWork {
-                    val reminders = FacilityTimerReminders.get(app)
-                    val sessions = AccountSessionCoordinator.getInstance(app)
-                    val active = sessions.initialize()
-                    val owner = alarm?.owner ?: AccountBackgroundScope.from(active)
-                    sessions.withActiveSession(owner.profileId, owner.epoch) {
-                        if (alarm == null) reminders.sync(owner) else reminders.fire(alarm)
+                // 冷启动可能重排闹钟，先到达的清除回执须先于随后到达的重试。
+                broadcasts.withLock {
+                    withContext(Dispatchers.IO) {
+                        runFacilityReminderWork {
+                            val reminders = FacilityTimerReminders.get(app)
+                            val sessions = AccountSessionCoordinator.getInstance(app)
+                            val active = sessions.initialize()
+                            val owner = alarm?.owner ?: AccountBackgroundScope.from(active)
+                            sessions.withActiveSession(owner.profileId, owner.epoch) {
+                                when {
+                                    alarm == null -> reminders.sync(owner)
+                                    dismissed -> reminders.dismissed(alarm)
+                                    else -> reminders.fire(alarm)
+                                }
+                            }
+                        }
                     }
                 }
             } finally {
@@ -56,6 +69,7 @@ class FacilityTimerReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val broadcasts = Mutex()
     }
 }

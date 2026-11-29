@@ -178,9 +178,12 @@ class FileFacilityTimerStore internal constructor(
         status = FacilityTimerStatus.fromWire(obj.requiredString("status")),
         completedAtEpochMs = obj.fields["completed_at_epoch_ms"]?.longOrNull(),
         cancelledAtEpochMs = obj.fields["cancelled_at_epoch_ms"]?.longOrNull(),
-        reminder = obj.fields["reminder"]?.let {
-            FacilityTimerReminder.valueOf(obj.requiredString("reminder"))
-        } ?: FacilityTimerReminder.NONE,
+        reminder = when (val saved = obj.fields["reminder"]?.let { obj.requiredString("reminder") }) {
+            null -> FacilityTimerReminder.NONE
+            // 旧认领状态无法区分已经清除的通知，保留它的防重语义。
+            "CLAIMED" -> FacilityTimerReminder.PUBLISHED
+            else -> FacilityTimerReminder.valueOf(saved)
+        },
     )
 
     private fun JsonValue.Obj.requiredString(key: String): String =

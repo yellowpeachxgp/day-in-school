@@ -33,7 +33,7 @@ class FacilityTimerRemindersTest {
     private val clock = FacilityFixtureClock(Instant.parse("2026-11-30T01:00:00Z"))
 
     @Test
-    fun editedAlarmIsReplacedAndClaimSurvivesRuntimeRestart() = runBlocking {
+    fun editedAlarmIsReplacedAndPublishedStateSurvivesRuntimeRestart() = runBlocking {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val reminders = FacilityTimerReminders(app, clock)
         val initial = timer()
@@ -58,7 +58,7 @@ class FacilityTimerRemindersTest {
         clock.now = Instant.ofEpochMilli(current.dueAt)
         restarted.fire(current)
         assertEquals(1, notificationManager.activeNotifications.size)
-        assertEquals(FacilityTimerReminder.CLAIMED, restarted.sync(account).timers.single().reminder)
+        assertEquals(FacilityTimerReminder.PUBLISHED, restarted.sync(account).timers.single().reminder)
 
         // 已被用户清除的通知也不能在重启或同一广播再次到来时重放。
         notificationManager.cancelAll()
@@ -67,6 +67,109 @@ class FacilityTimerRemindersTest {
         reopened.fire(current)
         assertTrue(alarms().isEmpty())
         assertTrue(notificationManager.activeNotifications.isEmpty())
+    }
+
+    @Test
+    fun restartRecoversInterruptedPublishEvenWhenTheOldSystemAlarmIsGone() = runBlocking {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val interrupted = FacilityTimerReminders(app, clock) { _, _, _, _ -> throw InterruptedPublish() }
+        val due = beginInterruptedPublish(interrupted)
+        assertEquals(FacilityTimerReminder.PUBLISHING, savedTimer().reminder)
+        assertTrue(notificationManager.activeNotifications.isEmpty())
+        val retry = shadowOf(alarmManager).scheduledAlarms.single()
+        assertTrue(retry.triggerAtTime > due.dueAt)
+        alarmManager.cancel(retry.operation)
+        assertTrue(alarms().isEmpty())
+
+        val restarted = FacilityTimerReminders(app, clock)
+        restarted.sync(account)
+        assertEquals(listOf(due), alarms())
+        restarted.fire(alarms().single())
+        assertEquals(FacilityTimerReminder.PUBLISHED, savedTimer().reminder)
+        assertEquals(1, notificationManager.activeNotifications.size)
+        assertTrue(alarms().isEmpty())
+    }
+
+    @Test
+    fun restartAcknowledgesAnExistingSystemPostWithoutPostingAgain() = runBlocking {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val interrupted = FacilityTimerReminders(app, clock) { manager, tag, id, notification ->
+            manager.notify(tag, id, notification)
+            throw InterruptedPublish()
+        }
+        val due = beginInterruptedPublish(interrupted)
+        val posted = notificationManager.activeNotifications.single()
+        assertEquals(FacilityTimerReminder.PUBLISHING, savedTimer().reminder)
+
+        val restarted = FacilityTimerReminders(app, clock) { _, _, _, _ -> error("已投递的提醒不能重发") }
+        assertEquals(FacilityTimerReminder.PUBLISHED, restarted.sync(account).timers.single().reminder)
+        assertEquals(posted.key, notificationManager.activeNotifications.single().key)
+        notificationManager.cancelAll()
+        restarted.fire(due)
+        assertTrue(notificationManager.activeNotifications.isEmpty())
+        assertTrue(alarms().isEmpty())
+    }
+
+    @Test
+    fun explicitPostFailureRetainsOneAutomaticRetryWithoutReopeningThePage() = runBlocking {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        var attempts = 0
+        val reminders = FacilityTimerReminders(app, clock) { manager, tag, id, notification ->
+            if (++attempts == 1) throw SecurityException("合成系统投递失败")
+            manager.notify(tag, id, notification)
+        }
+        reminders.sync(account) { listOf(timer()) }
+        val initial = alarms().single()
+        clock.now = Instant.ofEpochMilli(initial.dueAt)
+        reminders.fire(initial)
+        assertEquals(FacilityTimerReminder.PENDING, savedTimer().reminder)
+        assertTrue(notificationManager.activeNotifications.isEmpty())
+        assertEquals(listOf(initial), alarms())
+
+        clock.now = Instant.ofEpochMilli(shadowOf(alarmManager).scheduledAlarms.single().triggerAtTime)
+        reminders.fire(alarms().single())
+        assertEquals(2, attempts)
+        assertEquals(FacilityTimerReminder.PUBLISHED, savedTimer().reminder)
+        assertEquals(1, notificationManager.activeNotifications.size)
+        assertTrue(alarms().isEmpty())
+    }
+
+    @Test
+    fun dismissalOfAnUnacknowledgedSystemPostCancelsTheRestartRetry() = runBlocking {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val interrupted = FacilityTimerReminders(app, clock) { manager, tag, id, notification ->
+            manager.notify(tag, id, notification)
+            throw InterruptedPublish()
+        }
+        val due = beginInterruptedPublish(interrupted)
+        val notification = notificationManager.activeNotifications.single().notification
+        val event = shadowOf(checkNotNull(notification.deleteIntent)).savedIntent
+        assertEquals(FacilityTimerAlarm.ACTION_DISMISSED, event.action)
+        assertEquals(due, FacilityTimerAlarm.read(event))
+        notificationManager.cancelAll()
+
+        val restarted = FacilityTimerReminders(app, clock) { _, _, _, _ -> error("用户清除的提醒不能重发") }
+        restarted.sync(account)
+        restarted.dismissed(checkNotNull(FacilityTimerAlarm.read(event)))
+        restarted.fire(due)
+        assertEquals(FacilityTimerReminder.PUBLISHED, savedTimer().reminder)
+        assertTrue(notificationManager.activeNotifications.isEmpty())
+        assertTrue(alarms().isEmpty())
+    }
+
+    @Test
+    fun canceledTimerCannotPublishFromAnInterruptedAttemptOrItsRetry() = runBlocking {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val interrupted = FacilityTimerReminders(app, clock) { _, _, _, _ -> throw InterruptedPublish() }
+        val due = beginInterruptedPublish(interrupted)
+        val restarted = FacilityTimerReminders(app, clock) { _, _, _, _ -> error("用户取消的计时不能投递") }
+        restarted.sync(account) { previous ->
+            previous.map { it.copy(status = FacilityTimerStatus.CANCELLED, cancelledAtEpochMs = clock.millis()) }
+        }
+        restarted.fire(due)
+        assertEquals(FacilityTimerStatus.CANCELLED, savedTimer().status)
+        assertTrue(notificationManager.activeNotifications.isEmpty())
+        assertTrue(alarms().isEmpty())
     }
 
     @Test
@@ -164,6 +267,19 @@ class FacilityTimerRemindersTest {
         assertEquals(listOf(old), reminders.sync(account) { listOf(old) }.timers)
         assertTrue(alarms().isEmpty())
     }
+
+    private suspend fun beginInterruptedPublish(reminders: FacilityTimerReminders): FacilityTimerAlarm {
+        reminders.sync(account) { listOf(timer()) }
+        val alarm = alarms().single()
+        clock.now = Instant.ofEpochMilli(alarm.dueAt)
+        assertTrue(runCatching { reminders.fire(alarm) }.exceptionOrNull() is InterruptedPublish)
+        return alarm
+    }
+
+    private suspend fun savedTimer(): FacilityTimer =
+        FacilityLocalStores.fileBacked(app.filesDir, account.profileId).timers.read().single()
+
+    private class InterruptedPublish : Error()
 
     private fun timer() = FacilityTimer(
         timerId = "timer-facility-fixture",

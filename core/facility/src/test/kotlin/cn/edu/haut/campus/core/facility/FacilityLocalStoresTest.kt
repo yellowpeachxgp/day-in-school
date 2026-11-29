@@ -37,18 +37,21 @@ class FacilityLocalStoresTest {
     }
 
     @Test
-    fun legacyTimerWithoutReminderFieldDoesNotSubscribeOnUpgrade() = runTest {
+    fun legacyTimerDoesNotSubscribeOrReplayAnOldClaimOnUpgrade() = runTest {
         val root = Files.createTempDirectory("facility-legacy-timer").toFile()
         val storeRoot = FacilityRadarLocalDirectories.rootForProfile(root, "profile-a")
         assertTrue(storeRoot.mkdirs())
-        File(storeRoot, "timers.json").writeText(
-            """{"schema_version":1,"timers":[{"timer_id":"legacy","place_ref":"haut/lianhuajie/facility/washer-1",
+        val file = File(storeRoot, "timers.json")
+        val legacy = """{"schema_version":1,"timers":[{"timer_id":"legacy","place_ref":"haut/lianhuajie/facility/washer-1",
                "facility_name":"合成洗衣机","kind":"WASHING","duration_minutes":1,"started_at_epoch_ms":1000,
-               "due_at_epoch_ms":61000,"status":"ACTIVE","completed_at_epoch_ms":null,"cancelled_at_epoch_ms":null}]}""",
-        )
-        val timer = FacilityLocalStores.fileBacked(root, "profile-a").timers.read().single()
+               "due_at_epoch_ms":61000,"status":"ACTIVE","completed_at_epoch_ms":null,"cancelled_at_epoch_ms":null}]}"""
+        file.writeText(legacy)
+        val store = FacilityLocalStores.fileBacked(root, "profile-a").timers
+        val timer = store.read().single()
         assertEquals(61_000L, timer.dueAtEpochMs)
         assertEquals(FacilityTimerReminder.NONE, timer.reminder)
+        file.writeText(legacy.replace("\"status\":\"ACTIVE\"", "\"status\":\"ACTIVE\",\"reminder\":\"CLAIMED\""))
+        assertEquals(timer.copy(reminder = FacilityTimerReminder.PUBLISHED), store.read().single())
     }
 
     @Test
