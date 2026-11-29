@@ -1,7 +1,7 @@
 # 阶段 S 任务板（TASKBOARD）
 
 > 本文件是阶段 S 进度的唯一来源。每次派发、交回、阻塞、PR 创建、合并都必须立即更新，并经 PR 合入。
-> 当前快照：2026-11-30 01:12（Asia/Shanghai）。Android main 为 `9a9b55e47edc9c3c337c6595aad5908f2e6e9659`，Cloud main 为 `faefc74654daddaa033408b2871dd46141efabff`。列车 019–027 已合入，027 七笔实际父链与源码树逐一核对并同步开发机。阶段 17 在执行，§14 双人终验尚未启动。
+> 当前快照：2026-11-30 01:33（Asia/Shanghai）。Android main 为 `9a9b55e47edc9c3c337c6595aad5908f2e6e9659`，Cloud main 为 `faefc74654daddaa033408b2871dd46141efabff`。列车 019–027 已合入，027 七笔实际父链与源码树逐一核对并同步开发机。阶段 17 已开报告 PR，§14 双人终验尚未启动。
 
 ## 10 槽位状态
 
@@ -12,11 +12,11 @@
 | 3 | Epicurus | 毕业进度正常入口、预约撤权两仓候选独审 | PR#209、Cloud PR#48、Android PR#208 | 2026-11-30 | 审阅中 | C11 待独立门禁，撤权契约待两人审阅 |
 | 4 | Popper | 收件箱擦除读侧与托管时序 | PR#180 | 2026-11-29 | 新候选验收中 | `b93b06bd` 专项 334 秒，待精确头和后续主线整合 |
 | 5 | — | 全局搜索与实践课撤销合并冲突 | PR#179 | 2026-11-30 | 待串行处理 | 旧头独立门禁齐，027 后三处 App 与构建文件冲突 |
-| 6 | — | 历史 OPAC 两条注释来源 | R0-6 | 2026-11-30 | 待确证 | 独立追溯完成，现行文件已脱敏，等待用户或权威来源 |
+| 6 | Rawls | 追查阶段 17 新增匿名历史命中 | R0-6、PR#211 | 2026-11-30 | 独立追溯中 | 书目查询两处已获停用确认和历史单列批准，另两仓各一处新命中待核 |
 | 7 | Dirac | 预约撤权权威契约与 Android 副本 | Cloud PR#48、Android PR#208 | 2026-11-30 | 已开 PR | Cloud 严格 446 项及托管首过，成对独审、现场和补偿待办 |
 | 8 | Feynman | 选课沙盘生产上下文与专属基线 | feat/cis-w3-03-sandbox-host | 2026-11-30 | 模块适配中 | App 装配交接后单独实施 |
 | 9 | Dalton | 027 七笔列车 | train/cis-027 | 2026-11-30 | 已成对合入 | Cloud 实际首过，Android 实际首轮在跑 |
-| 10 | Fermat | 027 合后阶段 17 独立联调 | acc/cis-stage-17 | 2026-11-30 | 执行中 | C20、C22、C27、C28 及实际双向契约 |
+| 10 | Fermat | 027 合后阶段 17 独立联调 | PR#211 | 2026-11-30 | 已出报告 | 实际双仓首轮通过，C20 与 C22 生命周期验证，历史仍需独立追溯 |
 
 ## 阶段 S 卡片总表
 
@@ -101,7 +101,7 @@
 | C28 Moments | 既有校园动态及认领页运行契约 | 两仓 | INF-02 | — | C28 | 成对已合并 | Zeno | feat/cis-ct-moments | Cloud PR#41 与 Android PR#192 | Cloud bdf8d33b 与 Android 5c4c2a02 | Cloud 31be5478 / Android cdbd662d | 同列车跨仓托管补跑及两侧 main 契约通过 |
 | R0-2 | 逐版本 Room 历史保真与回滚 | Android | — | 无新迁移 | C26 | 证据已合并 | Socrates | test/cis-r0-2-room-chain | PR#190 | a524cc77 | 93385cd4 | 独立复跑 280 项数据库与 12 项链，最终 §14 待办 |
 | R0-3 | 实库覆盖 SQL 0005–0011 上行、下行与重复 | 云端 | — | 无新迁移 | C28 | 证据已合并 | Hubble | test/cis-r0-3-plugin-migration | Cloud PR#40 | a92d31b2 | 61731f4c | 列车实现实库7/7，保留环境权限失败前置证据，阶段12及最终 §14 待办 |
-| R0-6 | 历史扫描、来源核对及当前文件脱敏 | 两仓 | — | — | C27 | 工具、脱敏与两组追加处置随 027 合并 | Feynman、Rawls、Dirac、Schrodinger | test/cis-r0-6-history-secrets | Android PR#185/#203/#206、Cloud PR#47 | ef1bc1b5 | Android 7b9d460c／380e765b／9a9b55e4，Cloud faefc746 | 全扫原件、三组24次用户批准留存，两条旧注释仍待确证 |
+| R0-6 | 历史扫描、来源核对及当前文件脱敏 | 两仓 | — | — | C27 | 工具及脱敏已合，四组历史风险获批准 | Feynman、Rawls、Dirac、Schrodinger | test/cis-r0-6-history-secrets | Android PR#185/#203/#206、Cloud PR#47 | ef1bc1b5 | Android 7b9d460c／380e765b／9a9b55e4，Cloud faefc746 | 四组 26 次原始命中单列，保留全史旧记录，阶段 17 两仓各一处新增匿名计数待核 |
 | R0-7 | 四款小组件与三阶段预约完整链 | Android | — | — | C26 | 小组件已合并，预约待闭环 | Descartes | test/cis-r0-7-widget-snapshots | PR#191/#187 | 7b37a8df/8d1c2688 | 0f1d480d（小组件） | 15 图与 23 尺寸原件，正式 R0-7 待两端预约验收 |
 | W0-11 云端 | 三阶段真实写与历史退座授权统一 | 云端 | — | 无新迁移 | C26 R0-7 | 列车 023 已合并 | Feynman、Ptolemy | feat/cis-w0-11-cloud-write-guard | Cloud PR#42 | 22018691 | 9822d94b | 两种首轮失败留证，实际新 main 阶段 13 严格 437 项、回环与三阶段实跑 |
 | W0-11 撤权契约 | 普通换号的家族退出与明确全局解绑前置条件 | 两仓 | W0-11 | 无 SQL 变化 | C26 C28 | 成对候选已开，待双审及现场 | Dirac、Epicurus | fix/cis-w0-11-session-bound-logout | Cloud PR#48、Android PR#208 | b823034d／1490ee95 | — | 现场 Cloud 446 含 4 handler 合成回归，权威和副本 91 文件一致，实主分支按 AUTO-024 补验 |
@@ -114,7 +114,7 @@
 | stage-14 | 列车 024 的 BYOK 撤权与送出边界 | Android 文档 | 列车024 | — | C10 C27 | 025 已合并 | Ptolemy、Dirac | acc/cis-stage-14 | PR#199 | 60babd6d | 4e7a9a2e | C10合成通过，C27五项恢复，完整擦除待 #180 |
 | stage-15 | 列车 025 合入后的双仓联调 | Android 文档 | 列车025 | — | C22 C28 | 报告 027 已合，首败保留 | Fermat、Volta、Ptolemy | acc/cis-stage-15 | PR#204 | d09437fb | bd5bad6c | 2326／442，实际双契约、AC02 74 项、AC34 合成通过。Android 托管失败见报告 |
 | stage-16 | 恢复列车 026 实际联调 | Android 文档 | 列车026 | — | C11 | 交叉审阅、扫描、托管通过 | Fermat、Feynman、Schrodinger | acc/cis-stage-16 | PR#207 | babcc070 | — | 实际双首绿，325 项无缓存与 12 张成绩页图，C11 正常入口另卡 |
-| stage-17 | 列车 027 合后实际联调 | Android 文档 | 列车027 | — | C20 C22 C27 C28 | 执行中 | Fermat | acc/cis-stage-17 | — | — | — | 027 双现场双托管首过，待实际验证证据 |
+| stage-17 | 列车 027 合后实际联调 | Android 文档 | 列车027 | — | C20 C22 C27 C28 | 报告待交叉和独立门禁 | Fermat、Rawls | acc/cis-stage-17 | PR#211 | 4772994c | — | C20 无缓存 129 与四图，C22 第二发布者生命周期已实跑，历史扫描有新增待核 |
 | W6-05 后续 | 第二发布者实际镜像与 Android 停用 CI | 两仓 | W6-05 | — | C22 | 已成对合并 | Feynman、Zeno、Carson、Schrodinger | fix/cis-w6-ac35-plugin-artifact | Cloud PR#45 / Android PR#201 | 4b379fd9 / 6b1bf557 | Cloud 71431684／Android 880354ea | OCI 双产物一致，Android 安装器停用再启用无缓存通过，首轮共享缓存锁回执留存 |
 
 ## 终验准备
