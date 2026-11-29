@@ -47,6 +47,7 @@ internal class InboxNoticeUpdateResolver(
                 action.copy(date = matched.first, expectedOccurrenceId = matched.second, sourceSpans = sourceSpans)
             }
             is ProposedAction.CreateEvent, is ProposedAction.CreateTask -> {
+                if (!NoticeUpdateParser.hasSingleNewTime(replacement, context)) return unresolved()
                 val events = personalEvents ?: return unresolved()
                 val kind = if (action is ProposedAction.CreateTask) TimelineKind.TASK_DUE else TimelineKind.PERSONAL
                 val title = evidence.oldTitle ?: when (action) {

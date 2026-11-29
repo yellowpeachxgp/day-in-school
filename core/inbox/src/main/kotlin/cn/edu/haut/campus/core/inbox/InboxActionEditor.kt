@@ -1,11 +1,13 @@
 package cn.edu.haut.campus.core.inbox
 
+import cn.edu.haut.campus.core.timeline.TimelineTimeSemantics
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.time.format.ResolverStyle
 
 /**
  * 确认页逐字段修正的唯一入口。edits 只包含用户真正改过的字段；
@@ -14,8 +16,8 @@ import java.time.format.DateTimeParseException
  * 待办截止时间可用显式「无」清除。所有解析失败都以中文消息 fail-closed，绝不用猜测值静默替换。
  */
 object InboxActionEditor {
-    private val dateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
-    private val dateTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+    private val dateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT)
+    private val dateTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm").withResolverStyle(ResolverStyle.STRICT)
 
     fun applyEdits(action: ProposedAction, edits: Map<String, String>, zone: ZoneId): ProposedAction {
         if (edits.values.all { it.isBlank() }) return action
@@ -23,7 +25,7 @@ object InboxActionEditor {
             is ProposedAction.ModifyCourseOccurrence -> editCourseChange(action, edits)
             is ProposedAction.CreateEvent -> editCreateEvent(action, edits, zone)
             is ProposedAction.CreateTask -> editCreateTask(action, edits, zone)
-            is ProposedAction.UpdateExisting -> throw IllegalArgumentException("更新类候选暂不支持逐字段修正")
+            is ProposedAction.UpdateExisting -> throw IllegalArgumentException("请核对原事项和通知中的更新内容")
         }
     }
 
@@ -97,14 +99,15 @@ object InboxActionEditor {
     ): ProposedAction.CreateEvent {
         var draft = action.draft
         edits["title"]?.trim()?.takeIf { it.isNotEmpty() }?.let { draft = draft.copy(title = it) }
-        edits["start"]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
-            val local = parseDateTime(raw)
-            draft = draft.copy(start = local.atZone(zone).toInstant())
-        }
-        edits["end"]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
-            val local = parseDateTime(raw)
-            draft = draft.copy(end = local.atZone(zone).toInstant())
-        }
+        val start = edits["start"]?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { parseDateTime(it).atZone(zone).toInstant() } ?: draft.start
+        val end = edits["end"]?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { parseDateTime(it).atZone(zone).toInstant() } ?: draft.end
+        draft = draft.copy(
+            start = start,
+            end = end,
+            timeSemantics = if (end == null) draft.timeSemantics else TimelineTimeSemantics.TIMED
+        )
         edits["place"]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
             draft = draft.copy(placeText = raw)
         }

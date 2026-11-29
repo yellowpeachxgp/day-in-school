@@ -34,7 +34,9 @@ object NoticeUpdateParser {
     }
 
     private fun findTimeRevision(input: ExtractedText, context: ParseContext, id: String?): Evidence? {
-        val match = originalTimeMarker.find(input.plainText) ?: return null
+        val matches = originalTimeMarker.findAll(input.plainText).take(2).toList()
+        if (matches.size > 1) return Evidence(null)
+        val match = matches.singleOrNull() ?: return null
         val title = cleanTitle(match.groupValues[1])
         // 改课由课表实例和学期证据处理，原定日期本身不是已应用通知的更新标记。
         if (context.courses.any { title.contains(it.name) || it.aliases.any(title::contains) }) return null
@@ -45,6 +47,12 @@ object NoticeUpdateParser {
         val oldStart = if (oldDate != null && oldTime != null) oldDate.atTime(oldTime).atZone(context.zone).toInstant() else null
         val replacement = (title + " " + match.groupValues[3]).trim()
         return Evidence(id, oldStart, title, replacement)
+    }
+
+    fun hasSingleNewTime(text: String, context: ParseContext): Boolean {
+        val dates = ChineseRelativeDateResolver.resolveAll(text, context.referenceDate, context.term)
+        val times = NoticeTimeParser.findAll(ExtractedText.fromPlainText(text))
+        return dates.size == 1 && dates.single().resolved && times.size <= 1
     }
 
     fun cleanTitle(text: String): String =

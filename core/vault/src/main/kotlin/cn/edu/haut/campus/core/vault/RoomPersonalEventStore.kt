@@ -51,7 +51,7 @@ class RoomPersonalEventStore(
         return VersionedDraft(
             PersonalEventDraft(
                 id = record.id, scope = record.scope, kind = record.kind, title = record.title,
-                note = record.note, start = record.start, end = record.end, timeSemantics = record.timeSemantics,
+                note = row.note, start = record.start, end = record.end, timeSemantics = record.timeSemantics,
                 zone = record.zone, placeText = row.placeText, place = record.place, status = record.status,
                 busy = record.busy, termId = row.termId, provenance = record.provenance,
                 sourceEntity = record.sourceEntity, links = record.links

@@ -35,7 +35,8 @@ data class InboxApplyItemResult(
 /** 只在详情页创建，绑定已持久化的候选版本、有效差异及选中的课程实例。 */
 class InboxConfirmation internal constructor(
     internal val proposal: InboxProposalView,
-    internal val plan: InboxApplicationPlan
+    internal val plan: InboxApplicationPlan,
+    internal val owner: Any
 ) {
     val preview: ApplyPreviewItem get() = plan.preview
 }
@@ -60,6 +61,8 @@ class InboxProposalApplier internal constructor(
     private val missingDateBasis: suspend (InboxItemEntity) -> Boolean,
     private val clock: () -> Instant = Instant::now
 ) {
+    private val confirmationOwner = Any()
+
     suspend fun previewForProposal(proposal: InboxProposalView, edits: Map<String, String>): InboxConfirmation {
         val action = InboxActionEditor.applyEdits(proposal.action, edits, repository.timeZone)
         return store.transaction {
@@ -68,17 +71,19 @@ class InboxProposalApplier internal constructor(
             }
             val item = checkNotNull(store.getItem(proposal.entity.inboxItemId))
             val plan = prepare(proposal.entity.id, action)
-            InboxConfirmation(proposal, if (missingDateBasis(item)) {
+            val previewedPlan = if (missingDateBasis(item)) {
                 plan.copy(preview = plan.preview.copy(blockingIssues = plan.preview.blockingIssues +
                     "缺少原消息日期，请补充后重新解析"))
             } else {
                 plan
-            })
+            }
+            InboxConfirmation(proposal, previewedPlan, confirmationOwner)
         }
     }
 
     suspend fun applyConfirmed(confirmed: InboxConfirmation): InboxApplyItemResult {
         val id = confirmed.proposal.entity.id
+        if (confirmed.owner !== confirmationOwner) return rejected(id, "session-changed")
         return try {
             withCurrentSession { store.transaction { applyOne(confirmed) } }
                 ?: rejected(id, "session-changed")
@@ -106,6 +111,9 @@ class InboxProposalApplier internal constructor(
             store.getAppliedRefsByFingerprint(plan.intentFingerprint, matchIntent = true)
         } else {
             store.getAppliedRefsByFingerprint(plan.fingerprint)
+        }
+        if (existing.any { it.type == EntityType.PERSONAL_EVENT && personalEventStore?.readDraft(TimelineEventId(it.id)) == null }) {
+            return rejected(id, "preview-changed")
         }
         if (existing.size > 1 || (previewedRefs.isNotEmpty() && existing != previewedRefs)) {
             return rejected(id, "preview-changed")
@@ -166,7 +174,12 @@ class InboxProposalApplier internal constructor(
             selection?.issue == null -> store.getAppliedRefsByFingerprint(intent, matchIntent = true)
             else -> emptyList()
         }
-        val preview = if (duplicates.size == 1 && (base.applicable || source == null)) {
+        val missingTarget = duplicates.any {
+            it.type == EntityType.PERSONAL_EVENT && personalEventStore?.readDraft(TimelineEventId(it.id)) == null
+        }
+        val preview = if (missingTarget) {
+            base.copy(blockingIssues = base.blockingIssues + "此前应用的原事项已不存在")
+        } else if (duplicates.size == 1 && (base.applicable || source == null)) {
             InboxApplyPlanner.buildItem(
                 id, action, selection?.snapshot(), selection?.periods.orEmpty(), duplicates,
                 existingTitle = previous?.draft?.title, zone = previous?.draft?.zone ?: repository.timeZone

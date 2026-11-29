@@ -9,8 +9,13 @@ import cn.edu.haut.campus.core.inbox.InboxOrigin
 import cn.edu.haut.campus.core.inbox.InboxProposalStatus
 import cn.edu.haut.campus.core.inbox.ProposedAction
 import cn.edu.haut.campus.core.model.OccurrenceOverride
+import cn.edu.haut.campus.core.vault.VaultBlobStore
 import cn.edu.haut.campus.core.vault.VaultRuntimeInstaller
+import cn.edu.haut.campus.core.textextract.ImageExtractionRequest
+import cn.edu.haut.campus.core.textextract.PdfExtractionRequest
+import cn.edu.haut.campus.core.textextract.TextExtractPort
 import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -197,6 +202,53 @@ class InboxConfirmationTest {
         val preview = fixture.runtime.applier.previewForProposal(view, emptyMap())
         assertTrue(preview.preview.blockingIssues.toString(), preview.preview.applicable)
         return fixture.runtime.applier.applyConfirmed(preview).also { assertTrue(it.toString(), it.applied) }
+    }
+
+    @Test
+    fun switchingAwayAndBackRejectsOldShareAndConfirmation() = runBlocking {
+        val fixture = fixture()
+        fixture.seedCourse()
+        val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        val old = fixture.session
+        val notice = fixture.proposal("B202")
+        val preview = fixture.runtime.applier.previewForProposal(notice, emptyMap())
+        val extractionStarted = CompletableDeferred<Unit>()
+        val resumeExtraction = CompletableDeferred<Unit>()
+        val blobs = VaultBlobStore(fixture.database)
+        val service = InboxIngestService(
+            old.repository, fixture.runtime.store, blobs,
+            InboxTextExtractionAdapter(blobs, fixture.runtime.scope) {
+                object : TextExtractPort {
+                    override suspend fun extractPdf(request: PdfExtractionRequest): Nothing {
+                        extractionStarted.complete(Unit)
+                        resumeExtraction.await()
+                        error("模拟抽取失败")
+                    }
+                    override suspend fun extractImage(request: ImageExtractionRequest): Nothing = error("仅 PDF")
+                    override fun close() = Unit
+                }
+            },
+            fixture.runtime.scope, InboxSessionGuard(sessions, old)
+        )
+        val intake = async(Dispatchers.Default) {
+            service.ingestPdf(byteArrayOf(1, 2, 3), InboxOrigin.SHARE_SHEET)
+        }
+        try {
+            withTimeout(10_000) { extractionStarted.await() }
+            val other = sessions.createOfflineProfile(old.school, "另一离线身份")
+            val previousCount = fixture.database.inboxDao().countItems()
+            assertEquals(0, switchProfile(sessions, other.id).repository.inboxDatabase.inboxDao().countItems())
+            val restored = switchProfile(sessions, old.profileId)
+            assertTrue(restored.generation > old.generation)
+            val restoredRuntime = InboxRuntime.bind(RuntimeEnvironment.getApplication(), restored)
+            resumeExtraction.complete(Unit)
+            assertEquals(InboxIngestOutcome.Rejected("session-changed"), intake.await())
+            assertEquals(previousCount, fixture.database.inboxDao().countItems())
+            assertEquals("session-changed", restoredRuntime.applier.applyConfirmed(preview).errorKind)
+            assertEquals(0, fixture.targetCount())
+        } finally {
+            resumeExtraction.complete(Unit)
+        }
     }
 
     @Test

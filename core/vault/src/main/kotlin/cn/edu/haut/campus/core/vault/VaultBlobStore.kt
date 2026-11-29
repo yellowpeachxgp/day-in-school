@@ -99,8 +99,10 @@ class VaultBlobStore(
     }
 
     private fun BlobStoreMetadataRow.toRef(scope: SchoolAccountScope): StoredBlobRef {
-        val owner = if (ownerEntityType != null && ownerEntityId != null) {
-            EntityRef(cn.edu.haut.campus.core.model.EntityType.valueOf(ownerEntityType), ownerEntityId, scope)
+        val type = ownerEntityType
+        val id = ownerEntityId
+        val owner = if (type != null && id != null) {
+            EntityRef(cn.edu.haut.campus.core.model.EntityType.valueOf(type), id, scope)
         } else {
             null
         }
