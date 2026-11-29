@@ -46,7 +46,7 @@ internal suspend fun createCommunityFacilityRadarRepository(
     val scope = repository.automationScope
     val initialIdentity = identityPort.snapshot()
     val baseUrl = initialIdentity?.apiBaseUrl ?: NetworkProxyConfig.normalizeCloudApiBaseUrl(
-        repository.preferencesFlow.first().networkProxyConfig.customCloudApiBaseUrl,
+        repository.campusServicesRepository.preferencesFlow.first().networkProxyConfig.customCloudApiBaseUrl,
     )
     val sessionSnapshotProvider: suspend () -> CommunitySessionSnapshot = {
         val identity = identityPort.snapshot()

@@ -38,28 +38,28 @@ class SettingsHomeViewModel(
     }
 
     private fun collectFlows() {
-        launchSessionCollect(repository.studentProfileFlow) { v -> mutableUiState.update { it.copy(studentProfile = v) } }
-        launchSessionCollect(repository.termsFlow) { v -> mutableUiState.update { it.copy(terms = v) } }
-        launchSessionCollect(repository.currentTermFlow) { v -> mutableUiState.update { it.copy(currentTerm = v) } }
-        launchSessionCollect(repository.coursesFlow) { v -> mutableUiState.update { it.copy(courses = v) } }
-        launchSessionCollect(repository.rulesFlow) { v -> mutableUiState.update { it.copy(rules = v) } }
-        launchSessionCollect(repository.gradeAttemptsFlow) { v -> mutableUiState.update { it.copy(attempts = v) } }
-        launchSessionCollect(repository.periodTimesFlow) { v -> mutableUiState.update { it.copy(periodTimes = v) } }
-        launchSessionCollect(repository.calendarOverridesFlow) { v -> mutableUiState.update { it.copy(calendarOverrides = v) } }
-        launchSessionCollect(repository.occurrenceOverridesFlow) { v -> mutableUiState.update { it.copy(occurrenceOverrides = v) } }
-        launchSessionCollect(repository.buildingsFlow) { v -> mutableUiState.update { it.copy(buildings = v) } }
-        launchSessionCollect(repository.importAuditsFlow) { v -> mutableUiState.update { it.copy(importAudits = v) } }
-        launchSessionCollect(repository.examSchedulesFlow) { v -> mutableUiState.update { it.copy(examSchedules = v) } }
-        launchSessionCollect(repository.preferencesFlow) { v -> mutableUiState.update { it.copy(prefs = v) } }
-        launchSessionCollect(repository.activeFocusSessionFlow) { v -> mutableUiState.update { it.copy(activeFocusSession = v) } }
-        launchSessionCollect(repository.completedFocusSessionsFlow) { v -> mutableUiState.update { it.copy(completedFocusSessions = v) } }
-        launchSessionCollect(repository.utilityOnlineRoomsFlow) { v -> mutableUiState.update { it.copy(onlineRooms = v) } }
-        launchSessionCollect(repository.utilityMetersFlow) { v -> mutableUiState.update { it.copy(utilityMeters = v) } }
-        launchSessionCollect(repository.utilityReadingsFlow) { v -> mutableUiState.update { it.copy(utilityReadings = v) } }
-        launchSessionCollect(repository.libraryBookingPlansFlow) { v -> mutableUiState.update { it.copy(libraryBookingPlans = v) } }
-        launchSessionCollect(repository.cloudIdentityBindingFlow) { v -> mutableUiState.update { it.copy(cloudBinding = v) } }
-        launchSessionCollect(repository.parcelItemsFlow) { v -> mutableUiState.update { it.copy(parcelItems = v) } }
-        launchSessionCollect(repository.installedExtensionPluginsFlow) { v -> mutableUiState.update { it.copy(extensionPlugins = v) } }
+        launchSessionCollect(repository.gradesRepository.studentProfileFlow) { v -> mutableUiState.update { it.copy(studentProfile = v) } }
+        launchSessionCollect(repository.termRepository.termsFlow) { v -> mutableUiState.update { it.copy(terms = v) } }
+        launchSessionCollect(repository.termRepository.currentTermFlow) { v -> mutableUiState.update { it.copy(currentTerm = v) } }
+        launchSessionCollect(repository.timetableRepository.coursesFlow) { v -> mutableUiState.update { it.copy(courses = v) } }
+        launchSessionCollect(repository.timetableRepository.rulesFlow) { v -> mutableUiState.update { it.copy(rules = v) } }
+        launchSessionCollect(repository.gradesRepository.gradeAttemptsFlow) { v -> mutableUiState.update { it.copy(attempts = v) } }
+        launchSessionCollect(repository.termRepository.periodTimesFlow) { v -> mutableUiState.update { it.copy(periodTimes = v) } }
+        launchSessionCollect(repository.termRepository.calendarOverridesFlow) { v -> mutableUiState.update { it.copy(calendarOverrides = v) } }
+        launchSessionCollect(repository.timetableRepository.occurrenceOverridesFlow) { v -> mutableUiState.update { it.copy(occurrenceOverrides = v) } }
+        launchSessionCollect(repository.timetableRepository.buildingsFlow) { v -> mutableUiState.update { it.copy(buildings = v) } }
+        launchSessionCollect(repository.timetableRepository.importAuditsFlow) { v -> mutableUiState.update { it.copy(importAudits = v) } }
+        launchSessionCollect(repository.examRepository.examSchedulesFlow) { v -> mutableUiState.update { it.copy(examSchedules = v) } }
+        launchSessionCollect(repository.campusServicesRepository.preferencesFlow) { v -> mutableUiState.update { it.copy(prefs = v) } }
+        launchSessionCollect(repository.campusServicesRepository.activeFocusSessionFlow) { v -> mutableUiState.update { it.copy(activeFocusSession = v) } }
+        launchSessionCollect(repository.campusServicesRepository.completedFocusSessionsFlow) { v -> mutableUiState.update { it.copy(completedFocusSessions = v) } }
+        launchSessionCollect(repository.campusServicesRepository.utilityOnlineRoomsFlow) { v -> mutableUiState.update { it.copy(onlineRooms = v) } }
+        launchSessionCollect(repository.campusServicesRepository.utilityMetersFlow) { v -> mutableUiState.update { it.copy(utilityMeters = v) } }
+        launchSessionCollect(repository.campusServicesRepository.utilityReadingsFlow) { v -> mutableUiState.update { it.copy(utilityReadings = v) } }
+        launchSessionCollect(repository.libraryBookingPlanRepository.libraryBookingPlansFlow) { v -> mutableUiState.update { it.copy(libraryBookingPlans = v) } }
+        launchSessionCollect(repository.cloudIdentityRepository.cloudIdentityBindingFlow) { v -> mutableUiState.update { it.copy(cloudBinding = v) } }
+        launchSessionCollect(repository.parcelHubRepository.parcelItemsFlow) { v -> mutableUiState.update { it.copy(parcelItems = v) } }
+        launchSessionCollect(repository.campusServicesRepository.installedExtensionPluginsFlow) { v -> mutableUiState.update { it.copy(extensionPlugins = v) } }
     }
 
     fun onAction(action: SettingsHomeUiAction) {
@@ -78,7 +78,7 @@ class SettingsHomeViewModel(
         dynamicSyncJob = launchSessionJob {
             mutableUiState.update { it.copy(isDynamicSyncing = true) }
             mutableEffects.emit(SettingsHomeUiEffect.ShowFeedback("正在同步课表、考试和成绩..."))
-            val res = repository.performDynamicAcademicSync(force = true)
+            val res = repository.syncOrchestrator.performDynamicAcademicSync(force = true)
             mutableUiState.update { it.copy(isDynamicSyncing = false) }
             if (res == null) {
                 mutableEffects.emit(SettingsHomeUiEffect.NavigateToImporter)
@@ -99,7 +99,7 @@ class SettingsHomeViewModel(
 
     private fun selectCurrentTerm(termId: String) {
         viewModelScope.launch {
-            repository.selectCurrentTerm(termId)
+            repository.termRepository.selectCurrentTerm(termId)
             mutableEffects.emit(SettingsHomeUiEffect.RefreshWidgets)
             val state = mutableUiState.value
             val term = state.terms.firstOrNull { it.id == termId }
@@ -112,7 +112,7 @@ class SettingsHomeViewModel(
 
     private fun saveStudentProfile(profile: StudentProfile) {
         viewModelScope.launch {
-            repository.saveStudentProfile(profile)
+            repository.gradesRepository.saveStudentProfile(profile)
             mutableUiState.update { it.copy(showEditProfileDialog = false) }
             mutableEffects.emit(SettingsHomeUiEffect.ShowFeedback("已保存个人信息。"))
         }

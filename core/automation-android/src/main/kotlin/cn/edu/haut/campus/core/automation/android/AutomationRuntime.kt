@@ -264,7 +264,7 @@ class AutomationRuntime private constructor(
             instance?.takeIf { AccountBackgroundScope.from(it.session) == expected }?.let { return@synchronized it }
             AutomationRuntime(context.applicationContext, session, homeRefreshPort).also {
                 instance = it
-                session.repository.registerBeforeWipeHook("automation_runtime_wipe") {
+                session.repository.profileDataWiper.registerBeforeWipeHook("automation_runtime_wipe") {
                     AutomationRuntimeCoordinator.cancelAll(context.applicationContext, expected)
                 }
                 AutomationRuntimeCoordinator.schedulePeriodic(context.applicationContext, expected)
@@ -289,7 +289,7 @@ private class RepositoryFocusStatePort(
     private val repository: CampusRepository
 ) : FocusStatePort {
     override suspend fun isFocusActive(scope: SchoolAccountScope, now: Instant): Boolean =
-        repository.activeFocusSessionFlow.first() != null
+        repository.campusServicesRepository.activeFocusSessionFlow.first() != null
 }
 
 private object InsufficientEvidenceCommuteDurationPort : CommuteDurationPort {
@@ -305,7 +305,7 @@ private class RepositoryDataFreshnessPort(
     private val repository: CampusRepository
 ) : DataFreshnessPort {
     override suspend fun lastSuccessfulAt(scope: SchoolAccountScope, capability: CapabilityKind): Instant? {
-        val prefs = repository.preferencesFlow.first()
+        val prefs = repository.campusServicesRepository.preferencesFlow.first()
         val epochMs = when (capability) {
             CapabilityKind.TIMETABLE_READ,
             CapabilityKind.ACADEMIC_CALENDAR_READ,
@@ -320,11 +320,11 @@ private class RepositoryDataFreshnessPort(
     private suspend fun academicDataFreshnessEpochMillis(
         prefs: cn.edu.haut.campus.core.database.AppPreferencesState
     ): Long? {
-        val currentTermId = repository.currentTermFlow.first()?.id ?: return null
+        val currentTermId = repository.termRepository.currentTermFlow.first()?.id ?: return null
         return resolveAcademicDataFreshnessEpochMs(
             prefs = prefs,
             currentTermId = currentTermId,
-            importAudits = repository.importAuditsFlow.first()
+            importAudits = repository.timetableRepository.importAuditsFlow.first()
         )
     }
 }

@@ -66,8 +66,8 @@ class CloudSessionDeviceTest {
                 it[stringPreferencesKey("cloud_refresh_token_v1")] = seed.getString("refresh_token")
             }
             val first = repository()
-            first.saveAuthorizedSyncCredentials("2026998888", "仅供隔离测试的虚构口令", "2026", "1")
-            first.syncWithCampusCloud().getOrThrow()
+            first.syncOrchestrator.saveAuthorizedSyncCredentials("2026998888", "仅供隔离测试的虚构口令", "2026", "1")
+            first.syncOrchestrator.syncWithCampusCloud().getOrThrow()
             val stored = prefs.data.first()
             val vault = CloudTokenSecureVault(context, scopeId = id)
             val at = stored[stringPreferencesKey("cloud_access_token_v1")]!!
@@ -75,11 +75,11 @@ class CloudSessionDeviceTest {
             assertTrue(at.startsWith(CloudTokenSecureVault.SEALED_PREFIX))
             assertFalse(vault.unseal(at).isBlank()); assertFalse(vault.unseal(rt).isBlank())
             val recreated = repository()
-            recreated.syncWithCampusCloud().getOrThrow()
+            recreated.syncOrchestrator.syncWithCampusCloud().getOrThrow()
             val date = LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(1)
-            val plan = recreated.createDualEngineBookingPlan(executionMode = BookingExecutionMode.CLOUD_HOSTED,
+            val plan = recreated.libraryBookingPlanRepository.createDualEngineBookingPlan(executionMode = BookingExecutionMode.CLOUD_HOSTED,
                 targetDate = date, targetTimeText = "07:00", preferredAreaName = "隔离测试自习室", preferredSeatLabel = "01桌 A座",
-                expectedIdentity = recreated.snapshotBookingSubmissionIdentity()).getOrThrow()
+                expectedIdentity = recreated.libraryBookingPlanRepository.snapshotBookingSubmissionIdentity()).getOrThrow()
             assertEquals(date.toString(), plan.targetLocalDate)
             assertFalse(plan.cloudJobId.isNullOrBlank())
             val evidence = JSONObject(request("GET", "/evidence"))

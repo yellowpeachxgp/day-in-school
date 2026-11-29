@@ -35,7 +35,7 @@ class RepositoryWeatherLocationPort(
 ) : WeatherLocationPort {
     override suspend fun referencePoint(scope: SchoolAccountScope, campusId: CampusId?): GeoPoint? {
         val target = campusId ?: scope.campusId ?: return null
-        val preferences = repository.preferencesFlow.first()
+        val preferences = repository.campusServicesRepository.preferencesFlow.first()
         val custom = runCatching { CustomCampusZoneCodec.decodeList(preferences.customCampusZonesJson) }
             .getOrDefault(emptyList())
             .firstOrNull { it.campusId == target.value }

@@ -63,7 +63,7 @@ class SettingsUpdateViewModelTest {
         )
         val session = coordinator.switchProfile(profile.id)
         val repository = session.repository
-        val firstConfig = repository.getNetworkProxyConfigSnapshot()
+        val firstConfig = repository.campusServicesRepository.getNetworkProxyConfigSnapshot()
         val secondMirror = if (firstConfig.presetMirrorKey == PresetMirrorNode.GH_PROXY_COM.key) {
             PresetMirrorNode.GHPROXY_NET
         } else {
@@ -103,7 +103,7 @@ class SettingsUpdateViewModelTest {
         )
 
         waitUntil("首条慢线路检查未启动") { firstStarted.isCompleted }
-        repository.updateNetworkProxyConfig(secondConfig)
+        repository.campusServicesRepository.updateNetworkProxyConfig(secondConfig)
 
         waitUntil("切换线路后未启动新检查") { secondStarted.isCompleted }
         waitUntil("旧线路慢检查未被取消") { firstCancelled.isCompleted }

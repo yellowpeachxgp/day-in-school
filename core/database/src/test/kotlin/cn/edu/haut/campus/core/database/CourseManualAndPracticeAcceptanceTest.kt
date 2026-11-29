@@ -78,7 +78,7 @@ class CourseManualAndPracticeAcceptanceTest {
             occurrenceOverrides = emptyList(),
             buildings = HautMockSeedData.lianhuajieBuildings
         ).single()
-        repo.cancelClassOccurrenceOnDate(occ = occ, termId = term.id, reason = "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(occ = occ, termId = term.id, reason = "临时停课")
         assertTrue(
             ScheduleEngine.resolveOccurrencesForDate(
                 date = date, term = term, courses = listOf(course), rules = listOf(rule),
@@ -103,27 +103,27 @@ class CourseManualAndPracticeAcceptanceTest {
     fun `手动新增拒绝空课程名越界节次与空周次`() = runBlocking {
         assertTrue(
             runCatching {
-                repo.addManualCourseWithRule(term.id, "  ", null, "教室", DayOfWeek.MONDAY, 1, 2, setOf(1), 0xFF1)
+                repo.timetableRepository.addManualCourseWithRule(term.id, "  ", null, "教室", DayOfWeek.MONDAY, 1, 2, setOf(1), 0xFF1)
             }.isFailure
         )
         assertTrue(
             runCatching {
-                repo.addManualCourseWithRule(term.id, "合法课", null, "教室", DayOfWeek.MONDAY, 0, 2, setOf(1), 0xFF1)
+                repo.timetableRepository.addManualCourseWithRule(term.id, "合法课", null, "教室", DayOfWeek.MONDAY, 0, 2, setOf(1), 0xFF1)
             }.isFailure
         )
         assertTrue(
             runCatching {
-                repo.addManualCourseWithRule(term.id, "合法课", null, "教室", DayOfWeek.MONDAY, 3, 2, setOf(1), 0xFF1)
+                repo.timetableRepository.addManualCourseWithRule(term.id, "合法课", null, "教室", DayOfWeek.MONDAY, 3, 2, setOf(1), 0xFF1)
             }.isFailure
         )
         assertTrue(
             runCatching {
-                repo.addManualCourseWithRule(term.id, "合法课", null, "教室", DayOfWeek.MONDAY, 1, 2, emptySet(), 0xFF1)
+                repo.timetableRepository.addManualCourseWithRule(term.id, "合法课", null, "教室", DayOfWeek.MONDAY, 1, 2, emptySet(), 0xFF1)
             }.isFailure
         )
         assertTrue(
             runCatching {
-                repo.addManualCourseWithRule(term.id, "合法课", null, "教室", DayOfWeek.MONDAY, 1, 2, setOf(99), 0xFF1)
+                repo.timetableRepository.addManualCourseWithRule(term.id, "合法课", null, "教室", DayOfWeek.MONDAY, 1, 2, setOf(99), 0xFF1)
             }.isFailure
         )
         // 全部拒绝后不得有任何残留写入
@@ -133,7 +133,7 @@ class CourseManualAndPracticeAcceptanceTest {
 
     @Test
     fun `手动新增合法参数正常落库且 userModified 不被同步覆盖语义保留`() = runBlocking {
-        repo.addManualCourseWithRule(
+        repo.timetableRepository.addManualCourseWithRule(
             termId = term.id, name = "合成手动课", teacher = "王老师", rawRoom = "合成教室",
             weekday = DayOfWeek.TUESDAY, startPeriod = 3, endPeriod = 4,
             weeks = setOf(1, 3, 5), colorArgb = 0xFF0072BC
@@ -161,7 +161,7 @@ class CourseManualAndPracticeAcceptanceTest {
         dao.upsertUnscheduledCourses(listOf(pending))
 
         // 给实践课排两个时段（两条规则 → 同课程）
-        repo.scheduleUnscheduledPracticalCourse(
+        repo.timetableRepository.scheduleUnscheduledPracticalCourse(
             unscheduled = pending, rawRoom = "实践场地A", weekday = DayOfWeek.WEDNESDAY,
             startPeriod = 7, endPeriod = 8, weeks = setOf(14, 15)
         )
@@ -177,11 +177,11 @@ class CourseManualAndPracticeAcceptanceTest {
 
         // 删除第一条：还有规则 → 不回待定
         val firstRule = dao.getRulesSnapshot().first { it.id != "r_prac_second" }
-        repo.deleteCourseScheduleRules(listOf(firstRule.id))
+        repo.timetableRepository.deleteCourseScheduleRules(listOf(firstRule.id))
         assertTrue(dao.getUnscheduledCoursesSnapshot().isEmpty())
 
         // 删除最后一条：回到待定
-        repo.deleteCourseScheduleRules(listOf("r_prac_second"))
+        repo.timetableRepository.deleteCourseScheduleRules(listOf("r_prac_second"))
         val pendingAgain = dao.getUnscheduledCoursesSnapshot()
         assertEquals(1, pendingAgain.size)
         assertEquals(term.id, pendingAgain.single().termId)
@@ -192,14 +192,14 @@ class CourseManualAndPracticeAcceptanceTest {
     fun `重复设置实践课不产生重复课程或重复待定项`() = runBlocking {
         val pending = unscheduled()
         dao.upsertUnscheduledCourses(listOf(pending))
-        repo.scheduleUnscheduledPracticalCourse(
+        repo.timetableRepository.scheduleUnscheduledPracticalCourse(
             unscheduled = pending, rawRoom = "实践场地A", weekday = DayOfWeek.WEDNESDAY,
             startPeriod = 7, endPeriod = 8, weeks = setOf(14, 15)
         )
         val firstCourseCount = dao.getCoursesSnapshot().size
         val firstRuleCount = dao.getRulesSnapshot().size
         // 再同步：待定项已清除；用户又设置一次（模拟重复提交）
-        repo.scheduleUnscheduledPracticalCourse(
+        repo.timetableRepository.scheduleUnscheduledPracticalCourse(
             unscheduled = pending, rawRoom = "实践场地A", weekday = DayOfWeek.WEDNESDAY,
             startPeriod = 7, endPeriod = 8, weeks = setOf(14, 15)
         )
@@ -214,7 +214,7 @@ class CourseManualAndPracticeAcceptanceTest {
     fun `实践课排课后权威重同步不重复待定项或课程`() = runBlocking {
         val pending = unscheduled()
         dao.upsertUnscheduledCourses(listOf(pending))
-        repo.scheduleUnscheduledPracticalCourse(
+        repo.timetableRepository.scheduleUnscheduledPracticalCourse(
             unscheduled = pending, rawRoom = "实践场地A", weekday = DayOfWeek.WEDNESDAY,
             startPeriod = 7, endPeriod = 8, weeks = setOf(14, 15)
         )
@@ -222,7 +222,7 @@ class CourseManualAndPracticeAcceptanceTest {
         val ruleCount = dao.getRulesSnapshot().size
 
         // 模拟权威重同步返回同一门待定实践课：已排课的 sourceKey 不得再次进入待定列表
-        repo.applyLiveSyncData(
+        repo.syncOrchestrator.applyLiveSyncData(
             HautLiveSyncResult(
                 termId = term.id,
                 studentProfile = null,
@@ -245,7 +245,7 @@ class CourseManualAndPracticeAcceptanceTest {
         try {
             val pending = unscheduled()
             dao.upsertUnscheduledCourses(listOf(pending))
-            repo.scheduleUnscheduledPracticalCourse(
+            repo.timetableRepository.scheduleUnscheduledPracticalCourse(
                 unscheduled = pending, rawRoom = "实践场地", weekday = DayOfWeek.WEDNESDAY,
                 startPeriod = 7, endPeriod = 8, weeks = setOf(14)
             )
@@ -265,7 +265,7 @@ class CourseManualAndPracticeAcceptanceTest {
         val pendingT1 = unscheduled(termId = "2025-2026-1")
         val pendingT2 = unscheduled(termId = term.id)
         dao.upsertUnscheduledCourses(listOf(pendingT1, pendingT2))
-        repo.scheduleUnscheduledPracticalCourse(
+        repo.timetableRepository.scheduleUnscheduledPracticalCourse(
             unscheduled = pendingT2, rawRoom = "实践场地", weekday = DayOfWeek.WEDNESDAY,
             startPeriod = 7, endPeriod = 8, weeks = setOf(14)
         )
@@ -361,7 +361,7 @@ class CourseManualAndPracticeAcceptanceTest {
             occurrences = listOf(valid, OccurrenceRule(DayOfWeek.THURSDAY, 5, 8, setOf(15), "工程中心B"))
         )
         val ruleCount = dao.getRulesSnapshot().size
-        repo.applyLiveSyncData(
+        repo.syncOrchestrator.applyLiveSyncData(
             HautLiveSyncResult(
                 termId = term.id,
                 studentProfile = null,

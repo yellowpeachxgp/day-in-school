@@ -77,6 +77,10 @@ class CloudIdentityRepository internal constructor(
     private val database = environment.database
     private val cloudAndParcelDao = database.cloudAndParcelDao()
 
+    /** 云身份绑定观察流：门面原逻辑下沉，与快照读取同一 DAO 来源。 */
+    val cloudIdentityBindingFlow: Flow<CloudIdentityBindingEntity?> =
+        cloudAndParcelDao.observeCloudIdentityBinding()
+
     /** 惰性读取门面 preferencesFlow（实例固定），避免构造期属性初始化环。 */
     private val preferencesFlow: Flow<AppPreferencesState>
         get() = runtimePort.preferencesFlow

@@ -251,7 +251,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         """.trimIndent()
 
         // 1. Account A logs in and caches Moments snapshot with unlocked ON_REQUEST contact
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_A",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -273,15 +273,15 @@ class BookingDispatchExclusiveClaimDaoTest {
             }
         }
 
-        val stateForA = repo.preferencesFlow.first().campusMomentsSnapshot
+        val stateForA = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
         val secretPostForA = stateForA.posts.first { it.id == "mp_on_request_secret" }
         assertEquals("微信: secret_wx_for_account_A", secretPostForA.contact)
         org.junit.Assert.assertTrue(secretPostForA.canViewerReadRealContact)
         org.junit.Assert.assertTrue(secretPostForA.isOwner)
 
         // 2. Account A logs out -> offline guest opens Moments: restricted contact & owner role MUST be scrubbed!
-        repo.unlinkXpeachCloudAccountAndRevokeCloudPlans()
-        val guestStateOffline = repo.preferencesFlow.first().campusMomentsSnapshot
+        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        val guestStateOffline = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
         val secretPostForGuest = guestStateOffline.posts.first { it.id == "mp_on_request_secret" }
         val publicPostForGuest = guestStateOffline.posts.first { it.id == "mp_public_open" }
 
@@ -298,7 +298,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         org.junit.Assert.assertFalse(storedJsonAfterLogout.contains("13900009999"))
 
         // 3. Account A logs back in, caches unlocked contact again, then switches directly to Account B while offline!
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_A",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -319,7 +319,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         }
 
         // Switch directly to Account B (no logout in between, offline!)
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_B",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -333,7 +333,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             )
         )
 
-        val stateForBOffline = repo.preferencesFlow.first().campusMomentsSnapshot
+        val stateForBOffline = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
         val secretPostForB = stateForBOffline.posts.first { it.id == "mp_on_request_secret" }
         assertEquals("需发起联系/认领申请后查看", secretPostForB.contact)
         org.junit.Assert.assertFalse(secretPostForB.canViewerReadRealContact)
@@ -409,13 +409,13 @@ class BookingDispatchExclusiveClaimDaoTest {
             )
         )
 
-        repo.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
         val stoppedAfterUnlink = dao.getLibraryBookingPlanById("plan_cloud_stopped_confirmed")!!
         assertEquals("DELEGATION_STOPPED_SCHOOL_CONFIRMED", stoppedAfterUnlink.status)
         assertEquals("88776655", stoppedAfterUnlink.externalBookingId)
 
         // Same-day duplicate booking on 2026-11-15 is STILL blocked after unlink!
-        val dupSameDay = repo.createDualEngineBookingPlan(
+        val dupSameDay = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.LOCAL_DEVICE,
             targetDate = java.time.LocalDate.of(2026, 11, 15),
             targetTimeText = "07:00:00",
@@ -425,14 +425,14 @@ class BookingDispatchExclusiveClaimDaoTest {
         org.junit.Assert.assertTrue(dupSameDay.isFailure)
 
         // MANUAL_REMINDER fires as REMINDER_SENT, NOT CONFIRMED!
-        val firedReminder = repo.advanceBookingPlanStage(
+        val firedReminder = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
             planId = "plan_manual_reminder_01",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE, nowEpochMillis = 1794783600000L
         ).getOrThrow()
         assertEquals("REMINDER_SENT", firedReminder.status)
 
         // Wipe removes all Moments snapshot & personal keys from DataStore
-        repo.wipeAllPersonalData()
+        repo.profileDataWiper.wipeAllPersonalData()
         org.junit.Assert.assertEquals(null, testDataStore.data.first()[rawMomentsKey])
     }
 
@@ -494,7 +494,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             )
         )
         repo.activateSession(1L)
-        repo.ensureSeasonalTermRolloverIfNeeded(today = java.time.LocalDate.of(2026, 10, 15))
+        repo.termRepository.ensureSeasonalTermRolloverIfNeeded(today = java.time.LocalDate.of(2026, 10, 15))
 
         assertEquals("2026-2027-1", campusDao.getCurrentTerm()?.id)
         assertEquals("2026", testDataStore.data.first()[savedXnmKey])
@@ -527,7 +527,7 @@ class BookingDispatchExclusiveClaimDaoTest {
 
         val monday = java.time.LocalDate.of(2026, 9, 7)
         // 1) Single-day room modification resolves buildingId ("莲5号202" -> "b_t5")
-        repo.saveOccurrenceOverride(
+        repo.timetableRepository.saveOccurrenceOverride(
             cn.edu.haut.campus.core.model.OccurrenceOverride(
                 id = "ov_mod_${monday}_r_test_1_2",
                 termId = activeTerm.id,
@@ -554,7 +554,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals("b_t5", afterEdit.single().buildingId)
 
         // 2) Cancel after edit replaces ov_mod_... cleanly so Loop 2 does NOT resurrect it!
-        repo.cancelClassOccurrenceOnDate(
+        repo.timetableRepository.cancelClassOccurrenceOnDate(
             occ = afterEdit.single(),
             termId = activeTerm.id,
             reason = "单次停课"
@@ -582,7 +582,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals(1, mergedBeforeCancel.size)
         assertEquals(listOf("r_test_1_2", "r_test_3_4"), mergedBeforeCancel.single().mergedRuleIds)
 
-        repo.cancelClassOccurrenceOnDate(
+        repo.timetableRepository.cancelClassOccurrenceOnDate(
             occ = mergedBeforeCancel.single(),
             termId = activeTerm.id,
             reason = "连堂停课"
@@ -642,7 +642,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         val jwtA = fakeJwt("cloud_user_A")
         val jwtB = fakeJwt("cloud_user_B")
 
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_A",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -727,7 +727,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // Switch directly from User A to User B!
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_B",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -742,11 +742,11 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // User B's active UI flow does NOT see User A's plans:
-        val visibleForB = repo.libraryBookingPlansFlow.first()
+        val visibleForB = repo.libraryBookingPlanRepository.libraryBookingPlansFlow.first()
         org.junit.Assert.assertTrue(visibleForB.none { it.id.startsWith("plan_userA_") })
 
         // Audit snapshot retains 100% of User A's plans & evidence (EXECUTING transitioned to DELEGATION_STOPPED_RESULT_UNKNOWN, CONFIRMED untouched):
-        val auditAll = repo.getAllLibraryBookingPlansForAuditSnapshot()
+        val auditAll = repo.libraryBookingPlanRepository.getAllLibraryBookingPlansForAuditSnapshot()
         val preservedAConf = auditAll.single { it.id == "plan_userA_confirmed" }
         assertEquals("CONFIRMED", preservedAConf.status)
         assertEquals("bk_A_990011", preservedAConf.externalBookingId)
@@ -758,7 +758,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals("cloud_user_A", preservedAExec.ownerCloudUserId)
 
         // Restart recovery (rescheduleActiveLocalBookingPlans) preserves both records intact:
-        repo.rescheduleActiveLocalBookingPlans()
+        repo.libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans()
         assertEquals("bk_A_990011", dao.getLibraryBookingPlanById("plan_userA_confirmed")?.externalBookingId)
         assertEquals("DELEGATION_STOPPED_RESULT_UNKNOWN", dao.getLibraryBookingPlanById("plan_userA_executing")?.status)
 
@@ -802,7 +802,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 updatedAtEpochMillis = nowCreateMs
             )
         )
-        val blockedByLocalInFlight = repo.createDualEngineBookingPlan(
+        val blockedByLocalInFlight = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.CLOUD_HOSTED,
             targetDate = targetDate25,
             targetTimeText = "07:00:00",
@@ -816,7 +816,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         // 5b: Queued local plan on 2026-11-26 -> Cloud POST /reservation-plans succeeds on server BUT response drops (timeout), and follow-up snapshot also fails ->
         //     MUST keep local plan CANCELLED and record Cloud RESULT_UNKNOWN (NEVER leaving both local and cloud active!)
         val targetDate26 = java.time.LocalDate.of(2026, 11, 26)
-        val localQueued26 = repo.createDualEngineBookingPlan(
+        val localQueued26 = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.LOCAL_DEVICE,
             targetDate = targetDate26,
             targetTimeText = "07:00:00",
@@ -848,7 +848,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 else -> throw java.net.SocketTimeoutException("Still offline during reconciliation")
             }
         }
-        val lostRespSwitch = repo.createDualEngineBookingPlan(
+        val lostRespSwitch = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.CLOUD_HOSTED,
             targetDate = targetDate26,
             targetTimeText = "07:00:00",
@@ -859,13 +859,13 @@ class BookingDispatchExclusiveClaimDaoTest {
         org.junit.Assert.assertTrue(lostRespSwitch.isFailure)
         assertEquals("CANCELLED", localStatusObservedDuringCloudPost)
         assertEquals("CANCELLED", dao.getLibraryBookingPlanById(localQueued26.id)?.status)
-        val plansOn26 = repo.libraryBookingPlansFlow.first().filter { it.targetLocalDate == "2026-11-26" }
+        val plansOn26 = repo.libraryBookingPlanRepository.libraryBookingPlansFlow.first().filter { it.targetLocalDate == "2026-11-26" }
         val unknownCloud26 = plansOn26.single { it.executionMode == "CLOUD_HOSTED" }
         assertEquals("RESULT_UNKNOWN", unknownCloud26.status)
 
         // 5c: Queued local plan on 2026-11-27 -> Cloud explicitly rejects with 400 BAD_REQUEST before persisting -> safely compensates & restores local ARMED plan!
         val targetDate27 = java.time.LocalDate.of(2026, 11, 27)
-        val localQueued27 = repo.createDualEngineBookingPlan(
+        val localQueued27 = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.LOCAL_DEVICE,
             targetDate = targetDate27,
             targetTimeText = "07:00:00",
@@ -889,7 +889,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        val explicitRejectSwitch = repo.createDualEngineBookingPlan(
+        val explicitRejectSwitch = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.CLOUD_HOSTED,
             targetDate = targetDate27,
             targetTimeText = "07:00:00",
@@ -901,7 +901,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals("ARMED", dao.getLibraryBookingPlanById(localQueued27.id)?.status)
 
         // --- Item #6: Stopping an EXECUTING plan stops future retries/rollover (DELEGATION_STOPPED_RESULT_UNKNOWN) and NEVER fakes SCHOOL_CANCELLED ---
-        val stoppedExec = repo.stopInFlightOrQueuedDelegation("plan_local_inflight_25")
+        val stoppedExec = repo.libraryBookingExecutionEngine.stopInFlightOrQueuedDelegation("plan_local_inflight_25")
         assertEquals("DELEGATION_STOPPED_RESULT_UNKNOWN", stoppedExec?.status)
         assertEquals(0, stoppedExec?.remainingDays)
         repo.cloudHttpTransportForTest = null
@@ -960,7 +960,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         campusDao.upsertTerms(listOf(term.toEntity()))
 
         // Item #10: Backfill periods 11 & 12 without overwriting customized period 1!
-        repo.ensureExtendedPeriodTimes11To12IfNeeded()
+        repo.termRepository.ensureExtendedPeriodTimes11To12IfNeeded()
         val upgradedPeriods = campusDao.observePeriodTimes().first().map { it.toDomain() }.associateBy { it.periodNo }
         assertEquals(12, upgradedPeriods.size)
         assertEquals(java.time.LocalTime.of(8, 25), upgradedPeriods[1]?.startLocalTime)
@@ -1004,7 +1004,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         ).single()
         assertEquals(listOf("r_m1", "r_m2"), initialW2.mergedRuleIds)
 
-        repo.saveSingleDayOccurrenceEdit(
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(
             occ = initialW2,
             termId = term.id,
             newStartPeriod = 5,
@@ -1036,7 +1036,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals(0, fakeCanceledDuringActiveEdit.size)
 
         // 9b: Canceling the single-day edited 5-8节 occurrence cancels BOTH r_m1 and r_m2, and restoring brings back full 1-4节!
-        repo.cancelClassOccurrenceOnDate(editedW2List.single(), term.id, "临时停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(editedW2List.single(), term.id, "临时停课")
         val afterCancelW2 = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
             date = tuesdayW2,
             term = term,
@@ -1076,7 +1076,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals(4, restoredW2.single().endPeriod)
 
         // 9c: Full-semester edit of merged 1-4节 to 11-12节 @ 3号教学楼3201 removes residual r_m2 and schedules cleanly at 21:15–22:50!
-        repo.saveUserMergedCourseRuleEdit(
+        repo.timetableRepository.saveUserMergedCourseRuleEdit(
             course = course,
             primaryRule = r1.copy(startPeriod = 11, endPeriod = 12, rawRoom = "3号教学楼3201"),
             mergedRuleIds = restoredW2.single().mergedRuleIds
@@ -1200,15 +1200,15 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
         // Logged-out view sees preserved confirmed evidence locally, and unattributed flow captures null-owner row
         org.junit.Assert.assertTrue(
-            repo.libraryBookingPlansFlow.first().any { it.id == "plan_null_owner_legacy" }
+            repo.libraryBookingPlanRepository.libraryBookingPlansFlow.first().any { it.id == "plan_null_owner_legacy" }
         )
         org.junit.Assert.assertTrue(
-            repo.unattributedLegacyBookingPlansFlow.first().any { it.id == "plan_null_owner_legacy" }
+            repo.libraryBookingPlanRepository.unattributedLegacyBookingPlansFlow.first().any { it.id == "plan_null_owner_legacy" }
         )
 
         // Login Account A (20240001) and seed A's plans (CONFIRMED, NEEDS_RECONFIRMATION, CANCELLED)
-        repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_A",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -1319,8 +1319,8 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // Switch A -> B (cloud_user_B + student 20240002)
-        repo.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_B",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -1334,7 +1334,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             )
         )
         // Null-owner legacy row & Account A's rows MUST be invisible to ordinary Account B UI!
-        val visibleForBInitial = repo.libraryBookingPlansFlow.first()
+        val visibleForBInitial = repo.libraryBookingPlanRepository.libraryBookingPlansFlow.first()
         org.junit.Assert.assertTrue(visibleForBInitial.none { it.id == "plan_null_owner_legacy" })
         org.junit.Assert.assertTrue(visibleForBInitial.none { it.id.startsWith("plan_A_") })
 
@@ -1443,7 +1443,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         }
 
         // Reconfirm ONLY B -> must NOT send A's plans/cancellations, must NOT arm A's NEEDS_RECONFIRMATION row, and must NOT merge into plan_null_owner_legacy!
-        val reconfRes = repo.reconfirmAndRestoreCloudBookingPlans()
+        val reconfRes = repo.syncOrchestrator.reconfirmAndRestoreCloudBookingPlans()
         org.junit.Assert.assertTrue("B reconfirm should succeed: ${reconfRes.exceptionOrNull()}", reconfRes.isSuccess)
         org.junit.Assert.assertFalse("Must NOT send A's cancelled job", lastSyncPostBody.contains("job_A_cancelled_1"))
         org.junit.Assert.assertFalse("Must NOT send A's plan", lastSyncPostBody.contains("plan_A_reconfirm"))
@@ -1460,8 +1460,8 @@ class BookingDispatchExclusiveClaimDaoTest {
         repo.cloudHttpTransportForTest = { method, url, _, _, _ ->
             if (method == "POST" && url.endsWith("/api/v1/sync/snapshot")) {
                 kotlinx.coroutines.runBlocking {
-                    repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
-                    repo.saveVerifiedXpeachCloudAccount(
+                    repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+                    repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
                         cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                             cloudUserId = "cloud_user_A",
                             ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -1480,14 +1480,14 @@ class BookingDispatchExclusiveClaimDaoTest {
                 """{"ok":true,"data":{"auth_version":2,"user":{"cloud_user_id":"cloud_user_B"}}}"""
             }
         }
-        val midSwitchSync = repo.syncWithCampusCloud()
+        val midSwitchSync = repo.syncOrchestrator.syncWithCampusCloud()
         org.junit.Assert.assertTrue("Mid-sync switch must reject stale write", midSwitchSync.isFailure)
         org.junit.Assert.assertTrue(
             dao.getLibraryBookingPlansSnapshot().none { it.cloudJobId == "job_B_late" }
         )
 
         // Verify A -> B -> A: Account A sees its own preserved CONFIRMED & NEEDS_RECONFIRMATION rows intact and never sees B's rows!
-        val visibleBackOnA = repo.libraryBookingPlansFlow.first()
+        val visibleBackOnA = repo.libraryBookingPlanRepository.libraryBookingPlansFlow.first()
         org.junit.Assert.assertTrue(visibleBackOnA.any { it.id == "plan_A_confirmed" && it.externalBookingId == "bk_A_conf_1" })
         org.junit.Assert.assertTrue(visibleBackOnA.any { it.id == "plan_A_unsynced_reconfirm" && it.status == "NEEDS_RECONFIRMATION" })
         org.junit.Assert.assertTrue(visibleBackOnA.none { it.id == "plan_B_reconfirm" })
@@ -1536,14 +1536,14 @@ class BookingDispatchExclusiveClaimDaoTest {
             )
         )
 
-        val stopped = repo.stopInFlightOrQueuedDelegation("plan_race_stop_conf")
+        val stopped = repo.libraryBookingExecutionEngine.stopInFlightOrQueuedDelegation("plan_race_stop_conf")
         assertEquals("Zero live seat cancel calls allowed on stop-delegation!", 0, liveSeatCancelCount)
         assertEquals("DELEGATION_STOPPED_SCHOOL_CONFIRMED", stopped?.status)
         assertEquals(0, stopped?.remainingDays)
         assertEquals("bk_race_991122", stopped?.externalBookingId)
 
         // Even calling legacy cancelDualEngineBookingPlan MUST NEVER call cancelActiveLibrarySeatBooking!
-        repo.cancelDualEngineBookingPlan("plan_race_stop_conf")
+        repo.libraryBookingExecutionEngine.cancelDualEngineBookingPlan("plan_race_stop_conf")
         assertEquals(0, liveSeatCancelCount)
         assertEquals("DELEGATION_STOPPED_SCHOOL_CONFIRMED", dao.getLibraryBookingPlanById("plan_race_stop_conf")?.status)
     }
@@ -1552,8 +1552,8 @@ class BookingDispatchExclusiveClaimDaoTest {
     fun engineSwitchCoordinatesStaleFailedChildWithActiveParent() = runBlocking {
         val repo = buildInMemoryTestRepo("switch_stale_failed_parent")
         val jwtA = testCloudJwt("cloud_user_A")
-        repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_A",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -1630,7 +1630,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         }
 
         val nowMs = java.time.ZonedDateTime.of(2026, 11, 25, 22, 0, 0, 0, java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli()
-        val blockedCreate = repo.createDualEngineBookingPlan(
+        val blockedCreate = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.LOCAL_DEVICE,
             targetDate = java.time.LocalDate.of(2026, 11, 26),
             targetTimeText = "07:00:00",
@@ -1675,7 +1675,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 else -> """{"ok":true,"data":{"id":"job_day2_queued","state":"CANCELLED"}}"""
             }
         }
-        val allowedCreate = repo.createDualEngineBookingPlan(
+        val allowedCreate = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.LOCAL_DEVICE,
             targetDate = java.time.LocalDate.of(2026, 11, 26),
             targetTimeText = "07:00:00",
@@ -1691,8 +1691,8 @@ class BookingDispatchExclusiveClaimDaoTest {
         val repo = buildInMemoryTestRepo("cas_restore_handoff")
         val jwtA = testCloudJwt("cloud_user_A")
         val jwtB = testCloudJwt("cloud_user_B")
-        repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_A",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -1708,7 +1708,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         val nowMs = java.time.ZonedDateTime.of(2026, 11, 25, 22, 0, 0, 0, java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli()
 
         // 6a: User edits/cancels local plan WHILE Cloud creation is pending, then Cloud rejects pre-persist -> user's new decision MUST NOT be overwritten!
-        val local27 = repo.createDualEngineBookingPlan(
+        val local27 = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.LOCAL_DEVICE,
             targetDate = java.time.LocalDate.of(2026, 11, 27),
             targetTimeText = "07:00:00",
@@ -1740,7 +1740,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 """{"ok":false,"error":{"code":"FORBIDDEN","message":"拒绝"}}"""
             }
         }
-        val rejected27 = repo.createDualEngineBookingPlan(
+        val rejected27 = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.CLOUD_HOSTED,
             targetDate = java.time.LocalDate.of(2026, 11, 27),
             targetTimeText = "07:00:00",
@@ -1754,7 +1754,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals("用户主动取消，禁止补偿恢复", after27.lastDiagnosticMessage)
 
         // 6b: User switches account A -> B WHILE Cloud request is pending, then Cloud times out & reconciles SAFE_TO_SWITCH_STOPPED -> MUST NOT restore A's plan under B!
-        val local28 = repo.createDualEngineBookingPlan(
+        val local28 = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.LOCAL_DEVICE,
             targetDate = java.time.LocalDate.of(2026, 11, 28),
             targetTimeText = "07:00:00",
@@ -1777,8 +1777,8 @@ class BookingDispatchExclusiveClaimDaoTest {
                 method == "POST" && url.endsWith("/api/v1/reservation-plans") -> {
                     // User switches A -> B while waiting for Cloud response!
                     kotlinx.coroutines.runBlocking {
-                        repo.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
-                        repo.saveVerifiedXpeachCloudAccount(
+                        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
+                        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
                             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                                 cloudUserId = "cloud_user_B",
                                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -1801,7 +1801,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 else -> """{"ok":false,"error":{"code":"NOT_FOUND","message":"not found"}}"""
             }
         }
-        val switchedMidCloud = repo.createDualEngineBookingPlan(
+        val switchedMidCloud = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.CLOUD_HOSTED,
             targetDate = java.time.LocalDate.of(2026, 11, 28),
             targetTimeText = "07:00:00",
@@ -1856,7 +1856,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         // 8a: Independent Student B (20240002) runs LOCAL_DEVICE FIRE on 2026-11-29 (with no library token so it reaches token check AFTER conflictSameDay!)
         // If A's record falsely blocked B, B would become RESULT_UNKNOWN with "检测到同一学号/账号在同日存在另一笔有效或待核对的预约任务"!
         // Because B is isolated from A, B passes conflictSameDay and fails pre-dispatch as FAILED (no library session), NEVER RESULT_UNKNOWN!
-        repo.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
         dao.upsertLibraryBookingPlan(
             LibraryBookingPlanEntity(
                 id = "plan_fire_B_local",
@@ -1889,7 +1889,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 ownerStudentId = "20240002"
             )
         )
-        val fireResB = repo.advanceBookingPlanStage(
+        val fireResB = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
             planId = "plan_fire_B_local",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE,
             nowEpochMillis = nowMs
@@ -1904,7 +1904,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // 8b: SAME Student (20240001) under a different cloud account (cloud_user_B) runs LOCAL_DEVICE FIRE on 2026-11-29 -> MUST be blocked by conflictSameDay!
-        repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
         dao.upsertLibraryBookingPlan(
             LibraryBookingPlanEntity(
                 id = "plan_fire_same_stu_cross_cloud",
@@ -1937,7 +1937,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 ownerStudentId = "20240001"
             )
         )
-        val fireResSameStu = repo.advanceBookingPlanStage(
+        val fireResSameStu = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
             planId = "plan_fire_same_stu_cross_cloud",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE,
             nowEpochMillis = nowMs
@@ -1986,8 +1986,8 @@ class BookingDispatchExclusiveClaimDaoTest {
         val repo = buildInMemoryTestRepo("same_cloud_stu_switch_p1")
         val jwtC = testCloudJwt("cloud_user_C")
 
-        repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_C",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -2037,7 +2037,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // Switch school student A -> B while keeping Cloud account C unchanged!
-        repo.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
 
         // Seed B's own unsynced plan on 2026-11-30 so we also test same-date A vs B coexistence
         dao.upsertLibraryBookingPlan(
@@ -2160,7 +2160,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             """.trimIndent()
         }
 
-        val syncRes = repo.syncWithCampusCloud()
+        val syncRes = repo.syncOrchestrator.syncWithCampusCloud()
         org.junit.Assert.assertTrue("Sync on C+B should succeed: ${syncRes.exceptionOrNull()}", syncRes.isSuccess)
 
         // 1) A's existing row MUST keep ownerStudentId = "20240001" (NEVER re-attributed to "20240002"!)
@@ -2180,15 +2180,15 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals("20240002", sameDateRowB.ownerStudentId)
         assertEquals("plan_C_stuB_sameDate_local", sameDateRowB.id)
 
-        val visibleWhileB = repo.libraryBookingPlansFlow.first()
+        val visibleWhileB = repo.libraryBookingPlanRepository.libraryBookingPlansFlow.first()
         org.junit.Assert.assertTrue(visibleWhileB.none { it.cloudJobId == jobIdA })
         org.junit.Assert.assertTrue(visibleWhileB.none { it.cloudJobId == "job_C_unknown_legacy" })
         org.junit.Assert.assertTrue(visibleWhileB.none { it.cloudJobId == "job_C_sameDate_A" })
         org.junit.Assert.assertTrue(visibleWhileB.any { it.cloudJobId == "job_C_sameDate_B" })
 
         // 4) Switch back B -> A on same Cloud account C: A sees its preserved jobs ("job_C_stuA_01" & "job_C_sameDate_A") intact!
-        repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
-        val visibleBackOnA = repo.libraryBookingPlansFlow.first()
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+        val visibleBackOnA = repo.libraryBookingPlanRepository.libraryBookingPlansFlow.first()
         org.junit.Assert.assertTrue(visibleBackOnA.any { it.cloudJobId == jobIdA && it.externalBookingId == "bk_C_A_01" })
         org.junit.Assert.assertTrue(visibleBackOnA.any { it.cloudJobId == "job_C_sameDate_A" && it.externalBookingId == "bk_sameDate_A" })
         org.junit.Assert.assertTrue(visibleBackOnA.none { it.cloudJobId == "job_C_sameDate_B" })
@@ -2252,7 +2252,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         ).single()
         assertEquals(listOf("r_s1", "r_s2"), mergedW2.mergedRuleIds)
 
-        repo.saveUserMergedCourseRuleEdit(
+        repo.timetableRepository.saveUserMergedCourseRuleEdit(
             course = c1,
             primaryRule = r1.copy(startPeriod = 1, endPeriod = 4, weeks = (1..8).toSet()),
             mergedRuleIds = mergedW2.mergedRuleIds
@@ -2289,7 +2289,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         ).single()
         assertEquals(listOf("r_p1", "r_p2"), mergedW6.mergedRuleIds)
 
-        repo.saveUserMergedCourseRuleEdit(
+        repo.timetableRepository.saveUserMergedCourseRuleEdit(
             course = c2,
             primaryRule = rp1.copy(weekday = java.time.DayOfWeek.THURSDAY, startPeriod = 1, endPeriod = 4, weeks = (1..8).toSet()),
             mergedRuleIds = mergedW6.mergedRuleIds
@@ -2318,7 +2318,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals(listOf("r_c1", "r_c2"), initialChainW2.mergedRuleIds)
 
         // Step 1: Single-day edit W2 to 5-8节
-        repo.saveSingleDayOccurrenceEdit(initialChainW2, term.id, 5, 8, "5号教学楼5201")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(initialChainW2, term.id, 5, 8, "5号教学楼5201")
         val afterSingleEditW2 = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
             w2Tue,
             term,
@@ -2334,7 +2334,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // Step 2: Re-edit single-day W2 to 7-8节 -> still retains [r_c1, r_c2]!
-        repo.saveSingleDayOccurrenceEdit(afterSingleEditW2, term.id, 7, 8, "5号教学楼5202")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(afterSingleEditW2, term.id, 7, 8, "5号教学楼5202")
         val afterSecondSingleEditW2 = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
             w2Tue,
             term,
@@ -2346,7 +2346,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals(listOf("r_c1", "r_c2"), afterSecondSingleEditW2.mergedRuleIds)
 
         // Step 3: From that single-day-edited W2 occurrence, user performs FULL-SEMESTER edit to 11-12节 -> W3 MUST ONLY have 11-12节 (zero old r_c2 3-4节)!
-        repo.saveUserMergedCourseRuleEdit(
+        repo.timetableRepository.saveUserMergedCourseRuleEdit(
             course = c3,
             primaryRule = rc1.copy(startPeriod = 11, endPeriod = 12, rawRoom = "3号教学楼3201"),
             mergedRuleIds = afterSecondSingleEditW2.mergedRuleIds
@@ -2372,7 +2372,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         val initDelW2 = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
             w2Tue, term, listOf(c4), campusDao.getRulesSnapshot().map { it.toDomain() }, periodTimes
         ).single()
-        repo.saveSingleDayOccurrenceEdit(initDelW2, term.id, 5, 8, "5号教学楼5201")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(initDelW2, term.id, 5, 8, "5号教学楼5201")
         val singleEditedForDel = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
             w2Tue,
             term,
@@ -2381,7 +2381,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             periodTimes,
             occurrenceOverrides = campusDao.getOccurrenceOverridesSnapshot().map { it.toDomain() }
         ).single()
-        repo.deleteCourseScheduleRules(singleEditedForDel.mergedRuleIds)
+        repo.timetableRepository.deleteCourseScheduleRules(singleEditedForDel.mergedRuleIds)
         assertEquals(
             0,
             campusDao.getRulesSnapshot().count { it.courseId == c4.id }
@@ -2397,8 +2397,8 @@ class BookingDispatchExclusiveClaimDaoTest {
             dao.getLibraryBookingPlansSnapshot().forEach { dao.deleteLibraryBookingPlan(it.id) }
             val repo = buildInMemoryTestRepo("multi_job_1to1_$orderIdx")
             val jwt = testCloudJwt("cloud_user_same")
-            repo.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
-            repo.saveVerifiedXpeachCloudAccount(
+            repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
+            repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
                 cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                     cloudUserId = "cloud_user_same",
                     ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -2602,7 +2602,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             }
 
             // First sync
-            val sync1 = repo.syncWithCampusCloud()
+            val sync1 = repo.syncOrchestrator.syncWithCampusCloud()
             org.junit.Assert.assertTrue("Sync 1 (reverse=$reverseOrder) failed: ${sync1.exceptionOrNull()}", sync1.isSuccess)
 
             val snapAfter1 = dao.getLibraryBookingPlansSnapshot()
@@ -2622,7 +2622,7 @@ class BookingDispatchExclusiveClaimDaoTest {
 
             // Repeated sync idempotency: row IDs and total count remain identical!
             val idsAfter1 = snapAfter1.map { it.id to it.cloudJobId }.toSet()
-            val sync2 = repo.syncWithCampusCloud()
+            val sync2 = repo.syncOrchestrator.syncWithCampusCloud()
             org.junit.Assert.assertTrue(sync2.isSuccess)
             val snapAfter2 = dao.getLibraryBookingPlansSnapshot()
             assertEquals(idsAfter1, snapAfter2.map { it.id to it.cloudJobId }.toSet())
@@ -2641,7 +2641,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         campusDao.upsertBuildingAliases(allAliases.map { it.toEntity() })
 
         // 1) Dormitory zone ("b_dorm_ef") MUST remain FUZZY_NEEDS_CONFIRMATION even if confirmBuildingAliasForRoom is invoked!
-        repo.confirmBuildingAliasForRoom("莲花街校区 学生宿舍F01 W111", "b_dorm_ef")
+        repo.timetableRepository.confirmBuildingAliasForRoom("莲花街校区 学生宿舍F01 W111", "b_dorm_ef")
         val afterDormConfirm = cn.edu.haut.campus.core.domain.ClassroomBuildingResolver.resolve(
             rawRoom = "莲花街校区 学生宿舍F01 W111",
             buildings = allBuildings,
@@ -2675,7 +2675,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         org.junit.Assert.assertTrue("Building b_t38 outside shortlist MUST be selectable", fuzzyOptions.orderedChoices.any { it.id == "b_t38" })
         org.junit.Assert.assertTrue("Cross-campus Songshanlu buildings MUST NOT appear in Lianhuajie options", fuzzyOptions.orderedChoices.none { it.campusId == "songshanlu" })
 
-        repo.confirmBuildingAliasForRoom("A座204", "b_t9", "lianhuajie")
+        repo.timetableRepository.confirmBuildingAliasForRoom("A座204", "b_t9", "lianhuajie")
         val afterCorrectToT9 = cn.edu.haut.campus.core.domain.ClassroomBuildingResolver.resolve(
             rawRoom = "A座204",
             buildings = allBuildings,
@@ -2702,7 +2702,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         org.junit.Assert.assertTrue(unresolvedOptions.orderedChoices.none { it.id == "b_ss_t1" })
 
         // Cross-campus confirm attempt MUST be ignored
-        repo.confirmBuildingAliasForRoom("未知专教B302", "b_ss_t1", "lianhuajie")
+        repo.timetableRepository.confirmBuildingAliasForRoom("未知专教B302", "b_ss_t1", "lianhuajie")
         val afterBlockedCrossConfirm = cn.edu.haut.campus.core.domain.ClassroomBuildingResolver.resolve(
             rawRoom = "未知专教B302",
             buildings = allBuildings,
@@ -2712,7 +2712,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals(cn.edu.haut.campus.core.model.BuildingMatchStatus.UNRESOLVED, afterBlockedCrossConfirm.status)
 
         // Valid same-campus confirm outside top-4 ("b_t38") succeeds!
-        repo.confirmBuildingAliasForRoom("未知专教B302", "b_t38", "lianhuajie")
+        repo.timetableRepository.confirmBuildingAliasForRoom("未知专教B302", "b_t38", "lianhuajie")
         val afterValidUnresolvedConfirm = cn.edu.haut.campus.core.domain.ClassroomBuildingResolver.resolve(
             rawRoom = "未知专教B302",
             buildings = allBuildings,
@@ -2768,7 +2768,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         val w8Tue = java.time.LocalDate.of(2026, 10, 20) // Week 8 Tue (unrelated override on B)
 
         // Seed an unrelated single-day override on rule B on Week 8 so we assert unrelated overrides are never lost!
-        repo.saveOccurrenceOverride(
+        repo.timetableRepository.saveOccurrenceOverride(
             cn.edu.haut.campus.core.model.OccurrenceOverride(
                 id = "ov_unrelated_B_w8",
                 termId = term.id,
@@ -2793,7 +2793,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             occurrenceOverrides = campusDao.getOccurrenceOverridesSnapshot().map { it.toDomain() }
         ).single()
         assertEquals(listOf("rule_A_1_16", "rule_B_5_16"), w6Initial.mergedRuleIds)
-        repo.saveSingleDayOccurrenceEdit(w6Initial, term.id, 5, 8, "5号教学楼5201")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(w6Initial, term.id, 5, 8, "5号教学楼5201")
 
         // Same-day repeat edit on Week 6 card still preserves [A, B]
         val w6EditedOnce = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
@@ -2805,7 +2805,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             occurrenceOverrides = campusDao.getOccurrenceOverridesSnapshot().map { it.toDomain() }
         ).single()
         assertEquals(listOf("rule_A_1_16", "rule_B_5_16"), w6EditedOnce.mergedRuleIds)
-        repo.saveSingleDayOccurrenceEdit(w6EditedOnce, term.id, 7, 8, "5号教学楼5202")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(w6EditedOnce, term.id, 7, 8, "5号教学楼5202")
 
         // Step 2 (Path A — Edit only A from Week 2): Switch to Week 2, where card has ONLY A (mergedRuleIds = [rule_A_1_16]), and edit A's classroom full-semester!
         val w2Card = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
@@ -2818,7 +2818,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         ).single()
         assertEquals(listOf("rule_A_1_16"), w2Card.mergedRuleIds)
 
-        repo.saveUserMergedCourseRuleEdit(
+        repo.timetableRepository.saveUserMergedCourseRuleEdit(
             course = course,
             primaryRule = ruleA.copy(rawRoom = "4号教学楼4205"),
             mergedRuleIds = w2Card.mergedRuleIds,
@@ -2826,7 +2826,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // Also verify master-rule edit (saveUserCourseEdit with contextDate = null) on ruleA preserves ruleB!
-        repo.saveUserCourseEdit(
+        repo.timetableRepository.saveUserCourseEdit(
             course = course,
             rule = ruleA.copy(rawRoom = "4号教学楼4205")
         )
@@ -2850,7 +2850,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals("Week 7 must have A(1-2 @ 4205) and B(3-4 @ 4102)", 2, w7Occs.size)
 
         // Step 3 (Path B — Delete only A from Week 2): Deleting w2Card ([rule_A_1_16], contextDate = w2Tue) MUST delete ONLY A, preserving B (Weeks 5..16) and B's Week 8 override!
-        repo.deleteCourseScheduleRules(w2Card.mergedRuleIds, contextDate = w2Tue)
+        repo.timetableRepository.deleteCourseScheduleRules(w2Card.mergedRuleIds, contextDate = w2Tue)
         org.junit.Assert.assertNull(campusDao.getRulesSnapshot().firstOrNull { it.id == "rule_A_1_16" })
         val bAfterWeek2Delete = campusDao.getRulesSnapshot().firstOrNull { it.id == "rule_B_5_16" }?.toDomain()
         org.junit.Assert.assertNotNull("Deleting standalone A on Week 2 MUST NOT delete companion rule B!", bAfterWeek2Delete)
@@ -2879,7 +2879,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         campusDao.deleteOccurrenceOverridesByRuleId("rule_B_5_16")
         campusDao.upsertRules(listOf(ruleA2.toEntity(), ruleB2.toEntity()))
         val w15Tue = java.time.LocalDate.of(2026, 12, 8) // Week 15 (standalone B2 outside A2's 1..12!)
-        repo.saveOccurrenceOverride(
+        repo.timetableRepository.saveOccurrenceOverride(
             cn.edu.haut.campus.core.model.OccurrenceOverride(
                 id = "ov_B2_w15",
                 termId = term.id,
@@ -2902,7 +2902,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             occurrenceOverrides = campusDao.getOccurrenceOverridesSnapshot().map { it.toDomain() }
         ).single()
         assertEquals(listOf("rule_A2_1_12", "rule_B2_5_16"), w6MergedA2B2.mergedRuleIds)
-        repo.saveSingleDayOccurrenceEdit(w6MergedA2B2, term.id, 5, 8, "5号教学楼5201")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(w6MergedA2B2, term.id, 5, 8, "5号教学楼5201")
 
         val w6SingleEditedCard = cn.edu.haut.campus.core.domain.ScheduleEngine.resolveOccurrencesForDate(
             date = w6Tue,
@@ -2915,7 +2915,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         assertEquals(listOf("rule_A2_1_12", "rule_B2_5_16"), w6SingleEditedCard.mergedRuleIds)
 
         // Continue full-semester edit FROM Week 6 card (shortening weeks to 1..8, 11-12节, contextDate = w6Tue):
-        repo.saveUserMergedCourseRuleEdit(
+        repo.timetableRepository.saveUserMergedCourseRuleEdit(
             course = course,
             primaryRule = ruleA2.copy(startPeriod = 11, endPeriod = 12, weeks = (1..8).toSet(), rawRoom = "3号教学楼3201"),
             mergedRuleIds = w6SingleEditedCard.mergedRuleIds,
@@ -2957,9 +2957,9 @@ class BookingDispatchExclusiveClaimDaoTest {
             rules = listOf(ruleA3, ruleB3),
             periodTimes = periodTimes
         ).single()
-        repo.saveSingleDayOccurrenceEdit(w6ForDel, term.id, 5, 8, "5号教学楼5201")
+        repo.timetableRepository.saveSingleDayOccurrenceEdit(w6ForDel, term.id, 5, 8, "5号教学楼5201")
         // Even if only primary ID is passed alongside contextDate = w6Tue, w6Tue's absorbed companion rule_B3 IS included and deleted!
-        repo.deleteCourseScheduleRules(listOf("rule_A3"), contextDate = w6Tue)
+        repo.timetableRepository.deleteCourseScheduleRules(listOf("rule_A3"), contextDate = w6Tue)
         org.junit.Assert.assertNull(campusDao.getRulesSnapshot().firstOrNull { it.id == "rule_A3" })
         org.junit.Assert.assertNull(campusDao.getRulesSnapshot().firstOrNull { it.id == "rule_B3" })
     }
@@ -2973,7 +2973,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             .encodeToString("""{"sub":"cloud_user_topup","exp":4102444800}""".toByteArray())
         val jwt = "ctseal1:$header.$payload.sig"
 
-        repo.saveAuthorizedSyncCredentials("20240088", "pw_88", "2026", "3")
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240088", "pw_88", "2026", "3")
         var walletQueried = 0
         repo.cloudHttpTransportForTest = { method, url, _, _, _ ->
             when {
@@ -2997,7 +2997,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         }
 
         // Initial local binding has cached balance = 0L (e.g. before user topped up on XPeach SSO)
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_topup",
                 ssoIssuer = "https://sso.xpeach.codes",
@@ -3016,7 +3016,7 @@ class BookingDispatchExclusiveClaimDaoTest {
 
         val nowCreateMs = java.time.ZonedDateTime.of(2026, 11, 14, 20, 0, 0, 0, java.time.ZoneId.of("Asia/Shanghai"))
             .toInstant().toEpochMilli()
-        val created = repo.createDualEngineBookingPlan(
+        val created = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.CLOUD_HOSTED,
             targetDate = java.time.LocalDate.of(2026, 11, 15),
             targetTimeText = "07:00:00",
@@ -3038,7 +3038,7 @@ class BookingDispatchExclusiveClaimDaoTest {
     fun cloudPlanPriceDrift409SurfacesReconfirmExceptionAndRestoresLocalPlan() = runBlocking {
         val repo = buildInMemoryTestRepo("price_drift_reconfirm")
         val jwtA = testCloudJwt("cloud_user_A")
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = "cloud_user_A",
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -3055,7 +3055,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             .toInstant().toEpochMilli()
 
         // 先存在一条同日本机排队计划：云端创建走"先原子停止本机→提交→失败补偿恢复"交接路径
-        val localPlan = repo.createDualEngineBookingPlan(
+        val localPlan = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.LOCAL_DEVICE,
             targetDate = java.time.LocalDate.of(2026, 11, 26),
             targetTimeText = "07:00:00",
@@ -3081,7 +3081,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             }
         }
 
-        val driftCreate = repo.createDualEngineBookingPlan(
+        val driftCreate = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.CLOUD_HOSTED,
             targetDate = java.time.LocalDate.of(2026, 11, 26),
             targetTimeText = "07:00:00",
@@ -3125,7 +3125,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         balanceMicropeach: Long = 50_000L,
         accessToken: String? = null
     ) = runBlocking {
-        repo.saveVerifiedXpeachCloudAccount(
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
                 cloudUserId = cloudUserId,
                 ssoIssuer = "https://auth.yellowpeachxgp.com",
@@ -3183,7 +3183,7 @@ class BookingDispatchExclusiveClaimDaoTest {
     fun `云端确定未提交时恢复原本机计划且不进入撤回原云计划的流程`() = runBlocking {
         val repo = buildInMemoryTestRepo("uncommitted_create")
         saveTestCloudAccount(repo, "cloud_user_A")
-        val local = repo.createDualEngineBookingPlan(
+        val local = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.LOCAL_DEVICE,
             targetDate = java.time.LocalDate.of(2026, 11, 26), targetTimeText = "07:00:00",
             preferredAreaName = "五层中区", preferredSeatLabel = "05桌 A座", nowEpochMillis = testNowMs
@@ -3201,7 +3201,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         }
         val result = createCloudPlan(repo, atMs = testNowMs + 1000L)
         org.junit.Assert.assertTrue(result.isFailure)
-        val plans = repo.getAllLibraryBookingPlansForAuditSnapshot()
+        val plans = repo.libraryBookingPlanRepository.getAllLibraryBookingPlansForAuditSnapshot()
         assertEquals(1, plans.size)
         org.junit.Assert.assertTrue(plans.single().status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK"))
         assertEquals(local.id, plans.single().id)
@@ -3214,7 +3214,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         acceptedPriceMicropeach: Long? = null,
         seat: String = "05桌 A座",
         atMs: Long
-    ) = repo.createDualEngineBookingPlan(
+    ) = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
         executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.CLOUD_HOSTED,
         targetDate = java.time.LocalDate.of(2026, 11, 26),
         targetTimeText = "07:00:00",
@@ -3222,7 +3222,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         preferredSeatLabel = seat,
         acceptedPriceMicropeach = acceptedPriceMicropeach,
         nowEpochMillis = atMs,
-        expectedIdentity = repo.snapshotBookingSubmissionIdentity()
+        expectedIdentity = repo.libraryBookingPlanRepository.snapshotBookingSubmissionIdentity()
     )
 
     @Test
@@ -3232,7 +3232,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         saveTestCloudAccount(repo, "cloud_user_A")
 
         // 先存在一条同日本机排队计划：云端创建走「先原子停止本机→提交→失败补偿恢复」交接路径
-        val localPlan = repo.createDualEngineBookingPlan(
+        val localPlan = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.LOCAL_DEVICE,
             targetDate = java.time.LocalDate.of(2026, 11, 26),
             targetTimeText = "07:00:00",
@@ -3309,7 +3309,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         val repo = buildInMemoryTestRepo("price_second_drift")
         saveTestCloudAccount(repo, "cloud_user_A")
 
-        val localPlan = repo.createDualEngineBookingPlan(
+        val localPlan = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
             executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.LOCAL_DEVICE,
             targetDate = java.time.LocalDate.of(2026, 11, 26),
             targetTimeText = "07:00:00",
@@ -3571,7 +3571,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             }
         }
 
-        val syncRes = repo.syncWithCampusCloud()
+        val syncRes = repo.syncOrchestrator.syncWithCampusCloud()
         org.junit.Assert.assertTrue("sync must succeed: ${syncRes.exceptionOrNull()}", syncRes.isSuccess)
         val merged = dao.getLibraryBookingPlanById(created.id)!!
         assertEquals(
@@ -3660,7 +3660,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
         // 已验证 base：快照必须沿用它发起 refresh（绝不回落默认网关）
         val verifiedBase = "https://mirror-r5a.example.com"
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = verifiedBase)
         )
 
@@ -3698,10 +3698,10 @@ class BookingDispatchExclusiveClaimDaoTest {
             createCloudPlan(repo, atMs = testNowMs + 1_000L)
         }
         kotlinx.coroutines.withTimeout(10_000) { refreshEntered.await() }
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = "https://mirror-r5b.example.com")
         )
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = verifiedBase)
         )
         releaseRefresh.complete(Unit)
@@ -3732,7 +3732,7 @@ class BookingDispatchExclusiveClaimDaoTest {
     fun `自动同步刷新登录必须使用已配置的云地址`() = runBlocking {
         val repo = buildInMemoryTestRepo("sync_refresh_configured_base")
         val expectedBase = "https://isolated-cloud.example.com"
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = expectedBase)
         )
         val refreshUrls = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -3748,7 +3748,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             }
         }
         saveTestCloudAccount(repo, "cloud_user_A", accessToken = expiredTestCloudJwt("cloud_user_A"))
-        val result = repo.syncWithCampusCloud()
+        val result = repo.syncOrchestrator.syncWithCampusCloud()
         org.junit.Assert.assertTrue("隔离同步应成功：${result.exceptionOrNull()}", result.isSuccess)
         org.junit.Assert.assertTrue("必须实际触发登录刷新", refreshUrls.isNotEmpty())
         org.junit.Assert.assertTrue("不能把刷新凭据发往默认云地址：$refreshUrls",
@@ -3764,7 +3764,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         }
         backgroundScope.coroutineContext[kotlinx.coroutines.Job]!!.cancelAndJoin()
         val originalBase = "https://cloud-original.example.com"
-        repo.updateNetworkProxyConfig(cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = originalBase))
+        repo.campusServicesRepository.updateNetworkProxyConfig(cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = originalBase))
         saveTestCloudAccount(repo, "cloud_user_A")
         var syncPosts = 0
         var refreshCalls = 0
@@ -3776,14 +3776,14 @@ class BookingDispatchExclusiveClaimDaoTest {
                 }
                 method == "POST" && url.endsWith("/api/v1/sync/snapshot") -> {
                     syncPosts++
-                    runBlocking { repo.updateNetworkProxyConfig(
+                    runBlocking { repo.campusServicesRepository.updateNetworkProxyConfig(
                         cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = "https://cloud-next.example.com")) }
                     """{"ok":false,"error":{"code":"UNAUTHORIZED","message":"隔离测试会话过期"}}"""
                 }
                 else -> """{"ok":true,"data":{"auth_version":1,"user":{"cloud_user_id":"cloud_user_A"},"school_bindings":[],"consents":[]}}"""
             }
         }
-        org.junit.Assert.assertTrue(repo.syncWithCampusCloud().isFailure)
+        org.junit.Assert.assertTrue(repo.syncOrchestrator.syncWithCampusCloud().isFailure)
         assertEquals("换址后旧同步不得进入新会话的刷新", 0, refreshCalls)
         assertEquals("不能携新会话令牌重发旧地址请求", 1, syncPosts)
     }
