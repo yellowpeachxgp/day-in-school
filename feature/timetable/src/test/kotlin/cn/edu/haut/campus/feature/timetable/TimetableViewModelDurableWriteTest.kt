@@ -343,21 +343,21 @@ class TimetableViewModelDurableWriteTest {
             assertEquals("13:30", rule.customStartTimeIso)
             assertEquals("16:30", rule.customEndTimeIso)
 
-            val staleToken = "stale-matrix-operation"
+            val staleOperationKey = "stale-matrix-operation"
             viewModel.onAction(
                 TimetableUiAction.SchedulePracticalCourseMatrix(
                     unscheduled = uiModel,
                     occurrences = listOf(OccurrenceRule(DayOfWeek.FRIDAY, 1, 2, setOf(14), "合成旧表单")),
-                    writeToken = staleToken
+                    writeToken = staleOperationKey
                 )
             )
             withTimeout(2_000) {
-                while (!viewModel.uiState.value.writeCompletions.containsKey(staleToken)) yield()
+                while (!viewModel.uiState.value.writeCompletions.containsKey(staleOperationKey)) yield()
                 while (viewModel.uiState.value.unscheduledCourses.isNotEmpty()) yield()
             }
             assertEquals(
                 PracticalCourseSchedulingConflictException.MESSAGE,
-                viewModel.uiState.value.writeCompletions.getValue(staleToken).errorMessage
+                viewModel.uiState.value.writeCompletions.getValue(staleOperationKey).errorMessage
             )
             assertEquals(listOf(rule), fixture.dao.getRulesSnapshot())
         } finally {
