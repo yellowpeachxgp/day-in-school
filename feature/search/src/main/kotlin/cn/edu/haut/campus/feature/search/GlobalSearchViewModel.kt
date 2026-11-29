@@ -36,7 +36,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -67,6 +69,7 @@ class GlobalSearchViewModel(
     val effects = mutableEffects.asSharedFlow()
 
     private var searchJob: Job? = null
+    private var activeQuery: SearchQuery? = null
     private var historyJob: Job? = null
     private var revertJob: Job? = null
     private val indexMutex = Mutex()
@@ -131,22 +134,28 @@ class GlobalSearchViewModel(
 
     private fun scheduleSearch(debounce: Boolean) {
         searchJob?.cancel()
+        // 查询或筛选改变时立即作废旧游标，包括防抖等待期间。
+        activeQuery = null
+        mutableState.update { it.copy(nextOffset = null, loadingMore = false) }
         searchJob = viewModelScope.launch {
             if (debounce) delay(SEARCH_DEBOUNCE_MS)
-            performSearch(reset = true)
+            performSearch()
         }
     }
 
     private fun loadMore() {
         val state = mutableState.value
         val offset = state.nextOffset ?: return
+        val query = activeQuery ?: return
         if (state.loadingMore || state.searching) return
         searchJob?.cancel()
-        searchJob = viewModelScope.launch { performSearch(reset = false, offset = offset) }
+        searchJob = viewModelScope.launch { performSearch(query.copy(offset = offset)) }
     }
 
-    private suspend fun performSearch(reset: Boolean, offset: Int = 0) {
-        val text = mutableState.value.query.trim()
+    private suspend fun performSearch(continuation: SearchQuery? = null) {
+        val reset = continuation == null
+        val state = mutableState.value
+        val text = state.query.trim()
         if (text.isBlank()) {
             mutableState.update {
                 it.copy(
@@ -170,15 +179,18 @@ class GlobalSearchViewModel(
             )
         }
         try {
+            // 相对时间筛选沿用第一页的时间边界，翻页期间不会随时钟移动。
+            val query = continuation ?: buildQuery(state, text)
             indexBackfillComplete.await()
             val (page, incoming) = withContext(workDispatcher) {
                 val queried = indexMutex.withLock {
-                    campusSearch.query(scope, buildQuery(text = text, offset = offset))
+                    campusSearch.query(scope, query)
                 }
                 queried to queried.hits.map { hit -> hit.toUi() }
             }
+            currentCoroutineContext().ensureActive()
+            activeQuery = query
             mutableState.update { current ->
-                if (current.query.trim() != text) return@update current
                 val merged = if (reset) {
                     incoming
                 } else {
@@ -222,8 +234,7 @@ class GlobalSearchViewModel(
         }
     }
 
-    private fun buildQuery(text: String, offset: Int): SearchQuery {
-        val state = mutableState.value
+    private fun buildQuery(state: GlobalSearchUiState, text: String): SearchQuery {
         val now = clock.instant()
         val (atFrom, atToExclusive) = when (state.timeFilter) {
             SearchTimeFilter.ALL -> null to null
@@ -236,7 +247,6 @@ class GlobalSearchViewModel(
             text = text,
             types = state.typeFilter.types,
             limit = PAGE_SIZE,
-            offset = offset,
             termId = state.termInput.trim().ifBlank { null },
             atFrom = atFrom,
             atToExclusive = atToExclusive,

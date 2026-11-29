@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -80,71 +84,70 @@ fun GlobalSearchScreen(
                 )
             },
         )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            XPeachSearchField(
-                value = state.query,
-                onValueChange = { onAction(GlobalSearchUiAction.QueryChanged(it)) },
-                placeholder = "搜索课程、考试、资料、日程：高数 / 离散 / W111",
-                onSearch = { onAction(GlobalSearchUiAction.SearchSubmitted) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            FilterSection(state, onAction)
-            if (state.status != GlobalSearchStatus.STALE) {
-                state.notice?.let {
-                    XPeachFeedbackBanner(message = it, tone = XPeachFeedbackTone.INFO)
-                }
-            }
-            if (state.status == GlobalSearchStatus.PARTIAL) {
-                XPeachFeedbackBanner(
-                    message = state.errorMessage ?: "部分 Vault 能力不可用，搜索结果可能不完整",
-                    tone = XPeachFeedbackTone.WARNING,
+            item(key = "query") {
+                XPeachSearchField(
+                    value = state.query,
+                    onValueChange = { onAction(GlobalSearchUiAction.QueryChanged(it)) },
+                    placeholder = "搜索课程、考试、资料、日程：高数 / 离散 / W111",
+                    onSearch = { onAction(GlobalSearchUiAction.SearchSubmitted) },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (state.status == GlobalSearchStatus.STALE) {
-                XPeachFeedbackBanner(
-                    message = state.notice ?: "索引可能不是最新；以实体原文和 journal 为准",
-                    tone = XPeachFeedbackTone.WARNING,
-                )
+            item(key = "filters") { FilterSection(state, onAction) }
+            val notice = state.notice
+            if (state.status != GlobalSearchStatus.STALE && notice != null) {
+                item { XPeachFeedbackBanner(message = notice, tone = XPeachFeedbackTone.INFO) }
             }
             when {
-                state.status == GlobalSearchStatus.LOADING && state.results.isEmpty() -> LoadingBlock()
-                state.status == GlobalSearchStatus.EMPTY -> EmptyBlock(state.query)
-                state.status == GlobalSearchStatus.ERROR_RETRYABLE -> StateMessageBlock(
-                    title = "搜索暂时失败",
-                    message = state.errorMessage ?: "本机索引暂时不可用，可以重试。",
-                    actionLabel = "重试",
-                    onClick = { onAction(GlobalSearchUiAction.RetryClicked) },
-                )
-                state.status == GlobalSearchStatus.ERROR_TERMINAL -> StateMessageBlock(
-                    title = "无法执行这次搜索",
-                    message = state.errorMessage ?: "查询或索引状态不可恢复。",
-                )
-                state.status == GlobalSearchStatus.NEEDS_LOGIN -> StateMessageBlock(
-                    title = "需要选择学校身份",
-                    message = state.errorMessage ?: "全局搜索按学校账号与 Profile 隔离；本地数据不会上传。",
-                )
-                state.status == GlobalSearchStatus.NEEDS_PERMISSION -> StateMessageBlock(
-                    title = "需要本机数据权限",
-                    message = state.errorMessage ?: "没有授权时不会读取课程资料原文或系统文件。",
-                )
-                state.status == GlobalSearchStatus.UNSUPPORTED -> StateMessageBlock(
-                    title = "当前 Vault 不支持搜索",
-                    message = state.errorMessage ?: "FTS 或 journal 尚未装配。",
-                )
+                state.status == GlobalSearchStatus.LOADING && state.results.isEmpty() -> item { LoadingBlock() }
+                state.status == GlobalSearchStatus.EMPTY -> item { EmptyBlock(state.query) }
+                state.status == GlobalSearchStatus.ERROR_RETRYABLE -> item {
+                    StateMessageBlock(
+                        title = "搜索暂时失败",
+                        message = state.errorMessage ?: "本机索引暂时不可用，可以重试。",
+                        actionLabel = "重试",
+                        onClick = { onAction(GlobalSearchUiAction.RetryClicked) },
+                    )
+                }
+                state.status == GlobalSearchStatus.ERROR_TERMINAL -> item {
+                    StateMessageBlock(
+                        title = "无法执行这次搜索",
+                        message = state.errorMessage ?: "查询或索引状态不可恢复。",
+                    )
+                }
+                state.status == GlobalSearchStatus.NEEDS_LOGIN -> item {
+                    StateMessageBlock(
+                        title = "需要选择学校身份",
+                        message = state.errorMessage ?: "全局搜索按学校账号与 Profile 隔离；本地数据不会上传。",
+                    )
+                }
+                state.status == GlobalSearchStatus.NEEDS_PERMISSION -> item {
+                    StateMessageBlock(
+                        title = "需要本机数据权限",
+                        message = state.errorMessage ?: "没有授权时不会读取课程资料原文或系统文件。",
+                    )
+                }
+                state.status == GlobalSearchStatus.UNSUPPORTED -> item {
+                    StateMessageBlock(
+                        title = "当前 Vault 不支持搜索",
+                        message = state.errorMessage ?: "FTS 或 journal 尚未装配。",
+                    )
+                }
                 else -> ResultsSection(state, onAction)
             }
-            Text(
-                text = "搜索与历史都只读取本机 Vault；索引正文、快照和 journal 均随个人数据擦除链路清除。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 16.dp),
-            )
+            item {
+                Text(
+                    text = "搜索与历史都只读取本机 Vault；索引正文、快照和 journal 均随个人数据擦除链路清除。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 16.dp),
+                )
+            }
         }
     }
 
@@ -225,41 +228,56 @@ private fun FilterSection(
     }
 }
 
-@Composable
-private fun ResultsSection(
+private fun LazyListScope.ResultsSection(
     state: GlobalSearchUiState,
     onAction: (GlobalSearchUiAction) -> Unit,
 ) {
+    if (state.status == GlobalSearchStatus.PARTIAL || state.status == GlobalSearchStatus.STALE) {
+        item {
+            XPeachFeedbackBanner(
+                message = if (state.status == GlobalSearchStatus.PARTIAL) {
+                    state.errorMessage ?: "部分 Vault 能力不可用，搜索结果可能不完整"
+                } else {
+                    state.notice ?: "索引可能不是最新；以实体原文和 journal 为准"
+                },
+                tone = XPeachFeedbackTone.WARNING,
+            )
+        }
+    }
     if (state.results.isEmpty()) {
-        if (state.searching) LoadingBlock() else EmptyBlock(state.query)
+        item { if (state.searching) LoadingBlock() else EmptyBlock(state.query) }
         return
     }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "结果 " + state.results.size + " / " + state.totalCount,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        if (state.searching) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(modifier = Modifier.height(16.dp).width(16.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(6.dp))
-                Text("搜索中", style = MaterialTheme.typography.labelSmall)
+    item(key = "result-count") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "结果 " + state.results.size + " / " + state.totalCount,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (state.searching) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.height(16.dp).width(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("搜索中", style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
     }
-    state.results.forEach { hit -> SearchHitCard(hit, onAction) }
-    state.nextOffset?.let {
-        OutlinedButton(
-            onClick = { onAction(GlobalSearchUiAction.LoadMoreClicked) },
-            enabled = !state.loadingMore,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(if (state.loadingMore) "正在加载…" else "加载更多")
+    items(state.results, key = { it.key }) { hit -> SearchHitCard(hit, onAction) }
+    if (state.nextOffset != null) {
+        item(key = "load-more") {
+            OutlinedButton(
+                onClick = { onAction(GlobalSearchUiAction.LoadMoreClicked) },
+                enabled = !state.loadingMore,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (state.loadingMore) "正在加载…" else "加载更多")
+            }
         }
     }
 }

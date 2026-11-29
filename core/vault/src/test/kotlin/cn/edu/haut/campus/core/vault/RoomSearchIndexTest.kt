@@ -307,7 +307,7 @@ class RoomSearchIndexTest {
             offset = next
             assertTrue(pages <= 10)
         }
-        assertEquals(521, seen.size)
+        assertEquals(listOf("title-target") + (519 downTo 0).map { "body-target-" + it }, seen.toList())
     }
 
     @Test

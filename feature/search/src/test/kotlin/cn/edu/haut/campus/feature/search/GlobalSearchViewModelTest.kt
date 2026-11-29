@@ -28,6 +28,7 @@ import cn.edu.haut.campus.feature.search.state.SearchTimeFilter
 import cn.edu.haut.campus.feature.search.state.SearchTypeFilter
 import java.time.Clock
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -148,24 +149,67 @@ class GlobalSearchViewModelTest {
     }
 
     @Test
-    fun paginationAppendsDistinctHitsWithoutDroppingFirstPage() = runTest {
+    fun paginationAppendsEveryHitBeyondFiveHundredInOrder() = runTest {
         val search = FakeCampusSearch(
-            (1..21).map { index -> courseHit("course-" + index) },
+            (1..521).map { index -> courseHit("course-" + index) },
             paging = true,
         )
         val viewModel = newViewModel(search, FakeChangeJournal())
         viewModel.dispatch(GlobalSearchUiAction.QueryChanged("数学"))
         advanceUntilIdle()
         assertEquals(20, viewModel.uiState.value.results.size)
-        assertEquals(20, viewModel.uiState.value.nextOffset)
 
-        viewModel.dispatch(GlobalSearchUiAction.LoadMoreClicked)
-        advanceUntilIdle()
+        val offsets = 0..520 step 20
+        for (offset in offsets.drop(1)) {
+            assertEquals(offset, viewModel.uiState.value.nextOffset)
+            viewModel.dispatch(GlobalSearchUiAction.LoadMoreClicked)
+            advanceUntilIdle()
+        }
         val state = viewModel.uiState.value
 
-        assertEquals((1..21).map { index -> "COURSE:course-" + index }, state.results.map { it.key })
+        assertEquals(offsets.toList(), search.queries.map { it.offset })
+        assertEquals((1..521).map { index -> "COURSE:course-" + index }, state.results.map { it.key })
         assertNull(state.nextOffset)
         assertFalse(state.loadingMore)
+    }
+
+    @Test
+    fun editingQueryInvalidatesPreviousOffsetDuringDebounce() = runTest {
+        val search = FakeCampusSearch((1..21).map { courseHit("course-" + it) }, paging = true)
+        val viewModel = newViewModel(search, FakeChangeJournal())
+        viewModel.dispatch(GlobalSearchUiAction.QueryChanged("数学"))
+        advanceUntilIdle()
+        assertEquals(20, viewModel.uiState.value.nextOffset)
+
+        viewModel.dispatch(GlobalSearchUiAction.QueryChanged("离散"))
+        assertNull(viewModel.uiState.value.nextOffset)
+        viewModel.dispatch(GlobalSearchUiAction.LoadMoreClicked)
+        advanceUntilIdle()
+
+        assertEquals(listOf("数学" to 0, "离散" to 0), search.queries.map { it.text to it.offset })
+    }
+
+    @Test
+    fun pagingReusesTheFirstPagesRelativeTimeBoundaries() = runTest {
+        var now = fixedInstant
+        val advancingClock = object : Clock() {
+            override fun instant(): Instant = now
+            override fun getZone(): ZoneId = ZoneOffset.UTC
+            override fun withZone(zone: ZoneId): Clock = Clock.fixed(now, zone)
+        }
+        val search = FakeCampusSearch((1..21).map { courseHit("course-" + it) }, paging = true)
+        val viewModel = newViewModel(search, FakeChangeJournal(), clock = advancingClock)
+        viewModel.dispatch(GlobalSearchUiAction.TimeFilterSelected(SearchTimeFilter.LAST_7_DAYS))
+        viewModel.dispatch(GlobalSearchUiAction.QueryChanged("数学"))
+        advanceUntilIdle()
+
+        now = now.plusSeconds(60)
+        viewModel.dispatch(GlobalSearchUiAction.LoadMoreClicked)
+        advanceUntilIdle()
+
+        val first = search.queries.first()
+        assertEquals(fixedInstant.plusMillis(1), first.atToExclusive)
+        assertEquals(listOf(first, first.copy(offset = 20)), search.queries)
     }
 
     @Test
@@ -344,6 +388,7 @@ class GlobalSearchViewModelTest {
         journal: ChangeJournal?,
         knowledgeNavigationAvailable: Boolean = true,
         backfillIndex: suspend () -> Unit = {},
+        clock: Clock = this.clock,
     ): GlobalSearchViewModel = GlobalSearchViewModel(
         campusSearch = search,
         changeJournal = journal,
