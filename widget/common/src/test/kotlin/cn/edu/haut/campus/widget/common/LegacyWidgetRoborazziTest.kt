@@ -244,10 +244,25 @@ class LegacyWidgetRoborazziTest {
     fun todayMinimumWithoutImportKeepsEntry() {
         val root = renderMinimumToday(data = fixture.data(rules = emptyList()))
         root.assertText(TodayR.id.tv_focus_status, "未同步")
-        root.assertText(TodayR.id.tv_focus_title, "点击导入本学期课表")
+        root.assertText(TodayR.id.tv_focus_title, "点击导入课表")
         root.assertText(TodayR.id.tv_focus_meta, "同步教务课表和考试")
         assertTrue(root.hasOnClickListeners())
         root.assertHidden(TodayR.id.chronometer_today)
+    }
+
+    @Test
+    fun todayMinimumLongTitleLeavesRoomForTimeAndPlace() {
+        val longName = "面向计算机科学与工程的综合实践和系统设计"
+        val data = fixture.data()
+        val courses = data.courses.map { course ->
+            if (course.id == fixture.courseA.id) course.copy(name = longName) else course
+        }
+        val root = renderMinimumToday(data = data.copy(courses = courses))
+        root.assertText(TodayR.id.tv_focus_title, longName, allowEllipsis = true)
+        assertEquals(1, root.findViewById<TextView>(TodayR.id.tv_focus_title).layout.lineCount)
+        root.assertText(TodayR.id.tv_focus_time, "08:00–09:40")
+        root.assertText(TodayR.id.tv_focus_meta, "3号教学楼 3101 · 1-2节")
+        root.assertCountdown(TodayR.id.chronometer_today, "上课 30:00", minutes = 30)
     }
 
     @Test
@@ -518,9 +533,10 @@ class LegacyWidgetRoborazziTest {
         val textLayout = requireNotNull(label.layout)
         val visible = Rect()
         assertTrue("$name 应处于宿主的可见区域", label.getLocalVisibleRect(visible))
-        assertEquals("$name 应完整可见", Rect(0, 0, label.width, label.height), visible)
+        // 单行右对齐文本的局部可见矩形可能以滚动量为原点。
+        assertEquals("$name 应完整可见", label.width to label.height, visible.width() to visible.height())
         val contentHeight = label.height - label.compoundPaddingTop - label.compoundPaddingBottom
-        assertTrue("$name 的文字应完整落在高度内", textLayout.height <= contentHeight)
+        assertTrue("$name 的排版需要 ${textLayout.height}px，可用 ${contentHeight}px", textLayout.height <= contentHeight)
         if (!allowEllipsis) {
             val contentWidth = label.width - label.compoundPaddingLeft - label.compoundPaddingRight
             assertTrue("$name 的文字应完整落在宽度内", (0 until textLayout.lineCount).all {

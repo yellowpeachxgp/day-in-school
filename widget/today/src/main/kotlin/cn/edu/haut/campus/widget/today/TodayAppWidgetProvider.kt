@@ -118,8 +118,8 @@ class TodayAppWidgetProvider : AppWidgetProvider() {
             }
             // 同一布局可由桌面重用，放大时显式恢复常规间距。
             if (compactSpacing) {
-                setSpacing(R.id.today_widget_root, 8, 6)
-                setSpacing(R.id.layout_focus_card, 8, 4)
+                setSpacing(R.id.today_widget_root, 8, 4)
+                setSpacing(R.id.layout_focus_card, 8, 2)
                 setSpacing(R.id.layout_sub_slot_1, 8, 2)
                 setSpacing(R.id.layout_sub_slot_2, 8, 2)
             } else {
@@ -128,6 +128,7 @@ class TodayAppWidgetProvider : AppWidgetProvider() {
                 setSpacing(R.id.layout_sub_slot_1, 10, 5)
                 setSpacing(R.id.layout_sub_slot_2, 10, 5)
             }
+            views.setInt(R.id.tv_focus_title, "setMaxLines", if (minHeightDp < FOLLOWING_MIN_HEIGHT_DP) 1 else 2)
 
             val accentArgb = snapshot.themeAccentArgb
             views.setTextColor(R.id.chronometer_today, accentArgb)
@@ -236,6 +237,7 @@ class TodayAppWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(
                     R.id.tv_focus_title,
                     when {
+                        !snapshot.hasImportedCourses && narrow -> "点击导入课表"
                         !snapshot.hasImportedCourses -> "点击导入本学期课表"
                         day.items.isEmpty() -> "今天没有课程安排"
                         else -> "今日 ${day.items.size} 节课已结束"
