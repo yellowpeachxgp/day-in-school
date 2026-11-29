@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,173 +59,13 @@ class CampusRepositorySplitCharacterizationTest {
             .toSet()
         fun hasSourceApiName(sourceName: String): Boolean =
             declaredNames.any { it == sourceName || it.startsWith(sourceName + "-") }
+        // W0-05 压缩批终态：纯委托全部删除后的压缩公开表面。
+        // 本清单从「拆分期冻结脚手架」转为「压缩表面回归守卫」——
+        // 门面剩余公开实例方法只有会话守卫，其余能力一律直连领域 Repository。
         val expectedPublicMethods = listOf(
-            "requireActiveSession",
-            "registerBeforeWipeHook",
-            "observeReminderTasksInWindow",
-            "reminderDao",
-            "utilityAndFocusDao",
-            "utilityAccountSecureStore",
-            "ensureInitialSeedIfNeeded",
-            "completeOnboarding",
-            "resetOnboardingForGuide",
-            "resetToDemoSeedData",
-            "ensureTermExistsAndUpdateCalendar",
-            "selectCurrentTerm",
-            "updateTermStartDate",
-            "updatePeriodTime",
-            "saveUserCourseEdit",
-            "saveUserMergedCourseRuleEdit",
-            "addManualCourseWithRule",
-            "saveOccurrenceOverride",
-            "saveSingleDayOccurrenceEdit",
-            "resetSingleDayOccurrenceEdit",
-            "cancelClassOccurrenceOnDate",
-            "rescheduleSingleOccurrenceCrossDate",
-            "deleteOccurrenceOverride",
-            "unpauseOccurrence",
-            "undoMove",
-            "restoreRuleCancellation",
-            "executeRestoreCommand",
-            "restoreCanceledOccurrence",
-            "deleteCourseScheduleRule",
-            "deleteCourseScheduleRules",
-            "scheduleUnscheduledPracticalCourse",
-            "saveCalendarOverride",
-            "deleteCalendarOverride",
-            "confirmBuildingAliasForRoom",
-            "previewCourseImportDiff",
-            "commitCourseImportDiff",
-            "saveImportedGrades",
-            "saveStudentProfile",
-            "saveImportedExams",
-            "setAutoSyncEnabled",
-            "saveAuthorizedSyncCredentials",
-            "applyLiveSyncData",
-            "performDynamicAcademicSync",
-            "readCachedLibrarySeatSession",
-            "clearLibrarySeatSession",
-            "captureLibrarySeatWebToken",
-            "ensureLibrarySeatSession",
-            "saveLibrarySeatCredentialsAndLogin",
-            "fetchLibrarySeatOverview",
-            "executeLibrarySeatAction",
-            "setGpaPrivacyShield",
-            "setUseDynamicColor",
-            "setThemeMode",
-            "setUiDesignStyle",
-            "applyCuratedThemePreset",
-            "setThemePalette",
-            "saveCustomWallpaperTheme",
-            "saveExtractedDesktopSwatches",
-            "updateWallpaperVisualParams",
-            "resetWallpaperVisualParams",
-            "clearCustomWallpaperTheme",
-            "updateHomeCardLayout",
-            "resetHomeCardLayout",
-            "getActiveThemeAccentArgb",
-            "setAutoCheckUpdateEnabled",
-            "getNetworkProxyConfigSnapshot",
-            "updateNetworkProxyConfig",
-            "resetNetworkProxyConfig",
-            "saveCustomChannelUrl",
-            "saveCustomClubGroupNumber",
-            "refreshCampusCommunityContent",
-            "refreshCampusMomentsSnapshot",
-            "publishMomentsPost",
-            "addMomentsComment",
-            "submitMomentsContactRequest",
-            "fetchMomentsContactRequestsResult",
-            "fetchMomentsContactRequests",
-            "claimLegacyMomentsPostOwnership",
-            "handleMomentsContactRequestAction",
-            "reportMomentsPost",
-            "toggleMomentsPostLike",
-            "toggleMomentsPostFavorite",
-            "toggleMomentsPostResolved",
-            "deleteMomentsPost",
-            "publishMomentsBookListing",
-            "toggleMomentsBookFavorite",
-            "toggleMomentsBookSold",
-            "deleteMomentsBookListing",
-            "upsertAntiLostTag",
-            "reportAntiLostTagFound",
-            "setTimelineZoomScale",
-            "saveWidgetConfig",
-            "getWidgetConfigOrDefault",
-            "updateAllWidgetDefaults",
-            "getReminderConfigSnapshot",
-            "getExamSchedulesSnapshot",
-            "getReminderEventOverridesSnapshot",
-            "updateReminderGlobalConfig",
-            "upsertReminderEventOverride",
-            "removeReminderEventOverride",
-            "appendReminderDiagnosticLog",
-            "setCampusServiceFeatureFlag",
-            "setAllowUnverifiedUtilityTransport",
-            "setMealRecommendEnabled",
-            "isMealRecommendEnabledSnapshot",
-            "getLastMealRecommendBlockKeySnapshot",
-            "markMealRecommendNotified",
-            "getCanteenDishReviewsSnapshot",
-            "saveCanteenDishReview",
-            "deleteCanteenDishReview",
-            "setSelectedFocusMinutes",
-            "readUtilityAccountResult",
-            "saveAndRefreshOnlineUtilities",
-            "performPeriodicUtilitySampleIfEligible",
-            "updateUtilityNotificationConfig",
-            "notifyDailyUtilitySummaryIfEligible",
-            "sendTestUtilityNotification",
-            "updateOnlineRoomCampus",
-            "clearUtilityAccountAndOnlineCache",
-            "saveUtilityMeter",
-            "deleteUtilityMeter",
-            "addUtilityReading",
-            "deleteUtilityReading",
-            "applyInterchangeCalendarMetadata",
-            "wipeAllPersonalData",
-            "getDirectScheduleDataSnapshot",
-            "setSelectedCampusId",
-            "saveCustomCampusZonesJson",
-            "snapshotCloudIdentitySession",
-            "isCloudIdentitySnapshotCurrent",
-            "saveVerifiedXpeachCloudAccount",
-            "refreshXpeachWalletBalance",
-            "syncWithCampusCloud",
-            "reconfirmAndRestoreCloudBookingPlans",
-            "unlinkXpeachCloudAccountAndRevokeCloudPlans",
-            "getAllLibraryBookingPlansForAuditSnapshot",
-            "snapshotBookingSubmissionIdentity",
-            "createDualEngineBookingPlan",
-            "loadLibraryPlanningRegions",
-            "loadLibraryPlanningSeats",
-            "fetchLibraryStudyRegions",
-            "fetchLibraryRegionSeats",
-            "advanceBookingPlanStage",
-            "executeCloudBookingPlanNow",
-            "stopInFlightOrQueuedDelegation",
-            "cancelDualEngineBookingPlan",
-            "cancelActiveLibrarySeatBooking",
-            "rescheduleActiveLocalBookingPlans",
-            "upsertParcelItemFromInput",
-            "markParcelPickedUp",
-            "markAllStationParcelsPickedUp",
-            "deleteParcelById",
-            "getXiaomiAccounts",
-            "saveXiaomiAccountFromWebLogin",
-            "sendXiaomiPhoneVerificationCode",
-            "verifyAndBindXiaomiPhone",
-            "addXiaomiPhoneDirectly",
-            "unbindXiaomiPhone",
-            "removeXiaomiAccount",
-            "syncXiaomiExpressPackages",
-            "fetchXiaomiParcelDetail",
-            "ensureDefaultReferencePluginsInstalled",
-            "upsertExtensionPlugin",
-            "removeExtensionPlugin"
+            "requireActiveSession"
         )
-        assertEquals(164, expectedPublicMethods.distinct().size)
+        assertEquals(1, expectedPublicMethods.distinct().size)
         val missingMethods = expectedPublicMethods.filterNot { hasSourceApiName(it) }
         assertEquals("CampusRepository 公开实例方法不得减少", emptyList<String>(), missingMethods)
 
@@ -240,67 +79,22 @@ class CampusRepositorySplitCharacterizationTest {
             "getSessionGeneration",
             "getOnScheduleOrPolicyChangedListener",
             "setOnScheduleOrPolicyChangedListener",
-            "getOnBeforeWipePersonalDataHook",
-            "setOnBeforeWipePersonalDataHook",
-            "getPreferencesFlow",
-            "getStudentProfileFlow",
-            "getTermsFlow",
-            "getCurrentTermFlow",
-            "getPeriodTimesFlow",
-            "getCalendarOverridesFlow",
-            "getCoursesFlow",
-            "getRulesFlow",
-            "getOccurrenceOverridesFlow",
-            "getGradeAttemptsFlow",
-            "getBuildingsFlow",
-            "getBuildingAliasesFlow",
-            "getWidgetConfigsFlow",
-            "getImportAuditsFlow",
-            "getExamTermReviewAuditsFlow",
-            "getExamSchedulesFlow",
-            "getUnscheduledCoursesFlow",
-            "getActiveReminderTasksFlow",
-            "getReminderEventOverridesFlow",
-            "getUtilityDailySamplesFlow",
-            "getUtilityOnlineRoomsFlow",
-            "getUtilityMetersFlow",
-            "getUtilityReadingsFlow",
-            "getActiveFocusSessionFlow",
-            "getCompletedFocusSessionsFlow",
-            "getCloudIdentityBindingFlow",
-            "getAllLibraryBookingPlansForAuditFlow",
-            "getUnattributedLegacyBookingPlansFlow",
-            "getLibraryBookingPlansFlow",
-            "getParcelItemsFlow",
-            "getParcelSourceConnectionsFlow",
-            "getInstalledExtensionPluginsFlow"
+            "getExamRepository",
+            "getGradesRepository",
+            "getTermRepository",
+            "getTimetableRepository",
+            "getMomentsRepository",
+            "getCampusServicesRepository",
+            "getParcelHubRepository",
+            "getLibrarySeatRepository",
+            "getCloudIdentityRepository",
+            "getSyncOrchestrator",
+            "getLibraryBookingPlanRepository",
+            "getLibraryBookingExecutionEngine",
+            "getProfileDataWiper"
         )
         val missingAccessors = expectedAccessors.filterNot { it in declaredNames }
         assertEquals("CampusRepository 公开实例属性访问器不得减少", emptyList<String>(), missingAccessors)
-    }
-
-    @Test
-    fun w005a_split_target_suspend_method_jvm_shape_snapshot() {
-        val declared = CampusRepository::class.java.declaredMethods.filterNot { it.isSynthetic }
-        fun assertSuspendShape(name: String, parameterCount: Int) {
-            assertTrue(
-                name + " 应保留原 suspend JVM 参数形态",
-                declared.any { it.name == name && it.parameterCount == parameterCount }
-            )
-        }
-        assertSuspendShape("ensureInitialSeedIfNeeded", 1)
-        assertSuspendShape("ensureTermExistsAndUpdateCalendar", 5)
-        assertSuspendShape("selectCurrentTerm", 2)
-        assertSuspendShape("updateTermStartDate", 3)
-        assertSuspendShape("updatePeriodTime", 2)
-        assertSuspendShape("saveCalendarOverride", 2)
-        assertSuspendShape("deleteCalendarOverride", 2)
-        assertSuspendShape("applyInterchangeCalendarMetadata", 5)
-        assertSuspendShape("saveImportedGrades", 5)
-        assertSuspendShape("saveStudentProfile", 2)
-        assertSuspendShape("saveImportedExams", 6)
-        assertSuspendShape("setGpaPrivacyShield", 2)
-        assertSuspendShape("getExamSchedulesSnapshot", 1)
     }
 
     @Test
@@ -309,9 +103,9 @@ class CampusRepositorySplitCharacterizationTest {
         repo.onScheduleOrPolicyChangedListener = { reason -> notifications += reason }
         val termId = "2026-2027-1"
 
-        repo.selectCurrentTerm(termId)
-        repo.updateTermStartDate(termId, LocalDate.of(2026, 8, 31))
-        repo.updatePeriodTime(
+        repo.termRepository.selectCurrentTerm(termId)
+        repo.termRepository.updateTermStartDate(termId, LocalDate.of(2026, 8, 31))
+        repo.termRepository.updatePeriodTime(
             PeriodTime(
                 id = "pt_1",
                 timeTableId = HautMockSeedData.DEFAULT_TIMETABLE_ID,
@@ -321,7 +115,7 @@ class CampusRepositorySplitCharacterizationTest {
                 sectionLabel = "上午"
             )
         )
-        repo.saveCalendarOverride(
+        repo.termRepository.saveCalendarOverride(
             CalendarOverride(
                 id = "cal_keep",
                 termId = termId,
@@ -330,7 +124,7 @@ class CampusRepositorySplitCharacterizationTest {
                 title = "国庆假期"
             )
         )
-        repo.saveCalendarOverride(
+        repo.termRepository.saveCalendarOverride(
             CalendarOverride(
                 id = "cal_delete",
                 termId = termId,
@@ -339,7 +133,7 @@ class CampusRepositorySplitCharacterizationTest {
                 title = "待删除假期"
             )
         )
-        repo.applyInterchangeCalendarMetadata(
+        repo.termRepository.applyInterchangeCalendarMetadata(
             termId = termId,
             semesterStart = null,
             totalWeeks = 22,
@@ -354,7 +148,7 @@ class CampusRepositorySplitCharacterizationTest {
                 )
             )
         )
-        repo.saveImportedGrades(
+        repo.gradesRepository.saveImportedGrades(
             attempts = listOf(
                 GradeAttempt(
                     id = "ga_characterization",
@@ -378,7 +172,7 @@ class CampusRepositorySplitCharacterizationTest {
             officialNote = "官方快照说明",
             replaceExisting = true
         )
-        repo.saveStudentProfile(
+        repo.gradesRepository.saveStudentProfile(
             StudentProfile(
                 id = "stu_characterization",
                 schoolId = "2024160101XX",
@@ -387,8 +181,8 @@ class CampusRepositorySplitCharacterizationTest {
                 enrollmentYear = 2024
             )
         )
-        repo.setGpaPrivacyShield(true)
-        repo.saveImportedExams(
+        repo.gradesRepository.setGpaPrivacyShield(true)
+        repo.examRepository.saveImportedExams(
             exams = listOf(
                 ExamScheduleItem(
                     id = "exam_characterization",
@@ -411,16 +205,16 @@ class CampusRepositorySplitCharacterizationTest {
             replaceExisting = true,
             targetTermId = termId
         )
-        repo.deleteCalendarOverride("cal_delete")
+        repo.termRepository.deleteCalendarOverride("cal_delete")
 
-        val term = repo.termsFlow.first().single { it.id == termId }
-        val currentTerm = repo.currentTermFlow.first()
-        val periods = repo.periodTimesFlow.first().sortedBy { it.periodNo }
-        val overrides = repo.calendarOverridesFlow.first().sortedBy { it.id }
-        val grades = repo.gradeAttemptsFlow.first()
-        val profile = repo.studentProfileFlow.first()
-        val exams = repo.examSchedulesFlow.first()
-        val prefs = repo.preferencesFlow.first()
+        val term = repo.termRepository.termsFlow.first().single { it.id == termId }
+        val currentTerm = repo.termRepository.currentTermFlow.first()
+        val periods = repo.termRepository.periodTimesFlow.first().sortedBy { it.periodNo }
+        val overrides = repo.termRepository.calendarOverridesFlow.first().sortedBy { it.id }
+        val grades = repo.gradesRepository.gradeAttemptsFlow.first()
+        val profile = repo.gradesRepository.studentProfileFlow.first()
+        val exams = repo.examRepository.examSchedulesFlow.first()
+        val prefs = repo.campusServicesRepository.preferencesFlow.first()
         val snapshot = buildString {
             append("term=").append(
                 listOf(
@@ -498,21 +292,21 @@ class CampusRepositorySplitCharacterizationTest {
             rawGrade = "80",
             syncedAt = Instant.parse("2026-11-01T00:00:00Z")
         )
-        repo.saveImportedGrades(
+        repo.gradesRepository.saveImportedGrades(
             attempts = listOf(attempt("ga_old", "OLD")),
             officialGpa = BigDecimal("3.30"),
             officialNote = "旧 GPA",
             replaceExisting = true
         )
-        repo.saveImportedGrades(
+        repo.gradesRepository.saveImportedGrades(
             attempts = listOf(attempt("ga_new", "NEW")),
             officialGpa = null,
             officialNote = null,
             replaceExisting = true
         )
 
-        assertEquals(listOf("ga_new"), repo.gradeAttemptsFlow.first().map { it.id })
-        val prefs = repo.preferencesFlow.first()
+        assertEquals(listOf("ga_new"), repo.gradesRepository.gradeAttemptsFlow.first().map { it.id })
+        val prefs = repo.campusServicesRepository.preferencesFlow.first()
         assertEquals(null, prefs.officialGpaValuePlain)
         assertEquals(null, prefs.officialGpaNote)
         assertEquals(true, prefs.hasCompletedOnboarding)
@@ -542,7 +336,7 @@ class CampusRepositorySplitCharacterizationTest {
             exam("existing_completed", completedTerm).toEntity()
         ))
 
-        repo.saveImportedExams(
+        repo.examRepository.saveImportedExams(
             exams = listOf(
                 exam("incoming_target", targetTerm),
                 exam("incoming_completed", completedTerm)

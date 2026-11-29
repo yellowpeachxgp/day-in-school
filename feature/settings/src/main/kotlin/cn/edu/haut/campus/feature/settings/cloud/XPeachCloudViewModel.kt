@@ -26,24 +26,24 @@ class XPeachCloudViewModel(
     val uiState: StateFlow<XPeachCloudUiState> = mutableUiState.asStateFlow()
 
     init {
-        launchSessionCollect(repository.cloudIdentityBindingFlow) { value -> mutableUiState.update { it.copy(cloudBinding = value) } }
-        launchSessionCollect(repository.libraryBookingPlansFlow) { value -> mutableUiState.update { it.copy(bookingPlans = value) } }
-        launchSessionCollect(repository.installedExtensionPluginsFlow) { value -> mutableUiState.update { it.copy(plugins = value) } }
+        launchSessionCollect(repository.cloudIdentityRepository.cloudIdentityBindingFlow) { value -> mutableUiState.update { it.copy(cloudBinding = value) } }
+        launchSessionCollect(repository.libraryBookingPlanRepository.libraryBookingPlansFlow) { value -> mutableUiState.update { it.copy(bookingPlans = value) } }
+        launchSessionCollect(repository.campusServicesRepository.installedExtensionPluginsFlow) { value -> mutableUiState.update { it.copy(plugins = value) } }
     }
 
     override val profileId: String get() = repository.profileId
-    override suspend fun ensureDefaultReferencePluginsInstalled() = repository.ensureDefaultReferencePluginsInstalled()
-    override suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = repository.syncWithCampusCloud()
-    override suspend fun refreshXpeachWalletBalance(): Double? = repository.refreshXpeachWalletBalance()
+    override suspend fun ensureDefaultReferencePluginsInstalled() = repository.campusServicesRepository.ensureDefaultReferencePluginsInstalled()
+    override suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = repository.syncOrchestrator.syncWithCampusCloud()
+    override suspend fun refreshXpeachWalletBalance(): Double? = repository.cloudIdentityRepository.refreshXpeachWalletBalance()
     override suspend fun saveVerifiedXpeachCloudAccount(profile: XpeachCloudAccountProfile): CloudIdentityBindingEntity =
-        repository.saveVerifiedXpeachCloudAccount(profile)
+        repository.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(profile)
     override suspend fun unlinkXpeachCloudAccountAndRevokeCloudPlans() =
-        repository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        repository.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
     override suspend fun reconfirmAndRestoreCloudBookingPlans(): Result<CloudSyncSnapshotResult> =
-        repository.reconfirmAndRestoreCloudBookingPlans()
+        repository.syncOrchestrator.reconfirmAndRestoreCloudBookingPlans()
     override suspend fun upsertExtensionPlugin(entity: InstalledExtensionPluginEntity) =
-        repository.upsertExtensionPlugin(entity)
-    override suspend fun removeExtensionPlugin(pluginId: String) = repository.removeExtensionPlugin(pluginId)
+        repository.campusServicesRepository.upsertExtensionPlugin(entity)
+    override suspend fun removeExtensionPlugin(pluginId: String) = repository.campusServicesRepository.removeExtensionPlugin(pluginId)
 
     override fun resetStateForInvalidSession() {
         mutableUiState.value = XPeachCloudUiState()

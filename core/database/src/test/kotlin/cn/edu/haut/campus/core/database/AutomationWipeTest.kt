@@ -100,7 +100,7 @@ class AutomationWipeTest {
             )
         )
 
-        fixture.repository.wipeAllPersonalData()
+        fixture.repository.profileDataWiper.wipeAllPersonalData()
 
         assertEquals(0, dao.countRules())
         assertEquals(0, dao.countRuns())

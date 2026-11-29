@@ -93,7 +93,7 @@ class TimetableViewModel internal constructor(
                 kind = TimetableWriteKind.DeleteLegacyOccurrenceOverride,
                 operationToken = action.writeToken,
                 write = {
-                    repository.deleteOccurrenceOverride(action.overrideId)
+                    repository.timetableRepository.deleteOccurrenceOverride(action.overrideId)
                 },
                 onSuccess = {
                     _uiState.update { state ->
@@ -110,23 +110,23 @@ class TimetableViewModel internal constructor(
             is TimetableUiAction.SelectCurrentTerm -> launchDurableOperation(
                 kind = TimetableWriteKind.SelectCurrentTerm,
                 operationToken = action.writeToken,
-                write = { repository.selectCurrentTerm(action.termId) }
+                write = { repository.termRepository.selectCurrentTerm(action.termId) }
             )
             is TimetableUiAction.UpdateTermStartDate -> launchDurableOperation(
                 kind = TimetableWriteKind.UpdateTermStartDate,
                 operationToken = action.writeToken,
-                write = { repository.updateTermStartDate(action.termId, action.startDate) }
+                write = { repository.termRepository.updateTermStartDate(action.termId, action.startDate) }
             )
             is TimetableUiAction.ResetSingleDayOccurrenceEdit -> launchDurableOperation(
                 kind = TimetableWriteKind.ResetSingleDayOccurrenceEdit,
                 operationToken = action.writeToken,
-                write = { repository.resetSingleDayOccurrenceEdit(action.occurrence) }
+                write = { repository.timetableRepository.resetSingleDayOccurrenceEdit(action.occurrence) }
             )
             is TimetableUiAction.CancelClassOccurrence -> launchDurableOperation(
                 kind = TimetableWriteKind.CancelClassOccurrence,
                 operationToken = action.writeToken,
                 write = {
-                    repository.cancelClassOccurrenceOnDate(
+                    repository.timetableRepository.cancelClassOccurrenceOnDate(
                         occ = action.occurrence,
                         termId = action.termId,
                         reason = "单次停课"
@@ -137,7 +137,7 @@ class TimetableViewModel internal constructor(
                 kind = TimetableWriteKind.DeleteCourseScheduleRules,
                 operationToken = action.writeToken,
                 write = {
-                    repository.deleteCourseScheduleRules(
+                    repository.timetableRepository.deleteCourseScheduleRules(
                         ruleIds = action.ruleIds,
                         contextDate = action.contextDate
                     )
@@ -148,7 +148,7 @@ class TimetableViewModel internal constructor(
                 operationToken = action.writeToken,
                 write = {
                     if (action.targetDate != action.occurrence.date) {
-                        repository.rescheduleSingleOccurrenceCrossDate(
+                        repository.timetableRepository.rescheduleSingleOccurrenceCrossDate(
                             occ = action.occurrence,
                             termId = action.termId,
                             targetDate = action.targetDate,
@@ -157,7 +157,7 @@ class TimetableViewModel internal constructor(
                             newRoom = action.newRoom
                         )
                     } else {
-                        repository.saveSingleDayOccurrenceEdit(
+                        repository.timetableRepository.saveSingleDayOccurrenceEdit(
                             occ = action.occurrence,
                             termId = action.termId,
                             newStartPeriod = action.newStartPeriod,
@@ -171,7 +171,7 @@ class TimetableViewModel internal constructor(
                 kind = TimetableWriteKind.SaveMergedCourseRuleEdit,
                 operationToken = action.writeToken,
                 write = {
-                    repository.saveUserMergedCourseRuleEdit(
+                    repository.timetableRepository.saveUserMergedCourseRuleEdit(
                         course = action.course.copy(
                             name = action.name.trim().ifEmpty { action.course.name },
                             teacher = action.teacher.trim().ifEmpty { null },
@@ -193,7 +193,7 @@ class TimetableViewModel internal constructor(
                 kind = TimetableWriteKind.SaveMasterCourseRuleEdit,
                 operationToken = action.writeToken,
                 write = {
-                    repository.saveUserCourseEdit(
+                    repository.timetableRepository.saveUserCourseEdit(
                         course = action.course.copy(
                             name = action.name.trim().ifEmpty { action.course.name },
                             teacher = action.teacher.trim().ifEmpty { null },
@@ -212,7 +212,7 @@ class TimetableViewModel internal constructor(
             is TimetableUiAction.DeleteCourseScheduleRule -> launchDurableOperation(
                 kind = TimetableWriteKind.DeleteCourseScheduleRule,
                 operationToken = action.writeToken,
-                write = { repository.deleteCourseScheduleRule(action.ruleId) }
+                write = { repository.timetableRepository.deleteCourseScheduleRule(action.ruleId) }
             )
             is TimetableUiAction.SaveBasePeriodTimes -> launchDurableOperation(
                 kind = TimetableWriteKind.SaveBasePeriodTimes,
@@ -254,7 +254,7 @@ class TimetableViewModel internal constructor(
                 kind = TimetableWriteKind.AddManualCourse,
                 operationToken = action.writeToken,
                 write = {
-                    repository.addManualCourseWithRule(
+                    repository.timetableRepository.addManualCourseWithRule(
                         termId = action.termId,
                         name = action.name,
                         teacher = action.teacher,
@@ -329,7 +329,7 @@ class TimetableViewModel internal constructor(
         launchDurableOperation(
             kind = TimetableWriteKind.RestoreCanceledGroup,
             operationToken = action.writeToken,
-            write = { repository.executeRestoreCommand(command) },
+            write = { repository.timetableRepository.executeRestoreCommand(command) },
             onSuccess = { result ->
                 when (result.status) {
                     CampusRepository.OccurrenceCommandStatus.APPLIED -> {

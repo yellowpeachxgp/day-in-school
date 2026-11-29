@@ -77,16 +77,16 @@ class TodayViewModel internal constructor(
         collect(repository.timetableRepository.buildingsFlow) { value -> _uiState.update { it.copy(buildings = value) } }
         collect(repository.examRepository.examSchedulesFlow) { value -> _uiState.update { it.copy(examSchedules = value) } }
         collect(repository.timetableRepository.unscheduledCoursesFlow) { value -> _uiState.update { it.copy(unscheduledCourses = value) } }
-        collect(repository.preferencesFlow) { value -> _uiState.update { it.copy(prefs = value) } }
-        collect(repository.activeFocusSessionFlow) { value -> _uiState.update { it.copy(activeFocusSession = value) } }
-        collect(repository.completedFocusSessionsFlow) { value -> _uiState.update { it.copy(completedFocusSessions = value) } }
-        collect(repository.utilityOnlineRoomsFlow) { value -> _uiState.update { it.copy(onlineRooms = value) } }
-        collect(repository.utilityMetersFlow) { value -> _uiState.update { it.copy(utilityMeters = value) } }
-        collect(repository.utilityReadingsFlow) { value -> _uiState.update { it.copy(utilityReadings = value) } }
-        collect(repository.parcelItemsFlow) { value -> _uiState.update { it.copy(parcelItems = value) } }
-        collect(repository.libraryBookingPlansFlow) { value -> _uiState.update { it.copy(bookingPlans = value) } }
-        collect(repository.activeReminderTasksFlow) { value -> _uiState.update { it.copy(activeReminderTasks = value) } }
-        collect(repository.reminderEventOverridesFlow) { value -> _uiState.update { it.copy(reminderOverrides = value) } }
+        collect(repository.campusServicesRepository.preferencesFlow) { value -> _uiState.update { it.copy(prefs = value) } }
+        collect(repository.campusServicesRepository.activeFocusSessionFlow) { value -> _uiState.update { it.copy(activeFocusSession = value) } }
+        collect(repository.campusServicesRepository.completedFocusSessionsFlow) { value -> _uiState.update { it.copy(completedFocusSessions = value) } }
+        collect(repository.campusServicesRepository.utilityOnlineRoomsFlow) { value -> _uiState.update { it.copy(onlineRooms = value) } }
+        collect(repository.campusServicesRepository.utilityMetersFlow) { value -> _uiState.update { it.copy(utilityMeters = value) } }
+        collect(repository.campusServicesRepository.utilityReadingsFlow) { value -> _uiState.update { it.copy(utilityReadings = value) } }
+        collect(repository.parcelHubRepository.parcelItemsFlow) { value -> _uiState.update { it.copy(parcelItems = value) } }
+        collect(repository.libraryBookingPlanRepository.libraryBookingPlansFlow) { value -> _uiState.update { it.copy(bookingPlans = value) } }
+        collect(repository.campusServicesRepository.activeReminderTasksFlow) { value -> _uiState.update { it.copy(activeReminderTasks = value) } }
+        collect(repository.campusServicesRepository.reminderEventOverridesFlow) { value -> _uiState.update { it.copy(reminderOverrides = value) } }
     }
 
     fun onAction(action: TodayUiAction) {
@@ -109,38 +109,38 @@ class TodayViewModel internal constructor(
             TodayUiAction.OpenGrades -> emit(TodayUiEffect.NavigateToGrades)
             TodayUiAction.OpenTimetable -> emit(TodayUiEffect.NavigateToTimetable)
             is TodayUiAction.MarkParcelPickedUp -> launchOperation {
-                repository.markParcelPickedUp(action.parcelId)
+                repository.parcelHubRepository.markParcelPickedUp(action.parcelId)
                 ensureSessionCurrent()
                 emit(TodayUiEffect.RefreshWidgets)
             }
             is TodayUiAction.MarkStationParcelsPickedUp -> launchOperation {
-                repository.markAllStationParcelsPickedUp(action.stationName)
+                repository.parcelHubRepository.markAllStationParcelsPickedUp(action.stationName)
                 ensureSessionCurrent()
                 emit(TodayUiEffect.RefreshWidgets)
             }
             TodayUiAction.SyncParcels -> launchOperation {
                 _uiState.update { it.copy(dynamicSyncBanner = "正在同步快递…") }
-                runCatching { repository.syncXiaomiExpressPackages() }
-                runCatching { repository.syncWithCampusCloud() }
+                runCatching { repository.parcelHubRepository.syncXiaomiExpressPackages() }
+                runCatching { repository.syncOrchestrator.syncWithCampusCloud() }
                 ensureSessionCurrent()
                 emit(TodayUiEffect.RefreshWidgets)
                 _uiState.update { it.copy(dynamicSyncBanner = "快递已更新") }
             }
             is TodayUiAction.StopSeatDelegation -> launchOperation {
-                repository.stopInFlightOrQueuedDelegation(action.planId)
+                repository.libraryBookingExecutionEngine.stopInFlightOrQueuedDelegation(action.planId)
             }
             is TodayUiAction.SaveHomeCardLayout -> launchOperation {
-                repository.updateHomeCardLayout(action.order, action.hidden, action.fullWidth)
+                repository.campusServicesRepository.updateHomeCardLayout(action.order, action.hidden, action.fullWidth)
             }
             TodayUiAction.ResetHomeCardLayout -> launchOperation {
-                repository.resetHomeCardLayout()
+                repository.campusServicesRepository.resetHomeCardLayout()
             }
             is TodayUiAction.SetMealRecommendEnabled -> launchOperation {
-                repository.setMealRecommendEnabled(action.enabled)
+                repository.campusServicesRepository.setMealRecommendEnabled(action.enabled)
             }
             is TodayUiAction.SaveCanteenDishReview -> launchOperation {
                 runCatching {
-                    repository.saveCanteenDishReview(
+                    repository.campusServicesRepository.saveCanteenDishReview(
                         canteenBuildingId = action.canteenBuildingId,
                         dishName = action.dishName,
                         stallLocation = action.stallLocation,
@@ -153,7 +153,7 @@ class TodayViewModel internal constructor(
             }
             is TodayUiAction.DeleteCanteenDishReview -> launchOperation {
                 runCatching {
-                    repository.deleteCanteenDishReview(action.canteenBuildingId, action.dishName)
+                    repository.campusServicesRepository.deleteCanteenDishReview(action.canteenBuildingId, action.dishName)
                 }
             }
             is TodayUiAction.TestMealRecommendation -> launchOperation {
@@ -172,7 +172,7 @@ class TodayViewModel internal constructor(
                 kind = TodayWriteKind.DeleteLegacyOccurrenceOverride,
                 operationToken = action.writeToken,
                 write = {
-                    repository.deleteOccurrenceOverride(action.overrideId)
+                    repository.timetableRepository.deleteOccurrenceOverride(action.overrideId)
                     repository.timetableRepository.removeLegacyRestoreReviewTarget(action.overrideId)
                 },
                 onSuccess = {
@@ -190,7 +190,7 @@ class TodayViewModel internal constructor(
             is TodayUiAction.SelectCurrentTerm -> launchDurableOperation(
                 kind = TodayWriteKind.SelectCurrentTerm,
                 operationToken = action.writeToken,
-                write = { repository.selectCurrentTerm(action.termId) }
+                write = { repository.termRepository.selectCurrentTerm(action.termId) }
             )
             is TodayUiAction.LoadSnoozeOptions -> launchOperation {
                 loadSnoozeOptions(action.detailState, action.termId, freshDialogLoad = action.freshDialogLoad)
@@ -199,9 +199,9 @@ class TodayViewModel internal constructor(
                 val occ = action.detailState.occurrence
                 val courseScopeKey = "COURSE:" + occ.courseId
                 if (action.nextEnabled && !_uiState.value.prefs.reminderConfig.enabled) {
-                    repository.updateReminderGlobalConfig { it.copy(enabled = true) }
+                    repository.campusServicesRepository.updateReminderGlobalConfig { it.copy(enabled = true) }
                 }
-                repository.upsertReminderEventOverride(
+                repository.campusServicesRepository.upsertReminderEventOverride(
                     ReminderEventOverride(
                         eventScopeKey = courseScopeKey,
                         enabledOverride = action.nextEnabled,
@@ -220,7 +220,7 @@ class TodayViewModel internal constructor(
             }
             is TodayUiAction.SetCourseReminderLead -> launchOperation {
                 val occ = action.detailState.occurrence
-                repository.upsertReminderEventOverride(
+                repository.campusServicesRepository.upsertReminderEventOverride(
                     ReminderEventOverride(
                         eventScopeKey = "COURSE:" + occ.courseId,
                         enabledOverride = true,
@@ -265,7 +265,7 @@ class TodayViewModel internal constructor(
                 kind = TodayWriteKind.CancelClassOccurrence,
                 operationToken = action.writeToken,
                 write = {
-                    repository.cancelClassOccurrenceOnDate(
+                    repository.timetableRepository.cancelClassOccurrenceOnDate(
                         occ = action.detailState.occurrence,
                         termId = action.termId,
                         reason = "单次停课"
@@ -287,7 +287,7 @@ class TodayViewModel internal constructor(
         if (_uiState.value.isDynamicSyncing) return
         launchOperation {
             _uiState.update { it.copy(isDynamicSyncing = true, dynamicSyncBanner = "正在同步…") }
-            val result = repository.performDynamicAcademicSync(force = true)
+            val result = repository.syncOrchestrator.performDynamicAcademicSync(force = true)
             ensureSessionCurrent()
             _uiState.update { it.copy(isDynamicSyncing = false) }
             if (result == null) {
@@ -392,7 +392,7 @@ class TodayViewModel internal constructor(
             kind = TodayWriteKind.RestoreCanceledOccurrence,
             operationToken = action.writeToken,
             write = {
-                val restoreResult = repository.executeRestoreCommand(command)
+                val restoreResult = repository.timetableRepository.executeRestoreCommand(command)
                 if (restoreResult.status == CampusRepository.OccurrenceCommandStatus.APPLIED &&
                     restoreResult.legacyReviewRequired
                 ) {
