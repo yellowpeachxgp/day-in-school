@@ -19,7 +19,7 @@
 
 ## 托管首轮和旧来源作业
 
-Android `4d673bf32409f67986d3f1214d8812e0b0111569` 的 `main` push attempt 1 于 19:38:57 UTC 成功，契约、架构、整仓与 APK 三个作业均成功。 [Android 首轮](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46300564689/attempts/1) · [全量库存](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46300564689/job/141464265764)
+Android `4d673bf32409f67986d3f1214d8812e0b0111569` 的 `main` push attempt 1 于 19:38:57 UTC 成功，契约、架构、整仓与 APK 三个作业均成功。 [Android 首轮](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46300564689/attempts/1) · [全量作业](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46300564689/job/141464265764)
 
 Cloud `faefc74654daddaa033408b2871dd46141efabff` 的 `main` push 首轮成功，作业 `141424740459` 成功。 [Cloud 首轮](https://github.com/yellowpeachxgp/cloud-in-school/actions/runs/46287935907/attempts/1)
 
