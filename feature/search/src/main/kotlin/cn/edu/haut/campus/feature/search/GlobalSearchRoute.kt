@@ -13,7 +13,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.currentAccountDatabase
 import cn.edu.haut.campus.core.database.currentAccountScope
-import cn.edu.haut.campus.core.knowledge.KnowledgeRuntimeFactory
+import cn.edu.haut.campus.core.vault.VaultCourseMaterialReader
 import cn.edu.haut.campus.feature.search.state.GlobalSearchInputs
 import cn.edu.haut.campus.feature.search.state.GlobalSearchStatus
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiAction
@@ -95,7 +95,7 @@ fun GlobalSearchRoute(
         key(sessionKey, target) {
             val reader = remember {
                 val repository = activeSession.repository
-                KnowledgeRuntimeFactory.createMaterialReader(repository.currentAccountDatabase, repository.currentAccountScope)
+                VaultCourseMaterialReader(repository.currentAccountDatabase, repository.currentAccountScope)
             }
             SearchMaterialRoute(target, reader::preview, onBack = { material = null })
         }

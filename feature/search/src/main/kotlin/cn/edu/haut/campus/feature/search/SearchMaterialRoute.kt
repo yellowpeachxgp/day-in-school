@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.XPeachEmptyState
 import cn.edu.haut.campus.core.designsystem.XPeachIconButton
 import cn.edu.haut.campus.core.designsystem.XPeachTopBar
-import cn.edu.haut.campus.core.knowledge.KnowledgeMaterialPreview
+import cn.edu.haut.campus.core.vault.VaultCourseMaterialPreview
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiEffect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -32,14 +32,14 @@ import kotlinx.coroutines.withContext
 private sealed interface MaterialLoadState {
     data object Loading : MaterialLoadState
     data object Unavailable : MaterialLoadState
-    data class Ready(val preview: KnowledgeMaterialPreview) : MaterialLoadState
+    data class Ready(val preview: VaultCourseMaterialPreview) : MaterialLoadState
 }
 
 /** 资料目标只由已发现的搜索项生成，打开后留在同一账号和搜索会话内。 */
 @Composable
 internal fun SearchMaterialRoute(
     target: GlobalSearchUiEffect.NavigateToKnowledge,
-    read: suspend (String, Int?) -> KnowledgeMaterialPreview?,
+    read: suspend (String, Int?) -> VaultCourseMaterialPreview?,
     onBack: () -> Unit,
 ) {
     val state by produceState<MaterialLoadState>(MaterialLoadState.Loading, target) {
@@ -79,7 +79,7 @@ internal fun SearchMaterialRoute(
                     val material = preview.material
                     item { Text(material.title, style = MaterialTheme.typography.titleLarge) }
                     item {
-                        Text(listOfNotNull(material.course.courseName, material.course.termId, "第 " + material.course.teachingWeek + " 周").joinToString(" · "))
+                        Text(listOfNotNull(material.courseName, material.termId, "第 " + material.teachingWeek + " 周").joinToString(" · "))
                     }
                     item { Text(material.fileName, style = MaterialTheme.typography.bodyMedium) }
                     material.note?.takeIf(String::isNotBlank)?.let { note ->
