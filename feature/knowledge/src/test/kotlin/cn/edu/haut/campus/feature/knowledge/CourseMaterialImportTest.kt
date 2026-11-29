@@ -9,22 +9,49 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import androidx.lifecycle.ViewModelProvider
+import cn.edu.haut.campus.core.ai.AiConsentToken
+import cn.edu.haut.campus.core.ai.AiProviderPort
+import cn.edu.haut.campus.core.ai.AiRequest
+import cn.edu.haut.campus.core.ai.AiSettings
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.AccountSessionState
+import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.currentAccountDatabase
+import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.core.knowledge.ArchiveMaterialRequest
 import cn.edu.haut.campus.core.knowledge.CourseAssociation
+import cn.edu.haut.campus.core.knowledge.CourseMaterial
 import cn.edu.haut.campus.core.knowledge.CourseMaterialKind
+import cn.edu.haut.campus.core.knowledge.KnowledgeQaService
+import cn.edu.haut.campus.core.knowledge.KnowledgeRepository
+import cn.edu.haut.campus.core.knowledge.KnowledgeRuntimeFactory
 import cn.edu.haut.campus.core.model.AccountId
+import cn.edu.haut.campus.core.model.Actor
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
+import cn.edu.haut.campus.core.textextract.ImageExtractionRequest
+import cn.edu.haut.campus.core.textextract.PdfExtractionRequest
+import cn.edu.haut.campus.core.textextract.TextExtractPort
 import cn.edu.haut.campus.core.textextract.ocr.PaddleOcrConfig
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaStatus
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,6 +111,186 @@ class CourseMaterialImportTest {
         assertEquals(limit, (rejected as CoursePhotoTooLarge).maxPixels)
     }
 
+    @Test
+    fun courseLookupResumingAfterRecoveryCannotOpenOrArchiveTheOldDocument() = runBlocking {
+        assertImportSessionBoundary(ImportStage.COURSE_LOOKUP)
+    }
+
+    @Test
+    fun revokedResolverEntryCannotReadMetadataOrOpenTheOldDocument() = runBlocking {
+        assertImportSessionBoundary(ImportStage.RESOLVER)
+    }
+
+    @Test
+    fun revocationBeforeArchiveHandoffWipesTheAlreadyReadRequest() = runBlocking {
+        assertImportSessionBoundary(ImportStage.ARCHIVE)
+    }
+
+    private enum class ImportStage { COURSE_LOOKUP, RESOLVER, ARCHIVE }
+
+    private suspend fun assertImportSessionBoundary(stage: ImportStage) {
+        val context = RuntimeEnvironment.getApplication()
+        val coordinator = AccountSessionCoordinator.getInstance(context)
+        val before = coordinator.initialize()
+        val next = coordinator.createOfflineProfile(before.school, "合成切换目标")
+        val scope = before.repository.currentAccountScope
+        coordinator.registerLifecycleHook(
+            key = "knowledge-import-fixture",
+            beforeSwitch = { error("合成切换失败") },
+            afterSwitch = {}
+        )
+        val file = File.createTempFile("cis-knowledge-import", ".txt", context.cacheDir)
+        val previous = FixtureDocumentProvider(file)
+        val current = FixtureDocumentProvider(file)
+        val oldOwner = CourseSpaceCompositionViewModelStoreOwner()
+        val newOwner = CourseSpaceCompositionViewModelStoreOwner()
+        val reachedStage = CompletableDeferred<Unit>()
+        val resumeStage = CompletableDeferred<Unit>()
+        val previousRequest = CompletableDeferred<ArchiveMaterialRequest>()
+        val previousResolverResumed = AtomicBoolean()
+        val pauseNextLookup = AtomicBoolean()
+
+        suspend fun pauseAtStep() = withContext(NonCancellable) {
+            reachedStage.complete(Unit)
+            resumeStage.await()
+        }
+
+        try {
+            file.writeText("本地测试夹具提供的课程资料。")
+            val previousUri = previous.register("previous-course.example")
+            val currentUri = current.register("current-course.example")
+            val previousRepository = ImportRepository(before) {
+                if (pauseNextLookup.getAndSet(false)) pauseAtStep()
+            }
+            val previousSession = AccountKnowledgeQaSession(coordinator, scope, before)
+            // 故意推迟旧 Compose 观察者，只使用协调器的真实许可与撤权。
+            val delayedObserver = object : KnowledgeQaSession by previousSession {
+                override val validity = flowOf(true)
+            }
+            val oldViewModel = importViewModel(oldOwner, previousRepository, scope, delayedObserver)
+            withTimeout(5_000) { oldViewModel.uiState.first { it.status == KnowledgeQaStatus.EMPTY } }
+            pauseNextLookup.set(stage == ImportStage.COURSE_LOOKUP)
+
+            val oldImport = checkNotNull(oldViewModel.importMaterial("合成课程", 1) { course, permit ->
+                if (stage == ImportStage.RESOLVER) {
+                    // 在旧任务已取消时仍恢复到实际 resolver 准入点。
+                    withContext(NonCancellable) {
+                        pauseAtStep()
+                        previousResolverResumed.set(true)
+                        readCourseMaterialDocument(context.contentResolver, previousUri, scope, course, 12_000_000, permit)
+                    }
+                } else {
+                    readCourseMaterialDocument(context.contentResolver, previousUri, scope, course, 12_000_000, permit).also {
+                        if (stage == ImportStage.ARCHIVE) {
+                            previousRequest.complete(it)
+                            pauseAtStep()
+                        }
+                    }
+                }
+            })
+            withTimeout(5_000) { reachedStage.await() }
+            val oldUi = oldViewModel.uiState.value
+
+            assertTrue(runCatching { coordinator.switchProfile(next.id) }.isFailure)
+            assertTrue(coordinator.states.value is AccountSessionState.Failure)
+            val reopened = coordinator.initialize()
+            assertEquals(before.profileId, reopened.profileId)
+            assertEquals(before.generation, reopened.generation)
+            assertNotSame(before, reopened)
+            assertTrue(oldImport.isCancelled)
+            resumeStage.complete(Unit)
+            withTimeout(5_000) { oldImport.join() }
+
+            val admittedReads = if (stage == ImportStage.ARCHIVE) 1 else 0
+            assertEquals(admittedReads, previous.types.get())
+            assertEquals(admittedReads, previous.queries.get())
+            assertEquals(admittedReads, previous.opens.get())
+            assertEquals(0, previousRepository.archives.get())
+            assertTrue(previousRepository.listMaterials(scope).isEmpty())
+            assertEquals(oldUi, oldViewModel.uiState.value)
+            if (stage == ImportStage.RESOLVER) assertTrue(previousResolverResumed.get())
+            if (stage == ImportStage.ARCHIVE) {
+                assertTrue(previousRequest.await().contentBytes.all { it == 0.toByte() })
+            }
+
+            val currentRepository = ImportRepository(reopened)
+            val currentSession = AccountKnowledgeQaSession(coordinator, scope, reopened)
+            val newViewModel = importViewModel(newOwner, currentRepository, scope, currentSession)
+            withTimeout(5_000) { newViewModel.uiState.first { it.status == KnowledgeQaStatus.EMPTY } }
+            val newImport = checkNotNull(newViewModel.importMaterial("合成课程", 1) { course, permit ->
+                readCourseMaterialDocument(context.contentResolver, currentUri, scope, course, 12_000_000, permit)
+            })
+            withTimeout(5_000) { newImport.join() }
+
+            assertEquals(1, current.types.get())
+            assertEquals(1, current.queries.get())
+            assertEquals(1, current.opens.get())
+            assertEquals(1, currentRepository.archives.get())
+            assertEquals("课堂笔记", currentRepository.listMaterials(scope).single().title)
+            assertEquals("资料已归档到当前身份。", newViewModel.uiState.value.notice)
+        } finally {
+            resumeStage.complete(Unit)
+            oldOwner.viewModelStore.clear()
+            newOwner.viewModelStore.clear()
+            file.delete()
+        }
+    }
+
+    private fun FixtureDocumentProvider.register(authority: String): Uri {
+        attachInfo(RuntimeEnvironment.getApplication(), ProviderInfo().apply { this.authority = authority })
+        ShadowContentResolver.registerProviderInternal(authority, this)
+        return Uri.parse("content://$authority/selected")
+    }
+
+    private fun importViewModel(
+        owner: CourseSpaceCompositionViewModelStoreOwner,
+        repository: KnowledgeRepository,
+        scope: SchoolAccountScope,
+        session: KnowledgeQaSession
+    ): KnowledgeQaViewModel {
+        val provider = object : AiProviderPort {
+            override suspend fun preview(scope: SchoolAccountScope, req: AiRequest) = error("导入不预览 AI")
+            override suspend fun send(scope: SchoolAccountScope, req: AiRequest, consent: AiConsentToken) = error("导入不调用 AI")
+        }
+        val factory = KnowledgeQaViewModelFactory(
+            serviceFactory = { KnowledgeQaService(repository, provider) },
+            scope = scope,
+            aiSettings = flowOf(AiSettings()),
+            issueConsent = { _, _ -> error("导入不签发同意") },
+            inspectPdfPageCount = { error("本用例使用合成文本") },
+            session = session
+        )
+        return ViewModelProvider(owner, factory)[KnowledgeQaViewModel::class.java]
+    }
+
+    private class ImportRepository(
+        private val delegate: KnowledgeRepository,
+        private val afterList: suspend () -> Unit
+    ) : KnowledgeRepository by delegate {
+        constructor(active: ActiveSession, afterList: suspend () -> Unit = {}) : this(
+            KnowledgeRuntimeFactory.create(
+                database = active.repository.currentAccountDatabase,
+                scope = active.repository.currentAccountScope,
+                textExtractor = object : TextExtractPort {
+                    override suspend fun extractImage(request: ImageExtractionRequest) = error("本用例使用合成文本")
+                    override suspend fun extractPdf(request: PdfExtractionRequest) = error("本用例使用合成文本")
+                    override fun close() = Unit
+                }
+            ),
+            afterList
+        )
+
+        val archives = AtomicInteger()
+
+        override suspend fun listMaterials(scope: SchoolAccountScope, courseId: String?, teachingWeek: Int?) =
+            delegate.listMaterials(scope, courseId, teachingWeek).also { afterList() }
+
+        override suspend fun archiveMaterial(request: ArchiveMaterialRequest, actor: Actor): CourseMaterial {
+            archives.incrementAndGet()
+            return delegate.archiveMaterial(request, actor)
+        }
+    }
+
     private suspend fun readPhoto(width: Int, maxPhotoPixels: Long): ArchiveMaterialRequest {
         val context = RuntimeEnvironment.getApplication()
         val file = File.createTempFile("cis-knowledge-photo", ".png", context.cacheDir)
@@ -131,8 +338,15 @@ class CourseMaterialImportTest {
         private val mimeType: String = "text/plain",
         private val displayName: String = "课堂笔记.txt"
     ) : ContentProvider() {
+        val types = AtomicInteger()
+        val queries = AtomicInteger()
+        val opens = AtomicInteger()
+
         override fun onCreate() = true
-        override fun getType(uri: Uri) = mimeType
+        override fun getType(uri: Uri): String {
+            types.incrementAndGet()
+            return mimeType
+        }
 
         override fun query(
             uri: Uri,
@@ -140,10 +354,15 @@ class CourseMaterialImportTest {
             selection: String?,
             selectionArgs: Array<out String>?,
             sortOrder: String?
-        ): Cursor = MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME)).apply { addRow(arrayOf(displayName)) }
+        ): Cursor {
+            queries.incrementAndGet()
+            return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME)).apply { addRow(arrayOf(displayName)) }
+        }
 
-        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
-            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            opens.incrementAndGet()
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
 
         override fun insert(uri: Uri, values: ContentValues?): Uri? = null
         override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
