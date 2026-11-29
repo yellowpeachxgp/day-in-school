@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,8 +31,8 @@ class AccountKnowledgeQaSessionTest {
         val active = coordinator.initialize()
         val next = coordinator.createOfflineProfile(active.school, "合成离线身份")
         val scope = active.repository.currentAccountScope
-        val session = AccountKnowledgeQaSession(coordinator, scope, active.generation)
-        val staleGeneration = AccountKnowledgeQaSession(coordinator, scope, active.generation + 1)
+        val session = AccountKnowledgeQaSession(coordinator, scope, active)
+        val staleGeneration = AccountKnowledgeQaSession(coordinator, scope, active.copy(generation = active.generation + 1))
         assertTrue(session.isCurrent())
         assertTrue(session.validity.first())
         assertEquals("当前", session.whileCurrent { "当前" })
@@ -65,6 +66,16 @@ class AccountKnowledgeQaSessionTest {
             assertEquals(0, invoked.get())
             assertTrue(switching.await().isFailure)
             assertFalse(session.isCurrent())
+
+            val reopened = coordinator.initialize()
+            assertEquals(active.profileId, reopened.profileId)
+            assertEquals(active.generation, reopened.generation)
+            assertNotSame(active, reopened)
+            assertFalse(session.isCurrent())
+            assertNull(session.whileCurrent { "旧回填" })
+            val current = AccountKnowledgeQaSession(coordinator, scope, reopened)
+            assertTrue(current.isCurrent())
+            assertEquals("新回填", current.whileCurrent { "新回填" })
         } finally {
             release.complete(Unit)
         }

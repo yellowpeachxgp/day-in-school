@@ -22,6 +22,7 @@ import cn.edu.haut.campus.core.ai.AiSendPreview
 import cn.edu.haut.campus.core.ai.AiSettings
 import cn.edu.haut.campus.core.ai.AiConsentToken
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaService
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiEffect
@@ -65,17 +66,17 @@ fun KnowledgeQaRoute(
     scope: SchoolAccountScope,
     aiSettings: Flow<AiSettings>,
     issueConsent: (endpoint: AiEndpoint, preview: AiSendPreview) -> AiConsentToken,
-    sessionGeneration: Long?,
-    profileLabel: String,
+    coordinator: AccountSessionCoordinator,
+    activeSession: ActiveSession,
     maxPhotoPixels: Long,
     onNavigateToLogin: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current.applicationContext
-    val sessionKey = knowledgeQaSessionKey(scope.profileId.value, sessionGeneration)
+    val sessionKey = knowledgeQaSessionKey(scope.profileId.value, activeSession.generation)
     val viewModelStoreOwner = rememberCourseSpaceViewModelStoreOwner(sessionKey)
-    val session = remember(context, scope, sessionGeneration) {
-        AccountKnowledgeQaSession(AccountSessionCoordinator.getInstance(context), scope, sessionGeneration)
+    val session = remember(coordinator, scope, activeSession) {
+        AccountKnowledgeQaSession(coordinator, scope, activeSession)
     }
     val factory = remember(serviceFactory, scope, aiSettings, issueConsent, context, session) {
         KnowledgeQaViewModelFactory(
@@ -104,7 +105,7 @@ fun KnowledgeQaRoute(
         }
     }
 
-    KnowledgeQaScreen(state = state, onAction = viewModel::onAction, onBack = onBack, profileLabel = profileLabel)
+    KnowledgeQaScreen(state = state, onAction = viewModel::onAction, onBack = onBack, profileLabel = activeSession.label)
 
     state.extractionReview?.let { review ->
         val pageIndex = review.position

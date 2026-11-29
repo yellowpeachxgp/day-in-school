@@ -62,8 +62,8 @@ fun KnowledgeQaOverlayRoute(
         scope = scope,
         aiSettings = aiSettings,
         issueConsent = { endpoint, preview -> aiService.issueConsent(scope, endpoint, preview) },
-        sessionGeneration = activeSession.generation,
-        profileLabel = activeSession.label,
+        coordinator = coordinator,
+        activeSession = activeSession,
         maxPhotoPixels = ocrConfig.maxInputPixels,
         onNavigateToLogin = onBack,
         onBack = onBack

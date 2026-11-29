@@ -16,19 +16,19 @@ internal interface KnowledgeQaSession {
 internal class AccountKnowledgeQaSession(
     private val coordinator: AccountSessionCoordinator,
     private val scope: SchoolAccountScope,
-    private val generation: Long?
+    private val session: ActiveSession
 ) : KnowledgeQaSession {
     override val validity: Flow<Boolean> = coordinator.states.map { isCurrent() }
 
     override fun isCurrent(): Boolean = coordinator.currentSnapshot()?.matches() == true
 
     override suspend fun <T> whileCurrent(block: suspend () -> T): T? {
-        val expectedGeneration = generation ?: return null
-        return coordinator.withActiveSession(scope.profileId.value, expectedGeneration) { active ->
+        return coordinator.withActiveSession(scope.profileId.value, session.generation) { active ->
             if (active.matches()) block() else null
         }
     }
 
+    // 切换失败后可能按原世代重开同一 Profile，旧回调仍只属于原会话实例。
     private fun ActiveSession.matches(): Boolean =
-        generation == this@AccountKnowledgeQaSession.generation && repository.currentAccountScope == scope
+        this === session && repository.currentAccountScope == scope
 }

@@ -23,8 +23,8 @@ class KnowledgeQaCompositionOwnerTest {
         assertTrue(entry.contains("aiService.issueConsent(scope, endpoint, preview)"))
         assertTrue(entry.contains("DisposableEffect(textExtractor)"))
         assertTrue(entry.contains("textExtractor.close()"))
-        assertTrue(entry.contains("sessionGeneration = activeSession.generation"))
-        assertTrue(entry.contains("profileLabel = activeSession.label"))
+        assertTrue(entry.contains("coordinator = coordinator"))
+        assertTrue(entry.contains("activeSession = activeSession"))
         assertTrue(entry.contains("maxPhotoPixels = ocrConfig.maxInputPixels"))
         assertTrue(entry.contains("AndroidTextExtractors.create(context.applicationContext, ocrConfig)"))
     }
