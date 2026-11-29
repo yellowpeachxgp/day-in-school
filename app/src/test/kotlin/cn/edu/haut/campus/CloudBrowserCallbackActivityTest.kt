@@ -10,14 +10,14 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
-import androidx.work.Configuration
-import androidx.work.WorkManager
 import cn.edu.haut.campus.core.campusservices.MobileAuthTransactionStart
 import cn.edu.haut.campus.core.campusservices.PkcePair
 import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
+import cn.edu.haut.campus.core.reminder.ReminderCoordinator
+import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
 import cn.edu.haut.campus.feature.settings.cloud.ui.CloudBrowserLogin
 import cn.edu.haut.campus.feature.settings.cloud.ui.CloudBrowserLoginTransport
 import cn.edu.haut.campus.feature.settings.cloud.ui.OwnedBrowserLogin
@@ -27,6 +27,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -39,13 +40,25 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 /** 真实 Activity 入口与真实 Profile 库。交换服务只接受本用例提供的合成事务。 */
 @OptIn(ExperimentalComposeUiApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = CloudCallbackTestApplication::class, qualifiers = "w393dp-h851dp-xhdpi")
+@Config(
+    sdk = [36],
+    application = CloudCallbackTestApplication::class,
+    qualifiers = "w393dp-h851dp-xhdpi",
+    instrumentedPackages = ["cn.edu.haut.campus.feature.settings.cloud"]
+)
 class CloudBrowserCallbackActivityTest {
     private val sessions get() = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+
+    @After
+    fun closeFixture() = sessionTask {
+        FocusCoordinator.deactivateCurrent()
+        ReminderCoordinator.deactivateCurrent()
+    }
 
     @Test
     fun cancelledBrowserCallbackCannotOpenCloudPageOrBindAccount() {
@@ -55,6 +68,10 @@ class CloudBrowserCallbackActivityTest {
         withActivity {
             requireText(it.get(), "学业")
             it.newIntent(browser.intent())
+            requireNoCloudPage(it.get())
+        }
+        withActivity(browser.intent()) {
+            requireText(it.get(), "学业")
             requireNoCloudPage(it.get())
         }
         assertEquals(0, browser.transport.exchanges.get())
@@ -283,6 +300,18 @@ class CloudBrowserCallbackActivityTest {
 class CloudCallbackTestApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        WorkManager.initialize(this, Configuration.Builder().build())
+        // Robolectric 在同一沙箱复用静态字段，每个用例仍须打开自己的磁盘库。
+        ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
+        AccountSessionCoordinator.getInstance(this).registerLifecycleHook(
+            key = "callback_fixture",
+            beforeSwitch = {
+                FocusCoordinator.deactivateCurrent()
+                ReminderCoordinator.deactivateCurrent()
+            },
+            afterSwitch = { active ->
+                FocusCoordinator.bind(this, active)
+                ReminderCoordinator.bind(this, active)
+            }
+        )
     }
 }
