@@ -178,6 +178,7 @@ class DegreeAppNavigationTest {
           "planId": "degree-host-fixture",
           "title": "合成培养方案",
           "version": "2023.1",
+          "applicableGradeYears": [1, 2, 3, 4],
           "groups": [
             {
               "id": "basic", "title": "学科基础", "kind": "required", "requiredCredits": 9,
