@@ -206,6 +206,14 @@ class LegacyWidgetRoborazziTest {
     }
 
     @Test
+    fun todayFollowingColumnFitsAtCompactWidthBoundary() {
+        val root = renderToday(widthDp = 320, heightDp = 144)
+        root.assertUpcomingTodayFocus()
+        root.assertText(TodayR.id.tv_sub_1_room, "3号教学楼 3101 · 2-3节")
+        root.assertText(TodayR.id.tv_sub_2_room, "3号教学楼 3101 · 3-4节")
+    }
+
+    @Test
     fun todayAtDeclaredMinimum() {
         val root = renderMinimumToday()
         root.assertText(TodayR.id.tv_today_header, "09/07 周一")

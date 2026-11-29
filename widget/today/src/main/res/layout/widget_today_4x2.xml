@@ -40,6 +40,7 @@
 
     <!-- 主体第2层：左侧高亮焦点 Bento 主卡 + 右侧无框双层子卡 -->
     <LinearLayout
+        android:id="@+id/layout_today_body"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="8dp"

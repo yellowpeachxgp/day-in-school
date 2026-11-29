@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import cn.edu.haut.campus.core.domain.ChineseLabel
@@ -103,8 +104,9 @@ class TodayAppWidgetProvider : AppWidgetProvider() {
             val minHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
                 ?.takeIf { it > 0 } ?: Int.MAX_VALUE
             val narrow = minWidthDp < NARROW_WIDTH_DP
+            val short = minHeightDp < FOLLOWING_MIN_HEIGHT_DP
             // 选项的宽高已扣除宿主内边距，紧凑时把空间优先留给焦点课程。
-            val showFollowing = minWidthDp >= FOLLOWING_MIN_WIDTH_DP && minHeightDp >= FOLLOWING_MIN_HEIGHT_DP
+            val showFollowing = minWidthDp >= FOLLOWING_MIN_WIDTH_DP && !short
             views.setViewVisibility(
                 R.id.layout_subsequent,
                 if (showFollowing) View.VISIBLE else View.GONE
@@ -128,7 +130,11 @@ class TodayAppWidgetProvider : AppWidgetProvider() {
                 setSpacing(R.id.layout_sub_slot_1, 10, 5)
                 setSpacing(R.id.layout_sub_slot_2, 10, 5)
             }
-            views.setInt(R.id.tv_focus_title, "setMaxLines", if (minHeightDp < FOLLOWING_MIN_HEIGHT_DP) 1 else 2)
+            views.setInt(R.id.tv_focus_title, "setMaxLines", if (short) 1 else 2)
+            views.setViewLayoutMargin(
+                R.id.layout_today_body, RemoteViews.MARGIN_TOP,
+                if (short) 3f else 8f, TypedValue.COMPLEX_UNIT_DIP
+            )
 
             val accentArgb = snapshot.themeAccentArgb
             views.setTextColor(R.id.chronometer_today, accentArgb)
