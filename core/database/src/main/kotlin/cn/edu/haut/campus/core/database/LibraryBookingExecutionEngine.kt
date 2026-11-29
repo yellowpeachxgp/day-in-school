@@ -108,7 +108,8 @@ class LibraryBookingExecutionEngine internal constructor(
             ) return@withBookingOperationOwner null
             val execution = database.withTransaction {
                 val current = cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: return@withTransaction null
-                if (!ownsLocalStage(current, sessionGeneration, owner.studentId) ||
+                if (!owner.owns(current, environment.accountProfile.schoolId) ||
+                    runtimePort.activeSessionGeneration != sessionGeneration ||
                     (expectedPlanGeneration != null && current.generation != expectedPlanGeneration) ||
                     (command != null && (current.generation != command.planGeneration ||
                         current.fireAtEpochMillis != command.fireAtEpochMillis ||
@@ -125,7 +126,7 @@ class LibraryBookingExecutionEngine internal constructor(
             } ?: return@withBookingOperationOwner null
 
             if (stage == TripleScheduleStage.FIRE && execution.updated.isBookingReminderPending()) {
-                val updated = deliverPendingReminder(execution.updated, sessionGeneration, owner.studentId, clock)
+                val updated = deliverPendingReminder(execution.updated, owner, clock)
                 return@withBookingOperationOwner execution.copy(updated = updated)
             }
             if (command != null && stage != TripleScheduleStage.FIRE &&
@@ -210,11 +211,13 @@ class LibraryBookingExecutionEngine internal constructor(
 
     private suspend fun deliverPendingReminder(
         pending: LibraryBookingPlanEntity,
-        sessionGeneration: Long,
-        studentId: String?,
+        owner: LibraryBookingOwner,
         clock: () -> Long
     ): LibraryBookingPlanEntity {
-        if (!ownsLocalStage(pending, sessionGeneration, studentId)) return pending
+        val sessionGeneration = owner.sessionGeneration
+        if (!owner.owns(pending, environment.accountProfile.schoolId) ||
+            runtimePort.activeSessionGeneration != sessionGeneration
+        ) return pending
         if (!LibraryBookingTripleScheduleStrictSeam.isFireWindowDue(pending, pending.updatedAtEpochMillis)) return pending
         val tag = LibrarySeatAlarmSubsystem.reminderNotificationTag(profileId, pending)
         val posted = LibrarySeatAlarmSubsystem.postNotification(
@@ -228,7 +231,7 @@ class LibraryBookingExecutionEngine internal constructor(
 
         val acknowledged = database.withTransaction {
             val latest = cloudAndParcelDao.getLibraryBookingPlanById(pending.id)
-            if (latest != pending || !ownsLocalStage(pending, sessionGeneration, studentId)) return@withTransaction null
+            if (latest != pending || runtimePort.activeSessionGeneration != sessionGeneration) return@withTransaction null
             completeReminder(pending, clock())
         } ?: return pending
 

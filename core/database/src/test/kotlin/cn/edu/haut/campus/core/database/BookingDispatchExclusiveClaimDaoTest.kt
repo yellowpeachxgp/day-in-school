@@ -2395,7 +2395,10 @@ class BookingDispatchExclusiveClaimDaoTest {
         // Test BOTH orders: Order A = [CANCELLED, ARMED], Order B = [ARMED, CANCELLED], PLUS multiple unbound local rows on the same date + idempotent re-sync!
         for ((orderIdx, reverseOrder) in listOf(false, true).withIndex()) {
             dao.getLibraryBookingPlansSnapshot().forEach { dao.deleteLibraryBookingPlan(it.id) }
+            // 下一个合成 Profile 使用空绑定分区，不能继承上一轮 Profile 的云身份行。
+            dao.clearCloudIdentityBinding()
             val repo = buildInMemoryTestRepo("multi_job_1to1_$orderIdx")
+            repo.cloudHttpTransportForTest = { _, _, _, _, _ -> """{"ok":false}""" }
             val jwt = testCloudJwt("cloud_user_same")
             repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
             repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(

@@ -3,6 +3,7 @@ package cn.edu.haut.campus.core.database
 import android.app.AlarmManager
 import android.app.NotificationManager
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
 import androidx.room.Room
 import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.HautLibrarySeatAuthClient
@@ -433,6 +434,23 @@ class LibraryBookingOwnershipRegressionTest {
         assertEquals("REMINDER_SENT", delivered.fireStatus)
         assertEquals(listOf(LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, rotated)),
             notifications.activeNotifications.map { it.tag })
+    }
+
+    @Test
+    fun cloudCommitMarkersWithoutMatchingRoomBindingCannotUseOldTokenOrPost() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val plan = createPlan().getOrThrow().copy(ownerCloudUserId = "fixture-cloud-owner")
+        dao.upsertLibraryBookingPlan(plan)
+        val initial = plans.librarySeatPageCloudScopes.first()
+        fixture.dataStore.edit {
+            it[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] = initial.generation + 1
+            it[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION_OWNER] = "fixture-other-cloud"
+        }
+        assertNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
+        assertTrue(repo.cloudIdentityRepository.resolveValidCloudAccessToken().isBlank())
+        assertTrue(engine.advanceBookingPlanStageAt(plan.id, TripleScheduleStage.FIRE, plan.fireAtEpochMillis).isFailure)
+        assertEquals(plan, dao.getLibraryBookingPlanById(plan.id))
+        assertTrue(notifications.activeNotifications.isEmpty())
     }
 
     @Test

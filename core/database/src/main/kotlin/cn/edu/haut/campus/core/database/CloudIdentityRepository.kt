@@ -2,6 +2,7 @@ package cn.edu.haut.campus.core.database
 
 import android.content.Context
 import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.room.withTransaction
 import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
@@ -188,8 +189,18 @@ class CloudIdentityRepository internal constructor(
 
     private suspend fun snapshotCloudIdentitySessionLocked(generation: Long): CampusRepository.CloudIdentitySessionSnapshot? {
         val binding = cloudAndParcelDao.getCloudIdentityBindingSnapshot() ?: return null
-        val cloudBase = preferences.data.first()[CampusRepositoryPrefKeys.CLOUD_API_BASE_URL]
-        return cloudSessionFor(binding, generation, cloudBase)
+        val prefs = preferences.data.first()
+        if (!hasCommittedCloudBinding(binding, prefs, generation)) return null
+        return cloudSessionFor(binding, generation, prefs[CampusRepositoryPrefKeys.CLOUD_API_BASE_URL])
+    }
+
+    /** 中断可能只留下偏好的提交标记。旧 Room 绑定在恢复前不得使用另一归属的令牌。 */
+    private fun hasCommittedCloudBinding(binding: CloudIdentityBindingEntity, prefs: Preferences, generation: Long): Boolean {
+        val stampedOwner = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION_OWNER]
+        val unlinkGeneration = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_TOMBSTONE]
+            ?.substringBeforeLast(':')?.substringAfterLast(':')?.toLongOrNull()
+        return binding.profileId == profileId && unlinkGeneration != generation &&
+            (stampedOwner == null || stampedOwner == binding.cloudUserId.trim())
     }
 
     private fun cloudSessionFor(binding: CloudIdentityBindingEntity, generation: Long, cloudBase: String?) =
@@ -206,15 +217,13 @@ class CloudIdentityRepository internal constructor(
         snapshot: CampusRepository.CloudIdentitySessionSnapshot
     ): Boolean {
         val live = cloudAndParcelDao.getCloudIdentityBindingSnapshot() ?: return false
-        val liveBase = runCatching {
-            NetworkProxyConfig.normalizeCloudApiBaseUrl(
-                preferencesFlow.first().networkProxyConfig.customCloudApiBaseUrl
-            )
-        }.getOrNull()
+        val prefs = preferences.data.first()
+        val generation = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
+        val liveBase = NetworkProxyConfig.normalizeCloudApiBaseUrl(prefs[CampusRepositoryPrefKeys.CLOUD_API_BASE_URL])
         return live.profileId == snapshot.profileId &&
             live.cloudUserId.trim() == snapshot.cloudUserId.trim() &&
             live.ssoSubject.trim() == snapshot.ssoSubject.trim() &&
-            readCloudIdentityGeneration() == snapshot.generation &&
+            generation == snapshot.generation && hasCommittedCloudBinding(live, prefs, generation) &&
             liveBase == snapshot.apiBaseUrl
     }
 
@@ -284,7 +293,7 @@ class CloudIdentityRepository internal constructor(
         cloudTokenMutex.withLock {
             val nowMs = System.currentTimeMillis()
             // 自动同步、余额等旧调用同样使用当前身份和已配置地址，不能回到默认云端刷新。
-            val identitySnapshot = expectedIdentity ?: snapshotCloudIdentitySession()
+            val identitySnapshot = expectedIdentity ?: snapshotCloudIdentitySession() ?: return@withLock ""
 
             suspend fun studentNoStillExpected(): Boolean {
                 val expected = expectedStudentNo?.trim() ?: return true
@@ -294,7 +303,7 @@ class CloudIdentityRepository internal constructor(
             }
 
             // 复验①（刷新发起前/快路径前）：旧身份提交一律不再碰令牌体系
-            if (identitySnapshot != null && !isCloudIdentitySnapshotCurrent(identitySnapshot)) {
+            if (!isCloudIdentitySnapshotCurrent(identitySnapshot)) {
                 return@withLock ""
             }
             if (!studentNoStillExpected()) {
@@ -323,8 +332,7 @@ class CloudIdentityRepository internal constructor(
             val legacyRt = prefs[CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN].orEmpty()
             // v0.20.2 前所有档案都可能保存原文令牌。仅在原账号归属一致时一次性密封，
             // 不能把另一账号的旧凭据带入当前会话，也不能在加密失败时发送原文。
-            if (identitySnapshot != null &&
-                legacyAt.isNotBlank() && legacyRt.isNotBlank() &&
+            if (legacyAt.isNotBlank() && legacyRt.isNotBlank() &&
                 !legacyAt.startsWith(CloudTokenSecureVault.SEALED_PREFIX) &&
                 !legacyRt.startsWith(CloudTokenSecureVault.SEALED_PREFIX)
             ) {
@@ -364,14 +372,14 @@ class CloudIdentityRepository internal constructor(
             }
             if (storedRt.isNotBlank()) {
                 // 刷新发起前再做一次即时复验（持锁期间身份仍可能被世代推进失效）
-                if (identitySnapshot != null && !isCloudIdentitySnapshotCurrent(identitySnapshot)) {
+                if (!isCloudIdentitySnapshotCurrent(identitySnapshot)) {
                     return@withLock ""
                 }
                 if (!studentNoStillExpected()) {
                     return@withLock ""
                 }
                 // 网络地址沿已验证 base：快照里的 apiBaseUrl 才是本次会话校验过的云端地址
-                val verifiedBase = identitySnapshot?.apiBaseUrl?.takeIf { it.isNotBlank() }
+                val verifiedBase = identitySnapshot.apiBaseUrl.takeIf { it.isNotBlank() }
                     ?: NetworkProxyConfig.normalizeCloudApiBaseUrl(prefs[CampusRepositoryPrefKeys.CLOUD_API_BASE_URL])
                 val refreshed = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
                     val pair = CampusCloudOidcHelper.refreshCloudSession(
@@ -383,7 +391,7 @@ class CloudIdentityRepository internal constructor(
                         // 复验②（凭据写回前）：刷新往返期间切号/换址/换学号的，
                         // 旧会话 refresh 结果绝不写回当前凭据、绝不串 cache
                         val writeBackAllowed =
-                            (identitySnapshot == null || isCloudIdentitySnapshotCurrent(identitySnapshot)) &&
+                            isCloudIdentitySnapshotCurrent(identitySnapshot) &&
                                 studentNoStillExpected()
                         if (writeBackAllowed) {
                             cachedCloudAccessToken = pair.first
@@ -403,7 +411,7 @@ class CloudIdentityRepository internal constructor(
                 }
                 if (refreshed != null) {
                     // 复验③（返回后/重提前）：身份已变则令牌绝不交给旧会话调用方
-                    if (identitySnapshot != null && !isCloudIdentitySnapshotCurrent(identitySnapshot)) {
+                    if (!isCloudIdentitySnapshotCurrent(identitySnapshot)) {
                         return@withLock ""
                     }
                     if (!studentNoStillExpected()) {
@@ -488,6 +496,7 @@ class CloudIdentityRepository internal constructor(
         val profileSessionGeneration: Long,
         val cloud: LibrarySeatCloudScope,
         val issuer: String?,
+        val bindingCommitted: Boolean,
         val accessToken: String
     ) {
         override fun toString(): String = "CloudIdentityChangeOwner(generation=${cloud.generation})"
@@ -516,6 +525,7 @@ class CloudIdentityRepository internal constructor(
         val prefs = preferences.data.first()
         val generation = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
         val session = binding?.let { cloudSessionFor(it, generation, prefs[CampusRepositoryPrefKeys.CLOUD_API_BASE_URL]) }
+        val committed = binding != null && hasCommittedCloudBinding(binding, prefs, generation)
         val currentAccessToken = cachedCloudAccessToken.ifBlank {
             cloudTokenVault.unseal(prefs[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN].orEmpty())
         }
@@ -524,6 +534,7 @@ class CloudIdentityRepository internal constructor(
             profileGeneration,
             LibrarySeatCloudScope(profileId, generation, session),
             binding?.ssoIssuer,
+            committed,
             currentAccessToken
         )
     }
@@ -531,7 +542,7 @@ class CloudIdentityRepository internal constructor(
     /** 只使用捕获时的有效令牌。没有当前可用令牌时按离线退出规则保留待核对证据。 */
     private suspend fun requestCapturedCloudLogout(owner: CloudIdentityChangeOwner, unlink: Boolean): Boolean {
         val session = owner.cloud.session ?: return false
-        if (owner.accessToken.isBlank() || !isJwtNotExpired(owner.accessToken)) return false
+        if (!owner.bindingCommitted || owner.accessToken.isBlank() || !isJwtNotExpired(owner.accessToken)) return false
         return withContext(Dispatchers.IO) {
             check(runtimePort.activeSessionGeneration == owner.profileSessionGeneration) { "账号已切换，请重新操作" }
             CampusCloudOidcHelper.logoutAllCloudSessions(
@@ -575,6 +586,7 @@ class CloudIdentityRepository internal constructor(
         val nextGeneration = current.cloud.generation + 1L
         val previousUser = current.cloud.session?.cloudUserId
         val switching = nextProfile == null || previousUser != nextProfile.cloudUserId
+        val resetCredentials = switching || !current.bindingCommitted
         val binding = nextProfile?.let { profile ->
             CloudIdentityBindingEntity(
                 profileId = profileId, cloudUserId = profile.cloudUserId,
@@ -614,14 +626,14 @@ class CloudIdentityRepository internal constructor(
                 if (binding == null) cloudAndParcelDao.clearCloudIdentityBinding()
                 else cloudAndParcelDao.upsertCloudIdentityBinding(binding)
                 preferences.edit { prefs ->
-                    if (switching) prefs.clearDepartedCloudPreferences()
+                    if (resetCredentials) prefs.clearDepartedCloudPreferences()
                     if (sealedAccess != null) prefs[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN] = sealedAccess
                     if (sealedRefresh != null) prefs[CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN] = sealedRefresh
                     prefs.writeCloudGeneration(nextGeneration, binding?.cloudUserId ?: previousUser, binding == null)
                 }
                 originals to rearm
             }
-            if (switching) clearCachedCloudTokensLocked()
+            if (resetCredentials) clearCachedCloudTokensLocked()
             if (sealedAccess != null) {
                 cachedCloudAccessToken = checkNotNull(nextProfile).accessToken
                 lastCloudTokenRefreshAtMs = now
