@@ -171,6 +171,63 @@ class ContentPackCatalogIntegrationTest {
         assertEquals(version, other.refresh().installed.single().version)
     }
 
+    @Test
+    fun productionEraseClearsFirstProfileDuringDownloadAndKeepsSecondProfile() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val first = RepairTestFixture.create(context, "profile_pack_erase_a")
+        val second = RepairTestFixture.create(context, "profile_pack_erase_b")
+        try {
+            val catalog = SyntheticCatalog("haut", "haut.synthetic-procedures")
+            val firstRepository = connectFixture(first, catalog)
+            val secondRepository = connectFixture(second, catalog)
+            firstRepository.install(catalog.packId, version)
+            secondRepository.install(catalog.packId, version)
+            assertEquals(1, countInstalled(first))
+            assertEquals(1, countInstalled(second))
+
+            catalog.afterDownload = { first.repository.profileDataWiper.wipeAllPersonalData() }
+            assertFailure(CatalogFailure.SESSION_CHANGED) { firstRepository.install(catalog.packId, version) }
+            assertEquals(0, countInstalled(first))
+            assertEquals(1, countInstalled(second))
+            assertEquals(catalog.packId, secondRepository.readInstalled(catalog.packId).pack.packId)
+        } finally {
+            second.close()
+            first.close()
+        }
+    }
+
+    private suspend fun connectFixture(
+        fixture: RepairTestFixture,
+        catalog: SyntheticCatalog
+    ): ContentPackCatalogRepository {
+        val profile = fixture.profile.id
+        fixture.database.cloudAndParcelDao().upsertCloudIdentityBinding(
+            CloudIdentityBindingEntity(profile, "viewer-" + profile, "synthetic-issuer", "subject-" + profile,
+                "合成账号", 0L, linkedAtEpochMillis = 1L, updatedAtEpochMillis = 1L)
+        )
+        val identity = fixture.repository.cloudIdentityRepository
+        val access = object : ContentPackSessionAccess {
+            override suspend fun snapshot() = identity.snapshotCloudIdentitySession()
+            override suspend fun token(snapshot: CampusRepository.CloudIdentitySessionSnapshot) = "synthetic"
+            override suspend fun <T> withCurrent(
+                snapshot: CampusRepository.CloudIdentitySessionSnapshot,
+                block: suspend () -> T
+            ): T = identity.withCloudIdentityCommit(snapshot) { Result.success(block()) }?.getOrThrow()
+                ?: throw CatalogException(CatalogFailure.SESSION_CHANGED)
+        }
+        return ContentPackCatalogRepository(
+            fixture.database, fixture.repository.currentAccountScope, access,
+            access.snapshot(), catalog.trustRoot, { _, _ -> catalog },
+            Clock.fixed(Instant.parse("2026-04-01T00:00:00Z"), ZoneOffset.UTC)
+        )
+    }
+
+    private fun countInstalled(fixture: RepairTestFixture): Int =
+        fixture.database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM installed_content_packs").use {
+            check(it.moveToFirst())
+            it.getInt(0)
+        }
+
     private fun repository(
         day: String = "2026-04-01",
         scope: SchoolAccountScope = this.scope,
@@ -204,7 +261,10 @@ class ContentPackCatalogIntegrationTest {
         }
     }
 
-    private class SyntheticCatalog : DataPackCatalogTransport {
+    private class SyntheticCatalog(
+        private val schoolId: String = "study",
+        val packId: String = "study.procedures"
+    ) : DataPackCatalogTransport {
         private val keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
         val trustRoot = DataPackTrustRoot(listOf(Base64.getEncoder().encodeToString(keys.public.encoded)))
         val requests = mutableListOf<DataPackCatalogGet>()
@@ -212,12 +272,12 @@ class ContentPackCatalogIntegrationTest {
         var denied = false
         var retired = false
         var downloadRetired = false
-        var replySchool = "study"
+        var replySchool = schoolId
         var headerMatches = true
         var bodyMatches = true
         var invalidSignature = false
         var wireReviewBy = "2026-04-01"
-        var afterDownload: () -> Unit = {}
+        var afterDownload: suspend () -> Unit = {}
         private var version = "1.0.0"
         lateinit var bytes: ByteArray
             private set
@@ -230,7 +290,7 @@ class ContentPackCatalogIntegrationTest {
             version = next
             bytes = Json.canonical(Json.parse(
                 """
-                {"format":"dis-datapack/v1","packId":"$PACK","schoolId":"study","kind":"procedure-guide","version":"$version",
+                {"format":"dis-datapack/v1","packId":"$packId","schoolId":"$schoolId","kind":"procedure-guide","version":"$version",
                  "sources":[{"url":"https://example.invalid/campus","title":"合成来源","retrievedAt":"2026-03-01"}],
                  "verifiedAt":"2026-03-01","reviewBy":"2026-04-01","maintainers":["fixture:publisher"],
                  "items":[{"id":"fixture","title":"合成办事步骤","steps":[{"id":"read","title":"读说明","instruction":"合成操作"}]}]}
@@ -242,12 +302,12 @@ class ContentPackCatalogIntegrationTest {
             if (offline) throw IOException("合成离线")
             if (denied) return DataPackCatalogResponse(401, emptyMap(), ByteArray(0))
             requests += request
-            val path = "/api/v1/content-packs/$PACK/versions/$version"
+            val path = "/api/v1/content-packs/$packId/versions/$version"
             val sha = Digests.sha256Hex(bytes)
             return when {
-                request.pathAndQuery.startsWith("/api/v1/content-packs?school_id=study&") -> {
+                request.pathAndQuery.startsWith("/api/v1/content-packs?school_id=$schoolId&") -> {
                     val items = if (retired) "[]" else
-                        """[{"pack_id":"$PACK","school_id":"$replySchool","kind":"procedure-guide","artifact_format":"$DIS_DATAPACK_FORMAT","latest_version":"$version","title":"合成目录","review_by":"$wireReviewBy"}]"""
+                        """[{"pack_id":"$packId","school_id":"$replySchool","kind":"procedure-guide","artifact_format":"$DIS_DATAPACK_FORMAT","latest_version":"$version","title":"合成目录","review_by":"$wireReviewBy"}]"""
                     json("CONTENT_PACKS_LISTED", items)
                 }
                 request.pathAndQuery == path -> json("CONTENT_PACK_VERSION_OK", details(path, sha))
@@ -256,7 +316,7 @@ class ContentPackCatalogIntegrationTest {
             }
         }
 
-        private fun download(sha: String): DataPackCatalogResponse {
+        private suspend fun download(sha: String): DataPackCatalogResponse {
             if (downloadRetired) return DataPackCatalogResponse(
                 410, mapOf("Content-Type" to "application/json"),
                 """{"ok":false,"code":"CONTENT_PACK_VERSION_RETIRED"}""".toByteArray(Charsets.UTF_8)
@@ -283,7 +343,7 @@ class ContentPackCatalogIntegrationTest {
             val size = bytes.size
             val lifecycle = if (retired) "RETIRED" else "PUBLISHED"
             return """
-                {"pack_id":"$PACK","school_id":"$replySchool","kind":"procedure-guide","artifact_format":"$DIS_DATAPACK_FORMAT",
+                {"pack_id":"$packId","school_id":"$replySchool","kind":"procedure-guide","artifact_format":"$DIS_DATAPACK_FORMAT",
                  "version":"$version","lifecycle_status":"$lifecycle","artifact_sha256":"$sha","artifact_size_bytes":$size,
                  "signature":{"algorithm":"Ed25519","scheme":"$DIS_DATAPACK_SIGNATURE_SCHEME","public_key_fingerprint":"$fingerprint",
                               "value":"$value","signed_payload_sha256":"$payloadDigest"},

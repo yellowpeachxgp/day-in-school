@@ -242,6 +242,7 @@ class ProfileDataWiper internal constructor(
                 automationDao.clearRules()
                 inboxDao.clearProposals()
                 inboxDao.clearItems()
+                database.installedContentPackDao().clearProfile(accountProfileId)
             }
         }
         cloudTokenMutex.withLock {
