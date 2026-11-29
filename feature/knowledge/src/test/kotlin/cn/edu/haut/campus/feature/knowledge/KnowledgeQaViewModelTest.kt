@@ -1,14 +1,19 @@
 package cn.edu.haut.campus.feature.knowledge
 
 import cn.edu.haut.campus.core.ai.AiConsentToken
+import cn.edu.haut.campus.core.ai.AiConsentCenter
 import cn.edu.haut.campus.core.ai.AiEndpoint
+import cn.edu.haut.campus.core.ai.AiKeyMaterialAccess
 import cn.edu.haut.campus.core.ai.AiKeyStatus
 import cn.edu.haut.campus.core.ai.AiProviderPort
 import cn.edu.haut.campus.core.ai.AiRequest
 import cn.edu.haut.campus.core.ai.AiResult
 import cn.edu.haut.campus.core.ai.AiSendPreview
 import cn.edu.haut.campus.core.ai.AiSettings
+import cn.edu.haut.campus.core.ai.AiSettingsAccess
+import cn.edu.haut.campus.core.ai.AiTransport
 import cn.edu.haut.campus.core.ai.HttpsUrl
+import cn.edu.haut.campus.core.ai.OpenAiCompatibleProvider
 import cn.edu.haut.campus.core.knowledge.ArchiveMaterialRequest
 import cn.edu.haut.campus.core.knowledge.CourseAssociation
 import cn.edu.haut.campus.core.knowledge.CourseMaterial
@@ -445,6 +450,65 @@ class KnowledgeQaViewModelTest {
         assertTrue(syntheticMaterial.all { it == '\u0000' })
         assertNull(viewModel.uiState.value.preview)
         assertNull(viewModel.uiState.value.answer)
+    }
+
+    @Test
+    fun switchingDuringProviderPreparationCancelsBeforeTransportAndReleasesSyntheticMaterial() = runBlocking {
+        val session = TestSession()
+        val consent = AiConsentCenter(clock = { now })
+        val outbound = AtomicInteger()
+        val configuration = settings(enabled = true)
+        val material = charArrayOf('a', 'b', 'c')
+        val materialOpened = CompletableDeferred<Unit>()
+        val materialClosed = CompletableDeferred<Unit>()
+        val allowTransport = CompletableDeferred<Unit>()
+        val keyAccess = object : AiKeyMaterialAccess {
+            override suspend fun <T> withKeyMaterial(
+                scope: SchoolAccountScope,
+                block: suspend (AiEndpoint, CharArray, Long) -> T
+            ): T = try {
+                materialOpened.complete(Unit)
+                allowTransport.await()
+                block(endpoint, material, configuration.configurationGeneration)
+            } finally {
+                material.fill('\u0000')
+                materialClosed.complete(Unit)
+            }
+        }
+        val provider = OpenAiCompatibleProvider(
+            settingsAccess = object : AiSettingsAccess {
+                override suspend fun settings(scope: SchoolAccountScope) = configuration
+            },
+            keyMaterialAccess = keyAccess,
+            consentCenter = consent,
+            transport = object : AiTransport {
+                override suspend fun postJson(url: String, bearerKey: CharArray, body: String): Nothing {
+                    outbound.incrementAndGet()
+                    error("旧会话不得开始传输")
+                }
+            }
+        )
+        val viewModel = createViewModel(
+            serviceFactory = { KnowledgeQaService(FakeQaRepository(), provider, clock = { now }) },
+            scope = scope,
+            aiSettings = flowOf(configuration),
+            issueConsent = { chosenEndpoint, preview -> consent.issue(scope, chosenEndpoint, preview) },
+            session = session
+        )
+        val previewId = showPreview(viewModel)
+        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked(previewId))
+        withTimeout(5_000) { materialOpened.await() }
+
+        session.current = false
+        session.validity.value = false
+        try {
+            withTimeout(5_000) { materialClosed.await() }
+        } finally {
+            allowTransport.complete(Unit)
+        }
+        assertEquals(0, outbound.get())
+        assertTrue(material.all { it == '\u0000' })
+        assertNull(awaitState(viewModel) { it.status == KnowledgeQaStatus.NEEDS_LOGIN }.answer)
     }
 
     @Test

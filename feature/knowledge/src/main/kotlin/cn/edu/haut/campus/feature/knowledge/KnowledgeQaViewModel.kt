@@ -557,11 +557,14 @@ internal class KnowledgeQaViewModel(
         clearPendingRequest()
     }
 
-    private fun ifInputCurrent(generation: Long, block: () -> Unit): Boolean = synchronized(inputLock) {
-        val fresh = generation == inputGeneration && session.isCurrent()
-        if (fresh) block()
-        fresh
-    }
+    private suspend fun ifInputCurrent(generation: Long, block: () -> Unit): Boolean =
+        session.whileCurrent {
+            synchronized(inputLock) {
+                if (generation != inputGeneration) return@synchronized false
+                block()
+                true
+            }
+        } == true
 
     private fun updateCurrentState(update: (KnowledgeQaUiState) -> KnowledgeQaUiState) {
         synchronized(inputLock) {

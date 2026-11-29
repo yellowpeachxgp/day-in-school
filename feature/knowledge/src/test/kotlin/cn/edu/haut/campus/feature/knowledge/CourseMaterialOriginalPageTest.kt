@@ -55,7 +55,7 @@ class CourseMaterialOriginalPageTest {
     }
 
     @Test
-    fun originalTextIsTheOnlyIndexedPageWithScanOrBlankSecondPage() = runBlocking {
+    fun originalTextIsTheOnlyIndexedPageWithScanOrBlankSecondPage(): Unit = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val scope = SchoolAccountScope(SchoolId("fixture"), AccountId("fixture-pdf"), ProfileId("fixture-pdf"))
         val course = CourseAssociation(courseId = "fixture-pdf", courseName = "合成课程", teachingWeek = 1)
@@ -70,10 +70,11 @@ class CourseMaterialOriginalPageTest {
             override suspend fun send(scope: SchoolAccountScope, req: AiRequest, consent: AiConsentToken) =
                 error("原件核对不发送")
         }
-        Room.inMemoryDatabaseBuilder(context, HautDatabase::class.java).build().use { database ->
+        val database = Room.inMemoryDatabaseBuilder(context, HautDatabase::class.java).build()
+        try {
             val repository = KnowledgeRuntimeFactory.create(database, scope, extractor)
             KnowledgeQaService(repository, ai).use { service ->
-                for ((blank, word) in listOf(false to "Matrix", true to "Vector")) {
+                for ((blank, word) in listOf(false to "Matrix", true to "Vector", true to null)) {
                     val bytes = mixedCoursePdf(blank, word)
                     try {
                         val material = service.archiveMaterial(
@@ -86,8 +87,10 @@ class CourseMaterialOriginalPageTest {
                             inspectLocalCoursePdfPageCount(context, it)
                         })
                         assertEquals(2, review.pageCount)
-                        assertEquals(listOf(0), review.lines.map { it.pageIndex })
-                        assertTrue(repository.searchMaterials(scope, word).isEmpty())
+                        val indexedPages = if (word == null) emptyList() else listOf(0)
+                        assertEquals(indexedPages, review.lines.map { it.pageIndex })
+                        val term = word ?: "扫描"
+                        assertTrue(repository.searchMaterials(scope, term).isEmpty())
                         val original = checkNotNull(service.readReviewOriginal(review))
                         try {
                             val secondPage = renderCourseMaterialOriginalPage(context, original, pdf = true, pageIndex = 1)
@@ -102,29 +105,32 @@ class CourseMaterialOriginalPageTest {
                             original.fill(0)
                         }
                         service.confirmExtraction(review)
-                        assertEquals(listOf(0), repository.searchMaterials(scope, word).map { it.pageIndex })
-                        val request = KnowledgeQaRequest(scope = scope, question = word, courseId = course.courseId)
-                        assertEquals(listOf(0), service.prepare(request).evidence.map { it.pageIndex })
+                        assertEquals(indexedPages, repository.searchMaterials(scope, term).map { it.pageIndex })
+                        val request = KnowledgeQaRequest(scope = scope, question = term, courseId = course.courseId)
+                        assertEquals(indexedPages, service.prepare(request).evidence.map { it.pageIndex })
                     } finally {
                         bytes.fill(0)
                     }
                 }
             }
+        } finally {
+            database.close()
         }
     }
 }
 
-/** 合成两页 PDF。第一页有嵌入文字，第二页只有扫描位图或空白。 */
-internal fun mixedCoursePdf(blank: Boolean = false, word: String = "Matrix"): ByteArray {
+/** 合成两页 PDF，覆盖嵌入文字、扫描位图和空白页。 */
+internal fun mixedCoursePdf(blank: Boolean = false, word: String? = "Matrix"): ByteArray {
     fun stream(graphics: String, attributes: String = ""): String =
         "<< $attributes /Length ${graphics.length} >>\nstream\n${graphics}endstream"
 
     val objects = listOf(
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 160] /Resources << /Font << /F1 7 0 R >> >> /Contents 5 0 R >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 160] " +
+            "/Resources << /Font << /F1 7 0 R >> /XObject << /Scan 8 0 R >> >> /Contents 5 0 R >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 160] /Resources << /XObject << /Scan 8 0 R >> >> /Contents 6 0 R >>",
-        stream("BT /F1 24 Tf 24 112 Td ($word) Tj ET\n"),
+        stream(if (word == null) "q 320 0 0 160 0 0 cm /Scan Do Q\n" else "BT /F1 24 Tf 24 112 Td ($word) Tj ET\n"),
         stream(if (blank) "\n" else "q 320 0 0 160 0 0 cm /Scan Do Q\n"),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         stream("0000FF>\n", "/Type /XObject /Subtype /Image /Width 1 /Height 1 " +
