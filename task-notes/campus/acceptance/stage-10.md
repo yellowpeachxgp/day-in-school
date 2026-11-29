@@ -26,18 +26,20 @@ stage-9 在 Android `33fae5e14db1343ab73b8fb9aee85fc1e3092b86`、同一 Cloud SH
 | `cloud-in-school acc/cis-stage-10 cloud` | 09:24:38 | 0 / 35 秒 | `a95e65138b7ebf663dae330f57a7e63e60d860d5-cloud.log` | 通过 |
 | `cloud-in-school acc/cis-stage-10 contracts` | 09:25:13 | 0 / 1 秒 | `a95e65138b7ebf663dae330f57a7e63e60d860d5-contracts.log` | 通过 |
 | `cloud-in-school acc/cis-stage-10 secrets` | 09:25:14 | 0 / 2 秒 | `a95e65138b7ebf663dae330f57a7e63e60d860d5-secrets.log` | 通过 |
-| `day-in-school acc/cis-stage-10 android-full` | 09:24:47 | 执行中 | `82a6453059a321376b076b15382366a1868ae5ae-android-full.log` | 待回读 |
+| `day-in-school acc/cis-stage-10 android-full` | 09:24:48 | 0 / 2010 秒 | `82a6453059a321376b076b15382366a1868ae5ae-android-full.log` | 通过 |
 
 Cloud 373 项通过，失败、取消、跳过均为 0。`npm ci` 因该 SHA 无依赖和锁文件记为 no-op，`contract:check` 通过。两仓契约门禁各自校验并回读冻结的对端 `main`，两个 `contracts/` Git 树均为 `f36b7ca7eac996cc3c2cd8863bb908e24678699d`。两仓工作树 secrets 均为 0 命中、0 警告。
 
+Android 首跑两遍 Gradle 分别成功于 31 分 44 秒、55 秒。34 个 Android 模块、19 个纯 JVM 模块的结果包含 Android 单测 1104 项、纯 JVM 单测 1136 项，失败、错误、跳过均为 0。Debug 和 Release Lint 各覆盖 34 个模块，生成 `app-debug.apk` 和 `app-release-unsigned.apk`，构建缓存命中为 0。 [Android 同 SHA 托管记录](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46246096778)
+
 ## C25 架构与工程
 
-`CampusRepository.kt` 从 #181 第一父提交的 1766 行减到 539 行，本轮冻结点仍为 539 行，符合 800 行门限。抽查的领域文件最大为 `TimetableRepository.kt` 的 1191 行。开发机安装的 `cis-gate`、`cis-gradle` 与冻结源码的 SHA-256 分别一致，为 `312e6ceec8610e1000b21d83840c16c42b6e21aedeadc68813ef3edb61676340`、`5d80e5699a9cb15525ba81e9f8dc3b6483e762bf1b8dccd66c8e0cd153d0ee96`。依赖方向和行数门禁随 Android 首跑回读。 [#181](https://github.com/yellowpeachxgp/day-in-school/pull/181)
+`CampusRepository.kt` 从 #181 第一父提交的 1766 行减到 539 行，本轮冻结点仍为 539 行，符合 800 行门限。抽查的领域文件最大为 `TimetableRepository.kt` 的 1191 行。开发机安装的 `cis-gate`、`cis-gradle` 与冻结源码的 SHA-256 分别一致，为 `312e6ceec8610e1000b21d83840c16c42b6e21aedeadc68813ef3edb61676340`、`5d80e5699a9cb15525ba81e9f8dc3b6483e762bf1b8dccd66c8e0cd153d0ee96`。依赖方向 `dep-check` 和行数门禁 `file-line-gate` 均在本轮 Android 首跑最后通过。 [#181](https://github.com/yellowpeachxgp/day-in-school/pull/181)
 
 ## C24 全天回放与两课表通勤对比
 
-待开发机运行三个模块的定向门禁，核对回放、通勤对比和全套截图报告。 [#186](https://github.com/yellowpeachxgp/day-in-school/pull/186)
+冻结点的三模块定向门禁已启动，等待回放、通勤对比及截图独立回执。 [#186](https://github.com/yellowpeachxgp/day-in-school/pull/186)
 
 ## C26 零回归范围
 
-本轮记录 #181 仓储外观压缩与 #186 三处 Loading 复验。四款小组件完整快照和 W0-11 剩余接线的三阶段预约验收待验，R0-7 与 C26 整项待验。真机小组件行为单列 `DEVICE_TESTED 待用户`。
+本轮 #181 的 8 组仓储特征测试 39 项通过，三组既有 Room 迁移测试 19 项通过。#186 的地图、成绩、宿舍在 Android 首跑分别比对 21、12、11 张，合计 44 张全部匹配。三个 Loading 都有返回结果，新增、变化、重录、缺失和重复均为 0。四款小组件完整快照和 W0-11 剩余接线的三阶段预约验收待验，R0-7 与 C26 整项待验。真机小组件行为单列 `DEVICE_TESTED 待用户`。
