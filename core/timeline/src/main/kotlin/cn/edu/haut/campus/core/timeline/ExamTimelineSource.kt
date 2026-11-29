@@ -12,6 +12,11 @@ import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+/** 考试单点起始证据。缺时间仅定位到校区日期，缺日期时没有可用的时间锚点。 */
+fun ExamScheduleItem.examStartAt(zone: ZoneId): Instant? = examDate?.let { date ->
+    startTime?.let { date.atTime(it).atZone(zone).toInstant() } ?: date.atStartOfDay(zone).toInstant()
+}
+
 /** 考试 TimelineSource：考试行 ID 是唯一稳定身份，学期修复或时间修订不制造新事件 ID。 */
 class ExamTimelineSource(
     private val inputProvider: ExamTimelineInputProvider,
@@ -44,12 +49,9 @@ class ExamTimelineSource(
         placeResolver: TimelinePlaceResolver
     ): TimelineEvent? {
         val date = examDate ?: return null
-        val preciseWindow = preciseWindowOrNull(date, startTime, endTime, snapshot.zone)
-        // 时间不完整时仍使用最强的已解析起点证据；只有连起点也缺失时才退到日期零点。
-        val start = preciseWindow?.first
-            ?: startTime?.let { localInstant(date, it, snapshot.zone) }
-            ?: date.atStartOfDay(snapshot.zone).toInstant()
-        val uncertainTime = preciseWindow == null
+        val preciseEnd = preciseEndOrNull(date, startTime, endTime, snapshot.zone)
+        val start = examStartAt(snapshot.zone) ?: return null
+        val uncertainTime = preciseEnd == null
         val provenance = snapshot.provenance.copy(sourceRecordId = id)
         val examEntity = EntityRef(EntityType.EXAM, id, scope)
         return TimelineEvent(
@@ -58,7 +60,7 @@ class ExamTimelineSource(
             kind = TimelineKind.EXAM,
             title = courseName,
             start = start,
-            end = preciseWindow?.second,
+            end = preciseEnd,
             timeSemantics = if (uncertainTime) TimelineTimeSemantics.UNCERTAIN else TimelineTimeSemantics.TIMED,
             zone = snapshot.zone,
             place = placeResolver.resolve(scope, rawRoom, null, campusName),
@@ -72,20 +74,15 @@ class ExamTimelineSource(
     }
 
     /** 只有日期、缺起点或 end<=start 的考试不冒充精确时段；保留为 tentative 时间点。 */
-    private fun preciseWindowOrNull(
+    private fun preciseEndOrNull(
         date: LocalDate,
         startTime: LocalTime?,
         endTime: LocalTime?,
         zone: ZoneId
-    ): Pair<Instant, Instant>? {
+    ): Instant? {
         if (startTime == null || endTime == null || !endTime.isAfter(startTime)) return null
-        val start = localInstant(date, startTime, zone)
-        val end = localInstant(date, endTime, zone)
-        return start to end
+        return date.atTime(endTime).atZone(zone).toInstant()
     }
-
-    private fun localInstant(date: LocalDate, time: LocalTime, zone: ZoneId): Instant =
-        date.atTime(time).atZone(zone).toInstant()
 
     companion object {
         const val SOURCE_ID = "exam"

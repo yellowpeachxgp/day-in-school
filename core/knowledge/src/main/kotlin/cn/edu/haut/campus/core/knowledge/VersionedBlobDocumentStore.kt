@@ -5,8 +5,8 @@ import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.SchoolAccountScope
-import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.model.json.JsonValue
+import cn.edu.haut.campus.core.vault.KnowledgeArchiveCodec
 import cn.edu.haut.campus.core.vault.VaultBlobStore
 import java.time.Instant
 import java.util.UUID
@@ -76,26 +76,17 @@ internal class VersionedBlobDocumentStore(
         return result
     }
 
-    private suspend fun latestEnvelope(rows: List<BlobStoreMetadataRow>): VersionedDocument? {
-        var latest: VersionedDocument? = null
+    private suspend fun latestEnvelope(rows: List<BlobStoreMetadataRow>): KnowledgeArchiveCodec.Envelope? {
+        var latest: KnowledgeArchiveCodec.Envelope? = null
         rows.filter { row -> row.inKnowledgeScope() && row.mimeType == mimeType }
             .forEach { row -> latest = decodeEnvelope(row) }
         return latest
     }
 
-    private suspend fun decodeEnvelope(row: BlobStoreMetadataRow): VersionedDocument {
+    private suspend fun decodeEnvelope(row: BlobStoreMetadataRow): KnowledgeArchiveCodec.Envelope {
         val blob = blobStore.get(row.blobId, scope)
             ?: throw IllegalStateException("版本化知识文档 blob 不存在: " + row.blobId)
-        val obj = Json.parse(blob.content().toString(Charsets.UTF_8)).asObjOrNull
-            ?: throw IllegalArgumentException("版本化知识文档必须是 object")
-        require(obj.requiredString("format") == VERSIONED_DOCUMENT_FORMAT) { "版本化知识文档格式不受支持" }
-        val document = obj.requiredObject("document")
-        return VersionedDocument(
-            ownerId = obj.requiredString("ownerId"),
-            writeAtEpochMs = obj.requiredLong("writeAtEpochMs"),
-            writeNonce = obj.requiredString("writeNonce"),
-            document = document
-        )
+        return KnowledgeArchiveCodec.decodeEnvelope(blob.content().toString(Charsets.UTF_8))
     }
 
     private fun BlobStoreMetadataRow.inKnowledgeScope(): Boolean =
@@ -104,16 +95,9 @@ internal class VersionedBlobDocumentStore(
             scopeProfileId == scope.profileId.value &&
             scopeCampusId == scope.campusId?.value
 
-    private data class VersionedDocument(
-        val ownerId: String,
-        val writeAtEpochMs: Long,
-        val writeNonce: String,
-        val document: JsonValue.Obj
-    )
-
     companion object {
-        const val VERSIONED_DOCUMENT_FORMAT = "versioned-knowledge-document/v1"
-        const val MATERIAL_MIME = "application/vnd.dis.course-material+json"
+        const val VERSIONED_DOCUMENT_FORMAT = KnowledgeArchiveCodec.DOCUMENT_FORMAT
+        const val MATERIAL_MIME = KnowledgeArchiveCodec.MATERIAL_MIME
         const val REVIEW_TASK_MIME = "application/vnd.dis.review-task+json"
     }
 }
