@@ -30,7 +30,7 @@ Cloud 首轮 437 项全部通过，失败、取消、跳过和待办均为 0。�
 node --import ./tests/helpers/isolate-test-fetch.mjs --test --test-concurrency=4 tests/*.test.mjs
 ```
 
-预加载模块的默认 `fetch` 只接受回环目的地，并阻断自动跟随重定向。校方授权策略、身份、历次会话与学校回执均由合成夹具提供，适配层场景也使用隔离测试。Cloud 首轮 `contract:check` 随门禁完成。Cloud 工作树扫描 309 个文件，0 命中、0 警告。
+预加载模块的默认 `fetch` 只接受回环目的地，并阻断自动跟随重定向。校方授权策略、身份、历次会话与学校回执均由合成夹具提供，适配层场景也使用隔离测试。Cloud 首轮 `contract:check` 随门禁完成。当前包没有依赖及锁文件，门禁将安装步骤记为无需执行。Cloud 工作树扫描 309 个文件，0 命中、0 警告。
 
 R0-3 打开 `CIS_REQUIRE_POSTGRES_MIGRATIONS=1`，使用验收专用临时目录。PostgreSQL 0005–0011 共七个迁移在 TAP 262–268 上行、下行、重跑验证通过，八项容器收尾用例通过。归档后验收分支的新版和旧版待核对收据文件各为 0，专用临时目录已清理。
 
@@ -43,7 +43,7 @@ R0-3 打开 `CIS_REQUIRE_POSTGRES_MIGRATIONS=1`，使用验收专用临时目录
 | `queued-plan-execution.test.mjs` | 277–281 共 5 项通过 | 合成凭据续签、服务重启、准点扫描和超时权威回查。 |
 | `reservation-fault-injection.test.mjs` | 290–310 共 21 项通过 | 已落盘的派发意图可恢复并避免重复写入。主体换号及换回后旧计划仍失效。停止父计划会约束已续排的子任务并保留既有回执。 |
 
-拒绝断言覆盖缺当前学校许可、主体缺失或冲突、初检后撤权或到期、跨窗口及截止后重试。许可不足时记录 `SCHOOL_PERMISSION_REQUIRED`，发起方身份无法核对时记录 `SCHOOL_AUTH_EXPIRED`，合成写适配器、订单及财务副作用均为零。已派发后的超时与撤权场景保留真实来源意义上的合成回执，恢复以回查对账，避免新增派发。窗口下界和最后合法毫秒依据当前合成授权正常放行。
+拒绝断言覆盖缺当前学校许可、主体缺失或冲突、初检后撤权或到期、跨窗口及截止后重试。许可不足时记录 `SCHOOL_PERMISSION_REQUIRED`，发起方身份无法核对时记录 `SCHOOL_AUTH_EXPIRED`，合成写适配器、订单及财务副作用均为零。合成已派发场景在超时或撤权后保留原回执，经回查对账恢复，避免重复派发。窗口下界和最后合法毫秒依据当前合成授权正常放行。
 
 原始 Cloud TAP、guard 命令、退出码和归档摘要见 `campus://artifacts/cis-stage-13/9822d94bc46489468b8045274ac7fb9d412a1560/cloud/9822d94bc46489468b8045274ac7fb9d412a1560-cloud.log`。
 
@@ -58,7 +58,7 @@ R0-3 打开 `CIS_REQUIRE_POSTGRES_MIGRATIONS=1`，使用验收专用临时目录
 
 ## C10 与 C27 的主线阻断
 
-#196 的阶段 11 报告定位了临时解密材料在协程切回取消时的清零问题。工作树追到 `AndroidAiKeyStore.kt` 的 blob，阶段 11 的 `f0145b0cbef627dfa6a229d2e7287143a5b18cbf` 和本轮冻结点均为 `c901773040dd80021e5f2e2776b0880184c21287`。#194 精确头 `339c4347124a6f0e564a85e31e2db7a38d6adcce` 当次仍开启且未进入本轮主线祖先，候选修复待列车。
+#196 的阶段 11 报告定位了临时解密材料在协程切回取消时的清零问题。工作树核对了 `AndroidAiKeyStore.kt` 的 blob，阶段 11 的 `f0145b0cbef627dfa6a229d2e7287143a5b18cbf` 和本轮冻结点均为 `c901773040dd80021e5f2e2776b0880184c21287`。#194 精确头 `339c4347124a6f0e564a85e31e2db7a38d6adcce` 当次仍开启且未进入本轮主线祖先，候选修复待列车。
 
 | 主线保留的阻断验收点 | 冻结点状态 |
 |---|---|
@@ -71,3 +71,37 @@ R0-3 打开 `CIS_REQUIRE_POSTGRES_MIGRATIONS=1`，使用验收专用临时目录
 C10 与 C27 整项保持阻断，C27 全表擦除仍待验。阶段 13 仅沿用合成夹具的常规门禁。 [#196 阶段 11](https://github.com/yellowpeachxgp/day-in-school/pull/196) · [#194 候选](https://github.com/yellowpeachxgp/day-in-school/pull/194)
 
 C26 与 R0-7 仍缺 Android #187 的完整调度回归，`8d1c2688ef90ca9bb91dfe36c935e125092992b2` 未包含在本轮冻结点。Cloud W0-11 的上述证据限于隔离环境。最新真机表现和真实学校系统待验。 [#187](https://github.com/yellowpeachxgp/day-in-school/pull/187)
+
+## Android 首轮全量与缓存分布
+
+| 门禁参数 | 首跑 UTC | 实际退出码 / 耗时 | 原件 |
+|---|---|---|---|
+| `day-in-school acc/cis-stage-13 android-full` | 13:42:48 | 0 / 215 秒 | `campus://artifacts/cis-stage-13/7e513e11fa88f271d096397a64e47f5784030a20/android-full/` |
+| `day-in-school acc/cis-stage-13 secrets` | 13:49:00 | 0 / 11 秒 | `campus://artifacts/cis-stage-13/7e513e11fa88f271d096397a64e47f5784030a20/secrets/` |
+
+门禁采用常规 Android 缓存策略。Gradle 第一遍的 3,190 个任务中，1,859 个实际执行，1,331 个缓存命中。第二遍关闭纯 JVM 测试缓存，19 个任务实际执行，62 个依赖任务已最新。
+
+| JUnit 来源 | 实跑 | 缓存 | 无测试源码的模块 |
+|---|---:|---:|---:|
+| Android Debug 单测 | 3 个模块，194 项 | 26 个模块，977 项 | 5 |
+| 纯 JVM 单测 | 19 个模块，1,136 项 | 0 | 0 |
+| 合计 | 1,330 项 | 977 项 | 5 |
+
+2,307 项 JUnit 全部通过，失败、错误和跳过均为 0。Debug 和 Release Lint 各 34 个模块均实际生成报告，双 APK 均生成，`dep-check` 与 `file-line-gate` 通过。Room 迁移链的 12 条结果来自缓存。
+
+Roborazzi 共 144 张匹配。`app`、`feature:settings`、`widget:common` 实际比对 29 张，其他 6 个模块的 115 张为缓存结果。四款旧小组件的 15 张属于实跑，新增、变化和重录均为 0。
+
+第一次门禁后归档 328 份 JUnit XML、23 张必要基线图、9 份 Roborazzi 汇总、双 Lint 原件及日志。Android 和 Cloud 首轮归档目录均为 0700，文件均无组或其他访问权限。Android 在归档后重建工作树扫 secrets，1675 个文件为 0 命中、0 警告。
+
+| 构建产物 | SHA-256 |
+|---|---|
+| `app-debug.apk` | `0ab71c21f58ce2f0a669d61eac4d591da77682185aafd14404210a59dfe11121` |
+| `app-release-unsigned.apk` | `bab500253bfeabc4f7376c8c3a7265002eb496cb6c26fff299210232de19fb11` |
+
+小组件原件 `campus://artifacts/cis-stage-13/7e513e11fa88f271d096397a64e47f5784030a20/android-full/build/widget/common/build/test-results/roborazzi/debug/results-summary.json`。四款整图实跑与 Cloud W0-11 专项是 C26 的部分证据。Android #187 的完整链路及真机检查继续待验。 [#187](https://github.com/yellowpeachxgp/day-in-school/pull/187)
+
+## 验后回读与交叉复核
+
+在 2026-11-29T13:48:56Z 验后检查中，两仓 GitHub 与开发机 `main` 仍是冻结对。两仓开发机验收分支在报告提交前也仍各自指向冻结提交。
+
+本报告的签收范围为 §12.8 stage-13。Android 全量、Cloud 严格全量、双向契约和两仓工作树 secrets 的现场门禁通过。C10、C27 保留阻断，C26 与 R0-7 保留 Android 调度和设备验收缺口。交叉复核待主代理安排。
