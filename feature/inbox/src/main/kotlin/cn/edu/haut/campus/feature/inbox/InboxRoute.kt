@@ -15,9 +15,10 @@ import cn.edu.haut.campus.feature.inbox.ui.InboxScreen
 @Composable
 fun InboxRoute(activeSession: ActiveSession, onBack: () -> Unit) {
     val context = LocalContext.current.applicationContext
-    val sessionKey = inboxSessionKey(activeSession.profileId, activeSession.generation)
-    val viewModelStoreOwner = rememberInboxViewModelStoreOwner(sessionKey)
     val runtime = InboxRuntime.current(activeSession) ?: InboxRuntime.bind(context, activeSession)
+    val wipeGeneration by runtime.wipeGeneration.collectAsStateWithLifecycle()
+    val sessionKey = inboxSessionKey(activeSession.profileId, activeSession.generation) + ":" + wipeGeneration
+    val viewModelStoreOwner = rememberInboxViewModelStoreOwner(sessionKey)
     val viewModel: InboxViewModel = viewModel(
         viewModelStoreOwner = viewModelStoreOwner,
         key = sessionKey,
@@ -36,6 +37,7 @@ fun InboxRoute(activeSession: ActiveSession, onBack: () -> Unit) {
 
     InboxScreen(
         state = state,
-        onAction = viewModel::dispatch
+        onAction = viewModel::dispatch,
+        canReadOriginal = { it.scope == runtime.scope && runtime.isCurrent(wipeGeneration) }
     )
 }

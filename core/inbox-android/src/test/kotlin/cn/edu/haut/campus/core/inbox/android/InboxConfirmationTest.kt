@@ -311,6 +311,47 @@ class InboxConfirmationTest {
     }
 
     @Test
+    fun pdfOriginalBelongsToItsProfileAndWipeRevokesItsViewer() = runBlocking {
+        val fixture = fixture()
+        val context = RuntimeEnvironment.getApplication()
+        val sessions = AccountSessionCoordinator.getInstance(context)
+        val bytes = "%PDF-1.4\n合成原件\n%%EOF\n".toByteArray()
+        val service = InboxIngestService(
+            fixture.session.repository, fixture.runtime.store, VaultBlobStore(fixture.database),
+            extractionAdapter = null, scope = fixture.runtime.scope,
+            sessionGuard = InboxSessionGuard(sessions, fixture.session)
+        )
+        val outcome = service.ingestPdf(bytes, InboxOrigin.SHARE_SHEET) as InboxIngestOutcome.ParseFailed
+        val blobId = fixture.runtime.originalsForItem(outcome.itemId).single().blobId
+        val stored = checkNotNull(fixture.runtime.openOriginal(outcome.itemId, blobId))
+        assertTrue(bytes.contentEquals(stored.content()))
+        val initialGeneration = fixture.runtime.wipeGeneration.value
+
+        val other = sessions.createOfflineProfile(fixture.session.school, "原件隔离测试身份")
+        val otherSession = switchProfile(sessions, other.id)
+        val otherRuntime = InboxRuntime.bind(context, otherSession)
+        assertEquals(null, fixture.runtime.openOriginal(outcome.itemId, blobId))
+        assertEquals(null, otherRuntime.openOriginal(outcome.itemId, blobId))
+        assertTrue(!fixture.runtime.isCurrent(initialGeneration))
+
+        val restored = switchProfile(sessions, fixture.session.profileId)
+        val runtime = InboxRuntime.bind(context, restored)
+        val generation = runtime.wipeGeneration.value
+        assertTrue(bytes.contentEquals(checkNotNull(runtime.openOriginal(outcome.itemId, blobId)).content()))
+        val revoked = async { runtime.awaitRevocation(generation) }
+        try {
+            restored.repository.profileDataWiper.wipeAllPersonalData()
+            withTimeout(10_000) { revoked.await() }
+        } finally {
+            revoked.cancel()
+        }
+        assertTrue(!runtime.isCurrent(generation))
+        assertEquals(null, runtime.openOriginal(outcome.itemId, blobId))
+        assertEquals(0, restored.repository.inboxDatabase.inboxDao().countItems())
+        assertEquals(0, restored.repository.inboxDatabase.vaultDao().countBlobStore())
+    }
+
+    @Test
     fun changedCourseInstanceInvalidatesDisplayedPreview() = runBlocking {
         val fixture = fixture()
         fixture.seedCourse()

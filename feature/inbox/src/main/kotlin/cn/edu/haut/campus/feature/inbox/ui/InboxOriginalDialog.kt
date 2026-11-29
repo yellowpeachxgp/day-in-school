@@ -28,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.inbox.InboxIngestDecisions
+import cn.edu.haut.campus.core.model.StoredBlobRef
 import cn.edu.haut.campus.core.vault.StoredBlob
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -37,14 +39,23 @@ private const val TEXT_PAGE_LENGTH = 4000
 private const val MAX_IMAGE_EDGE = 1600
 
 @Composable
-internal fun InboxOriginalDialog(original: StoredBlob, onClose: () -> Unit) {
+internal fun InboxOriginalDialog(
+    original: StoredBlob,
+    canRead: (StoredBlobRef) -> Boolean,
+    onClose: () -> Unit
+) {
     val cache = LocalContext.current.cacheDir
     var page by remember(original) { mutableIntStateOf(0) }
     var data by remember(original, page) { mutableStateOf<OriginalPage?>(null) }
     var failed by remember(original, page) { mutableStateOf(false) }
     LaunchedEffect(original, page) {
         val rendered = withContext(Dispatchers.IO) {
-            runCatching { readPage(original, cache, page) }.getOrNull()
+            if (canRead(original.ref)) runCatching { readPage(original, cache, page) }.getOrNull() else null
+        }
+        if (!canRead(original.ref)) {
+            rendered?.bitmap?.recycle()
+            onClose()
+            return@LaunchedEffect
         }
         data = rendered
         failed = rendered == null
@@ -83,6 +94,7 @@ internal fun InboxOriginalDialog(original: StoredBlob, onClose: () -> Unit) {
 private data class OriginalPage(val pageCount: Int, val bitmap: Bitmap? = null, val text: String? = null)
 
 private fun readPage(original: StoredBlob, cache: File, page: Int): OriginalPage? {
+    if (original.ref.byteCount !in 1L..InboxIngestDecisions.MAX_ORIGINAL_BYTES.toLong()) return null
     val bytes = original.content()
     val mime = original.ref.mimeType
     return when {
@@ -107,33 +119,21 @@ private fun readImage(bytes: ByteArray): Bitmap? {
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
 }
 
-private fun readPdfPage(bytes: ByteArray, cache: File, page: Int): OriginalPage {
-    // PdfRenderer 需要可寻址描述符。打开后立即解除临时文件的目录链接。
-    val file = File.createTempFile("inbox-original-", ".pdf", cache)
-    try {
-        file.writeBytes(bytes)
-        val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-        val renderer = try {
-            check(file.delete())
-            PdfRenderer(descriptor)
-        } catch (error: Exception) {
-            descriptor.close()
-            throw error
-        }
-        return renderer.use {
-            it.openPage(page).use { pdfPage ->
-                val scale = minOf(1f, MAX_IMAGE_EDGE.toFloat() / maxOf(pdfPage.width, pdfPage.height))
-                val bitmap = Bitmap.createBitmap(
-                    (pdfPage.width * scale).toInt().coerceAtLeast(1),
-                    (pdfPage.height * scale).toInt().coerceAtLeast(1),
-                    Bitmap.Config.ARGB_8888
-                )
-                bitmap.eraseColor(android.graphics.Color.WHITE)
-                pdfPage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                OriginalPage(it.pageCount, bitmap = bitmap)
+private fun readPdfPage(bytes: ByteArray, cache: File, page: Int): OriginalPage =
+    withUnlinkedInboxPdf(cache, bytes) { fd ->
+        ParcelFileDescriptor.dup(fd).use { descriptor ->
+            PdfRenderer(descriptor).use { renderer ->
+                renderer.openPage(page).use { pdfPage ->
+                    val scale = minOf(1f, MAX_IMAGE_EDGE.toFloat() / maxOf(pdfPage.width, pdfPage.height))
+                    val bitmap = Bitmap.createBitmap(
+                        (pdfPage.width * scale).toInt().coerceAtLeast(1),
+                        (pdfPage.height * scale).toInt().coerceAtLeast(1),
+                        Bitmap.Config.ARGB_8888
+                    )
+                    bitmap.eraseColor(android.graphics.Color.WHITE)
+                    pdfPage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    OriginalPage(renderer.pageCount, bitmap = bitmap)
+                }
             }
         }
-    } finally {
-        if (file.exists()) file.delete()
     }
-}

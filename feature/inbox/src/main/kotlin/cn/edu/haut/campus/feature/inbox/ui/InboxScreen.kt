@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.inbox.ApplyPreviewField
 import cn.edu.haut.campus.core.inbox.Confidence
+import cn.edu.haut.campus.core.model.StoredBlobRef
 import cn.edu.haut.campus.feature.inbox.state.InboxDetailUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxItemUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxProposalUiModel
@@ -45,12 +46,13 @@ import cn.edu.haut.campus.feature.inbox.state.InboxUiState
 @Composable
 fun InboxScreen(
     state: InboxUiState,
+    canReadOriginal: (StoredBlobRef) -> Boolean = { false },
     onAction: (InboxUiAction) -> Unit
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         val detail = state.detail
         if (detail != null) {
-            InboxDetailContent(detail, state.message, onAction)
+            InboxDetailContent(detail, state.message, onAction, canReadOriginal)
         } else {
             InboxListContent(state, onAction)
         }
@@ -159,7 +161,8 @@ private fun InboxItemRow(item: InboxItemUiModel, onClick: () -> Unit) {
 private fun InboxDetailContent(
     detail: InboxDetailUiModel,
     message: String?,
-    onAction: (InboxUiAction) -> Unit
+    onAction: (InboxUiAction) -> Unit,
+    canReadOriginal: (StoredBlobRef) -> Boolean
 ) {
     Column(
         modifier = Modifier
@@ -185,7 +188,7 @@ private fun InboxDetailContent(
         }
 
         detail.openOriginal?.let {
-            InboxOriginalDialog(it, onClose = { onAction(InboxUiAction.CloseOriginal) })
+            InboxOriginalDialog(it, canReadOriginal) { onAction(InboxUiAction.CloseOriginal) }
         }
         // 原件与抽取结果对照
         Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
