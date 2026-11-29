@@ -30,4 +30,8 @@ fi
 if [ -n "$extra_literals" ]; then
   export CIS_SECRET_SCAN_EXTRA_LITERALS="$extra_literals"
 fi
+if [ "${1:-}" = "--history" ]; then
+  shift
+  exec node "$script_dir/history.mjs" "$@"
+fi
 exec node "$script_dir/scan.mjs" --root "$repo_root" "$@"
