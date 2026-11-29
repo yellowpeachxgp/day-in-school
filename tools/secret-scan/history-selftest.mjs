@@ -5,7 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { deflateSync } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
+import { binaryProofVerifier } from "./history-binary.mjs";
 
 const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "cis-history-selftest-"));
 const repo = path.join(fixtureDir, "repo");
@@ -18,6 +19,7 @@ const [rootValue, sideValue, mergeValue, exactValue, messageValue, binaryValue, 
   scopeFirst, scopeSecond] = values;
 const pathValue = ["ghp", "_", randomBytes(15).toString("hex")].join("");
 const extraValue = "cis-history-extra-" + randomBytes(8).toString("hex");
+const fixtureVersion = [7, 21, 41, 52].join(".");
 const gitEnv = { ...process.env, GIT_ALLOW_PROTOCOL: "file", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
 
 function git(directory, ...args) {
@@ -61,7 +63,7 @@ function scan(directory, sha, code, error, evidence) {
   });
   assert.equal(result.status, code, "历史扫描退出码不符");
   assert.equal(result.stderr, "", "历史扫描输出了标准错误");
-  for (const sample of [...values, pathValue, extraValue, fixtureDir, "removed-only.txt", "side-only.txt"]) {
+  for (const sample of [...values, pathValue, extraValue, fixtureVersion, fixtureDir, "removed-only.txt", "side-only.txt"]) {
     assert.ok(!result.stdout.includes(sample), "报告泄露了夹具原文、文件名或路径");
   }
   const json = JSON.parse(result.stdout);
@@ -84,6 +86,40 @@ function withObjectParked(oid, test) {
   } finally {
     fs.renameSync(file + ".fixture", file);
   }
+}
+
+function pngChunk(type, bytes) {
+  const chunk = Buffer.alloc(bytes.length + 12);
+  chunk.writeUInt32BE(bytes.length);
+  chunk.write(type, 4, "ascii");
+  bytes.copy(chunk, 8);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+  return chunk;
+}
+
+function verifyPngProof() {
+  const value = [172, 29, 101, 17].join(".");
+  const pixel = Buffer.from(value, "utf8");
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(pixel.length);
+  header.writeUInt32BE(1, 4);
+  header[8] = 8;
+  const imageHeader = pngChunk("IHDR", header);
+  const metadata = pngChunk("tEXt", Buffer.concat([Buffer.from("样例\0"), pixel, Buffer.from("\n")]));
+  const payload = deflateSync(Buffer.concat([Buffer.from([0]), pixel]), { level: 0 });
+  const data = pngChunk("IDAT", payload);
+  const image = Buffer.concat([signature, imageHeader, metadata, data, pngChunk("IEND", Buffer.alloc(0))]);
+  const verify = binaryProofVerifier();
+  const lineOf = offset => image.subarray(0, offset).reduce((n, byte) => n + Number(byte === 10), 1);
+  const imageStart = signature.length + imageHeader.length + metadata.length + 8;
+  const imageHit = imageStart + payload.indexOf(pixel);
+  assert.ok(verify("png-idat", image, lineOf(imageHit), value,
+    [[imageHit, pixel.length, imageStart, imageStart + payload.length]]), "图像压缩数据应通过结构核对");
+  const metadataStart = signature.length + imageHeader.length + 8;
+  const metadataHit = image.indexOf(pixel);
+  assert.ok(!verify("png-idat", image, lineOf(metadataHit), value,
+    [[metadataHit, pixel.length, metadataStart, metadataStart + metadata.length - 12]]), "图像元数据仍应报警");
 }
 
 try {
@@ -166,32 +202,39 @@ try {
   const identical = commit("复制同一对象到另一条路径");
   const scopedBlob = git(repo, "rev-parse", identical + ":scoped-test.txt");
   write("scoped-test.txt", sameLine + "\n");
-  const edited = commit("在已审核路径生成新对象");
+  write("production/version.txt", fixtureVersion + "\n");
+  const edited = commit("模拟依赖版本 " + fixtureVersion);
   const movedBlob = git(repo, "rev-parse", oldest + ":shared.yml");
+  const topologyBlob = git(repo, "rev-parse", frozen + ":topology.txt");
   const manifest = path.join(fixtureDir, "history-evidence.json");
   const evidence = {
     version: 1,
     baseline: frozen,
     proofs: [
       { id: "fixture", kind: "local-fixture", description: "此合成自测写入首个字面值" },
-      { id: "shift", kind: "registered-line", description: "此合成自测将登记行移动到第二行" }
+      { id: "shift", kind: "registered-line", description: "此合成自测将登记行移动到第二行" },
+      { id: "topology", kind: "public-topology", description: "此合成自测验证拓扑仍需复核" },
+      { id: "version", kind: "dependency-version", description: "模拟依赖版本只证实提交说明中的坐标" }
     ],
     paths: [
       { path: "scoped-test.txt", events: [[scopedBlob, 1, "sensitive-assignment", 1, "fixture"]] },
-      { path: "shared.yml", events: [[movedBlob, 2, "sensitive-assignment", 1, "shift", 1]] }
+      { path: "shared.yml", events: [[movedBlob, 2, "sensitive-assignment", 1, "shift", 1]] },
+      { scope: "commit-message", events: [[edited, 1, "ip-literal", 1, "version"]] }
     ]
   };
   fs.writeFileSync(manifest, JSON.stringify(evidence));
   const scopedReport = scan(repo, edited, 1, undefined, manifest);
-  assert.equal(scopedReport.evidence.matched, 2);
+  assert.equal(scopedReport.evidence.matched, 3);
   assert.equal(hits(scopedReport, "sensitive-assignment", scopeFirst, "已核合成夹具"), 1);
   assert.equal(hits(scopedReport, "sensitive-assignment", scopeFirst), 2, "生产路径和新对象仍应报警");
   assert.equal(hits(scopedReport, "sensitive-assignment", scopeSecond), 3, "同一行的第二个值仍应报警");
   assert.equal(hits(scopedReport, "sensitive-assignment", exactValue), 1, "异路径登记值仍应报警");
+  assert.equal(hits(scopedReport, "ip-literal", fixtureVersion, "依赖版本", "提交说明"), 1);
+  assert.equal(hits(scopedReport, "ip-literal", fixtureVersion), 1, "提交说明的同值仍应在文件中报警");
 
   evidence.paths[1].events[0][5] = 2;
   fs.writeFileSync(manifest, JSON.stringify(evidence));
-  scan(repo, edited, 2, /历史移行与冻结登记证据不符/, manifest);
+  scan(repo, edited, 2, /历史事件与冻结登记证据不符/, manifest);
   evidence.paths[1].events[0][5] = 1;
   evidence.paths[0].path = "absent.txt";
   fs.writeFileSync(manifest, JSON.stringify(evidence));
@@ -199,7 +242,12 @@ try {
   evidence.paths[0].path = "production/*";
   fs.writeFileSync(manifest, JSON.stringify(evidence));
   scan(repo, edited, 2, /历史证据格式无效/, manifest);
-  console.log("R0_6_HISTORY_SELFTEST_PASS cases=12 commits=5 pathObjects=15");
+  evidence.paths[0].path = "scoped-test.txt";
+  evidence.paths.push({ path: "topology.txt", events: [[topologyBlob, 1, "sensitive-assignment", 1, "topology", 1]] });
+  fs.writeFileSync(manifest, JSON.stringify(evidence));
+  scan(repo, edited, 2, /历史证据格式无效/, manifest);
+  verifyPngProof();
+  console.log("R0_6_HISTORY_SELFTEST_PASS cases=14 commits=5 pathObjects=15");
 } catch (error) {
   const detail = error.code === "ERR_ASSERTION" ? error.message : "合成夹具执行失败";
   console.error("R0_6_HISTORY_SELFTEST_FAIL " + detail);

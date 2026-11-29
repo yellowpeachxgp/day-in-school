@@ -13,7 +13,7 @@ const BATCH_BYTES = 16 * 1024 * 1024;
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const PATH_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const USAGE = "用法：tools/secret-scan/run --history --repo <裸库或工作树> --sha <完整提交 SHA> [--evidence <已审阅证据文件>]";
-const CLOSED_CLASSES = new Set(["已登记合成夹具", "已核合成夹具", "二进制结构误报", "依赖版本", "已证公开拓扑"]);
+const CLOSED_CLASSES = new Set(["已登记合成夹具", "已核合成夹具", "二进制结构误报", "依赖版本"]);
 const gitEnv = {
   ...process.env,
   GIT_NO_REPLACE_OBJECTS: "1",
@@ -231,10 +231,10 @@ function readRules(repo, sha, format, report) {
 function verifyRegisteredLine(repo, baseline, format) {
   const sources = new Map();
   let entries;
-  return ({ file, line, rule, value, sourceLine }) => {
+  return ({ file, line, rule, value, sourceLine, classification }) => {
     entries ??= readRules(repo, baseline, format, {});
     const hash = createHash("sha256").update(value).digest("hex");
-    if (!entries.some(entry => entry.classification === "synthetic-fixture" &&
+    if (!entries.some(entry => entry.classification === classification &&
         entry.rule === rule && entry.hash === hash && entry.pathGlob === file && entry.line === line)) return false;
     if (!sources.has(file)) {
       const body = git(repo, ["cat-file", "blob", baseline + ":" + file], "冻结登记锚点无法读取");
@@ -253,7 +253,7 @@ function makeInspector(allowlist, findings, evidence, registeredProof) {
   const runtimeNeedles = runtimeSensitiveNeedles([]);
   const runtimeRules = new Set(runtimeNeedles.map(needle => needle.rule));
 
-  return function inspect(file, lines, scope, { dotenv = false, blob, body } = {}) {
+  return function inspect(file, lines, scope, { dotenv = false, object, body } = {}) {
     const valuesByRuleAndLine = new Map();
     function onMatch(rule, value, line, entry) {
       const ruleAndLine = rule + "\0" + line;
@@ -263,8 +263,8 @@ function makeInspector(allowlist, findings, evidence, registeredProof) {
       if (values.has(digest)) return;
       values.add(digest);
       const fingerprint = digest.slice(0, 16);
-      const reviewed = blob && evidence?.classify({
-        file, blob, line, rule, ordinal: values.size, value, sourceLine: lines[line - 1], body, registeredProof
+      const reviewed = object && evidence?.classify({
+        scope, file, object, line, rule, ordinal: values.size, value, sourceLine: lines[line - 1], body, registeredProof
       });
       let classification = "待复核";
       if (runtimeRules.has(rule)) classification = "运行时字面值匹配";
@@ -310,7 +310,7 @@ function scan(repo, sha, report, findings, evidenceFile) {
     } else {
       const { tree, parents, message } = parseCommit(body, sha.length);
       commits.set(oid, { tree, parents });
-      inspect("", message.split(/\r?\n/), "提交说明");
+      inspect("", message.split(/\r?\n/), "提交说明", { object: oid });
       coverage.commits += 1;
     }
   });
@@ -322,7 +322,7 @@ function scan(repo, sha, report, findings, evidenceFile) {
     const lines = body.toString("utf8").split(/\r?\n/);
     if (isProbablyBinary(body)) coverage.binaryPathObjects += paths.size;
     for (const file of paths) {
-      inspect(file, lines, "文件", { blob: oid, body });
+      inspect(file, lines, "文件", { object: oid, body });
       coverage.scannedPathObjects += 1;
     }
     coverage.blobs += 1;
