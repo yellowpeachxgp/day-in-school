@@ -1854,6 +1854,8 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
 
         // 学号 B 的遗留本机预约只发手动提醒，学号 A 的确认证据保留。
+        // 保存过的派发模式作为历史证据保留，通知成功只改变本机提醒阶段。
+        // B 的提醒结果不得包含任何学校预约编号或外部证据。
         repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
         dao.upsertLibraryBookingPlan(
             LibraryBookingPlanEntity(
@@ -1893,7 +1895,13 @@ class BookingDispatchExclusiveClaimDaoTest {
             nowEpochMillis = nowMs
         ).getOrThrow()
         assertEquals("REMINDER_SENT", fireResB.status)
+        assertEquals("REMINDER_SENT", fireResB.fireStatus)
+        assertEquals("LOCAL_ASSISTED", fireResB.executionMode)
+        assertEquals("20240002", fireResB.ownerStudentId)
+        org.junit.Assert.assertNull(fireResB.externalBookingId)
+        org.junit.Assert.assertNull(fireResB.evidenceSha256)
         assertEquals("CONFIRMED", dao.getLibraryBookingPlanById("plan_fire_A_confirmed")?.status)
+        assertEquals("bk_fire_A_1", dao.getLibraryBookingPlanById("plan_fire_A_confirmed")?.externalBookingId)
 
         // 同一学号也必须匹配旧计划绑定的云端身份。
         repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
@@ -1936,6 +1944,8 @@ class BookingDispatchExclusiveClaimDaoTest {
         )
         org.junit.Assert.assertTrue(fireResSameStu.isFailure)
         assertEquals("FINAL_CHECK_OK", dao.getLibraryBookingPlanById("plan_fire_same_stu_cross_cloud")?.status)
+        assertEquals("ARMED", dao.getLibraryBookingPlanById("plan_fire_same_stu_cross_cloud")?.fireStatus)
+        assertEquals(1, dao.getLibraryBookingPlanById("plan_fire_same_stu_cross_cloud")?.generation)
     }
 
     @Test
