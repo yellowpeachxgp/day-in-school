@@ -128,6 +128,10 @@ data class ProcedureRunSnapshot(
     val answers: Map<String, String> = emptyMap(),
     val completedStepIds: List<String> = emptyList(),
     val scheduledSteps: Map<String, ScheduledStep> = emptyMap(),
+    /** 同一 artifact 内材料下标 → 用户显式完成时间；artifact 变化时整份进度冻结，绝不迁移猜测。 */
+    val completedMaterials: Map<Int, Instant> = emptyMap(),
+    /** 同一 artifact 内材料下标 → 用户本地备注；空备注用删除键表示，不保存空白字符串。 */
+    val materialNotes: Map<Int, String> = emptyMap(),
     val createdAt: Instant,
     val updatedAt: Instant,
     val revision: Long
@@ -142,8 +146,15 @@ data class ProcedureRunSnapshot(
         require(completedStepIds.distinct().size == completedStepIds.size) { "procedure 已完成步骤重复" }
         require(completedStepIds.all(::validProgressToken)) { "procedure 已完成步骤 ID 含非法字符" }
         require(scheduledSteps.keys.all(::validProgressToken)) { "procedure 计划步骤 ID 不能为空或含非法字符" }
+        require(completedMaterials.keys.all { it >= 0 }) { "procedure 已完成材料下标不能为负" }
+        require(materialNotes.keys.all { it >= 0 }) { "procedure 材料备注下标不能为负" }
+        require(materialNotes.values.all { it.isNotBlank() && it.length <= 500 && it.none(::isDisallowedNoteControl) }) {
+            "procedure 材料备注不能为空、超过 500 字符或包含控制字符"
+        }
     }
 }
+
+private fun isDisallowedNoteControl(ch: Char): Boolean = ch.isISOControl() && ch != '\n' && ch != '\t'
 
 data class ProcedureRunState(
     val snapshot: ProcedureRunSnapshot,

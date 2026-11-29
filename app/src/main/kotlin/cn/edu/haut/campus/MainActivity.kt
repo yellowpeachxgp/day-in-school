@@ -125,6 +125,7 @@ import cn.edu.haut.campus.feature.grades.GradesScreen
 import cn.edu.haut.campus.feature.importer.ImporterScreen
 import cn.edu.haut.campus.feature.map.CampusMapScreen
 import cn.edu.haut.campus.feature.opportunities.OpportunitiesRoute
+import cn.edu.haut.campus.feature.procedures.ProceduresRoute
 import cn.edu.haut.campus.feature.settings.CampusCommunityScreen
 import cn.edu.haut.campus.feature.settings.CampusMomentsScreen
 import cn.edu.haut.campus.feature.settings.DormElectricityScreen
@@ -330,7 +331,8 @@ class MainActivity : ComponentActivity() {
                     "xpeach_cloud",
                     "school_center",
                     "automation",
-                    "opportunities"
+                    "opportunities",
+                    "procedures"
                 )
             ) {
                 deepLinkOverlayRoute = tab
@@ -667,6 +669,17 @@ fun HautCampusRootApp(
                     onBack = { overlayScreen = null }
                 )
             }
+            "procedures" -> {
+                ProceduresRoute(
+                    activeSession = activeSession,
+                    onBack = { overlayScreen = null },
+                    onNavigateToMap = { query ->
+                        overlayScreen = null
+                        mapRoomQuery = query
+                        currentTab = PrimaryBottomTab.CAMPUS
+                    }
+                )
+            }
             "facility_radar" -> {
                 FacilityRadarRoute(
                     activeSession = activeSession,
@@ -849,6 +862,7 @@ fun HautCampusRootApp(
                                 onNavigateToDorm = { overlayScreen = "dorm" },
                                 onNavigateToTeamTime = { overlayScreen = "teamtime" },
                                 onNavigateToOpportunities = { overlayScreen = "opportunities" },
+                                onNavigateToProcedures = { overlayScreen = "procedures" },
                                 onNavigateToFacilityRadar = { overlayScreen = "facility_radar" },
                                 activeSchool = activeSession.school,
                                 activeProfileLabel = activeSession.label,

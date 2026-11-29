@@ -35,6 +35,7 @@ dependencies {
     api(project(":core:timeline"))
     api(project(":core:database"))
     implementation(project(":core:campusservices"))
+    implementation(project(":core:guide"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.room.runtime)

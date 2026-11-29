@@ -44,9 +44,10 @@ class VaultBackupService(
     ): BackupManifest {
         require(scope == this.scope) { "BackupService scope 与调用 scope 不一致" }
         if (passphrase.size < BackupFormatConstants.MIN_PASSPHRASE_CHARS) throw BackupWeakPassphraseException()
-        val archive = database.withTransaction {
+        val captured = database.withTransaction {
             captureArchive(BackupTableCatalog.selected(selection))
         }
+        val archive = normalizeGuideProgressForExport(captured, ::registerBlobBytes)
         val dataText = BackupWireCodec.encodeData(archive)
         val payloadSha256 = Digests.sha256Hex(dataText)
         val createdAt = clock()
