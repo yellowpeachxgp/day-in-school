@@ -193,14 +193,6 @@ class RoomSearchIndex(
                     units = units,
                     metadataEvidenceAllowed = cursor.getString(5) != EntityType.COURSE_MATERIAL_PAGE.name,
                 ) ?: continue
-                if (!isTrustworthyIndexedCandidate(
-                        entityType = cursor.getString(5),
-                        facetsJson = cursor.getString(6),
-                        match = match,
-                    )
-                ) {
-                    continue
-                }
                 buckets[match.primaryChannel.ordinal] += ClassifiedCandidate(
                     rowId = cursor.getLong(0),
                     primaryChannel = match.primaryChannel,
@@ -209,20 +201,6 @@ class RoomSearchIndex(
             }
         }
         return buckets.asList()
-    }
-
-    /**
-     * 页级索引投影只允许正文证据：title/alias/code 命中由父材料文档表达。
-     * 缺失/非法 pageIndex 的行是损坏投影，必须归并隐藏而不是谎称「第 1 页」。
-     */
-    private fun isTrustworthyIndexedCandidate(
-        entityType: String,
-        facetsJson: String,
-        match: ChannelMatch,
-    ): Boolean {
-        if (entityType != EntityType.COURSE_MATERIAL_PAGE.name) return true
-        val pageIndex = decodeFacets(facetsJson)["pageIndex"]?.toIntOrNull()
-        return pageIndex != null && pageIndex >= 0 && match.matchedChannels.contains(SearchHitChannel.BODY)
     }
 
     private fun selectStablePage(
@@ -311,7 +289,8 @@ class RoomSearchIndex(
         // bm25/matchinfo 在 Android FTS4/Robolectric 组合中不是可移植能力（实测 no such function）。
         // 候选扫描必须保持确定 SQL 顺序；Kotlin 只按 channel 分桶，不能再先 LIMIT，否则窗口外 TITLE 会被永久漏掉。
         val order = " ORDER BY search_docs.updatedAtEpochMs DESC, search_docs.rowid ASC"
-        val selectSql = "SELECT search_docs.rowid, search_docs.title, search_docs.body, search_docs.code, search_docs.aliasesJson, search_docs.entityType, search_docs.facetsJson " + fromWhere + order
+        val selectSql = "SELECT search_docs.rowid, search_docs.title, search_docs.body, search_docs.code, " +
+            "search_docs.aliasesJson, search_docs.entityType " + fromWhere + order
         return SearchSql(selectSql = selectSql, args = args)
     }
 
@@ -384,14 +363,12 @@ class RoomSearchIndex(
         fun containsAll(normalized: String): Boolean = normalized.isNotBlank() && units.all { unit ->
             unit.runs.all { run -> queryRunMatches(normalized, run) }
         }
-        val normalizedTitle = SearchTextNormalizer.normalizePlain(title)
-        val normalizedCode = code?.let(SearchTextNormalizer::normalizePlain).orEmpty()
-        val normalizedBody = SearchTextNormalizer.normalizePlain(body)
-        val aliases = decodeStringList(aliasesJson).map(SearchTextNormalizer::normalizePlain)
-        val titleMatched = metadataEvidenceAllowed && containsAll(normalizedTitle)
-        val aliasMatched = metadataEvidenceAllowed && aliases.any(::containsAll)
-        val codeMatched = metadataEvidenceAllowed && containsAll(normalizedCode)
-        val bodyMatched = containsAll(normalizedBody)
+        val titleMatched = metadataEvidenceAllowed && containsAll(SearchTextNormalizer.normalizePlain(title))
+        val aliasMatched = metadataEvidenceAllowed && decodeStringList(aliasesJson).any { alias ->
+            containsAll(SearchTextNormalizer.normalizePlain(alias))
+        }
+        val codeMatched = metadataEvidenceAllowed && code != null && containsAll(SearchTextNormalizer.normalizePlain(code))
+        val bodyMatched = containsAll(SearchTextNormalizer.normalizePlain(body))
         val matched = linkedSetOf<SearchHitChannel>()
         if (titleMatched) matched += SearchHitChannel.TITLE
         if (aliasMatched) matched += SearchHitChannel.ALIAS

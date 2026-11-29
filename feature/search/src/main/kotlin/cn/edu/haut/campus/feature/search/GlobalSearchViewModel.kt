@@ -249,7 +249,9 @@ class GlobalSearchViewModel(
             SearchHitDestination.GRADES -> emit(GlobalSearchUiEffect.NavigateToGrades)
             SearchHitDestination.TODAY -> emit(GlobalSearchUiEffect.NavigateToToday)
             SearchHitDestination.KNOWLEDGE -> {
-                if (knowledgeNavigationAvailable) {
+                if (hit.ref.type == EntityType.COURSE_MATERIAL_PAGE && hit.pageIndex == null) {
+                    mutableState.update { it.copy(notice = hit.navigationHint) }
+                } else if (knowledgeNavigationAvailable) {
                     emit(GlobalSearchUiEffect.NavigateToKnowledge(knowledgeMaterialId(hit), hit.pageIndex))
                 } else {
                     mutableState.update {
@@ -350,8 +352,9 @@ class GlobalSearchViewModel(
 
     private fun SearchHit.toUi(): GlobalSearchHitUi {
         val document = document
+        val hasBodyEvidence = channel == SearchHitChannel.BODY || SearchHitChannel.BODY in matchedChannels
         val pageIndex = document.facets["pageIndex"]?.toIntOrNull()
-            ?.takeIf { document.type == EntityType.COURSE_MATERIAL_PAGE && it >= 0 }
+            ?.takeIf { document.type == EntityType.COURSE_MATERIAL_PAGE && hasBodyEvidence && it >= 0 }
         val destination = destinationFor(document.type)
         val hasValidPageLocation = document.type != EntityType.COURSE_MATERIAL_PAGE || pageIndex != null
         val canNavigate = when (destination) {
@@ -383,14 +386,14 @@ class GlobalSearchViewModel(
                 else -> "记录 " + formatInstant(semanticTime)
             },
             locationLabel = locationLabel(document.type, pageIndex),
-            deeplink = document.deeplink,
+            deeplink = document.deeplink.takeIf { hasValidPageLocation },
             destination = destination,
             canNavigate = canNavigate,
             navigationHint = when {
                 destination == SearchHitDestination.KNOWLEDGE && !hasValidPageLocation ->
-                    "页级索引缺少有效页码，不能定位；已隐藏跳转而不是默认第 1 页"
+                    "缺少有效页码，可查看资料历史"
                 destination == SearchHitDestination.KNOWLEDGE && !knowledgeNavigationAvailable ->
-                    "资料查看器尚未接入宿主；页码与变更历史已在本页展示"
+                    "资料查看器尚未接入，可查看资料历史"
                 destination == SearchHitDestination.NONE -> "该类型暂无可跳转页面"
                 else -> "跳转后可按返回键回到搜索"
             },

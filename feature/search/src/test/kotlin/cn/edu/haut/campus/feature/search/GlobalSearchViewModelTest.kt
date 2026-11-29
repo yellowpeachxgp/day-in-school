@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -255,6 +256,7 @@ class GlobalSearchViewModelTest {
                     title = "离散数学课件",
                     facets = mapOf("materialId" to "material-1", "pageIndex" to "2"),
                 ),
+                channel = SearchHitChannel.BODY,
             )
         }
         val search = FakeCampusSearch(listOf(materialHit))
@@ -279,28 +281,46 @@ class GlobalSearchViewModelTest {
     }
 
     @Test
-    fun missingPageIndexNeverClaimsFirstPageOrEnablesKnowledgeJump() = runTest {
-        val brokenPageHit = courseHit("material-1/page-missing-part-0", EntityType.COURSE_MATERIAL_PAGE).let { hit ->
+    fun onlyValidPageWithBodyEvidenceEnablesKnowledgeJump() = runTest {
+        val pageHits = listOf(null, "-1", "2", "2").mapIndexed { index, pageIndex ->
+            val hit = courseHit("material-1/page-$index-part-0", EntityType.COURSE_MATERIAL_PAGE)
             hit.copy(
                 document = hit.document.copy(
-                    ref = EntityRef(EntityType.COURSE_MATERIAL_PAGE, "material-1/page-missing-part-0", scope),
-                    type = EntityType.COURSE_MATERIAL_PAGE,
-                    title = "离散数学课件",
-                    facets = mapOf("materialId" to "material-1"),
+                    facets = mapOf("materialId" to "material-1") +
+                        (pageIndex?.let { mapOf("pageIndex" to it) } ?: emptyMap()),
                 ),
+                channel = if (index == 2) SearchHitChannel.TITLE else SearchHitChannel.BODY,
             )
         }
-        val search = FakeCampusSearch(listOf(brokenPageHit))
+        val search = FakeCampusSearch(pageHits)
         val viewModel = newViewModel(search, FakeChangeJournal(), knowledgeNavigationAvailable = true)
 
         viewModel.dispatch(GlobalSearchUiAction.QueryChanged("离散"))
         advanceUntilIdle()
-        val hit = viewModel.uiState.value.results.single()
+        val results = viewModel.uiState.value.results
+        assertEquals(4, results.size)
 
-        assertNull(hit.pageIndex)
-        assertTrue(hit.locationLabel.contains("页码未知"))
-        assertFalse(hit.canNavigate)
-        assertTrue(hit.navigationHint.contains("不是默认第 1 页") || hit.navigationHint.contains("不得默认"))
+        val effect = backgroundScope.async { viewModel.effects.first() }
+        runCurrent()
+        for (hit in results.take(3)) {
+            assertNull(hit.pageIndex)
+            assertEquals("页码未知 · 不定位", hit.locationLabel)
+            assertEquals("缺少有效页码，可查看资料历史", hit.navigationHint)
+            assertNull(hit.deeplink)
+            assertFalse(hit.canNavigate)
+            viewModel.dispatch(GlobalSearchUiAction.ResultLocateClicked(hit))
+        }
+        runCurrent()
+        assertFalse(effect.isCompleted)
+
+        val located = results.last()
+        assertEquals(2, located.pageIndex)
+        assertEquals("第 3 页 · 资料正文", located.locationLabel)
+        assertTrue(located.canNavigate)
+        viewModel.dispatch(GlobalSearchUiAction.ResultLocateClicked(located))
+        runCurrent()
+        assertTrue(effect.isCompleted)
+        assertEquals(GlobalSearchUiEffect.NavigateToKnowledge("material-1", 2), effect.await())
     }
 
     @Test

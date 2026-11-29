@@ -311,7 +311,7 @@ class RoomSearchIndexTest {
     }
 
     @Test
-    fun materialPageRequiresBodyEvidenceAndValidPageIndexWhileMetadataFallsBackToParent() = runBlocking {
+    fun materialPagesRequireBodyEvidenceAndRetainTextWithoutPageIndex() = runBlocking {
         val parent = document(
             id = "mat-1",
             type = EntityType.COURSE_MATERIAL,
@@ -380,9 +380,13 @@ class RoomSearchIndexTest {
         }
 
         val bodyPage = index.query(scope, SearchQuery(scope, "齐次方程", types = types))
-        assertEquals(listOf("mat-1/page-3-part-0"), bodyPage.hits.map { it.document.ref.id })
-        assertEquals(1, bodyPage.totalCount)
-        assertTrue(bodyPage.hits.single().matchedChannels.contains(SearchHitChannel.BODY))
+        assertEquals(
+            listOf("mat-1/page-missing-part-0", "mat-1/page-3-part-0"),
+            bodyPage.hits.map { it.document.ref.id }
+        )
+        assertEquals(2, bodyPage.totalCount)
+        assertEquals(listOf(null, "3"), bodyPage.hits.map { it.document.facets["pageIndex"] })
+        assertTrue(bodyPage.hits.all { it.matchedChannels == setOf(SearchHitChannel.BODY) })
     }
 
     @Test
