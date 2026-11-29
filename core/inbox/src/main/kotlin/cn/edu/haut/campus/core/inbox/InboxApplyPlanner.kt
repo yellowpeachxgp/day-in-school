@@ -272,22 +272,25 @@ object InboxApplyPlanner {
         warnings: MutableList<String>,
         blocking: MutableList<String>
     ): EffectiveRescheduleParams? {
+        if (change.clockRequiresSelection) {
+            blocking += "通知中的多个钟点无法确定调入范围。请输入目标节次，或填写「原节次」。"
+            return null
+        }
+        val span = occurrence.endPeriod - occurrence.startPeriod
         val hasClock = change.startTime != null || change.endTime != null
         val clockRange = if (hasClock) {
             val rawTime = (change.startTime?.toString() ?: "未注明") + "–" + (change.endTime?.toString() ?: "未注明")
-            val match = targetPeriods.values.filter { it.startLocalTime == change.startTime }.flatMap { start ->
-                targetPeriods.values.filter { end ->
-                    end.endLocalTime == change.endTime &&
-                        (change.startPeriod == null || change.startPeriod == start.periodNo) &&
-                        (change.endPeriod == null || change.endPeriod == end.periodNo) &&
-                        validPeriodRange(start.periodNo, end.periodNo, targetPeriods)
-                }.map { end -> start.periodNo to end.periodNo }
-            }.singleOrNull()
+            val match = clockPeriodRange(change, span, targetPeriods)
             if (match == null) {
                 blocking += "通知钟点 $rawTime 无法唯一对应目标日期的作息。请输入目标节次，或填写「原节次」。"
                 return null
             }
             warnings += "通知钟点 $rawTime 按目标日期的作息转换为 " + periodLabel(match.first, match.second)
+            if ((change.startTime == null && change.startPeriod == null) ||
+                (change.endTime == null && change.endPeriod == null)
+            ) {
+                warnings += "未注明的边界按原课程节数推算，最终钟点见上方"
+            }
             match
         } else {
             null
@@ -312,6 +315,29 @@ object InboxApplyPlanner {
             change.targetDate, start, end, room,
             targetPeriods.getValue(start).startLocalTime, targetPeriods.getValue(end).endLocalTime
         )
+    }
+
+    private fun clockPeriodRange(
+        change: OccurrenceChange.Reschedule,
+        span: Int,
+        periods: Map<Int, PeriodTime>
+    ): Pair<Int, Int>? {
+        val starts = periods.values.filter {
+            (change.startTime == null || it.startLocalTime == change.startTime) &&
+                (change.startPeriod == null || it.periodNo == change.startPeriod)
+        }
+        val ends = periods.values.filter {
+            (change.endTime == null || it.endLocalTime == change.endTime) &&
+                (change.endPeriod == null || it.periodNo == change.endPeriod)
+        }
+        val needsSpan = change.startTime == null && change.startPeriod == null ||
+            change.endTime == null && change.endPeriod == null
+        return starts.flatMap { start ->
+            ends.filter { end ->
+                (!needsSpan || end.periodNo - start.periodNo == span) &&
+                    validPeriodRange(start.periodNo, end.periodNo, periods)
+            }.map { end -> start.periodNo to end.periodNo }
+        }.singleOrNull()
     }
 
     private fun validPeriodRange(start: Int, end: Int, periods: Map<Int, PeriodTime>): Boolean {

@@ -87,7 +87,8 @@ class RuleNoticeParser(
 /** 「原日期课程 调到/改到 目标日期」规则。目标时间、节次和教室只在同一目标句内明确出现时填入。 */
 object CourseRescheduleRule : InboxRule {
     override val id: String = "course-reschedule-v1"
-    private val markerPattern = Regex("""(调整到|调整至|改期至|延期至|改到|调到|移至)""")
+    private val markerPattern = Regex("""(调整到|调整至|改期至|延期至|改到|改至|调到|移至)""")
+    private val timeRangeSeparator = Regex("""\s*(?:[-–—~～]|到|至)\s*(?:上午|中午|下午|晚上)?\s*""")
 
     override fun parse(input: ExtractedText, ctx: ParseContext, dates: List<DateResolution>): RuleOutcome {
         val issues = ArrayList<ParseIssue>()
@@ -175,8 +176,15 @@ object CourseRescheduleRule : InboxRule {
             val targetDate = target.date ?: return@forEach
             val sourceEvidence = source.span ?: return@forEach
             val targetEvidence = target.span ?: return@forEach
-            val targetAnchor = targetEvidence.startOffset
-            val time = NoticeTimeParser.findNearest(input, targetAnchor, targetStart, targetEnd)
+            val times = NoticeTimeParser.findAll(input, targetStart, targetEnd)
+            val time = times.firstOrNull()
+            val endTime = if (times.size == 2 && time != null) {
+                times[1].takeIf {
+                    it.time.isAfter(time.time) && timeRangeSeparator.matches(
+                        input.plainText.substring(time.span.endOffset, it.span.startOffset)
+                    )
+                }
+            } else null
             val period = NoticePeriodParser.find(input, targetStart, targetEnd)
             val room = roomInLookahead
             val sourceSpan = input.span(sourceEvidence.startOffset, sourceEvidence.endOffset)
@@ -186,6 +194,7 @@ object CourseRescheduleRule : InboxRule {
                 sourceSpan,
                 targetSpan,
                 time?.span,
+                endTime?.span,
                 period?.span,
                 room?.span
             ).distinct()
@@ -195,9 +204,11 @@ object CourseRescheduleRule : InboxRule {
                 change = OccurrenceChange.Reschedule(
                     targetDate = targetDate,
                     startTime = time?.time,
+                    endTime = endTime?.time,
                     startPeriod = period?.startPeriod,
                     endPeriod = period?.endPeriod,
-                    room = room?.room
+                    room = room?.room,
+                    clockRequiresSelection = times.size > 1 && endTime == null
                 ),
                 confidence = linkedMapOf(
                     "course" to mention.confidence,

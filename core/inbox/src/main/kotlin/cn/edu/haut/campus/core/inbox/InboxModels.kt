@@ -98,7 +98,8 @@ sealed interface OccurrenceChange {
         val endTime: LocalTime? = null,
         val startPeriod: Int? = null,
         val endPeriod: Int? = null,
-        val room: String? = null
+        val room: String? = null,
+        val clockRequiresSelection: Boolean = false
     ) : OccurrenceChange {
         init {
             if (startTime != null && endTime != null) {

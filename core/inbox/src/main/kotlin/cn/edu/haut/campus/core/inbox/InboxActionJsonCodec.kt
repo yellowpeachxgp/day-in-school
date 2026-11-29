@@ -210,6 +210,7 @@ object InboxActionJsonCodec {
                 fields["startPeriod"] = change.startPeriod?.let { JsonValue.Num(it.toString()) } ?: JsonValue.Null
                 fields["endPeriod"] = change.endPeriod?.let { JsonValue.Num(it.toString()) } ?: JsonValue.Null
                 fields["room"] = change.room?.let { JsonValue.Str(it) } ?: JsonValue.Null
+                if (change.clockRequiresSelection) fields["clockRequiresSelection"] = JsonValue.Bool(true)
             }
             is OccurrenceChange.ChangeRoom -> {
                 fields["kind"] = JsonValue.Str("change-room")
@@ -230,7 +231,8 @@ object InboxActionJsonCodec {
                 endTime = obj.obj("endTime")?.stringOrNull()?.let(LocalTime::parse),
                 startPeriod = obj.obj("startPeriod")?.intOrNull(),
                 endPeriod = obj.obj("endPeriod")?.intOrNull(),
-                room = obj.obj("room")?.stringOrNull()
+                room = obj.obj("room")?.stringOrNull(),
+                clockRequiresSelection = obj.obj("clockRequiresSelection")?.boolOrNull() == true
             )
             "change-room" -> OccurrenceChange.ChangeRoom(
                 room = obj.str("room") ?: throw IllegalArgumentException("缺少 room"),

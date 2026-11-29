@@ -77,6 +77,7 @@ object NoticeFingerprintFactory {
                 appendField(out, "reschedule.startPeriod", change.startPeriod?.toString())
                 appendField(out, "reschedule.endPeriod", change.endPeriod?.toString())
                 appendField(out, "reschedule.room", change.room?.let(::normalizeToken))
+                if (change.clockRequiresSelection) appendField(out, "reschedule.clockRequiresSelection", "true")
             }
             is OccurrenceChange.ChangeRoom -> {
                 appendField(out, "change", "change-room")

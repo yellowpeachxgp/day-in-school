@@ -127,6 +127,11 @@ class InboxApplyPlannerTest {
         assertTrue(item.warnings.any { it.contains("转换为 第7-8节") })
         assertEquals("13:00–14:35", item.fields.first { it.key == "time" }.after)
 
+        val onlyStart = action.copy(change = (action.change as OccurrenceChange.Reschedule).copy(endTime = null))
+        val single = InboxApplyPlanner.buildItem("test", onlyStart, occurrence, targetPeriods)
+        assertEquals(params, single.effectiveReschedule)
+        assertTrue(single.warnings.any { it.contains("按原课程节数推算") })
+
         val invalid = InboxApplyPlanner.buildItem("test", action, occurrence, targetPeriods - 8)
         assertFalse(invalid.applicable)
         assertTrue(invalid.blockingIssues.single().contains("无法唯一对应"))

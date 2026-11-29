@@ -108,7 +108,7 @@ class InboxShareReceiverActivity : ComponentActivity() {
             when {
                 intent.action == Intent.ACTION_SEND &&
                     (intent.type == "text/plain" || intent.hasExtra(Intent.EXTRA_TEXT) && !intent.hasExtra(Intent.EXTRA_STREAM)) -> {
-                    val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+                    val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
                     if (text.isBlank()) {
                         showError("分享的文本为空")
                         return

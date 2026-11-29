@@ -46,6 +46,7 @@ object InboxActionEditor {
             }
             is OccurrenceChange.Reschedule -> {
                 var targetDate = change.targetDate
+                var clockRequiresSelection = change.clockRequiresSelection
                 var startTime = change.startTime
                 var endTime = change.endTime
                 var startPeriod = change.startPeriod
@@ -62,6 +63,7 @@ object InboxActionEditor {
                     endPeriod = range?.second
                     startTime = null
                     endTime = null
+                    clockRequiresSelection = false
                     touched = true
                 }
                 edits["room"]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
@@ -76,7 +78,8 @@ object InboxActionEditor {
                         endTime = endTime,
                         startPeriod = startPeriod,
                         endPeriod = endPeriod,
-                        room = room
+                        room = room,
+                        clockRequiresSelection = clockRequiresSelection
                     )
                 } else {
                     change

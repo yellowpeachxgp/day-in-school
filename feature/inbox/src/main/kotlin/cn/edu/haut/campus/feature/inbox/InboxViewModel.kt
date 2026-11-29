@@ -411,7 +411,7 @@ class InboxViewModel(
     private fun mimeLabel(mime: String): String = when {
         mime == "application/pdf" -> "PDF 原件"
         mime.startsWith("image/") -> "图片原件"
-        mime == "text/plain" -> "文本"
+        mime == "text/plain" -> "文本原件"
         else -> mime
     }
 
