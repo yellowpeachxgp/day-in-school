@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 
 private const val GUIDE_TITLE_METADATA_KEY = "guide.title"
+const val GUIDE_PROCEDURE_TITLE_METADATA_KEY = "guide.procedureTitle"
 
 /**
  * guide → Timeline 投影。只投影用户显式追踪/计划的数据：
@@ -93,10 +94,11 @@ class GuideTimelineSource(
         val routeSteps = evaluation.path.steps.associateBy { it.id }
         val provenance = provenance(scope, pack, item.id)
         val entity = EntityRef(EntityType.PROCEDURE, stableEntityId("procedure", run.packId, run.itemId), scope)
+        val procedureTitle = TimelineTextSafety.safeTimelineTitle(item.title, blankFallback = "办事流程")
         return run.scheduledSteps.mapNotNull { (stepId, schedule) ->
             val step = routeSteps[stepId] ?: return@mapNotNull null
             projectSafely {
-                procedureEvent(scope, run, stepId, schedule, step, entity, provenance, evaluation.path.complete)
+                procedureEvent(scope, run, stepId, schedule, step, entity, provenance, evaluation.path.complete, procedureTitle)
             }
         }
     }
@@ -109,7 +111,8 @@ class GuideTimelineSource(
         step: ProcedureStep,
         entity: EntityRef,
         provenance: DataProvenance,
-        pathComplete: Boolean
+        pathComplete: Boolean,
+        procedureTitle: String
     ): TimelineEvent {
         val duration = schedule.duration ?: step.estimatedMinutes?.takeIf { it > 0 }?.let { minutes ->
             Duration.ofMinutes(minutes.toLong())
@@ -140,7 +143,8 @@ class GuideTimelineSource(
                     "itemId" to run.itemId,
                     "stepId" to stepId,
                     "artifactSha256" to run.artifactSha256,
-                    "pathComplete" to pathComplete.toString()
+                    "pathComplete" to pathComplete.toString(),
+                    GUIDE_PROCEDURE_TITLE_METADATA_KEY to procedureTitle
                 ),
                 rawTitle = step.title,
                 safeTitle = safeTitle
