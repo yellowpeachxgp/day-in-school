@@ -69,6 +69,7 @@ class LegacyWidgetRoborazziTest {
     private val mondayHeader = "09月07日 周一 · 第 1 教学周"
     private val inClassTime = fixture.beforeClasses.withHour(10).withMinute(20)
     private val afterClasses = fixture.beforeClasses.with(LocalTime.of(20, 0))
+    private val longCourseTitle = "面向计算机科学与工程的综合实践和系统设计"
     private lateinit var activity: ActivityController<Activity>
     private var snapshotElapsedRealtime = 0L
 
@@ -260,13 +261,8 @@ class LegacyWidgetRoborazziTest {
 
     @Test
     fun todayMinimumLongTitleLeavesRoomForTimeAndPlace() {
-        val longName = "面向计算机科学与工程的综合实践和系统设计"
-        val data = fixture.data()
-        val courses = data.courses.map { course ->
-            if (course.id == fixture.courseA.id) course.copy(name = longName) else course
-        }
-        val root = renderMinimumToday(data = data.copy(courses = courses))
-        root.assertText(TodayR.id.tv_focus_title, longName, allowEllipsis = true)
+        val root = renderMinimumToday(data = longTitleSchedule())
+        root.assertText(TodayR.id.tv_focus_title, longCourseTitle, allowEllipsis = true)
         assertEquals(1, root.findViewById<TextView>(TodayR.id.tv_focus_title).layout.lineCount)
         root.assertText(TodayR.id.tv_focus_time, "08:00–09:40")
         root.assertText(TodayR.id.tv_focus_meta, "3号教学楼 3101 · 1-2节")
@@ -336,6 +332,16 @@ class LegacyWidgetRoborazziTest {
     }
 
     @Test
+    fun nextClassMinimumLongTitleLeavesRoomForTimeAndPlace() {
+        val root = renderMinimumNextClass(data = longTitleSchedule())
+        root.assertText(NextClassR.id.tv_course_name, longCourseTitle, allowEllipsis = true)
+        assertEquals(2, root.findViewById<TextView>(NextClassR.id.tv_course_name).layout.lineCount)
+        root.assertText(NextClassR.id.tv_time_range, "08:00–09:40")
+        root.assertText(NextClassR.id.tv_room_and_teacher, "3教3101")
+        root.assertCountdown(NextClassR.id.chronometer_countdown, "距 30:00", minutes = 30)
+    }
+
+    @Test
     fun nextClassMinimumAfterClassesKeepsNextTeachingDay() {
         val root = renderMinimumNextClass(now = afterClasses)
         root.assertText(NextClassR.id.tv_status_badge, "今日结课")
@@ -374,6 +380,14 @@ class LegacyWidgetRoborazziTest {
 
     private fun View.assertHidden(id: Int) {
         assertEquals(View.GONE, findViewById<View>(id).visibility)
+    }
+
+    private fun longTitleSchedule(): DirectScheduleData {
+        val data = fixture.data()
+        val courses = data.courses.map { course ->
+            if (course.id == fixture.courseA.id) course.copy(name = longCourseTitle) else course
+        }
+        return data.copy(courses = courses)
     }
 
     private fun renderMinimumToday(
