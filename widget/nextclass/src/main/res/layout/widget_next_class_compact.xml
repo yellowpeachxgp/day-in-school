@@ -5,7 +5,8 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_surface"
     android:orientation="vertical"
-    android:padding="6dp">
+    android:paddingHorizontal="6dp"
+    android:paddingVertical="4dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -58,12 +59,12 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="3dp"
+        android:layout_marginTop="2dp"
         android:layout_weight="1"
         android:background="@drawable/bg_widget_well"
         android:orientation="vertical"
         android:paddingHorizontal="5dp"
-        android:paddingVertical="3dp">
+        android:paddingVertical="2dp">
 
         <TextView
             android:id="@+id/tv_course_name"
@@ -93,7 +94,7 @@
         android:id="@+id/layout_room_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
+        android:layout_marginTop="2dp"
         android:background="@drawable/bg_widget_pill"
         android:gravity="center_vertical"
         android:orientation="horizontal"
