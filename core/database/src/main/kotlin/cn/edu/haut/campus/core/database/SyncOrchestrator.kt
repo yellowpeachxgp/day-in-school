@@ -48,9 +48,6 @@ internal interface SyncOrchestratorRuntimePort {
 
     suspend fun notifyScheduleOrPolicyChanged(reason: String)
 
-    /** 当前 Profile 会话世代；云端合并恢复本地闹钟时也必须绑定，防止跨会话唤醒。 */
-    val activeSessionGeneration: Long?
-
     fun requireActiveSession()
 }
 
@@ -113,6 +110,12 @@ class SyncOrchestrator internal constructor(
     /** 保持原门面内联通知路径。 */
     private suspend fun notifyScheduleOrPolicyChanged(reason: String) =
         runtimePort.notifyScheduleOrPolicyChanged(reason)
+
+    /** 与同 Profile 换号统一按教务凭据、预约状态的顺序取锁。 */
+    private suspend fun <T> withBookingCommit(block: suspend (String?) -> T): T =
+        cloudIdentityRepository.withBookingStudentId { studentId ->
+            bookingPlanStateMutex.withLock { block(studentId) }
+        }
 
     /**
      * 与 https://campus.yellowpeachxgp.com 双向同步：
@@ -264,9 +267,8 @@ class SyncOrchestrator internal constructor(
 
             // 3) 合并云端图书馆预约任务到本地 Room（严格隔离 ownerCloudUserId + 学号，严禁混并空 owner 旧记录或跨云账号记录）
             var parcelChanged = false
-            bookingPlanStateMutex.withLock {
+            withBookingCommit { liveStuLocked ->
                 val liveBindingLocked = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-                val liveStuLocked = (cloudIdentityRepository.buildDelegatedCredentialBundle().first ?: preferencesFlow.first().savedStudentId.orEmpty()).trim()
                 if (liveBindingLocked == null || liveBindingLocked.cloudUserId.trim() != expectedCloudUserId) {
                     throw IllegalStateException("同步落库前云端账号已切换或解绑，已放弃写入旧会话同步结果")
                 }
@@ -274,7 +276,7 @@ class SyncOrchestrator internal constructor(
                 if (!isCloudIdentitySnapshotCurrent(identitySession)) {
                     throw IllegalStateException("同步落库前云端身份世代已变更，已放弃写入旧会话同步结果")
                 }
-                if (expectedStudentNo.isNotEmpty() && liveStuLocked.isNotEmpty() && liveStuLocked != expectedStudentNo) {
+                if (liveStuLocked == null || liveStuLocked != expectedStudentNo) {
                     throw IllegalStateException("同步落库前学号已切换，已放弃写入旧学号会话同步结果")
                 }
                 // 测试闩锁（生产为 null）：确定性覆盖"复核→首写"窗口的身份变更交错
@@ -615,21 +617,7 @@ class SyncOrchestrator internal constructor(
                     )
                     cloudAndParcelDao.upsertLibraryBookingPlan(mergedPlan)
                     mutableExistingById[mergedPlan.id] = mergedPlan
-                    val belongsToCurrentStudentForAlarm =
-                        activeStuNo == null || (!resolvedJobStudentId.isNullOrBlank() && resolvedJobStudentId == activeStuNo)
-                    if (belongsToCurrentStudentForAlarm &&
-                        mergedPlan.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName &&
-                        mergedPlan.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
-                    ) {
-                        LibrarySeatAlarmSubsystem.schedulePlanAlarms(
-                            context = appContext,
-                            plan = mergedPlan,
-                            profileId = environment.accountProfile.id,
-                            sessionGeneration = runtimePort.activeSessionGeneration ?: -1L
-                        )
-                    } else {
-                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, mergedPlan.id, knownGeneration = mergedPlan.generation)
-                    }
+                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, mergedPlan.id, knownGeneration = mergedPlan.generation)
                 }
 
                 // 4) 对因新授权世代未确认而被安全阻断上推的当前账号本地计划，显式标记为 NEEDS_RECONFIRMATION 并取消闹钟（绝不改动其他账号保留记录！）
@@ -740,9 +728,8 @@ class SyncOrchestrator internal constructor(
                 throw IllegalStateException("重新确认学校授权失败，请检查网络连接后重试")
             }
             val now = System.currentTimeMillis()
-            bookingPlanStateMutex.withLock {
+            withBookingCommit { liveStu ->
                 val liveBinding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-                val liveStu = (cloudIdentityRepository.buildDelegatedCredentialBundle().first ?: preferencesFlow.first().savedStudentId.orEmpty()).trim()
                 if (liveBinding == null || liveBinding.cloudUserId.trim() != expectedCloudUserId || liveStu != studentNo) {
                     throw IllegalStateException("重新确认授权期间账号或学号已切换，已停止恢复旧会话计划")
                 }
@@ -861,14 +848,15 @@ class SyncOrchestrator internal constructor(
         requireActiveSession()
         check(supportsHautServices) { "当前学校教务登录尚未适配，可使用离线导入" }
         academicCredentialMutex.withLock {
-            val previousId = preferences.data.first()[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]
+            val previousPrefs = preferences.data.first()
+            val previousId = previousPrefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]
             val accountId = UUID.randomUUID().toString()
             val scope = academicCredentialScope(accountId)
             try {
                 val previousStudentId = previousId?.let { prevAccId ->
                     (academicCredentialVault.read(academicCredentialScope(prevAccId)) as? AcademicCredentialReadResult.Available)
                         ?.credentials?.use { it.studentId }
-                }?.trim().orEmpty()
+                }?.trim() ?: previousPrefs[CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID]?.trim().orEmpty()
                 academicCredentialVault.save(scope, studentId, passwordPlain)
                 preferences.edit { prefs ->
                     prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] = accountId
@@ -880,7 +868,7 @@ class SyncOrchestrator internal constructor(
                     prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] = System.currentTimeMillis()
                 }
                 val nextStudentId = studentId.trim()
-                if (previousStudentId.isNotEmpty() && previousStudentId != nextStudentId) {
+                if (previousStudentId != nextStudentId) {
                     cloudIdentityRepository.isolateBookingPlansForStudentSwitch(previousStudentId, System.currentTimeMillis())
                 }
             } catch (error: Exception) {

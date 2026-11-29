@@ -174,11 +174,6 @@ class ProfileDataWiper internal constructor(
             runCatching { hook.invoke() }
         }
         runCatching {
-            cloudAndParcelDao.getLibraryBookingPlansSnapshot().forEach { plan ->
-                LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id)
-            }
-        }
-        runCatching {
             java.io.File(appContext.filesDir, "cloud_auth_provenance").deleteRecursively()
         }
         // 全量清除同样推进世代并留存 tombstone，阻断清除前发出的在途响应写回。
@@ -186,6 +181,9 @@ class ProfileDataWiper internal constructor(
         // 世代推进先于 Room 事务执行（避免在事务内嵌套身份锁），
         // 整个擦除事务与同步的"复核→写入"临界区互斥——在途同步要么整体先落库、要么在复核处失败。
         bookingPlanStateMutex.withLock {
+            cloudAndParcelDao.getLibraryBookingPlansSnapshot().forEach { plan ->
+                LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
+            }
             cloudIdentityMutex.withLock {
                 cloudIdentityRepository.bumpCloudIdentityGenerationLocked(
                     cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId,

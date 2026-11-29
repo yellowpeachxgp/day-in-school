@@ -425,7 +425,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         org.junit.Assert.assertTrue(dupSameDay.isFailure)
 
         // MANUAL_REMINDER fires as REMINDER_SENT, NOT CONFIRMED!
-        val firedReminder = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
+        val firedReminder = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
             planId = "plan_manual_reminder_01",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE, nowEpochMillis = 1794783600000L
         ).getOrThrow()
@@ -1889,7 +1889,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 ownerStudentId = "20240002"
             )
         )
-        val fireResB = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
+        val fireResB = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
             planId = "plan_fire_B_local",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE,
             nowEpochMillis = nowMs
@@ -1903,7 +1903,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             fireResB.lastDiagnosticMessage.orEmpty().contains("检测到同一学号/账号在同日存在另一笔")
         )
 
-        // 8b: SAME Student (20240001) under a different cloud account (cloud_user_B) runs LOCAL_DEVICE FIRE on 2026-11-29 -> MUST be blocked by conflictSameDay!
+        // 同一学号在有既有预约证据时，遗留本机计划只发手动提醒。
         repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
         dao.upsertLibraryBookingPlan(
             LibraryBookingPlanEntity(
@@ -1937,15 +1937,13 @@ class BookingDispatchExclusiveClaimDaoTest {
                 ownerStudentId = "20240001"
             )
         )
-        val fireResSameStu = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
+        val fireResSameStu = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
             planId = "plan_fire_same_stu_cross_cloud",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE,
             nowEpochMillis = nowMs
         ).getOrThrow()
-        assertEquals("RESULT_UNKNOWN", fireResSameStu.status)
-        org.junit.Assert.assertTrue(
-            fireResSameStu.lastDiagnosticMessage.orEmpty().contains("检测到同一学号/账号在同日存在另一笔")
-        )
+        assertEquals("REMINDER_SENT", fireResSameStu.status)
+        org.junit.Assert.assertNull(fireResSameStu.externalBookingId)
     }
 
     @Test

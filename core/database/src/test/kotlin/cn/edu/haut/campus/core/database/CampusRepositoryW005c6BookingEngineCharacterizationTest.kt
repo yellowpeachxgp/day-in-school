@@ -116,7 +116,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
         assertEquals(0L, created.priceMicropeach)
         assertEquals("NOT_REQUIRED", created.paymentState)
 
-        val precheck = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
+        val precheck = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
             planId = created.id,
             stage = TripleScheduleStage.PRECHECK,
             nowEpochMillis = created.precheckAtEpochMillis
@@ -124,7 +124,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
         assertEquals("PRECHECK_OK", precheck.status)
         assertEquals("已检查到点提醒的预约时间配置", precheck.lastDiagnosticMessage)
 
-        val finalCheck = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
+        val finalCheck = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
             planId = created.id,
             stage = TripleScheduleStage.FINAL_CHECK,
             nowEpochMillis = created.finalCheckAtEpochMillis
@@ -132,7 +132,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
         assertEquals("FINAL_CHECK_OK", finalCheck.status)
         assertEquals("已复核到点提醒的预约时间配置", finalCheck.lastDiagnosticMessage)
 
-        val fired = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
+        val fired = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
             planId = created.id,
             stage = TripleScheduleStage.FIRE,
             nowEpochMillis = created.fireAtEpochMillis
@@ -140,7 +140,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
         assertEquals("REMINDER_SENT", fired.status)
         assertEquals("REMINDER_SENT", fired.fireStatus)
         assertEquals(
-            "已到点发送选座提醒：请点击上方选座面板一键预约 五层中区 · 05桌 A座",
+            "已发送到点提醒，请前往学校官方入口手动选座",
             fired.lastDiagnosticMessage
         )
         assertNull(fired.externalBookingId)

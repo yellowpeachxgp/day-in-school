@@ -355,7 +355,7 @@ class CloudIdentityPrivacyRegressionTest {
     )
 
     @Test
-    fun `scheduled cloud fire only syncs server state and never dispatches execute-now`() = runBlocking {
+    fun `scheduled cloud fire leaves server-owned plans read-only`() = runBlocking {
         val repo = buildInMemoryTestRepo("cloud_fire_sync_only")
         val jwtA = testCloudJwt("cloud_user_A")
         val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -370,13 +370,15 @@ class CloudIdentityPrivacyRegressionTest {
         repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
         dao.upsertLibraryBookingPlan(armedCloudPlan("plan_cloud_1", "cloud_user_A"))
 
-        // 定时入口（闹钟 pending intent 等价路径）触发 FIRE：只允许 GET 同步，严禁 execute-now/本地派发
-        val updated = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
+        delay(300)
+        calls.clear()
+        val updated = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
             planId = "plan_cloud_1",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE
         ).getOrThrow()
 
         assertTrue("legacy cloud FIRE must not call execute-now", calls.none { it.contains("execute-now") })
+        assertTrue(calls.isEmpty())
         val latest = dao.getLibraryBookingPlanById("plan_cloud_1")!!
         assertFalse("cloud plan must not enter local DISPATCH_INTENT", latest.fireStatus.startsWith("DISPATCH_INTENT"))
         assertNotEquals("EXECUTING", latest.status)
@@ -399,7 +401,7 @@ class CloudIdentityPrivacyRegressionTest {
         delay(300)
         calls.clear()
 
-        repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
+        repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
             planId = "plan_cloud_foreign",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE
         )
@@ -411,11 +413,12 @@ class CloudIdentityPrivacyRegressionTest {
     }
 
     @Test
-    fun `explicit execute-now entry is gated to cloud plans`() = runBlocking {
+    fun `explicit cloud execute-now requires a trusted school permission`() = runBlocking {
         val repo = buildInMemoryTestRepo("execute_now_gate")
-        dao.upsertLibraryBookingPlan(armedCloudPlan("plan_cloud_1", "cloud_user_A").copy(executionMode = "LOCAL_DEVICE"))
+        dao.upsertLibraryBookingPlan(armedCloudPlan("plan_cloud_1", "cloud_user_A"))
         val res = repo.libraryBookingExecutionEngine.executeCloudBookingPlanNow("plan_cloud_1")
         assertTrue(res.isFailure)
+        assertEquals("FINAL_CHECK_OK", dao.getLibraryBookingPlanById("plan_cloud_1")?.status)
     }
 
     // ---------- A4: 私信 clientMessageId 幂等键 ----------
@@ -506,6 +509,67 @@ class CloudIdentityPrivacyRegressionTest {
                 barrier.release.await()
             }
         }
+    }
+
+    @Test
+    fun `booking sync and saved student change follow one lock order and cancel stale alarms`() = runBlocking {
+        val repo = buildInMemoryTestRepo("booking_student_commit_order")
+        val context = RuntimeEnvironment.getApplication()
+        val alarmManager = context.getSystemService(android.app.AlarmManager::class.java)
+        val profile = repo.repositoryEnvironment.accountProfile
+        val prefs = repo.repositoryEnvironment.preferences
+        val originalStudent = "stu-fixture-a"
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials(originalStudent, "fixture-a", "2026", "1")
+        repo.cloudHttpTransportForTest = { _, _, _, _, _ ->
+            syncPayloadFor("cloud_user_A", "User A", 5.0)
+        }
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
+            loginProfile("cloud_user_A", testCloudJwt("cloud_user_A"), displayName = "User A")
+        )
+        val target = java.time.LocalDate.of(2099, 1, 8)
+        val plan = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
+            cn.edu.haut.campus.core.campusservices.BookingExecutionMode.MANUAL_REMINDER,
+            target, "08:15", "合成阅览区", "模拟座位", nowEpochMillis = 1_000L
+        ).getOrThrow()
+        val alarmCount = {
+            org.robolectric.Shadows.shadowOf(alarmManager).scheduledAlarms.count { alarm ->
+                val intent = org.robolectric.Shadows.shadowOf(alarm.operation).savedIntent
+                LibrarySeatAlarmSubsystem.decodeStrictStageAlarmCommand(intent)?.planId == plan.id
+            }
+        }
+        assertEquals(3, alarmCount())
+        val previousCredential = prefs.data.first()[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]
+        val barrier = ArmedBarrier()
+        armOneShotCommitBarrier(repo, barrier)
+        val sync = async(Dispatchers.IO) { repo.syncOrchestrator.syncWithCampusCloud() }
+        withTimeout(10_000) { barrier.entered.await() }
+        val switch = async(Dispatchers.IO) {
+            repo.syncOrchestrator.saveAuthorizedSyncCredentials("stu-fixture-b", "fixture-b", "2026", "1")
+        }
+        try {
+            delay(300)
+            assertFalse(switch.isCompleted)
+            assertEquals(previousCredential, prefs.data.first()[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID])
+            assertEquals(3, alarmCount())
+        } finally {
+            barrier.release.complete(Unit)
+        }
+        withTimeout(10_000) {
+            assertTrue(sync.await().isSuccess)
+            switch.await()
+        }
+        val preserved = dao.getLibraryBookingPlanById(plan.id)!!
+        assertEquals(originalStudent, preserved.ownerStudentId)
+        assertEquals("CANCELLED", preserved.status)
+        assertEquals(plan.generation + 1, preserved.generation)
+        assertEquals(0, alarmCount())
+        val stale = LibrarySeatAlarmSubsystem.StrictStageAlarmCommand(
+            plan.id, cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE,
+            profile.id, checkNotNull(repo.sessionGeneration), plan.generation, plan.fireAtEpochMillis, plan.executionMode
+        )
+        assertNull(repo.libraryBookingExecutionEngine.advanceScheduledBookingStage(stale) { plan.fireAtEpochMillis })
+        repo.syncCommitBarrierHookForTest = null
+        repo.cloudHttpTransportForTest = null
     }
 
     @Test

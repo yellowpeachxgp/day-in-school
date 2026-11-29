@@ -385,20 +385,19 @@ class CloudIdentityRepository internal constructor(
 
     internal suspend fun isolateBookingPlansForStudentSwitch(previousStudentId: String, nowMs: Long) {
         val cleanPrevStu = previousStudentId.trim()
-        if (cleanPrevStu.isEmpty()) return
         bookingPlanStateMutex.withLock {
             database.withTransaction {
                 val all = cloudAndParcelDao.getLibraryBookingPlansSnapshot()
                 for (plan in all) {
                     if (plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) {
                         if (plan.ownerStudentId?.trim() == cleanPrevStu) {
-                            LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id)
+                            LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
                         }
                         continue
                     }
-                    val stampedOwner = plan.ownerStudentId?.trim()?.takeIf { it.isNotEmpty() } ?: continue
-                    if (stampedOwner != cleanPrevStu) continue
-                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id)
+                    val stampedOwner = plan.ownerStudentId?.trim()?.takeIf { it.isNotEmpty() }
+                    if (stampedOwner.orEmpty() != cleanPrevStu) continue
+                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
                     when {
                         plan.status in setOf(
                             "CONFIRMED",
@@ -524,7 +523,7 @@ class CloudIdentityRepository internal constructor(
                         if (plan.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName) continue
                         val planOwner = plan.ownerCloudUserId?.trim()?.takeIf { it.isNotEmpty() } ?: continue
                         if (planOwner != prevCloudUserId) continue
-                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id)
+                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
                         // 严禁在换号时 deleteLibraryBookingPlan！必须按原账号隔离保留全部已派发/待核对/已成功记录与预约凭据
                         when {
                             plan.status in setOf(
@@ -648,6 +647,20 @@ class CloudIdentityRepository internal constructor(
         livePeach
     }
 
+    /** 调度只认当前 Profile 的学号绑定，失效凭据与离线无学号身份须分开处理。 */
+    internal suspend fun <T> withBookingStudentId(block: suspend (String?) -> T): T =
+        academicCredentialMutex.withLock {
+            val prefs = preferences.data.first()
+            val accountId = prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]
+            val studentId = if (accountId == null) {
+                prefs[CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID]?.trim().orEmpty()
+            } else {
+                (academicCredentialVault.read(academicCredentialScope(accountId)) as? AcademicCredentialReadResult.Available)
+                    ?.credentials?.use { it.studentId.trim().takeIf(String::isNotEmpty) }
+            }
+            block(studentId)
+        }
+
     internal suspend fun buildDelegatedCredentialBundle(): Pair<String?, String?> {
         val cachedLibSession = readCachedLibrarySeatSession()
         val credentialPair: Pair<String, String>? = academicCredentialMutex.withLock {
@@ -659,18 +672,20 @@ class CloudIdentityRepository internal constructor(
                 creds.studentId to creds.passwordPlain
             }
         }
-        val studentNo = cachedLibSession?.userInfo?.userNo?.takeIf { it.isNotBlank() }
-            ?: credentialPair?.first?.takeIf { it.isNotBlank() }
-            ?: preferencesFlow.first().savedStudentId?.takeIf { it.isNotBlank() }
-        if (studentNo.isNullOrBlank() && cachedLibSession == null && credentialPair == null) {
+        val studentNo = credentialPair?.first?.trim()?.takeIf { it.isNotBlank() }
+            ?: preferencesFlow.first().savedStudentId?.trim()?.takeIf { it.isNotBlank() }
+        val matchingLibrarySession = cachedLibSession?.takeIf {
+            studentNo != null && it.userInfo.userNo.trim() == studentNo
+        }
+        if (studentNo.isNullOrBlank() && credentialPair == null) {
             return null to null
         }
         val bundleJson = org.json.JSONObject()
             .put("student_no", studentNo.orEmpty())
             .put("password", credentialPair?.second.orEmpty())
-            .put("raw_token", cachedLibSession?.rawToken.orEmpty())
-            .put("cas_tgc", cachedLibSession?.casTgcCookie.orEmpty())
-            .put("cas_jsessionid", cachedLibSession?.casJsessionId.orEmpty())
+            .put("raw_token", matchingLibrarySession?.rawToken.orEmpty())
+            .put("cas_tgc", matchingLibrarySession?.casTgcCookie.orEmpty())
+            .put("cas_jsessionid", matchingLibrarySession?.casJsessionId.orEmpty())
             .toString()
         return studentNo to bundleJson
     }
@@ -739,7 +754,7 @@ class CloudIdentityRepository internal constructor(
                             continue
                         }
                         val stampedCloudOwner = explicitCloudOwner
-                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id)
+                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
                         when {
                             // 严禁把已确认、在途或结果未知的状态覆盖为 CANCELLED（否则会丢失预约凭据或放行同日重复抢座！）
                             plan.status in setOf(

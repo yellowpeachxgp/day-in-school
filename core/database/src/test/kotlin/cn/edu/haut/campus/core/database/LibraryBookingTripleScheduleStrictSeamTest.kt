@@ -1,8 +1,10 @@
 package cn.edu.haut.campus.core.database
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import androidx.datastore.preferences.core.edit
 import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.LibraryBookingStageGateDecision
 import cn.edu.haut.campus.core.campusservices.LibraryBookingTripleSchedulePolicy
@@ -12,7 +14,11 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -101,7 +107,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         nowEpochMillis: Long
     ): StrictStageAlarmExecution? = executeStrictStageAlarm(
         command = command,
-        nowEpochMillis = nowEpochMillis
+        clock = { nowEpochMillis }
     ) { profileId, generation, block ->
         if (profileId != fixture.profile.id || generation != repo.sessionGeneration) {
             null
@@ -124,7 +130,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         bookingDao.upsertLibraryBookingPlan(plan)
         val before = persisted(plan.id)
 
-        val result = engine.advanceBookingPlanStage(
+        val result = engine.advanceBookingPlanStageAt(
             planId = plan.id,
             stage = TripleScheduleStage.PRECHECK,
             nowEpochMillis = plan.precheckAtEpochMillis - 1L
@@ -140,7 +146,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         bookingDao.upsertLibraryBookingPlan(plan)
         val before = persisted(plan.id)
 
-        val result = engine.advanceBookingPlanStage(
+        val result = engine.advanceBookingPlanStageAt(
             planId = plan.id,
             stage = TripleScheduleStage.PRECHECK,
             nowEpochMillis = plan.finalCheckAtEpochMillis
@@ -156,7 +162,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         val plan = coherentPlan("plan_w011_precheck_due")
         bookingDao.upsertLibraryBookingPlan(plan)
 
-        val result = engine.advanceBookingPlanStage(
+        val result = engine.advanceBookingPlanStageAt(
             planId = plan.id,
             stage = TripleScheduleStage.PRECHECK,
             nowEpochMillis = plan.precheckAtEpochMillis
@@ -166,7 +172,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         assertEquals("PRECHECK_OK", result.precheckStatus)
         assertEquals(plan.stateVersion + 1, result.stateVersion)
 
-        val repeated = engine.advanceBookingPlanStage(
+        val repeated = engine.advanceBookingPlanStageAt(
             planId = plan.id,
             stage = TripleScheduleStage.PRECHECK,
             nowEpochMillis = plan.precheckAtEpochMillis + 1L
@@ -180,7 +186,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         val plan = coherentPlan("plan_w011_final_check_due")
         bookingDao.upsertLibraryBookingPlan(plan)
 
-        val result = engine.advanceBookingPlanStage(
+        val result = engine.advanceBookingPlanStageAt(
             planId = plan.id,
             stage = TripleScheduleStage.FINAL_CHECK,
             nowEpochMillis = plan.finalCheckAtEpochMillis
@@ -190,7 +196,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         assertEquals("FINAL_CHECK_OK", result.finalCheckStatus)
         assertEquals(plan.stateVersion + 1, result.stateVersion)
 
-        val repeated = engine.advanceBookingPlanStage(
+        val repeated = engine.advanceBookingPlanStageAt(
             planId = plan.id,
             stage = TripleScheduleStage.FINAL_CHECK,
             nowEpochMillis = plan.finalCheckAtEpochMillis + 1L
@@ -205,7 +211,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         bookingDao.upsertLibraryBookingPlan(plan)
         val before = persisted(plan.id)
 
-        val result = engine.advanceBookingPlanStage(
+        val result = engine.advanceBookingPlanStageAt(
             planId = plan.id,
             stage = TripleScheduleStage.FIRE,
             nowEpochMillis = plan.fireAtEpochMillis - 1L
@@ -226,7 +232,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
             fireAtEpochMillis = plan.fireAtEpochMillis
         )
 
-        val expired = engine.advanceBookingPlanStage(
+        val expired = engine.advanceBookingPlanStageAt(
             planId = plan.id,
             stage = TripleScheduleStage.FIRE,
             nowEpochMillis = expiresAt + 1L
@@ -238,7 +244,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         assertEquals(plan.stateVersion + 1, expired.stateVersion)
         assertEquals("已超过本日预约执行截止时刻，已停止迟到闹钟与后续自动续期", expired.lastDiagnosticMessage)
 
-        val second = engine.advanceBookingPlanStage(
+        val second = engine.advanceBookingPlanStageAt(
             planId = plan.id,
             stage = TripleScheduleStage.FIRE,
             nowEpochMillis = expiresAt + 2L
@@ -267,10 +273,10 @@ class LibraryBookingTripleScheduleStrictSeamTest {
             alarm.copy(fireAtEpochMillis = plan.fireAtEpochMillis + 1),
             alarm.copy(executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName)
         )) {
-            assertNull(engine.advanceScheduledBookingStage(stale, plan.fireAtEpochMillis))
+            assertNull(engine.advanceScheduledBookingStage(stale) { plan.fireAtEpochMillis })
             assertEquals(plan, persisted(plan.id))
         }
-        assertEquals("REMINDER_SENT", engine.advanceScheduledBookingStage(alarm, plan.fireAtEpochMillis)?.updated?.status)
+        assertEquals("REMINDER_SENT", (engine.advanceScheduledBookingStage(alarm) { plan.fireAtEpochMillis })?.updated?.status)
     }
 
     @Test
@@ -351,7 +357,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         val plan = coherentPlan("plan_w011_target_outside", fireZdt = fireZdt)
         bookingDao.upsertLibraryBookingPlan(plan)
 
-        val result = engine.advanceBookingPlanStage(
+        val result = engine.advanceBookingPlanStageAt(
             planId = plan.id,
             stage = TripleScheduleStage.FIRE,
             nowEpochMillis = plan.fireAtEpochMillis
@@ -368,7 +374,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         bookingDao.upsertLibraryBookingPlan(plan)
         repo.deactivateSession()
 
-        val denied = engine.advanceBookingPlanStage(
+        val denied = engine.advanceBookingPlanStageAt(
             planId = plan.id,
             stage = TripleScheduleStage.FIRE,
             nowEpochMillis = plan.fireAtEpochMillis
@@ -382,7 +388,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
     fun unknownExecutionModeOrMalformedTimeFactsFailClosed() = runBlocking {
         val unknownMode = coherentPlan("plan_w011_unknown_mode", executionMode = "LOCAL_UNKNOWN")
         bookingDao.upsertLibraryBookingPlan(unknownMode)
-        val denied = engine.advanceBookingPlanStage(
+        val denied = engine.advanceBookingPlanStageAt(
             planId = unknownMode.id,
             stage = TripleScheduleStage.FIRE,
             nowEpochMillis = unknownMode.fireAtEpochMillis
@@ -392,7 +398,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
 
         val malformedZone = coherentPlan("plan_w011_bad_zone").copy(timezoneId = "Not/AZone")
         bookingDao.upsertLibraryBookingPlan(malformedZone)
-        val malformedDenied = engine.advanceBookingPlanStage(
+        val malformedDenied = engine.advanceBookingPlanStageAt(
             planId = malformedZone.id,
             stage = TripleScheduleStage.FIRE,
             nowEpochMillis = malformedZone.fireAtEpochMillis
@@ -402,7 +408,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
 
         val nonCanonicalCase = coherentPlan("plan_w011_lowercase_mode", executionMode = "local_device")
         bookingDao.upsertLibraryBookingPlan(nonCanonicalCase)
-        val nonCanonicalDenied = engine.advanceBookingPlanStage(
+        val nonCanonicalDenied = engine.advanceBookingPlanStageAt(
             planId = nonCanonicalCase.id,
             stage = TripleScheduleStage.FIRE,
             nowEpochMillis = nonCanonicalCase.fireAtEpochMillis
@@ -420,7 +426,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         bookingDao.upsertLibraryBookingPlan(drifted)
 
         assertNull(LibraryBookingTripleScheduleStrictSeam.factsOrNull(drifted))
-        val denied = engine.advanceBookingPlanStage(
+        val denied = engine.advanceBookingPlanStageAt(
             planId = drifted.id,
             stage = TripleScheduleStage.FIRE,
             nowEpochMillis = drifted.fireAtEpochMillis
@@ -721,7 +727,8 @@ class LibraryBookingTripleScheduleStrictSeamTest {
                 assertEquals(triggerAt, actualTriggerAt)
                 assertEquals(status, executeCommandWithFixtureSession(command, triggerAt)?.updated?.status)
                 val durablyAdvanced = persisted(plan.id)
-                assertEquals(plan.stateVersion + index + 1, durablyAdvanced.stateVersion)
+                val transitions = if (stage == TripleScheduleStage.FIRE) 2 else 1
+                assertEquals(plan.stateVersion + index + transitions, durablyAdvanced.stateVersion)
                 executeCommandWithFixtureSession(command, triggerAt)
                 assertEquals(durablyAdvanced, persisted(plan.id))
                 engine.rescheduleActiveLocalBookingPlans(triggerAt)
@@ -750,15 +757,191 @@ class LibraryBookingTripleScheduleStrictSeamTest {
 
         assertEquals("ARMED", created.precheckStatus)
         assertEquals("ARMED", created.finalCheckStatus)
-        engine.advanceBookingPlanStage(created.id, TripleScheduleStage.FINAL_CHECK, created.finalCheckAtEpochMillis).getOrThrow()
+        engine.advanceBookingPlanStageAt(created.id, TripleScheduleStage.FINAL_CHECK, created.finalCheckAtEpochMillis).getOrThrow()
         assertEquals("ARMED", persisted(created.id).precheckStatus)
         assertEquals("FINAL_CHECK_OK", persisted(created.id).finalCheckStatus)
-        engine.advanceBookingPlanStage(created.id, TripleScheduleStage.FIRE, created.fireAtEpochMillis).getOrThrow()
+        engine.advanceBookingPlanStageAt(created.id, TripleScheduleStage.FIRE, created.fireAtEpochMillis).getOrThrow()
         val finished = persisted(created.id)
         assertEquals("ARMED", finished.precheckStatus)
         assertEquals("FINAL_CHECK_OK", finished.finalCheckStatus)
         assertEquals("REMINDER_SENT", finished.status)
     }
+
+    @Test
+    fun legacyLocalModesRetainTheirRecordsAndOnlyDeliverOfficialManualReminders() = runBlocking {
+        listOf("LOCAL_DEVICE", "LOCAL_ASSISTED").forEachIndexed { index, mode ->
+            val plan = coherentPlan("plan_w011_manual_migration_$index", executionMode = mode)
+            bookingDao.upsertLibraryBookingPlan(plan)
+            val updated = engine.advanceBookingPlanStageAt(plan.id, TripleScheduleStage.FIRE, plan.fireAtEpochMillis)
+                .getOrThrow()
+            assertEquals(mode, updated.executionMode)
+            assertEquals("REMINDER_SENT", updated.status)
+            assertTrue(updated.lastDiagnosticMessage.orEmpty().contains("学校官方入口手动选座"))
+            assertEquals(plan.targetLocalTime, updated.targetLocalTime)
+            assertEquals(plan.preferredSeatLabel, updated.preferredSeatLabel)
+            assertNull(updated.externalBookingId)
+            assertNull(updated.evidenceSha256)
+        }
+    }
+
+    @Test
+    fun allStagesRejectDifferentStudentUnderTheSameProfileAndSession() = runBlocking {
+        val plan = coherentPlan("plan_w011_old_binding").copy(ownerStudentId = "stu-a")
+        bookingDao.upsertLibraryBookingPlan(plan)
+        fixture.dataStore.edit { it[CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID] = "stu-b" }
+        for ((stage, now) in listOf(
+            TripleScheduleStage.PRECHECK to plan.precheckAtEpochMillis,
+            TripleScheduleStage.FINAL_CHECK to plan.finalCheckAtEpochMillis,
+            TripleScheduleStage.FIRE to plan.fireAtEpochMillis
+        )) {
+            assertNull(executeCommandWithFixtureSession(stageCommand(plan, stage), now))
+            assertTrue(engine.advanceBookingPlanStageAt(plan.id, stage, now).isFailure)
+        }
+        assertEquals(plan, persisted(plan.id))
+    }
+
+    @Test
+    fun reminderClaimAndNotificationRecoverAfterDeadlineWithTheSameTag() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val notifications = shadowOf(manager)
+        val plan = coherentPlan("plan_w011_pending_receipt")
+        bookingDao.upsertLibraryBookingPlan(plan)
+        notifications.setNotificationsEnabled(false)
+        try {
+            val pending = engine.advanceBookingPlanStageAt(plan.id, TripleScheduleStage.FIRE, plan.fireAtEpochMillis)
+                .getOrThrow()
+            assertEquals(BOOKING_REMINDER_PENDING, pending.fireStatus)
+            assertEquals(plan.stateVersion + 1, persisted(plan.id).stateVersion)
+
+            notifications.setNotificationsEnabled(true)
+            val tag = LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, plan)
+            val notificationId = LibrarySeatAlarmSubsystem.requestCodeFor(plan.id, "FIRE", plan.generation)
+            // 模拟系统已收到提醒，进程在 Room 回执前退出。
+            assertTrue(LibrarySeatAlarmSubsystem.postNotification(context, notificationId, "测试提醒", "合成提醒", tag))
+            val afterCutoff = plan.fireAtEpochMillis + 1_800_001L
+            engine.rescheduleActiveLocalBookingPlans(afterCutoff)
+            assertEquals(BOOKING_REMINDER_PENDING, persisted(plan.id).fireStatus)
+            val alarmManager = context.getSystemService(AlarmManager::class.java)
+            val recovery = shadowOf(alarmManager).scheduledAlarms.single { alarm ->
+                LibrarySeatAlarmSubsystem.decodeStrictStageAlarmCommand(shadowOf(alarm.operation).savedIntent)?.planId == plan.id
+            }
+            val command = checkNotNull(
+                LibrarySeatAlarmSubsystem.decodeStrictStageAlarmCommand(shadowOf(recovery.operation).savedIntent)
+            )
+            executeCommandWithFixtureSession(command, recovery.triggerAtTime)
+            executeCommandWithFixtureSession(command, recovery.triggerAtTime)
+            assertEquals("REMINDER_SENT", persisted(plan.id).fireStatus)
+            assertEquals(plan.stateVersion + 2, persisted(plan.id).stateVersion)
+            assertEquals(1, manager.activeNotifications.count { it.tag == tag && it.id == notificationId })
+        } finally {
+            notifications.setNotificationsEnabled(true)
+            LibrarySeatAlarmSubsystem.cancelPlanAlarms(context, plan.id, plan.generation)
+        }
+    }
+
+    @Test
+    fun fireReadsDeadlineAfterTheCredentialAndPlanLocks() = runBlocking {
+        val plan = coherentPlan("plan_w011_lock_clock")
+        bookingDao.upsertLibraryBookingPlan(plan)
+        val expires = plan.fireAtEpochMillis + 1_800_000L
+        val locked = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val held = async {
+            repo.cloudIdentityRepository.withBookingStudentId {
+                locked.complete(Unit)
+                release.await()
+            }
+        }
+        withTimeout(5_000) { locked.await() }
+        var now = expires
+        val observed = CompletableDeferred<Long>()
+        val fired = async(start = CoroutineStart.UNDISPATCHED) {
+            engine.advanceScheduledBookingStage(stageCommand(plan, TripleScheduleStage.FIRE)) {
+                observed.complete(now)
+                now
+            }
+        }
+        try {
+            assertTrue(!observed.isCompleted)
+            now = expires + 1
+        } finally {
+            release.complete(Unit)
+        }
+        withTimeout(5_000) { held.await(); fired.await() }
+        assertEquals(expires + 1, observed.await())
+        assertEquals("EXPIRED", persisted(plan.id).status)
+    }
+
+    @Test
+    fun receiptAfterInclusiveCutoffPreservesNextDayReminder() = runBlocking {
+        val plan = coherentPlan("plan_w011_receipt_clock", remainingDays = 2)
+        bookingDao.upsertLibraryBookingPlan(plan)
+        val expires = plan.fireAtEpochMillis + 1_800_000L
+        var clockCalls = 0
+        val execution = engine.advanceScheduledBookingStage(stageCommand(plan, TripleScheduleStage.FIRE)) {
+            if (clockCalls++ == 0) expires else expires + 1
+        }!!
+        assertEquals(plan.generation + 1, execution.updated.generation)
+        assertEquals("ARMED", execution.updated.status)
+        assertEquals(1, execution.updated.remainingDays)
+        val archiveId = plan.id + "_d_" + plan.targetLocalDate.replace("-", "")
+        assertEquals("REMINDER_SENT", persisted(archiveId).status)
+    }
+
+    @Test
+    fun lateRebuildInLastSecondActuallySchedulesTheLastMillisecond() = runBlocking {
+        val start = ZonedDateTime.of(2026, 11, 30, 20, 59, 59, 0, ZoneId.of("Asia/Shanghai"))
+        val plan = coherentPlan("plan_w011_last_millisecond", fireZdt = start)
+        val now = plan.fireAtEpochMillis + 1_800_001L
+        val rebuilt = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
+            executionMode = BookingExecutionMode.LOCAL_DEVICE,
+            targetDate = start.toLocalDate(),
+            targetTimeText = plan.targetLocalTime,
+            preferredAreaName = plan.preferredAreaName,
+            preferredSeatLabel = plan.preferredSeatLabel,
+            nowEpochMillis = now
+        ).getOrThrow()
+        val cutoff = start.toLocalDate().atTime(21, 30).atZone(start.zone).toInstant().toEpochMilli()
+        assertEquals(BookingExecutionMode.MANUAL_REMINDER.wireName, rebuilt.executionMode)
+        assertEquals(cutoff - 1L, rebuilt.fireAtEpochMillis)
+        assertEquals(LibraryBookingStageGateDecision.DUE,
+            LibraryBookingTripleScheduleStrictSeam.evaluate(rebuilt, TripleScheduleStage.FIRE, cutoff)?.decision)
+        val context = RuntimeEnvironment.getApplication()
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        val scheduled = shadowOf(alarmManager).scheduledAlarms.single {
+            LibrarySeatAlarmSubsystem.decodeStrictStageAlarmCommand(shadowOf(it.operation).savedIntent)?.planId == rebuilt.id
+        }
+        assertEquals(cutoff - 1L, scheduled.triggerAtTime)
+    }
+
+    @Test
+    fun wipeCancelsOldAndCurrentAlarmGenerations() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        val old = coherentPlan("plan_w011_wipe_alarm", generation = 1)
+        val current = old.copy(generation = 2)
+        bookingDao.upsertLibraryBookingPlan(current)
+        for (plan in listOf(old, current)) {
+            LibrarySeatAlarmSubsystem.schedulePlanAlarms(
+                context, plan, fixture.profile.id, 1L, plan.precheckAtEpochMillis - 1
+            )
+        }
+        assertEquals(6, shadowOf(alarmManager).scheduledAlarms.count {
+            LibrarySeatAlarmSubsystem.decodeStrictStageAlarmCommand(shadowOf(it.operation).savedIntent)?.planId == old.id
+        })
+        repo.profileDataWiper.wipeAllPersonalData()
+        assertNull(bookingDao.getLibraryBookingPlanById(old.id))
+        assertTrue(shadowOf(alarmManager).scheduledAlarms.none {
+            LibrarySeatAlarmSubsystem.decodeStrictStageAlarmCommand(shadowOf(it.operation).savedIntent)?.planId == old.id
+        })
+    }
+
+    private fun stageCommand(plan: LibraryBookingPlanEntity, stage: TripleScheduleStage) =
+        LibrarySeatAlarmSubsystem.StrictStageAlarmCommand(
+            plan.id, stage, fixture.profile.id, checkNotNull(repo.sessionGeneration),
+            plan.generation, plan.fireAtEpochMillis, plan.executionMode
+        )
 
     @Test
     fun legacyOrIncompletePendingIntentFailsClosed() {

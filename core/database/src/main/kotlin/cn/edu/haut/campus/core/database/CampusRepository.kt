@@ -205,9 +205,6 @@ class CampusRepository internal constructor(
         override suspend fun notifyScheduleOrPolicyChanged(reason: String) =
             this@CampusRepository.notifyScheduleOrPolicyChanged(reason)
 
-        override val activeSessionGeneration: Long?
-            get() = this@CampusRepository.activeSessionGeneration
-
         override fun requireActiveSession() =
             this@CampusRepository.requireActiveSession()
     }
@@ -508,7 +505,6 @@ class CampusRepository internal constructor(
         environment = repositoryEnvironment,
         appContext = appContext,
         cloudIdentityRepository = cloudIdentityRepository,
-        librarySeatRepository = librarySeatRepository,
         bookingPlanStateMutex = bookingPlanStateMutex,
         runtimePort = libraryBookingRuntimePort
     )

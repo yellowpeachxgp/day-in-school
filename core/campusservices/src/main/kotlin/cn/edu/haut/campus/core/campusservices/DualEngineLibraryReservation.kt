@@ -16,8 +16,8 @@ enum class BookingExecutionMode(
 ) {
     LOCAL_DEVICE(
         wireName = "LOCAL_DEVICE",
-        label = "本机抢座",
-        subtitle = "保持手机联网与后台运行，到点自动尝试选座",
+        label = "本机预约提醒",
+        subtitle = "到点提醒您前往学校官方入口手动选座",
         requiresXpeachSso = false,
         priceMicropeach = 0L
     ),
@@ -134,7 +134,7 @@ object DualEngineReservationPlanner {
 
         if (nowEpochMillis > expiresAtMs) {
             if (nowEpochMillis < windowEndMs) {
-                fireAtMs = minOf(nowEpochMillis + 3_000L, windowEndMs - 1_000L)
+                fireAtMs = minOf(nowEpochMillis + 3_000L, windowEndMs - 1L)
                 expiresAtMs = LibraryBookingTripleSchedulePolicy.expiresAtEpochMillis(
                     targetLocalDate = targetDate,
                     timezoneId = scheduleZone,

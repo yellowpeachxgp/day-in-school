@@ -130,6 +130,29 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
     )
 
     @Test
+    fun legacyBookingWithAuthenticatedSeatSnapshotStillOnlySendsManualReminder() = runBlocking {
+        val snapshot = sessionSnapshot("session-fixture-seat")
+        newVault().saveSnapshot(snapshot)
+        assertEquals(snapshot, repo.librarySeatRepository.readCachedLibrarySeatSession())
+        val plan = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
+            executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.LOCAL_DEVICE,
+            targetDate = java.time.LocalDate.of(2099, 1, 7),
+            targetTimeText = "08:30",
+            preferredAreaName = "合成阅览区",
+            preferredSeatLabel = "模拟座位",
+            nowEpochMillis = 1_000L
+        ).getOrThrow()
+        assertEquals("MANUAL_REMINDER", plan.executionMode)
+        fixture.database.cloudAndParcelDao().upsertLibraryBookingPlan(plan.copy(executionMode = "LOCAL_DEVICE"))
+        val fired = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
+            plan.id, cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE, plan.fireAtEpochMillis
+        ).getOrThrow()
+        assertEquals("REMINDER_SENT", fired.status)
+        assertNull(fired.externalBookingId)
+        assertEquals(snapshot, repo.librarySeatRepository.readCachedLibrarySeatSession())
+    }
+
+    @Test
     fun w005c3_library_session_vault_read_and_clear_snapshot() = runBlocking {
         val vault = newVault()
         val snapshot = sessionSnapshot("token-w005c3-valid-16")
