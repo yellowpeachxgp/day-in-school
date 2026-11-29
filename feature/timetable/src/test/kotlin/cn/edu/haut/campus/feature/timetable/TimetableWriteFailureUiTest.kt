@@ -2,15 +2,20 @@ package cn.edu.haut.campus.feature.timetable
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import cn.edu.haut.campus.core.database.PracticalCourseSchedulingConflictException
 import cn.edu.haut.campus.core.model.Term
 import cn.edu.haut.campus.feature.timetable.state.TimetableUiAction
 import cn.edu.haut.campus.feature.timetable.state.TimetableWriteCompletion
 import cn.edu.haut.campus.feature.timetable.state.TimetableWriteKind
+import cn.edu.haut.campus.feature.timetable.state.UnscheduledPracticalCourseUiModel
+import cn.edu.haut.campus.feature.timetable.ui.PracticeCourseScheduleMatrixDialog
 import cn.edu.haut.campus.feature.timetable.ui.TimetableEditingDialogs
 import java.time.LocalDate
 import org.junit.Assert.assertFalse
@@ -28,6 +33,42 @@ import org.robolectric.annotation.Config
 class TimetableWriteFailureUiTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun pendingSnapshotChangeDisablesMatrixSaveAndReturnsToCurrentTimetable() {
+        val snapshotIsCurrent = mutableStateOf(true)
+        var dismissed = false
+        val actions = mutableListOf<TimetableUiAction>()
+        val pending = UnscheduledPracticalCourseUiModel(
+            termId = "2026-2027-1",
+            sourceKey = "fixture-practice-source",
+            sourceId = null,
+            name = "合成实践课",
+            teacher = null,
+            creditPlain = null,
+            rawWeeks = "1-2周",
+            category = "合成待排",
+            syncedAtEpochMilli = 1L
+        )
+        composeRule.setContent {
+            PracticeCourseScheduleMatrixDialog(
+                unscheduled = pending,
+                writeCompletions = emptyMap(),
+                onDismiss = { dismissed = true },
+                onAction = { actions.add(it) },
+                snapshotIsCurrent = snapshotIsCurrent.value
+            )
+        }
+
+        composeRule.onNodeWithText("排入课表").assertIsEnabled()
+        composeRule.runOnIdle { snapshotIsCurrent.value = false }
+
+        composeRule.onNodeWithText("排入课表").assertIsNotEnabled()
+        composeRule.onNodeWithText(PracticalCourseSchedulingConflictException.MESSAGE).fetchSemanticsNode()
+        composeRule.onNodeWithText("返回课表").performClick()
+        assertTrue(dismissed)
+        assertTrue(actions.isEmpty())
+    }
 
     @Test
     fun termSwitchFailureKeepsDialogOpenAndShowsError() {

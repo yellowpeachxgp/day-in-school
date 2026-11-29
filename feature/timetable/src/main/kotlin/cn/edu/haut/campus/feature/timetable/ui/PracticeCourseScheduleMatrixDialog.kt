@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.database.PracticalCourseSchedulingConflictException
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
@@ -55,7 +56,8 @@ fun PracticeCourseScheduleMatrixDialog(
     unscheduled: UnscheduledPracticalCourseUiModel,
     writeCompletions: Map<String, TimetableWriteCompletion>,
     onDismiss: () -> Unit,
-    onAction: (TimetableUiAction) -> Unit
+    onAction: (TimetableUiAction) -> Unit,
+    snapshotIsCurrent: Boolean = true
 ) {
     val writeLifecycle = rememberTimetableWriteLifecycle(
         key = unscheduled.termId to unscheduled.sourceKey,
@@ -76,6 +78,8 @@ fun PracticeCourseScheduleMatrixDialog(
     }
     var error by remember(unscheduled.termId, unscheduled.sourceKey) { mutableStateOf<String?>(null) }
     val writeError = writeLifecycle.errorMessage
+    val conflictMessage = PracticalCourseSchedulingConflictException.MESSAGE
+    val staleSnapshot = !writePending && (!snapshotIsCurrent || writeError == conflictMessage)
 
     fun updateGroup(id: String, transform: (PracticeRuleGroupDraft) -> PracticeRuleGroupDraft) {
         groups = groups.map { if (it.id == id) transform(it) else it }
@@ -296,7 +300,7 @@ fun PracticeCourseScheduleMatrixDialog(
                 ) {
                     Text("+ 增加时段组")
                 }
-                val shownError = error ?: writeError
+                val shownError = if (staleSnapshot) conflictMessage else error ?: writeError
                 shownError?.let {
                     Text(
                         text = it,
@@ -308,7 +312,7 @@ fun PracticeCourseScheduleMatrixDialog(
         },
         confirmButton = {
             Button(
-                enabled = !writePending,
+                enabled = !writePending && !staleSnapshot,
                 onClick = {
                     error = null
                     val parsed = runCatching { parseGroups() }.getOrElse {
@@ -331,7 +335,7 @@ fun PracticeCourseScheduleMatrixDialog(
         },
         dismissButton = {
             TextButton(onClick = { if (!writePending) onDismiss() }) {
-                Text("取消")
+                Text(if (staleSnapshot) "返回课表" else "取消")
             }
         }
     )
