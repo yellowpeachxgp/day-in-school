@@ -22,7 +22,7 @@ import cn.edu.haut.campus.core.ai.AiSendPreview
 import cn.edu.haut.campus.core.ai.AiSettings
 import cn.edu.haut.campus.core.ai.AiConsentToken
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
-import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaService
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiEffect
@@ -56,9 +56,6 @@ internal class KnowledgeQaViewModelFactory(
     }
 }
 
-internal fun knowledgeQaSessionKey(profileId: String, sessionGeneration: Long?): String =
-    profileId + ":" + (sessionGeneration ?: 0L) + ":knowledge-qa"
-
 /** 课程问答装配边界：会话 ViewModel、一次性导航 Effect 与 service/repository 生命周期都在这里承接。 */
 @Composable
 fun KnowledgeQaRoute(
@@ -67,15 +64,15 @@ fun KnowledgeQaRoute(
     aiSettings: Flow<AiSettings>,
     issueConsent: (endpoint: AiEndpoint, preview: AiSendPreview) -> AiConsentToken,
     coordinator: AccountSessionCoordinator,
-    activeSession: ActiveSession,
+    readySession: AccountSessionState.Ready,
     maxPhotoPixels: Long,
     onNavigateToLogin: () -> Unit,
     onBack: () -> Unit
-) {
+) = key(readySession) {
+    val activeSession = readySession.active
     val context = LocalContext.current.applicationContext
-    val sessionKey = knowledgeQaSessionKey(scope.profileId.value, activeSession.generation)
-    val viewModelStoreOwner = rememberCourseSpaceViewModelStoreOwner(sessionKey)
-    val session = remember(coordinator, scope, activeSession) {
+    val viewModelStoreOwner = rememberCourseSpaceViewModelStoreOwner("knowledge-qa")
+    val session = remember(coordinator, scope) {
         AccountKnowledgeQaSession(coordinator, scope, activeSession)
     }
     val factory = remember(serviceFactory, scope, aiSettings, issueConsent, context, session) {
@@ -90,7 +87,6 @@ fun KnowledgeQaRoute(
     }
     val viewModel: KnowledgeQaViewModel = viewModel(
         viewModelStoreOwner = viewModelStoreOwner,
-        key = sessionKey,
         factory = factory
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()

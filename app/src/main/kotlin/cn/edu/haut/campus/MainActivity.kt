@@ -208,7 +208,7 @@ class MainActivity : ComponentActivity() {
                             HautCampusRootApp(
                                 repository = active.repository,
                                 prefs = readyPrefs,
-                                activeSession = active,
+                                readySession = state,
                                 sessions = sessions,
                                 onSwitchProfile = { profileId ->
                                     pendingAccountIntent = null
@@ -399,7 +399,7 @@ private fun AccountSessionStatusScreen(message: String, onRetry: (() -> Unit)? =
 fun HautCampusRootApp(
     repository: CampusRepository,
     prefs: AppPreferencesState,
-    activeSession: ActiveSession,
+    readySession: AccountSessionState.Ready,
     sessions: AccountSessionCoordinator,
     onSwitchProfile: (String) -> Unit,
     externalTabRequest: String?,
@@ -407,6 +407,7 @@ fun HautCampusRootApp(
     externalOverlayRequest: String? = null,
     onConsumeExternalRequest: () -> Unit
 ) {
+    val activeSession = readySession.active
     var currentTab by rememberSaveable { mutableStateOf(PrimaryBottomTab.TODAY) }
     var overlayScreen by rememberSaveable { mutableStateOf<String?>(null) }
     var communityInitialTab by rememberSaveable { mutableIntStateOf(0) }
@@ -650,7 +651,7 @@ fun HautCampusRootApp(
             }
             "knowledge_qa" -> {
                 KnowledgeQaOverlayRoute(
-                    activeSession = activeSession,
+                    readySession = readySession,
                     onBack = { overlayScreen = null }
                 )
             }

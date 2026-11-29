@@ -32,7 +32,11 @@ data class ActiveSession(
 sealed interface AccountSessionState {
     data object Loading : AccountSessionState
     data class Switching(val targetProfileId: String) : AccountSessionState
-    data class Ready(val active: ActiveSession) : AccountSessionState
+    data class Ready(val active: ActiveSession) : AccountSessionState {
+        // 同一 Profile 失败恢复后可能沿用世代号。观察者仍需收到新的宿主实例。
+        override fun equals(other: Any?): Boolean = other is Ready && active === other.active
+        override fun hashCode(): Int = System.identityHashCode(active)
+    }
     data class Failure(val message: String) : AccountSessionState
 }
 

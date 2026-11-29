@@ -7,7 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import cn.edu.haut.campus.core.ai.android.AiAndroidServiceRegistry
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
-import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.currentAccountDatabase
 import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaService
@@ -22,9 +22,10 @@ import cn.edu.haut.campus.feature.knowledge.KnowledgeQaRoute
 /** W3-06 应用组合 owner：把当前 Profile 的 Vault scope/database、BYOK service 与文本抽取器显式接进课程问答。 */
 @Composable
 fun KnowledgeQaOverlayRoute(
-    activeSession: ActiveSession,
+    readySession: AccountSessionState.Ready,
     onBack: () -> Unit
 ) {
+    val activeSession = readySession.active
     val context = LocalContext.current
     val repository = activeSession.repository
     val scope = remember(repository) { repository.currentAccountScope }
@@ -33,12 +34,12 @@ fun KnowledgeQaOverlayRoute(
         AiAndroidServiceRegistry.forProfile(context.applicationContext, scope, database)
     }
     val coordinator = remember(context) { AccountSessionCoordinator.getInstance(context) }
-    val aiProvider = remember(aiService, coordinator, activeSession) {
+    val aiProvider = remember(aiService, coordinator, readySession) {
         aiService.providerPortForSession(coordinator, activeSession)
     }
     val aiSettings = remember(aiService, scope) { aiService.settings(scope) }
     val ocrConfig = remember { PaddleOcrConfig() }
-    val textExtractor = remember(scope, activeSession.generation, ocrConfig) {
+    val textExtractor = remember(readySession, ocrConfig) {
         LazyAndroidTextExtractPort(context.applicationContext, ocrConfig)
     }
     DisposableEffect(textExtractor) {
@@ -63,7 +64,7 @@ fun KnowledgeQaOverlayRoute(
         aiSettings = aiSettings,
         issueConsent = { endpoint, preview -> aiService.issueConsent(scope, endpoint, preview) },
         coordinator = coordinator,
-        activeSession = activeSession,
+        readySession = readySession,
         maxPhotoPixels = ocrConfig.maxInputPixels,
         onNavigateToLogin = onBack,
         onBack = onBack

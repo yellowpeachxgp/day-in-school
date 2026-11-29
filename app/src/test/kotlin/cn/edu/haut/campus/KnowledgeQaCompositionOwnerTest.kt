@@ -12,6 +12,7 @@ class KnowledgeQaCompositionOwnerTest {
     fun overlayRouteComposesProfileScopedKnowledgeQaDependencies() {
         val entry = File(repoRoot, "app/src/main/kotlin/cn/edu/haut/campus/KnowledgeQaEntry.kt").readText()
 
+        assertTrue(entry.contains("val activeSession = readySession.active"))
         assertTrue(entry.contains("val repository = activeSession.repository"))
         assertTrue(entry.contains("repository.currentAccountScope"))
         assertTrue(entry.contains("repository.currentAccountDatabase"))
@@ -24,7 +25,8 @@ class KnowledgeQaCompositionOwnerTest {
         assertTrue(entry.contains("DisposableEffect(textExtractor)"))
         assertTrue(entry.contains("textExtractor.close()"))
         assertTrue(entry.contains("coordinator = coordinator"))
-        assertTrue(entry.contains("activeSession = activeSession"))
+        assertTrue(entry.contains("readySession = readySession"))
+        assertTrue(entry.contains("remember(aiService, coordinator, readySession)"))
         assertTrue(entry.contains("maxPhotoPixels = ocrConfig.maxInputPixels"))
         assertTrue(entry.contains("AndroidTextExtractors.create(context.applicationContext, ocrConfig)"))
     }
@@ -38,7 +40,8 @@ class KnowledgeQaCompositionOwnerTest {
         ).readText()
 
         assertTrue(main.contains("\"knowledge_qa\" ->"))
-        assertTrue(main.contains("KnowledgeQaOverlayRoute("))
+        assertTrue(main.contains("readySession = state"))
+        assertTrue(main.contains("KnowledgeQaOverlayRoute(\n                    readySession = readySession,"))
         assertTrue(main.contains("onNavigateToKnowledgeQa = { overlayScreen = \"knowledge_qa\" }"))
         assertTrue(main.contains("onNavigateToAiService = { overlayScreen = \"ai_service\" }"))
         assertTrue(main.contains("AiServiceRoute("))
