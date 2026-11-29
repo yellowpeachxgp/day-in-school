@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.settings.library.seat
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -37,13 +38,15 @@ import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiActio
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiState
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -51,13 +54,19 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w480dp-h960dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LibrarySeatRouteAccountSwitchTest {
     @get:Rule
     val compose = createComposeRule()
+
+    private val streamScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+
+    @After
+    fun closeStreams() = streamScope.cancel()
 
     @Test
     fun successfulLoginWaitsForMatchingPreferencesAndPlans() = verifySwitch(loginSucceeds = true)
@@ -65,7 +74,7 @@ class LibrarySeatRouteAccountSwitchTest {
     @Test
     fun failedLoginKeepsPreviousPlansHiddenUntilBindingAndPlansAgree() = verifySwitch(loginSucceeds = false)
 
-    private fun verifySwitch(loginSucceeds: Boolean) = runTest {
+    private fun verifySwitch(loginSucceeds: Boolean) {
         val firstA = owner("甲", "甲初次绑定")
         val b = owner("乙", "乙绑定")
         val returnA = firstA.copy(credentialAccountId = "甲再次绑定")
@@ -77,10 +86,11 @@ class LibrarySeatRouteAccountSwitchTest {
         val initial = LibrarySeatUiState(planScope = LibrarySeatPlanScope(firstA), planSnapshot = plans.value)
         val pageState = combine(identity, preferences, plans) { owner, prefs, snapshot ->
             LibrarySeatUiState(planScope = LibrarySeatPlanScope.from(owner, prefs), planSnapshot = snapshot)
-        }.stateIn(backgroundScope, SharingStarted.Eagerly, initial)
+        }.stateIn(streamScope, SharingStarted.Eagerly, initial)
         val actions = SeatActions(firstA)
-        runCurrent()
-        compose.setContent { LibrarySeatRoute(states = pageState, actions = actions, onBack = {}) }
+        compose.setContent {
+            MaterialTheme { LibrarySeatRoute(states = pageState, actions = actions, onBack = {}) }
+        }
 
         assertPlanShown(planA)
         startBinding("换账号", b)
@@ -100,24 +110,19 @@ class LibrarySeatRouteAccountSwitchTest {
 
         if (loginSucceeds) {
             identity.value = b
-            runCurrent()
             assertPlanHidden(planA)
             preferences.value = preferencesFor(b)
-            runCurrent()
             assertPlanHidden(planA)
             assertPlanHidden(planB)
             plans.value = snapshot(b, planB)
         } else {
             plans.value = snapshot(b, planB)
-            runCurrent()
             assertPlanHidden(planA)
             assertPlanHidden(planB)
             preferences.value = preferencesFor(b)
-            runCurrent()
             assertPlanHidden(planB)
             identity.value = b
         }
-        runCurrent()
         assertPlanShown(planB)
         assertPlanHidden(planA)
         if (!loginSucceeds) compose.onNodeWithText("乙侧登录失败").assertIsDisplayed()
@@ -130,11 +135,9 @@ class LibrarySeatRouteAccountSwitchTest {
         preferences.value = preferencesFor(returnA)
         // 同一个学号此前的快照也不能冒充本次绑定读取的结果。
         plans.value = snapshot(firstA, planA)
-        runCurrent()
         assertPlanHidden(planA)
         assertPlanHidden(planB)
         plans.value = snapshot(returnA, planA)
-        runCurrent()
         assertPlanShown(planA)
         assertPlanHidden(planB)
         compose.onNodeWithText("预约记录 (1)").performClick()
