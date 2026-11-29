@@ -11,6 +11,7 @@ import cn.edu.haut.campus.core.ai.AiPurpose
 import cn.edu.haut.campus.core.ai.AiRequest
 import cn.edu.haut.campus.core.ai.AiResult
 import cn.edu.haut.campus.core.ai.AiTransport
+import cn.edu.haut.campus.core.ai.AiTransportKey
 import cn.edu.haut.campus.core.ai.AiTransportResponse
 import cn.edu.haut.campus.core.ai.HttpsUrl
 import cn.edu.haut.campus.core.ai.OpenAiCompatibleProvider
@@ -190,7 +191,7 @@ class AndroidAiKeyStoreTest {
                 val request = async<Unit>(caller, start = CoroutineStart.UNDISPATCHED) {
                     AndroidAiKeyStore.KeyMaterial.use(
                         load = { AndroidAiKeyStore.KeyMaterial(endpoint, synthetic, 7L) },
-                        block = { _, _, _ -> error("取消后不得执行密钥消费回调") }
+                        block = { error("取消后不得执行密钥消费回调") }
                     )
                 }
                 // 使用 IO 返回任务进入调用方队列作为屏障，确保已经分配副本且尚未恢复调用方。
@@ -214,27 +215,96 @@ class AndroidAiKeyStoreTest {
     }
 
     @Test
-    fun revokingStoredConfigurationWhileCallerIsPausedSkipsTheRealCallback(): Unit = runBlocking {
-        val store = AndroidAiKeyStore(context, rootDir = testRoot("revoke-pending-borrow"), keys = fakeKeys)
-        store.put(scope, endpoint, keyCanary().toCharArray())
-        store.setEnabled(scope, true)
-        PausedCallerDispatcher().use { caller ->
-            var uses = 0
-            val request = async<Unit>(caller, start = CoroutineStart.UNDISPATCHED) {
-                store.withKeyMaterial(scope) { _, _, _ -> uses += 1 }
+    fun clearAndReplacementAloneRevokeTheCopyBeforeCallerResumes(): Unit = runBlocking {
+        for (change in ConfigurationChange.entries) {
+            val transport = PausedTransport()
+            val fixture = pendingSend("resume-$change", transport)
+            PausedCallerDispatcher().use { caller ->
+                val request = async(caller, start = CoroutineStart.UNDISPATCHED) { fixture.send() }
+                caller.awaitReturn().run() // 设置读取完成，接下来开始解密。
+                val resumeKey = caller.awaitReturn()
+                val copy = try {
+                    val held = withTimeout(5_000) { fixture.material.await() }
+                    assertFalse(request.isCompleted)
+                    assertTrue(held.any { it != '\u0000' })
+                    changeConfiguration(fixture.writer, change)
+                    assertFalse(request.isCancelled)
+                    held
+                } finally {
+                    resumeKey.run()
+                }
+                assertRevoked(withTimeout(5_000) { request.await() }, copy)
+                assertFalse(transport.ready.isCompleted)
+                assertEquals(0, transport.calls)
             }
-            val resumeCaller = caller.awaitReturn()
-            try {
-                withTimeout(5_000) { store.wipeAll(scope) }
-                assertEquals(AiKeyStatus.NONE, store.settings(scope).keyStatus)
-            } finally {
-                request.cancel()
-                resumeCaller.run()
-            }
-            withTimeout(5_000) { request.join() }
-            assertTrue(request.isCancelled)
-            assertEquals(0, uses)
+            fixture.writer.clear(scope)
         }
+    }
+
+    @Test
+    fun clearAndReplacementAloneRevokeTheCopyAtTransportHandoff(): Unit = runBlocking {
+        for (change in ConfigurationChange.entries) {
+            val transport = PausedTransport(pauseBeforeHandoff = true)
+            val fixture = pendingSend("handoff-$change", transport)
+            val request = async { fixture.send() }
+            try {
+                withTimeout(5_000) { transport.ready.await() }
+                assertTrue(withTimeout(5_000) { fixture.material.await() }.any { it != '\u0000' })
+                changeConfiguration(fixture.writer, change)
+                assertFalse(request.isCancelled)
+            } finally {
+                transport.resumeHandoff.complete(Unit)
+            }
+
+            assertRevoked(withTimeout(5_000) { request.await() }, fixture.material.await())
+            assertEquals(0, transport.calls)
+            fixture.writer.clear(scope)
+        }
+    }
+
+    @Test
+    fun clearWhileTransportIsSuspendedDoesNotWaitForItAndDiscardsLateResponse(): Unit = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        var calls = 0
+        val fixture = pendingSend("response", object : AiTransport {
+            override suspend fun postJson(url: String, bearerKey: CharArray, body: String): AiTransportResponse {
+                calls += 1
+                started.complete(Unit)
+                finish.await()
+                return fakeResponse()
+            }
+        })
+        val request = async { fixture.send() }
+        try {
+            withTimeout(5_000) { started.await() }
+            withTimeout(5_000) { fixture.writer.clear(scope) }
+            assertFalse(request.isCompleted)
+        } finally {
+            finish.complete(Unit)
+        }
+
+        assertRevoked(withTimeout(5_000) { request.await() }, fixture.material.await())
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun clearingAnotherProfileDoesNotRevokeThisProfilesHandoff(): Unit = runBlocking {
+        val transport = PausedTransport(pauseBeforeHandoff = true)
+        val fixture = pendingSend("other-profile-handoff", transport)
+        fixture.writer.put(otherProfileScope, endpoint, charArrayOf('甲', '乙'))
+        val request = async { fixture.send() }
+        try {
+            withTimeout(5_000) { transport.ready.await() }
+            withTimeout(5_000) { fixture.writer.clear(otherProfileScope) }
+        } finally {
+            transport.resumeHandoff.complete(Unit)
+        }
+
+        assertTrue(withTimeout(5_000) { request.await() } is AiResult.Success)
+        assertEquals(1, transport.calls)
+        assertTrue(fixture.material.await().all { it == '\u0000' })
+        fixture.writer.clear(scope)
     }
 
     @Test
@@ -438,6 +508,71 @@ class AndroidAiKeyStoreTest {
     }
 
     private val fakeKeys = FakeAiAesKeyProvider()
+
+    private enum class ConfigurationChange { CLEAR, REPLACE }
+
+    private suspend fun changeConfiguration(store: AndroidAiKeyStore, change: ConfigurationChange) {
+        withTimeout(5_000) {
+            when (change) {
+                ConfigurationChange.CLEAR -> store.clear(scope)
+                ConfigurationChange.REPLACE -> store.put(scope, endpoint, charArrayOf('新', '配', '置'))
+            }
+        }
+    }
+
+    private fun assertRevoked(result: AiResult, copy: CharArray) {
+        assertEquals(AiError.CONSENT_MISMATCH, (result as AiResult.Failure).error)
+        assertTrue(copy.all { it == '\u0000' })
+    }
+
+    private suspend fun pendingSend(name: String, transport: AiTransport): PendingSend {
+        val root = testRoot(name)
+        val observed = CompletableDeferred<CharArray>()
+        val reader = AndroidAiKeyStore(context, root, fakeKeys, allocateKeyChars = { size ->
+            CharArray(size).also { observed.complete(it) }
+        })
+        val writer = AndroidAiKeyStore(context, root, fakeKeys)
+        writer.put(scope, endpoint, keyCanary().toCharArray())
+        writer.setEnabled(scope, true)
+        val consent = AiConsentCenter()
+        val provider = OpenAiCompatibleProvider(reader, reader, consent, transport = transport)
+        val request = AiRequest(
+            purpose = AiPurpose.INBOX_PARSE,
+            messages = listOf(AiMessage(AiMessageRole.USER, "合成通知")),
+            attachments = emptyList(),
+            maxTokens = 32
+        )
+        val preview = provider.preview(scope, request)
+        val token = consent.issue(scope, endpoint, preview)
+        return PendingSend(writer, observed) { provider.send(scope, request, token) }
+    }
+
+    private class PendingSend(
+        val writer: AndroidAiKeyStore,
+        val material: CompletableDeferred<CharArray>,
+        val send: suspend () -> AiResult
+    )
+
+    private class PausedTransport(private val pauseBeforeHandoff: Boolean = false) : AiTransport {
+        val ready = CompletableDeferred<Unit>()
+        val resumeHandoff = CompletableDeferred<Unit>()
+        var calls = 0
+            private set
+
+        override suspend fun postAuthorizedJson(url: String, body: String, key: AiTransportKey): AiTransportResponse {
+            ready.complete(Unit)
+            if (pauseBeforeHandoff) resumeHandoff.await()
+            key.handoff { calls += 1 }
+            return fakeResponse()
+        }
+
+        override suspend fun postJson(url: String, bearerKey: CharArray, body: String): AiTransportResponse =
+            error("合成传输必须先从持有者领用")
+    }
+
+    private companion object {
+        fun fakeResponse() = AiTransportResponse(200, """{"choices":[{"message":{"content":"合成响应"}}]}""")
+    }
 
     private class PausedCallerDispatcher : CoroutineDispatcher(), AutoCloseable {
         private val returns = Channel<Runnable>(Channel.UNLIMITED)

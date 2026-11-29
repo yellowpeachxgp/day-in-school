@@ -5,15 +5,21 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import cn.edu.haut.campus.core.ai.AiEndpoint
+import cn.edu.haut.campus.core.ai.AiError
 import cn.edu.haut.campus.core.ai.AiKeyAccessException
 import cn.edu.haut.campus.core.ai.AiKeyMaterialAccess
 import cn.edu.haut.campus.core.ai.AiKeyStatus
 import cn.edu.haut.campus.core.ai.AiKeyStore
+import cn.edu.haut.campus.core.ai.AiProviderException
 import cn.edu.haut.campus.core.ai.AiSettings
 import cn.edu.haut.campus.core.ai.AiSettingsStore
+import cn.edu.haut.campus.core.ai.AiTransportKey
 import cn.edu.haut.campus.core.ai.HttpsUrl
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -89,7 +95,8 @@ private class AndroidAiAesKeyProvider : AiAesKeyProvider {
 class AndroidAiKeyStore internal constructor(
     context: Context,
     internal val rootDir: File = File(context.applicationContext.noBackupFilesDir, "ai_byok_v1"),
-    private val keys: AiAesKeyProvider = AndroidAiAesKeyProvider()
+    private val keys: AiAesKeyProvider = AndroidAiAesKeyProvider(),
+    private val allocateKeyChars: (Int) -> CharArray = ::CharArray
 ) : AiKeyStore, AiSettingsStore, AiKeyMaterialAccess {
     private val appContext = context.applicationContext
     private val statusFlows = ConcurrentHashMap<String, MutableStateFlow<AiKeyStatus?>>()
@@ -184,13 +191,32 @@ class AndroidAiKeyStore internal constructor(
     override suspend fun <T> withKeyMaterial(
         scope: SchoolAccountScope,
         block: suspend (endpoint: AiEndpoint, key: CharArray, configurationGeneration: Long) -> T
+    ): T = withStoredKey(scope) { material ->
+        val chars = withCurrentConfiguration(scope, material.configurationGeneration) {
+            material.handoff { it }
+        }
+        block(material.endpoint, chars, material.configurationGeneration)
+    }
+
+    override suspend fun <T> withTransportKey(
+        scope: SchoolAccountScope,
+        block: suspend (endpoint: AiEndpoint, key: AiTransportKey, configurationGeneration: Long) -> T
+    ): T = withStoredKey(scope) { material ->
+        val key = ProfileTransportKey(scope, material, currentCoroutineContext()[Job])
+        key.ensureCurrent()
+        block(material.endpoint, key, material.configurationGeneration)
+    }
+
+    private suspend fun <T> withStoredKey(
+        scope: SchoolAccountScope,
+        block: suspend (KeyMaterial) -> T
     ): T = KeyMaterial.use(
         load = {
             mutexFor(scope).withLock {
                 when (val read = decryptEnvelopeLocked(scope)) {
                     is EnvelopeRead.Valid -> try {
                         val generation = currentConfigurationGeneration(scope)
-                        KeyMaterial(read.payload.endpoint, utf8ToChars(read.payload.keyBytes), generation)
+                        KeyMaterial(read.payload.endpoint, utf8ToChars(read.payload.keyBytes, allocateKeyChars), generation)
                     } finally {
                         read.payload.wipe()
                     }
@@ -201,6 +227,39 @@ class AndroidAiKeyStore internal constructor(
         },
         block = block
     )
+
+    private suspend fun <T> withCurrentConfiguration(
+        scope: SchoolAccountScope,
+        generation: Long,
+        action: () -> T
+    ): T {
+        val caller = currentCoroutineContext()
+        // 配置写入与领用共享当前作用域的锁；这里只允许同步交接。
+        return mutexFor(scope).withLock {
+            caller.ensureActive()
+            if (currentConfigurationGeneration(scope) != generation) throw revokedKey()
+            action()
+        }
+    }
+
+    private inner class ProfileTransportKey(
+        private val scope: SchoolAccountScope,
+        private val material: KeyMaterial,
+        private val owner: Job?
+    ) : AiTransportKey {
+        override suspend fun <T> handoff(accept: (CharArray) -> T): T =
+            withCurrentConfiguration(scope, material.configurationGeneration) {
+                owner?.ensureActive()
+                material.handoff(accept)
+            }
+
+        override suspend fun ensureCurrent() {
+            withCurrentConfiguration(scope, material.configurationGeneration) {
+                owner?.ensureActive()
+                material.ensureHeld()
+            }
+        }
+    }
 
     private suspend fun readStatus(scope: SchoolAccountScope): AiKeyStatus = withContext(Dispatchers.IO) {
         mutexFor(scope).withLock {
@@ -332,17 +391,35 @@ class AndroidAiKeyStore internal constructor(
 
     internal class KeyMaterial(
         val endpoint: AiEndpoint,
-        val keyChars: CharArray,
+        keyChars: CharArray,
         val configurationGeneration: Long
     ) {
+        private var chars: CharArray? = keyChars
+        private var handedOff = false
+
+        @Synchronized
+        fun <T> handoff(accept: (CharArray) -> T): T {
+            val current = chars ?: throw revokedKey()
+            if (handedOff) throw AiProviderException(AiError.CONSENT_CONSUMED, "AI 临时凭据已领用")
+            handedOff = true
+            return accept(current)
+        }
+
+        @Synchronized
+        fun ensureHeld() {
+            if (chars == null) throw revokedKey()
+        }
+
+        @Synchronized
         private fun wipe() {
-            keyChars.fill(0.toChar())
+            chars?.fill(0.toChar())
+            chars = null
         }
 
         companion object {
             suspend fun <T> use(
                 load: suspend () -> KeyMaterial,
-                block: suspend (AiEndpoint, CharArray, Long) -> T
+                block: suspend (KeyMaterial) -> T
             ): T {
                 val owned = AtomicReference<KeyMaterial?>()
                 try {
@@ -350,7 +427,7 @@ class AndroidAiKeyStore internal constructor(
                         // 在切回调用方前登记副本。即使取消丢弃返回值，外层仍持有清零责任。
                         load().also { owned.set(it) }
                     }
-                    return block(material.endpoint, material.keyChars, material.configurationGeneration)
+                    return block(material)
                 } finally {
                     owned.getAndSet(null)?.wipe()
                 }
@@ -384,6 +461,9 @@ class AndroidAiKeyStore internal constructor(
             generationCounter(scope).incrementAndGet()
         }
 
+        private fun revokedKey() =
+            AiProviderException(AiError.CONSENT_MISMATCH, "AI 配置已变更，本次同意已失效")
+
         private fun charsToUtf8(chars: CharArray): ByteArray {
             val encoded = StandardCharsets.UTF_8.newEncoder().encode(CharBuffer.wrap(chars))
             val out = ByteArray(encoded.remaining())
@@ -392,12 +472,17 @@ class AndroidAiKeyStore internal constructor(
             return out
         }
 
-        private fun utf8ToChars(bytes: ByteArray): CharArray {
+        private fun utf8ToChars(bytes: ByteArray, allocate: (Int) -> CharArray): CharArray {
             val decoded = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes))
             try {
-                val out = CharArray(decoded.remaining())
-                decoded.get(out)
-                return out
+                val out = allocate(decoded.remaining())
+                try {
+                    decoded.get(out)
+                    return out
+                } catch (failure: Throwable) {
+                    out.fill(0.toChar())
+                    throw failure
+                }
             } finally {
                 if (decoded.hasArray()) decoded.array().fill(0.toChar())
             }
