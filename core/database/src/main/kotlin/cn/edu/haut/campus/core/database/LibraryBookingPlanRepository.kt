@@ -14,6 +14,7 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -147,6 +148,31 @@ class LibraryBookingPlanRepository internal constructor(
         cloudAndParcelDao.observeLibraryBookingPlans(),
         cloudAndParcelDao.observeCloudIdentityBinding()
     ) { _, _ -> Unit }
+
+    val cloudAccountBookingChanges: Flow<Unit> = combine(
+        librarySeatPagePlanChanges, librarySeatPageCloudScopes, preferencesFlow.map { it.savedStudentId }.distinctUntilChanged()
+    ) { _, _, _ -> Unit }
+
+    /** 云账号卡片和历史行使用同一份锁内快照。独立的 Room/偏好流只负责触发重读。 */
+    suspend fun publishCloudAccountBookings(publish: (CloudAccountBookings?) -> Unit) = withBookingOwner { owner ->
+        if (owner == null || publishedLibrarySeatCloudGeneration.value != owner.cloudGeneration) {
+            publish(null)
+            return@withBookingOwner
+        }
+        val binding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
+        val session = owner.cloudSession
+        if (binding?.profileId != session?.profileId || binding?.cloudUserId != session?.cloudUserId ||
+            binding?.ssoSubject != session?.ssoSubject
+        ) {
+            publish(null)
+            return@withBookingOwner
+        }
+        val bookings = cloudAndParcelDao.getLibraryBookingPlansSnapshot().filter { plan ->
+            plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName &&
+                cloudIdentityRepository.isBookingPlanVisibleToIdentity(plan, session?.cloudUserId, owner.studentId)
+        }
+        publish(CloudAccountBookings(owner.profileId, owner.sessionGeneration, owner.cloudGeneration, binding, bookings))
+    }
 
     fun observeLibrarySeatPagePlans(
         expectedOwner: LibrarySeatSessionOwner?,
@@ -838,3 +864,11 @@ data class LibrarySeatCloudScope(
 ) {
     override fun toString(): String = "LibrarySeatCloudScope(generation=$generation)"
 }
+
+data class CloudAccountBookings(
+    val profileId: String,
+    val profileGeneration: Long,
+    val cloudGeneration: Long,
+    val binding: CloudIdentityBindingEntity?,
+    val plans: List<LibraryBookingPlanEntity>
+)

@@ -302,7 +302,10 @@ object LibrarySeatAlarmSubsystem {
         if (plan.status == "REMINDER_SENT") plan.id.removeSuffix(reminderArchiveSuffix(plan)) else plan.id
 
     internal fun reminderNotificationTag(profileId: String, plan: LibraryBookingPlanEntity): String =
-        "booking-reminder/$profileId/${originalReminderPlanId(plan)}/${plan.generation}"
+        reminderNotificationTag(profileId, originalReminderPlanId(plan), plan.generation)
+
+    private fun reminderNotificationTag(profileId: String, planId: String, generation: Int) =
+        "booking-reminder/$profileId/$planId/$generation"
 
     internal fun hasActiveFireReminder(context: Context, profileId: String, plan: LibraryBookingPlanEntity): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
@@ -312,10 +315,17 @@ object LibrarySeatAlarmSubsystem {
     }
 
     internal fun cancelPlanNotifications(context: Context, profileId: String, plan: LibraryBookingPlanEntity) {
+        cancelPlanNotifications(context, profileId, originalReminderPlanId(plan), plan.generation)
+    }
+
+    internal fun reminderCancellation(plan: LibraryBookingPlanEntity, keepNotification: Boolean) =
+        BookingReminderCancellation(plan.id, originalReminderPlanId(plan).takeUnless { keepNotification }, plan.generation)
+
+    internal fun cancelPlanNotifications(context: Context, profileId: String, planId: String, generation: Int) {
         val manager = NotificationManagerCompat.from(context)
-        val tag = reminderNotificationTag(profileId, plan)
+        val tag = reminderNotificationTag(profileId, planId, generation)
         for (stage in TripleScheduleStage.entries) {
-            manager.cancel(tag, requestCodeFor(originalReminderPlanId(plan), stage.wireName, plan.generation))
+            manager.cancel(tag, requestCodeFor(planId, stage.wireName, generation))
         }
     }
 

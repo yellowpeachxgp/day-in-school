@@ -31,6 +31,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -53,6 +54,7 @@ class LibraryBookingOwnershipRegressionTest {
     private lateinit var fixture: RepairTestFixture
     private lateinit var credentials: AcademicCredentialVault
     @Volatile private var interruptCloudPublication = false
+    @Volatile private var interruptReminderCleanup = false
     private val context get() = RuntimeEnvironment.getApplication()
     private val repo get() = fixture.repository
     private val plans get() = repo.libraryBookingPlanRepository
@@ -84,6 +86,13 @@ class LibraryBookingOwnershipRegressionTest {
             produceFile = { file }
         )
         val prefs = object : DataStore<Preferences> by persistedPrefs {
+            override val data = persistedPrefs.data.map { stored ->
+                if (interruptReminderCleanup && stored[CampusRepositoryPrefKeys.CLOUD_BOOKING_REMINDER_CLEANUP] != null) {
+                    throw IOException("合成中断：Room 落盘后、系统撤销前")
+                }
+                stored
+            }
+
             override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
                 persistedPrefs.updateData { previous ->
                     val next = transform(previous)
@@ -703,6 +712,86 @@ class LibraryBookingOwnershipRegressionTest {
             listOf(postedTag, LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, recovered)).sorted(),
             notifications.activeNotifications.map { it.tag }.sorted()
         )
+    }
+
+    @Test
+    fun cloudSwitchRoomRollbackKeepsVisibleReminderAndArmedNextDayUntilRealCommit() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val identity = repo.cloudIdentityRepository
+        val baseline = checkNotNull(identity.snapshotCloudIdentitySession())
+        val plan = createPlan(repeatDays = 2).getOrThrow().copy(ownerCloudUserId = baseline.cloudUserId)
+        dao.upsertLibraryBookingPlan(plan)
+        val next = fire(plan)
+        val history = checkNotNull(dao.getLibraryBookingPlanById(LibrarySeatAlarmSubsystem.reminderArchiveId(plan)))
+        val tag = LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, plan)
+        val otherTag = LibrarySeatAlarmSubsystem.reminderNotificationTag("合成其他档案", plan)
+        postFixtureNotification(plan, otherTag)
+        assertTrue(hasFireAlarm(next))
+        assertTrue(notifications.activeNotifications.any { it.tag == tag })
+        val sql = fixture.database.openHelper.writableDatabase
+        sql.execSQL("""
+            CREATE TRIGGER reject_cloud_binding BEFORE INSERT ON cloud_identity_binding
+            WHEN NEW.cloudUserId = 'fixture-rollback-target'
+            BEGIN SELECT RAISE(ABORT, '合成 Room 绑定回滚'); END
+        """.trimIndent())
+        try {
+            val failure = runCatching { loginCloud("fixture-rollback-target", 45_000L) }.exceptionOrNull()
+            assertTrue(failure?.message.orEmpty().contains("合成 Room 绑定回滚"))
+        } finally {
+            sql.execSQL("DROP TRIGGER reject_cloud_binding")
+        }
+        assertEquals(baseline, identity.snapshotCloudIdentitySession())
+        assertEquals(history, dao.getLibraryBookingPlanById(history.id))
+        assertEquals(next, dao.getLibraryBookingPlanById(next.id))
+        assertTrue(hasFireAlarm(next))
+        assertTrue(notifications.activeNotifications.any { it.tag == tag })
+        assertNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.CLOUD_BOOKING_REMINDER_CLEANUP])
+
+        loginCloud(baseline.cloudUserId, 46_000L, revision = "rollback-reverified")
+        val rearmed = checkNotNull(dao.getLibraryBookingPlanById(next.id))
+        assertEquals(next.generation + 1, rearmed.generation)
+        assertFalse(hasFireAlarm(next))
+        assertTrue(hasFireAlarm(rearmed))
+        assertEquals(1, notifications.activeNotifications.count { it.tag == tag })
+        assertEquals(history, dao.getLibraryBookingPlanById(history.id))
+
+        loginCloud("fixture-rollback-target", 47_000L)
+        assertFalse(hasFireAlarm(rearmed))
+        assertEquals(listOf(otherTag), notifications.activeNotifications.map { it.tag })
+        assertEquals(history, dao.getLibraryBookingPlanById(history.id))
+    }
+
+    @Test
+    fun restartFinishesCommittedCloudReminderCleanupBeforeNewBindingCanPublish() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val baseline = checkNotNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
+        val plan = createPlan(repeatDays = 2).getOrThrow().copy(ownerCloudUserId = baseline.cloudUserId)
+        dao.upsertLibraryBookingPlan(plan)
+        val next = fire(plan)
+        val tag = LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, plan)
+        interruptReminderCleanup = true
+        try {
+            assertTrue(runCatching { loginCloud("fixture-committed-target", 49_000L) }.exceptionOrNull() is IOException)
+        } finally {
+            interruptReminderCleanup = false
+        }
+        assertEquals("fixture-committed-target", dao.getCloudIdentityBindingSnapshot()?.cloudUserId)
+        assertNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
+        assertTrue(hasFireAlarm(next))
+        assertTrue(notifications.activeNotifications.any { it.tag == tag })
+        assertTrue(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.CLOUD_BOOKING_REMINDER_CLEANUP] != null)
+        reopenRepository { _, _, _, _, _ -> notFound }
+        engine.rescheduleActiveLocalBookingPlans(nowEpochMillis = beforeBooking)
+        engine.rescheduleActiveLocalBookingPlans(nowEpochMillis = beforeBooking)
+        assertFalse(hasFireAlarm(next))
+        assertFalse(notifications.activeNotifications.any { it.tag == tag })
+        assertNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.CLOUD_BOOKING_REMINDER_CLEANUP])
+        assertNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
+
+        loginCloud("fixture-committed-target", 50_000L, revision = "recovered")
+        assertEquals("fixture-committed-target", repo.cloudIdentityRepository.snapshotCloudIdentitySession()?.cloudUserId)
+        assertEquals("REMINDER_SENT", dao.getLibraryBookingPlanById(LibrarySeatAlarmSubsystem.reminderArchiveId(plan))?.status)
+        assertTrue(notifications.activeNotifications.isEmpty())
     }
 
     @Test

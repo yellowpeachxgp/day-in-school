@@ -189,6 +189,7 @@ class CloudIdentityRepository internal constructor(
         cloudUserId: String?,
         markUnlinkTombstone: Boolean
     ): Long {
+        if (markUnlinkTombstone) reconcileCloudBookingReminderCleanupLocked()
         val next = readCloudIdentityGeneration() + 1L
         preferences.edit {
             it.writeCloudGeneration(next, cloudUserId, markUnlinkTombstone)
@@ -234,6 +235,41 @@ class CloudIdentityRepository internal constructor(
 
     private fun Preferences.hasPendingCloudIdentityChange(): Boolean =
         this[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING] != null
+
+    /** 调度恢复持有预约锁，与身份提交共享同一撤销边界。 */
+    internal suspend fun recoverCloudBookingRemindersUnderBookingLock(): Boolean =
+        cloudIdentityMutex.withLock {
+            reconcileCloudBookingReminderCleanupLocked()
+            preferences.data.first().hasPendingCloudIdentityChange()
+        }
+
+    private suspend fun reconcileCloudBookingReminderCleanupLocked() {
+        val prefs = preferences.data.first()
+        val raw = prefs[CampusRepositoryPrefKeys.CLOUD_BOOKING_REMINDER_CLEANUP] ?: return
+        val cleanup = CloudBookingReminderCleanup.decode(raw)
+        check(prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING] == cleanup.generation)
+        val live = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
+        check(live == null || live.profileId == profileId)
+        val stamp = live.reminderBindingStamp()
+        val committed = stamp == cleanup.committed
+        check(committed || stamp == cleanup.previous) { "云绑定事务状态待核验" }
+        if (committed) {
+            for (target in cleanup.cancellations) {
+                LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, target.alarmPlanId, target.generation)
+                target.notificationPlanId?.let {
+                    LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, it, target.generation)
+                }
+            }
+        }
+        val restore = !committed && cleanup.restoreOnRollback &&
+            (prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L) == cleanup.generation
+        preferences.edit {
+            check(it[CampusRepositoryPrefKeys.CLOUD_BOOKING_REMINDER_CLEANUP] == raw)
+            it.remove(CampusRepositoryPrefKeys.CLOUD_BOOKING_REMINDER_CLEANUP)
+            if (restore) it.remove(CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING)
+        }
+        if (restore) librarySeatCloudGeneration.value = cleanup.generation
+    }
 
     /** 已准备的提交从 Room 成功到凭据发布一直封闭。无标记的旧数据继续按旧归属验证。 */
     private fun hasCommittedCloudBinding(binding: CloudIdentityBindingEntity, prefs: Preferences, generation: Long): Boolean {
@@ -606,9 +642,25 @@ class CloudIdentityRepository internal constructor(
         CloudUnlinkConfirmation(owner, precondition)
     }
 
-    suspend fun saveVerifiedXpeachCloudAccount(profile: XpeachCloudAccountProfile): CloudIdentityBindingEntity =
+    suspend fun captureCloudLoginScope(): CloudLoginScope = withCloudIdentityChangeLock {
+        reconcileCloudBookingReminderCleanupLocked()
+        cloudIdentityChangeOwnerLocked().loginScope()
+    }
+
+    private fun CloudIdentityChangeOwner.loginScope() = CloudLoginScope(
+        cloud.profileId, profileSessionGeneration, cloud.generation
+    )
+
+    suspend fun saveVerifiedXpeachCloudAccount(
+        profile: XpeachCloudAccountProfile,
+        expectedLogin: CloudLoginScope? = null
+    ): CloudIdentityBindingEntity =
         withContext(Dispatchers.IO) {
-            val before = withCloudIdentityChangeLock { cloudIdentityChangeOwnerLocked() }
+            val before = withCloudIdentityChangeLock {
+                reconcileCloudBookingReminderCleanupLocked()
+                cloudIdentityChangeOwnerLocked()
+            }
+            if (expectedLogin != null && before.loginScope() != expectedLogin) throw CloudLoginSupersededException()
             val saved = checkNotNull(commitCloudIdentityChange(before, profile))
             runtimePort.launchCloudSync()
             val previous = before.cloud.session
@@ -617,11 +669,12 @@ class CloudIdentityRepository internal constructor(
             ) {
                 // 普通换号只释放离开的会话族。服务回包不参与新绑定提交，也无法确认旧云端任务已撤回。
                 logoutClient(previous).logoutDevice(before.accessToken, previous.cloudUserId)
-                val installed = cloudSessionFor(saved, before.cloud.generation + 1L, previous.apiBaseUrl)
-                check(runtimePort.activeSessionGeneration == before.profileSessionGeneration &&
-                    isCloudIdentitySnapshotCurrent(installed)
-                ) { "云端账号或会话已变化，请在当前账号继续" }
             }
+            val installed = snapshotCloudIdentitySession()
+            if (runtimePort.activeSessionGeneration != before.profileSessionGeneration ||
+                installed == null || installed.generation != before.cloud.generation + 1L || installed.cloudUserId != saved.cloudUserId ||
+                installed.ssoSubject != saved.ssoSubject
+            ) throw CloudLoginSupersededException()
             saved
         }
 
@@ -710,6 +763,7 @@ class CloudIdentityRepository internal constructor(
         originalOwner: CloudIdentityChangeOwner? = null
     ): CloudUnlinkResult {
         val owner = withCloudIdentityChangeLock {
+            reconcileCloudBookingReminderCleanupLocked()
             val prefs = preferences.data.first()
             if (prefs.unlinkAttempt() != attempt || runtimePort.activeSessionGeneration == null) return@withCloudIdentityChangeLock null
             val current = cloudIdentityChangeOwnerLocked()
@@ -746,7 +800,8 @@ class CloudIdentityRepository internal constructor(
         if (confirmedUnlink != null) {
             check(oldPrefs.unlinkAttempt() == confirmedUnlink) { "解绑回执已变化，请重新核验" }
         }
-        val now = System.currentTimeMillis()
+        val previousBinding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
+        val now = maxOf(System.currentTimeMillis(), (previousBinding?.updatedAtEpochMillis ?: 0L) + 1L)
         val nextGeneration = current.cloud.generation + 1L
         val previousUser = current.cloud.session?.cloudUserId ?: confirmedUnlink?.cloudUserId
         val roomAlreadyCommitted = confirmedUnlink != null && current.cloud.session == null &&
@@ -770,41 +825,23 @@ class CloudIdentityRepository internal constructor(
         // 先封闭读取，再提交预约行和绑定。只有 Room 提交成功才能发布新凭据和新世代。
         withContext(NonCancellable) {
             librarySeatCloudGeneration.value = null
-            preferences.edit { it[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING] = current.cloud.generation }
-            val rearm = if (roomAlreadyCommitted) emptyList() else database.withTransaction {
-                val oldPlans = if (previousUser == null) emptyList() else
-                    cloudAndParcelDao.getLibraryBookingPlansSnapshot().filter { it.ownerCloudUserId?.trim() == previousUser.trim() }
-                val rearm = mutableListOf<LibraryBookingPlanEntity>()
-                for (original in oldPlans) {
-                    val ownedByCloud = original.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName
-                    if (!switching && (ownedByCloud || !original.isAwaitingBookingStage())) continue
-                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, original.id, original.generation)
-                    if (!switching && original.isBookingReminderPending() &&
-                        LibraryBookingTripleScheduleStrictSeam.isFireWindowDue(original, original.updatedAtEpochMillis) &&
-                        LibrarySeatAlarmSubsystem.hasActiveFireReminder(appContext, profileId, original)
-                    ) {
-                        // 同一归属的稳定 ID 已投递，补回执并照常续排，避免用新世代重复提醒。
-                        val acknowledged = cloudAndParcelDao.recordBookingReminderDelivery(original, now)
-                        if (acknowledged.generation != original.generation) rearm += acknowledged
-                        continue
+            val rearm = try {
+                if (roomAlreadyCommitted) emptyList() else commitCloudBookingRows(
+                    current, previousBinding, binding, switching, confirmedUnlink == null && current.bindingCommitted, now
+                )
+            } catch (failure: Exception) {
+                runCatching {
+                    reconcileCloudBookingReminderCleanupLocked()
+                    if (!preferences.data.first().hasPendingCloudIdentityChange()) {
+                        librarySeatCloudGeneration.value = current.cloud.generation
                     }
-                    // 先按事务读出的原行撤销。发布中断时，已离开的归属也不会留下旧提醒。
-                    LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, original)
-                    if (ownedByCloud) {
-                        persistDepartedCloudPlan(original, nextProfile == null, now)
-                    } else if (original.isAwaitingBookingStage()) {
-                        // 保留待投时间事实并换计划代次，旧广播在同号重登后也不能投递。
-                        val rotated = original.copy(generation = original.generation + 1, stateVersion = original.stateVersion + 1)
-                        cloudAndParcelDao.upsertLibraryBookingPlan(rotated)
-                        if (!switching) rearm += rotated
-                    }
-                }
-                if (binding == null) cloudAndParcelDao.clearCloudIdentityBinding()
-                else cloudAndParcelDao.upsertCloudIdentityBinding(binding)
-                rearm
+                }.onFailure(failure::addSuppressed)
+                throw failure
             }
+            reconcileCloudBookingReminderCleanupLocked()
             preferences.edit { prefs ->
                 check(prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING] == current.cloud.generation)
+                check(prefs[CampusRepositoryPrefKeys.CLOUD_BOOKING_REMINDER_CLEANUP] == null)
                 if (resetCredentials) prefs.clearDepartedCloudPreferences()
                 if (sealedAccess != null) prefs[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN] = sealedAccess
                 if (sealedRefresh != null) prefs[CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN] = sealedRefresh
@@ -826,6 +863,53 @@ class CloudIdentityRepository internal constructor(
             librarySeatCloudGeneration.value = nextGeneration
             binding
         }
+    }
+
+    private suspend fun commitCloudBookingRows(
+        current: CloudIdentityChangeOwner,
+        previousBinding: CloudIdentityBindingEntity?,
+        binding: CloudIdentityBindingEntity?,
+        switching: Boolean,
+        restoreOnRollback: Boolean,
+        now: Long
+    ): List<LibraryBookingPlanEntity> = database.withTransaction {
+        val oldPlans = previousBinding?.let { previous ->
+            cloudAndParcelDao.getLibraryBookingPlansSnapshot().filter { it.ownerCloudUserId?.trim() == previous.cloudUserId.trim() }
+        }.orEmpty()
+        val cancellations = mutableListOf<BookingReminderCancellation>()
+        val rearm = mutableListOf<LibraryBookingPlanEntity>()
+        for (original in oldPlans) {
+            val ownedByCloud = original.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName
+            if (!switching && (ownedByCloud || !original.isAwaitingBookingStage())) continue
+            val alreadyPosted = !switching && original.isBookingReminderPending() &&
+                LibraryBookingTripleScheduleStrictSeam.isFireWindowDue(original, original.updatedAtEpochMillis) &&
+                LibrarySeatAlarmSubsystem.hasActiveFireReminder(appContext, profileId, original)
+            cancellations += LibrarySeatAlarmSubsystem.reminderCancellation(original, keepNotification = alreadyPosted)
+            when {
+                alreadyPosted -> {
+                    val acknowledged = cloudAndParcelDao.recordBookingReminderDelivery(original, now)
+                    if (acknowledged.generation != original.generation) rearm += acknowledged
+                }
+                ownedByCloud -> persistDepartedCloudPlan(original, binding == null, now)
+                original.isAwaitingBookingStage() -> {
+                    val rotated = original.copy(generation = original.generation + 1, stateVersion = original.stateVersion + 1)
+                    cloudAndParcelDao.upsertLibraryBookingPlan(rotated)
+                    if (!switching) rearm += rotated
+                }
+            }
+        }
+        val cleanup = CloudBookingReminderCleanup(
+            current.cloud.generation, previousBinding.reminderBindingStamp(), binding.reminderBindingStamp(),
+            restoreOnRollback, cancellations
+        )
+        // 在数据库事务结束前保存待办，但只在核实 Room 落盘后触碰系统通知或闹钟。
+        preferences.edit {
+            it[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING] = current.cloud.generation
+            it[CampusRepositoryPrefKeys.CLOUD_BOOKING_REMINDER_CLEANUP] = cleanup.encode()
+        }
+        if (binding == null) cloudAndParcelDao.clearCloudIdentityBinding()
+        else cloudAndParcelDao.upsertCloudIdentityBinding(binding)
+        rearm
     }
 
     private fun MutablePreferences.clearDepartedCloudPreferences() {

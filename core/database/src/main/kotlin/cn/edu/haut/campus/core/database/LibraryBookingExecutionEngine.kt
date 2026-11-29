@@ -460,6 +460,7 @@ class LibraryBookingExecutionEngine internal constructor(
     internal suspend fun revokeProfileBookingNotifications() {
         cloudIdentityRepository.withBookingStudentId {
             bookingPlanStateMutex.withLock {
+                cloudIdentityRepository.recoverCloudBookingRemindersUnderBookingLock()
                 for (plan in cloudAndParcelDao.getLibraryBookingPlansSnapshot()) {
                     LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, plan)
                 }
@@ -471,8 +472,10 @@ class LibraryBookingExecutionEngine internal constructor(
         val sessionGeneration = checkNotNull(runtimePort.activeSessionGeneration) { "账号已切换" }
         cloudIdentityRepository.withBookingStudentId { studentId ->
             bookingPlanStateMutex.withLock {
+                val cloudChangePending = cloudIdentityRepository.recoverCloudBookingRemindersUnderBookingLock()
                 val now = nowEpochMillis ?: System.currentTimeMillis()
                 for (plan in cloudAndParcelDao.getLibraryBookingPlansSnapshot()) {
+                    if (cloudChangePending && !plan.ownerCloudUserId.isNullOrBlank()) continue
                     if (plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName ||
                         !ownsLocalStage(plan, sessionGeneration, studentId)
                     ) {

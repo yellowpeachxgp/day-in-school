@@ -5,6 +5,10 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
+data class CloudLoginScope(val profileId: String, val profileGeneration: Long, val cloudGeneration: Long)
+
+class CloudLoginSupersededException : IllegalStateException("云端账号或会话已变化，请在当前账号继续")
+
 internal data class CloudIdentityChangeOwner(
     val profileSessionGeneration: Long,
     val cloud: LibrarySeatCloudScope,

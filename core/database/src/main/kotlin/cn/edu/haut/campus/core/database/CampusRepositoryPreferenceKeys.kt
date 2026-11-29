@@ -108,6 +108,7 @@ internal object CampusRepositoryPrefKeys {
     val CLOUD_IDENTITY_GENERATION_OWNER = stringPreferencesKey("cloud_identity_generation_owner_v1")
     val CLOUD_IDENTITY_UNLINK_TOMBSTONE = stringPreferencesKey("cloud_identity_unlink_tombstone_v1")
     val CLOUD_IDENTITY_COMMIT_PENDING = longPreferencesKey("cloud_identity_commit_pending_v1")
+    val CLOUD_BOOKING_REMINDER_CLEANUP = stringPreferencesKey("cloud_booking_reminder_cleanup_v1")
     val CLOUD_IDENTITY_UNLINK_ATTEMPT = stringPreferencesKey("cloud_identity_unlink_attempt_v1")
     val SELECTED_CAMPUS_ID = stringPreferencesKey("selected_campus_id_v1")
     val CUSTOM_CAMPUS_ZONES_JSON = stringPreferencesKey("custom_campus_zones_json_v1")
