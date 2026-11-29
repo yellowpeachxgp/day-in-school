@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.database.ExamScheduleEntity
 import cn.edu.haut.campus.core.database.GradeAttemptEntity
 import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.database.OccurrenceOverrideEntity
+import cn.edu.haut.campus.core.database.PracticalCourseKey
 import cn.edu.haut.campus.core.events.CanonicalJson
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
@@ -88,6 +89,16 @@ class CourseEntitySnapshotStore(
 
     private companion object {
         const val COURSE_AGGREGATE_FORMAT = "course-aggregate/v1"
+    }
+}
+
+internal fun practicalCourseKeyInSnapshot(snapshot: CanonicalJson?): PracticalCourseKey? {
+    val root = snapshot?.let(::parseCanonicalObject) ?: return null
+    val course = root.fields["course"]?.asObjOrNull?.let(::decodeCourse) ?: return null
+    val key = PracticalCourseKey.fromExternalId(course.externalId)?.takeIf { it.matches(course) } ?: return null
+    val rules = root.requiredArray("rules")
+    return key.takeIf {
+        rules.isNotEmpty() && rules.all { rule -> rule.asObjOrNull?.requiredString("termId") == key.termId }
     }
 }
 

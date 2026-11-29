@@ -41,6 +41,7 @@ object VaultRuntimeInstaller {
             outbox = RoomEventOutbox(database),
             snapshotStores = listOf(
                 CourseEntitySnapshotStore(database),
+                UnscheduledAcademicCourseSnapshotStore(database),
                 GradeAttemptSnapshotStore(database),
                 ExamScheduleSnapshotStore(database),
                 PersonalEventSnapshotStore(database, searchIndex)

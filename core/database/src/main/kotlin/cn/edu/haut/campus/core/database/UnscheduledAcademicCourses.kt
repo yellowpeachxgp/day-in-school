@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import cn.edu.haut.campus.core.academic.UnscheduledAcademicCourse
+import cn.edu.haut.campus.core.model.CourseSource
 import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -30,6 +31,26 @@ data class UnscheduledAcademicCourseEntity(
         rawWeeks = rawWeeks,
         category = category
     )
+}
+
+/** 待排主键与已排实践课 externalId 的对应关系，作用域由调用方的 Profile 库提供。 */
+data class PracticalCourseKey(val termId: String, val sourceKey: String) {
+    val externalId: String get() = "sjk:$termId:$sourceKey"
+
+    fun matches(row: UnscheduledAcademicCourseEntity): Boolean =
+        row.termId == termId && row.sourceKey == sourceKey
+
+    fun matches(course: CourseEntity): Boolean =
+        course.source == CourseSource.OFFICIAL_JW.name && course.externalId == externalId
+
+    companion object {
+        fun fromExternalId(externalId: String?): PracticalCourseKey? {
+            val id = externalId?.takeIf { it.startsWith("sjk:") } ?: return null
+            val parts = id.removePrefix("sjk:").split(':', limit = 2)
+            if (parts.size != 2 || parts.any { it.isBlank() }) return null
+            return PracticalCourseKey(parts[0], parts[1])
+        }
+    }
 }
 
 internal fun List<UnscheduledAcademicCourse>.toUnscheduledEntities(
