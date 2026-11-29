@@ -9,6 +9,7 @@ import androidx.room.Room
 import cn.edu.haut.campus.core.database.AccountProfileEntity
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.database.PracticalCourseSchedulingConflictException
 import cn.edu.haut.campus.core.database.UnscheduledAcademicCourseEntity
 import cn.edu.haut.campus.core.model.OccurrenceRule
 import cn.edu.haut.campus.feature.timetable.state.TimetableUiAction
@@ -341,6 +342,24 @@ class TimetableViewModelDurableWriteTest {
             assertEquals(DayOfWeek.WEDNESDAY.value, rule.weekdayIso)
             assertEquals("13:30", rule.customStartTimeIso)
             assertEquals("16:30", rule.customEndTimeIso)
+
+            val staleOperationKey = "stale-matrix-operation"
+            viewModel.onAction(
+                TimetableUiAction.SchedulePracticalCourseMatrix(
+                    unscheduled = uiModel,
+                    occurrences = listOf(OccurrenceRule(DayOfWeek.FRIDAY, 1, 2, setOf(14), "合成旧表单")),
+                    writeToken = staleOperationKey
+                )
+            )
+            withTimeout(2_000) {
+                while (!viewModel.uiState.value.writeCompletions.containsKey(staleOperationKey)) yield()
+                while (viewModel.uiState.value.unscheduledCourses.isNotEmpty()) yield()
+            }
+            assertEquals(
+                PracticalCourseSchedulingConflictException.MESSAGE,
+                viewModel.uiState.value.writeCompletions.getValue(staleOperationKey).errorMessage
+            )
+            assertEquals(listOf(rule), fixture.dao.getRulesSnapshot())
         } finally {
             writeScope.cancel()
             fixture.close()

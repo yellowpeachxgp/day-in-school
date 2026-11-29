@@ -8,28 +8,35 @@ import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
+import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.json.JsonValue
+import cn.edu.haut.campus.core.timeline.examStartAt
 import java.time.Instant
-import kotlin.math.max
+import java.time.ZoneId
 
 /** Room FTS4 external-content 索引实现；写入/删除文档与业务写入可在同一 Room 事务内调用。 */
 class RoomSearchIndex(
     private val database: HautDatabase,
-    private val clock: () -> Instant = Instant::now
+    private val clock: () -> Instant = Instant::now,
+    private val scheduleZone: ZoneId = HAUT_ZONE_ID,
 ) : CampusSearch {
     private val dao = database.vaultDao()
 
     suspend fun upsert(document: SearchDocument) {
+        val metadataSearchable = document.metadataSearchable && document.type != EntityType.COURSE_MATERIAL_PAGE
+        val indexedTitle = document.title.takeIf { metadataSearchable }
+        val indexedCode = document.code?.takeIf { metadataSearchable }
+        val indexedAliases = if (metadataSearchable) document.aliases else emptyList()
         val normalized = SearchTextNormalizer.normalizePlain(
-            listOfNotNull(document.title, document.body, document.code).plus(document.aliases).joinToString(" ")
+            listOfNotNull(indexedTitle, document.body, indexedCode).plus(indexedAliases).joinToString(" ")
         )
-        val titleStream = SearchTextNormalizer.tokenStreamFor(document.title)
+        val titleStream = SearchTextNormalizer.tokenStreamFor(indexedTitle)
         val bodyStream = SearchTextNormalizer.tokenStreamFor(document.body)
-        val codeStream = SearchTextNormalizer.tokenStreamFor(document.code)
-        val aliasStream = SearchTextNormalizer.tokenStreamFor(*document.aliases.toTypedArray())
+        val codeStream = SearchTextNormalizer.tokenStreamFor(indexedCode)
+        val aliasStream = SearchTextNormalizer.tokenStreamFor(*indexedAliases.toTypedArray())
         val tokenStream = listOf(titleStream, bodyStream, codeStream, aliasStream)
             .filter { it.isNotBlank() }
             .joinToString(" ")
@@ -40,34 +47,62 @@ class RoomSearchIndex(
             accountId = document.ref.scope.accountId.value,
             profileId = document.ref.scope.profileId.value
         )
-        dao.upsertSearchDoc(
-            SearchDocEntity(
-                rowId = existing?.rowId ?: 0,
+        val next = SearchDocEntity(
+            rowId = existing?.rowId ?: 0,
+            entityType = document.type.name,
+            entityId = document.ref.id,
+            scopeSchoolId = document.ref.scope.schoolId.value,
+            scopeAccountId = document.ref.scope.accountId.value,
+            scopeProfileId = document.ref.scope.profileId.value,
+            scopeCampusId = document.ref.scope.campusId?.value,
+            title = document.title,
+            body = document.body,
+            code = document.code,
+            aliasesJson = encodeStringList(document.aliases),
+            normalizedText = normalized,
+            tokenStream = tokenStream,
+            tokenStreamTitle = titleStream,
+            tokenStreamBody = bodyStream,
+            tokenStreamCode = codeStream,
+            tokenStreamAlias = aliasStream,
+            termId = document.termId,
+            atEpochMs = document.at?.toEpochMilli(),
+            deeplink = document.deeplink,
+            facetsJson = encodeFacets(document.facets),
+            updatedAtEpochMs = clock().toEpochMilli(),
+            deleted = false
+        )
+        if (existing != null && !existing.deleted && existing.semanticEquals(next)) {
+            // backfill/幂等修复不能每次刷新 updatedAt，否则仅打开搜索页就会重写全部索引行并扰乱排序。
+            return
+        }
+        dao.upsertSearchDoc(next)
+    }
+
+    /** 在单行事务内校验索引版本及源实体，删除已提交时不会重新插入旧快照。 */
+    internal suspend fun backfillDocument(
+        document: SearchDocument,
+        snapshotStartedAtEpochMs: Long,
+        readCurrent: suspend () -> SearchDocument?,
+    ): BackfillWrite = database.withTransaction {
+            val existing = dao.getSearchDoc(
                 entityType = document.type.name,
                 entityId = document.ref.id,
-                scopeSchoolId = document.ref.scope.schoolId.value,
-                scopeAccountId = document.ref.scope.accountId.value,
-                scopeProfileId = document.ref.scope.profileId.value,
-                scopeCampusId = document.ref.scope.campusId?.value,
-                title = document.title,
-                body = document.body,
-                code = document.code,
-                aliasesJson = encodeStringList(document.aliases),
-                normalizedText = normalized,
-                tokenStream = tokenStream,
-                tokenStreamTitle = titleStream,
-                tokenStreamBody = bodyStream,
-                tokenStreamCode = codeStream,
-                tokenStreamAlias = aliasStream,
-                termId = document.termId,
-                atEpochMs = document.at?.toEpochMilli(),
-                deeplink = document.deeplink,
-                facetsJson = encodeFacets(document.facets),
-                updatedAtEpochMs = clock().toEpochMilli(),
-                deleted = false
+                schoolId = document.ref.scope.schoolId.value,
+                accountId = document.ref.scope.accountId.value,
+                profileId = document.ref.scope.profileId.value
             )
-        )
-    }
+            // 毫秒分辨率下 “== 快照起点” 也无法证明先于快照提交；保守跳过，下一轮回填再评估。
+            if (existing != null && existing.updatedAtEpochMs >= snapshotStartedAtEpochMs) {
+                return@withTransaction BackfillWrite.NEWER_INDEX
+            }
+            val current = readCurrent() ?: return@withTransaction BackfillWrite.MISSING_SOURCE
+            require(current.ref == document.ref) { "回填重新投影改变了实体身份" }
+            upsert(current)
+            BackfillWrite.APPLIED
+        }
+
+    internal enum class BackfillWrite { APPLIED, NEWER_INDEX, MISSING_SOURCE }
 
     suspend fun delete(ref: EntityRef): Int = dao.deleteSearchDoc(
         entityType = ref.type.name,
@@ -79,31 +114,64 @@ class RoomSearchIndex(
 
     override suspend fun query(scope: SchoolAccountScope, q: SearchQuery): SearchPage {
         require(q.scope == scope) { "SearchQuery scope 与调用 scope 不一致" }
+        require(q.after == null || q.after.scope == scope) { "搜索游标不属于当前账号" }
         val rewrite = SearchTextNormalizer.rewriteQuery(q.text)
         if (rewrite.isEmpty || (rewrite.ftsQuery == null && rewrite.singleCharFallbacks.isEmpty())) {
             return SearchPage(hits = emptyList(), totalCount = 0, nextOffset = null)
         }
-        val sql = buildSearchSql(scope, q, rewrite.normalizedQuery, rewrite.ftsQuery, rewrite.singleCharFallbacks)
-        val rows = dao.searchDocsRaw(SimpleSQLiteQuery(sql.selectSql, sql.args.map { it as Any }.toTypedArray()))
-        val totalCount = querySingleLong(sql.countSql, sql.countArgs).toInt()
-        val ranked = rows.mapIndexedNotNull { index, row ->
-            val document = row.toDocument()
-            val channel = classifyHit(row, rewrite.normalizedQuery)
-                ?: return@mapIndexedNotNull null
-            RankedHit(row = row, document = document, channel = channel, sqliteOrder = index)
-        }.sortedWith(
-            compareBy<RankedHit> { it.channel.ordinal }
-                .thenBy { it.sqliteOrder }
-                .thenByDescending { it.row.updatedAtEpochMs }
-                .thenBy { it.row.rowId }
-        )
-        val pageRows = ranked.drop(q.offset).take(q.limit)
-        val nextOffset = if (q.offset + pageRows.size < totalCount) q.offset + pageRows.size else null
-        return SearchPage(
-            hits = pageRows.map { it.toHit() },
-            totalCount = totalCount,
-            nextOffset = nextOffset
-        )
+        val units = structuredQueryUnits(rewrite.normalizedQuery)
+        val sql = buildSearchSql(scope, q, units, rewrite.ftsQuery, rewrite.singleCharFallbacks)
+        // 归因与回读共用同一快照，避免并发写入替换 rowid 后把旧命中证据关联到新正文。
+        return database.withTransaction {
+            val schedule = if (q.types.isEmpty() || EntityType.COURSE in q.types) {
+                CourseSearchSchedule.read(database, q, scheduleZone)
+            } else {
+                null
+            }
+            val exams = if (q.types.isEmpty() || EntityType.EXAM in q.types) {
+                database.campusDao().getExamSchedulesSnapshot().associate { row ->
+                    val exam = row.toDomain()
+                    row.id to ExamSearchTime(exam.examStartAt(scheduleZone), exam.startTime == null)
+                }
+            } else {
+                emptyMap()
+            }
+            val buckets = scanClassifiedCandidates(sql, units, q, schedule, exams)
+            val totalCount = buckets.sumOf { it.size }
+            val window = buckets.asSequence().flatten().withIndex()
+                .filter { (position, candidate) -> q.after?.let(candidate::isAfter) ?: (position >= q.offset) }
+                .take(q.limit + 1)
+                .toList()
+            val selected = window.take(q.limit)
+            val rowsById = loadRowsById(selected.map { it.value.rowId })
+            val hits = selected.map { (_, candidate) ->
+                val row = rowsById.getValue(candidate.rowId)
+                val document = row.toDocument().let {
+                    when {
+                        candidate.courseEvidence != null ->
+                            it.copy(termId = candidate.courseEvidence.termId, at = candidate.courseEvidence.at)
+                        it.type == EntityType.EXAM -> it.copy(at = candidate.examTime?.anchor)
+                        q.hideGradeScores && it.type == EntityType.GRADE_ATTEMPT -> it.copy(body = "")
+                        else -> it
+                    }
+                }
+                SearchHit(
+                    document = document,
+                    snippet = makeSnippet(document),
+                    channel = candidate.primaryChannel,
+                    updatedAt = Instant.ofEpochMilli(row.updatedAtEpochMs),
+                    matchedChannels = candidate.matchedChannels,
+                    examDateOnly = candidate.examTime?.dateOnly == true,
+                )
+            }
+            val next = selected.lastOrNull()?.takeIf { window.size > q.limit }
+            SearchPage(
+                hits = hits,
+                totalCount = totalCount,
+                nextOffset = next?.let { it.index + 1 },
+                nextCursor = next?.value?.let { SearchCursor(scope, it.primaryChannel, it.updatedAtEpochMs, it.rowId) },
+            )
+        }
     }
 
     suspend fun rebuild(scope: SchoolAccountScope, contributors: List<SearchIndexContributor>): SearchRebuildReport =
@@ -130,7 +198,7 @@ class RoomSearchIndex(
             SearchRebuildReport(indexedDocCount = count, integrity = integrity)
         }
 
-    suspend fun verifyIntegrity(): SearchIndexIntegrity {
+    suspend fun verifyIntegrity(): SearchIndexIntegrity = database.withTransaction {
         val activeDocs = dao.countActiveSearchDocs()
         val ftsRows = dao.countSearchFtsRows()
         val orphan = querySingleLong(
@@ -145,7 +213,7 @@ class RoomSearchIndex(
                 "WHERE search_docs.deleted = 0 AND search_fts.docid IS NULL",
             emptyList()
         ).toInt()
-        return SearchIndexIntegrity(
+        SearchIndexIntegrity(
             activeDocCount = activeDocs,
             ftsRowCount = ftsRows,
             orphanFtsRowCount = orphan,
@@ -153,43 +221,84 @@ class RoomSearchIndex(
         )
     }
 
+    private fun scanClassifiedCandidates(
+        sql: SearchSql,
+        units: List<FieldQueryUnit>,
+        query: SearchQuery,
+        schedule: CourseSearchSchedule?,
+        exams: Map<String, ExamSearchTime>,
+    ): List<MutableList<ClassifiedCandidate>> {
+        val buckets = Array(SearchHitChannel.entries.size) { mutableListOf<ClassifiedCandidate>() }
+        database.openHelper.writableDatabase.query(sql.selectSql, bindArgs(sql.args)).use { cursor ->
+            while (cursor.moveToNext()) {
+                val type = cursor.getString(5)
+                val examTime = if (type == EntityType.EXAM.name) exams[cursor.getString(7)] else null
+                if (type == EntityType.EXAM.name && !query.containsTime(examTime?.anchor)) continue
+                val match = classifyHit(
+                    title = cursor.getString(1),
+                    body = if (query.hideGradeScores && type == EntityType.GRADE_ATTEMPT.name) "" else cursor.getString(2),
+                    code = if (cursor.isNull(3)) null else cursor.getString(3),
+                    aliasesJson = cursor.getString(4),
+                    units = units,
+                    metadataEvidenceAllowed = type != EntityType.COURSE_MATERIAL_PAGE.name,
+                ) ?: continue
+                val courseEvidence = if (schedule != null && type == EntityType.COURSE.name) {
+                    schedule.match(
+                        courseId = cursor.getString(7),
+                        indexedTerm = cursor.getString(8),
+                        indexedAt = if (cursor.isNull(9)) null else Instant.ofEpochMilli(cursor.getLong(9)),
+                    ) ?: continue
+                } else {
+                    null
+                }
+                buckets[match.primaryChannel.ordinal] += ClassifiedCandidate(
+                    courseEvidence = courseEvidence,
+                    examTime = examTime,
+                    rowId = cursor.getLong(0),
+                    updatedAtEpochMs = cursor.getLong(6),
+                    primaryChannel = match.primaryChannel,
+                    matchedChannels = match.matchedChannels,
+                )
+            }
+        }
+        return buckets.asList()
+    }
+
+    private suspend fun loadRowsById(rowIds: List<Long>): Map<Long, SearchDocEntity> {
+        if (rowIds.isEmpty()) return emptyMap()
+        val placeholders = rowIds.joinToString(",") { "?" }
+        val query = SimpleSQLiteQuery(
+            "SELECT search_docs.* FROM search_docs WHERE search_docs.rowid IN (" + placeholders + ")",
+            rowIds.map { it as Any }.toTypedArray(),
+        )
+        return dao.searchDocsRaw(query).associateBy { it.rowId }
+    }
+
     private fun buildSearchSql(
         scope: SchoolAccountScope,
         query: SearchQuery,
-        normalizedQuery: String,
+        units: List<FieldQueryUnit>,
         ftsQuery: String?,
         singleCharFallbacks: List<String>
     ): SearchSql {
         val args = mutableListOf<Any?>()
-        val countArgs = mutableListOf<Any?>()
         val fromWhere = StringBuilder()
         if (ftsQuery != null) {
             fromWhere.append("FROM search_docs JOIN search_fts ON search_fts.docid = search_docs.rowid WHERE search_fts MATCH ?")
             args += ftsQuery
-            countArgs += ftsQuery
         } else {
             fromWhere.append("FROM search_docs WHERE 1 = 1")
         }
         singleCharFallbacks.forEach { fallback ->
             fromWhere.append(" AND instr(search_docs.normalizedText, ?) > 0")
             args += fallback
-            countArgs += fallback
         }
-        appendFieldAttributionPredicate(
-            fromWhere = fromWhere,
-            args = args,
-            countArgs = countArgs,
-            normalizedQuery = normalizedQuery
-        )
+        appendFieldAttributionPredicate(fromWhere, args, units)
         fromWhere.append(" AND search_docs.scopeSchoolId = ? AND search_docs.scopeAccountId = ? AND search_docs.scopeProfileId = ?")
-        listOf(scope.schoolId.value, scope.accountId.value, scope.profileId.value).forEach {
-            args += it
-            countArgs += it
-        }
+        args.addAll(listOf(scope.schoolId.value, scope.accountId.value, scope.profileId.value))
         scope.campusId?.let { campus ->
             fromWhere.append(" AND search_docs.scopeCampusId = ?")
             args += campus.value
-            countArgs += campus.value
         }
         fromWhere.append(" AND search_docs.deleted = 0")
         query.facetEquals.forEach { (key, value) ->
@@ -197,7 +306,6 @@ class RoomSearchIndex(
             fromWhere.append(" AND instr(search_docs.facetsJson, ?) > 0")
             val exactPair = "\"" + key + "\":\"" + value + "\""
             args += exactPair
-            countArgs += exactPair
         }
         if (query.types.isNotEmpty()) {
             fromWhere.append(" AND search_docs.entityType IN (")
@@ -205,17 +313,28 @@ class RoomSearchIndex(
                 if (index > 0) fromWhere.append(',')
                 fromWhere.append('?')
                 args += type.name
-                countArgs += type.name
             }
             fromWhere.append(")")
         }
-        val candidateLimit = max((query.offset + query.limit) * 4, 100).coerceAtMost(500)
+        query.termId?.let { termId ->
+            fromWhere.append(" AND (search_docs.entityType = 'COURSE' OR search_docs.termId = ?)")
+            args += termId
+        }
+        query.atFrom?.let { atFrom ->
+            fromWhere.append(" AND (search_docs.entityType IN ('COURSE', 'EXAM') OR search_docs.atEpochMs >= ?)")
+            args += atFrom.toEpochMilli()
+        }
+        query.atToExclusive?.let { atToExclusive ->
+            fromWhere.append(" AND (search_docs.entityType IN ('COURSE', 'EXAM') OR search_docs.atEpochMs < ?)")
+            args += atToExclusive.toEpochMilli()
+        }
         // bm25/matchinfo 在 Android FTS4/Robolectric 组合中不是可移植能力（实测 no such function）。
-        // 首版按 R01 采用确定性 SQL 顺序 + Kotlin title/alias/code/body 二级排序。
+        // 候选扫描必须保持确定 SQL 顺序；Kotlin 只按 channel 分桶，不能再先 LIMIT，否则窗口外 TITLE 会被永久漏掉。
         val order = " ORDER BY search_docs.updatedAtEpochMs DESC, search_docs.rowid ASC"
-        val selectSql = "SELECT search_docs.* " + fromWhere + order + " LIMIT " + candidateLimit
-        val countSql = "SELECT COUNT(*) " + fromWhere
-        return SearchSql(selectSql = selectSql, args = args, countSql = countSql, countArgs = countArgs)
+        val selectSql = "SELECT search_docs.rowid, search_docs.title, search_docs.body, search_docs.code, " +
+            "search_docs.aliasesJson, search_docs.entityType, search_docs.updatedAtEpochMs, " +
+            "search_docs.entityId, search_docs.termId, search_docs.atEpochMs " + fromWhere + order
+        return SearchSql(selectSql = selectSql, args = args)
     }
 
     /**
@@ -225,10 +344,8 @@ class RoomSearchIndex(
     private fun appendFieldAttributionPredicate(
         fromWhere: StringBuilder,
         args: MutableList<Any?>,
-        countArgs: MutableList<Any?>,
-        normalizedQuery: String
+        units: List<FieldQueryUnit>
     ) {
-        val units = structuredQueryUnits(normalizedQuery)
         if (units.isEmpty()) return
         val columns = listOf("tokenStreamTitle", "tokenStreamBody", "tokenStreamCode", "tokenStreamAlias")
         val conditionArgs = mutableListOf<String>()
@@ -256,7 +373,6 @@ class RoomSearchIndex(
         }
         fromWhere.append(" AND ").append(fieldConditions.joinToString(" OR ", "(", ")"))
         args.addAll(conditionArgs)
-        countArgs.addAll(conditionArgs)
     }
 
     private fun structuredQueryUnits(normalizedQuery: String): List<FieldQueryUnit> {
@@ -279,22 +395,36 @@ class RoomSearchIndex(
         }
     }
 
-    private fun classifyHit(row: SearchDocEntity, normalizedQuery: String): SearchHitChannel? {
-        val units = structuredQueryUnits(normalizedQuery)
+    private fun classifyHit(
+        title: String,
+        body: String,
+        code: String?,
+        aliasesJson: String,
+        units: List<FieldQueryUnit>,
+        metadataEvidenceAllowed: Boolean,
+    ): ChannelMatch? {
         fun containsAll(normalized: String): Boolean = normalized.isNotBlank() && units.all { unit ->
             unit.runs.all { run -> queryRunMatches(normalized, run) }
         }
-        val normalizedTitle = SearchTextNormalizer.normalizePlain(row.title)
-        val normalizedCode = row.code?.let(SearchTextNormalizer::normalizePlain).orEmpty()
-        val normalizedBody = SearchTextNormalizer.normalizePlain(row.body)
-        val aliases = decodeStringList(row.aliasesJson).map(SearchTextNormalizer::normalizePlain)
-        return when {
-            containsAll(normalizedTitle) -> SearchHitChannel.TITLE
-            aliases.any(::containsAll) -> SearchHitChannel.ALIAS
-            containsAll(normalizedCode) -> SearchHitChannel.CODE
-            containsAll(normalizedBody) -> SearchHitChannel.BODY
-            else -> null
+        val titleMatched = metadataEvidenceAllowed && containsAll(SearchTextNormalizer.normalizePlain(title))
+        val aliasMatched = metadataEvidenceAllowed && decodeStringList(aliasesJson).any { alias ->
+            containsAll(SearchTextNormalizer.normalizePlain(alias))
         }
+        val codeMatched = metadataEvidenceAllowed && code != null && containsAll(SearchTextNormalizer.normalizePlain(code))
+        val bodyMatched = containsAll(SearchTextNormalizer.normalizePlain(body))
+        val matched = linkedSetOf<SearchHitChannel>()
+        if (titleMatched) matched += SearchHitChannel.TITLE
+        if (aliasMatched) matched += SearchHitChannel.ALIAS
+        if (codeMatched) matched += SearchHitChannel.CODE
+        if (bodyMatched) matched += SearchHitChannel.BODY
+        val primary = when {
+            titleMatched -> SearchHitChannel.TITLE
+            aliasMatched -> SearchHitChannel.ALIAS
+            codeMatched -> SearchHitChannel.CODE
+            bodyMatched -> SearchHitChannel.BODY
+            else -> return null
+        }
+        return ChannelMatch(primaryChannel = primary, matchedChannels = matched)
     }
 
     private fun queryRunMatches(normalizedText: String, run: FieldQueryRun): Boolean = when (run.kind) {
@@ -348,7 +478,7 @@ class RoomSearchIndex(
         val tailPrefix: Boolean
     )
 
-    private fun querySingleLong(sql: String, args: List<Any?>): Long {
+    private fun bindArgs(args: List<Any?>): Array<Any?> {
         val bindArgs = arrayOfNulls<Any?>(args.size)
         args.forEachIndexed { index, value ->
             bindArgs[index] = when (value) {
@@ -360,10 +490,17 @@ class RoomSearchIndex(
                 else -> value.toString()
             }
         }
-        database.openHelper.writableDatabase.query(sql, bindArgs).use { cursor ->
+        return bindArgs
+    }
+
+    private fun querySingleLong(sql: String, args: List<Any?>): Long {
+        database.openHelper.writableDatabase.query(sql, bindArgs(args)).use { cursor ->
             return if (cursor.moveToFirst()) cursor.getLong(0) else 0L
         }
     }
+
+    private fun SearchDocEntity.semanticEquals(other: SearchDocEntity): Boolean =
+        copy(rowId = 0L, updatedAtEpochMs = 0L) == other.copy(rowId = 0L, updatedAtEpochMs = 0L)
 
     private fun SearchDocEntity.toDocument(): SearchDocument = SearchDocument(
         ref = EntityRef(
@@ -385,13 +522,6 @@ class RoomSearchIndex(
         at = atEpochMs?.let(Instant::ofEpochMilli),
         deeplink = deeplink,
         facets = decodeFacets(facetsJson)
-    )
-
-    private fun RankedHit.toHit(): SearchHit = SearchHit(
-        document = document,
-        snippet = makeSnippet(document),
-        channel = channel,
-        updatedAt = Instant.ofEpochMilli(row.updatedAtEpochMs)
     )
 
     private fun makeSnippet(document: SearchDocument): String {
@@ -423,15 +553,28 @@ class RoomSearchIndex(
 
     private data class SearchSql(
         val selectSql: String,
-        val args: List<Any?>,
-        val countSql: String,
-        val countArgs: List<Any?>
+        val args: List<Any?>
     )
 
-    private data class RankedHit(
-        val row: SearchDocEntity,
-        val document: SearchDocument,
-        val channel: SearchHitChannel,
-        val sqliteOrder: Int
+    private data class ClassifiedCandidate(
+        val rowId: Long,
+        val updatedAtEpochMs: Long,
+        val primaryChannel: SearchHitChannel,
+        val matchedChannels: Set<SearchHitChannel>,
+        val courseEvidence: CourseSearchEvidence?,
+        val examTime: ExamSearchTime?,
+    ) {
+        fun isAfter(cursor: SearchCursor): Boolean = when {
+            primaryChannel != cursor.channel -> primaryChannel.ordinal > cursor.channel.ordinal
+            updatedAtEpochMs != cursor.updatedAtEpochMs -> updatedAtEpochMs < cursor.updatedAtEpochMs
+            else -> rowId > cursor.rowId
+        }
+    }
+
+    private data class ExamSearchTime(val anchor: Instant?, val dateOnly: Boolean)
+
+    private data class ChannelMatch(
+        val primaryChannel: SearchHitChannel,
+        val matchedChannels: Set<SearchHitChannel>,
     )
 }

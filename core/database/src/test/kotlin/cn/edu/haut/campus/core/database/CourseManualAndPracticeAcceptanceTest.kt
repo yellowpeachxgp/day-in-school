@@ -189,22 +189,24 @@ class CourseManualAndPracticeAcceptanceTest {
     }
 
     @Test
-    fun `重复设置实践课不产生重复课程或重复待定项`() = runBlocking {
+    fun `待排用过一次后重复提交显式冲突并保留已排数据`() = runBlocking {
         val pending = unscheduled()
         dao.upsertUnscheduledCourses(listOf(pending))
         repo.timetableRepository.scheduleUnscheduledPracticalCourse(
             unscheduled = pending, rawRoom = "实践场地A", weekday = DayOfWeek.WEDNESDAY,
             startPeriod = 7, endPeriod = 8, weeks = setOf(14, 15)
         )
-        val firstCourseCount = dao.getCoursesSnapshot().size
-        val firstRuleCount = dao.getRulesSnapshot().size
-        // 再同步：待定项已清除；用户又设置一次（模拟重复提交）
-        repo.timetableRepository.scheduleUnscheduledPracticalCourse(
-            unscheduled = pending, rawRoom = "实践场地A", weekday = DayOfWeek.WEDNESDAY,
-            startPeriod = 7, endPeriod = 8, weeks = setOf(14, 15)
-        )
-        assertEquals(firstCourseCount, dao.getCoursesSnapshot().size)
-        assertEquals(firstRuleCount, dao.getRulesSnapshot().size)
+        val firstCourse = dao.getCoursesSnapshot().single()
+        val firstRule = dao.getRulesSnapshot().single()
+        val conflict = runCatching {
+            repo.timetableRepository.scheduleUnscheduledPracticalCourse(
+                unscheduled = pending, rawRoom = "实践场地B", weekday = DayOfWeek.FRIDAY,
+                startPeriod = 9, endPeriod = 10, weeks = setOf(14, 15)
+            )
+        }.exceptionOrNull()
+        assertTrue(conflict is PracticalCourseSchedulingConflictException)
+        assertEquals(listOf(firstCourse), dao.getCoursesSnapshot())
+        assertEquals(listOf(firstRule), dao.getRulesSnapshot())
         assertTrue(dao.getUnscheduledCoursesSnapshot().isEmpty())
         // 课程保持 userModified（再同步不得静默覆盖用户排课）
         assertTrue(dao.getCoursesSnapshot().single().userModified)
@@ -303,8 +305,10 @@ class CourseManualAndPracticeAcceptanceTest {
         assertEquals("16:30", wednesdayRow.customEndTimeIso)
 
         val friday = OccurrenceRule(DayOfWeek.FRIDAY, 9, 10, setOf(15, 16), "工程中心C")
+        val refreshed = pending.copy(syncedAtEpochMilli = pending.syncedAtEpochMilli + 1)
+        dao.upsertUnscheduledCourses(listOf(refreshed))
         repo.timetableRepository.scheduleUnscheduledPracticalCourseWithOccurrences(
-            unscheduled = pending,
+            unscheduled = refreshed,
             occurrences = listOf(monday, friday)
         )
         val rows = dao.getRulesSnapshot()
