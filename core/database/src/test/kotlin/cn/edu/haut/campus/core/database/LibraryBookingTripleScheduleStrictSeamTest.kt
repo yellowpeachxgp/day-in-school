@@ -711,6 +711,73 @@ class LibraryBookingTripleScheduleStrictSeamTest {
     }
 
     @Test
+    fun recoveryAndAlarmDeliveryAdvanceEachPersistedStageExactlyOnce() = runBlocking {
+        val plan = coherentPlan("plan_w011_full_alarm_chain")
+        val context = RuntimeEnvironment.getApplication()
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        bookingDao.upsertLibraryBookingPlan(plan)
+        fun scheduledStages() = shadowOf(alarmManager).scheduledAlarms.mapNotNull { alarm ->
+            val command = LibrarySeatAlarmSubsystem.decodeStrictStageAlarmCommand(
+                shadowOf(alarm.operation).savedIntent
+            )
+            command?.takeIf { it.planId == plan.id }?.let { it.stage to (it to alarm.triggerAtTime) }
+        }.toMap()
+
+        try {
+            repo.rescheduleActiveLocalBookingPlans(plan.precheckAtEpochMillis - 1)
+            assertEquals(TripleScheduleStage.entries.toSet(), scheduledStages().keys)
+            val steps = listOf(
+                TripleScheduleStage.PRECHECK to ("PRECHECK_OK" to plan.precheckAtEpochMillis),
+                TripleScheduleStage.FINAL_CHECK to ("FINAL_CHECK_OK" to plan.finalCheckAtEpochMillis),
+                TripleScheduleStage.FIRE to ("REMINDER_SENT" to plan.fireAtEpochMillis)
+            )
+            for ((index, step) in steps.withIndex()) {
+                val (stage, expected) = step
+                val (status, triggerAt) = expected
+                val (command, actualTriggerAt) = scheduledStages().getValue(stage)
+                assertEquals(triggerAt, actualTriggerAt)
+                assertEquals(status, executeCommandWithFixtureSession(command, triggerAt)?.updated?.status)
+                val durablyAdvanced = persisted(plan.id)
+                assertEquals(plan.stateVersion + index + 1, durablyAdvanced.stateVersion)
+                executeCommandWithFixtureSession(command, triggerAt)
+                assertEquals(durablyAdvanced, persisted(plan.id))
+                repo.rescheduleActiveLocalBookingPlans(triggerAt)
+                assertEquals(steps.drop(index + 1).map { it.first }.toSet(), scheduledStages().keys)
+            }
+            val completed = persisted(plan.id)
+            assertEquals("PRECHECK_OK", completed.precheckStatus)
+            assertEquals("FINAL_CHECK_OK", completed.finalCheckStatus)
+            assertEquals("REMINDER_SENT", completed.fireStatus)
+        } finally {
+            LibrarySeatAlarmSubsystem.cancelPlanAlarms(context, plan.id, knownGeneration = plan.generation)
+        }
+    }
+
+    @Test
+    fun planCreatedAtFinalCheckBoundaryRecordsOnlyChecksActuallyRun() = runBlocking {
+        val plan = coherentPlan("plan_w011_create_at_final")
+        val created = repo.createDualEngineBookingPlan(
+            executionMode = BookingExecutionMode.MANUAL_REMINDER,
+            targetDate = LocalDate.parse(plan.targetLocalDate),
+            targetTimeText = plan.targetLocalTime,
+            preferredAreaName = plan.preferredAreaName,
+            preferredSeatLabel = plan.preferredSeatLabel,
+            nowEpochMillis = plan.finalCheckAtEpochMillis
+        ).getOrThrow()
+
+        assertEquals("ARMED", created.precheckStatus)
+        assertEquals("ARMED", created.finalCheckStatus)
+        repo.advanceBookingPlanStage(created.id, TripleScheduleStage.FINAL_CHECK, created.finalCheckAtEpochMillis).getOrThrow()
+        assertEquals("ARMED", persisted(created.id).precheckStatus)
+        assertEquals("FINAL_CHECK_OK", persisted(created.id).finalCheckStatus)
+        repo.advanceBookingPlanStage(created.id, TripleScheduleStage.FIRE, created.fireAtEpochMillis).getOrThrow()
+        val finished = persisted(created.id)
+        assertEquals("ARMED", finished.precheckStatus)
+        assertEquals("FINAL_CHECK_OK", finished.finalCheckStatus)
+        assertEquals("REMINDER_SENT", finished.status)
+    }
+
+    @Test
     fun legacyOrIncompletePendingIntentFailsClosed() {
         val context = RuntimeEnvironment.getApplication()
         val legacy = Intent(context, LibrarySeatAlarmReceiver::class.java).apply {

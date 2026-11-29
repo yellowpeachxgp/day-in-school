@@ -250,6 +250,7 @@ class LibraryBookingPlanRepository internal constructor(
             schoolWindow = schoolWindow
         )
         val initialStatus = when {
+            executionMode != BookingExecutionMode.CLOUD_HOSTED -> "ARMED"
             schedule.finalCheckInitialStatus == "FINAL_CHECK_LATE_OK" -> "FINAL_CHECK_OK"
             schedule.precheckInitialStatus == "PRECHECK_LATE_OK" -> "PRECHECK_OK"
             else -> "ARMED"
@@ -754,8 +755,8 @@ class LibraryBookingPlanRepository internal constructor(
             precheckAtEpochMillis = schedule.precheckAtEpochMillis,
             finalCheckAtEpochMillis = schedule.finalCheckAtEpochMillis,
             fireAtEpochMillis = schedule.fireAtEpochMillis,
-            precheckStatus = schedule.precheckInitialStatus,
-            finalCheckStatus = schedule.finalCheckInitialStatus,
+            precheckStatus = if (executionMode == BookingExecutionMode.CLOUD_HOSTED) schedule.precheckInitialStatus else "ARMED",
+            finalCheckStatus = if (executionMode == BookingExecutionMode.CLOUD_HOSTED) schedule.finalCheckInitialStatus else "ARMED",
             fireStatus = schedule.fireInitialStatus,
             preferredAreaName = preferredAreaName.trim().ifBlank { "五层中区" },
             preferredSeatLabel = preferredSeatLabel.trim().ifBlank { "01桌 B座" },

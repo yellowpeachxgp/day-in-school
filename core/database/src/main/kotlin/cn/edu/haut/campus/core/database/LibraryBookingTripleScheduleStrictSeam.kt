@@ -11,6 +11,12 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
+internal fun LibraryBookingPlanEntity.hasCompletedBookingCheck(stage: TripleScheduleStage): Boolean = when (stage) {
+    TripleScheduleStage.PRECHECK -> precheckStatus == "PRECHECK_OK"
+    TripleScheduleStage.FINAL_CHECK -> finalCheckStatus == "FINAL_CHECK_OK"
+    TripleScheduleStage.FIRE -> false
+}
+
 /**
  * W0-11 剩余接缝：把持久化预约行严格转换为三阶段纯语义事实。
  *

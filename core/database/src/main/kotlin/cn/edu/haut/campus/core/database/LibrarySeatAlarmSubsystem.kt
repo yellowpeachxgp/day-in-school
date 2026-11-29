@@ -135,7 +135,8 @@ object LibrarySeatAlarmSubsystem {
         context: Context,
         plan: LibraryBookingPlanEntity,
         profileId: String,
-        sessionGeneration: Long
+        sessionGeneration: Long,
+        nowEpochMillis: Long = System.currentTimeMillis()
     ) {
         val appContext = context.applicationContext
         // 云端托管计划的定时派发权威在服务端：公共入口对 CLOUD_HOSTED 一律仅撤销本机旧 pending
@@ -151,18 +152,12 @@ object LibrarySeatAlarmSubsystem {
             cancelPlanAlarms(appContext, plan.id, knownGeneration = plan.generation)
             return
         }
-        if (LibraryBookingTripleScheduleStrictSeam.factsOrNull(plan) == null) {
-            cancelPlanAlarms(appContext, plan.id, knownGeneration = plan.generation)
-            return
-        }
-
         ensureNotificationChannel(appContext)
         val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val nowMs = System.currentTimeMillis()
         val fireGate = LibraryBookingTripleScheduleStrictSeam.evaluate(
             plan = plan,
             stage = TripleScheduleStage.FIRE,
-            atEpochMillis = nowMs
+            atEpochMillis = nowEpochMillis
         )
         if (fireGate == null || fireGate.decision in setOf(
                 LibraryBookingStageGateDecision.TARGET_OUTSIDE_SCHOOL_WINDOW,
@@ -179,31 +174,22 @@ object LibrarySeatAlarmSubsystem {
             true
         }
 
-        val stages = listOf(
-            TripleScheduleStage.PRECHECK to plan.precheckAtEpochMillis,
-            TripleScheduleStage.FINAL_CHECK to plan.finalCheckAtEpochMillis,
-            TripleScheduleStage.FIRE to plan.fireAtEpochMillis
-        )
-
-        for ((stage, persistedTriggerAtMs) in stages) {
+        for (stage in TripleScheduleStage.entries) {
             val gate = LibraryBookingTripleScheduleStrictSeam.evaluate(
                 plan = plan,
                 stage = stage,
-                atEpochMillis = nowMs
+                atEpochMillis = nowEpochMillis
             ) ?: continue
-            if (gate.decision !in setOf(
+            if (plan.hasCompletedBookingCheck(stage) || gate.decision !in setOf(
                     LibraryBookingStageGateDecision.DUE,
                     LibraryBookingStageGateDecision.NOT_DUE
                 )
             ) {
+                cancelPendingAlarmIfPresent(appContext, alarmManager, plan.id, stage, plan.generation)
                 continue
             }
-            // 迟到但仍处于合法窗口内的闹钟立即补发；未到期的闹钟不得早于纯语义窗口 opensAt。
-            val effectiveTriggerMs = if (gate.decision == LibraryBookingStageGateDecision.DUE) {
-                nowMs + 1_500L
-            } else {
-                maxOf(persistedTriggerAtMs, gate.window.opensAtEpochMillis)
-            }
+            // 合法窗口内立即补发，避免固定延迟把本已到期的闹钟推到窗口外。
+            val effectiveTriggerMs = maxOf(nowEpochMillis, gate.window.opensAtEpochMillis)
             val pendingIntent = buildStagePendingIntent(
                 context = appContext,
                 planId = plan.id,
@@ -506,8 +492,11 @@ class LibrarySeatAlarmReceiver : BroadcastReceiver() {
             try {
                 // withActiveSession 与账号切换共享同一把锁：profile/session generation 任一不匹配，
                 // 或校验后账号已开始切换，旧闹钟都不能跨入新会话执行。
+                val sessions = AccountSessionCoordinator.getInstance(appContext)
+                // 系统在冷进程中派发闹钟时，应用启动中的异步初始化可能尚未完成。
+                sessions.initialize()
                 val execution = executeStrictStageAlarm(command) { profileId, generation, block ->
-                    AccountSessionCoordinator.getInstance(appContext).withActiveSession(
+                    sessions.withActiveSession(
                         profileId = profileId,
                         generation = generation,
                         block = block
@@ -570,8 +559,11 @@ class LibrarySeatRestoreReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                val repo = CampusRepository.getInstance(appContext)
-                repo.rescheduleActiveLocalBookingPlans()
+                val sessions = AccountSessionCoordinator.getInstance(appContext)
+                val active = sessions.initialize()
+                sessions.withActiveSession(active.profileId, active.generation) {
+                    it.repository.rescheduleActiveLocalBookingPlans()
+                }
             } finally {
                 pendingResult.finish()
             }

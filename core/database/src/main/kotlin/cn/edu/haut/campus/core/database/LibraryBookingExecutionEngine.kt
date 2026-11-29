@@ -137,13 +137,7 @@ class LibraryBookingExecutionEngine internal constructor(
         }
         // 阶段推进幂等：闹钟补发、页面重试与恢复入口可能重复到达；已完成的预检/临检
         // 必须在任何学校会话预热或通知副作用前零副作用返回。
-        when (stage) {
-            TripleScheduleStage.PRECHECK ->
-                if (current.precheckStatus == "PRECHECK_OK") return@runCatching current
-            TripleScheduleStage.FINAL_CHECK ->
-                if (current.finalCheckStatus == "FINAL_CHECK_OK") return@runCatching current
-            TripleScheduleStage.FIRE -> Unit
-        }
+        if (current.hasCompletedBookingCheck(stage)) return@runCatching current
         if (stage != TripleScheduleStage.FIRE &&
             current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName
         ) {
@@ -212,7 +206,11 @@ class LibraryBookingExecutionEngine internal constructor(
         try {
         val updated = when (stage) {
             TripleScheduleStage.PRECHECK -> {
-                val sessionState = ensureLibrarySeatSession(forceRefresh = false)
+                val sessionState = if (current.executionMode == BookingExecutionMode.MANUAL_REMINDER.wireName) {
+                    null
+                } else {
+                    ensureLibrarySeatSession(forceRefresh = false)
+                }
                 if (sessionState is LibrarySeatSessionState.Authenticated) {
                     runCatching {
                         HautLibrarySeatAuthClient.prewarmAutomatedSeatTargets(
@@ -226,6 +224,7 @@ class LibraryBookingExecutionEngine internal constructor(
                     }
                 }
                 val diag = when (sessionState) {
+                    null -> "已检查到点提醒的预约时间配置"
                     is LibrarySeatSessionState.Authenticated ->
                         "已提前为您检查登录状态并预热候选座位（${sessionState.snapshot.userInfo.userName.ifBlank { sessionState.snapshot.userInfo.userNo }} 已在线）"
                     else ->
@@ -240,7 +239,11 @@ class LibraryBookingExecutionEngine internal constructor(
                 )
             }
             TripleScheduleStage.FINAL_CHECK -> {
-                val sessionState = ensureLibrarySeatSession(forceRefresh = true)
+                val sessionState = if (current.executionMode == BookingExecutionMode.MANUAL_REMINDER.wireName) {
+                    null
+                } else {
+                    ensureLibrarySeatSession(forceRefresh = true)
+                }
                 if (sessionState is LibrarySeatSessionState.Authenticated) {
                     runCatching {
                         HautLibrarySeatAuthClient.prewarmAutomatedSeatTargets(
@@ -254,13 +257,13 @@ class LibraryBookingExecutionEngine internal constructor(
                     }
                 }
                 val diag = when (sessionState) {
+                    null -> "已复核到点提醒的预约时间配置"
                     is LibrarySeatSessionState.Authenticated ->
                         "已为您刷新最新登录状态并锁定候选座位号，等待 ${current.targetLocalTime} 准点开抢"
                     else ->
                         "倒计时已就绪，等待 ${current.targetLocalTime} 准点开抢"
                 }
                 current.copy(
-                    precheckStatus = "PRECHECK_OK",
                     finalCheckStatus = "FINAL_CHECK_OK",
                     status = "FINAL_CHECK_OK",
                     stateVersion = current.stateVersion + 1,
@@ -271,8 +274,6 @@ class LibraryBookingExecutionEngine internal constructor(
             TripleScheduleStage.FIRE -> {
                 if (current.executionMode == BookingExecutionMode.MANUAL_REMINDER.wireName) {
                     current.copy(
-                        precheckStatus = "PRECHECK_OK",
-                        finalCheckStatus = "FINAL_CHECK_OK",
                         fireStatus = "REMINDER_SENT",
                         status = "REMINDER_SENT",
                         stateVersion = current.stateVersion + 1,
@@ -580,8 +581,6 @@ class LibraryBookingExecutionEngine internal constructor(
                         else -> current.paymentState
                     }
                     current.copy(
-                        precheckStatus = "PRECHECK_OK",
-                        finalCheckStatus = "FINAL_CHECK_OK",
                         fireStatus = finalStatus,
                         status = finalStatus,
                         externalBookingId = verifiedExtId,
@@ -636,6 +635,15 @@ class LibraryBookingExecutionEngine internal constructor(
                         )
                 }
 
+                if (current.executionMode == BookingExecutionMode.MANUAL_REMINDER.wireName &&
+                    (latestInDb.generation != current.generation ||
+                        latestInDb.executionMode != current.executionMode ||
+                        latestInDb.fireAtEpochMillis != current.fireAtEpochMillis ||
+                        latestInDb.status !in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK"))
+                ) {
+                    return@withTransaction current
+                }
+
                 // FIRE 阶段完成回写：若未发起任何外部写入前计划已被取消，保持 CANCELLED 绝不回写覆盖
                 if (latestInDb.status == "CANCELLED" && updated.status == "CANCELLED") {
                     return@withTransaction latestInDb
@@ -677,6 +685,8 @@ class LibraryBookingExecutionEngine internal constructor(
                     }
                 } else {
                     updated.copy(
+                        precheckStatus = latestInDb.precheckStatus,
+                        finalCheckStatus = latestInDb.finalCheckStatus,
                         generation = latestInDb.generation,
                         stateVersion = latestInDb.stateVersion + 1
                     )
@@ -953,6 +963,7 @@ class LibraryBookingExecutionEngine internal constructor(
     suspend fun rescheduleActiveLocalBookingPlans(
         nowEpochMillis: Long = System.currentTimeMillis()
     ) {
+        runtimePort.requireActiveSession()
         val now = nowEpochMillis
         val activeBinding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
         val activeStudentId = runCatching { preferencesFlow.first().savedStudentId }.getOrNull()
@@ -1021,7 +1032,8 @@ class LibraryBookingExecutionEngine internal constructor(
                             context = appContext,
                             plan = plan,
                             profileId = environment.accountProfile.id,
-                            sessionGeneration = runtimePort.activeSessionGeneration ?: -1L
+                            sessionGeneration = runtimePort.activeSessionGeneration ?: -1L,
+                            nowEpochMillis = now
                         )
                     }
                 } else {

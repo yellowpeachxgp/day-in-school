@@ -312,10 +312,10 @@ interface CloudAndParcelDao {
         """
         UPDATE library_booking_plans
         SET precheckStatus = 'PRECHECK_OK',
-            status = 'PRECHECK_OK',
+            status = CASE WHEN finalCheckStatus = 'FINAL_CHECK_OK' THEN status ELSE 'PRECHECK_OK' END,
             stateVersion = stateVersion + 1,
-            lastDiagnosticMessage = :diagnosticMessage,
-            updatedAtEpochMillis = :nowEpochMillis
+            lastDiagnosticMessage = CASE WHEN finalCheckStatus = 'FINAL_CHECK_OK' THEN lastDiagnosticMessage ELSE :diagnosticMessage END,
+            updatedAtEpochMillis = MAX(updatedAtEpochMillis, :nowEpochMillis)
         WHERE id = :planId
           AND executionMode = :expectedExecutionMode
           AND generation = :expectedGeneration
@@ -337,8 +337,7 @@ interface CloudAndParcelDao {
     @Query(
         """
         UPDATE library_booking_plans
-        SET precheckStatus = 'PRECHECK_OK',
-            finalCheckStatus = 'FINAL_CHECK_OK',
+        SET finalCheckStatus = 'FINAL_CHECK_OK',
             status = 'FINAL_CHECK_OK',
             stateVersion = stateVersion + 1,
             lastDiagnosticMessage = :diagnosticMessage,
