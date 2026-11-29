@@ -71,7 +71,7 @@ object AiServicePreviewFixtures {
         connectivity = AiConnectivityUiState(
             stage = AiConnectivityStage.SUCCESS,
             usage = AiUsage(promptTokens = 5, completionTokens = 2, totalTokens = 7),
-            resultSummary = "连通性测试成功 · 模型 chat-vision-test · tokens 7"
+            resultSummary = "连通性测试成功 · tokens 7"
         )
     )
     val connectivityFailed = content.copy(

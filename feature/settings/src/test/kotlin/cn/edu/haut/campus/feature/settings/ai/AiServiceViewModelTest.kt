@@ -230,6 +230,30 @@ class AiServiceViewModelTest {
     }
 
     @Test
+    fun providerEchoInSuccessModelNeverEntersUiState() = runTest {
+        val echoedValue = "provider-echo-canary"
+        val gateway = FakeGateway().apply {
+            sendResult = AiResult.Success(
+                text = echoedValue,
+                model = echoedValue,
+                finishReason = echoedValue,
+                usage = AiUsage(promptTokens = 5, completionTokens = 2, totalTokens = 7)
+            )
+        }
+        val viewModel = viewModel(gateway)
+        advanceUntilIdle()
+        viewModel.startConnectivityTest()
+        advanceUntilIdle()
+        viewModel.confirmConnectivitySend(checkNotNull(viewModel.uiState.value.connectivity.preview))
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(gateway.endpoint.model, state.model)
+        assertEquals("连通性测试成功 · tokens 7", state.connectivity.resultSummary)
+        assertTrue(state.toString().contains(echoedValue).not())
+    }
+
+    @Test
     fun failurePresentationCarriesNoKeyMaterialAndPropagatesRetryable() = runTest {
         val gateway = FakeGateway().apply { sendResult = failureWithDetail }
         val viewModel = viewModel(gateway)

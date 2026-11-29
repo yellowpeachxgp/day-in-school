@@ -17,7 +17,7 @@ enum class AiConnectivityStage {
 }
 
 /**
- * 连通性测试快照。usage 是 Provider 返回的 token 计数（非秘密元数据）；
+ * 连通性测试快照。成功摘要仅使用固定文案和 Provider 返回的数字用量；
  * errorMessage 只允许来自 core 层已脱敏的 AiResult.Failure 或本地兜底文案，
  * 永远不携带 Key、Authorization 或请求原文。
  */

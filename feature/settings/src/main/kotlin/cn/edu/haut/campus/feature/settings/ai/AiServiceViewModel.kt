@@ -13,6 +13,7 @@ import cn.edu.haut.campus.core.ai.AiRequest
 import cn.edu.haut.campus.core.ai.AiResult
 import cn.edu.haut.campus.core.ai.AiSendPreview
 import cn.edu.haut.campus.core.ai.AiSettings
+import cn.edu.haut.campus.core.ai.AiUsage
 import cn.edu.haut.campus.core.ai.HttpsUrl
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.CampusRepository
@@ -241,7 +242,7 @@ class AiServiceViewModel(
                     is AiResult.Success -> AiConnectivityUiState(
                         stage = AiConnectivityStage.SUCCESS,
                         usage = result.usage,
-                        resultSummary = successSummary(result)
+                        resultSummary = successSummary(result.usage)
                     )
                     is AiResult.Failure -> AiConnectivityUiState(
                         stage = AiConnectivityStage.FAILED,
@@ -297,16 +298,15 @@ class AiServiceViewModel(
         maxTokens = 8
     )
 
-    /** 用量呈现：只展示 token 计数与模型名等非秘密元数据。 */
-    private fun successSummary(result: AiResult.Success): String {
-        val usage = result.usage
+    /** 响应的文本、模型名和结束原因均由服务端控制；连通性测试只展示固定状态和数字用量。 */
+    private fun successSummary(usage: AiUsage?): String {
         val usageText = when {
             usage?.totalTokens != null -> " · tokens " + usage.totalTokens
             usage?.promptTokens != null || usage?.completionTokens != null ->
                 " · tokens " + (usage.promptTokens ?: 0) + "/" + (usage.completionTokens ?: 0)
             else -> ""
         }
-        return "连通性测试成功 · 模型 " + result.model + usageText
+        return "连通性测试成功" + usageText
     }
 
     /**
