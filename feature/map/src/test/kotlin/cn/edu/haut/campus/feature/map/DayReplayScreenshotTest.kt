@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.map
 
+import androidx.compose.runtime.SideEffect
 import cn.edu.haut.campus.feature.map.preview.DayReplayPreviewFixtures
 import cn.edu.haut.campus.feature.map.preview.DayReplayPreviewScenario
 import cn.edu.haut.campus.feature.map.replay.DayReplayUiState
@@ -13,6 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
 
 /** 一日回放状态矩阵 Roborazzi 基线；夹具不访问网络、定位或 Repository。 */
 @RunWith(RobolectricTestRunner::class)
@@ -39,7 +41,19 @@ class DayReplayScreenshotTest {
     @Test fun comparison() = capture(DayReplayPreviewFixtures.comparison)
     @Test fun emptyDay() = capture(DayReplayPreviewFixtures.emptyDay)
     @Test fun unresolved() = capture(DayReplayPreviewFixtures.unresolved)
-    @Test fun loading() = capture(DayReplayPreviewFixtures.loading)
+    @Test
+    fun loading() {
+        val wasPaused = ShadowChoreographer.isPaused()
+        try {
+            captureRoboImage {
+                DayReplayPreviewScenario(DayReplayPreviewFixtures.loading)
+                // 首次组合后暂停虚拟帧，避免等待空闲时一直执行加载动画。
+                SideEffect { ShadowChoreographer.setPaused(true) }
+            }
+        } finally {
+            ShadowChoreographer.setPaused(wasPaused)
+        }
+    }
 
     private fun capture(state: DayReplayUiState) {
         captureRoboImage {
