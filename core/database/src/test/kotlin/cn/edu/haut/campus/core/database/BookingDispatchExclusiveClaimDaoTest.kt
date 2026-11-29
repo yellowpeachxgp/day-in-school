@@ -2408,7 +2408,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                     peachBalanceMicropeach = 50_000L,
                     holdSupported = false,
                     accessToken = testCloudJwt("cloud_user_same"),
-                    refreshToken = "ctseal1:ref_same",
+                    refreshToken = "",
                     linkedAtEpochMillis = 1_000L
                 )
             )
