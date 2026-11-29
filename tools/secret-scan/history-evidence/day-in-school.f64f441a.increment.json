@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "baseline": "61b29b6142ca0718d44777d4033957726aad98ac",
+  "proofs": [
+    {"id":"reserved-domain-invalid-url","kind":"local-fixture","description":"测试把 RFC 2606 第 2 节保留域作为无效 URL 输入，只断言本地 INVALID_URL 失败分支。"},
+    {"id":"verified-png-idat","kind":"png-idat","description":"核对 PNG 签名、分块及 CRC 后，命中字节完整落在 IDAT 压缩图像区间。"},
+    {"id":"rfc5952-mapped-fixture","kind":"local-fixture","description":"两仓离线跨端数据包向量使用同一历史对象。URI 的 IPv6 命中与 RFC 5952 第 5 节的混合表示示例一致，内嵌 IPv4 属于 RFC 5737 第 3 节文档网段。向量 URI 无用户信息、查询或片段。"}
+  ],
+  "paths": [
+    {
+      "path": "core/ai/src/test/kotlin/cn/edu/haut/campus/core/ai/OpenAiCompatibleProviderTest.kt",
+      "events": [
+        ["0d3e2792e13e749566daaae14b64b72b82d81369",20,"user-at-host",1,"reserved-domain-invalid-url"]
+      ]
+    },
+    {
+      "path": "core/school-packages/src/test/resources/datapack-fixtures/cross-end-vectors.json",
+      "events": [
+        ["470a08b8bc964b13fa8b3e3a905ab8f2913f7410",214,"ip-literal-v6",1,"rfc5952-mapped-fixture"]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.ai.AiServiceScreenTest.aiServiceContentBaseline.png",
+      "events": [
+        ["53781d6b65ed3afaab16ddeef9eb23e412ac55ea",75,"ip-literal-v6",1,"verified-png-idat",[[19769,3,41,32809]]]
+      ]
+    }
+  ]
+}
