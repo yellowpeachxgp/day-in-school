@@ -484,40 +484,6 @@ class CloudIdentityRepository internal constructor(
             }
         } else false
 
-        cloudTokenMutex.withLock {
-            if (profile.accessToken.isNotBlank()) {
-                cachedCloudAccessToken = profile.accessToken
-                lastCloudTokenRefreshAtMs = now
-            }
-            if (profile.refreshToken.isNotBlank()) {
-                cachedCloudRefreshToken = profile.refreshToken
-            }
-            preferences.edit {
-                if (isSwitchingIdentity) {
-                    // 切换云端账号时立即脱敏清除上一账号曾获批的受限联系方式、防丢码与个人关联集合
-                    it.remove(CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS)
-                    it.remove(CampusRepositoryPrefKeys.MOMENTS_MY_BOOK_IDS)
-                    it.remove(CampusRepositoryPrefKeys.MOMENTS_MY_TAG_CODES)
-                    it.remove(CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS)
-                    it.remove(CampusRepositoryPrefKeys.MOMENTS_FAVORITE_BOOK_IDS)
-                    val rawMoments = it[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON]
-                    if (!rawMoments.isNullOrBlank()) {
-                        val parsed = CampusCloudOidcHelper.parseMomentsSnapshotJsonString(rawMoments)
-                        if (parsed != null) {
-                            val scrubbed = CampusCloudOidcHelper.sanitizeMomentsSnapshotForViewerReset(parsed)
-                            it[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
-                                CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(scrubbed)
-                        }
-                    }
-                }
-                if (profile.accessToken.isNotBlank()) {
-                    it[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN] = cloudTokenVault.seal(profile.accessToken)
-                }
-                if (profile.refreshToken.isNotBlank()) {
-                    it[CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN] = cloudTokenVault.seal(profile.refreshToken)
-                }
-            }
-        }
         if (previousBinding != null && previousBinding.cloudUserId != profile.cloudUserId) {
             val prevCloudUserId = previousBinding.cloudUserId
             bookingPlanStateMutex.withLock {
@@ -603,17 +569,52 @@ class CloudIdentityRepository internal constructor(
             linkedAtEpochMillis = profile.linkedAtEpochMillis,
             updatedAtEpochMillis = now
         )
-        // 身份变更必须先过提交屏障（全局锁序 booking→identity）：
-        // 已进临界区的同步写入整体先于本次登录生效，之后的同步在复核处必然失败
-        bookingPlanStateMutex.withLock {
-            if (previousBinding != null && previousBinding.cloudUserId != profile.cloudUserId) {
-                revokeRemindersOwnedByCloudAccount(previousBinding.cloudUserId)
-            }
-            cloudIdentityMutex.withLock {
-                // 登录、切换云账号、同账号重新登录一律推进世代：
-                // 任何在途网络响应（含旧会话余额/计划写回）自此一律失效
-                bumpCloudIdentityGenerationLocked(profile.cloudUserId, markUnlinkTombstone = false)
-                cloudAndParcelDao.upsertCloudIdentityBinding(entity)
+        // 令牌和预约所有权一起发布。换绑排队时，旧预约仍只能取得原账号的令牌。
+        cloudTokenMutex.withLock {
+            bookingPlanStateMutex.withLock {
+                if (previousBinding != null && previousBinding.cloudUserId != profile.cloudUserId) {
+                    revokeRemindersOwnedByCloudAccount(previousBinding.cloudUserId)
+                }
+                cloudIdentityMutex.withLock {
+                    preferences.edit {
+                        if (isSwitchingIdentity) {
+                            it.remove(CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN)
+                            it.remove(CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN)
+                            // 切换云端账号时立即脱敏清除上一账号曾获批的受限联系方式、防丢码与个人关联集合
+                            it.remove(CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS)
+                            it.remove(CampusRepositoryPrefKeys.MOMENTS_MY_BOOK_IDS)
+                            it.remove(CampusRepositoryPrefKeys.MOMENTS_MY_TAG_CODES)
+                            it.remove(CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS)
+                            it.remove(CampusRepositoryPrefKeys.MOMENTS_FAVORITE_BOOK_IDS)
+                            val rawMoments = it[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON]
+                            if (!rawMoments.isNullOrBlank()) {
+                                val parsed = CampusCloudOidcHelper.parseMomentsSnapshotJsonString(rawMoments)
+                                if (parsed != null) {
+                                    val scrubbed = CampusCloudOidcHelper.sanitizeMomentsSnapshotForViewerReset(parsed)
+                                    it[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
+                                        CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(scrubbed)
+                                }
+                            }
+                        }
+                        if (profile.accessToken.isNotBlank()) {
+                            it[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN] = cloudTokenVault.seal(profile.accessToken)
+                        }
+                        if (profile.refreshToken.isNotBlank()) {
+                            it[CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN] = cloudTokenVault.seal(profile.refreshToken)
+                        }
+                    }
+                    // 同账号重登也推进世代，已发出的请求仍按旧会话处理。
+                    bumpCloudIdentityGenerationLocked(profile.cloudUserId, markUnlinkTombstone = false)
+                    cloudAndParcelDao.upsertCloudIdentityBinding(entity)
+                    if (isSwitchingIdentity) clearCachedCloudTokensLocked()
+                    if (profile.accessToken.isNotBlank()) {
+                        cachedCloudAccessToken = profile.accessToken
+                        lastCloudTokenRefreshAtMs = now
+                    }
+                    if (profile.refreshToken.isNotBlank()) {
+                        cachedCloudRefreshToken = profile.refreshToken
+                    }
+                }
             }
         }
         runtimePort.launchCloudSync()

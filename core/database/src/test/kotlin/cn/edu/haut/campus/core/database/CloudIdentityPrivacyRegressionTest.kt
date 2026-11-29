@@ -562,19 +562,19 @@ class CloudIdentityPrivacyRegressionTest {
         repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
         val barrier = ArmedBarrier()
         armOneShotCommitBarrier(repo, barrier)
-
+        val originalSession = checkNotNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
         val syncJob = async(Dispatchers.IO) { repo.syncOrchestrator.syncWithCampusCloud() }
         withTimeout(10_000) { barrier.entered.await() }
 
         val mutation = async(Dispatchers.IO) {
             repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_B", jwtB, peach = 40_000L, displayName = "User B"))
         }
-        // 屏障持有期间换号必须被阻塞：绑定仍保持 A、世代不得推进
-        delay(800)
-        assertFalse("换号登录在提交屏障持有期间必须阻塞等待", mutation.isCompleted)
-        assertEquals("cloud_user_A", dao.getCloudIdentityBindingSnapshot()?.cloudUserId)
-
-        barrier.release.complete(Unit)
+        try {
+            delay(800)
+            assertFalse("换号登录在提交屏障持有期间必须阻塞等待", mutation.isCompleted)
+            assertEquals("cloud_user_A", dao.getCloudIdentityBindingSnapshot()?.cloudUserId)
+            assertEquals(jwtA, withTimeout(5_000) { repo.cloudIdentityRepository.resolveValidCloudAccessToken(expectedIdentity = originalSession) })
+        } finally { barrier.release.complete(Unit) }
         withTimeout(10_000) { syncJob.await() }
         withTimeout(10_000) { mutation.await() }
 
