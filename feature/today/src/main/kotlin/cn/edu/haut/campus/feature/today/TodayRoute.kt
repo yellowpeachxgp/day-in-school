@@ -60,7 +60,7 @@ fun TodayRoute(
     }
     val guideRuntime = remember(context.applicationContext, repository.profileId, repository.sessionGeneration) {
         if (repository.supportsHautServices) {
-            GuideAndroidRuntimeRegistry.hautOpportunities(
+            GuideAndroidRuntimeRegistry.hautGuide(
                 context = context.applicationContext,
                 database = repository.currentAccountDatabase,
                 zone = repository.timeZone

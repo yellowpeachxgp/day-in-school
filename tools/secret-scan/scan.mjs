@@ -235,10 +235,13 @@ function metadataReason(comment) {
 
 function readAllowlist(root) {
   const file = path.join(root, "tools", "secret-scan", "allowlist.txt");
+  return fs.existsSync(file) ? parseAllowlist(fs.readFileSync(file, "utf8")) : [];
+}
+
+export function parseAllowlist(source) {
   const entries = [];
   const errors = [];
-  if (!fs.existsSync(file)) return entries;
-  const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+  const lines = source.split(/\r?\n/);
   for (let index = 0; index < lines.length; index += 1) {
     const sourceLine = index + 1;
     const rawLine = lines[index];
@@ -287,7 +290,8 @@ function sha256Hex(value) {
   return createHash("sha256").update(String(value), "utf8").digest("hex");
 }
 
-function allowlistMatches(entries, rule, value, file, lineNumber) {
+function matchAllowlist(entries, rule, value, file, lineNumber) {
+  if (entries.length === 0) return undefined;
   const hash = sha256Hex(value);
   const entry = entries.find(candidate =>
     candidate.rule === rule &&
@@ -296,7 +300,7 @@ function allowlistMatches(entries, rule, value, file, lineNumber) {
     (candidate.line === null || candidate.line === lineNumber)
   );
   if (entry) entry.usedCount += 1;
-  return Boolean(entry);
+  return entry;
 }
 
 function fingerprint(value) {
@@ -328,12 +332,19 @@ function addFinding(findings, seen, file, line, rule, value) {
   findings.push({ file, line, rule, fingerprint: fp });
 }
 
+function recordMatch(context, rule, value, canAllow = true) {
+  const { findings, seen, file, lineNumber, allowlist, onMatch } = context;
+  const entry = canAllow ? matchAllowlist(allowlist, rule, value, file, lineNumber) : undefined;
+  if (onMatch) onMatch(rule, value, lineNumber, entry);
+  else if (!entry) addFinding(findings, seen, file, lineNumber, rule, value);
+}
+
 function listTrackedFiles(root) {
   const output = execFileSync("git", ["-C", root, "ls-files", "-z"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   return output.split("\0").filter(Boolean).sort();
 }
 
-function isDotEnvName(baseName) {
+export function isDotEnvName(baseName) {
   if (baseName === ".env") return true;
   if (!baseName.startsWith(".env.")) return false;
   return !/^\.env\.(example|sample|template)(?:\.|$)/.test(baseName);
@@ -362,7 +373,7 @@ function walkDotEnvFiles(root) {
   return [...results].sort();
 }
 
-function isProbablyBinary(buffer) {
+export function isProbablyBinary(buffer) {
   const sample = buffer.subarray(0, Math.min(buffer.length, 8192));
   return sample.includes(0);
 }
@@ -383,7 +394,7 @@ function addRuntimeNeedle(needles, seen, value, rule) {
   needles.push({ value: needle, rule });
 }
 
-function runtimeSensitiveNeedles(extraLiterals) {
+export function runtimeSensitiveNeedles(extraLiterals) {
   const needles = [];
   const seen = new Set();
   const add = (value, rule) => addRuntimeNeedle(needles, seen, value, rule);
@@ -418,34 +429,32 @@ function runtimeSensitiveNeedles(extraLiterals) {
   return needles.sort((a, b) => b.value.length - a.value.length);
 }
 
-function scanIpLine({ findings, seen, file, lineNumber, line, allowlist, runtimeNeedles }) {
+function scanIpLine(context) {
+  const { line, runtimeNeedles } = context;
   for (const match of line.matchAll(IPV4_RE)) {
     const ip = match[1];
     if (isNonNetworkDottedQuad(line, ip)) continue;
     if (isDefaultAllowedIp(ip)) continue;
-    if (allowlistMatches(allowlist, "ip-literal", ip, file, lineNumber)) continue;
-    addFinding(findings, seen, file, lineNumber, "ip-literal", ip);
+    recordMatch(context, "ip-literal", ip);
   }
 
   for (const match of line.matchAll(IPV6_CANDIDATE_RE)) {
     const ip = match[0];
     if (!isScanworthyIpv6(ip)) continue;
     if (isDefaultAllowedIp(ip)) continue;
-    if (allowlistMatches(allowlist, "ip-literal-v6", ip, file, lineNumber)) continue;
-    addFinding(findings, seen, file, lineNumber, "ip-literal-v6", ip);
+    recordMatch(context, "ip-literal-v6", ip);
   }
 
   for (const match of line.matchAll(USER_AT_HOST_RE)) {
     const userAtHost = match[1];
     const user = userAtHost.split("@")[0];
     if (["this", "return", "break", "continue"].includes(user)) continue;
-    if (allowlistMatches(allowlist, "user-at-host", userAtHost, file, lineNumber)) continue;
-    addFinding(findings, seen, file, lineNumber, "user-at-host", userAtHost);
+    recordMatch(context, "user-at-host", userAtHost);
   }
 
   for (const needle of runtimeNeedles) {
     if (line.includes(needle.value)) {
-      addFinding(findings, seen, file, lineNumber, needle.rule, needle.value);
+      recordMatch(context, needle.rule, needle.value, false);
     }
   }
 }
@@ -499,7 +508,8 @@ function leadingWhitespaceWidth(line) {
   return match ? match[0].length : 0;
 }
 
-function scanSensitiveAssignments({ findings, seen, file, lineNumber, line, allowlist, yamlState }) {
+function scanSensitiveAssignments(context) {
+  const { file, line, yamlState } = context;
   const candidates = [];
   for (const match of line.matchAll(SENSITIVE_QUOTED_KEY_ASSIGNMENT_RE)) {
     if (isCredentialKey(match[2]) && !isUpperConstantSymbolKey(match[2]) && !isConcatenatedFragment(line, match)) candidates.push({ value: match[4], rule: "sensitive-assignment" });
@@ -539,33 +549,32 @@ function scanSensitiveAssignments({ findings, seen, file, lineNumber, line, allo
     const value = cleanSecretValue(candidate.value);
     if (!value || value.length < 4) continue;
     if (isTemplateOrPlaceholder(value)) continue;
-    if (allowlistMatches(allowlist, candidate.rule, value, file, lineNumber)) continue;
-    addFinding(findings, seen, file, lineNumber, candidate.rule, value);
+    recordMatch(context, candidate.rule, value);
   }
 }
 
-function scanLineContent({ findings, seen, file, lineNumber, line, allowlist, runtimeNeedles, yamlState }) {
-  scanIpLine({ findings, seen, file, lineNumber, line, allowlist, runtimeNeedles });
+function scanLineContent(context) {
+  const { line } = context;
+  scanIpLine(context);
 
   for (const match of line.matchAll(PRIVATE_KEY_RE)) {
-    addFinding(findings, seen, file, lineNumber, "private-key-header", match[0]);
+    recordMatch(context, "private-key-header", match[0], false);
   }
 
   for (const match of line.matchAll(PGP_PRIVATE_KEY_RE)) {
-    addFinding(findings, seen, file, lineNumber, "pgp-private-key-header", match[0]);
+    recordMatch(context, "pgp-private-key-header", match[0], false);
   }
 
   for (const rule of TOKEN_RULES) {
     for (const match of line.matchAll(rule.pattern)) {
-      if (allowlistMatches(allowlist, rule.id, match[0], file, lineNumber)) continue;
-      addFinding(findings, seen, file, lineNumber, rule.id, match[0]);
+      recordMatch(context, rule.id, match[0]);
     }
   }
 
-  scanSensitiveAssignments({ findings, seen, file, lineNumber, line, allowlist, yamlState });
+  scanSensitiveAssignments(context);
 }
 
-function scanLines(lines, startLineNumber, context) {
+export function scanLines(lines, startLineNumber, context) {
   for (let index = 0; index < lines.length; index += 1) {
     scanLineContent({
       ...context,
@@ -702,9 +711,11 @@ function main() {
   process.exitCode = findings.length === 0 ? 0 : 1;
 }
 
-try {
-  main();
-} catch (error) {
-  console.error("SECRET_SCAN_ERROR " + (error && error.message ? error.message : String(error)));
-  process.exitCode = 2;
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    main();
+  } catch (error) {
+    console.error("SECRET_SCAN_ERROR " + (error && error.message ? error.message : String(error)));
+    process.exitCode = 2;
+  }
 }

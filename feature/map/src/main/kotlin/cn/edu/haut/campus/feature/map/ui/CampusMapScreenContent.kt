@@ -521,19 +521,19 @@ internal fun CampusMapScreenContent(
                     ) {
                         XPeachFilterPill(
                             label = "自动识别",
-                            selected = preferences.selectedCampusId == "auto",
+                            selected = state.selectedCampusPreferenceId == "auto",
                             onClick = { onAction(MapUiAction.SelectCampus("auto")) }
                         )
                         XPeachFilterPill(
                             label = "莲花街校区",
-                            selected = preferences.selectedCampusId == SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID.value,
+                            selected = state.selectedCampusPreferenceId == SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID.value,
                             onClick = {
                                 onAction(MapUiAction.SelectCampus(SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID.value))
                             }
                         )
                         XPeachFilterPill(
                             label = "嵩山路校区",
-                            selected = preferences.selectedCampusId == SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID.value,
+                            selected = state.selectedCampusPreferenceId == SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID.value,
                             onClick = {
                                 onAction(MapUiAction.SelectCampus(SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID.value))
                             }
@@ -541,7 +541,7 @@ internal fun CampusMapScreenContent(
                         for (zone in customZones) {
                             XPeachFilterPill(
                                 label = zone.campusName,
-                                selected = preferences.selectedCampusId == zone.campusId,
+                                selected = state.selectedCampusPreferenceId == zone.campusId,
                                 onClick = {
                                     onAction(MapUiAction.SelectCampus(zone.campusId))
                                 }

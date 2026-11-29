@@ -11,6 +11,3 @@ class GuidePersistenceException(message: String) : IllegalArgumentException(mess
 
 /** 用户操作与当前状态机不匹配，或输入答案/事实不属于声明式选项集。 */
 class GuideOperationException(message: String) : IllegalStateException(message)
-
-/** Timeline 投影发现进度与当前数据包不一致；宁可中断也不伪造时间语义。 */
-class GuideTimelineProjectionException(message: String) : IllegalStateException(message)

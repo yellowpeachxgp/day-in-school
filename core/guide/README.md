@@ -23,7 +23,7 @@ v1 schema 没有表达式语言，因此本模块固定使用下列确定性子�
 
 该子集能表达「条件可选步骤/跳过一段流程」；它不能表达任意 DAG 或带表达式的互斥多分支。若后续契约补充显式分支结束/条件字段，应由契约线先改 schema，再扩展本解释器。
 
-进度只保存答案、已完成步骤与用户显式计划时间。当前位置和个人路径由这些数据确定性重建；artifact/version 变化或条目在新包中移除时恢复显式返回 `DefinitionChanged`，不把旧答案套进新流程，也不误报成普通「条目不存在」。答案修正导致完整新路径确定后，被明确排除步骤的旧 schedule 会随该次分支操作显式清理；问题未重新回答、路径仍未知时保留 dormant schedule 但不投影，避免误删用户计划。
+procedure 进度只保存答案、已完成步骤、同一 artifact 内的材料勾选/用户备注，以及用户显式计划时间。当前位置和个人路径由这些数据确定性重建；artifact/version 变化或条目在新包中移除时恢复显式返回 `DefinitionChanged`，不把旧答案或材料状态套进新流程，也不误报成普通「条目不存在」。答案修正导致完整新路径确定后，被明确排除步骤的旧 schedule 会随该次分支操作显式清理；问题未重新回答、路径仍未知时保留 dormant schedule 但不投影，避免误删用户计划。
 
 ## 持久化与恢复
 
@@ -33,6 +33,7 @@ v1 schema 没有表达式语言，因此本模块固定使用下列确定性子�
 - procedure 计划时长使用整数 `durationMicros` 无损编码；非正、溢出或不能精确到微秒的时长在模型/codec 边界拒绝，不再用 `Duration.seconds` 截断；
 - procedure 答案值按 datapack schema 视为不透明字符串（1..80 个 Unicode code point），不套用 ID token 的空白/控制字符规则；
 - procedure 与 opportunity 都按 `(scope, packId, itemId)` 隔离；
+- procedure 的 v1 基础记录保留旧字段集合，覆盖答案、步骤和计划时间。材料状态留在逻辑快照中，由 Android store 按同一 artifact 的下标另存。持久化和冻结备份导出复用 `ProcedureMaterialProgressCodec` 的绑定格式；
 - opportunity 材料用同一 artifact 内的下标记录完成时间，包变化后整份进度拒绝恢复。
 
 ## 资格判断三态

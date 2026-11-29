@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.guide
 
+import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackKind
 import cn.edu.haut.campus.core.timeline.BusyLevel
 import cn.edu.haut.campus.core.timeline.DefaultTimelineService
@@ -13,11 +14,12 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 
 class GuideTimelineSourceTest {
@@ -157,25 +159,34 @@ class GuideTimelineSourceTest {
     }
 
     @Test
-    fun artifact_mismatch_fails_closed_instead_of_projecting_stale_progress() = runTest {
-        val pack = procedurePack()
+    fun stale_and_invalid_runs_do_not_hide_other_merged_events() = runTest {
+        val scope = GuideTestFixtures.scope
+        val staleItem = GuideTestFixtures.branchProcedure()
+        val brokenItem = GuideTestFixtures.simpleProcedure("broken")
+        val goodItem = GuideTestFixtures.simpleProcedure()
+        val pack = GuideTestFixtures.guidePackage(
+            DisDatapackKind.PROCEDURE_GUIDE, listOf(staleItem, brokenItem, goodItem)
+        )
+        val opportunity = opportunityPack()
         val store = InMemoryGuideProgressStore()
         val runner = FlowRunner(store, clock)
-        runner.start(GuideTestFixtures.scope, pack, "student-certificate")
-        runner.scheduleStep(
-            GuideTestFixtures.scope,
-            pack,
-            "student-certificate",
-            "prepare",
-            Instant.parse("2026-03-02T01:00:00Z"),
-            Duration.ofMinutes(30)
-        )
-        val changed = pack.copy(artifactSha256 = "e".repeat(64))
-        val source = GuideTimelineSource(listOf(changed), store, zone)
+        val start = Instant.parse("2026-03-02T01:00:00Z")
+        runner.start(scope, pack, staleItem.id)
+        val stale = runner.scheduleStep(scope, pack, staleItem.id, "prepare", start).snapshot
+            .copy(artifactSha256 = "e".repeat(64), revision = 3)
+        store.saveProcedureRun(stale)
+        val broken = runner.start(scope, pack, brokenItem.id).snapshot
+            .copy(answers = mapOf("missing" to "answer"), scheduledSteps = mapOf("only" to ScheduledStep(start)))
+        store.saveProcedureRun(broken)
+        runner.start(scope, pack, goodItem.id)
+        runner.scheduleStep(scope, pack, goodItem.id, "only", start)
+        OpportunityProgressTracker(store, clock).track(scope, opportunity, "innovation-grant")
+        val service = DefaultTimelineService(GuideTimelineSource(listOf(pack, opportunity), store, zone))
 
-        assertFailsWithSuspend<GuideTimelineProjectionException> {
-            source.observe(GuideTestFixtures.scope, window).first()
-        }
+        val events = service.observe(scope, window, TimelineFilter.ALL).first()
+
+        assertEquals(listOf(goodItem.id, "innovation-grant"), events.map { it.sourceMetadata["itemId"] })
+        assertEquals(stale, store.loadProcedureRun(scope, pack.packId, staleItem.id))
     }
 
     @Test
@@ -192,6 +203,24 @@ class GuideTimelineSourceTest {
         assertEquals(TimelineKind.OPPORTUNITY_MILESTONE, events.single().kind)
     }
 
+    @Test
+    fun unreadable_procedure_progress_does_not_stop_opportunity_projection() = runTest {
+        val scope = GuideTestFixtures.scope
+        val opportunity = opportunityPack()
+        val store = InMemoryGuideProgressStore()
+        OpportunityProgressTracker(store, clock).track(scope, opportunity, "innovation-grant")
+        val unreadable = object : GuideProgressStore by store {
+            override fun observeProcedureRuns(scope: SchoolAccountScope): Flow<List<ProcedureRunSnapshot>> = flow {
+                throw GuidePersistenceException("旧流程快照无法解码")
+            }
+        }
+        val service = DefaultTimelineService(GuideTimelineSource(listOf(procedurePack(), opportunity), unreadable, zone))
+
+        val events = service.observe(scope, window, TimelineFilter.ALL).first()
+
+        assertEquals(TimelineKind.OPPORTUNITY_MILESTONE, events.single().kind)
+    }
+
     private fun procedurePack() = GuideTestFixtures.guidePackage(
         DisDatapackKind.PROCEDURE_GUIDE,
         listOf(GuideTestFixtures.branchProcedure())
@@ -201,15 +230,4 @@ class GuideTimelineSourceTest {
         DisDatapackKind.OPPORTUNITY_CATALOG,
         listOf(GuideTestFixtures.opportunity())
     )
-
-    private suspend inline fun <reified T : Throwable> assertFailsWithSuspend(block: suspend () -> Unit): T {
-        try {
-            block()
-        } catch (error: Throwable) {
-            if (error is T) return error
-            throw error
-        }
-        fail("预期抛出 " + T::class.simpleName)
-        throw AssertionError("unreachable")
-    }
 }
