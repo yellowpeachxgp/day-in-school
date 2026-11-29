@@ -47,7 +47,15 @@ Android 首轮 3,287 个 Gradle 任务中 1,893 个执行、1,394 个缓存。�
 - `ProcedureMapTargetResolverTest` 与 `MapPlaceTargetTest` 均实跑，校区和楼宇按身份定位，未知或无效地点拒绝。`GuideTimelineSourceTest` 实跑 9 项，已排定步骤可投影，过期与无效状态保留其他事件。`TodayProcedureReminderUiTest` 实跑，提醒可更新和移除。
 - `MainActivity` 的办事导航入口已核对。`ProceduresScreenRoborazziTest` 的等待分支、应急、普通转诊和复核到期四张基线均实际匹配。流程、来源与备份验证使用隔离夹具和本地数据。
 
-流程原件 `campus://artifacts/cis-stage-17/9a9b55e47edc9c3c337c6595aad5908f2e6e9659/android-full/build/feature/procedures/`。首轮中，Room 新旧备份兼容和 Vault 导出测试来自缓存，后续无缓存复验结果另列。
+流程原件 `campus://artifacts/cis-stage-17/9a9b55e47edc9c3c337c6595aad5908f2e6e9659/android-full/build/feature/procedures/`。首轮中，Room 新旧备份兼容和 Vault 导出测试来自缓存。
+
+在冻结 Android SHA 上，`cis-gate day-in-school acc/cis-stage-17 quick :core:guide-android :core:vault`（17:20:01 UTC 起、155 秒）内外层退出均为 0。两个 Debug 测试任务均实际执行，129 项通过，缓存、失败、错误和跳过均为 0。归档 21 份 JUnit XML。
+
+- `VaultProcedureBackupCompatibilityTest` 验证合成 V14 旧备份恢复到新版及跨档案拒绝、新全量备份由旧读取器恢复基础字段并由新读取器保留分支材料、两种 V14 读取器恢复旧内联进度、合并恢复时材料归属隔离及后续写入清理陈旧行。
+- `GuideBackupExportTest` 验证常规导出修复旧恢复的遗漏，保留不透明记录和来源，多个流程各自恢复对应材料。内置流程包与材料恢复套件各有 4 项实际通过，包含内置包签名与应急/普通两条分支。
+- 兼容性结论来自合成 V14 备份与读写器、Room 回归。旧 APK 实机恢复未运行。
+
+专项原件 `campus://artifacts/cis-stage-17/9a9b55e47edc9c3c337c6595aad5908f2e6e9659/c20-quick/`。
 
 ## C22 第二发布者与宿主树
 
@@ -69,6 +77,10 @@ Android `secrets` 通过环境开关实际执行 #185 的 14 项历史合成自�
 | Cloud | 1 | 451 | 1545/1545 | 535/535 | 公开拓扑 4 个工具分组 / 18 次，拓扑待复核 1/1 |
 
 用户先前批准的三组共 24 次处置继续单列，T1 两条未知由用户复核。新祖先的当前工具计数按作用域、规则、类别和匿名指纹分组，并保持扫描器退出 1。当前计数只用于复核，先前处置不自动扩展到新覆盖结果。R0-6 历史闭环与另一人扫描仍待完成。
+
+用同一冻结扫描器与同一证据集合预检列车前成对基线。Android `1cd8568946c1e1642105d8be0605e09d94958d5e` 为 1,698 提交、6,119/6,119 路径对象，Cloud `7143168400a9614dcae87c11346c8e0ddfa61919` 为 449 提交、1,540/1,540 路径对象。两边同样退出 1，公开拓扑计数分别保持 4 组 / 10 次与 4 组 / 18 次。Android 的待复核 1/1 保持，当前覆盖在两仓各另有拓扑待复核 1/1。基线回执 `campus://artifacts/cis-stage-17/9a9b55e47edc9c3c337c6595aad5908f2e6e9659/history-baseline-compare/`。
+
+C27 的 `activeProfileEraseClearsBothRowsAndLeavesOtherOfflineProfileIntact` 在同头无缓存复验通过，验证当前离线档案的进度及材料记录均擦除，另一档案的数据仍可读。历史项按上表保持待复核。
 
 去原值的运行回执 `campus://artifacts/cis-stage-17/9a9b55e47edc9c3c337c6595aad5908f2e6e9659/history-preflight/`，Android 与 Cloud 各自的 receipt JSON。
 
