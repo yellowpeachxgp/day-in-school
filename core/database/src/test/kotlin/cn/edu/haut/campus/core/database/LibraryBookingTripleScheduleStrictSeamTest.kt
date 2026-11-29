@@ -102,13 +102,13 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         command = command,
         nowEpochMillis = nowEpochMillis
     ) { profileId, generation, block ->
-        if (profileId != fixture.profile.id || generation != 1L) {
+        if (profileId != fixture.profile.id || generation != repo.sessionGeneration) {
             null
         } else {
             block(
                 ActiveSession(
                     profileId = fixture.profile.id,
-                    generation = 1L,
+                    generation = generation,
                     repository = repo,
                     school = fixture.profile.school(),
                     label = fixture.profile.label
@@ -261,6 +261,8 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         )
         val engine = repo.libraryBookingExecutionEngine
         for (stale in listOf(
+            alarm.copy(profileId = "另一个合成身份"),
+            alarm.copy(sessionGeneration = alarm.sessionGeneration + 1),
             alarm.copy(planGeneration = plan.generation + 1),
             alarm.copy(fireAtEpochMillis = plan.fireAtEpochMillis + 1),
             alarm.copy(executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName)
@@ -674,13 +676,18 @@ class LibraryBookingTripleScheduleStrictSeamTest {
             executionMode = executionMode
         )
 
+        assertNull(executeCommandWithFixtureSession(command().copy(profileId = "另一个合成身份"), plan.fireAtEpochMillis))
         assertNull(executeCommandWithFixtureSession(command(sessionGeneration = 2L), plan.fireAtEpochMillis))
         assertNull(executeCommandWithFixtureSession(command(planGeneration = 4), plan.fireAtEpochMillis))
         assertNull(executeCommandWithFixtureSession(command(fireAt = plan.fireAtEpochMillis + 1L), plan.fireAtEpochMillis))
         assertNull(executeCommandWithFixtureSession(command(executionMode = "CLOUD_HOSTED"), plan.fireAtEpochMillis))
         assertEquals(plan, persisted(plan.id))
 
-        val execution = executeCommandWithFixtureSession(command(), plan.fireAtEpochMillis)
+        repo.deactivateSession()
+        repo.activateSession(2L)
+        assertNull(executeCommandWithFixtureSession(command(), plan.fireAtEpochMillis))
+        assertEquals(plan, persisted(plan.id))
+        val execution = executeCommandWithFixtureSession(command(sessionGeneration = 2L), plan.fireAtEpochMillis)
         assertNotNull(execution)
         assertEquals("REMINDER_SENT", execution?.updated?.status)
         assertEquals(plan.generation, execution?.updated?.generation)

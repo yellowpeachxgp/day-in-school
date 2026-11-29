@@ -510,12 +510,14 @@ class LibrarySeatAlarmReceiver : BroadcastReceiver() {
                         }
                     }
                     if (body.isNotBlank()) {
-                        LibrarySeatAlarmSubsystem.postNotification(
-                            context = appContext,
-                            notificationId = ((command.planId + command.stage.wireName).hashCode() and 0x7FFFFFFF),
-                            title = title,
-                            body = body
-                        )
+                        sessions.withActiveSession(command.profileId, command.sessionGeneration) {
+                            LibrarySeatAlarmSubsystem.postNotification(
+                                context = appContext,
+                                notificationId = ((command.planId + command.stage.wireName).hashCode() and 0x7FFFFFFF),
+                                title = title,
+                                body = body
+                            )
+                        }
                     }
                 }
             } finally {
@@ -545,7 +547,7 @@ class LibrarySeatRestoreReceiver : BroadcastReceiver() {
                 val sessions = AccountSessionCoordinator.getInstance(appContext)
                 val active = sessions.initialize()
                 sessions.withActiveSession(active.profileId, active.generation) {
-                    it.repository.rescheduleActiveLocalBookingPlans()
+                    it.repository.libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans()
                 }
             } finally {
                 pendingResult.finish()

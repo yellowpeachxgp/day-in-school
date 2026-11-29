@@ -147,7 +147,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
             nowEpochMillis = created.precheckAtEpochMillis
         ).getOrThrow()
         assertEquals("PRECHECK_OK", precheck.status)
-        assertEquals("已检查抢座时间配置（建议先保存学校账号密码以便自动登录）", precheck.lastDiagnosticMessage)
+        assertEquals("已检查到点提醒的预约时间配置", precheck.lastDiagnosticMessage)
 
         val finalCheck = repo.advanceBookingPlanStage(
             planId = created.id,
@@ -155,7 +155,7 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
             nowEpochMillis = created.finalCheckAtEpochMillis
         ).getOrThrow()
         assertEquals("FINAL_CHECK_OK", finalCheck.status)
-        assertEquals("倒计时已就绪，等待 08:30:00 准点开抢", finalCheck.lastDiagnosticMessage)
+        assertEquals("已复核到点提醒的预约时间配置", finalCheck.lastDiagnosticMessage)
 
         val fired = repo.advanceBookingPlanStage(
             planId = created.id,
