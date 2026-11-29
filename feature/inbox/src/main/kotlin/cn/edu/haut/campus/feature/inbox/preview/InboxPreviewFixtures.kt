@@ -135,7 +135,7 @@ object InboxPreviewFixtures {
     )
     val revisedEventState = contentState.copy(
         detail = sampleDetail.copy(
-            extractedText = "学术讲座原定 12 月 3 日 14:00，改至 12 月 4 日 15:00。",
+            extractedText = "学术讲座原定 2026-12-03 14:00，现改至 2026-12-04 15:00 在 B202 举行。",
             proposals = listOf(sampleProposal.copy(
                 kindLabel = "更新已有事项",
                 title = "学术讲座",
