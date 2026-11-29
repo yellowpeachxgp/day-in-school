@@ -507,6 +507,15 @@ class TimetableRepository internal constructor(
         }
     }
 
+    private suspend fun requireCurrentPendingCourse(
+        key: PracticalCourseKey,
+        expected: UnscheduledAcademicCourseEntity
+    ): UnscheduledAcademicCourseEntity {
+        val current = dao.getUnscheduledCoursesSnapshot().singleOrNull { key.matches(it) }
+        if (current == null || current != expected) throw PracticalCourseSchedulingConflictException()
+        return current
+    }
+
     /**
      * 为「时间待定」的实践环节课程设置排课时间与地点：
      * - 绑定原课程标识（`sourceKey` / `name`），避免产生无关联的重复课程；
@@ -532,7 +541,8 @@ class TimetableRepository internal constructor(
         val cleanRoom = rawRoom.trim().ifBlank { "实践场地" }
         val resolved = ClassroomBuildingResolver.resolve(cleanRoom, buildings, aliases)
         val now = Instant.now()
-        val stablePracticalExternalId = PracticalCourseKey(unscheduled.termId, unscheduled.sourceKey).externalId
+        val pendingKey = PracticalCourseKey(unscheduled.termId, unscheduled.sourceKey)
+        val stablePracticalExternalId = pendingKey.externalId
         val fallbackCourseId = "c_prac_${UUID.randomUUID().toString().take(8)}"
 
         writeCourseAggregates(
@@ -546,6 +556,7 @@ class TimetableRepository internal constructor(
             actorDetail = "practical-course-schedule"
         ) {
             database.withTransaction {
+            val currentPending = requireCurrentPendingCourse(pendingKey, unscheduled)
             val existingCourse = dao.getCoursesSnapshot()
                 .map { it.toDomain() }
                 .firstOrNull { c ->
@@ -553,17 +564,17 @@ class TimetableRepository internal constructor(
                 }
             val courseId = existingCourse?.id ?: fallbackCourseId
             val course = existingCourse?.copy(
-                teacher = unscheduled.teacher?.takeIf { it.isNotBlank() } ?: existingCourse.teacher,
-                credit = unscheduled.creditPlain?.toBigDecimalOrNull() ?: existingCourse.credit,
+                teacher = currentPending.teacher?.takeIf { it.isNotBlank() } ?: existingCourse.teacher,
+                credit = currentPending.creditPlain?.toBigDecimalOrNull() ?: existingCourse.credit,
                 userModified = true,
                 lastSyncAt = now
             ) ?: Course(
                 id = courseId,
                 externalId = stablePracticalExternalId,
-                name = unscheduled.name,
-                teacher = unscheduled.teacher?.takeIf { it.isNotBlank() },
+                name = currentPending.name,
+                teacher = currentPending.teacher?.takeIf { it.isNotBlank() },
                 colorArgb = colorArgb,
-                credit = unscheduled.creditPlain?.toBigDecimalOrNull(),
+                credit = currentPending.creditPlain?.toBigDecimalOrNull(),
                 source = CourseSource.OFFICIAL_JW,
                 userModified = true,
                 lastSyncAt = now
@@ -592,7 +603,7 @@ class TimetableRepository internal constructor(
             if (!identicalSlotExists) {
                 dao.upsertRule(rule.toEntity())
             }
-            dao.deleteUnscheduledCourseByKey(unscheduled.termId, unscheduled.sourceKey)
+            dao.deleteUnscheduledCourseByKey(pendingKey.termId, pendingKey.sourceKey)
             }
         }
         notifyScheduleOrPolicyChanged("PRACTICAL_COURSE_SCHEDULED")
@@ -615,7 +626,8 @@ class TimetableRepository internal constructor(
         val buildings = dao.getBuildingsSnapshot().map { it.toDomain() }
         val aliases = dao.getBuildingAliasesSnapshot().map { it.toDomain() }
         val now = Instant.now()
-        val stablePracticalExternalId = PracticalCourseKey(unscheduled.termId, unscheduled.sourceKey).externalId
+        val pendingKey = PracticalCourseKey(unscheduled.termId, unscheduled.sourceKey)
+        val stablePracticalExternalId = pendingKey.externalId
         val fallbackCourseId = "c_prac_${UUID.randomUUID().toString().take(8)}"
 
         fun fingerprint(
@@ -647,6 +659,7 @@ class TimetableRepository internal constructor(
             actorDetail = "practical-course-matrix-schedule"
         ) {
             database.withTransaction {
+            val currentPending = requireCurrentPendingCourse(pendingKey, unscheduled)
             val existingCourse = dao.getCoursesSnapshot()
                 .map { it.toDomain() }
                 .firstOrNull { c ->
@@ -654,17 +667,17 @@ class TimetableRepository internal constructor(
                 }
             val courseId = existingCourse?.id ?: fallbackCourseId
             val course = existingCourse?.copy(
-                teacher = unscheduled.teacher?.takeIf { it.isNotBlank() } ?: existingCourse.teacher,
-                credit = unscheduled.creditPlain?.toBigDecimalOrNull() ?: existingCourse.credit,
+                teacher = currentPending.teacher?.takeIf { it.isNotBlank() } ?: existingCourse.teacher,
+                credit = currentPending.creditPlain?.toBigDecimalOrNull() ?: existingCourse.credit,
                 userModified = true,
                 lastSyncAt = now
             ) ?: Course(
                 id = courseId,
                 externalId = stablePracticalExternalId,
-                name = unscheduled.name,
-                teacher = unscheduled.teacher?.takeIf { it.isNotBlank() },
+                name = currentPending.name,
+                teacher = currentPending.teacher?.takeIf { it.isNotBlank() },
                 colorArgb = colorArgb,
-                credit = unscheduled.creditPlain?.toBigDecimalOrNull(),
+                credit = currentPending.creditPlain?.toBigDecimalOrNull(),
                 source = CourseSource.OFFICIAL_JW,
                 userModified = true,
                 lastSyncAt = now
@@ -749,7 +762,7 @@ class TimetableRepository internal constructor(
             for ((_, rule) in desired) {
                 dao.upsertRule(rule.toEntity())
             }
-            dao.deleteUnscheduledCourseByKey(unscheduled.termId, unscheduled.sourceKey)
+            dao.deleteUnscheduledCourseByKey(pendingKey.termId, pendingKey.sourceKey)
             }
         }
         notifyScheduleOrPolicyChanged("PRACTICAL_COURSE_SCHEDULED")

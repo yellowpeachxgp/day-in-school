@@ -5,7 +5,9 @@ import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CourseEntity
 import cn.edu.haut.campus.core.database.CourseScheduleRuleEntity
+import cn.edu.haut.campus.core.database.OccurrenceOverrideEntity
 import cn.edu.haut.campus.core.database.PracticalCourseKey
+import cn.edu.haut.campus.core.database.PracticalCourseSchedulingConflictException
 import cn.edu.haut.campus.core.database.UnscheduledAcademicCourseEntity
 import cn.edu.haut.campus.core.database.automationEntityWritePort
 import cn.edu.haut.campus.core.database.currentAccountDatabase
@@ -15,6 +17,7 @@ import cn.edu.haut.campus.core.model.ChangeKind
 import cn.edu.haut.campus.core.model.CourseSource
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
+import cn.edu.haut.campus.core.model.OccurrenceRule
 import cn.edu.haut.campus.core.model.PeriodTime
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.SchoolProfile
@@ -27,6 +30,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -137,10 +144,19 @@ class PracticalCourseJournalUndoTest {
         val (course, rule) = first.schedule(original)
         first.timetable.deleteCourseScheduleRules(listOf(rule.id))
         val deletion = first.recentDeletion(course.id)
+        val formFromFirst = first.dao.getUnscheduledCoursesSnapshot().single()
 
         val second = openProfile("合成身份二")
         second.dao.upsertUnscheduledCourses(listOf(original))
         assertTrue(second.journal.recent(second.scope, setOf(EntityType.COURSE), 100).first().isEmpty())
+        val beforeSecond = second.writeState()
+        val failure = runCatching {
+            second.timetable.scheduleUnscheduledPracticalCourseWithOccurrences(
+                formFromFirst, listOf(OccurrenceRule(DayOfWeek.FRIDAY, 1, 2, setOf(1), "合成其他身份教室"))
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is PracticalCourseSchedulingConflictException)
+        assertEquals(beforeSecond, second.writeState())
         sessions().switchProfile(first.session.profileId)
         assertEquals(RevertStatus.APPLIED, first.journal.revert(deletion.changeId).status)
         assertTrue(first.dao.getUnscheduledCoursesSnapshot().isEmpty())
@@ -168,20 +184,94 @@ class PracticalCourseJournalUndoTest {
     }
 
     @Test
+    fun undoWinsAgainstQueuedMatrixSaveAndKeepsRestoredSchedule() = runSessionTest {
+        val fixture = openProfile()
+        val original = pending()
+        val submittedMatrix = listOf(
+            OccurrenceRule(DayOfWeek.MONDAY, 1, 2, setOf(1), "合成周一教室"),
+            OccurrenceRule(DayOfWeek.WEDNESDAY, 3, 4, setOf(1), "合成周三教室")
+        )
+        fixture.dao.upsertUnscheduledCourses(listOf(original))
+        fixture.timetable.scheduleUnscheduledPracticalCourseWithOccurrences(original, submittedMatrix)
+        val course = fixture.dao.getCoursesSnapshot().single()
+        val rules = fixture.dao.getRulesSnapshot().toSet()
+        fixture.timetable.deleteCourseScheduleRules(rules.map { it.id })
+        val formSnapshot = fixture.timetable.unscheduledCoursesFlow.first().single()
+        val deletion = fixture.recentDeletion(course.id)
+
+        val (restored, failure) = fixture.commitFirstThenCompetingWrite(
+            first = {
+                assertEquals(RevertStatus.APPLIED, fixture.journal.revert(deletion.changeId).status)
+                fixture.writeState()
+            },
+            competing = {
+                runCatching {
+                    fixture.timetable.scheduleUnscheduledPracticalCourseWithOccurrences(
+                        formSnapshot, listOf(OccurrenceRule(DayOfWeek.FRIDAY, 1, 2, setOf(1), "合成过期教室"))
+                    )
+                }.exceptionOrNull()
+            }
+        )
+
+        assertTrue(failure is PracticalCourseSchedulingConflictException)
+        assertEquals(restored, fixture.writeState())
+        assertEquals(setOf(course), restored.courses)
+        assertEquals(rules, restored.rules)
+        assertTrue(restored.pending.isEmpty())
+        assertEquals(listOf(rules.single { it.weekdayIso == DayOfWeek.MONDAY.value }.id), fixture.occurrenceRules(term))
+    }
+
+    @Test
     fun undoCannotCreateASecondCourseAfterPendingWasScheduledAgain() = runSessionTest {
         val fixture = openProfile()
         val (course, rule) = fixture.schedule(pending())
         fixture.timetable.deleteCourseScheduleRules(listOf(rule.id))
         val deletion = fixture.recentDeletion(course.id)
-        val (newCourse, newRule) = fixture.schedule(fixture.dao.getUnscheduledCoursesSnapshot().single())
+        val formSnapshot = fixture.dao.getUnscheduledCoursesSnapshot().single()
+        val (scheduled, failure) = fixture.commitFirstThenCompetingWrite(
+            first = {
+                fixture.timetable.scheduleUnscheduledPracticalCourseWithOccurrences(
+                    formSnapshot, listOf(OccurrenceRule(DayOfWeek.MONDAY, 3, 4, setOf(1), "合成新教室"))
+                )
+                fixture.writeState()
+            },
+            competing = { runCatching { fixture.journal.revert(deletion.changeId) }.exceptionOrNull() }
+        )
+        val newCourse = scheduled.courses.single()
+        val newRule = scheduled.rules.single()
 
         assertFalse(course.id == newCourse.id)
-        assertTrue(runCatching { fixture.journal.revert(deletion.changeId) }.exceptionOrNull() is JournalRevertInvariantException)
+        assertTrue(failure is JournalRevertInvariantException)
+        assertEquals(scheduled, fixture.writeState())
         assertEquals(deletion, fixture.recentDeletion(course.id))
         assertEquals(listOf(newCourse), fixture.dao.getCoursesSnapshot())
         assertEquals(listOf(newRule), fixture.dao.getRulesSnapshot())
         assertTrue(fixture.dao.getUnscheduledCoursesSnapshot().isEmpty())
         assertEquals(listOf(newRule.id), fixture.occurrenceRules(term))
+    }
+
+    @Test
+    fun matrixSaveUsesCurrentPendingFieldsAndLeavesOtherSourcesAndTerms() = runSessionTest {
+        val fixture = openProfile()
+        val stale = pending()
+        val (course, _) = fixture.schedule(stale)
+        val refreshed = stale.copy(teacher = "合成更新教师")
+        val otherTermRow = stale.copy(termId = otherTerm.id)
+        val otherSource = stale.copy(sourceKey = "fixture-other-source")
+        fixture.dao.upsertUnscheduledCourses(listOf(refreshed, otherTermRow, otherSource))
+        val before = fixture.writeState()
+        val matrix = listOf(OccurrenceRule(DayOfWeek.FRIDAY, 1, 2, setOf(1), "合成新教室"))
+
+        val failure = runCatching {
+            fixture.timetable.scheduleUnscheduledPracticalCourseWithOccurrences(stale, matrix)
+        }.exceptionOrNull()
+        assertTrue(failure is PracticalCourseSchedulingConflictException)
+        assertEquals(before, fixture.writeState())
+
+        fixture.timetable.scheduleUnscheduledPracticalCourseWithOccurrences(refreshed, matrix)
+        assertEquals(refreshed.teacher, fixture.dao.getCourseById(course.id)?.teacher)
+        assertEquals(DayOfWeek.FRIDAY.value, fixture.dao.getRulesSnapshot().single().weekdayIso)
+        assertEquals(setOf(otherTermRow, otherSource), fixture.dao.getUnscheduledCoursesSnapshot().toSet())
     }
 
     @Test
@@ -253,6 +343,16 @@ class PracticalCourseJournalUndoTest {
         syncedAtEpochMilli = 1_000L
     )
 
+    private data class WriteState(
+        val courses: Set<CourseEntity>,
+        val rules: Set<CourseScheduleRuleEntity>,
+        val overrides: Set<OccurrenceOverrideEntity>,
+        val pending: Set<UnscheduledAcademicCourseEntity>,
+        val journalCount: Int,
+        val outboxCount: Int,
+        val searchCount: Int
+    )
+
     private inner class Fixture(val session: ActiveSession) {
         private val repository = session.repository
         private val database = repository.currentAccountDatabase
@@ -260,6 +360,36 @@ class PracticalCourseJournalUndoTest {
         val journal = repository.automationEntityWritePort as RoomVaultJournal
         val timetable = repository.timetableRepository
         val dao = database.campusDao()
+
+        suspend fun writeState() = WriteState(
+            courses = dao.getCoursesSnapshot().toSet(),
+            rules = dao.getRulesSnapshot().toSet(),
+            overrides = dao.getOccurrenceOverridesSnapshot().toSet(),
+            pending = dao.getUnscheduledCoursesSnapshot().toSet(),
+            journalCount = database.vaultDao().countEntityJournal(),
+            outboxCount = database.vaultDao().countDomainOutbox(),
+            searchCount = database.vaultDao().countSearchDocs()
+        )
+
+        suspend fun <A, B> commitFirstThenCompetingWrite(
+            first: suspend () -> A,
+            competing: suspend () -> B
+        ): Pair<A, B> = coroutineScope {
+            val firstWrote = CompletableDeferred<Unit>()
+            val allowCommit = CompletableDeferred<Unit>()
+            val initialWriter = async {
+                database.withTransaction {
+                    val result = first()
+                    firstWrote.complete(Unit)
+                    allowCommit.await()
+                    result
+                }
+            }
+            firstWrote.await()
+            val competingWriter = async(start = CoroutineStart.UNDISPATCHED) { competing() }
+            allowCommit.complete(Unit)
+            initialWriter.await() to competingWriter.await()
+        }
 
         suspend fun schedule(row: UnscheduledAcademicCourseEntity): Pair<CourseEntity, CourseScheduleRuleEntity> {
             dao.upsertUnscheduledCourses(listOf(row))

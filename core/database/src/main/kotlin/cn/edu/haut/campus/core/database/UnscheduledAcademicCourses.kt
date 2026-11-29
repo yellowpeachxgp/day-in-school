@@ -53,6 +53,12 @@ data class PracticalCourseKey(val termId: String, val sourceKey: String) {
     }
 }
 
+class PracticalCourseSchedulingConflictException : IllegalStateException(MESSAGE) {
+    companion object {
+        const val MESSAGE = "待排实践课已变更或移出列表。请返回最新课表后重新打开。"
+    }
+}
+
 internal fun List<UnscheduledAcademicCourse>.toUnscheduledEntities(
     termId: String,
     syncedAt: Instant = Instant.now()
