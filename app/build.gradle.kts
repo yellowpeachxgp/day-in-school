@@ -124,6 +124,7 @@ dependencies {
     implementation(project(":feature:teamtime"))
     implementation(project(":feature:opportunities"))
     implementation(project(":feature:facilityradar"))
+    implementation(project(":feature:procedures"))
     implementation(project(":feature:search"))
 
     implementation(project(":widget:common"))

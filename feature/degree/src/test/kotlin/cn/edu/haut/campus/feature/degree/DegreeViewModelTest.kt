@@ -8,14 +8,16 @@ import cn.edu.haut.campus.core.model.GradeAttempt
 import cn.edu.haut.campus.core.plan.AuditOverride
 import cn.edu.haut.campus.core.plan.AuditReport
 import cn.edu.haut.campus.core.plan.ImportInput
+import cn.edu.haut.campus.core.plan.OverrideAction
 import cn.edu.haut.campus.core.plan.PlanSource
 import cn.edu.haut.campus.core.plan.TrainingPlan
 import cn.edu.haut.campus.feature.degree.preview.DegreePreviewFixtures
 import cn.edu.haut.campus.feature.degree.state.DegreeStatus
 import cn.edu.haut.campus.feature.degree.state.DegreeUiAction
+import cn.edu.haut.campus.feature.degree.state.DegreeUiState
 import java.time.Instant
 import java.time.LocalDate
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -124,18 +126,15 @@ class DegreeViewModelTest {
             nowProvider = { LocalDate.of(2026, 3, 1) }
         )
 
-    private suspend fun waitFor(condition: () -> Boolean) {
-        withTimeout(2_000) {
-            while (!condition()) delay(10)
-        }
-    }
+    private suspend fun awaitState(vm: DegreeViewModel, condition: (DegreeUiState) -> Boolean): DegreeUiState =
+        withTimeout(2_000) { vm.uiState.first { condition(it) } }
 
     @Test
     fun emptyRepositoryLeadsToEmptyState() = runBlocking {
         val fake = FakeRepository()
         val vm = createViewModel(fake)
-        waitFor { vm.uiState.value.status == DegreeStatus.EMPTY }
-        assertEquals(DegreeStatus.EMPTY, vm.uiState.value.status)
+        val empty = awaitState(vm) { it.status == DegreeStatus.EMPTY }
+        assertEquals(DegreeStatus.EMPTY, empty.status)
         vm.closeForSessionEnd()
         assertTrue(fake.closed)
     }
@@ -145,17 +144,17 @@ class DegreeViewModelTest {
         val fake = FakeRepository()
         fake.reportToReturn = DegreePreviewFixtures.reportDerived()
         val vm = createViewModel(fake)
-        waitFor { vm.uiState.value.status == DegreeStatus.EMPTY }
+        awaitState(vm) { it.status == DegreeStatus.EMPTY }
 
         vm.onAction(DegreeUiAction.OpenImportDialog)
         assertTrue(vm.uiState.value.showImportDialog)
         vm.onAction(DegreeUiAction.ImportTextChanged("{}"))
         vm.onAction(DegreeUiAction.SubmitImport)
-        waitFor { vm.uiState.value.status == DegreeStatus.READY }
-        assertEquals(DegreeStatus.READY, vm.uiState.value.status)
-        assertNotNull(vm.uiState.value.report)
+        val ready = awaitState(vm) { it.status == DegreeStatus.READY }
+        assertEquals(DegreeStatus.READY, ready.status)
+        assertNotNull(ready.report)
         assertEquals(1, fake.imports.size)
-        assertTrue(vm.uiState.value.notice.orEmpty().contains("已导入"))
+        assertTrue(ready.notice.orEmpty().contains("已导入"))
         vm.closeForSessionEnd()
     }
 
@@ -163,7 +162,7 @@ class DegreeViewModelTest {
     fun emptyImportTextShowsError() = runBlocking {
         val fake = FakeRepository()
         val vm = createViewModel(fake)
-        waitFor { vm.uiState.value.status == DegreeStatus.EMPTY }
+        awaitState(vm) { it.status == DegreeStatus.EMPTY }
         vm.onAction(DegreeUiAction.OpenImportDialog)
         vm.onAction(DegreeUiAction.SubmitImport)
         assertNotNull(vm.uiState.value.importError)
@@ -175,11 +174,11 @@ class DegreeViewModelTest {
         val fake = FakeRepository()
         fake.reportToReturn = DegreePreviewFixtures.reportDerived()
         val vm = createViewModel(fake)
-        waitFor { vm.uiState.value.status == DegreeStatus.EMPTY }
+        awaitState(vm) { it.status == DegreeStatus.EMPTY }
         vm.onAction(DegreeUiAction.OpenImportDialog)
         vm.onAction(DegreeUiAction.ImportTextChanged("{}"))
         vm.onAction(DegreeUiAction.SubmitImport)
-        waitFor { vm.uiState.value.status == DegreeStatus.READY }
+        awaitState(vm) { it.status == DegreeStatus.READY }
 
         vm.onAction(DegreeUiAction.OpenOverride("MATH1", "高等数学A"))
         assertNotNull(vm.uiState.value.overrideDraft)
@@ -188,13 +187,19 @@ class DegreeViewModelTest {
         vm.onAction(DegreeUiAction.SubmitOverride)
         assertTrue(vm.uiState.value.notice.orEmpty().contains("依据"))
         assertEquals(0, fake.overrides.size)
+        assertEquals(0, fake.overrideInputs.size)
 
-        vm.onAction(DegreeUiAction.OverrideReasonChanged("教务处认定可计入"))
+        val reason = "教务处认定可计入"
+        vm.onAction(DegreeUiAction.OverrideReasonChanged(reason))
         vm.onAction(DegreeUiAction.SubmitOverride)
-        waitFor { fake.overrides.size == 1 }
-        assertNull(vm.uiState.value.overrideDraft)
-        assertEquals("open", fake.overrides.first().mapToGroupId)
-        assertEquals("tpl-fake", fake.overrideInputs.first().importId)
+        val recorded = awaitState(vm) { it.notice == "人工认定已记录并写入变更历史" }
+        assertNull(recorded.overrideDraft)
+        val override = fake.overrides.single()
+        assertEquals("open", override.mapToGroupId)
+        assertEquals(reason, override.reason)
+        assertEquals("at-math", override.attemptRef.id)
+        assertEquals(Actor.USER, override.actor)
+        assertEquals("tpl-fake", fake.overrideInputs.single().importId)
         vm.closeForSessionEnd()
     }
 
@@ -203,11 +208,11 @@ class DegreeViewModelTest {
         val fake = FakeRepository()
         fake.reportToReturn = DegreePreviewFixtures.reportDerived()
         val vm = createViewModel(fake)
-        waitFor { vm.uiState.value.status == DegreeStatus.EMPTY }
+        awaitState(vm) { it.status == DegreeStatus.EMPTY }
         vm.onAction(DegreeUiAction.OpenImportDialog)
         vm.onAction(DegreeUiAction.ImportTextChanged("{}"))
         vm.onAction(DegreeUiAction.SubmitImport)
-        waitFor { vm.uiState.value.status == DegreeStatus.READY }
+        awaitState(vm) { it.status == DegreeStatus.READY }
 
         vm.onAction(DegreeUiAction.OpenOverride("MATH1", "高等数学A"))
         val draft = vm.uiState.value.overrideDraft
@@ -224,19 +229,20 @@ class DegreeViewModelTest {
         val fake = FakeRepository()
         fake.reportToReturn = DegreePreviewFixtures.reportDerived()
         val vm = createViewModel(fake)
-        waitFor { vm.uiState.value.status == DegreeStatus.EMPTY }
+        awaitState(vm) { it.status == DegreeStatus.EMPTY }
         vm.onAction(DegreeUiAction.OpenImportDialog)
         vm.onAction(DegreeUiAction.ImportTextChanged("{}"))
         vm.onAction(DegreeUiAction.SubmitImport)
-        waitFor { vm.uiState.value.status == DegreeStatus.READY }
+        awaitState(vm) { it.status == DegreeStatus.READY }
 
         vm.onAction(DegreeUiAction.OpenOverride("at-math", "高等数学A"))
         assertEquals("at-math", vm.uiState.value.overrideDraft?.attemptId)
         vm.onAction(DegreeUiAction.CloseOverride)
 
         vm.onAction(DegreeUiAction.RetractOverride("at-math", "高等数学A"))
-        waitFor { fake.overrides.any { it.action == cn.edu.haut.campus.core.plan.OverrideAction.RETRACT } }
-        val retract = fake.overrides.last()
+        awaitState(vm) { it.notice == "已撤销人工认定，课程回到自动匹配" }
+        val retract = fake.overrides.single()
+        assertEquals(OverrideAction.RETRACT, retract.action)
         assertEquals("at-math", retract.attemptRef.id)
         assertTrue(retract.reason.isNotBlank())
         vm.closeForSessionEnd()

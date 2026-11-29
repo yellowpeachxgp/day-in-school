@@ -1,0 +1,47 @@
+package cn.edu.haut.campus.feature.map.state
+
+import cn.edu.haut.campus.core.campusgraph.BuildingNode
+import cn.edu.haut.campus.core.campusgraph.CampusNode
+import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
+import cn.edu.haut.campus.core.domain.SchoolDirectory
+import cn.edu.haut.campus.core.location.CampusGeofenceRecognizer
+import cn.edu.haut.campus.core.model.Building
+import cn.edu.haut.campus.core.model.CampusId
+import cn.edu.haut.campus.core.model.PlaceRef
+import cn.edu.haut.campus.core.model.SchoolId
+
+internal data class MapPlaceTarget(val campusId: CampusId, val legacyBuildingId: String?) {
+    fun detectCampus() = CampusGeofenceRecognizer.detectActiveCampus(
+        userLocation = null,
+        customZones = emptyList(),
+        manualCampusId = campusId.value
+    )
+
+    fun buildingIn(campusBuildings: List<Building>): Building? =
+        legacyBuildingId?.let { id -> campusBuildings.firstOrNull { it.id == id } }
+}
+
+internal object MapPlaceTargetResolver {
+    private val graph by lazy { LegacyCampusGraphMigration.migrateHautLegacySnapshot() }
+
+    fun resolve(input: String?, schoolId: SchoolId): MapPlaceTarget? {
+        if (schoolId != SchoolDirectory.HAUT_SCHOOL_ID || input == null) return null
+        val segments = input.split('/')
+        if (segments.size != 4 || segments[0] != schoolId.value) return null
+        val campusId = when (segments[1]) {
+            LegacyCampusGraphMigration.LIANHUAJIE_CAMPUS_ID.value -> SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID
+            LegacyCampusGraphMigration.SONGSHANLU_CAMPUS_ID.value -> SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID
+            else -> return null
+        }
+        val ref = try {
+            PlaceRef(input, schoolId, CampusId(segments[1]))
+        } catch (error: IllegalArgumentException) {
+            return null
+        }
+        return when (val node = graph.entity(ref)) {
+            is CampusNode -> MapPlaceTarget(campusId, legacyBuildingId = null)
+            is BuildingNode -> MapPlaceTarget(campusId, node.legacyBuildingId)
+            else -> null
+        }
+    }
+}
