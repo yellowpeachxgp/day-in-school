@@ -64,10 +64,10 @@ class CloudBrowserCallbackActivityTest {
     fun cancelledBrowserCallbackCannotOpenCloudPageOrBindAccount() {
         val owner = prepareActive()
         val browser = browserLogin(owner, "cancelled")
-        assertTrue(CloudBrowserLogin.discard(browser.login))
         withActivity {
             requireText(it.get(), "学业")
             it.newIntent(browser.intent())
+            assertTrue(CloudBrowserLogin.discard(browser.login))
             requireNoCloudPage(it.get())
         }
         withActivity(browser.intent()) {
@@ -130,11 +130,13 @@ class CloudBrowserCallbackActivityTest {
     @Test
     fun currentWarmCallbackOpensCloudPageAndExchangesOnce() {
         val owner = prepareActive()
+        val superseded = browserLogin(owner, "superseded")
         val browser = browserLogin(owner, "warm")
         try {
             withActivity {
                 requireText(it.get(), "学业")
                 it.newIntent(browser.intent())
+                it.newIntent(superseded.intent())
                 requireText(it.get(), browser.transport.profile.displayName)
                 it.get().onBackPressedDispatcher.onBackPressed()
                 awaitCloudPageClosed(it.get())
@@ -142,6 +144,7 @@ class CloudBrowserCallbackActivityTest {
                 requireNoCloudPage(it.get())
             }
             assertBound(owner, browser)
+            assertEquals(0, superseded.transport.exchanges.get())
         } finally {
             CloudBrowserLogin.discard(browser.login)
         }

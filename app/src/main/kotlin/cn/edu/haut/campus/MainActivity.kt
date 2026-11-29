@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        pendingAccountIntent = intent?.let(::Intent)
+        pendingAccountIntent = intent?.let(::Intent)?.takeUnless(::consumeCloudCallbackIntent)
         val sessions = AccountSessionCoordinator.getInstance(applicationContext)
 
         setContent {
@@ -282,22 +282,24 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (consumeCloudCallbackIntent(intent)) return
         val active = AccountSessionCoordinator.getInstance(applicationContext).currentSnapshot()
         if (active == null) pendingAccountIntent = Intent(intent) else extractWidgetIntent(intent, active)
     }
 
+    private fun consumeCloudCallbackIntent(intent: Intent): Boolean {
+        val callback = CloudBrowserLogin.parseCallback(intent.dataString) ?: return false
+        intent.data = null
+        if (callback.isForPendingLogin) {
+            cloudBrowserCallback = callback
+            pendingAccountIntent = null
+        }
+        return true
+    }
+
     private fun extractWidgetIntent(intent: Intent?, active: ActiveSession) {
         if (intent == null) return
-        val dataUriString = intent.dataString
-        if (!dataUriString.isNullOrBlank()) {
-            intent.data = null
-            val callback = CloudBrowserLogin.parseCallback(dataUriString)
-            if (callback != null) {
-                cloudBrowserCallback = callback
-                pendingAccountIntent = null
-                return
-            }
-        }
+        if (!intent.dataString.isNullOrBlank()) intent.data = null
         val hasWidgetNavExtras = intent.hasExtra(WidgetRefreshCoordinator.EXTRA_NAVIGATE_TAB) ||
             intent.hasExtra(WidgetRefreshCoordinator.EXTRA_RAW_ROOM)
         val hasAccountScopedAction = intent.hasExtra(WidgetRefreshCoordinator.EXTRA_PROFILE_ID) ||

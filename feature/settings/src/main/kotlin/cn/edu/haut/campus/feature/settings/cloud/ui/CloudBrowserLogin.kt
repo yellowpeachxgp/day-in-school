@@ -43,7 +43,9 @@ class OwnedBrowserLogin internal constructor(
 
 /** 深链可以重新打开云账号页，待处理事务和票据始终使用同一份发起归属。 */
 object CloudBrowserLogin {
-    class Callback internal constructor(internal val ticket: String, internal val transactionId: String)
+    class Callback internal constructor(internal val ticket: String, internal val login: OwnedBrowserLogin?) {
+        val isForPendingLogin: Boolean get() = login != null
+    }
 
     private val lock = Any()
     private var pending: OwnedBrowserLogin? = null
@@ -59,8 +61,13 @@ object CloudBrowserLogin {
         OwnedBrowserLogin(transaction, owner, transport).also { pending = it }
     }
 
-    fun parseCallback(uri: String?): Callback? =
-        CampusCloudOidcHelper.extractCallbackTicketAndTxn(uri)?.let { (ticket, transaction) -> Callback(ticket, transaction) }
+    fun parseCallback(uri: String?): Callback? {
+        val (ticket, transactionId) = CampusCloudOidcHelper.extractCallbackTicketAndTxn(uri) ?: return null
+        val login = synchronized(lock) {
+            pending?.takeIf { it.transaction.loginTxn == transactionId && isPendingLocked(it) }
+        }
+        return Callback(ticket, login)
+    }
 
     /** 在实际设置页面路由前校验。档案切换、Cloud 绑定提交和取消各自与导航共享边界。 */
     suspend fun navigateCallback(
@@ -69,8 +76,8 @@ object CloudBrowserLogin {
         active: ActiveSession,
         navigate: () -> Unit
     ): Boolean {
-        val login = current(active.profileId, active.generation)
-            ?.takeIf { it.transaction.loginTxn == callback.transactionId } ?: return false
+        val login = callback.login ?: return false
+        if (login.owner.profileId != active.profileId || login.owner.profileGeneration != active.generation) return false
         return sessions.withActiveSession(active.profileId, active.generation) { session ->
             if (session.repository !== active.repository) return@withActiveSession false
             var applied = false
