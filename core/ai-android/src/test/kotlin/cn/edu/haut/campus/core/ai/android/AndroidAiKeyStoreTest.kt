@@ -24,6 +24,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -42,6 +43,7 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -212,14 +214,26 @@ class AndroidAiKeyStoreTest {
         repeat(3) {
             PausedCallerDispatcher().use { caller ->
                 val synthetic = charArrayOf('甲', '乙', '丙')
+                val loading = CompletableDeferred<Unit>()
+                val releaseLoad = CompletableDeferred<Unit>()
                 val request = async<Unit>(caller, start = CoroutineStart.UNDISPATCHED) {
                     AndroidAiKeyStore.KeyMaterial.use(
-                        load = { AndroidAiKeyStore.KeyMaterial(endpoint, synthetic, 7L) },
+                        load = {
+                            loading.complete(Unit)
+                            releaseLoad.await()
+                            AndroidAiKeyStore.KeyMaterial(endpoint, synthetic, 7L)
+                        },
                         block = { error("取消后不得执行密钥消费回调") }
                     )
                 }
-                // 使用 IO 返回任务进入调用方队列作为屏障，确保已经分配副本且尚未恢复调用方。
-                val resumeCaller = caller.awaitReturn()
+                val resumeCaller = try {
+                    withTimeout(5_000) { loading.await() }
+                    // 调用方已挂起，才允许 IO 完成并向暂停的调度器提交回切任务。
+                    releaseLoad.complete(Unit)
+                    caller.awaitReturn()
+                } finally {
+                    releaseLoad.complete(Unit)
+                }
                 val revoke = CancellationException("撤回合成请求")
                 try {
                     assertFalse(request.isCompleted)
@@ -242,10 +256,10 @@ class AndroidAiKeyStoreTest {
     fun clearAndReplacementAloneRevokeTheCopyBeforeCallerResumes(): Unit = runBlocking {
         for (change in ConfigurationChange.entries) {
             val calls = SyntheticCalls()
-            val fixture = pendingSend("resume-$change", OkHttpAiTransport(calls))
+            val reads = PausedReads(fakeKeys)
+            val fixture = pendingSend("resume-$change", OkHttpAiTransport(calls), readerKeys = reads)
             PausedCallerDispatcher().use { caller ->
-                val request = async(caller, start = CoroutineStart.UNDISPATCHED) { fixture.send() }
-                caller.awaitReturn().run() // 设置读取完成，接下来开始解密。
+                val request = startPausedRequest(fixture, caller, reads)
                 val resumeKey = caller.awaitReturn()
                 val copy = try {
                     val held = withTimeout(5_000) { fixture.material.await() }
@@ -344,10 +358,10 @@ class AndroidAiKeyStoreTest {
                     }
                 })
                 .build()
-            val fixture = pendingSend("queued-client", OkHttpAiTransport(client))
+            val reads = PausedReads(fakeKeys)
+            val fixture = pendingSend("queued-client", OkHttpAiTransport(client), readerKeys = reads)
             PausedCallerDispatcher().use { caller ->
-                val request = async(caller, start = CoroutineStart.UNDISPATCHED) { fixture.send() }
-                caller.awaitReturn().run()
+                val request = startPausedRequest(fixture, caller, reads)
                 caller.awaitReturn().run()
                 val call = withTimeout(5_000) { submitted.await() }
 
@@ -390,10 +404,10 @@ class AndroidAiKeyStoreTest {
                     if (observeWrite.get()) mutationReached.complete(Unit)
                 }
             }
-            val fixture = pendingSend("cancel-and-$change", OkHttpAiTransport(calls), writerKeys)
+            val reads = PausedReads(fakeKeys)
+            val fixture = pendingSend("cancel-and-$change", OkHttpAiTransport(calls), writerKeys, reads)
             PausedCallerDispatcher().use { caller ->
-                val request = async(caller, start = CoroutineStart.UNDISPATCHED) { fixture.send() }
-                caller.awaitReturn().run()
+                val request = startPausedRequest(fixture, caller, reads)
                 caller.awaitReturn().run()
                 val call = withTimeout(5_000) { calls.enqueued.await() }
                 val cancelling = async(Dispatchers.Default) { request.cancel() }
@@ -741,11 +755,12 @@ class AndroidAiKeyStoreTest {
     private suspend fun pendingSend(
         name: String,
         transport: AiTransport,
-        writerKeys: AiAesKeyProvider = fakeKeys
+        writerKeys: AiAesKeyProvider = fakeKeys,
+        readerKeys: AiAesKeyProvider = fakeKeys
     ): PendingSend {
         val root = testRoot(name)
         val observed = CompletableDeferred<CharArray>()
-        val reader = AndroidAiKeyStore(context, root, fakeKeys, allocateKeyChars = { size ->
+        val reader = AndroidAiKeyStore(context, root, readerKeys, allocateKeyChars = { size ->
             CharArray(size).also { observed.complete(it) }
         })
         val writer = AndroidAiKeyStore(context, root, writerKeys)
@@ -769,6 +784,58 @@ class AndroidAiKeyStoreTest {
         val material: CompletableDeferred<CharArray>,
         val send: suspend () -> AiResult
     )
+
+    private suspend fun CoroutineScope.startPausedRequest(
+        fixture: PendingSend,
+        caller: PausedCallerDispatcher,
+        reads: PausedReads
+    ): Deferred<AiResult> {
+        reads.arm()
+        try {
+            val request = async(caller, start = CoroutineStart.UNDISPATCHED) { fixture.send() }
+            reads.settings.resume()
+            caller.awaitReturn().run()
+            // 分别等待设置和密钥读取进入 IO，再释放其结果，避免同步完成绕过回切队列。
+            reads.material.resume()
+            return request
+        } finally {
+            reads.settings.release()
+            reads.material.release()
+        }
+    }
+
+    private class PausedReads(private val delegate: AiAesKeyProvider) : AiAesKeyProvider by delegate {
+        val settings = ReadStage()
+        val material = ReadStage()
+        private val pending = ConcurrentLinkedQueue<ReadStage>()
+
+        fun arm() {
+            pending.add(settings)
+            pending.add(material)
+        }
+
+        override fun existing(scope: SchoolAccountScope): SecretKey? {
+            pending.poll()?.pause()
+            return delegate.existing(scope)
+        }
+    }
+
+    private class ReadStage {
+        private val entered = CompletableDeferred<Unit>()
+        private val released = CountDownLatch(1)
+
+        fun pause() {
+            entered.complete(Unit)
+            check(released.await(10, TimeUnit.SECONDS)) { "合成读取门闩未释放" }
+        }
+
+        suspend fun resume() {
+            withTimeout(5_000) { entered.await() }
+            release()
+        }
+
+        fun release() = released.countDown()
+    }
 
     private class SyntheticCalls(
         private val pauseBeforeEnqueue: Boolean = false,
