@@ -5,12 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
-import android.view.View
-import android.view.ViewGroup
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.platform.ViewRootForTest
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.room.Room
 import cn.edu.haut.campus.core.database.AccountProfileEntity
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
@@ -30,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -51,7 +48,6 @@ import org.robolectric.annotation.LooperMode
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 
 /** 阻止清单中的 Application 在测试种入注册库之前启动。 */
 class InboxColdStartHostApplication : Application()
@@ -59,7 +55,6 @@ class InboxColdStartHostApplication : Application()
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = InboxColdStartHostApplication::class)
 @LooperMode(LooperMode.Mode.PAUSED)
-@OptIn(ExperimentalComposeUiApi::class)
 class InboxShareColdStartTest {
     private val app: Application get() = RuntimeEnvironment.getApplication()
     private val sessions: AccountSessionCoordinator get() = AccountSessionCoordinator.getInstance(app)
@@ -81,7 +76,7 @@ class InboxShareColdStartTest {
     @After
     fun closeFixture() {
         finishRestore.complete(Unit)
-        share?.pause()?.stop()?.destroy()
+        share?.close()
         campusApplication?.let {
             ReflectionHelpers.getField<CoroutineScope>(it, "applicationScope").cancel()
         }
@@ -99,19 +94,19 @@ class InboxShareColdStartTest {
         val receiver = startShare()
         assertSame(AccountSessionState.Loading, sessions.states.value)
         assertFalse(receiver.get().isFinishing)
-        receiver.recreate()
+        val restored = recreateShare(receiver)
 
         finishRestore.complete(Unit)
         val active = readySession()
-        waitUntil("导入完成并返回收件箱") { receiver.get().isFinishing }
+        waitUntil("导入完成并返回收件箱") { restored.get().isFinishing }
         val rows = await(background.async { active.repository.inboxDatabase.inboxDao().getItemsSnapshot() })
         assertEquals(1, rows.size)
         assertEquals(savedProfile, rows.single().scopeProfileId)
         assertEquals(savedAccount, rows.single().scopeAccountId)
-        val launch = shadowOf(receiver.get()).nextStartedActivity
+        val launch = shadowOf(restored.get()).nextStartedActivity
         assertEquals("inbox", launch.getStringExtra("extra_overlay_route"))
         assertEquals(AccountBackgroundScope.from(active), AccountBackgroundScope.read(launch))
-        assertNull(shadowOf(receiver.get()).nextStartedActivity)
+        assertNull(shadowOf(restored.get()).nextStartedActivity)
     }
 
     @Test
@@ -209,14 +204,14 @@ class InboxShareColdStartTest {
         // 新实例没有前一 Activity 的 ViewModelStore，模拟系统用原 Intent 恢复任务。
         val restored = Robolectric.buildActivity(InboxShareReceiverActivity::class.java, notice())
         try {
-            restored.setup(Bundle())
+            restored.create(Bundle()).start().resume()
             waitForMessage(restored, "上次导入已中断，请重新分享")
             finishRestore.complete(Unit)
             readySession()
             assertEquals(0, inboxCount(saved))
             assertNull(shadowOf(restored.get()).nextStartedActivity)
         } finally {
-            restored.pause().stop().destroy()
+            restored.close()
         }
     }
 
@@ -237,7 +232,24 @@ class InboxShareColdStartTest {
     }
 
     private fun startShare(): ActivityController<InboxShareReceiverActivity> =
-        Robolectric.buildActivity(InboxShareReceiverActivity::class.java, notice()).setup().also { share = it }
+        Robolectric.buildActivity(InboxShareReceiverActivity::class.java, notice())
+            .create().start().resume().also { share = it }
+
+    private fun recreateShare(
+        receiver: ActivityController<InboxShareReceiverActivity>
+    ): ActivityController<InboxShareReceiverActivity> {
+        val oldActivity = receiver.get()
+        val pending = oldActivity.intent
+        val state = Bundle()
+        receiver.saveInstanceState(state)
+        val retained = oldActivity.onRetainNonConfigurationInstance()
+        ReflectionHelpers.setField(oldActivity, "mChangingConfigurations", true)
+        receiver.close()
+        val replacement = Robolectric.buildActivity(InboxShareReceiverActivity::class.java, pending)
+        shadowOf(replacement.get()).setLastNonConfigurationInstance(retained)
+        // 走实际的 ViewModel 保留与 Activity 生命周期。窗口渲染由单独的截图测试覆盖。
+        return replacement.create(state).start().resume().also { share = it }
+    }
 
     private fun notice() = Intent(app, InboxShareReceiverActivity::class.java).apply {
         action = Intent.ACTION_SEND
@@ -270,25 +282,12 @@ class InboxShareColdStartTest {
         await(background.async { active.repository.inboxDatabase.inboxDao().countItems() })
 
     private fun waitForMessage(receiver: ActivityController<InboxShareReceiverActivity>, expected: String) {
-        waitUntil("分享入口显示预期结果") {
-            val root = findComposeRoot(receiver.get().window.decorView) ?: return@waitUntil false
-            root.measureAndLayoutForTest()
-            root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false, skipDeactivatedNodes = true)
-                .any { node ->
-                    node.config.contains(SemanticsProperties.Text) &&
-                        node.config[SemanticsProperties.Text].any { it.text == expected }
-                }
+        val type = Class.forName("cn.edu.haut.campus.feature.inbox.InboxShareViewModel").asSubclass(ViewModel::class.java)
+        val viewModel = ViewModelProvider(receiver.get())[type]
+        val state = ReflectionHelpers.callInstanceMethod<StateFlow<Any>>(viewModel, "getState")
+        waitUntil("分享入口产生预期结果") {
+            ReflectionHelpers.callInstanceMethod<String>(state.value, "getMessage") == expected
         }
-    }
-
-    private fun findComposeRoot(view: View): ViewRootForTest? {
-        if (view is ViewRootForTest) return view
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                findComposeRoot(view.getChildAt(index))?.let { return it }
-            }
-        }
-        return null
     }
 
     private fun <T> await(result: Deferred<T>): T {
@@ -298,7 +297,7 @@ class InboxShareColdStartTest {
 
     private fun waitUntil(label: String, predicate: () -> Boolean) {
         repeat(2_000) {
-            shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
+            shadowOf(Looper.getMainLooper()).idle()
             if (predicate()) return
             Thread.sleep(10)
         }
