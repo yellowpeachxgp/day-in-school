@@ -9,11 +9,14 @@ import cn.edu.haut.campus.core.packages.v2.ExtensionPublicKeyCodec
 import cn.edu.haut.campus.core.uiruntime.DeclarativeCommandDecision
 import cn.edu.haut.campus.core.uiruntime.DeclarativeCommandGate
 import cn.edu.haut.campus.core.uiruntime.ExtensionContributionStatus
+import cn.edu.haut.campus.core.uiruntime.ExtensionUiContribution
 import cn.edu.haut.campus.core.uiruntime.ExtensionUiPackageLoader
+import cn.edu.haut.campus.core.uiruntime.FeatureUiNode
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.util.Base64
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,24 +49,53 @@ class PluginRuntimeNonInterferenceTest {
             // store partition; the lifecycle really writes plugin data there.
             val storeFilesAfterInstall = root.toFile().walkTopDown().count { it.isFile }
             assertTrue("install must materialize plugin files inside the store partition", storeFilesAfterInstall > 0)
-            val contribution = ExtensionUiPackageLoader(installer, SCHOOL_ID).loadContributions()
-                .single { it.pluginId == pluginId }
+            val loader = ExtensionUiPackageLoader(installer, SCHOOL_ID)
+            val contribution = loader.loadContributions().single { it.pluginId == pluginId }
             assertEquals(ExtensionContributionStatus.READY, contribution.status)
-            val decision = DeclarativeCommandGate.resolve(
-                pluginId = pluginId,
-                commandName = "open-signup",
-                declarations = contribution.commands,
-                grantedPermissions = contribution.grantedPermissions,
-                allowedOrigins = contribution.allowedOrigins,
-                allowedHostRoutes = emptySet()
-            )
+            val decision = resolveSignup(contribution)
             assertTrue(decision is DeclarativeCommandDecision.Allowed)
             assertEquals("open_url", (decision as DeclarativeCommandDecision.Allowed).command.type)
 
             val upgrade = installer.installArchive(zipBytes(repoRoot, pluginId, "1.1.0"), SCHOOL_ID)
             assertEquals("PENDING_PERMISSION_REVIEW", upgrade.installation.status)
             assertEquals("1.0.0", upgrade.installation.activeVersion)
-            installer.confirmPendingPermissions(SCHOOL_ID, pluginId)
+            val confirmed = installer.confirmPendingPermissions(SCHOOL_ID, pluginId)
+            assertEquals("ENABLED", confirmed.status)
+            assertEquals("1.1.0", confirmed.activeVersion)
+            assertEquals(listOf("ui.slot.render", "network.request", "storage.scoped"), confirmed.grantedPermissions)
+
+            val beforeDisable = loader.loadContributions().single { it.pluginId == pluginId }
+            assertEquals(ExtensionContributionStatus.READY, beforeDisable.status)
+            assertEquals(UNOFFICIAL_PUBLISHER, beforeDisable.publisherId)
+            assertEquals(confirmed.activeVersion, beforeDisable.activeVersion)
+            val readyActions = requireNotNull(beforeDisable.card).nodes.filterIsInstance<FeatureUiNode.ActionButtonNode>()
+            assertTrue(readyActions.any { it.command == "open-signup" })
+            val activeDecision = resolveSignup(beforeDisable)
+            assertTrue(activeDecision is DeclarativeCommandDecision.Allowed)
+            val dataPath = "assets/service-data.json"
+            val activeData = installer.verifiedStoredPackage(SCHOOL_ID, pluginId).artifactMap.getValue(dataPath)
+
+            val disabled = installer.setEnabled(SCHOOL_ID, pluginId, enabled = false)
+            assertEquals("DISABLED", disabled.status)
+            val disabledContribution = loader.loadContributions().single { it.pluginId == pluginId }
+            assertEquals(ExtensionContributionStatus.DISABLED, disabledContribution.status)
+            val placeholder = requireNotNull(disabledContribution.card).nodes.single()
+            assertTrue(placeholder is FeatureUiNode.ErrorStateNode)
+            assertEquals("停用占位不能提供可触发的命令", null, placeholder.command)
+
+            val reenabled = installer.setEnabled(SCHOOL_ID, pluginId, enabled = true)
+            assertEquals("ENABLED", reenabled.status)
+            assertEquals(confirmed.activeVersion, reenabled.activeVersion)
+            assertEquals(confirmed.grantedPermissions, reenabled.grantedPermissions)
+            val restored = loader.loadContributions().single { it.pluginId == pluginId }
+            assertEquals(beforeDisable, restored)
+            assertEquals(confirmed.grantedPermissions.toSet(), restored.grantedPermissions)
+            assertEquals(activeDecision, resolveSignup(restored))
+            assertArrayEquals(
+                activeData,
+                installer.verifiedStoredPackage(SCHOOL_ID, pluginId).artifactMap.getValue(dataPath)
+            )
+
             val rollback = installer.rollback(SCHOOL_ID, pluginId)
             assertEquals("1.0.0", rollback.activeVersion)
             assertEquals(listOf("ui.slot.render", "network.request"), rollback.grantedPermissions)
@@ -91,6 +123,16 @@ class PluginRuntimeNonInterferenceTest {
                 " result=HOST_TREE_UNTOUCHED"
         )
     }
+
+    private fun resolveSignup(contribution: ExtensionUiContribution): DeclarativeCommandDecision =
+        DeclarativeCommandGate.resolve(
+            pluginId = contribution.pluginId,
+            commandName = "open-signup",
+            declarations = contribution.commands,
+            grantedPermissions = contribution.grantedPermissions,
+            allowedOrigins = contribution.allowedOrigins,
+            allowedHostRoutes = emptySet()
+        )
 
     private fun newInstaller(root: java.nio.file.Path): ExtensionPluginInstaller {
         val repoRoot = repoRoot()

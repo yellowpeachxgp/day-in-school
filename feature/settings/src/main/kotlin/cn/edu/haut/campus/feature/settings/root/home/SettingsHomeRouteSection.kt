@@ -43,6 +43,7 @@ fun SettingsHomeRouteSection(
     onNavigateToDorm: () -> Unit,
     onNavigateToTeamTime: () -> Unit,
     onNavigateToOpportunities: () -> Unit,
+    onNavigateToProcedures: () -> Unit,
     onNavigateToFacilityRadar: () -> Unit,
     onFeedback: (String) -> Unit,
     onRefreshWidgets: () -> Unit,
@@ -115,6 +116,7 @@ fun SettingsHomeRouteSection(
         onNavigateToDorm = onNavigateToDorm,
         onNavigateToTeamTime = onNavigateToTeamTime,
         onNavigateToOpportunities = onNavigateToOpportunities,
+        onNavigateToProcedures = onNavigateToProcedures,
         onNavigateToFacilityRadar = onNavigateToFacilityRadar,
         onShowImportHistory = onShowImportHistory,
         settingsEntriesContent = settingsEntriesContent
