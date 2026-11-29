@@ -26,6 +26,18 @@ class CanonicalJsonTest {
     }
 
     @Test
+    fun Unicode转义只允许四位ASCII十六进制且规范编码一致() {
+        val escaped = Json.parse("""{"text":"\u0041\u00e9\u96EA\uD83d\uDE00"}""")
+        val literal = """{"text":"Aé雪😀"}"""
+        assertEquals(literal, Json.canonical(escaped))
+        assertEquals(Json.canonicalDigest(Json.parse(literal)), Json.canonicalDigest(escaped))
+
+        assertFails { Json.parse("""{"text":"\u+041"}""") }
+        assertFails { Json.parse("""{"text":"\u００４１"}""") }
+        assertFails { Json.parse("""{"a":1,"\u0061":2}""") }
+    }
+
+    @Test
     fun 重复键与尾随逗号必须拒绝() {
         assertFails { Json.parse("""{"a":1,"a":2}""") }
         assertFails { Json.parse("""{"a":1,}""") }
