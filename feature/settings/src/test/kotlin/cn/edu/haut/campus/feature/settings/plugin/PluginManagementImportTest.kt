@@ -53,6 +53,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+import org.robolectric.util.ReflectionHelpers
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -79,6 +81,7 @@ class PluginManagementImportTest {
     private val viewModels = ViewModelStore()
     private lateinit var coordinator: AccountSessionCoordinator
     private lateinit var session: ActiveSession
+    private var previousCoordinator: AccountSessionCoordinator? = null
     private val schoolId get() = session.repository.schoolId
     private val keyPair by lazy { KeyPairGenerator.getInstance("Ed25519").generateKeyPair() }
     private val installer by lazy {
@@ -88,6 +91,10 @@ class PluginManagementImportTest {
 
     @Before
     fun initializeOfflineProfile() {
+        // Robolectric 同一 fork 复用静态字段，本用例的切档钩子仅在本次测试存活。
+        val type = AccountSessionCoordinator::class.java
+        previousCoordinator = ReflectionHelpers.getStaticField(type, "instance")
+        ReflectionHelpers.setStaticField(type, "instance", null)
         coordinator = AccountSessionCoordinator.getInstance(context)
         session = runBlocking { coordinator.initialize() }
     }
@@ -95,6 +102,7 @@ class PluginManagementImportTest {
     @After
     fun clearViewModels() {
         viewModels.clear()
+        ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", previousCoordinator)
     }
 
     @Test
@@ -242,7 +250,10 @@ class PluginManagementImportTest {
             compose.waitUntil(10_000) { entered.count == 0L }
             val target = runBlocking { coordinator.createOfflineProfile(SchoolDirectory.hautProfile(), "另一合成档案") }
             val next = CompletableFuture.supplyAsync { runBlocking { coordinator.switchProfile(target.id) } }
-            compose.waitUntil(10_000) { next.isDone }
+            compose.waitUntil(10_000) {
+                ShadowLooper.shadowMainLooper().idle()
+                next.isDone
+            }
             assertEquals(target.id, next.join().profileId)
             compose.waitUntil(10_000) { closed.get() }
             val targetInstaller = ExtensionPluginRuntimeRegistry.installerForContext(context, target.id)
