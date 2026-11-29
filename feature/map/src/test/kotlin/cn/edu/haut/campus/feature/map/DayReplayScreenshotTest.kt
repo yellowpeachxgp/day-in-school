@@ -48,13 +48,13 @@ class DayReplayScreenshotTest {
         val wasPaused = ShadowChoreographer.isPaused()
         val originalFrameDelay = ShadowChoreographer.getFrameDelay()
         try {
-            ShadowChoreographer.setFrameDelay(Duration.ofMillis(15))
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(1))
             ShadowChoreographer.setPaused(false)
             captureRoboImage {
                 DayReplayPreviewScenario(DayReplayPreviewFixtures.loading)
                 LaunchedEffect(Unit) {
-                    // 在加载动画首帧后推进 150 毫秒，采样原基线的进度弧。
-                    repeat(11) { withFrameNanos { } }
+                    // 推进固定的虚拟帧，采样原基线的进度弧，然后停止后续帧。
+                    repeat(164) { withFrameNanos { } }
                     ShadowChoreographer.setPaused(true)
                 }
             }
