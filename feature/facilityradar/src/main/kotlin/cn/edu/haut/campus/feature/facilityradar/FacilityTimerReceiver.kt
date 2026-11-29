@@ -1,0 +1,61 @@
+package cn.edu.haut.campus.feature.facilityradar
+
+import android.content.BroadcastReceiver
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.database.Cursor
+import android.net.Uri
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/** 注册模块钩子，保证未进入雷达页面时也能处理启动和档案切换。 */
+class FacilityTimerStartup : ContentProvider() {
+    override fun onCreate(): Boolean {
+        val app = context ?: return false
+        FacilityTimerReminders.get(app)
+        return true
+    }
+
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+}
+
+class FacilityTimerReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val alarm = FacilityTimerAlarm.read(intent)
+        if (alarm == null && intent.action != Intent.ACTION_BOOT_COMPLETED &&
+            intent.action != Intent.ACTION_MY_PACKAGE_REPLACED
+        ) return
+
+        val pending = goAsync()
+        val app = context.applicationContext
+        receiverScope.launch {
+            try {
+                runFacilityReminderWork {
+                    val reminders = FacilityTimerReminders.get(app)
+                    val sessions = AccountSessionCoordinator.getInstance(app)
+                    val active = sessions.initialize()
+                    val owner = alarm?.owner ?: AccountBackgroundScope.from(active)
+                    sessions.withActiveSession(owner.profileId, owner.epoch) {
+                        if (alarm == null) reminders.sync(owner) else reminders.fire(alarm)
+                    }
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
+}

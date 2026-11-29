@@ -163,6 +163,7 @@ class FileFacilityTimerStore internal constructor(
             "status" to JsonValue.Str(timer.status.wireName),
             "completed_at_epoch_ms" to (timer.completedAtEpochMs?.let { JsonValue.Num(it.toString()) } ?: JsonValue.Null),
             "cancelled_at_epoch_ms" to (timer.cancelledAtEpochMs?.let { JsonValue.Num(it.toString()) } ?: JsonValue.Null),
+            "reminder" to JsonValue.Str(timer.reminder.name),
         ),
     )
 
@@ -177,6 +178,9 @@ class FileFacilityTimerStore internal constructor(
         status = FacilityTimerStatus.fromWire(obj.requiredString("status")),
         completedAtEpochMs = obj.fields["completed_at_epoch_ms"]?.longOrNull(),
         cancelledAtEpochMs = obj.fields["cancelled_at_epoch_ms"]?.longOrNull(),
+        reminder = obj.fields["reminder"]?.let {
+            FacilityTimerReminder.valueOf(obj.requiredString("reminder"))
+        } ?: FacilityTimerReminder.NONE,
     )
 
     private fun JsonValue.Obj.requiredString(key: String): String =

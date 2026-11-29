@@ -14,6 +14,7 @@ import cn.edu.haut.campus.core.facility.FacilityStatusMetric
 import cn.edu.haut.campus.core.facility.FacilityStatusSubscription
 import cn.edu.haut.campus.core.facility.FacilityTimer
 import cn.edu.haut.campus.core.facility.FacilityTimerKind
+import cn.edu.haut.campus.core.facility.FacilityTimerReminder
 import cn.edu.haut.campus.core.facility.FacilityTimerStatus
 import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityMetricStatusUi
@@ -25,6 +26,7 @@ import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiEffect
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiState
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarViewMode
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityReportUi
+import cn.edu.haut.campus.feature.facilityradar.state.FacilityTimerDraft
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityTimerUi
 import java.time.Clock
 import java.time.Instant
@@ -129,7 +131,17 @@ class FacilityRadarViewModel(
             FacilityRadarUiAction.SubscribeClicked -> runAction { subscribeSelected() }
             FacilityRadarUiAction.UnsubscribeClicked -> runAction { unsubscribeSelected() }
             is FacilityRadarUiAction.FlagReportClicked -> runAction { flagReport(action.reportId) }
-            FacilityRadarUiAction.StartTimerClicked -> runAction { startTimer() }
+            FacilityRadarUiAction.StartTimerClicked -> openTimerEditor()
+            is FacilityRadarUiAction.EditTimerClicked -> openTimerEditor(action.timerId)
+            is FacilityRadarUiAction.TimerMinutesChanged -> mutableState.update {
+                it.copy(timerDraft = it.timerDraft?.copy(minutes = action.value.take(3)))
+            }
+            FacilityRadarUiAction.SaveTimerClicked -> runAction { saveTimer() }
+            FacilityRadarUiAction.DismissTimerEditor -> mutableState.update { it.copy(timerDraft = null) }
+            FacilityRadarUiAction.TimerNotificationSettings -> emit(FacilityRadarUiEffect.OpenTimerNotificationSettings)
+            FacilityRadarUiAction.TimersResumed -> {
+                if (mutableState.value.status != FacilityRadarStatus.LOADING) runAction { refreshTimers() }
+            }
             is FacilityRadarUiAction.TimerCompleted -> runAction { finishTimer(action.timerId, FacilityTimerStatus.COMPLETED) }
             is FacilityRadarUiAction.TimerCancelled -> runAction { finishTimer(action.timerId, FacilityTimerStatus.CANCELLED) }
         }
@@ -147,10 +159,12 @@ class FacilityRadarViewModel(
                     partialMessage = "收藏读取失败：" + messageOf(it)
                     emptySet()
                 }
-                timers = runCatching { repository.timers() }.getOrElse {
+                runCatching { applyTimerSnapshot(repository.syncTimers()) }.getOrElse {
+                    if (it is CancellationException) throw it
                     partialMessage = appendPartial(partialMessage, "计时读取失败：" + messageOf(it))
-                    emptyList()
+                    timers = emptyList()
                 }
+                scheduleExpiryProjection()
                 if (catalog.isEmpty()) {
                     unverifiablePlaceRefs = emptySet()
                     publishFiltered(FacilityRadarStatus.UNSUPPORTED, error = "当前学校暂无 Campus Graph 设施目录")
@@ -219,13 +233,16 @@ class FacilityRadarViewModel(
 
     private fun nextExpiryEpochMs(): Long? {
         val now = clock.millis()
-        return statuses.values.flatten().flatMap { status ->
+        val nextStatus = statuses.values.flatten().flatMap { status ->
             if (status.effectiveState == FacilityEffectiveState.CONTESTED) {
                 status.divergentStates.map { it.expiresAt(status.metric).toEpochMilli() }
             } else {
                 listOfNotNull(status.expiresAt?.toEpochMilli())
             }
         }.filter { it >= now }.minOrNull()
+        val nextTimer = timers.filter { it.status == FacilityTimerStatus.ACTIVE && it.dueAtEpochMs > now }
+            .minOfOrNull { it.dueAtEpochMs }
+        return listOfNotNull(nextStatus, nextTimer).minOrNull()
     }
 
     private fun selectFacility(placeRef: String) {
@@ -324,41 +341,78 @@ class FacilityRadarViewModel(
         }
     }
 
-    private suspend fun startTimer() {
-        val selected = mutableState.value.selectedEntry ?: throw IllegalStateException("请先选择设施")
-        val kind = when (selected.typeLabel) {
-            "洗衣机" -> FacilityTimerKind.WASHING
-            "烘干机" -> FacilityTimerKind.DRYING
-            "自行车充电点" -> FacilityTimerKind.CHARGING
-            else -> FacilityTimerKind.CUSTOM
+    private fun openTimerEditor(timerId: String? = null) {
+        val draft = if (timerId != null) {
+            val timer = timers.firstOrNull { it.timerId == timerId && it.status == FacilityTimerStatus.ACTIVE } ?: return
+            FacilityTimerDraft(timer.timerId, timer.placeRef, timer.facilityName, timer.kind, timer.durationMinutes.toString())
+        } else {
+            val selected = mutableState.value.selectedEntry ?: return
+            val kind = when (selected.typeLabel) {
+                "洗衣机" -> FacilityTimerKind.WASHING
+                "烘干机" -> FacilityTimerKind.DRYING
+                "自行车充电点" -> FacilityTimerKind.CHARGING
+                else -> FacilityTimerKind.CUSTOM
+            }
+            FacilityTimerDraft(null, selected.placeRef, selected.name, kind, kind.defaultMinutes.toString())
         }
+        mutableState.update { it.copy(timerDraft = draft) }
+    }
+
+    private suspend fun saveTimer() {
+        val draft = mutableState.value.timerDraft ?: return
+        val duration = draft.duration ?: return
         val now = clock.millis()
         val timer = FacilityTimer(
-            timerId = UUID.randomUUID().toString(),
-            placeRef = selected.placeRef,
-            facilityName = selected.name,
-            kind = kind,
-            durationMinutes = kind.defaultMinutes,
+            timerId = draft.timerId ?: UUID.randomUUID().toString(),
+            placeRef = draft.placeRef,
+            facilityName = draft.facilityName,
+            kind = draft.kind,
+            durationMinutes = duration,
             startedAtEpochMs = now,
-            dueAtEpochMs = now + kind.defaultMinutes * 60_000L,
+            dueAtEpochMs = now + duration * 60_000L,
             status = FacilityTimerStatus.ACTIVE,
+            reminder = FacilityTimerReminder.PENDING,
         )
-        timers = (timers + timer).takeLast(100)
-        repository().writeTimers(timers)
-        publishFiltered(currentContentStatus(), notice = "已创建本地手动计时（骨架，暂不调度系统通知）；它不是设备真实剩余时间")
+        val snapshot = repository().syncTimers { previous ->
+            check(draft.timerId == null || previous.any { it.timerId == draft.timerId && it.status == FacilityTimerStatus.ACTIVE }) {
+                "计时已结束，请重新设置"
+            }
+            val other = previous.filterNot { it.timerId == timer.timerId }
+            val active = other.filter { it.status == FacilityTimerStatus.ACTIVE } + timer
+            check(active.size <= 100) { "请先结束一个计时，再新建计时" }
+            other.filter { it.status != FacilityTimerStatus.ACTIVE }.takeLast(100 - active.size) + active
+        }
+        applyTimerSnapshot(snapshot)
+        mutableState.update { it.copy(timerDraft = null) }
+        publishFiltered(currentContentStatus(), notice = if (draft.timerId == null) "已设置手动计时" else "计时已从现在重新开始")
+        scheduleExpiryProjection()
     }
 
     private suspend fun finishTimer(timerId: String, status: FacilityTimerStatus) {
         val now = clock.millis()
-        timers = timers.map { timer ->
-            if (timer.timerId != timerId || timer.status != FacilityTimerStatus.ACTIVE) timer else timer.copy(
-                status = status,
-                completedAtEpochMs = if (status == FacilityTimerStatus.COMPLETED) now else null,
-                cancelledAtEpochMs = if (status == FacilityTimerStatus.CANCELLED) now else null,
-            )
-        }
-        repository().writeTimers(timers)
+        applyTimerSnapshot(repository().syncTimers { previous ->
+            previous.map { timer ->
+                if (timer.timerId != timerId || timer.status != FacilityTimerStatus.ACTIVE) timer else timer.copy(
+                    status = status,
+                    completedAtEpochMs = if (status == FacilityTimerStatus.COMPLETED) now else null,
+                    cancelledAtEpochMs = if (status == FacilityTimerStatus.CANCELLED) now else null,
+                    reminder = FacilityTimerReminder.NONE,
+                )
+            }
+        })
         publishFiltered(currentContentStatus(), notice = if (status == FacilityTimerStatus.COMPLETED) "计时已完成" else "计时已取消")
+        scheduleExpiryProjection()
+    }
+
+    private suspend fun refreshTimers() {
+        applyTimerSnapshot(repository().syncTimers())
+        publishFiltered(currentContentStatus())
+        scheduleExpiryProjection()
+    }
+
+    private fun applyTimerSnapshot(snapshot: FacilityTimerSnapshot) {
+        timers = snapshot.timers
+        mutableState.update { it.copy(reminderAvailability = snapshot.reminderAvailability) }
     }
 
     private fun publishDetail(notice: String? = null) {
@@ -541,12 +595,15 @@ class FacilityRadarViewModel(
         fun statesForMetric(metric: FacilityStatusMetric): List<FacilityObservationState> =
             FacilityObservationState.entries.filter { it.metric == metric }
 
-        fun factory(repositoryFactory: suspend () -> FacilityRadarRepository): ViewModelProvider.Factory =
+        fun factory(
+            repositoryFactory: suspend () -> FacilityRadarRepository,
+            clock: Clock,
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(FacilityRadarViewModel::class.java))
                     @Suppress("UNCHECKED_CAST")
-                    return FacilityRadarViewModel(repositoryFactory) as T
+                    return FacilityRadarViewModel(repositoryFactory, clock) as T
                 }
             }
     }

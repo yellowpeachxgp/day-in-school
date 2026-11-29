@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,14 +35,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.facility.FacilityStatusMetric
 import cn.edu.haut.campus.core.facility.FacilityObservationState
+import cn.edu.haut.campus.feature.facilityradar.FacilityReminderAvailability
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarItemUi
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarStatus
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiAction
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiState
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarViewMode
+import cn.edu.haut.campus.feature.facilityradar.state.FacilityTimerDraft
 
 /** 阶段 S 骨架屏：信息架构与状态完整，视觉打磨归 N-09。 */
 @Composable
@@ -74,6 +79,7 @@ fun FacilityRadarScreen(
         state.selectedEntry?.let { entry -> DetailSection(entry, state, onAction) }
         TimerSection(state, onAction)
     }
+    state.timerDraft?.let { TimerEditor(it, state.working, onAction) }
 }
 
 @Composable
@@ -314,19 +320,76 @@ private fun DetailSection(entry: FacilityRadarItemUi, state: FacilityRadarUiStat
 }
 
 @Composable
+private fun TimerEditor(draft: FacilityTimerDraft, working: Boolean, onAction: (FacilityRadarUiAction) -> Unit) {
+    AlertDialog(
+        onDismissRequest = { if (!working) onAction(FacilityRadarUiAction.DismissTimerEditor) },
+        title = { Text(if (draft.timerId == null) "设置手动计时" else "修改手动计时") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(draft.facilityName)
+                Text("从现在起算。到时使用本机通知，系统可能延后。", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = draft.minutes,
+                    onValueChange = { onAction(FacilityRadarUiAction.TimerMinutesChanged(it)) },
+                    label = { Text("时长（分钟）") },
+                    supportingText = { Text("1 至 720 分钟") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    enabled = !working,
+                    isError = draft.duration == null,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onAction(FacilityRadarUiAction.SaveTimerClicked) },
+                enabled = draft.duration != null && !working,
+            ) { Text("保存计时") }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !working,
+                onClick = { onAction(FacilityRadarUiAction.DismissTimerEditor) },
+            ) { Text("返回") }
+        },
+    )
+}
+
+@Composable
 private fun TimerSection(state: FacilityRadarUiState, onAction: (FacilityRadarUiAction) -> Unit) {
     if (state.timers.isEmpty()) return
     Card {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("手动计时（本地骨架，暂不系统通知）", fontWeight = FontWeight.SemiBold)
-            state.timers.forEach { timer ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(timer.label, style = MaterialTheme.typography.bodyMedium)
-                        Text(timer.dueLabel + "；本地计时骨架，暂不调度系统通知；不代表设备真实剩余时间", style = MaterialTheme.typography.bodySmall)
+            Text("手动计时", fontWeight = FontWeight.SemiBold)
+            when (state.reminderAvailability) {
+                FacilityReminderAvailability.NOTIFICATIONS_DISABLED -> {
+                    Text("通知未开启，计时仍保存在本机。", style = MaterialTheme.typography.bodySmall)
+                    TextButton(
+                        onClick = { onAction(FacilityRadarUiAction.TimerNotificationSettings) },
+                    ) { Text("通知设置") }
+                }
+                FacilityReminderAvailability.SCHEDULING_FAILED ->
+                    Text("提醒暂未安排。计时已保存，可返回页面重试。", style = MaterialTheme.typography.bodySmall)
+                FacilityReminderAvailability.READY -> Unit
+            }
+            for (timer in state.timers) {
+                Column {
+                    Text(timer.label, style = MaterialTheme.typography.bodyMedium)
+                    Text(timer.dueLabel, style = MaterialTheme.typography.bodySmall)
+                    Row {
+                        TextButton(
+                            enabled = !state.working,
+                            onClick = { onAction(FacilityRadarUiAction.EditTimerClicked(timer.timerId)) },
+                        ) { Text("修改") }
+                        TextButton(
+                            enabled = !state.working,
+                            onClick = { onAction(FacilityRadarUiAction.TimerCompleted(timer.timerId)) },
+                        ) { Text("完成") }
+                        TextButton(
+                            enabled = !state.working,
+                            onClick = { onAction(FacilityRadarUiAction.TimerCancelled(timer.timerId)) },
+                        ) { Text("取消") }
                     }
-                    TextButton(onClick = { onAction(FacilityRadarUiAction.TimerCompleted(timer.timerId)) }) { Text("完成") }
-                    TextButton(onClick = { onAction(FacilityRadarUiAction.TimerCancelled(timer.timerId)) }) { Text("取消") }
                 }
             }
         }

@@ -326,6 +326,9 @@ enum class FacilityTimerStatus(val wireName: String) {
     }
 }
 
+/** 旧记录没有系统提醒授权。CLAIMED 用于阻止重启或重复广播再次提醒。 */
+enum class FacilityTimerReminder { NONE, PENDING, CLAIMED }
+
 /** 用户手动启动的设施使用计时；它绝不是设备剩余运行时间或排队预测。 */
 data class FacilityTimer(
     val timerId: String,
@@ -338,6 +341,7 @@ data class FacilityTimer(
     val status: FacilityTimerStatus,
     val completedAtEpochMs: Long? = null,
     val cancelledAtEpochMs: Long? = null,
+    val reminder: FacilityTimerReminder = FacilityTimerReminder.NONE,
 ) {
     init {
         require(timerId.isNotBlank()) { "timerId 不能为空" }
