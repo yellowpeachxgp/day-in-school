@@ -2,6 +2,8 @@ package cn.edu.haut.campus
 
 import android.app.Application
 import android.os.Looper
+import androidx.work.Configuration
+import androidx.work.WorkManager
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.currentAccountDatabase
@@ -31,7 +33,7 @@ import org.robolectric.annotation.Config
 
 /** 通过生产 Activity 的学业入口读写两个合成身份的磁盘库。 */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = Application::class, qualifiers = "w393dp-h851dp-xhdpi")
+@Config(sdk = [36], application = DegreeNavigationTestApplication::class, qualifiers = "w393dp-h851dp-xhdpi")
 class DegreeAppNavigationTest {
     @Test
     fun gradesOpenPersistedDegreeAuditAndDiscardDepartedSession() {
@@ -188,4 +190,11 @@ class DegreeAppNavigationTest {
           ]
         }
     """.trimIndent()
+}
+
+class DegreeNavigationTestApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        WorkManager.initialize(this, Configuration.Builder().build())
+    }
 }
