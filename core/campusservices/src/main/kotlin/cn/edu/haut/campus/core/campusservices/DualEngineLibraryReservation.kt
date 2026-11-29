@@ -75,9 +75,7 @@ data class ComputedTripleSchedule(
 )
 
 object DualEngineReservationPlanner {
-    val HAUT_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
-    val WINDOW_START: LocalTime = LocalTime.of(7, 0, 0)
-    val WINDOW_END_EXCLUSIVE: LocalTime = LocalTime.of(21, 30, 0)
+    val HAUT_ZONE: ZoneId = LibraryBookingSchoolWindow.HAUT.zoneId
     const val PRECHECK_LEAD_SECONDS: Long = 1800L
     const val FINAL_CHECK_LEAD_SECONDS: Long = 300L
     const val ACTION_TRIPLE_SCHEDULE_ALARM = "cn.edu.haut.campus.action.LIBRARY_TRIPLE_SCHEDULE_ALARM"
@@ -107,25 +105,31 @@ object DualEngineReservationPlanner {
         generation: Int = 1,
         maxLatenessSeconds: Long = 1800L,
         nowEpochMillis: Long = System.currentTimeMillis(),
-        zoneId: ZoneId = HAUT_ZONE
+        zoneId: ZoneId? = null,
+        schoolWindow: LibraryBookingSchoolWindow = LibraryBookingSchoolWindow.HAUT
     ): ComputedTripleSchedule {
-        if (targetTime.isBefore(WINDOW_START) || !targetTime.isBefore(WINDOW_END_EXCLUSIVE)) {
+        if (targetTime !in schoolWindow) {
+            val start = formatLocalTimeHms(schoolWindow.startsAt)
+            val end = formatLocalTimeHms(schoolWindow.endsBefore)
             throw IllegalArgumentException(
-                "目标时刻 ${formatLocalTimeHms(targetTime)} 超出学校官方允许窗口 [07:00:00, 21:30:00)"
+                "目标时刻 ${formatLocalTimeHms(targetTime)} 超出学校允许窗口 [$start, $end)"
             )
         }
 
-        val targetZdt = ZonedDateTime.of(targetDate, targetTime, zoneId)
-        val windowEndZdt = ZonedDateTime.of(targetDate, WINDOW_END_EXCLUSIVE, zoneId)
-        val windowEndMs = windowEndZdt.toInstant().toEpochMilli()
+        val scheduleZone = zoneId ?: schoolWindow.zoneId
+        val targetZdt = ZonedDateTime.of(targetDate, targetTime, scheduleZone)
+        val windowEndMs = LibraryBookingTripleSchedulePolicy.schoolWindowEndAtEpochMillis(
+            targetDate, scheduleZone, schoolWindow
+        )
         var fireAtMs = targetZdt.toInstant().toEpochMilli()
         val effectiveLatenessSec = if (maxLatenessSeconds <= 0L) 1800L else maxLatenessSeconds
         val clampedLatenessMs = effectiveLatenessSec.coerceIn(300L, 1800L) * 1000L
         var expiresAtMs = LibraryBookingTripleSchedulePolicy.expiresAtEpochMillis(
             targetLocalDate = targetDate,
-            timezoneId = zoneId,
+            timezoneId = scheduleZone,
             fireAtEpochMillis = fireAtMs,
-            maxLatenessMillis = clampedLatenessMs
+            maxLatenessMillis = clampedLatenessMs,
+            schoolWindow = schoolWindow
         )
 
         if (nowEpochMillis > expiresAtMs) {
@@ -133,9 +137,10 @@ object DualEngineReservationPlanner {
                 fireAtMs = minOf(nowEpochMillis + 3_000L, windowEndMs - 1_000L)
                 expiresAtMs = LibraryBookingTripleSchedulePolicy.expiresAtEpochMillis(
                     targetLocalDate = targetDate,
-                    timezoneId = zoneId,
+                    timezoneId = scheduleZone,
                     fireAtEpochMillis = fireAtMs,
-                    maxLatenessMillis = maxOf(clampedLatenessMs, 300_000L)
+                    maxLatenessMillis = maxOf(clampedLatenessMs, 300_000L),
+                    schoolWindow = schoolWindow
                 )
             } else {
                 throw IllegalArgumentException("目标预约时刻 T 已过有效期窗口 (MISSED_WINDOW)")
@@ -193,7 +198,7 @@ object DualEngineReservationPlanner {
         return ComputedTripleSchedule(
             targetLocalDate = targetDate,
             targetLocalTime = targetTime,
-            zoneId = zoneId,
+            zoneId = scheduleZone,
             precheckAtEpochMillis = precheckAtMs,
             finalCheckAtEpochMillis = finalCheckAtMs,
             fireAtEpochMillis = fireAtMs,

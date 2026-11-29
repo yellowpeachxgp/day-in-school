@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.DualEngineReservationPlanner
 import cn.edu.haut.campus.core.campusservices.HautLibrarySeatAuthClient
+import cn.edu.haut.campus.core.campusservices.LibraryBookingSchoolWindow
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import java.time.LocalDate
@@ -169,6 +170,7 @@ class LibraryBookingPlanRepository internal constructor(
         nowEpochMillis: Long = System.currentTimeMillis(),
         expectedIdentity: CampusRepository.BookingSubmissionIdentity? = null
     ): Result<LibraryBookingPlanEntity> = runCatching {
+        val schoolWindow = checkNotNull(LibraryBookingSchoolWindow.forSchool(schoolId)) { "当前学校没有已知的预约窗口" }
         CampusCloudOidcHelper.configurePersistentAuthStorageDir(
             java.io.File(appContext.filesDir, "cloud_auth_provenance")
         )
@@ -244,7 +246,8 @@ class LibraryBookingPlanRepository internal constructor(
             targetDate = targetDate,
             targetTime = parsedTime,
             generation = 1,
-            nowEpochMillis = nowEpochMillis
+            nowEpochMillis = nowEpochMillis,
+            schoolWindow = schoolWindow
         )
         val initialStatus = when {
             schedule.finalCheckInitialStatus == "FINAL_CHECK_LATE_OK" -> "FINAL_CHECK_OK"
@@ -700,7 +703,7 @@ class LibraryBookingPlanRepository internal constructor(
                         executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName,
                         targetLocalDate = targetDateStr,
                         targetLocalTime = formattedTime,
-                        timezoneId = DualEngineReservationPlanner.HAUT_ZONE.id,
+                        timezoneId = schedule.zoneId.id,
                         precheckAtEpochMillis = schedule.precheckAtEpochMillis,
                         finalCheckAtEpochMillis = schedule.finalCheckAtEpochMillis,
                         fireAtEpochMillis = schedule.fireAtEpochMillis,
@@ -747,7 +750,7 @@ class LibraryBookingPlanRepository internal constructor(
             executionMode = executionMode.wireName,
             targetLocalDate = targetDateStr,
             targetLocalTime = DualEngineReservationPlanner.formatLocalTimeHms(parsedTime),
-            timezoneId = DualEngineReservationPlanner.HAUT_ZONE.id,
+            timezoneId = schedule.zoneId.id,
             precheckAtEpochMillis = schedule.precheckAtEpochMillis,
             finalCheckAtEpochMillis = schedule.finalCheckAtEpochMillis,
             fireAtEpochMillis = schedule.fireAtEpochMillis,

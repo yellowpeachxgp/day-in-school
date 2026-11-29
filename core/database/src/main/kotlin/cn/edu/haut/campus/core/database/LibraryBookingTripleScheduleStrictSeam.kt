@@ -2,6 +2,7 @@ package cn.edu.haut.campus.core.database
 
 import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.DualEngineReservationPlanner
+import cn.edu.haut.campus.core.campusservices.LibraryBookingSchoolWindow
 import cn.edu.haut.campus.core.campusservices.LibraryBookingStageGateEvaluation
 import cn.edu.haut.campus.core.campusservices.LibraryBookingTripleScheduleFacts
 import cn.edu.haut.campus.core.campusservices.LibraryBookingTripleSchedulePolicy
@@ -18,11 +19,13 @@ import java.time.ZonedDateTime
  */
 internal object LibraryBookingTripleScheduleStrictSeam {
     fun factsOrNull(plan: LibraryBookingPlanEntity): LibraryBookingTripleScheduleFacts? {
+        val schoolWindow = LibraryBookingSchoolWindow.forSchool(plan.schoolId) ?: return null
         val date = runCatching { LocalDate.parse(plan.targetLocalDate) }.getOrNull() ?: return null
         val time = runCatching {
             DualEngineReservationPlanner.parseTargetLocalTime(plan.targetLocalTime)
         }.getOrNull() ?: return null
         val zone = runCatching { ZoneId.of(plan.timezoneId) }.getOrNull() ?: return null
+        if (zone != schoolWindow.zoneId) return null
         if (plan.fireAtEpochMillis <= 0L) return null
         val executionMode = when (plan.executionMode) {
             BookingExecutionMode.LOCAL_DEVICE.wireName,
@@ -43,9 +46,10 @@ internal object LibraryBookingTripleScheduleStrictSeam {
             val originalFireExpiry = LibraryBookingTripleSchedulePolicy.expiresAtEpochMillis(
                 targetLocalDate = date,
                 timezoneId = zone,
-                fireAtEpochMillis = targetFireAt
+                fireAtEpochMillis = targetFireAt,
+                schoolWindow = schoolWindow
             )
-            val schoolWindowEnd = LibraryBookingTripleSchedulePolicy.schoolWindowEndAtEpochMillis(date, zone)
+            val schoolWindowEnd = LibraryBookingTripleSchedulePolicy.schoolWindowEndAtEpochMillis(date, zone, schoolWindow)
             if (plan.fireAtEpochMillis <= originalFireExpiry || plan.fireAtEpochMillis >= schoolWindowEnd) {
                 return null
             }
@@ -55,7 +59,8 @@ internal object LibraryBookingTripleScheduleStrictSeam {
             targetLocalDate = date,
             targetLocalTime = time,
             timezoneId = zone,
-            fireAtEpochMillis = plan.fireAtEpochMillis
+            fireAtEpochMillis = plan.fireAtEpochMillis,
+            schoolWindow = schoolWindow
         )
     }
 

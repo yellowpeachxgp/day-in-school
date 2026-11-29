@@ -12,7 +12,6 @@ import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionExpiredException
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
-import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
@@ -112,6 +111,7 @@ class LibraryBookingExecutionEngine internal constructor(
         runtimePort.requireActiveSession()
         val current = cloudAndParcelDao.getLibraryBookingPlanById(planId)
             ?: throw IllegalArgumentException("未找到预约计划 $planId")
+        check(current.schoolId == environment.accountProfile.schoolId) { "预约计划与当前学校不匹配" }
         if ((expectedPlanGeneration != null && current.generation != expectedPlanGeneration) ||
             (expectedFireAtEpochMillis != null && current.fireAtEpochMillis != expectedFireAtEpochMillis) ||
             (expectedExecutionMode != null && current.executionMode != expectedExecutionMode)
@@ -690,23 +690,20 @@ class LibraryBookingExecutionEngine internal constructor(
                     current.remainingDays > 1 &&
                     latestInDb.status !in setOf("CANCELLED", "NEEDS_RECONFIRMATION")
                 ) {
-                    val nextDate = runCatching { LocalDate.parse(current.targetLocalDate).plusDays(1) }
-                        .getOrElse { LocalDate.now(DualEngineReservationPlanner.HAUT_ZONE).plusDays(1) }
-                    val parsedTime = runCatching { DualEngineReservationPlanner.parseTargetLocalTime(current.targetLocalTime) }
-                        .getOrNull()
+                        val facts = checkNotNull(LibraryBookingTripleScheduleStrictSeam.factsOrNull(current))
+                        val nextDate = facts.targetLocalDate.plusDays(1)
                     val nextGen = latestInDb.generation + 1
                     val nextRem = (current.remainingDays - 1).coerceAtLeast(1)
-                    val nextSchedule = parsedTime?.let { validTargetTime ->
-                        runCatching {
+                        val nextSchedule = runCatching {
                             DualEngineReservationPlanner.computeSchedule(
                                 planId = current.id,
                                 targetDate = nextDate,
-                                targetTime = validTargetTime,
+                                targetTime = facts.targetLocalTime,
                                 generation = nextGen,
-                                nowEpochMillis = nowEpochMillis
+                                nowEpochMillis = nowEpochMillis,
+                                schoolWindow = facts.schoolWindow
                             )
                         }.getOrNull()
-                    }
                     if (nextSchedule != null) {
                         val dayArchiveId = "${current.id}_d_${current.targetLocalDate.replace("-", "")}"
                         cloudAndParcelDao.upsertLibraryBookingPlan(
@@ -993,6 +990,7 @@ class LibraryBookingExecutionEngine internal constructor(
                 // 先过同一 FIRE 窗口门禁。仍在窗口内的迟到任务立即补排，超过 expiresAt 的
                 // 任务原子落 EXPIRED，绝不靠开机/升级恢复补写过期学校请求。
                 if (belongsToActiveAccount &&
+                    plan.schoolId == environment.accountProfile.schoolId &&
                     plan.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName &&
                     plan.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
                 ) {
