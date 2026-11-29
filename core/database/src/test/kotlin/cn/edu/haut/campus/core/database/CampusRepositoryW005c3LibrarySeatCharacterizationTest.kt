@@ -4,6 +4,7 @@ import android.content.Intent
 import android.security.keystore.KeyGenParameterSpec
 import android.webkit.CookieManager
 import androidx.datastore.preferences.core.edit
+import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.LibraryRegionSeatsSnapshot
 import cn.edu.haut.campus.core.campusservices.HautLibrarySeatAuthClient
 import cn.edu.haut.campus.core.campusservices.LibrarySeatActionType
@@ -16,6 +17,7 @@ import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionVault
 import cn.edu.haut.campus.core.campusservices.LibrarySeatUserInfo
 import cn.edu.haut.campus.core.campusservices.LibraryStudyRegionItem
 import cn.edu.haut.campus.core.campusservices.OfficialServiceRoutePolicy
+import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -249,23 +251,104 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         val second = subjectSnapshot("fixture-student-b")
         val transport = SeatFixtureTransport(first, second)
         seats.readTransportForTest = transport
-        seats.saveLibrarySeatCredentialsAndLogin(first.userInfo.userNo, "合成读取夹具")
+        val cloud = plans.librarySeatPageCloudScopes.first()
+        val dao = fixture.database.cloudAndParcelDao()
+        val planA = storedPagePlan("合成预约甲", first.userInfo.userNo)
+        val planB = storedPagePlan("合成预约乙", second.userInfo.userNo)
+        dao.upsertLibraryBookingPlan(planA)
+        dao.upsertLibraryBookingPlan(planB)
+        assertTrue(seats.saveLibrarySeatCredentialsAndLogin(first.userInfo.userNo, "合成读取夹具") is LibrarySeatSessionState.Authenticated)
         val originalOwner = checkNotNull(seats.sessionOwners.first())
-        assertTrue(checkNotNull(plans.observeLibrarySeatPagePlans(originalOwner).first()).plans.isEmpty())
+        assertEquals(listOf(planA.id), plans.observeLibrarySeatPagePlans(originalOwner, cloud).first()?.plans?.map { it.id })
 
         transport.rejectNext = true
         assertTrue(seats.saveLibrarySeatCredentialsAndLogin(second.userInfo.userNo, "合成读取夹具") is LibrarySeatSessionState.AuthError)
-        val boundOwner = checkNotNull(seats.sessionOwners.first())
-        assertNull(plans.observeLibrarySeatPagePlans(originalOwner).first())
-        assertTrue(checkNotNull(plans.observeLibrarySeatPagePlans(boundOwner).first()).plans.isEmpty())
+        val pendingOwner = checkNotNull(seats.sessionOwners.first())
+        assertEquals(second.userInfo.userNo, pendingOwner.studentNo)
+        assertNull(seats.confirmedSessionOwners.value)
+        assertNull(plans.observeLibrarySeatPagePlans(originalOwner, cloud).first())
+        assertNull(plans.observeLibrarySeatPagePlans(pendingOwner, cloud).first())
+        assertEquals(setOf(planA.id, planB.id), dao.getLibraryBookingPlansSnapshot().map { it.id }.toSet())
 
-        seats.saveLibrarySeatCredentialsAndLogin(first.userInfo.userNo, "合成读取夹具")
+        transport.rejectNext = false
+        assertTrue(seats.ensureLibrarySeatSession() is LibrarySeatSessionState.Authenticated)
+        assertEquals(listOf(planB.id), plans.observeLibrarySeatPagePlans(pendingOwner, cloud).first()?.plans?.map { it.id })
+        assertTrue(seats.saveLibrarySeatCredentialsAndLogin(first.userInfo.userNo, "合成读取夹具") is LibrarySeatSessionState.Authenticated)
         val restoredOwner = checkNotNull(seats.sessionOwners.first())
         assertEquals(originalOwner.studentNo, restoredOwner.studentNo)
-        assertNull(plans.observeLibrarySeatPagePlans(originalOwner).first())
-        assertNull(plans.observeLibrarySeatPagePlans(restoredOwner.copy(sessionGeneration = restoredOwner.sessionGeneration + 1)).first())
-        assertTrue(checkNotNull(plans.observeLibrarySeatPagePlans(restoredOwner).first()).plans.isEmpty())
+        assertNull(plans.observeLibrarySeatPagePlans(originalOwner, cloud).first())
+        val wrongGeneration = restoredOwner.copy(sessionGeneration = restoredOwner.sessionGeneration + 1)
+        assertNull(plans.observeLibrarySeatPagePlans(wrongGeneration, cloud).first())
+        assertEquals(listOf(planA.id), plans.observeLibrarySeatPagePlans(restoredOwner, cloud).first()?.plans?.map { it.id })
     }
+
+    @Test
+    fun seatPageCloudProjectionUsesLiveGenerationAndFiltersOldPlansAfterSwitchAndLogout() = runBlocking {
+        val seats = repo.librarySeatRepository
+        val plans = repo.libraryBookingPlanRepository
+        val dao = fixture.database.cloudAndParcelDao()
+        val school = subjectSnapshot("fixture-student-a")
+        seats.readTransportForTest = SeatFixtureTransport(school, subjectSnapshot("fixture-student-b"))
+        assertTrue(seats.saveLibrarySeatCredentialsAndLogin(school.userInfo.userNo, "合成读取夹具") is LibrarySeatSessionState.Authenticated)
+        val owner = checkNotNull(seats.confirmedSessionOwners.value)
+        val local = storedPagePlan("合成本地提醒", owner.studentNo)
+        val cloudA = storedPagePlan("合成云端甲", owner.studentNo, "fixture-cloud-a")
+        val cloudB = storedPagePlan("合成云端乙", owner.studentNo, "fixture-cloud-b")
+        repo.cloudHttpTransportForTest = { _, _, _, _, _ -> error("合成场景不触发远端请求") }
+        suspend fun bind(cloudUser: String) {
+            repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(XpeachCloudAccountProfile(
+                cloudUserId = cloudUser, ssoIssuer = "合成发行方", ssoSubject = "$cloudUser-合成主体",
+                displayName = "合成云用户", peachBalanceMicropeach = 0, holdSupported = false,
+                accessToken = "", refreshToken = "", linkedAtEpochMillis = 0
+            ))
+        }
+        suspend fun visible(scope: LibrarySeatCloudScope) =
+            plans.observeLibrarySeatPagePlans(owner, scope).first()?.plans?.map { it.id }?.toSet()
+
+        dao.upsertLibraryBookingPlan(local)
+        dao.upsertLibraryBookingPlan(cloudA)
+        bind(checkNotNull(cloudA.ownerCloudUserId))
+        val oldCloud = plans.librarySeatPageCloudScopes.first()
+        assertEquals(setOf(local.id, cloudA.id), visible(oldCloud))
+
+        // 先提交计划行，旧会话看不到另一云主体的行。
+        dao.upsertLibraryBookingPlan(cloudB)
+        assertEquals(setOf(local.id, cloudA.id), visible(oldCloud))
+        bind(checkNotNull(cloudB.ownerCloudUserId))
+        val currentCloud = plans.librarySeatPageCloudScopes.first()
+        assertNull(visible(oldCloud))
+        assertEquals(setOf(local.id, cloudB.id), visible(currentCloud))
+
+        // 先推进同账号新会话世代，再读取仍带旧诊断的其他归属行。
+        bind(checkNotNull(cloudB.ownerCloudUserId))
+        val relogin = plans.librarySeatPageCloudScopes.first()
+        assertTrue(relogin.generation > currentCloud.generation)
+        assertNull(visible(currentCloud))
+        assertEquals(setOf(local.id, cloudB.id), visible(relogin))
+
+        val otherSubject = checkNotNull(relogin.session).copy(ssoSubject = "合成旧主体")
+        assertNull(visible(relogin.copy(session = otherSubject)))
+        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        val signedOut = plans.librarySeatPageCloudScopes.first()
+        assertTrue(signedOut.generation > relogin.generation)
+        assertNull(signedOut.session)
+        assertNull(visible(relogin))
+        assertEquals(setOf(local.id), visible(signedOut))
+        assertEquals(setOf(local.id, cloudA.id, cloudB.id), dao.getLibraryBookingPlansSnapshot().map { it.id }.toSet())
+    }
+
+    private fun storedPagePlan(id: String, student: String, cloud: String? = null) = LibraryBookingPlanEntity(
+        id = id, schoolId = fixture.profile.schoolId,
+        executionMode = if (cloud == null) BookingExecutionMode.MANUAL_REMINDER.wireName else BookingExecutionMode.CLOUD_HOSTED.wireName,
+        targetLocalDate = "2041-07-01", targetLocalTime = "07:00", timezoneId = "Asia/Shanghai",
+        precheckAtEpochMillis = 0, finalCheckAtEpochMillis = 0, fireAtEpochMillis = 0,
+        precheckStatus = "PENDING", finalCheckStatus = "PENDING", fireStatus = "CONFIRMED",
+        preferredAreaName = "合成阅览区", preferredSeatLabel = "合成座位", allowAlternativeSeat = false,
+        cloudJobId = null, externalBookingId = null, evidenceSha256 = null, priceMicropeach = 0,
+        paymentState = "NOT_REQUIRED", status = "CONFIRMED", stateVersion = 1, generation = 1,
+        lastDiagnosticMessage = "合成历史诊断", createdAtEpochMillis = 0, updatedAtEpochMillis = 0,
+        ownerCloudUserId = cloud, ownerStudentId = student
+    )
 
     @Test
     fun failedStudentSwitchDropsOldNativeReadsAndOpensCredentialFreeOfficialPages() = runBlocking {

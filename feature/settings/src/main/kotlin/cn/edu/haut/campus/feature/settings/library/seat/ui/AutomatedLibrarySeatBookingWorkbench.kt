@@ -327,7 +327,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             title = { Text("指定已知座位") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("填写学校显示的自习室名称和座位名称，最多 3 个，按首选、备选排序。到点自动核验并尝试预约。")
+                    Text("填写学校显示的自习室和座位名称，最多 3 个，按首选、备选排序。收到提醒后到学校官方页面手动预约。")
                     OutlinedTextField(value = knownArea, onValueChange = { knownArea = it },
                         label = { Text("自习室名称") }, singleLine = true)
                     OutlinedTextField(value = knownSeats, onValueChange = { knownSeats = it },
@@ -520,7 +520,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             Text("今天、明天会随日期更新并重新查询；指定日期保持固定。跨日后请核实座位并重新确认。", style = MaterialTheme.typography.labelSmall)
 
             Text(
-                text = "抢座时间（已选 $targetTimeText）",
+                text = "提醒时间（已选 $targetTimeText）",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp)
@@ -647,7 +647,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             }
             if (selectedRepeatDays > 1) {
                 Text(
-                    text = "已开启连续 $selectedRepeatDays 天抢座：$targetDate 至 ${targetDate.plusDays((selectedRepeatDays - 1).toLong())}，每天 $targetTimeText 自动执行。",
+                    text = "${targetDate} 至 ${targetDate.plusDays((selectedRepeatDays - 1).toLong())}，每天 $targetTimeText 提醒你到学校官方页面手动预约。",
                     style = MaterialTheme.typography.labelSmall,
                     color = XPeachTheme.readablePrimary,
                     modifier = Modifier.padding(top = 4.dp)
@@ -678,7 +678,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             }
 
             Text(
-                "先选座位，再到点自动预约。目录仅提供座位名称，不代表 $targetDate 的空闲情况。",
+                "选好座位后按时提醒。目录仅提供座位名称，不代表 $targetDate 的空闲情况。",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 8.dp)
             )
@@ -861,7 +861,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                     )
                     Text(
                         text = if (selectedRegion != null) {
-                            "${selectedRegion?.regionName} · 首选被占时自动顺延备选座位"
+                            "${selectedRegion?.regionName} · 官方页面可按此顺序检查备选座位"
                         } else {
                             "请先在上方选择自习室"
                         },
@@ -1204,11 +1204,11 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             if (showPermissionActivationDialog) {
                 XPeachAlertDialog(
                     onDismissRequest = { showPermissionActivationDialog = false },
-                    title = { Text("开启本机定时抢座权限") },
+                    title = { Text("开启本机预约提醒权限") },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "为确保息屏状态下准时唤醒抢座，建议开启以下权限：",
+                                text = "开启以下权限可在息屏时收到预约提醒。",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             if (!permissionSnapshot.exactAlarmAllowed) {
@@ -1235,7 +1235,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text("3. 开启抢座结果通知")
+                                    Text("3. 开启预约提醒通知")
                                 }
                             }
                         }
@@ -1248,7 +1248,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                             },
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("继续开启定时抢座")
+                            Text("继续开启定时提醒")
                         }
                     },
                     dismissButton = {
@@ -1319,7 +1319,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                             "ARMED", "PRECHECK_OK", "FINAL_CHECK_OK" ->
                                 if (plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) "云端排队" else "等待提醒"
                             "EXECUTING" -> "正在执行"
-                            "CONFIRMED" -> "抢座成功"
+                            "CONFIRMED" -> "预约已确认"
                             "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> "委托已停·预约已成"
                             "SCHOOL_CANCELLED" -> "已退座释放"
                             "CANCEL_RESULT_UNKNOWN" -> "退座待核对"
@@ -1333,12 +1333,12 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                             else -> "状态待核实"
                         }
                         val friendlyMode = when (plan.executionMode) {
-                            "CLOUD_HOSTED" -> "云端抢座"
+                            "CLOUD_HOSTED" -> "既有云端计划"
                             "NOTIFICATION_ONLY", "MANUAL_REMINDER" -> "到点提醒"
                             else -> "本机预约提醒"
                         }
                         val cleanAreaName = plan.preferredAreaName.cleanNullLiteral("图书馆自习区")
-                        val cleanSeatLabel = plan.preferredSeatLabel.cleanNullLiteral("自动优选")
+                        val cleanSeatLabel = plan.preferredSeatLabel.cleanNullLiteral("未指定")
                         val cleanDiag = plan.lastDiagnosticMessage.cleanNullableLiteral() ?: "等待预约时间"
                         val repeatBadge = if (plan.repeatDays > 1 && plan.remainingDays > 0) {
                             " · 连续${plan.repeatDays}天(剩${plan.remainingDays}天)"

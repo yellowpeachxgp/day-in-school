@@ -133,24 +133,33 @@ class LibraryBookingPlanRepository internal constructor(
             }
         }
 
-    /** 预约页每次换绑重新查询。只有相同身份下的空列表才代表当前没有计划。 */
+    val librarySeatPageCloudScopes: Flow<LibrarySeatCloudScope>
+        get() = cloudIdentityRepository.librarySeatPageCloudScopes
+
+    /** 流只通知重新查询。计划与云绑定在同一所有权屏障内读出。 */
     fun observeLibrarySeatPagePlans(
-        expectedOwner: LibrarySeatSessionOwner?
+        expectedOwner: LibrarySeatSessionOwner?,
+        expectedCloud: LibrarySeatCloudScope
     ): Flow<LibrarySeatPagePlans?> = combine(
         cloudAndParcelDao.observeLibraryBookingPlans(),
         cloudAndParcelDao.observeCloudIdentityBinding()
-    ) { plans, binding ->
-        if (binding != null && binding.profileId != profileId) return@combine null
+    ) { _, _ ->
         withBookingOwner { current ->
             val studentId = expectedOwner?.studentNo.orEmpty()
             if (current == null || current.studentId != studentId ||
                 current.credentialAccountId != expectedOwner?.credentialAccountId ||
+                expectedCloud != LibrarySeatCloudScope(current.profileId, current.cloudGeneration, current.cloudSession) ||
                 (expectedOwner != null && (expectedOwner.profileId != profileId ||
-                    expectedOwner.schoolId != schoolId || expectedOwner.sessionGeneration != current.sessionGeneration))
+                    expectedOwner.schoolId != schoolId || expectedOwner.sessionGeneration != current.sessionGeneration ||
+                    !cloudIdentityRepository.isLibrarySeatPageSchoolOwnerConfirmed(expectedOwner)))
             ) return@withBookingOwner null
-            val visible = plans.filter { plan ->
-                plan.schoolId == schoolId && plan.ownerStudentId?.trim().orEmpty() == studentId &&
-                    cloudIdentityRepository.isBookingPlanVisibleToIdentity(plan, binding?.cloudUserId, studentId)
+            val binding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
+            val session = current.cloudSession
+            if (binding?.profileId != session?.profileId || binding?.cloudUserId != session?.cloudUserId ||
+                binding?.ssoSubject != session?.ssoSubject
+            ) return@withBookingOwner null
+            val visible = cloudAndParcelDao.getLibraryBookingPlansSnapshot().filter { plan ->
+                current.owns(plan, schoolId)
             }
             LibrarySeatPagePlans(visible, binding)
         }
@@ -797,3 +806,12 @@ class LibrarySeatPagePlans(
     val plans: List<LibraryBookingPlanEntity>,
     val cloudBinding: CloudIdentityBindingEntity?
 )
+
+/** 云端解绑后也携带世代，避免将两次未绑定状态混为一次会话。 */
+data class LibrarySeatCloudScope(
+    val profileId: String,
+    val generation: Long,
+    val session: CampusRepository.CloudIdentitySessionSnapshot?
+) {
+    override fun toString(): String = "LibrarySeatCloudScope(generation=$generation)"
+}

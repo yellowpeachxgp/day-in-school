@@ -7,10 +7,14 @@ import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.CloudSyncSnapshotResult
 import cn.edu.haut.campus.core.campusservices.CloudTokenSecureVault
+import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionOwner
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -128,6 +132,19 @@ class CloudIdentityRepository internal constructor(
     private suspend fun readCloudIdentityGeneration(): Long =
         preferences.data.first()[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
 
+    /** 预约页监听绑定和世代变更，锁内现读已提交的身份。解绑也保留可比较的世代。 */
+    internal val librarySeatPageCloudScopes: Flow<LibrarySeatCloudScope> = combine(
+        preferences.data.map { it[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L }.distinctUntilChanged(),
+        cloudIdentityBindingFlow
+    ) { _, _ ->
+        bookingPlanStateMutex.withLock {
+            cloudIdentityMutex.withLock {
+                val generation = readCloudIdentityGeneration()
+                LibrarySeatCloudScope(profileId, generation, snapshotCloudIdentitySessionLocked(generation))
+            }
+        }
+    }.distinctUntilChanged()
+
     /** 必须在 cloudIdentityMutex 内调用：世代严格单调递增，同账号重新登录也推进世代。 */
     internal suspend fun bumpCloudIdentityGenerationLocked(
         cloudUserId: String?,
@@ -155,14 +172,12 @@ class CloudIdentityRepository internal constructor(
 
     private suspend fun snapshotCloudIdentitySessionLocked(generation: Long): CampusRepository.CloudIdentitySessionSnapshot? {
         val binding = cloudAndParcelDao.getCloudIdentityBindingSnapshot() ?: return null
-        val prefsSnap = preferencesFlow.first()
+        val cloudBase = preferences.data.first()[CampusRepositoryPrefKeys.CLOUD_API_BASE_URL]
         return CampusRepository.CloudIdentitySessionSnapshot(
             profileId = binding.profileId,
             cloudUserId = binding.cloudUserId,
             generation = generation,
-            apiBaseUrl = NetworkProxyConfig.normalizeCloudApiBaseUrl(
-                prefsSnap.networkProxyConfig.customCloudApiBaseUrl
-            ),
+            apiBaseUrl = NetworkProxyConfig.normalizeCloudApiBaseUrl(cloudBase),
             ssoSubject = binding.ssoSubject
         )
     }
@@ -685,6 +700,10 @@ class CloudIdentityRepository internal constructor(
             block(owner)
         }
     }
+
+    /** 调用者持有预约所有权锁。仅已通过校方学号核验的凭据能读取预约页。 */
+    internal fun isLibrarySeatPageSchoolOwnerConfirmed(owner: LibrarySeatSessionOwner): Boolean =
+        librarySeatRepository.confirmedSessionOwners.value == owner
 
     internal suspend fun buildDelegatedCredentialBundle(): Pair<String?, String?> =
         academicCredentialMutex.withLock {

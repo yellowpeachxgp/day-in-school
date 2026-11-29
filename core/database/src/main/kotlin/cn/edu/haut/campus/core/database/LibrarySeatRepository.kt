@@ -19,6 +19,8 @@ import cn.edu.haut.campus.core.model.AcademicTermResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
@@ -82,6 +84,10 @@ class LibrarySeatRepository internal constructor(
 
     /** 与学号换绑、擦除和缓存提交共同由教务凭据锁保护。 */
     private var sessionRevision = 0L
+    private val confirmedOwner = MutableStateFlow<LibrarySeatSessionOwner?>(null)
+
+    /** 凭据仅是输入。当前进程核对校方实际返回的学号后才发布会话归属。 */
+    val confirmedSessionOwners = confirmedOwner.asStateFlow()
 
     @Volatile
     internal var readTransportForTest: LibrarySeatReadTransport? = null
@@ -169,6 +175,7 @@ class LibrarySeatRepository internal constructor(
     /** 凭据换绑和擦除在持有教务凭据锁时只撤回本 Profile 的图书馆缓存。 */
     internal fun revokeLibrarySeatSessionLocked() {
         sessionRevision++
+        confirmedOwner.value = null
         librarySeatSessionVault.clear()
     }
 
@@ -199,7 +206,10 @@ class LibrarySeatRepository internal constructor(
 
     private suspend fun discardCache(request: SeatRequest) {
         withCredential { current, _ ->
-            if (request == current) librarySeatSessionVault.clear()
+            if (request == current) {
+                confirmedOwner.value = null
+                librarySeatSessionVault.clear()
+            }
         }
     }
 
@@ -211,12 +221,17 @@ class LibrarySeatRepository internal constructor(
             when {
                 current != request -> identityChanged()
                 snapshot.userInfo.userNo.trim() != request.owner.studentNo -> {
+                    confirmedOwner.value = null
                     librarySeatSessionVault.clear()
                     LibrarySeatSessionState.AuthError("图书馆返回的学号与当前绑定不一致")
                 }
-                snapshot.rawToken.isBlank() -> LibrarySeatSessionState.AuthError("无法核验图书馆登录状态")
+                snapshot.rawToken.isBlank() -> {
+                    confirmedOwner.value = null
+                    LibrarySeatSessionState.AuthError("无法核验图书馆登录状态")
+                }
                 else -> LibrarySeatSessionState.Authenticated(snapshot.copy(owner = request.owner).also {
                     librarySeatSessionVault.saveSnapshot(it)
+                    confirmedOwner.value = request.owner
                 })
             }
         } ?: identityChanged()
@@ -258,6 +273,9 @@ class LibrarySeatRepository internal constructor(
                 onSuccess = { acceptSession(request, it) },
                 onFailure = { error ->
                     if (error is CancellationException) throw error
+                    withCredential { current, _ ->
+                        if (current == request) confirmedOwner.value = null
+                    }
                     val authError = error as? LibrarySeatAuthException
                     LibrarySeatSessionState.AuthError(
                         message = authError?.message ?: "图书馆登录未完成，请核对当前学校账号",
@@ -267,7 +285,7 @@ class LibrarySeatRepository internal constructor(
             )
         }
 
-    /** 先提交学号换绑并撤回旧缓存，再为已提交的新凭据建立只读会话。 */
+    /** 保存待验证的凭据并撤回旧缓存。校方学号核验成功后才建立只读会话。 */
     suspend fun saveLibrarySeatCredentialsAndLogin(
         studentId: String,
         passwordPlain: String

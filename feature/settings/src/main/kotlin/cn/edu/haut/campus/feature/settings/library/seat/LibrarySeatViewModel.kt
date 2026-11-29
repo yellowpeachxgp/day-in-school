@@ -17,11 +17,11 @@ import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
 import cn.edu.haut.campus.feature.settings.library.seat.state.BookingSubmissionIdentity
-import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatLoginResult
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatPlanScope
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatPlanSnapshot
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiAction
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiState
+import cn.edu.haut.campus.feature.settings.library.seat.state.verifiedSchoolOwner
 import cn.edu.haut.campus.feature.settings.state.ProfileSessionScopedViewModel
 import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -45,18 +45,24 @@ class LibrarySeatViewModel(
     val uiState: StateFlow<LibrarySeatUiState> = mutableUiState.asStateFlow()
 
     init {
+        val seats = repository.librarySeatRepository
+        val plans = repository.libraryBookingPlanRepository
         val scopes = combine(
-            repository.librarySeatRepository.sessionOwners,
+            seats.sessionOwners,
             repository.campusServicesRepository.preferencesFlow,
-        ) { owner, prefs -> LibrarySeatPlanScope.from(owner, prefs) }.distinctUntilChanged()
-        launchSessionCollect(scopes.flatMapLatest { scope ->
+            plans.librarySeatPageCloudScopes
+        ) { owner, prefs, cloud -> LibrarySeatPlanScope.from(owner, prefs, cloud) }.distinctUntilChanged()
+        val scopesWithConfirmation = combine(scopes, seats.confirmedSessionOwners) { scope, confirmed ->
+            scope to (scope != null && (scope.schoolOwner == null || scope.schoolOwner == confirmed))
+        }.distinctUntilChanged()
+        launchSessionCollect(scopesWithConfirmation.flatMapLatest { (scope, schoolConfirmed) ->
             flow {
                 emit(LibrarySeatUiState(planScope = scope))
-                if (scope != null) {
-                    repository.libraryBookingPlanRepository.observeLibrarySeatPagePlans(scope.schoolOwner).collect { plans ->
+                if (scope != null && schoolConfirmed) {
+                    plans.observeLibrarySeatPagePlans(scope.schoolOwner, scope.cloud).collect { snapshot ->
                         emit(LibrarySeatUiState(
                             planScope = scope,
-                            planSnapshot = plans?.let { LibrarySeatPlanSnapshot(scope, it) }
+                            planSnapshot = snapshot?.let { LibrarySeatPlanSnapshot(scope, it) }
                         ))
                     }
                 }
@@ -72,19 +78,18 @@ class LibrarySeatViewModel(
     override suspend fun ensureLibrarySeatSession(forceRefresh: Boolean): LibrarySeatSessionState = repository.librarySeatRepository.ensureLibrarySeatSession(forceRefresh)
     override suspend fun executeLibrarySeatAction(action: LibrarySeatActionType, bookingId: Long?): Result<LibrarySeatActionOutcome> =
         repository.librarySeatRepository.executeLibrarySeatAction(action, bookingId)
-    override suspend fun saveLibrarySeatCredentialsAndLogin(studentId: String, passwordPlain: String): LibrarySeatLoginResult {
+    override suspend fun saveLibrarySeatCredentialsAndLogin(studentId: String, passwordPlain: String): LibrarySeatSessionState {
         val seats = repository.librarySeatRepository
-        val previousOwner = seats.sessionOwners.first()
         val session = seats.saveLibrarySeatCredentialsAndLogin(studentId, passwordPlain)
-        val authenticatedOwner = (session as? LibrarySeatSessionState.Authenticated)?.snapshot?.owner
-        val confirmedOwner = seats.sessionOwners.first()?.takeIf { owner ->
-            isSessionValidForEmission() &&
-                owner.profileId == repository.profileId && owner.schoolId == repository.schoolId &&
-                owner.sessionGeneration == repository.sessionGeneration && owner.studentNo == studentId.trim() &&
-                owner.credentialAccountId != previousOwner?.credentialAccountId &&
-                (session !is LibrarySeatSessionState.Authenticated || owner == authenticatedOwner)
-        }
-        return LibrarySeatLoginResult(confirmedOwner, session)
+        if (session !is LibrarySeatSessionState.Authenticated) return session
+        val owner = session.verifiedSchoolOwner()
+        if (owner == null || owner.studentNo != studentId.trim() ||
+            owner.profileId != repository.profileId || owner.schoolId != repository.schoolId ||
+            owner.sessionGeneration != repository.sessionGeneration ||
+            owner != seats.sessionOwners.first() || owner != seats.confirmedSessionOwners.value ||
+            !isSessionValidForEmission()
+        ) return LibrarySeatSessionState.AuthError("学校账号已切换，请重新核验")
+        return session
     }
     override suspend fun snapshotBookingSubmissionIdentity(): BookingSubmissionIdentity = repository.libraryBookingPlanRepository.snapshotBookingSubmissionIdentity()
     override suspend fun createDualEngineBookingPlan(
