@@ -1,15 +1,19 @@
 package cn.edu.haut.campus.feature.grades
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import cn.edu.haut.campus.feature.grades.preview.GradesPreviewFixtures
 import cn.edu.haut.campus.feature.grades.preview.GradesPreviewHarness
 import cn.edu.haut.campus.feature.grades.state.GradesScreenStatus
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.time.Duration
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
 
 /** Grades 全状态矩阵截图；golden 只允许在 devbox Linux 录制。 */
 @RunWith(RobolectricTestRunner::class)
@@ -19,8 +23,23 @@ class GradesScreenRoborazziTest {
 
     @Test
     fun loadingGolden() {
-        captureRoboImage {
-            GradesPreviewHarness(GradesPreviewFixtures.stateFor(GradesScreenStatus.LOADING))
+        val wasPaused = ShadowChoreographer.isPaused()
+        val originalFrameDelay = ShadowChoreographer.getFrameDelay()
+        try {
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            ShadowChoreographer.setPaused(false)
+            captureRoboImage {
+                GradesPreviewHarness(GradesPreviewFixtures.stateFor(GradesScreenStatus.LOADING))
+                LaunchedEffect(Unit) {
+                    // 推进到加载进度弧可见的帧，再暂停后续帧以完成比对。
+                    withFrameNanos { }
+                    repeat(10) { withFrameNanos { } }
+                    ShadowChoreographer.setPaused(true)
+                }
+            }
+        } finally {
+            ShadowChoreographer.setFrameDelay(originalFrameDelay)
+            ShadowChoreographer.setPaused(wasPaused)
         }
     }
 
