@@ -1,19 +1,30 @@
-package cn.edu.haut.campus.core.guide.android
+package cn.edu.haut.campus.core.guide
 
-import cn.edu.haut.campus.core.guide.GuidePersistenceException
-import cn.edu.haut.campus.core.guide.GuideProgressCodec
-import cn.edu.haut.campus.core.guide.ProcedureRunSnapshot
+import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.model.json.JsonValue
 import java.time.Instant
 import java.time.format.DateTimeParseException
 
 /** 材料记录绑定到基础快照的完整摘要，包含该次写入的身份、定义、版本与修订。 */
-internal object ProcedureMaterialProgressCodec {
+object ProcedureMaterialProgressCodec {
+    const val BASE_MIME_TYPE = "application/dis-guide-progress+json"
+    const val MIME_TYPE = "application/dis-guide-procedure-materials+json"
+    private const val OWNER_PREFIX = "guide-progress/procedure/"
+    private val ownerPattern = Regex(OWNER_PREFIX + "[0-9a-f]{48}")
     private const val SCHEMA = "dis-guide-procedure-materials/v1"
     private const val COMPLETED = "completedMaterials"
     private const val NOTES = "materialNotes"
     private val requiredKeys = setOf("schema", "baseSha256", COMPLETED, NOTES)
+
+    fun ownerId(scope: SchoolAccountScope, packId: String, itemId: String): String =
+        OWNER_PREFIX + Digests.sha256Hex(
+            "procedure", scope.schoolId.value, scope.accountId.value, scope.profileId.value,
+            scope.campusId?.value.orEmpty(), packId, itemId
+        ).take(48)
+
+    fun isProcedureOwner(id: String): Boolean = ownerPattern.matches(id)
 
     fun encode(snapshot: ProcedureRunSnapshot, baseSha256: String): String =
         Json.canonical(JsonValue.Obj(mapOf(
@@ -34,10 +45,29 @@ internal object ProcedureMaterialProgressCodec {
         } catch (_: IllegalArgumentException) {
             null
         }
-        if (fields == null || (COMPLETED !in fields && NOTES !in fields)) throw error
-        val base = GuideProgressCodec.decodeProcedureRun(Json.canonical(JsonValue.Obj(fields - COMPLETED - NOTES)))
+        if (fields == null || !hasInlineMaterials(fields)) throw error
+        val base = decodeInlineBase(fields)
         readOptionalMaterials { attach(base, fields) } ?: base
     }
+
+    /** 导出须保全已存在的材料。目标旧记录损坏时停止导出，避免把降级读取当成修复。 */
+    fun readLegacyInline(text: String): ProcedureRunSnapshot? {
+        val fields = (Json.parse(text) as? JsonValue.Obj)?.fields
+            ?: throw GuidePersistenceException("办事进度记录须为对象")
+        if (!hasInlineMaterials(fields)) return null
+        val base = decodeInlineBase(fields)
+        return try {
+            attach(base, fields)
+        } catch (_: DateTimeParseException) {
+            throw GuidePersistenceException("办事材料完成时间非法")
+        }
+    }
+
+    private fun hasInlineMaterials(fields: Map<String, JsonValue>): Boolean =
+        COMPLETED in fields || NOTES in fields
+
+    private fun decodeInlineBase(fields: Map<String, JsonValue>): ProcedureRunSnapshot =
+        GuideProgressCodec.decodeProcedureRun(Json.canonical(JsonValue.Obj(fields - COMPLETED - NOTES)))
 
     fun read(snapshot: ProcedureRunSnapshot, baseSha256: String, text: String): ProcedureRunSnapshot? =
         readOptionalMaterials {

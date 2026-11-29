@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.guide.GuidePersistenceException
 import cn.edu.haut.campus.core.guide.GuideProgressCodec
 import cn.edu.haut.campus.core.guide.GuideProgressStore
 import cn.edu.haut.campus.core.guide.OpportunityProgressSnapshot
+import cn.edu.haut.campus.core.guide.ProcedureMaterialProgressCodec
 import cn.edu.haut.campus.core.guide.ProcedureRunSnapshot
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
@@ -267,8 +268,8 @@ class VaultGuideProgressStore private constructor(
     companion object {
         private const val KIND_PROCEDURE = "procedure"
         private const val KIND_OPPORTUNITY = "opportunity"
-        internal const val MIME_TYPE = "application/dis-guide-progress+json"
-        internal const val PROCEDURE_MATERIAL_MIME_TYPE = "application/dis-guide-procedure-materials+json"
+        internal const val MIME_TYPE = ProcedureMaterialProgressCodec.BASE_MIME_TYPE
+        internal const val PROCEDURE_MATERIAL_MIME_TYPE = ProcedureMaterialProgressCodec.MIME_TYPE
         private val stores = WeakHashMap<HautDatabase, VaultGuideProgressStore>()
 
         fun forDatabase(database: HautDatabase): VaultGuideProgressStore = synchronized(stores) {
@@ -276,6 +277,7 @@ class VaultGuideProgressStore private constructor(
         }
 
         internal fun ownerId(kind: String, scope: SchoolAccountScope, packId: String, itemId: String): String {
+            if (kind == KIND_PROCEDURE) return ProcedureMaterialProgressCodec.ownerId(scope, packId, itemId)
             val digest = Digests.sha256Hex(
                 kind,
                 scope.schoolId.value,

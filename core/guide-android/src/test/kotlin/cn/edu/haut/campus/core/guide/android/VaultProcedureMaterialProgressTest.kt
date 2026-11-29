@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.database.currentAccountDatabase
 import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.guide.GuideProgressCodec
+import cn.edu.haut.campus.core.guide.ProcedureMaterialProgressCodec
 import cn.edu.haut.campus.core.guide.ProcedureRunSnapshot
 import cn.edu.haut.campus.core.guide.ScheduledStep
 import cn.edu.haut.campus.core.model.AccountId

@@ -31,6 +31,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -123,6 +124,47 @@ class VaultProcedureBackupCompatibilityTest {
     }
 
     @Test
+    fun untouchedInlineProgressExportsDirectlyAndBothV14ReadersRecoverTheirFields() = runBlocking {
+        withProcedureTestDatabase { source ->
+            withProcedureTestDatabase { destination ->
+                val pack = EmbeddedHautProcedurePack.load(RuntimeEnvironment.getApplication(), LocalDate.of(2026, 11, 29))
+                val transfer = requireNotNull(pack.procedureOrNull(itemId)).materials.indexOfFirst { "转诊证明" in it.name }
+                assertTrue(transfer >= 0)
+                val expected = snapshot().copy(
+                    packVersion = pack.version,
+                    artifactSha256 = pack.artifactSha256,
+                    completedMaterials = mapOf(transfer to now),
+                    materialNotes = mapOf(transfer to "旧内联合成转诊备注")
+                )
+                val base = Json.parse(GuideProgressCodec.encodeProcedureRun(expected)) as JsonValue.Obj
+                val index = transfer.toString()
+                val inline = Json.canonical(JsonValue.Obj(base.fields + mapOf(
+                    "completedMaterials" to JsonValue.Obj(mapOf(index to JsonValue.Str(now.toString()))),
+                    "materialNotes" to JsonValue.Obj(mapOf(index to JsonValue.Str("旧内联合成转诊备注")))
+                ))).toByteArray(Charsets.UTF_8)
+                val ref = VaultBlobStore(source).put(
+                    inline, LEGACY_PROGRESS_MIME, scope,
+                    EntityRef(EntityType.PROCEDURE, legacyOwnerId(expected), scope)
+                )
+
+                // 升级后直接走正式全量导出，源库从未通过新版 Guide 保存。
+                val archive = export(source, expectedBlobRows = 2)
+                val original = source.vaultDao().getBlobsSnapshot().single()
+                assertEquals(ref.blobId, original.blobId)
+                assertEquals(ref.sha256, original.sha256)
+                assertArrayEquals(inline, original.content)
+
+                restore(destination, archive)
+                val legacy = readLegacyProcedure(destination, expected)
+                assertEquals(expected.copy(completedMaterials = emptyMap(), materialNotes = emptyMap()), legacy)
+                val store = VaultGuideProgressStore.forDatabase(destination)
+                val recovered = FlowRunner(store).restore(scope, pack, itemId) as GuideRestoreResult.Restored
+                assertEquals(expected, recovered.state.snapshot)
+            }
+        }
+    }
+
+    @Test
     fun mergeRestoreKeepsOldMaterialsOffNewArtifactAndNextWriteRemovesStaleRows() = runBlocking {
         withProcedureTestDatabase { source ->
             withProcedureTestDatabase { destination ->
@@ -188,7 +230,7 @@ class VaultProcedureBackupCompatibilityTest {
         }
 
     private suspend fun restore(database: HautDatabase, archive: ByteArray, mode: RestoreMode = RestoreMode.REPLACE) {
-        // VaultBackupService 和 Room v14 表目录与 32cc8e38 旧基线相同。
+        // 旧端使用的恢复入口与 Room v14 表目录保持原样。
         withBackupService(database) { service ->
             val phrase = testPhrase()
             val preview = try {
