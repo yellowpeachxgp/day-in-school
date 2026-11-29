@@ -8,6 +8,7 @@ import cn.edu.haut.campus.core.ai.AiSendPreview
 import cn.edu.haut.campus.core.ai.AiSettings
 import cn.edu.haut.campus.core.ai.AiMessageRole
 import cn.edu.haut.campus.core.ai.RedactionKind
+import cn.edu.haut.campus.core.knowledge.ArchiveCommitPermit
 import cn.edu.haut.campus.core.knowledge.ArchiveMaterialRequest
 import cn.edu.haut.campus.core.knowledge.CourseAssociation
 import cn.edu.haut.campus.core.knowledge.CourseMaterial
@@ -237,7 +238,8 @@ internal class KnowledgeQaViewModel(
                 val material = try {
                     require(request.scope == scope && request.course == course) { "导入资料的身份或课程已失效" }
                     permit.admit()
-                    service.archiveMaterial(request)
+                    val commitPermit = ArchiveCommitPermit { mark -> permit.authorizeArchiveCommit(mark) }
+                    service.archiveMaterial(request, commitPermit)
                 } finally {
                     request.contentBytes.fill(0)
                 }

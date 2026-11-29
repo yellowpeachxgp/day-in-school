@@ -15,6 +15,7 @@ import cn.edu.haut.campus.core.ai.AiSettingsAccess
 import cn.edu.haut.campus.core.ai.AiTransport
 import cn.edu.haut.campus.core.ai.HttpsUrl
 import cn.edu.haut.campus.core.ai.OpenAiCompatibleProvider
+import cn.edu.haut.campus.core.knowledge.ArchiveCommitPermit
 import cn.edu.haut.campus.core.knowledge.ArchiveMaterialRequest
 import cn.edu.haut.campus.core.knowledge.CourseAssociation
 import cn.edu.haut.campus.core.knowledge.CourseMaterial
@@ -755,9 +756,14 @@ class KnowledgeQaViewModelTest {
 
         override fun close() = Unit
 
-        override suspend fun archiveMaterial(request: ArchiveMaterialRequest, actor: Actor): CourseMaterial {
+        override suspend fun archiveMaterial(
+            request: ArchiveMaterialRequest,
+            actor: Actor,
+            commitPermit: ArchiveCommitPermit?
+        ): CourseMaterial {
             require(request.scope == scope)
-            importedText = request.contentBytes.decodeToString()
+            val text = request.contentBytes.decodeToString()
+            commitPermit?.authorize { importedText = text } ?: run { importedText = text }
             return material().copy(course = request.course, title = request.title, fileName = request.fileName)
                 .also { storedMaterial = it }
         }

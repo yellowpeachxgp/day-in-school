@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.core.knowledge
 
+import androidx.room.withTransaction
+import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.model.Actor
 import cn.edu.haut.campus.core.model.DataProvenance
 import cn.edu.haut.campus.core.model.EntityRef
@@ -31,9 +33,13 @@ import java.time.Instant
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /** W3-04 Vault 实现：结构 metadata 走版本化 blob，原文走 blob_store，正文索引复用 search_docs/FTS。 */
 class VaultKnowledgeRepository internal constructor(
+    private val database: HautDatabase,
     private val scope: SchoolAccountScope,
     private val blobStore: VaultBlobStore,
     private val searchIndex: RoomSearchIndex,
@@ -52,7 +58,11 @@ class VaultKnowledgeRepository internal constructor(
         ownedCloseables.forEach { it.close() }
     }
 
-    override suspend fun archiveMaterial(request: ArchiveMaterialRequest, actor: Actor): CourseMaterial {
+    override suspend fun archiveMaterial(
+        request: ArchiveMaterialRequest,
+        actor: Actor,
+        commitPermit: ArchiveCommitPermit?
+    ): CourseMaterial {
         requireScope(request.scope)
         val extraction = prepareExtraction(
             request = request,
@@ -60,6 +70,28 @@ class VaultKnowledgeRepository internal constructor(
             context = TextExtractionContext(scope = scope, sourceRecordId = request.fileName, extractedAt = clock())
         )
         val contentSha256 = sha256Hex(request.contentBytes)
+        if (commitPermit == null) return writeArchive(request, actor, extraction, contentSha256)
+
+        // 内层 journal 的成功仍属暂存，资料、Blob、索引和 Outbox 一起等待外层事务。
+        return database.withTransaction {
+            val material = writeArchive(request, actor, extraction, contentSha256)
+            val transaction = currentCoroutineContext()
+            var approved: CourseMaterial? = null
+            commitPermit.authorize {
+                transaction.ensureActive()
+                approved = material
+            }
+            // 撤权先于许可则不能成功返回。许可已发放后的 Room 提交 I/O 不占用会话锁。
+            approved ?: throw CancellationException("课程资料归档提交许可未授予")
+        }
+    }
+
+    private suspend fun writeArchive(
+        request: ArchiveMaterialRequest,
+        actor: Actor,
+        extraction: PreparedExtraction?,
+        contentSha256: String
+    ): CourseMaterial {
         val materialId = stableMaterialId(
             listOf(
                 scope.schoolId.value,
@@ -82,24 +114,28 @@ class VaultKnowledgeRepository internal constructor(
             actorDetail = "knowledge-material-archive",
             writeGroupId = writeGroupId
         ) {
-            val rawRef = blobStore.put(
-                content = request.contentBytes.copyOf(),
-                mimeType = RAW_CONTENT_MIME,
-                scope = scope,
-                owner = null
-            )
+            val rawBytes = request.contentBytes.copyOf()
+            val rawRef = try {
+                blobStore.put(content = rawBytes, mimeType = RAW_CONTENT_MIME, scope = scope, owner = null)
+            } finally {
+                rawBytes.fill(0)
+            }
             var extractionSummary: MaterialExtraction? = null
             if (extraction != null) {
                 val extractionBytes = canonicalJson(encodeExtractionPayload(extraction.payload)).toByteArray(Charsets.UTF_8)
-                require(extractionBytes.size <= MAX_EXTRACTION_PAYLOAD_BYTES) {
-                    "抽取文本 payload 超过本地索引安全上限，请拆分资料后重试"
+                val extractionRef = try {
+                    require(extractionBytes.size <= MAX_EXTRACTION_PAYLOAD_BYTES) {
+                        "抽取文本 payload 超过本地索引安全上限，请拆分资料后重试"
+                    }
+                    blobStore.put(
+                        content = extractionBytes,
+                        mimeType = EXTRACTION_MIME,
+                        scope = scope,
+                        owner = null
+                    )
+                } finally {
+                    extractionBytes.fill(0)
                 }
-                val extractionRef = blobStore.put(
-                    content = extractionBytes,
-                    mimeType = EXTRACTION_MIME,
-                    scope = scope,
-                    owner = null
-                )
                 extractionSummary = MaterialExtraction(
                     blobId = extractionRef.blobId,
                     sourceKind = extraction.sourceKind,
@@ -173,7 +209,9 @@ class VaultKnowledgeRepository internal constructor(
 
     override suspend fun listMaterials(scope: SchoolAccountScope, courseId: String?, teachingWeek: Int?): List<CourseMaterial> {
         requireScope(scope)
-        return materialDocuments.listDocuments().values.mapNotNull(::decodeCourseMaterialDocument)
+        // 同档重开仍使用同一个 Room 实例。目录事务等前面的归档成功或回滚，再读一致快照。
+        val documents = database.withTransaction { materialDocuments.listDocuments() }
+        return documents.values.mapNotNull(::decodeCourseMaterialDocument)
             .filter { it.scope == scope }
             .filter { courseId == null || it.course.courseId == courseId }
             .filter { teachingWeek == null || it.course.teachingWeek == teachingWeek }

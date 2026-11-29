@@ -4,10 +4,22 @@ import cn.edu.haut.campus.core.model.Actor
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import java.io.OutputStream
 
+/**
+ * 受宿主管理的单次归档在最外层事务写完后申请成功返回。
+ * 许可实现与撤权串行，获准时同步执行 mark，拒绝时抛出取消。执行 mark 后不再挂起。
+ */
+fun interface ArchiveCommitPermit {
+    suspend fun authorize(mark: () -> Unit)
+}
+
 /** 课程知识空间端口。实现必须本地优先、按 scope 隔离，不得联网或代理 AI。 */
 interface KnowledgeRepository : AutoCloseable {
     /** 关闭工厂创建的 outbox 门面；调用后本 repository 不得再写入。 */
-    suspend fun archiveMaterial(request: ArchiveMaterialRequest, actor: Actor = Actor.USER): CourseMaterial
+    suspend fun archiveMaterial(
+        request: ArchiveMaterialRequest,
+        actor: Actor = Actor.USER,
+        commitPermit: ArchiveCommitPermit? = null
+    ): CourseMaterial
 
     suspend fun getMaterial(scope: SchoolAccountScope, materialId: String): CourseMaterial?
 

@@ -51,6 +51,14 @@ internal class CourseMaterialImportPermit(
 
     fun ensureActive() = job.ensureActive()
 
+    fun authorizeArchiveCommit(mark: () -> Unit) {
+        val admitted = session.submitImportStep(cancel = {}, admit = {
+            job.ensureActive()
+            mark()
+        }) ?: throw CancellationException("课程资料归档会话已失效")
+        admitted.dispose()
+    }
+
     fun publish(update: () -> Unit) {
         session.submitImportStep(cancel = {}, admit = { if (job.isActive) update() })?.dispose()
     }

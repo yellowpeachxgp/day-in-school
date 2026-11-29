@@ -101,8 +101,10 @@ class KnowledgeQaService(
     }
 
     /** 复用课程知识空间归档，读取和新增资料共享当前 Profile 的仓库与索引。 */
-    suspend fun archiveMaterial(request: ArchiveMaterialRequest): CourseMaterial =
-        repository.archiveMaterial(request)
+    suspend fun archiveMaterial(
+        request: ArchiveMaterialRequest,
+        commitPermit: ArchiveCommitPermit? = null
+    ): CourseMaterial = repository.archiveMaterial(request, commitPermit = commitPermit)
 
     suspend fun preview(preparation: KnowledgeQaPreparation): AiSendPreview {
         currentCoroutineContext().ensureActive()

@@ -19,6 +19,7 @@ import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.database.currentAccountScope
+import cn.edu.haut.campus.core.knowledge.ArchiveCommitPermit
 import cn.edu.haut.campus.core.knowledge.ArchiveMaterialRequest
 import cn.edu.haut.campus.core.knowledge.CourseAssociation
 import cn.edu.haut.campus.core.knowledge.CourseMaterial
@@ -290,9 +291,13 @@ class CourseMaterialImportTest {
         override suspend fun listMaterials(scope: SchoolAccountScope, courseId: String?, teachingWeek: Int?) =
             delegate.listMaterials(scope, courseId, teachingWeek).also { afterList() }
 
-        override suspend fun archiveMaterial(request: ArchiveMaterialRequest, actor: Actor): CourseMaterial {
+        override suspend fun archiveMaterial(
+            request: ArchiveMaterialRequest,
+            actor: Actor,
+            commitPermit: ArchiveCommitPermit?
+        ): CourseMaterial {
             archives.incrementAndGet()
-            return delegate.archiveMaterial(request, actor)
+            return delegate.archiveMaterial(request, actor, commitPermit)
         }
     }
 
