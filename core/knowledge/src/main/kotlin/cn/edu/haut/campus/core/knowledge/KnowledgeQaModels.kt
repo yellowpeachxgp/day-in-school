@@ -81,8 +81,17 @@ data class KnowledgeQaCatalog(
 /** 本机复核快照，确认时由 Vault 在同一事务中校验资料版本。 */
 data class KnowledgeExtractionReview(
     val material: CourseMaterial,
+    val pageCount: Int,
     val lines: List<KnowledgeTextLine>
-)
+) {
+    init {
+        require(pageCount > 0 && lines.all { it.pageIndex in 0 until pageCount })
+    }
+}
+
+val CourseMaterial.isPdfOriginal: Boolean
+    get() = kind == CourseMaterialKind.PDF || mimeType.equals("application/pdf", ignoreCase = true) ||
+        fileName.endsWith(".pdf", ignoreCase = true)
 
 /** prepare 的不可变快照。之后预览/发送必须继续使用同一个 aiRequest，才能保证同意指纹与出站内容一致。 */
 data class KnowledgeQaPreparation(

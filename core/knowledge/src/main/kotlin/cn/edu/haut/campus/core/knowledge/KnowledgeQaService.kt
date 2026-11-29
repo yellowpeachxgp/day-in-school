@@ -14,6 +14,8 @@ import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.textextract.ExtractionConfirmationState
 import cn.edu.haut.campus.core.vault.SearchTextNormalizer
 import java.time.Instant
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * W3-06 课程资料问答编排。先检索、预览，再凭当次同意发送。
@@ -56,19 +58,31 @@ class KnowledgeQaService(
     suspend fun loadExtractionReview(
         scope: SchoolAccountScope,
         materialId: String,
-        courseId: String
+        courseId: String,
+        inspectPdfPageCount: (ByteArray) -> Int
     ): KnowledgeExtractionReview? {
         val material = repository.getMaterial(scope, materialId) ?: return null
+        val extraction = material.extraction ?: return null
         if (material.scope != scope || material.course.courseId != courseId ||
-            material.extraction?.confirmationState != ExtractionConfirmationState.UNCONFIRMED
+            extraction.confirmationState != ExtractionConfirmationState.UNCONFIRMED
         ) return null
-        val lines = repository.readExtractionLines(scope, materialId).filter { it.text.isNotBlank() }
-        if (lines.isEmpty() || repository.getMaterial(scope, materialId) != material) return null
-        return KnowledgeExtractionReview(material, lines)
+        val lines = repository.readExtractionLines(scope, materialId)
+        if (lines.size != extraction.lineCount) return null
+        val original = readBoundOriginal(material) ?: return null
+        val pageCount = try {
+            if (material.isPdfOriginal) inspectPdfPageCount(original) else 1
+        } finally {
+            original.fill(0)
+        }
+        if (pageCount <= 0 || lines.any { it.pageIndex !in 0 until pageCount } ||
+            repository.getMaterial(scope, materialId) != material
+        ) return null
+        return KnowledgeExtractionReview(material, pageCount, lines.filter { it.text.isNotBlank() })
     }
 
-    suspend fun readReviewOriginal(review: KnowledgeExtractionReview): ByteArray? {
-        val material = review.material
+    suspend fun readReviewOriginal(review: KnowledgeExtractionReview): ByteArray? = readBoundOriginal(review.material)
+
+    private suspend fun readBoundOriginal(material: CourseMaterial): ByteArray? {
         if (repository.getMaterial(material.scope, material.id) != material) return null
         val bytes = repository.readMaterialContent(material.scope, material.id) ?: return null
         var current = false
@@ -82,7 +96,7 @@ class KnowledgeQaService(
 
     suspend fun confirmExtraction(review: KnowledgeExtractionReview) {
         val material = review.material
-        check(material.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED && review.lines.isNotEmpty())
+        check(material.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED)
         repository.setExtractionConfirmed(material.scope, material.id, confirmed = true, expectedMaterial = material)
     }
 
@@ -90,11 +104,16 @@ class KnowledgeQaService(
     suspend fun archiveMaterial(request: ArchiveMaterialRequest): CourseMaterial =
         repository.archiveMaterial(request)
 
-    suspend fun preview(preparation: KnowledgeQaPreparation): AiSendPreview =
-        aiProvider.preview(preparation.scope, preparation.aiRequest)
+    suspend fun preview(preparation: KnowledgeQaPreparation): AiSendPreview {
+        currentCoroutineContext().ensureActive()
+        return aiProvider.preview(preparation.scope, preparation.aiRequest)
+    }
 
     suspend fun answer(preparation: KnowledgeQaPreparation, consent: AiConsentToken): KnowledgeQaResult {
-        return when (val result = aiProvider.send(preparation.scope, preparation.aiRequest, consent)) {
+        currentCoroutineContext().ensureActive()
+        val result = aiProvider.send(preparation.scope, preparation.aiRequest, consent)
+        currentCoroutineContext().ensureActive()
+        return when (result) {
             is AiResult.Success -> KnowledgeQaResult.Success(
                 parseModelAnswer(
                     question = preparation.question,

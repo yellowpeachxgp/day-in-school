@@ -11,7 +11,6 @@ import cn.edu.haut.campus.core.ai.RedactionKind
 import cn.edu.haut.campus.core.knowledge.ArchiveMaterialRequest
 import cn.edu.haut.campus.core.knowledge.CourseAssociation
 import cn.edu.haut.campus.core.knowledge.CourseMaterial
-import cn.edu.haut.campus.core.knowledge.CourseMaterialKind
 import cn.edu.haut.campus.core.knowledge.KnowledgeExtractionReview
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaAnswer
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaEvidence
@@ -20,6 +19,7 @@ import cn.edu.haut.campus.core.knowledge.KnowledgeQaRequest
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaResult
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaSegmentKind
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaService
+import cn.edu.haut.campus.core.knowledge.isPdfOriginal
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.textextract.ExtractionConfirmationState
@@ -30,7 +30,6 @@ import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaPendingMaterialUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaPreviewMessageUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaPreviewUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaReviewLineUi
-import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaReviewPageUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaReviewUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaSegmentUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaStatus
@@ -40,16 +39,20 @@ import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiState
 import java.text.NumberFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -57,11 +60,13 @@ import kotlinx.coroutines.launch
  * 课程问答状态边界。Key 永远不进入本类；issueConsent 只是回调，token 是局部变量且立即消费。
  * preparation/preview 只作为进程内存态保存，用于保证用户看到的出站文本与实际发送完全一致。
  */
-class KnowledgeQaViewModel(
+internal class KnowledgeQaViewModel(
     serviceFactory: () -> KnowledgeQaService,
     private val scope: SchoolAccountScope,
     private val aiSettings: Flow<AiSettings>,
-    private val issueConsent: (endpoint: AiEndpoint, preview: AiSendPreview) -> cn.edu.haut.campus.core.ai.AiConsentToken
+    private val issueConsent: (endpoint: AiEndpoint, preview: AiSendPreview) -> cn.edu.haut.campus.core.ai.AiConsentToken,
+    private val inspectPdfPageCount: (ByteArray) -> Int,
+    private val session: KnowledgeQaSession
 ) : ViewModel() {
     private val serviceLazy = lazy(serviceFactory)
     private val service: KnowledgeQaService get() = serviceLazy.value
@@ -95,11 +100,21 @@ class KnowledgeQaViewModel(
     val effects = _effects.asSharedFlow()
 
     init {
+        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            session.validity.first { !it }
+            synchronized(inputLock) {
+                invalidatePendingInputs()
+                discardReview()
+                _uiState.value = KnowledgeQaUiState(status = KnowledgeQaStatus.NEEDS_LOGIN, question = "")
+                coroutineScope.cancel()
+            }
+        }
         observeAiSettings()
         refresh()
     }
 
     fun onAction(action: KnowledgeQaUiAction) {
+        if (!session.isCurrent() && action != KnowledgeQaUiAction.LoginRequested) return
         when (action) {
             is KnowledgeQaUiAction.QuestionChanged -> updateQuestion(action.value)
             is KnowledgeQaUiAction.CourseSelected -> selectCourse(action.courseId)
@@ -110,6 +125,7 @@ class KnowledgeQaViewModel(
             KnowledgeQaUiAction.ImportClicked -> if (_uiState.value.canImport) emit(KnowledgeQaUiEffect.OpenImportDialog)
             is KnowledgeQaUiAction.OpenExtractionReview -> openReview(action.materialId)
             is KnowledgeQaUiAction.ShowReviewPage -> showReviewPage(action.reviewId, action.position)
+            is KnowledgeQaUiAction.AcknowledgeReviewPage -> acknowledgeReviewPage(action.reviewId, action.position)
             is KnowledgeQaUiAction.CloseExtractionReview -> closeReview(action.reviewId)
             is KnowledgeQaUiAction.ConfirmExtraction -> confirmExtraction(action.reviewId)
             KnowledgeQaUiAction.LoginRequested -> emit(KnowledgeQaUiEffect.NavigateToLogin)
@@ -121,6 +137,7 @@ class KnowledgeQaViewModel(
         settingsJob = coroutineScope.launch {
             aiSettings.collect { settings ->
                 synchronized(inputLock) {
+                    if (!session.isCurrent()) return@synchronized
                     val state = _uiState.value
                     val invalidate = settings != currentSettings && (state.preparing || state.preview != null || state.sending)
                     currentSettings = settings
@@ -141,7 +158,7 @@ class KnowledgeQaViewModel(
     private fun refresh(preferredCourseId: String? = null, successNotice: String? = null) {
         refreshJob?.cancel()
         refreshJob = coroutineScope.launch {
-            _uiState.update { it.copy(status = KnowledgeQaStatus.LOADING, errorMessage = null, notice = null) }
+            updateCurrentState { it.copy(status = KnowledgeQaStatus.LOADING, errorMessage = null, notice = null) }
             try {
                 val catalog = service.catalog(scope)
                 val courses = catalog.courses.map { course ->
@@ -151,7 +168,7 @@ class KnowledgeQaViewModel(
                         teachingWeekLabel = "第 " + course.teachingWeek + " 周"
                     )
                 }
-                _uiState.update {
+                updateCurrentState {
                     val selected = (preferredCourseId ?: it.selectedCourseId)
                         ?.takeIf { selectedId -> courses.any { course -> course.id == selectedId } }
                     it.copy(
@@ -166,7 +183,7 @@ class KnowledgeQaViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                _uiState.update {
+                updateCurrentState {
                     it.copy(
                         status = KnowledgeQaStatus.ERROR_RETRYABLE,
                         errorMessage = error.message?.takeIf(String::isNotBlank) ?: "课程资料索引加载失败"
@@ -182,7 +199,7 @@ class KnowledgeQaViewModel(
         readDocument: suspend (CourseAssociation) -> ArchiveMaterialRequest
     ) {
         synchronized(inputLock) {
-            if (!_uiState.value.canImport) return
+            if (!session.isCurrent() || !_uiState.value.canImport) return
             _uiState.update { it.copy(importing = true, notice = null) }
         }
         coroutineScope.launch {
@@ -198,6 +215,7 @@ class KnowledgeQaViewModel(
                 val request = readDocument(course)
                 val material = try {
                     require(request.scope == scope && request.course == course) { "导入资料的身份或课程已失效" }
+                    if (!session.isCurrent()) return@launch
                     service.archiveMaterial(request)
                 } finally {
                     request.contentBytes.fill(0)
@@ -212,17 +230,17 @@ class KnowledgeQaViewModel(
                 throw error
             } catch (error: CoursePhotoTooLarge) {
                 val limit = NumberFormat.getIntegerInstance().format(error.maxPixels)
-                _uiState.update { it.copy(notice = "照片超过端侧 OCR 的 $limit 像素上限。请缩小照片后重试。") }
+                updateCurrentState { it.copy(notice = "照片超过端侧 OCR 的 $limit 像素上限。请缩小照片后重试。") }
             } catch (_: Exception) {
-                _uiState.update { it.copy(notice = "导入失败，请检查文件格式与大小后重试。") }
+                updateCurrentState { it.copy(notice = "导入失败，请检查文件格式与大小后重试。") }
             } finally {
-                _uiState.update { it.copy(importing = false) }
+                updateCurrentState { it.copy(importing = false) }
             }
         }
     }
 
     internal fun documentPickerUnavailable() {
-        _uiState.update { it.copy(notice = "此设备无法打开文件选择器。") }
+        updateCurrentState { it.copy(notice = "此设备无法打开文件选择器。") }
     }
 
     private fun updateQuestion(value: String) = synchronized(inputLock) {
@@ -239,51 +257,68 @@ class KnowledgeQaViewModel(
     private fun openReview(materialId: String) = synchronized(inputLock) {
         val state = _uiState.value
         if (!state.canImport) return
-        val entry = state.visiblePendingExtractions.find { it.id == materialId && it.hasText } ?: return
+        val entry = state.visiblePendingExtractions.find { it.id == materialId && (it.pdf || it.hasText) } ?: return
         val generation = ++reviewGeneration
         _uiState.update { it.copy(reviewLoading = true, notice = null) }
         reviewJob = coroutineScope.launch {
             try {
-                val review = service.loadExtractionReview(scope, entry.id, entry.courseId)
+                val review = service.loadExtractionReview(scope, entry.id, entry.courseId, inspectPdfPageCount)
                 synchronized(inputLock) {
-                    if (generation != reviewGeneration) return@launch
+                    if (generation != reviewGeneration || !session.isCurrent()) return@launch
                     activeReview = review
                     _uiState.update {
                         it.copy(
                             reviewLoading = false,
                             extractionReview = review?.let { snapshot -> toReviewUi(generation, snapshot) },
-                            notice = if (review == null) "资料已变更或没有可核对的抽取行，请重新加载。" else null
+                            notice = if (review == null) "原件已变更或不可读，请重新打开资料。" else null
                         )
                     }
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                finishReview(generation, "读取抽取文本失败，请重新打开资料。")
+                finishReview(generation, "原件或抽取文本无法读取，请重新打开资料。")
             }
         }
     }
 
-    internal suspend fun readReviewOriginal(reviewId: Long): ByteArray? {
+    internal suspend fun readReviewOriginal(reviewId: Long, position: Int): ByteArray? {
         val review = synchronized(inputLock) {
-            activeReview.takeIf { _uiState.value.extractionReview?.id == reviewId }
+            activeReview.takeIf { isCurrentReviewPage(reviewId, position) }
         } ?: return null
-        return service.readReviewOriginal(review)
+        val bytes = service.readReviewOriginal(review) ?: return null
+        if (synchronized(inputLock) { isCurrentReviewPage(reviewId, position) }) return bytes
+        bytes.fill(0)
+        return null
     }
 
-    internal fun originalPageDisplayed(reviewId: Long, pageIndex: Int) {
-        synchronized(inputLock) {
-            val review = _uiState.value.extractionReview ?: return
-            if (review.id != reviewId || review.page.index != pageIndex) return
-            _uiState.update { it.copy(extractionReview = review.copy(originalsOpened = review.originalsOpened + pageIndex)) }
-        }
+    internal fun originalPageDisplayed(reviewId: Long, position: Int): Boolean = synchronized(inputLock) {
+        if (!isCurrentReviewPage(reviewId, position)) return false
+        _uiState.update { it.copy(extractionReview = it.extractionReview?.copy(originalReady = true)) }
+        return true
+    }
+
+    private fun isCurrentReviewPage(reviewId: Long, position: Int): Boolean {
+        val review = _uiState.value.extractionReview ?: return false
+        return review.id == reviewId && review.position == position && session.isCurrent()
     }
 
     private fun showReviewPage(reviewId: Long, position: Int) {
         synchronized(inputLock) {
             val review = _uiState.value.extractionReview ?: return
-            if (review.id != reviewId || review.confirming || position !in review.pages.indices) return
-            _uiState.update { it.copy(extractionReview = review.copy(position = position)) }
+            if (review.id != reviewId) return
+            val previousAllowed = position == review.position - 1 && review.canShowPrevious
+            val nextAllowed = position == review.position + 1 && review.canShowNext
+            if (!previousAllowed && !nextAllowed) return
+            _uiState.update { it.copy(extractionReview = review.copy(position = position, originalReady = false)) }
+        }
+    }
+
+    private fun acknowledgeReviewPage(reviewId: Long, position: Int) {
+        synchronized(inputLock) {
+            val review = _uiState.value.extractionReview ?: return
+            if (review.id != reviewId || review.position != position || !review.canCheckPage) return
+            _uiState.update { it.copy(extractionReview = review.copy(checkedPageCount = review.checkedPageCount + 1)) }
         }
     }
 
@@ -297,12 +332,17 @@ class KnowledgeQaViewModel(
     private fun confirmExtraction(reviewId: Long) = synchronized(inputLock) {
         val review = _uiState.value.extractionReview ?: return
         val snapshot = activeReview ?: return
-        if (review.id != reviewId || !review.canConfirm) return
+        if (review.id != reviewId || !review.canConfirm || !session.isCurrent()) return
         _uiState.update { it.copy(extractionReview = review.copy(confirming = true)) }
         reviewJob = coroutineScope.launch {
             try {
-                service.confirmExtraction(snapshot)
-                finishReview(reviewId, "已确认原文，资料正文可用于检索和问答。")
+                session.whileCurrent { service.confirmExtraction(snapshot) } ?: return@launch
+                val notice = if (snapshot.lines.isEmpty()) {
+                    "已核对原件。没有可加入检索的正文。"
+                } else {
+                    "已确认原文，资料正文可用于检索和问答。"
+                }
+                finishReview(reviewId, notice)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -313,7 +353,7 @@ class KnowledgeQaViewModel(
 
     private fun finishReview(generation: Long, notice: String) {
         synchronized(inputLock) {
-            if (generation != reviewGeneration) return
+            if (generation != reviewGeneration || !session.isCurrent()) return
             activeReview = null
             _uiState.update { it.copy(extractionReview = null, reviewLoading = false) }
             refresh(successNotice = notice)
@@ -334,7 +374,8 @@ class KnowledgeQaViewModel(
             courseId = material.course.courseId,
             courseName = material.course.courseName,
             teachingWeek = material.course.teachingWeek,
-            hasText = (material.extraction?.lineCount ?: 0) > 0
+            hasText = (material.extraction?.lineCount ?: 0) > 0,
+            pdf = material.isPdfOriginal
         )
 
     private fun toReviewUi(id: Long, review: KnowledgeExtractionReview): KnowledgeQaReviewUi {
@@ -342,10 +383,9 @@ class KnowledgeQaViewModel(
         return KnowledgeQaReviewUi(
             id = id,
             material = toPendingMaterialUi(material),
-            pdf = material.kind == CourseMaterialKind.PDF || material.mimeType.equals("application/pdf", ignoreCase = true) ||
-                material.fileName.endsWith(".pdf", ignoreCase = true),
-            pages = review.lines.groupBy { it.pageIndex }.toSortedMap().map { (index, lines) ->
-                KnowledgeQaReviewPageUi(index, lines.map { KnowledgeQaReviewLineUi(it.lineIndex, it.text) })
+            pageCount = review.pageCount,
+            linesByPage = review.lines.groupBy { it.pageIndex }.mapValues { (_, lines) ->
+                lines.map { KnowledgeQaReviewLineUi(it.lineIndex, it.text) }
             }
         )
     }
@@ -372,7 +412,7 @@ class KnowledgeQaViewModel(
                         maxEvidence = 6
                     )
                 )
-                val preview = service.preview(preparation)
+                val preview = startInCurrentSession { service.preview(preparation) } ?: return@launch
                 if (preview.configurationGeneration != settings.configurationGeneration ||
                     preview.endpointHost != endpoint.host || preview.model != endpoint.model
                 ) {
@@ -440,18 +480,22 @@ class KnowledgeQaViewModel(
     private fun sendWithConsent(previewId: Long) = synchronized(inputLock) {
         val pending = pendingPreview ?: return
         val state = _uiState.value
-        if (pending.id != previewId || state.preview?.id != previewId || state.preparing || state.sending) return
-        // 校验界面所见的标识、领取出站快照和进入发送态在同一临界区内完成。
-        pendingPreview = null
+        if (pending.id != previewId || state.preview?.id != previewId || state.preparing || state.sending ||
+            !session.isCurrent()
+        ) return
+        // 先为本次点击预留发送态。实际领取与签发在账号切换锁内完成。
         _uiState.update { it.copy(sending = true, notice = null, errorMessage = null) }
         sendJob = coroutineScope.launch {
             try {
-                val consent = synchronized(inputLock) {
-                    if (pending.id != inputGeneration) return@launch
-                    ensureActive()
-                    issueConsent(pending.endpoint, pending.payload)
-                }
-                val result = service.answer(pending.preparation, consent)
+                val result = startInCurrentSession {
+                    val consent = synchronized(inputLock) {
+                        if (pending.id != inputGeneration || pendingPreview !== pending) return@startInCurrentSession null
+                        ensureActive()
+                        pendingPreview = null
+                        issueConsent(pending.endpoint, pending.payload)
+                    }
+                    service.answer(pending.preparation, consent)
+                } ?: return@launch
                 val committed = ifInputCurrent(pending.id) {
                     when (result) {
                         is KnowledgeQaResult.Success -> {
@@ -514,9 +558,26 @@ class KnowledgeQaViewModel(
     }
 
     private fun ifInputCurrent(generation: Long, block: () -> Unit): Boolean = synchronized(inputLock) {
-        val fresh = generation == inputGeneration
+        val fresh = generation == inputGeneration && session.isCurrent()
         if (fresh) block()
         fresh
+    }
+
+    private fun updateCurrentState(update: (KnowledgeQaUiState) -> KnowledgeQaUiState) {
+        synchronized(inputLock) {
+            if (session.isCurrent()) _uiState.update(update)
+        }
+    }
+
+    // 在同一把切换锁内启动到首个挂起点。等待网络时允许换号，由会话观察者取消旧任务。
+    private suspend fun <T> startInCurrentSession(block: suspend () -> T): T? = coroutineScope {
+        val operation = session.whileCurrent {
+            async(start = CoroutineStart.UNDISPATCHED) {
+                ensureActive()
+                block()
+            }
+        }
+        operation?.await()
     }
 
     private fun clearPendingRequest() {

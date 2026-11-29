@@ -35,18 +35,19 @@ internal fun PendingExtractionsBlock(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("待确认的资料原文", style = MaterialTheme.typography.titleMedium)
             Text("$profileLabel · 核对原件后，抽取正文才会用于检索和问答。", style = MaterialTheme.typography.bodySmall)
-            if (state.reviewLoading) Text("正在读取抽取文本…", style = MaterialTheme.typography.bodySmall)
+            if (state.reviewLoading) Text("正在读取本机原件…", style = MaterialTheme.typography.bodySmall)
             entries.forEach { entry ->
                 Column {
                     Text(entry.title, style = MaterialTheme.typography.titleSmall)
                     Text("${entry.courseName} · 第 ${entry.teachingWeek} 周", style = MaterialTheme.typography.bodySmall)
-                    if (entry.hasText) {
+                    if (!entry.hasText) {
+                        Text("未提取到可索引文字。", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (entry.pdf || entry.hasText) {
                         TextButton(
                             enabled = state.canImport,
                             onClick = { onAction(KnowledgeQaUiAction.OpenExtractionReview(entry.id)) }
                         ) { Text("核对原件") }
-                    } else {
-                        Text("这份资料没有可核对的抽取文本。", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -69,44 +70,61 @@ internal fun ExtractionReviewDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(review.material.title, style = MaterialTheme.typography.titleSmall)
                 Text("${review.material.courseName} · 第 ${review.material.teachingWeek} 周")
-                Text("核对进度 ${review.originalsOpened.size}/${review.pages.size} 页")
-                if (review.pages.size > 1) {
+                Text("核对进度 ${review.checkedPageCount}/${review.pageCount} 页")
+                if (review.pageCount > 1) {
                     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         TextButton(
-                            enabled = review.position > 0 && !review.confirming,
+                            enabled = review.canShowPrevious,
                             onClick = { onAction(KnowledgeQaUiAction.ShowReviewPage(review.id, review.position - 1)) }
                         ) { Text("上一页") }
                         TextButton(
-                            enabled = review.position < review.pages.lastIndex && !review.confirming,
+                            enabled = review.canShowNext,
                             onClick = { onAction(KnowledgeQaUiAction.ShowReviewPage(review.id, review.position + 1)) }
                         ) { Text("下一页") }
                     }
                 }
-                key(review.page.index) {
+                key(review.position) {
                     Column(
                         modifier = Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("原件第 ${review.page.index + 1} 页", style = MaterialTheme.typography.titleSmall)
+                        Text("原件第 ${review.position + 1} 页", style = MaterialTheme.typography.titleSmall)
                         when {
                             original != null -> Image(original, contentDescription = "资料原件", modifier = Modifier.fillMaxWidth())
                             loadingOriginal -> Text("正在读取本机原件…")
                             else -> Text("无法显示本机原件，请重新打开核对。")
                         }
                         Text("抽取文本", style = MaterialTheme.typography.titleSmall)
-                        review.page.lines.forEach { line ->
-                            Text("${line.index + 1}  ${line.text}", style = MaterialTheme.typography.bodySmall)
+                        if (review.lines.isEmpty()) {
+                            Text("本页未提取到可索引文字。", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            review.lines.forEach { line ->
+                                Text("${line.index + 1}  ${line.text}", style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }
-                Text("请逐页对照原件和抽取文本，确认一致后加入检索。", style = MaterialTheme.typography.bodySmall)
+                if (review.position >= review.checkedPageCount) {
+                    TextButton(
+                        enabled = review.canCheckPage && original != null,
+                        onClick = {
+                            onAction(KnowledgeQaUiAction.AcknowledgeReviewPage(review.id, review.position))
+                        }
+                    ) { Text("本页已核对") }
+                }
             }
         },
         confirmButton = {
             Button(
                 enabled = review.canConfirm && original != null,
                 onClick = { onAction(KnowledgeQaUiAction.ConfirmExtraction(review.id)) }
-            ) { Text(if (review.confirming) "正在确认…" else "确认并加入检索") }
+            ) {
+                Text(when {
+                    review.confirming -> "正在确认…"
+                    review.linesByPage.isEmpty() -> "完成原件核对"
+                    else -> "确认并加入检索"
+                })
+            }
         },
         dismissButton = { TextButton(enabled = !review.confirming, onClick = close) { Text("稍后核对") } }
     )

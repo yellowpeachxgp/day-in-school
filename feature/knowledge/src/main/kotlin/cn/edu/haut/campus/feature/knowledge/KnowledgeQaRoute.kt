@@ -21,6 +21,7 @@ import cn.edu.haut.campus.core.ai.AiEndpoint
 import cn.edu.haut.campus.core.ai.AiSendPreview
 import cn.edu.haut.campus.core.ai.AiSettings
 import cn.edu.haut.campus.core.ai.AiConsentToken
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaService
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiEffect
@@ -36,7 +37,9 @@ internal class KnowledgeQaViewModelFactory(
     private val serviceFactory: () -> KnowledgeQaService,
     private val scope: SchoolAccountScope,
     private val aiSettings: Flow<AiSettings>,
-    private val issueConsent: (endpoint: AiEndpoint, preview: AiSendPreview) -> AiConsentToken
+    private val issueConsent: (endpoint: AiEndpoint, preview: AiSendPreview) -> AiConsentToken,
+    private val inspectPdfPageCount: (ByteArray) -> Int,
+    private val session: KnowledgeQaSession
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -45,7 +48,9 @@ internal class KnowledgeQaViewModelFactory(
             serviceFactory = serviceFactory,
             scope = scope,
             aiSettings = aiSettings,
-            issueConsent = issueConsent
+            issueConsent = issueConsent,
+            inspectPdfPageCount = inspectPdfPageCount,
+            session = session
         ) as T
     }
 }
@@ -66,14 +71,20 @@ fun KnowledgeQaRoute(
     onNavigateToLogin: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current.applicationContext
     val sessionKey = knowledgeQaSessionKey(scope.profileId.value, sessionGeneration)
     val viewModelStoreOwner = rememberCourseSpaceViewModelStoreOwner(sessionKey)
-    val factory = remember(serviceFactory, scope, aiSettings, issueConsent) {
+    val session = remember(context, scope, sessionGeneration) {
+        AccountKnowledgeQaSession(AccountSessionCoordinator.getInstance(context), scope, sessionGeneration)
+    }
+    val factory = remember(serviceFactory, scope, aiSettings, issueConsent, context, session) {
         KnowledgeQaViewModelFactory(
             serviceFactory = serviceFactory,
             scope = scope,
             aiSettings = aiSettings,
-            issueConsent = issueConsent
+            issueConsent = issueConsent,
+            inspectPdfPageCount = { bytes -> inspectLocalCoursePdfPageCount(context, bytes) },
+            session = session
         )
     }
     val viewModel: KnowledgeQaViewModel = viewModel(
@@ -96,21 +107,20 @@ fun KnowledgeQaRoute(
     KnowledgeQaScreen(state = state, onAction = viewModel::onAction, onBack = onBack, profileLabel = profileLabel)
 
     state.extractionReview?.let { review ->
-        val context = LocalContext.current
-        val pageIndex = review.page.index
+        val pageIndex = review.position
         var original by remember(review.id, pageIndex) { mutableStateOf<ImageBitmap?>(null) }
         var loadingOriginal by remember(review.id, pageIndex) { mutableStateOf(true) }
         LaunchedEffect(viewModel, review.id, pageIndex) {
             try {
-                original = withContext(Dispatchers.IO) {
-                    val bytes = viewModel.readReviewOriginal(review.id) ?: return@withContext null
+                val rendered = withContext(Dispatchers.IO) {
+                    val bytes = viewModel.readReviewOriginal(review.id, pageIndex) ?: return@withContext null
                     try {
-                        renderCourseMaterialOriginalPage(context, bytes, review.pdf, pageIndex).asImageBitmap()
+                        renderCourseMaterialOriginalPage(context, bytes, review.material.pdf, pageIndex).asImageBitmap()
                     } finally {
                         bytes.fill(0)
                     }
                 }
-                if (original != null) viewModel.originalPageDisplayed(review.id, pageIndex)
+                if (rendered != null && viewModel.originalPageDisplayed(review.id, pageIndex)) original = rendered
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {

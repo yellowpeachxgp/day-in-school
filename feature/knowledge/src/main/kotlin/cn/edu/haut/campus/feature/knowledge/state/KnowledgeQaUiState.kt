@@ -31,27 +31,29 @@ data class KnowledgeQaPendingMaterialUi(
     val courseId: String,
     val courseName: String,
     val teachingWeek: Int,
-    val hasText: Boolean
+    val hasText: Boolean,
+    val pdf: Boolean = false
 )
 
 @Immutable
 data class KnowledgeQaReviewLineUi(val index: Int, val text: String)
 
 @Immutable
-data class KnowledgeQaReviewPageUi(val index: Int, val lines: List<KnowledgeQaReviewLineUi>)
-
-@Immutable
 data class KnowledgeQaReviewUi(
     val id: Long,
     val material: KnowledgeQaPendingMaterialUi,
-    val pdf: Boolean,
-    val pages: List<KnowledgeQaReviewPageUi>,
+    val pageCount: Int,
+    val linesByPage: Map<Int, List<KnowledgeQaReviewLineUi>>,
     val position: Int = 0,
-    val originalsOpened: Set<Int> = emptySet(),
+    val checkedPageCount: Int = 0,
+    val originalReady: Boolean = false,
     val confirming: Boolean = false
 ) {
-    val page: KnowledgeQaReviewPageUi get() = pages[position]
-    val canConfirm: Boolean get() = !confirming && pages.all { it.index in originalsOpened }
+    val lines: List<KnowledgeQaReviewLineUi> get() = linesByPage[position].orEmpty()
+    val canCheckPage: Boolean get() = originalReady && !confirming && position == checkedPageCount
+    val canShowPrevious: Boolean get() = !confirming && position > 0
+    val canShowNext: Boolean get() = !confirming && position < pageCount - 1 && position < checkedPageCount
+    val canConfirm: Boolean get() = originalReady && !confirming && checkedPageCount == pageCount
 }
 
 @Immutable

@@ -365,8 +365,10 @@ class KnowledgeQaServiceTest {
         assertFalse(preparation.aiRequest.messages[1].text.contains("特征值与特征向量"))
         assertTrue(repository.searchMaterials(scope, "特征向量").isEmpty())
         assertEquals(listOf(material.id), service.catalog(scope).pendingExtractions.map { it.id })
-        assertEquals(null, service.loadExtractionReview(scope, material.id, "另一门课"))
-        val review = checkNotNull(service.loadExtractionReview(scope, material.id, course.courseId))
+        assertEquals(null, service.loadExtractionReview(scope, material.id, "另一门课") { 4 })
+        assertEquals(null, service.loadExtractionReview(scope, material.id, course.courseId) { 2 })
+        val review = checkNotNull(service.loadExtractionReview(scope, material.id, course.courseId) { 4 })
+        assertEquals(4, review.pageCount)
         assertEquals(2, review.lines.single().pageIndex)
         assertArrayEquals(bytes, service.readReviewOriginal(review))
         assertTrue(provider.previewRequests.isEmpty() && provider.sentRequests.isEmpty())
@@ -386,7 +388,7 @@ class KnowledgeQaServiceTest {
         repository.archiveMaterial(request("第五章课件修订"))
         assertTrue(runCatching { service.confirmExtraction(review) }.isFailure)
         assertEquals(null, service.readReviewOriginal(review))
-        val current = checkNotNull(service.loadExtractionReview(scope, material.id, course.courseId))
+        val current = checkNotNull(service.loadExtractionReview(scope, material.id, course.courseId) { 4 })
         service.confirmExtraction(current)
 
         assertTrue(service.catalog(scope).pendingExtractions.isEmpty())
@@ -397,6 +399,27 @@ class KnowledgeQaServiceTest {
         val answer = (service.answer(confirmed, consentToken()) as KnowledgeQaResult.Success).answer
         assertEquals(KnowledgeQaSegmentKind.MATERIAL_BACKED, answer.segments.single().kind)
         assertEquals("第五章课件修订", answer.evidence.single().materialTitle)
+    }
+
+    @Test
+    fun unreadableOriginalCannotCreateIndexedPagesAfterReview() = runBlocking {
+        extractor.pdfLines = listOf(extractedLine(0, 0, "特征值与特征向量", 10f, 20f, 180f, 34f))
+        val material = repository.archiveMaterial(
+            ArchiveMaterialRequest(
+                scope = scope, course = course, kind = CourseMaterialKind.PDF,
+                title = "合成原件", note = null, fileName = "fixture.pdf", mimeType = "application/pdf",
+                contentBytes = byteArrayOf(1, 2, 3, 4)
+            )
+        )
+        val service = KnowledgeQaService(repository, FakeAiProvider(), closeRepositoryOnClose = false)
+        val review = checkNotNull(service.loadExtractionReview(scope, material.id, course.courseId) { 2 })
+        assertEquals(1, database.vaultDao().deleteBlob(material.contentBlobId))
+
+        assertEquals(null, service.readReviewOriginal(review))
+        assertEquals(null, service.loadExtractionReview(scope, material.id, course.courseId) { 2 })
+        assertTrue(runCatching { service.confirmExtraction(review) }.isFailure)
+        assertEquals(listOf(material), service.catalog(scope).pendingExtractions)
+        assertTrue(repository.searchMaterials(scope, "特征向量").isEmpty())
     }
 
     @Test

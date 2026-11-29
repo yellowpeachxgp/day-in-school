@@ -50,6 +50,11 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    // 与 :core:textextract 的 PDF 渲染使用同一依赖。服务端和外部文件缓存不参与。
+    val pdfboxAndroidVersion = "2.0.27" + ".0"
+    implementation("com.tom-roush:pdfbox-android:$pdfboxAndroidVersion") {
+        exclude(group = "org.bouncycastle")
+    }
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi.core)

@@ -159,7 +159,11 @@ class VaultKnowledgeRepository internal constructor(
 
     override suspend fun readMaterialContent(scope: SchoolAccountScope, materialId: String): ByteArray? {
         val material = getMaterial(scope, materialId) ?: return null
-        val bytes = blobStore.get(material.contentBlobId, scope)
+        return readVerifiedOriginal(material)
+    }
+
+    private suspend fun readVerifiedOriginal(material: CourseMaterial): ByteArray? {
+        val bytes = blobStore.get(material.contentBlobId, material.scope)
             ?.takeIf { it.ref.sha256 == material.contentSha256 }
             ?.content() ?: return null
         if (sha256Hex(bytes) == material.contentSha256) return bytes
@@ -285,7 +289,15 @@ class VaultKnowledgeRepository internal constructor(
             val extraction = requireNotNull(existing.extraction) { "课程资料没有可确认的抽取结果" }
             if (extraction.confirmationState == nextState) return@write existing
             val lines = readExtractionLines(extraction.blobId)
-            check(!confirmed || lines.any { it.text.isNotBlank() }) { "课程资料没有可确认的抽取行" }
+            if (confirmed) {
+                check(lines.size == extraction.lineCount) { "资料抽取结果不完整" }
+                check(lines.any { it.text.isNotBlank() } || (expectedMaterial != null && existing.isPdfOriginal)) {
+                    "课程资料没有可确认的抽取行"
+                }
+                if (expectedMaterial != null) {
+                    checkNotNull(readVerifiedOriginal(existing)) { "资料原件已变更或不可读" }.fill(0)
+                }
+            }
             val updated = existing.copy(
                 extraction = extraction.copy(confirmationState = nextState),
                 revision = existing.revision + 1L,

@@ -40,11 +40,14 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -74,7 +77,7 @@ class KnowledgeQaViewModelTest {
     fun firstImportRefreshesEmptyProfileAndSelectsTheNewCourseWithoutByok() = runBlocking {
         val repository = FakeQaRepository(initiallyEmpty = true)
         val provider = FakeProvider()
-        val viewModel = KnowledgeQaViewModel(
+        val viewModel = createViewModel(
             serviceFactory = { KnowledgeQaService(repository, provider, closeRepositoryOnClose = false) },
             scope = scope,
             aiSettings = flowOf(AiSettings()),
@@ -108,7 +111,7 @@ class KnowledgeQaViewModelTest {
     @Test
     fun oversizedPhotoExplainsTheOcrLimitWithoutArchiving() = runBlocking {
         val repository = FakeQaRepository(initiallyEmpty = true)
-        val viewModel = KnowledgeQaViewModel(
+        val viewModel = createViewModel(
             serviceFactory = { KnowledgeQaService(repository, FakeProvider(), closeRepositoryOnClose = false) },
             scope = scope,
             aiSettings = flowOf(AiSettings()),
@@ -129,7 +132,7 @@ class KnowledgeQaViewModelTest {
         val provider = FakeProvider()
         val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
         var issueCount = 0
-        val viewModel = KnowledgeQaViewModel(
+        val viewModel = createViewModel(
             serviceFactory = { service },
             scope = scope,
             aiSettings = flowOf(settings(enabled = true)),
@@ -178,7 +181,7 @@ class KnowledgeQaViewModelTest {
     fun staleCallbacksCannotClaimOrDismissANewPreviewWithIdenticalContent() = runBlocking {
         val provider = FakeProvider()
         val issued = AtomicInteger()
-        val viewModel = KnowledgeQaViewModel(
+        val viewModel = createViewModel(
             serviceFactory = { KnowledgeQaService(FakeQaRepository(), provider, clock = { now }) },
             scope = scope,
             aiSettings = flowOf(settings(enabled = true)),
@@ -215,7 +218,7 @@ class KnowledgeQaViewModelTest {
         val gate = CompletableDeferred<Unit>()
         provider.sendGate = gate
         val issued = AtomicInteger()
-        val viewModel = KnowledgeQaViewModel(
+        val viewModel = createViewModel(
             serviceFactory = { KnowledgeQaService(FakeQaRepository(), provider, clock = { now }) },
             scope = scope,
             aiSettings = flowOf(settings(enabled = true)),
@@ -249,7 +252,7 @@ class KnowledgeQaViewModelTest {
         val repository = FakeQaRepository()
         val provider = FakeProvider()
         val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
-        val viewModel = KnowledgeQaViewModel(
+        val viewModel = createViewModel(
             serviceFactory = { service },
             scope = scope,
             aiSettings = flowOf(settings(enabled = true)),
@@ -281,11 +284,12 @@ class KnowledgeQaViewModelTest {
     fun explicitReviewConfirmationRequiresCurrentCourseAndEveryOriginalPage() = runBlocking {
         val repository = FakeQaRepository(pendingPdf = true)
         val provider = FakeProvider()
-        val viewModel = KnowledgeQaViewModel(
+        val viewModel = createViewModel(
             serviceFactory = { KnowledgeQaService(repository, provider, closeRepositoryOnClose = false) },
             scope = scope,
             aiSettings = flowOf(AiSettings()),
-            issueConsent = { _, _ -> error("确认本机原文不签发 AI 同意") }
+            issueConsent = { _, _ -> error("确认本机原文不签发 AI 同意") },
+            inspectPdfPageCount = { 2 }
         )
         val pending = awaitState(viewModel) { it.visiblePendingExtractions.isNotEmpty() }.visiblePendingExtractions.single()
         viewModel.onAction(KnowledgeQaUiAction.CourseSelected("另一门课程"))
@@ -299,14 +303,23 @@ class KnowledgeQaViewModelTest {
         val confirm = KnowledgeQaUiAction.ConfirmExtraction(first.id)
         viewModel.onAction(confirm)
         assertEquals(0, repository.confirmations.get())
-        assertTrue(checkNotNull(viewModel.readReviewOriginal(first.id)).contentEquals(byteArrayOf(1, 2, 3)))
-        viewModel.originalPageDisplayed(first.id, first.page.index)
+        assertTrue(checkNotNull(viewModel.readReviewOriginal(first.id, 0)).contentEquals(byteArrayOf(1, 2, 3)))
+        assertEquals(2, first.pageCount)
+        viewModel.onAction(KnowledgeQaUiAction.ShowReviewPage(first.id, 1))
+        assertEquals(0, viewModel.uiState.value.extractionReview?.position)
+        viewModel.originalPageDisplayed(first.id, 0)
         viewModel.onAction(confirm)
         assertEquals(0, repository.confirmations.get())
 
+        viewModel.onAction(KnowledgeQaUiAction.AcknowledgeReviewPage(first.id, 0))
         viewModel.onAction(KnowledgeQaUiAction.ShowReviewPage(first.id, 1))
         val last = requireNotNull(viewModel.uiState.value.extractionReview)
-        viewModel.originalPageDisplayed(last.id, last.page.index)
+        assertEquals(1, last.position)
+        assertTrue(last.lines.isEmpty())
+        viewModel.onAction(KnowledgeQaUiAction.AcknowledgeReviewPage(last.id, 1))
+        assertEquals(1, viewModel.uiState.value.extractionReview?.checkedPageCount)
+        viewModel.originalPageDisplayed(last.id, 1)
+        viewModel.onAction(KnowledgeQaUiAction.AcknowledgeReviewPage(last.id, 1))
         assertTrue(requireNotNull(viewModel.uiState.value.extractionReview).canConfirm)
         assertEquals(0, repository.confirmations.get())
         viewModel.onAction(confirm)
@@ -319,11 +332,127 @@ class KnowledgeQaViewModelTest {
     }
 
     @Test
+    fun cancelledReviewAndOldConfirmationCannotIndexTheOriginal() = runBlocking {
+        val repository = FakeQaRepository(pendingPdf = true)
+        val viewModel = reviewViewModel(repository)
+        val reviewed = acknowledgeBothPages(viewModel)
+        viewModel.onAction(KnowledgeQaUiAction.CloseExtractionReview(reviewed))
+        viewModel.onAction(KnowledgeQaUiAction.ConfirmExtraction(reviewed))
+
+        assertEquals(0, repository.confirmations.get())
+        assertEquals(1, viewModel.uiState.value.visiblePendingExtractions.size)
+        assertNull(viewModel.uiState.value.extractionReview)
+    }
+
+    @Test
+    fun switchingBeforeTheOldComposeCallbackDoesNotClaimOrIssueConsent() = runBlocking {
+        val session = TestSession()
+        val provider = FakeProvider()
+        val issued = AtomicInteger()
+        val viewModel = sendingViewModel(session, provider, issued)
+        val previewId = showPreview(viewModel)
+
+        // 当前身份先变化，旧界面和它的订阅尚未收到新的渲染状态。
+        session.current = false
+        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked(previewId))
+
+        assertEquals(previewId, viewModel.uiState.value.preview?.id)
+        assertEquals(0, issued.get())
+        assertEquals(0, provider.sentRequests.size)
+        session.validity.value = false
+        awaitState(viewModel) { it.status == KnowledgeQaStatus.NEEDS_LOGIN }
+    }
+
+    @Test
+    fun switchingWhileSendWaitsForSessionLockPreventsConsentAndOutboundCall() = runBlocking {
+        val session = TestSession()
+        val provider = FakeProvider()
+        val issued = AtomicInteger()
+        val viewModel = sendingViewModel(session, provider, issued)
+        val previewId = showPreview(viewModel)
+        val waiting = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        session.beforeClaim = {
+            waiting.complete(Unit)
+            release.await()
+        }
+        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked(previewId))
+        withTimeout(2_000) { waiting.await() }
+
+        session.current = false
+        release.complete(Unit)
+        withTimeout(2_000) { session.declined.await() }
+        session.validity.value = false
+        awaitState(viewModel) { it.status == KnowledgeQaStatus.NEEDS_LOGIN }
+        assertEquals(0, issued.get())
+        assertEquals(0, provider.sentRequests.size)
+    }
+
+    @Test
+    fun switchingWhileConfirmationWaitsForSessionLockDoesNotIndex() = runBlocking {
+        val session = TestSession()
+        val repository = FakeQaRepository(pendingPdf = true)
+        val viewModel = reviewViewModel(repository, session)
+        val reviewed = acknowledgeBothPages(viewModel)
+        val waiting = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        session.beforeClaim = {
+            waiting.complete(Unit)
+            release.await()
+        }
+        viewModel.onAction(KnowledgeQaUiAction.ConfirmExtraction(reviewed))
+        withTimeout(2_000) { waiting.await() }
+
+        session.current = false
+        release.complete(Unit)
+        withTimeout(2_000) { session.declined.await() }
+        session.validity.value = false
+        awaitState(viewModel) { it.status == KnowledgeQaStatus.NEEDS_LOGIN }
+        assertEquals(0, repository.confirmations.get())
+    }
+
+    @Test
+    fun switchingDuringOutboundCallDiscardsLateAnswerAndCancelsTheOldOwner() = runBlocking {
+        val session = TestSession()
+        val provider = FakeProvider()
+        val issued = AtomicInteger()
+        val releaseResponse = CompletableDeferred<Unit>()
+        val releasedMaterial = CompletableDeferred<Unit>()
+        val syntheticMaterial = charArrayOf('a', 'b', 'c')
+        provider.suspendBeforeResponse = {
+            try {
+                // 模拟已经在 I/O 中的 Provider，底层响应可能晚于旧任务的取消。
+                withContext(NonCancellable) { releaseResponse.await() }
+            } finally {
+                syntheticMaterial.fill('\u0000')
+                releasedMaterial.complete(Unit)
+            }
+        }
+        val viewModel = sendingViewModel(session, provider, issued)
+        val previewId = showPreview(viewModel)
+        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked(previewId))
+        withTimeout(2_000) { provider.sendStarted.await() }
+
+        session.current = false
+        session.validity.value = false
+        awaitState(viewModel) { it.status == KnowledgeQaStatus.NEEDS_LOGIN }
+        releaseResponse.complete(Unit)
+        withTimeout(2_000) { releasedMaterial.await() }
+        viewModel.onAction(KnowledgeQaUiAction.SendWithConsentClicked(previewId))
+
+        assertEquals(1, issued.get())
+        assertEquals(1, provider.sentRequests.size)
+        assertTrue(syntheticMaterial.all { it == '\u0000' })
+        assertNull(viewModel.uiState.value.preview)
+        assertNull(viewModel.uiState.value.answer)
+    }
+
+    @Test
     fun disabledByokKeepsQaUnavailableAndSkipsProvider() = runBlocking {
         val repository = FakeQaRepository()
         val provider = FakeProvider()
         val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
-        val viewModel = KnowledgeQaViewModel(
+        val viewModel = createViewModel(
             serviceFactory = { service },
             scope = scope,
             aiSettings = flowOf(settings(enabled = false)),
@@ -352,6 +481,73 @@ class KnowledgeQaViewModelTest {
             delay(20)
         }
         error("等待课程问答状态超时：" + viewModel.uiState.value)
+    }
+
+    private suspend fun showPreview(viewModel: KnowledgeQaViewModel): Long {
+        awaitState(viewModel) { it.status == KnowledgeQaStatus.CONTENT && it.byokEnabled }
+        viewModel.onAction(KnowledgeQaUiAction.QuestionChanged("矩阵的秩是什么"))
+        viewModel.onAction(KnowledgeQaUiAction.PreparePreviewClicked)
+        return checkNotNull(awaitState(viewModel) { it.preview != null }.preview).id
+    }
+
+    private fun sendingViewModel(session: KnowledgeQaSession, provider: FakeProvider, issued: AtomicInteger): KnowledgeQaViewModel =
+        createViewModel(
+            serviceFactory = { KnowledgeQaService(FakeQaRepository(), provider, clock = { now }) },
+            scope = scope,
+            aiSettings = flowOf(settings(enabled = true)),
+            issueConsent = { _, _ ->
+                issued.incrementAndGet()
+                consentToken()
+            },
+            session = session
+        )
+
+    private fun reviewViewModel(repository: FakeQaRepository, session: KnowledgeQaSession = TestSession()): KnowledgeQaViewModel =
+        createViewModel(
+            serviceFactory = { KnowledgeQaService(repository, FakeProvider(), clock = { now }) },
+            scope = scope,
+            aiSettings = flowOf(AiSettings()),
+            issueConsent = { _, _ -> error("确认本机原文不签发 AI 同意") },
+            inspectPdfPageCount = { 2 },
+            session = session
+        )
+
+    private suspend fun acknowledgeBothPages(viewModel: KnowledgeQaViewModel): Long {
+        val pending = awaitState(viewModel) { it.visiblePendingExtractions.isNotEmpty() }.visiblePendingExtractions.single()
+        viewModel.onAction(KnowledgeQaUiAction.OpenExtractionReview(pending.id))
+        val review = checkNotNull(awaitState(viewModel) { it.extractionReview != null }.extractionReview)
+        repeat(review.pageCount) { position ->
+            if (position > 0) viewModel.onAction(KnowledgeQaUiAction.ShowReviewPage(review.id, position))
+            assertTrue(viewModel.originalPageDisplayed(review.id, position))
+            viewModel.onAction(KnowledgeQaUiAction.AcknowledgeReviewPage(review.id, position))
+        }
+        assertTrue(checkNotNull(viewModel.uiState.value.extractionReview).canConfirm)
+        return review.id
+    }
+
+    private fun createViewModel(
+        serviceFactory: () -> KnowledgeQaService,
+        scope: SchoolAccountScope,
+        aiSettings: kotlinx.coroutines.flow.Flow<AiSettings>,
+        issueConsent: (AiEndpoint, AiSendPreview) -> AiConsentToken,
+        inspectPdfPageCount: (ByteArray) -> Int = { error("此测试不核对 PDF") },
+        session: KnowledgeQaSession = TestSession()
+    ): KnowledgeQaViewModel = KnowledgeQaViewModel(serviceFactory, scope, aiSettings, issueConsent, inspectPdfPageCount, session)
+
+    private class TestSession : KnowledgeQaSession {
+        override val validity = MutableStateFlow(true)
+        @Volatile var current = true
+        @Volatile var beforeClaim: (suspend () -> Unit)? = null
+        val declined = CompletableDeferred<Unit>()
+
+        override fun isCurrent(): Boolean = current
+
+        override suspend fun <T> whileCurrent(block: suspend () -> T): T? {
+            beforeClaim?.invoke()
+            if (current) return block()
+            declined.complete(Unit)
+            return null
+        }
     }
 
     private fun settings(enabled: Boolean) = AiSettings(
@@ -419,8 +615,8 @@ class KnowledgeQaViewModelTest {
                     fileName = "讲义.pdf",
                     mimeType = "application/pdf",
                     extraction = it.extraction?.copy(
-                        lineCount = 2,
-                        pageCount = 3,
+                        lineCount = 1,
+                        pageCount = 1,
                         confirmationState = ExtractionConfirmationState.UNCONFIRMED
                     )
                 )
@@ -478,7 +674,7 @@ class KnowledgeQaViewModelTest {
             materialId: String,
             pageIndex: Int?
         ): List<KnowledgeTextLine> {
-            val material = getMaterial(scope, materialId) ?: return emptyList()
+            getMaterial(scope, materialId) ?: return emptyList()
             val first = KnowledgeTextLine(
                 lineIndex = 0,
                 pageIndex = 0,
@@ -487,12 +683,7 @@ class KnowledgeQaViewModelTest {
                 bounds = null,
                 coordinateSpace = KnowledgeCoordinateSpace.TEXT_LINE
             )
-            val lines = if (material.kind == CourseMaterialKind.PDF) {
-                listOf(first, first.copy(pageIndex = 2, text = "初等变换不改变矩阵的秩。"))
-            } else {
-                listOf(first)
-            }
-            return lines.filter { pageIndex == null || it.pageIndex == pageIndex }
+            return listOf(first).filter { pageIndex == null || it.pageIndex == pageIndex }
         }
 
         override suspend fun setExtractionConfirmed(
@@ -528,6 +719,7 @@ class KnowledgeQaViewModelTest {
         val sentRequests = CopyOnWriteArrayList<AiRequest>()
         val sendStarted = CompletableDeferred<Unit>()
         var sendGate: CompletableDeferred<Unit>? = null
+        var suspendBeforeResponse: (suspend () -> Unit)? = null
 
         override suspend fun preview(scope: SchoolAccountScope, req: AiRequest): AiSendPreview {
             previewRequests += req
@@ -550,6 +742,7 @@ class KnowledgeQaViewModelTest {
             sentRequests += req
             sendStarted.complete(Unit)
             sendGate?.await()
+            suspendBeforeResponse?.invoke()
             return AiResult.Success(
                 text = """
                     {"segments":[

@@ -26,6 +26,7 @@ internal class KnowledgeSearchProjector(
         if (newMaterial != null) {
             val confirmed = newMaterial.extraction?.takeIf { it.confirmationState == ExtractionConfirmationState.USER_CONFIRMED }
             val effectiveLines = confirmed?.let { newLines ?: readExtractionLines(it.blobId) }
+                ?.filter { it.text.isNotBlank() }
             projectionDocuments(newMaterial, effectiveLines).forEach { searchIndex.upsert(it) }
         }
     }

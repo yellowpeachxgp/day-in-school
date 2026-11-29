@@ -10,7 +10,6 @@ import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaPendingMaterialUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaPreviewMessageUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaPreviewUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaReviewLineUi
-import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaReviewPageUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaReviewUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaSegmentUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaStatus
@@ -104,11 +103,9 @@ object KnowledgeQaPreviewFixtures {
     val extractionReview = KnowledgeQaReviewUi(
         id = 1L,
         material = classroomPhoto,
-        pdf = false,
-        pages = listOf(
-            KnowledgeQaReviewPageUi(0, listOf(KnowledgeQaReviewLineUi(0, "初等变换不改变矩阵的秩。")))
-        ),
-        originalsOpened = setOf(0)
+        pageCount = 1,
+        linesByPage = mapOf(0 to listOf(KnowledgeQaReviewLineUi(0, "初等变换不改变矩阵的秩。"))),
+        originalReady = true
     )
 
     val states: Map<KnowledgeQaStatus, KnowledgeQaUiState> = linkedMapOf(

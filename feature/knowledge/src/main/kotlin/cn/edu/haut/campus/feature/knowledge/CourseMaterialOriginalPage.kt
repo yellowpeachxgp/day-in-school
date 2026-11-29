@@ -4,8 +4,18 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import cn.edu.haut.campus.core.textextract.android.renderLocalPdfPage
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
 
 private const val ORIGINAL_PREVIEW_MAX_SIDE = 1800
+
+internal fun inspectLocalCoursePdfPageCount(context: Context, bytes: ByteArray): Int {
+    PDFBoxResourceLoader.init(context.applicationContext)
+    return PDDocument.load(bytes).use { document ->
+        require(!document.isEncrypted && document.numberOfPages > 0) { "PDF 原件不可核对" }
+        document.numberOfPages
+    }
+}
 
 /** 仅在本机渲染当前资料页，位图预算独立于 OCR 输入预算。 */
 internal fun renderCourseMaterialOriginalPage(

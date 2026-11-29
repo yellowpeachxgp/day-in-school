@@ -138,7 +138,7 @@ class KnowledgeQaScreenRoborazziTest {
     @Test
     fun displaysLocalOriginalAndRequiresExplicitExtractionConfirmation() {
         val ready = KnowledgeQaPreviewFixtures.extractionReview
-        val review = mutableStateOf(ready.copy(originalsOpened = emptySet()))
+        val review = mutableStateOf(ready.copy(originalReady = false))
         val original = mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
         val actions = mutableListOf<KnowledgeQaUiAction>()
         show {
@@ -168,12 +168,21 @@ class KnowledgeQaScreenRoborazziTest {
         review.value = ready
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("核对进度 1/1 页").assertIsDisplayed()
+        composeRule.onNodeWithText("核对进度 0/1 页").assertIsDisplayed()
         composeRule.onNodeWithText("抽取文本").assertIsDisplayed()
-        confirm.assertIsEnabled()
+        confirm.assertIsNotEnabled()
         composeRule.onNode(isDialog()).captureRoboImage()
+        composeRule.onNodeWithText("本页已核对").performClick()
+        review.value = ready.copy(checkedPageCount = 1)
+        confirm.assertIsEnabled()
         confirm.performClick()
-        assertEquals(listOf(KnowledgeQaUiAction.ConfirmExtraction(ready.id)), actions)
+        assertEquals(
+            listOf(
+                KnowledgeQaUiAction.AcknowledgeReviewPage(ready.id, 0),
+                KnowledgeQaUiAction.ConfirmExtraction(ready.id)
+            ),
+            actions
+        )
     }
 
     private fun show(content: @Composable () -> Unit) {
