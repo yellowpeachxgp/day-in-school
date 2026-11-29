@@ -259,16 +259,7 @@ class LibraryBookingOwnershipRegressionTest {
         bindCloud { method, url ->
             if (method == "POST" && url.endsWith("/cancel-seat")) reply.respond(cancelled) else notFound
         }
-        val old = createPlan().getOrThrow().copy(
-            executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName,
-            status = "CONFIRMED",
-            fireStatus = "CONFIRMED",
-            cloudJobId = "synthetic-old-cloud-job",
-            externalBookingId = "synthetic-old-booking",
-            evidenceSha256 = "synthetic-old-evidence",
-            ownerCloudUserId = "fixture-cloud-owner"
-        )
-        dao.upsertLibraryBookingPlan(old)
+        val old = oldConfirmedPlan()
         val pending = async(Dispatchers.IO) { plans.cancelActiveLibrarySeatBooking(old.id, old.externalBookingId) }
         try {
             reply.awaitRequest()
@@ -283,6 +274,53 @@ class LibraryBookingOwnershipRegressionTest {
         } finally {
             reply.release()
         }
+    }
+
+    @Test
+    fun currentSyntheticCancelReceiptPreservesBookingEvidence() = runBlocking {
+        bindCloud { method, url ->
+            if (method == "POST" && url.endsWith("/cancel-seat")) cancelled else notFound
+        }
+        val old = oldConfirmedPlan()
+        assertTrue(plans.cancelActiveLibrarySeatBooking(old.id, old.externalBookingId).isSuccess)
+        val recorded = checkNotNull(dao.getLibraryBookingPlanById(old.id))
+        assertEquals("SCHOOL_CANCELLED", recorded.status)
+        assertEquals(old.generation + 1, recorded.generation)
+        assertEquals(old.externalBookingId, recorded.externalBookingId)
+        assertEquals(old.evidenceSha256, recorded.evidenceSha256)
+    }
+
+    private suspend fun oldConfirmedPlan(): LibraryBookingPlanEntity {
+        val old = createPlan().getOrThrow().copy(
+            executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName,
+            status = "CONFIRMED",
+            fireStatus = "CONFIRMED",
+            cloudJobId = "synthetic-old-cloud-job",
+            externalBookingId = "synthetic-old-booking",
+            evidenceSha256 = "synthetic-old-evidence",
+            ownerCloudUserId = "fixture-cloud-owner"
+        )
+        dao.upsertLibraryBookingPlan(old)
+        return old
+    }
+
+    @Test
+    fun cloudAccountSwitchCancelsOnlyExplicitlyOwnedReminders() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val old = createPlan().getOrThrow().copy(ownerCloudUserId = "fixture-cloud-owner")
+        dao.upsertLibraryBookingPlan(old)
+        val sent = fire(old)
+        assertEquals("REMINDER_SENT", sent.fireStatus)
+        val oldTag = LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, old)
+        val otherTag = LibrarySeatAlarmSubsystem.reminderNotificationTag("prof_fixture_other", old)
+        postFixtureNotification(old, otherTag)
+        assertTrue(notifications.activeNotifications.any { it.tag == oldTag })
+
+        loginCloud("fixture-next-cloud-owner", 50_000L)
+
+        assertFalse(notifications.activeNotifications.any { it.tag == oldTag })
+        assertTrue(notifications.activeNotifications.any { it.tag == otherTag })
+        assertEquals(sent, dao.getLibraryBookingPlanById(old.id))
     }
 
     @Test
@@ -318,29 +356,23 @@ class LibraryBookingOwnershipRegressionTest {
         val pending = fire(original)
         assertEquals(BOOKING_REMINDER_PENDING, pending.fireStatus)
         shadowOf(notifications).setNotificationsEnabled(true)
-        val wipeEntered = CompletableDeferred<Unit>()
-        val releaseWipe = CompletableDeferred<Unit>()
-        repo.profileDataWiper.registerBeforeWipeHook("booking_fixture_pending") {
-            wipeEntered.complete(Unit)
-            releaseWipe.await()
-        }
-        val wipe = async(Dispatchers.IO) { repo.profileDataWiper.wipeAllPersonalData() }
         val tag = LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, original)
-        try {
-            withTimeout(10_000L) { wipeEntered.await() }
-            val posted = engine.advanceBookingPlanStageAt(original.id, TripleScheduleStage.FIRE, original.fireAtEpochMillis + 3_600_000L)
-                .getOrThrow()
-            assertEquals("REMINDER_SENT", posted.fireStatus)
-            assertTrue(notifications.activeNotifications.any { it.tag == tag })
-            releaseWipe.complete(Unit)
-            withTimeout(10_000L) { wipe.await() }
-            assertNull(dao.getLibraryBookingPlanById(original.id))
-            assertFalse(notifications.activeNotifications.any { it.tag == tag })
-            assertFalse(hasFireAlarm(original))
-            assertTrue(engine.advanceBookingPlanStageAt(original.id, TripleScheduleStage.FIRE, original.fireAtEpochMillis).isFailure)
-        } finally {
-            releaseWipe.complete(Unit)
+        var statusDuringWipe: String? = null
+        var postedDuringWipe = false
+        // 在取得擦除所有权锁前安排补投。主线程继续执行真实的 WebView 清理。
+        repo.profileDataWiper.registerBeforeWipeHook("booking_fixture_pending") {
+            statusDuringWipe = engine.advanceBookingPlanStageAt(
+                original.id, TripleScheduleStage.FIRE, original.fireAtEpochMillis + 3_600_000L
+            ).getOrNull()?.fireStatus
+            postedDuringWipe = notifications.activeNotifications.any { it.tag == tag }
         }
+        repo.profileDataWiper.wipeAllPersonalData()
+        assertEquals("REMINDER_SENT", statusDuringWipe)
+        assertTrue(postedDuringWipe)
+        assertNull(dao.getLibraryBookingPlanById(original.id))
+        assertFalse(notifications.activeNotifications.any { it.tag == tag })
+        assertFalse(hasFireAlarm(original))
+        assertTrue(engine.advanceBookingPlanStageAt(original.id, TripleScheduleStage.FIRE, original.fireAtEpochMillis).isFailure)
     }
 
     private suspend fun createPlan(
@@ -367,9 +399,13 @@ class LibraryBookingOwnershipRegressionTest {
                 else -> response(method, url)
             }
         }
+        loginCloud("fixture-cloud-owner", balance)
+    }
+
+    private suspend fun loginCloud(account: String, balance: Long) {
         repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             XpeachCloudAccountProfile(
-                cloudUserId = "fixture-cloud-owner",
+                cloudUserId = account,
                 ssoIssuer = "https://login.example.invalid",
                 ssoSubject = "fixture-cloud-subject",
                 displayName = "合成云账号",

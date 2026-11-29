@@ -606,6 +606,9 @@ class CloudIdentityRepository internal constructor(
         // 身份变更必须先过提交屏障（全局锁序 booking→identity）：
         // 已进临界区的同步写入整体先于本次登录生效，之后的同步在复核处必然失败
         bookingPlanStateMutex.withLock {
+            if (previousBinding != null && previousBinding.cloudUserId != profile.cloudUserId) {
+                revokeRemindersOwnedByCloudAccount(previousBinding.cloudUserId)
+            }
             cloudIdentityMutex.withLock {
                 // 登录、切换云账号、同账号重新登录一律推进世代：
                 // 任何在途网络响应（含旧会话余额/计划写回）自此一律失效
@@ -677,10 +680,9 @@ class CloudIdentityRepository internal constructor(
             val session = sessionGeneration()
             val owner = if (studentId == null || session == null) null else cloudIdentityMutex.withLock {
                 val generation = readCloudIdentityGeneration()
-                LibraryBookingOwner(
-                    profileId, session, accountId, studentId, generation,
-                    snapshotCloudIdentitySessionLocked(generation)
-                )
+                val cloudSession = snapshotCloudIdentitySessionLocked(generation)
+                if (cloudSession != null && cloudSession.profileId != profileId) null
+                else LibraryBookingOwner(profileId, session, accountId, studentId, generation, cloudSession)
             }
             block(owner)
         }
@@ -713,6 +715,17 @@ class CloudIdentityRepository internal constructor(
             .put("cas_jsessionid", matchingLibrarySession?.casJsessionId.orEmpty())
             .toString()
         return studentNo to bundleJson
+    }
+
+    /** 在预约锁内撤回旧云账号所持提醒，历史记录继续归原账号。 */
+    private suspend fun revokeRemindersOwnedByCloudAccount(cloudUserId: String) {
+        val owner = cloudUserId.trim()
+        if (owner.isEmpty()) return
+        for (plan in cloudAndParcelDao.getLibraryBookingPlansSnapshot()) {
+            if (plan.ownerCloudUserId?.trim() != owner) continue
+            LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
+            LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, plan)
+        }
     }
 
     suspend fun unlinkXpeachCloudAccountAndRevokeCloudPlans() {
@@ -765,6 +778,7 @@ class CloudIdentityRepository internal constructor(
         // 身份变更必须先过提交屏障（全局锁序 booking→identity）：
         // 世代推进/绑定清除与计划隔离同属一个提交临界区，同步写入要么整体先于解绑、要么在复核处失败
         bookingPlanStateMutex.withLock {
+            prevCloudUserId?.let { revokeRemindersOwnedByCloudAccount(it) }
             cloudIdentityMutex.withLock {
                 // 解绑推进世代并留存 tombstone：在途响应写回失效，A→解绑→重绑(ABA) 场景旧会话响应亦不复活
                 bumpCloudIdentityGenerationLocked(prevCloudUserId, markUnlinkTombstone = true)
