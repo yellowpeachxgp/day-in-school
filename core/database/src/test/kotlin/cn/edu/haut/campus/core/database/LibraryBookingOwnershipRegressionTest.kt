@@ -827,6 +827,31 @@ class LibraryBookingOwnershipRegressionTest {
     }
 
     @Test
+    fun cloudBrowserNavigationScopeRejectsOlderBindingAndAcceptsItsCurrentRecovery() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val identity = repo.cloudIdentityRepository
+        val older = identity.captureCloudLoginScope()
+        val target = "fixture-browser-recovery"
+        interruptCloudPublication = true
+        try {
+            assertTrue(runCatching { loginCloud(target, 55_000L) }.exceptionOrNull() is IOException)
+        } finally {
+            interruptCloudPublication = false
+        }
+        assertEquals(target, dao.getCloudIdentityBindingSnapshot()?.cloudUserId)
+        val recovery = identity.captureCloudLoginScope()
+        assertEquals(older.cloudGeneration, recovery.cloudGeneration)
+        var navigations = 0
+        assertFalse(identity.withCurrentCloudLoginScope(older) { navigations++ })
+        assertTrue(identity.withCurrentCloudLoginScope(recovery) { navigations++ })
+        assertEquals(1, navigations)
+        loginCloud(target, 56_000L, revision = "fresh-recovery", expected = recovery)
+        assertFalse(identity.withCurrentCloudLoginScope(recovery) { navigations++ })
+        assertEquals(target, identity.snapshotCloudIdentitySession()?.cloudUserId)
+        assertEquals(1, navigations)
+    }
+
+    @Test
     fun studentSwitchCancelsArchivedReminderAndPreservesOtherProfileAndStudent() = runBlocking {
         saveStudent("fixture-student-a")
         val original = createPlan(repeatDays = 2).getOrThrow()

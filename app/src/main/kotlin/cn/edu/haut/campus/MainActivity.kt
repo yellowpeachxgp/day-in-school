@@ -137,6 +137,7 @@ import cn.edu.haut.campus.feature.settings.SettingsScreen
 import cn.edu.haut.campus.feature.settings.SchoolCenterScreen
 import cn.edu.haut.campus.feature.settings.StudyFocusScreen
 import cn.edu.haut.campus.feature.settings.XPeachCloudAccountScreen
+import cn.edu.haut.campus.feature.settings.cloud.ui.CloudBrowserLogin
 import cn.edu.haut.campus.feature.settings.ai.AiServiceRoute
 import cn.edu.haut.campus.feature.facilityradar.FacilityRadarRoute
 import cn.edu.haut.campus.feature.teamtime.TeamTimeRoute
@@ -164,6 +165,7 @@ class MainActivity : ComponentActivity() {
     private var deepLinkTab by mutableStateOf<String?>(null)
     private var deepLinkRoomQuery by mutableStateOf<String?>(null)
     private var deepLinkOverlayRoute by mutableStateOf<String?>(null)
+    private var cloudBrowserCallback by mutableStateOf<CloudBrowserLogin.Callback?>(null)
     private var pendingAccountIntent by mutableStateOf<Intent?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -216,11 +218,16 @@ class MainActivity : ComponentActivity() {
                                     deepLinkTab = null
                                     deepLinkRoomQuery = null
                                     deepLinkOverlayRoute = null
+                                    cloudBrowserCallback = null
                                     lifecycleScope.launch { runCatching { sessions.switchProfile(profileId) } }
                                 },
                                 externalTabRequest = deepLinkTab,
                                 externalRoomQuery = deepLinkRoomQuery,
                                 externalOverlayRequest = deepLinkOverlayRoute,
+                                externalCloudBrowserCallback = cloudBrowserCallback,
+                                onConsumeCloudBrowserCallback = { callback ->
+                                    if (cloudBrowserCallback === callback) cloudBrowserCallback = null
+                                },
                                 onConsumeExternalRequest = {
                                     deepLinkTab = null
                                     deepLinkRoomQuery = null
@@ -237,6 +244,7 @@ class MainActivity : ComponentActivity() {
                             deepLinkTab = null
                             deepLinkRoomQuery = null
                             deepLinkOverlayRoute = null
+                            cloudBrowserCallback = null
                         }
                     }
                     HautCampusTheme {
@@ -281,8 +289,9 @@ class MainActivity : ComponentActivity() {
         val dataUriString = intent.dataString
         if (!dataUriString.isNullOrBlank()) {
             intent.data = null
-            if (cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper.notifyDeepLinkCallback(dataUriString) != null) {
-                deepLinkOverlayRoute = "xpeach_cloud"
+            val callback = CloudBrowserLogin.parseCallback(dataUriString)
+            if (callback != null) {
+                cloudBrowserCallback = callback
                 pendingAccountIntent = null
                 return
             }
@@ -406,6 +415,8 @@ fun HautCampusRootApp(
     externalTabRequest: String?,
     externalRoomQuery: String?,
     externalOverlayRequest: String? = null,
+    externalCloudBrowserCallback: CloudBrowserLogin.Callback? = null,
+    onConsumeCloudBrowserCallback: (CloudBrowserLogin.Callback) -> Unit = {},
     onConsumeExternalRequest: () -> Unit
 ) {
     var currentTab by rememberSaveable { mutableStateOf(PrimaryBottomTab.TODAY) }
@@ -502,6 +513,17 @@ fun HautCampusRootApp(
                 mapRoomQuery = externalRoomQuery
             }
             onConsumeExternalRequest()
+        }
+    }
+
+    LaunchedEffect(externalCloudBrowserCallback, activeSession) {
+        val callback = externalCloudBrowserCallback ?: return@LaunchedEffect
+        try {
+            CloudBrowserLogin.navigateCallback(callback, sessions, activeSession) {
+                overlayScreen = "xpeach_cloud"
+            }
+        } finally {
+            onConsumeCloudBrowserCallback(callback)
         }
     }
 

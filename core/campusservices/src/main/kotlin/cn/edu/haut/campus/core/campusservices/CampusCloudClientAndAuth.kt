@@ -297,7 +297,7 @@ object CampusCloudOidcHelper {
             authorizeUrl = authorizeUrl,
             pkce = pkce,
             expiresAtEpochMillis = System.currentTimeMillis() + 15 * 60 * 1000L
-        ).also { latestBrowserTxn = it }
+        )
     }
 
     /**
@@ -536,12 +536,6 @@ object CampusCloudOidcHelper {
         val bindingId: String,
         val consentId: String
     )
-
-    @Volatile
-    private var latestDeepLinkCallbackPair: Pair<String, String>? = null
-
-    @Volatile
-    private var latestBrowserTxn: MobileAuthTransactionStart? = null
 
     private val scopedAuthMetadataCache =
         java.util.concurrent.ConcurrentHashMap<String, ScopedCloudAuthMetadata>()
@@ -1024,35 +1018,6 @@ object CampusCloudOidcHelper {
                 updateScopedAuthMetadataFromSnapshotData(cleanBase, accessToken, root.optJSONObject("data"))
             }
         }
-    }
-
-    fun getLatestBrowserTxn(): MobileAuthTransactionStart? = latestBrowserTxn
-
-    fun clearLatestBrowserTxn() {
-        latestBrowserTxn = null
-    }
-
-    fun notifyDeepLinkCallback(url: String?): Pair<String, String>? {
-        val pair = extractCallbackTicketAndTxn(url) ?: return null
-        val activeTxn = latestBrowserTxn ?: return null
-        if (System.currentTimeMillis() > activeTxn.expiresAtEpochMillis) {
-            latestBrowserTxn = null
-            return null
-        }
-        if (pair.second != activeTxn.loginTxn) {
-            return null
-        }
-        latestDeepLinkCallbackPair = pair
-        return pair
-    }
-
-    fun consumeDeepLinkCallback(expectedTxn: String? = null): Pair<String, String>? {
-        val pair = latestDeepLinkCallbackPair ?: return null
-        latestDeepLinkCallbackPair = null
-        if (!expectedTxn.isNullOrBlank() && pair.second != expectedTxn) {
-            return null
-        }
-        return pair
     }
 
     fun extractCallbackTicketAndTxn(url: String?): Pair<String, String>? {

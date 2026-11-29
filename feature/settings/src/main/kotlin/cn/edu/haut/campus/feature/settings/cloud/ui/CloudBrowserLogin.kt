@@ -76,7 +76,7 @@ object CloudBrowserLogin {
             var applied = false
             session.repository.cloudIdentityRepository.withCurrentCloudLoginScope(login.owner) {
                 synchronized(lock) {
-                    if (isPendingLocked(login) && login.callbackTicket == null) {
+                    if (isPendingLocked(login) && (login.callbackTicket == null || login.callbackTicket == callback.ticket)) {
                         login.callbackTicket = callback.ticket
                         navigate()
                         received.value = login
@@ -114,7 +114,6 @@ object CloudBrowserLogin {
             if (!synchronized(lock) { isPendingLocked(login) }) return@withLock null
             requireCurrentOwner(login, actions)
             val callbackTicket = synchronized(lock) { login.callbackTicket }
-                ?: CampusCloudOidcHelper.consumeDeepLinkCallback(login.transaction.loginTxn)?.first
             val polled = if (callbackTicket.isNullOrBlank()) login.transport.poll(login.transaction) else callbackTicket
             requireCurrentOwner(login, actions)
             val ticket = synchronized(lock) {

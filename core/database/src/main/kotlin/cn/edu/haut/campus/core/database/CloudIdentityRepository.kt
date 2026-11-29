@@ -28,6 +28,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.io.IOException
 
 /** W4-12 窄令牌端口：仅供 E2EE 同步 HTTPS client 当前请求使用；不得持久化、写日志或暴露给插件。 */
 fun interface CloudIdentityE2eeAccessTokenProvider {
@@ -650,7 +651,12 @@ class CloudIdentityRepository internal constructor(
     /** 浏览器回跳在发布导航前核对世代。回调只提交同步的本机 UI 状态。 */
     suspend fun withCurrentCloudLoginScope(expected: CloudLoginScope, publish: () -> Unit): Boolean =
         cloudIdentityMutex.withLock {
-            if (cloudLoginScopeLocked() != expected) return@withLock false
+            val current = try {
+                cloudLoginScopeLocked()
+            } catch (_: IOException) {
+                return@withLock false
+            }
+            if (current != expected) return@withLock false
             publish()
             true
         }
