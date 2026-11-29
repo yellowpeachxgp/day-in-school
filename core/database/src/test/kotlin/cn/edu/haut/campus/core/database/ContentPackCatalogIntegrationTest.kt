@@ -72,6 +72,10 @@ class ContentPackCatalogIntegrationTest {
         assertEquals("合成办事步骤", repository.readInstalled(PACK).pack.items.single().title)
         assertEquals(cloud.bytes.size, cloud.requests.single { it.pathAndQuery.endsWith("/download") }.maxBytes)
 
+        cloud.denied = true
+        assertFailure(CatalogFailure.AUTH_REQUIRED) { repository.refresh() }
+        assertFailure(CatalogFailure.AUTH_REQUIRED) { repository.readInstalled(PACK) }
+        cloud.denied = false
         cloud.offline = true
         val offline = repository(day = "2026-04-02").refresh()
         assertEquals(CatalogFailure.UNAVAILABLE, offline.failure)
@@ -205,6 +209,7 @@ class ContentPackCatalogIntegrationTest {
         val trustRoot = DataPackTrustRoot(listOf(Base64.getEncoder().encodeToString(keys.public.encoded)))
         val requests = mutableListOf<DataPackCatalogGet>()
         var offline = false
+        var denied = false
         var retired = false
         var downloadRetired = false
         var replySchool = "study"
@@ -235,6 +240,7 @@ class ContentPackCatalogIntegrationTest {
 
         override suspend fun get(request: DataPackCatalogGet): DataPackCatalogResponse {
             if (offline) throw IOException("合成离线")
+            if (denied) return DataPackCatalogResponse(401, emptyMap(), ByteArray(0))
             requests += request
             val path = "/api/v1/content-packs/$PACK/versions/$version"
             val sha = Digests.sha256Hex(bytes)

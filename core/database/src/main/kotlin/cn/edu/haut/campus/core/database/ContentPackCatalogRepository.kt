@@ -93,8 +93,9 @@ class ContentPackCatalogRepository internal constructor(
             }
             network { client.list(cursor) }
         } catch (error: CatalogException) {
-            if (error.failure == CatalogFailure.SESSION_CHANGED ||
-                error.failure == CatalogFailure.ACCESS_DENIED
+            if (error.failure in setOf(
+                    CatalogFailure.SESSION_CHANGED, CatalogFailure.ACCESS_DENIED, CatalogFailure.AUTH_REQUIRED
+                )
             ) throw error
             return sessions.withCurrent(identity) {
                 ContentPackCatalogSnapshot(store.list().map { it.present(stale = true) }, null, error.failure)
@@ -139,7 +140,7 @@ class ContentPackCatalogRepository internal constructor(
             sessions.withCurrent(identity) { store.recheck(current, clock.millis()) }
             false
         } catch (error: CatalogException) {
-            if (error.failure !in setOf(CatalogFailure.UNAVAILABLE, CatalogFailure.NOT_FOUND, CatalogFailure.AUTH_REQUIRED)) {
+            if (error.failure !in setOf(CatalogFailure.UNAVAILABLE, CatalogFailure.NOT_FOUND)) {
                 throw error
             }
             true
@@ -185,7 +186,7 @@ class ContentPackCatalogRepository internal constructor(
     private suspend fun onlineClient(identity: CampusRepository.CloudIdentitySessionSnapshot): DataPackCatalogClient {
         sessions.withCurrent(identity) { Unit }
         val token = network { sessions.token(identity) }.takeIf { it.isNotBlank() }
-            ?: throw CatalogException(CatalogFailure.AUTH_REQUIRED)
+            ?: throw CatalogException(CatalogFailure.UNAVAILABLE)
         val transport = transportFor(identity, token)
         return DataPackCatalogClient(scope.schoolId, DataPackCatalogTransport { request ->
             sessions.withCurrent(identity) { Unit }

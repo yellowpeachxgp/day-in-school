@@ -2,6 +2,7 @@ package cn.edu.haut.campus.core.campusservices
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.URI
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
@@ -59,16 +60,7 @@ suspend fun readCampusCloudBytes(
                 if (length > limit) throw IOException("云端 GET 响应超过读取上限")
                 val stream = if (status >= 400) connection.errorStream else connection.inputStream
                 val bytes = stream?.use { input ->
-                    val output = ByteArrayOutputStream(minOf(limit, 8192))
-                    val buffer = ByteArray(8192)
-                    while (true) {
-                        context.ensureActive()
-                        val count = input.read(buffer, 0, minOf(buffer.size, limit - output.size() + 1))
-                        if (count < 0) break
-                        if (output.size() + count > limit) throw IOException("云端 GET 响应超过读取上限")
-                        output.write(buffer, 0, count)
-                    }
-                    output.toByteArray()
+                    readBoundedCloudResponse(input, limit) { context.ensureActive() }
                 } ?: ByteArray(0)
                 context.ensureActive()
                 CampusCloudReadResponse(status, headers, bytes)
@@ -77,4 +69,16 @@ suspend fun readCampusCloudBytes(
             }
         }
     } ?: throw IOException("云端 GET 超时")
+}
+
+internal fun readBoundedCloudResponse(input: InputStream, limit: Int, checkActive: () -> Unit): ByteArray {
+    val output = ByteArrayOutputStream(minOf(limit, 8192))
+    val buffer = ByteArray(8192)
+    while (true) {
+        checkActive()
+        val count = input.read(buffer, 0, minOf(buffer.size, limit - output.size() + 1))
+        if (count < 0) return output.toByteArray()
+        if (output.size() + count > limit) throw IOException("云端 GET 响应超过读取上限")
+        output.write(buffer, 0, count)
+    }
 }
