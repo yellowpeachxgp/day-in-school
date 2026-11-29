@@ -134,18 +134,18 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         val vault = newVault()
         val snapshot = sessionSnapshot("token-w005c3-valid-16")
 
-        assertNull(repo.readCachedLibrarySeatSession())
+        assertNull(repo.librarySeatRepository.readCachedLibrarySeatSession())
         vault.saveSnapshot(snapshot)
 
-        assertEquals(snapshot, repo.readCachedLibrarySeatSession())
+        assertEquals(snapshot, repo.librarySeatRepository.readCachedLibrarySeatSession())
 
-        repo.clearLibrarySeatSession()
-        assertNull(repo.readCachedLibrarySeatSession())
+        repo.librarySeatRepository.clearLibrarySeatSession()
+        assertNull(repo.librarySeatRepository.readCachedLibrarySeatSession())
     }
 
     @Test
     fun w005c3_missing_credentials_guard_messages_snapshot() = runBlocking {
-        val state = repo.ensureLibrarySeatSession(forceRefresh = false)
+        val state = repo.librarySeatRepository.ensureLibrarySeatSession(forceRefresh = false)
 
         assertTrue(state is LibrarySeatSessionState.CredentialsRequired)
         val requiredMessage = (state as LibrarySeatSessionState.CredentialsRequired).message
@@ -154,11 +154,11 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
             requiredMessage
         )
 
-        val overview = repo.fetchLibrarySeatOverview()
+        val overview = repo.librarySeatRepository.fetchLibrarySeatOverview()
         assertTrue(overview.isFailure)
         assertEquals(requiredMessage, overview.exceptionOrNull()?.message)
 
-        val action = repo.executeLibrarySeatAction(LibrarySeatActionType.SIGN_IN, bookingId = 123L)
+        val action = repo.librarySeatRepository.executeLibrarySeatAction(LibrarySeatActionType.SIGN_IN, bookingId = 123L)
         assertTrue(action.isFailure)
         assertEquals(requiredMessage, action.exceptionOrNull()?.message)
     }
@@ -167,7 +167,7 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
     fun w005c3_blank_credentials_fail_before_any_preference_write() = runBlocking {
         val before = fixture.dataStore.data.first()
 
-        val state = repo.saveLibrarySeatCredentialsAndLogin("  ", "")
+        val state = repo.librarySeatRepository.saveLibrarySeatCredentialsAndLogin("  ", "")
 
         assertTrue(state is LibrarySeatSessionState.AuthError)
         assertEquals("请输入学号和统一身份认证密码", (state as LibrarySeatSessionState.AuthError).message)
@@ -180,21 +180,21 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         val date = "2026-11-28"
         val region = LibraryStudyRegionItem(42L, "测试自习室")
 
-        assertNull(repo.captureLibrarySeatWebToken(""))
+        assertNull(repo.librarySeatRepository.captureLibrarySeatWebToken(""))
 
-        val regions = repo.fetchLibraryStudyRegions(date)
+        val regions = repo.librarySeatRepository.fetchLibraryStudyRegions(date)
         assertTrue(regions.isFailure)
         assertEquals("请先登录图书馆账号", regions.exceptionOrNull()?.message)
 
-        val seats = repo.fetchLibraryRegionSeats(region.id, date)
+        val seats = repo.librarySeatRepository.fetchLibraryRegionSeats(region.id, date)
         assertTrue(seats.isFailure)
         assertEquals("请先登录图书馆账号", seats.exceptionOrNull()?.message)
 
-        val cachedRegions = repo.loadLibraryPlanningRegions(date, refresh = false)
+        val cachedRegions = repo.librarySeatRepository.loadLibraryPlanningRegions(date, refresh = false)
         assertTrue(cachedRegions.isFailure)
         assertEquals("请先登录图书馆账号", cachedRegions.exceptionOrNull()?.message)
 
-        val cachedSeats = repo.loadLibraryPlanningSeats(region, date, refresh = false)
+        val cachedSeats = repo.librarySeatRepository.loadLibraryPlanningSeats(region, date, refresh = false)
         assertTrue(cachedSeats.isFailure)
         assertEquals("请先登录图书馆账号", cachedSeats.exceptionOrNull()?.message)
     }

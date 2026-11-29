@@ -30,28 +30,28 @@ class SettingsAcademicViewModel(
     val uiState: StateFlow<SettingsAcademicUiState> = mutableUiState.asStateFlow()
 
     init {
-        viewModelScope.launch { repository.termsFlow.collectLatest { v -> mutableUiState.update { it.copy(terms = v) } } }
-        viewModelScope.launch { repository.currentTermFlow.collectLatest { v -> mutableUiState.update { it.copy(currentTerm = v) } } }
-        viewModelScope.launch { repository.rulesFlow.collectLatest { v -> mutableUiState.update { it.copy(rules = v) } } }
+        viewModelScope.launch { repository.termRepository.termsFlow.collectLatest { v -> mutableUiState.update { it.copy(terms = v) } } }
+        viewModelScope.launch { repository.termRepository.currentTermFlow.collectLatest { v -> mutableUiState.update { it.copy(currentTerm = v) } } }
+        viewModelScope.launch { repository.timetableRepository.rulesFlow.collectLatest { v -> mutableUiState.update { it.copy(rules = v) } } }
         viewModelScope.launch {
-            repository.periodTimesFlow.collectLatest { v ->
+            repository.termRepository.periodTimesFlow.collectLatest { v ->
                 // 旧设置页只编辑默认参考作息；W0-04 的日期方案由课表页专用编辑器管理，避免同一节次重复显示。
                 mutableUiState.update { it.copy(periodTimes = v.filter { period -> period.schemeId == null }) }
             }
         }
-        viewModelScope.launch { repository.calendarOverridesFlow.collectLatest { v -> mutableUiState.update { it.copy(calendarOverrides = v) } } }
-        viewModelScope.launch { repository.preferencesFlow.collectLatest { v -> mutableUiState.update { it.copy(prefs = v) } } }
-        viewModelScope.launch { repository.activeReminderTasksFlow.collectLatest { v -> mutableUiState.update { it.copy(activeReminderTasks = v) } } }
+        viewModelScope.launch { repository.termRepository.calendarOverridesFlow.collectLatest { v -> mutableUiState.update { it.copy(calendarOverrides = v) } } }
+        viewModelScope.launch { repository.campusServicesRepository.preferencesFlow.collectLatest { v -> mutableUiState.update { it.copy(prefs = v) } } }
+        viewModelScope.launch { repository.campusServicesRepository.activeReminderTasksFlow.collectLatest { v -> mutableUiState.update { it.copy(activeReminderTasks = v) } } }
     }
 
-    override suspend fun selectCurrentTerm(termId: String) = repository.selectCurrentTerm(termId)
-    override suspend fun deleteCalendarOverride(overrideId: String) = repository.deleteCalendarOverride(overrideId)
-    override suspend fun saveCalendarOverride(override: CalendarOverride) = repository.saveCalendarOverride(override)
-    override suspend fun updatePeriodTime(periodTime: PeriodTime) = repository.updatePeriodTime(periodTime)
+    override suspend fun selectCurrentTerm(termId: String) = repository.termRepository.selectCurrentTerm(termId)
+    override suspend fun deleteCalendarOverride(overrideId: String) = repository.termRepository.deleteCalendarOverride(overrideId)
+    override suspend fun saveCalendarOverride(override: CalendarOverride) = repository.termRepository.saveCalendarOverride(override)
+    override suspend fun updatePeriodTime(periodTime: PeriodTime) = repository.termRepository.updatePeriodTime(periodTime)
     override suspend fun updateAllWidgetDefaults(compact: Boolean?, privacyMode: Boolean?) =
-        repository.updateAllWidgetDefaults(compact, privacyMode)
+        repository.campusServicesRepository.updateAllWidgetDefaults(compact, privacyMode)
     override suspend fun updateReminderGlobalConfig(transform: (ReminderGlobalConfig) -> ReminderGlobalConfig) =
-        repository.updateReminderGlobalConfig(transform)
+        repository.campusServicesRepository.updateReminderGlobalConfig(transform)
     override suspend fun reconcileNow(reason: String, forceRescheduleAlarms: Boolean, now: Instant): ReconcileReport =
         reminderCoordinator.reconcileNow(reason, forceRescheduleAlarms, now)
     override suspend fun triggerTestReminder(): Boolean = reminderCoordinator.triggerTestReminder()

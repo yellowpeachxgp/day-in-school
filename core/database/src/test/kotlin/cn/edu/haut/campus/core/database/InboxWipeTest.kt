@@ -69,7 +69,7 @@ class InboxWipeTest {
             )
         )
 
-        fixture.repository.wipeAllPersonalData()
+        fixture.repository.profileDataWiper.wipeAllPersonalData()
 
         assertEquals(0, dao.countItems())
         assertEquals(0, dao.countProposals())

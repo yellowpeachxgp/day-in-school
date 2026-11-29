@@ -19,7 +19,7 @@ class BookingSubmissionIdentityTest {
         val fixture = RepairTestFixture.create(RuntimeEnvironment.getApplication(), "prof_confirmation")
         try {
             val repo = fixture.repository
-            val current = repo.snapshotBookingSubmissionIdentity()
+            val current = repo.libraryBookingPlanRepository.snapshotBookingSubmissionIdentity()
             val stale = listOf(
                 current.copy(profileId = "other_profile"),
                 current.copy(cloudUserId = "other_user"),
@@ -30,7 +30,7 @@ class BookingSubmissionIdentityTest {
             var networkCalls = 0
             repo.cloudHttpTransportForTest = { _, _, _, _, _ -> networkCalls++; error("禁止联网") }
             for (mode in BookingExecutionMode.entries) for (identity in stale) {
-                val result = repo.createDualEngineBookingPlan(
+                val result = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
                     executionMode = mode, targetDate = LocalDate.of(2026, 11, 26),
                     targetTimeText = "07:00", preferredAreaName = "测试区域", preferredSeatLabel = "测试座位",
                     nowEpochMillis = 1_700_000_000_000L, expectedIdentity = identity
@@ -40,7 +40,7 @@ class BookingSubmissionIdentityTest {
             }
             assertEquals(0, networkCalls)
             // 当前身份仍可通过真实入口创建提醒，避免把全部拒绝误当成修复成功。
-            val accepted = repo.createDualEngineBookingPlan(
+            val accepted = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
                 executionMode = BookingExecutionMode.MANUAL_REMINDER,
                 targetDate = LocalDate.of(2026, 11, 26), targetTimeText = "07:00",
                 preferredAreaName = "测试区域", preferredSeatLabel = "测试座位",

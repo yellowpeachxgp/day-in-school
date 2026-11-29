@@ -9,7 +9,7 @@ object AiByokWipeRegistration {
     const val HOOK_KEY: String = "ai_byok_key_wipe"
 
     fun register(context: Context, repository: CampusRepository) {
-        repository.registerBeforeWipeHook(HOOK_KEY) {
+        repository.profileDataWiper.registerBeforeWipeHook(HOOK_KEY) {
             val scope = repository.automationScope
             try {
                 AndroidAiKeyStore(context).wipeAll(scope)

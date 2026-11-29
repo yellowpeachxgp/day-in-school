@@ -46,7 +46,7 @@ fun OpportunitiesRoute(
         )
     }
     val officialGpaFlow = remember(repository) {
-        repository.preferencesFlow.map { prefs ->
+        repository.campusServicesRepository.preferencesFlow.map { prefs ->
             prefs.officialGpaValuePlain?.let { raw ->
                 runCatching { BigDecimal(raw) }.getOrNull()
             }

@@ -39,7 +39,7 @@ class UtilitySamplingWorker(
         return try {
             sessions.initialize()
             sessions.withActiveSession(profileId, epoch) { active ->
-                active.repository.performPeriodicUtilitySampleIfEligible()
+                active.repository.campusServicesRepository.performPeriodicUtilitySampleIfEligible()
             }
             Result.success()
         } catch (error: Exception) {
@@ -59,7 +59,7 @@ class UtilitySamplingWorker(
         fun schedulePeriodicWork(context: Context, session: ActiveSession) {
             val appContext = context.applicationContext
             val accountScope = AccountBackgroundScope.from(session)
-            session.repository.registerBeforeWipeHook("utility_sampling_worker_hook") {
+            session.repository.profileDataWiper.registerBeforeWipeHook("utility_sampling_worker_hook") {
                 cancelPeriodicWork(appContext, accountScope)
             }
             val constraints = Constraints.Builder()

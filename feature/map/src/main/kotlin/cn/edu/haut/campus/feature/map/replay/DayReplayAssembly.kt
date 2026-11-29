@@ -38,9 +38,9 @@ internal fun rememberDayReplayAssembly(
         projection.observeEvents().map<List<TimelineEvent>, DayReplayEventsEnvelope?> { DayReplayEventsEnvelope(it) }
     }
     val eventsEnvelope by eventsFlow.collectAsState(initial = null)
-    val buildings by repository.buildingsFlow.collectAsState(initial = emptyList())
-    val aliases by repository.buildingAliasesFlow.collectAsState(initial = emptyList())
-    val exams by repository.examSchedulesFlow.collectAsState(initial = emptyList())
+    val buildings by repository.timetableRepository.buildingsFlow.collectAsState(initial = emptyList())
+    val aliases by repository.timetableRepository.buildingAliasesFlow.collectAsState(initial = emptyList())
+    val exams by repository.examRepository.examSchedulesFlow.collectAsState(initial = emptyList())
 
     var primaryDate by remember { mutableStateOf(today) }
     var alternateEnabled by remember { mutableStateOf(false) }
