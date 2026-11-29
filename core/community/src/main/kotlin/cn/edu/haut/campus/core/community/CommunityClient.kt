@@ -37,7 +37,7 @@ class CommunityClient(
             scope = scope,
             sessionSnapshotProvider = {
                 if (isCurrent()) {
-                    sessionSnapshotProvider().takeIf { it.cacheIdentity == identity }
+                    sessionSnapshotProvider().takeIf { it.cacheIdentity == identity && isCurrent() }
                         ?: CommunitySessionSnapshot(null, null)
                 } else {
                     CommunitySessionSnapshot(null, null)
@@ -45,7 +45,12 @@ class CommunityClient(
             },
             featureGate = featureGate,
             cacheStore = cacheStore,
-            transport = transport,
+            transport = object : CommunityTransport {
+                override suspend fun execute(request: CommunityHttpRequest): CommunityHttpResponse {
+                    if (!isCurrent()) throw kotlinx.coroutines.CancellationException("群组会话已结束")
+                    return transport.execute(request)
+                }
+            },
             clock = clock,
         ),
         schoolId = scope.schoolId.value,

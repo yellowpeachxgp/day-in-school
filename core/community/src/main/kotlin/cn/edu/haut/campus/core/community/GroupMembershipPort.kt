@@ -171,8 +171,8 @@ private fun <T> CommunityResult.Success<CommunityEnvelope>.withValue(value: T) =
 private fun CommunityResult<CommunityEnvelope>.failure(): CommunityResult<Nothing> = when (this) {
     is CommunityResult.Failure -> this
     is CommunityResult.Disabled -> this
-    CommunityResult.AuthenticationRequired -> this
-    CommunityResult.NotEnabled -> this
+    CommunityResult.AuthenticationRequired -> CommunityResult.AuthenticationRequired
+    CommunityResult.NotEnabled -> CommunityResult.NotEnabled
     is CommunityResult.Success -> error("成功回执须投影为类型化结果")
 }
 
