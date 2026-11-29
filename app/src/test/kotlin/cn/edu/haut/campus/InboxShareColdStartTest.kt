@@ -397,6 +397,10 @@ class InboxShareColdStartTest {
     private fun seedShare(active: ActiveSession) {
         val receiver = startShare()
         waitUntil("合成分享保存完成") { receiver.get().isFinishing }
+        val launch = checkNotNull(shadowOf(receiver.get()).nextStartedActivity)
+        assertEquals("inbox", launch.getStringExtra("extra_overlay_route"))
+        assertEquals(AccountBackgroundScope.from(active), AccountBackgroundScope.read(launch))
+        assertNull(shadowOf(receiver.get()).nextStartedActivity)
         assertEquals(1, inboxCount(active))
         assertEquals(1, originalCount(active))
         closeShare()
