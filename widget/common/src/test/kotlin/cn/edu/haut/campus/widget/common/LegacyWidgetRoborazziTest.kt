@@ -331,9 +331,9 @@ class LegacyWidgetRoborazziTest {
         })
         val widgetView = AppWidgetHostView(context)
         // Robolectric 的默认影子省略 setAppWidget 的系统内边距，使用框架实现设置宿主。
-        Shadow.directlyOn<Any?>(
+        Shadow.directlyOn<Void, AppWidgetHostView>(
             widgetView, AppWidgetHostView::class.java, "setAppWidget",
-            ClassParameter.from(Int::class.javaPrimitiveType, config.appWidgetId),
+            ClassParameter.from(Int::class.javaPrimitiveType!!, config.appWidgetId),
             ClassParameter.from(AppWidgetProviderInfo::class.java, null)
         )
         val density = context.resources.displayMetrics.density
