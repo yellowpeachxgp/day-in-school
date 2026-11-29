@@ -15,7 +15,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -185,7 +184,7 @@ class PluginManagementImportTest {
             }
         })
         waitForText("插件包超过大小限制")
-        assertEquals(MAX_SIGNED_ZIP_BYTES + DEFAULT_BUFFER_SIZE, requested.get())
+        assertEquals(MAX_SIGNED_ZIP_BYTES + 1, requested.get())
         assertTrue(closed.get())
         assertTrue(installer.snapshot().isEmpty())
 

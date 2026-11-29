@@ -274,11 +274,13 @@ private fun readSignedZip(resolver: ContentResolver, uri: Uri, ensureCurrent: ()
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         while (true) {
             ensureCurrent()
-            val count = source.read(buffer)
+            val remaining = MAX_SIGNED_ZIP_BYTES - archive.size()
+            val count = source.read(buffer, 0, minOf(buffer.size, remaining + 1))
             if (count < 0) break
-            if (count > MAX_SIGNED_ZIP_BYTES - archive.size()) {
+            if (count > remaining) {
                 throw PackageException(PackageError.SIZE_LIMIT_EXCEEDED, "插件 ZIP 超过导入上限")
             }
+            if (count == 0) throw IOException()
             archive.write(buffer, 0, count)
         }
         archive.toByteArray()
