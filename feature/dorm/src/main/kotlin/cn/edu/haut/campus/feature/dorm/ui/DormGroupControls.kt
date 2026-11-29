@@ -3,23 +3,27 @@ package cn.edu.haut.campus.feature.dorm.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.community.CommunityResult
 import cn.edu.haut.campus.core.community.GroupInviteReceipt
@@ -45,18 +49,32 @@ internal fun DormGroupControls(
     onLeft: (String) -> Unit,
     onRosterChanged: (String, GroupMemberRoster?) -> Unit,
 ) {
+    key(port, groupId) {
+        GroupControlContent(port, groupId, enabled, onJoined, onLeft, onRosterChanged)
+    }
+}
+
+@Composable
+private fun GroupControlContent(
+    port: GroupMembershipPort,
+    groupId: String?,
+    enabled: Boolean,
+    onJoined: (String) -> Unit,
+    onLeft: (String) -> Unit,
+    onRosterChanged: (String, GroupMemberRoster?) -> Unit,
+) {
     val scope = rememberCoroutineScope()
-    var panel by remember(port, groupId) { mutableStateOf<GroupPanel?>(null) }
-    var message by remember(port, groupId) { mutableStateOf<String?>(null) }
-    var working by remember(port, groupId) { mutableStateOf(false) }
-    var roster by remember(port, groupId) { mutableStateOf<GroupMemberRoster?>(null) }
-    var receipt by remember(port, groupId) { mutableStateOf<GroupInviteReceipt?>(null) }
-    var change by remember(port, groupId) { mutableStateOf<MemberChange?>(null) }
-    var code by remember(port, groupId) { mutableStateOf("") }
-    var joinKey by remember(port, groupId) { mutableStateOf(newGroupRequestKey()) }
-    var hours by remember(port, groupId) { mutableStateOf(24L) }
-    var uses by remember(port, groupId) { mutableStateOf("1") }
-    var pendingInvite by remember(port, groupId) { mutableStateOf<PendingInvite?>(null) }
+    var panel by remember { mutableStateOf<GroupPanel?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    var roster by remember { mutableStateOf<GroupMemberRoster?>(null) }
+    var receipt by remember { mutableStateOf<GroupInviteReceipt?>(null) }
+    var change by remember { mutableStateOf<MemberChange?>(null) }
+    var code by remember { mutableStateOf("") }
+    var joinKey by remember { mutableStateOf(newGroupRequestKey()) }
+    var hours by remember { mutableStateOf(24L) }
+    var uses by remember { mutableStateOf("1") }
+    var pendingInvite by remember { mutableStateOf<PendingInvite?>(null) }
 
     fun close() {
         panel = null
@@ -106,42 +124,39 @@ internal fun DormGroupControls(
         }
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(enabled = enabled && !working, onClick = {
-            message = null
-            panel = GroupPanel.JOIN
-        }) { Text("邀请码加入") }
-        if (groupId != null) {
-            TextButton(enabled = enabled && !working, onClick = {
-                panel = GroupPanel.MEMBERS
-                submit { loadMembers(groupId) }
-            }) { Text("成员与邀请") }
-        }
-    }
-    if (panel == null) message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     when (panel) {
-        GroupPanel.JOIN -> AlertDialog(
-            onDismissRequest = { if (!working) close() },
-            title = { Text("邀请码加入") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("加入当前校园身份所属学校的群组。加入后按群组类型查看。")
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = {
-                            code = it
-                            joinKey = newGroupRequestKey()
-                            message = null
-                        },
-                        label = { Text("邀请码") },
-                        enabled = !working,
-                        singleLine = true,
-                    )
-                    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        null -> {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = enabled && !working, onClick = {
+                    message = null
+                    panel = GroupPanel.JOIN
+                }) { Text("邀请码加入") }
+                if (groupId != null) {
+                    TextButton(enabled = enabled && !working, onClick = {
+                        panel = GroupPanel.MEMBERS
+                        submit { loadMembers(groupId) }
+                    }) { Text("成员与邀请") }
                 }
-            },
-            confirmButton = {
-                TextButton(enabled = !working && code.isNotBlank(), onClick = {
+            }
+            message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
+        GroupPanel.JOIN -> GroupControlCard("邀请码加入") {
+            Text("加入当前校园身份所属学校的群组。加入后按群组类型查看。")
+            OutlinedTextField(
+                value = code,
+                onValueChange = {
+                    code = it
+                    joinKey = newGroupRequestKey()
+                    message = null
+                },
+                label = { Text("邀请码") },
+                enabled = !working,
+                singleLine = true,
+            )
+            message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = !working, onClick = ::close) { Text("取消") }
+                TextButton(enabled = enabled && !working && code.isNotBlank(), onClick = {
                     submit {
                         when (val joined = port.join(code.trim(), joinKey)) {
                             is CommunityResult.Success -> {
@@ -162,119 +177,135 @@ internal fun DormGroupControls(
                         }
                     }
                 }) { Text(if (working) "正在加入…" else "加入") }
-            },
-            dismissButton = { TextButton(enabled = !working, onClick = ::close) { Text("取消") } },
-        )
-        GroupPanel.MEMBERS -> if (groupId != null) AlertDialog(
-            onDismissRequest = { if (!working) close() },
-            title = { Text("成员与邀请") },
-            text = {
-                Column(
-                    modifier = Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val members = roster
-                    val pending = change
-                    if (pending != null) {
-                        Text(pending.label)
-                    } else if (members != null) {
-                        DormMemberRoster(members, receipt, !working) { member, role ->
-                            change = MemberChange(member, role, newGroupRequestKey())
-                            message = null
-                        }
-                        if (members.canInvite) {
-                            Text("有效期")
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(1L, 24L, 168L).forEach { duration ->
-                                    FilterChip(
-                                        selected = hours == duration,
-                                        onClick = { hours = duration; pendingInvite = null },
-                                        label = { Text(if (duration == 168L) "7 天" else "${duration} 小时") },
-                                        enabled = !working,
-                                    )
-                                }
+            }
+        }
+        GroupPanel.MEMBERS -> if (groupId != null) {
+            val pending = change
+            GroupControlCard("成员与邀请", bringIntoViewKey = pending) {
+                val members = roster
+                if (pending != null) {
+                    Text(pending.label)
+                } else if (members != null) {
+                    MemberRoster(members, receipt, !working && enabled) { member, role ->
+                        change = MemberChange(member, role, newGroupRequestKey())
+                        message = null
+                    }
+                    if (members.canInvite) {
+                        Text("有效期")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(1L, 24L, 168L).forEach { duration ->
+                                FilterChip(
+                                    selected = hours == duration,
+                                    onClick = {
+                                        hours = duration
+                                        pendingInvite = null
+                                    },
+                                    label = { Text(if (duration == 168L) "7 天" else "${duration} 小时") },
+                                    enabled = !working,
+                                )
                             }
-                            OutlinedTextField(
-                                value = uses,
-                                onValueChange = { uses = it; pendingInvite = null },
-                                label = { Text("可使用次数（1–1000）") },
-                                enabled = !working,
-                                singleLine = true,
-                            )
-                            val maxUses = uses.trim().toIntOrNull()?.takeIf { it in 1..1000 }
-                            TextButton(enabled = !working && maxUses != null, onClick = {
-                                val count = maxUses ?: return@TextButton
-                                submit {
-                                    val request = pendingInvite ?: PendingInvite(
-                                        Instant.now().plus(hours, ChronoUnit.HOURS), count, newGroupRequestKey(),
-                                    ).also { pendingInvite = it }
-                                    when (val result = port.invite(groupId, request.expiresAt, request.maxUses, request.key)) {
-                                        is CommunityResult.Success -> {
-                                            pendingInvite = null
-                                            receipt = result.value
-                                        }
-                                        else -> showFailure(result)
+                        }
+                        OutlinedTextField(
+                            value = uses,
+                            onValueChange = {
+                                uses = it
+                                pendingInvite = null
+                            },
+                            label = { Text("可使用次数（1–1000）") },
+                            enabled = !working,
+                            singleLine = true,
+                        )
+                        val maxUses = uses.trim().toIntOrNull()?.takeIf { it in 1..1000 }
+                        TextButton(enabled = enabled && !working && maxUses != null, onClick = {
+                            val count = maxUses ?: return@TextButton
+                            submit {
+                                val request = pendingInvite ?: PendingInvite(
+                                    Instant.now().plus(hours, ChronoUnit.HOURS), count, newGroupRequestKey(),
+                                ).also { pendingInvite = it }
+                                when (val result = port.invite(groupId, request.expiresAt, request.maxUses, request.key)) {
+                                    is CommunityResult.Success -> {
+                                        pendingInvite = null
+                                        receipt = result.value
                                     }
+                                    else -> showFailure(result)
                                 }
-                            }) { Text("生成邀请码") }
-                        }
-                    } else if (!working) {
-                        TextButton(onClick = { submit { loadMembers(groupId) } }) { Text("重新加载成员") }
+                            }
+                        }) { Text("生成邀请码") }
                     }
-                    if (working) Text("正在处理…")
-                    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                } else if (!working) {
+                    TextButton(enabled = enabled, onClick = { submit { loadMembers(groupId) } }) { Text("重新加载成员") }
                 }
-            },
-            confirmButton = {
-                val selected = change
-                TextButton(enabled = !working, onClick = {
-                    if (selected == null) {
-                        close()
+                if (working) Text("正在处理…")
+                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (pending == null) {
+                        TextButton(enabled = !working, onClick = ::close) { Text("完成") }
                     } else {
-                        submit {
-                            val role = selected.role
-                            val result = if (role == null) {
-                                port.remove(groupId, selected.member.memberId, selected.key)
-                            } else {
-                                port.changeRole(groupId, selected.member.memberId, role, selected.key)
-                            }
-                            if (result is CommunityResult.Success) {
-                                if (selected.member.isSelf) {
-                                    close()
-                                    onLeft(groupId)
+                        TextButton(enabled = !working, onClick = {
+                            change = null
+                            message = null
+                        }) { Text("取消") }
+                        TextButton(enabled = enabled && !working, onClick = {
+                            submit {
+                                val role = pending.role
+                                val result = if (role == null) {
+                                    port.remove(groupId, pending.member.memberId, pending.key)
                                 } else {
-                                    change = null
-                                    roster = null
-                                    receipt = null
-                                    loadMembers(groupId)
-                                    onRosterChanged(groupId, roster)
+                                    port.changeRole(groupId, pending.member.memberId, role, pending.key)
                                 }
-                            } else {
-                                showFailure(result)
+                                if (result is CommunityResult.Success) {
+                                    if (pending.member.isSelf) {
+                                        close()
+                                        onLeft(groupId)
+                                    } else {
+                                        change = null
+                                        roster = null
+                                        receipt = null
+                                        loadMembers(groupId)
+                                        onRosterChanged(groupId, roster)
+                                    }
+                                } else {
+                                    showFailure(result)
+                                }
                             }
-                        }
+                        }) { Text("确认") }
                     }
-                }) { Text(if (selected == null) "完成" else "确认") }
-            },
-            dismissButton = {
-                if (change != null) TextButton(enabled = !working, onClick = { change = null; message = null }) { Text("取消") }
-            },
-        )
-        null -> Unit
+                }
+            }
+        }
     }
 }
 
 @Composable
-internal fun DormMemberRoster(
+private fun GroupControlCard(
+    title: String,
+    bringIntoViewKey: MemberChange? = null,
+    content: @Composable () -> Unit,
+) {
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(bringIntoViewKey) {
+        if (bringIntoViewKey != null) requester.bringIntoView()
+    }
+    Card(Modifier.fillMaxWidth().bringIntoViewRequester(requester).testTag("group-panel")) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun MemberRoster(
     roster: GroupMemberRoster,
     receipt: GroupInviteReceipt?,
-    enabled: Boolean = true,
-    onChange: (GroupMemberInfo, GroupMemberRole?) -> Unit = { _, _ -> },
+    enabled: Boolean,
+    onChange: (GroupMemberInfo, GroupMemberRole?) -> Unit,
 ) {
     Text("成员资料仅在线可用", style = MaterialTheme.typography.bodySmall)
     receipt?.let { invite ->
         val expires = DateTimeFormatter.ofPattern("MM-dd HH:mm z").withZone(ZoneId.systemDefault()).format(invite.expiresAt)
-        SelectionContainer { Text("邀请码 " + invite.code) }
+        Text("邀请码")
+        SelectionContainer { Text(invite.code) }
         Text("有效期至 " + expires + "，最多使用 " + invite.maxUses + " 次")
     }
     roster.members.forEach { member ->

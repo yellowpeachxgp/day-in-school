@@ -3,8 +3,8 @@ package cn.edu.haut.campus.feature.dorm
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -55,15 +55,15 @@ class DormGroupControlsTest {
     fun expiredInviteGolden() {
         val port = SyntheticMembership("dorm", failFirstJoin = true)
         launch(port, selected = false)
-        compose.onNodeWithText("邀请码加入").performClick()
+        compose.onNodeWithText("邀请码加入").performScrollTo().performClick()
         compose.onNode(hasSetTextAction()).performTextReplacement("Synthetic_84g9xQ")
-        compose.onNodeWithText("加入").performClick()
-        compose.onNodeWithText("邀请码已过期", substring = true).assertIsDisplayed()
-        compose.onNode(isDialog()).captureRoboImage()
+        compose.onNodeWithText("加入").performScrollTo().performClick()
+        compose.onNodeWithText("邀请码已过期", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("group-panel").captureRoboImage()
         assertNull(enteredGroup)
 
         compose.onNode(hasSetTextAction()).performTextReplacement("Synthetic_84g9xR")
-        compose.onNodeWithText("加入").performClick()
+        compose.onNodeWithText("加入").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(port.id, enteredGroup) }
     }
 
@@ -73,17 +73,17 @@ class DormGroupControlsTest {
         launch(port, selected = true)
         compose.onNodeWithText("成员与邀请").performScrollTo().performClick()
         compose.onNodeWithText("生成邀请码").performScrollTo().performClick()
-        compose.onNodeWithText("邀请码 Synthetic_84g9xQ").performScrollTo().assertIsDisplayed()
-        compose.onNode(isDialog()).captureRoboImage()
+        compose.onNodeWithText("Synthetic_84g9xQ").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("group-panel").captureRoboImage()
 
         compose.onNodeWithText("转让群主").performScrollTo().performClick()
-        compose.onNodeWithText("确认转让群主", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("确认").performClick()
+        compose.onNodeWithText("确认转让群主", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("确认").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(GroupMemberRole.MEMBER, updatedRole) }
 
         compose.onNodeWithText("退出群组").performScrollTo().performClick()
-        compose.onNodeWithText("确认退出当前群组", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("确认").performClick()
+        compose.onNodeWithText("确认退出当前群组", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("确认").performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals(port.id, exitedGroup)
             assertEquals("owner", port.removedMembership)
@@ -94,9 +94,9 @@ class DormGroupControlsTest {
     fun inviteOfAnotherTypeDoesNotOpenCurrentFeature() {
         val port = SyntheticMembership("study")
         launch(port, selected = false)
-        compose.onNodeWithText("邀请码加入").performClick()
+        compose.onNodeWithText("邀请码加入").performScrollTo().performClick()
         compose.onNode(hasSetTextAction()).performTextReplacement("Synthetic_84g9xQ")
-        compose.onNodeWithText("加入").performClick()
+        compose.onNodeWithText("加入").performScrollTo().performClick()
         compose.onNodeWithText("请到", substring = true).performScrollTo().assertIsDisplayed()
         compose.runOnIdle { assertNull(enteredGroup) }
     }
