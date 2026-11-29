@@ -144,6 +144,8 @@ class KnowledgeQaServiceTest {
                   {"text":"建议结合课堂例题核对定义。","citations":[]}
                 ],"insufficient_evidence":false}
             """.trimIndent(),
+            model = "fixture-model",
+            finishReason = "stop",
             usage = null
         )
         val service = KnowledgeQaService(repository, provider, clock = { now }, closeRepositoryOnClose = false)
@@ -274,8 +276,6 @@ class KnowledgeQaServiceTest {
             question = preparation.question,
             responseText = """{"segments":[{"text":"${evidence.excerpt}","citations":["E1"]}]}""",
             evidence = preparation.evidence,
-            model = "fixture-model",
-            finishReason = "stop",
             usage = null
         )
         assertEquals(KnowledgeQaSegmentKind.MODEL_SUPPLEMENT, answer.segments.single().kind)
