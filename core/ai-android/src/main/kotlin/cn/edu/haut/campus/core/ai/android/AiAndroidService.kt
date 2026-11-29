@@ -11,7 +11,6 @@ import cn.edu.haut.campus.core.ai.AiProviderPort
 import cn.edu.haut.campus.core.ai.AiRequest
 import cn.edu.haut.campus.core.ai.AiResult
 import cn.edu.haut.campus.core.ai.AiSendPreview
-import cn.edu.haut.campus.core.ai.HttpUrlConnectionAiTransport
 import cn.edu.haut.campus.core.ai.OpenAiCompatibleProvider
 import cn.edu.haut.campus.core.ai.AiTransport
 import cn.edu.haut.campus.core.database.HautDatabase
@@ -64,7 +63,7 @@ class AiAndroidService internal constructor(
         internal fun create(
             context: Context,
             database: HautDatabase?,
-            transport: AiTransport = HttpUrlConnectionAiTransport()
+            transport: AiTransport = OkHttpAiTransport()
         ): AiAndroidService {
             val store = AndroidAiKeyStore(context)
             val consentCenter = AiConsentCenter()

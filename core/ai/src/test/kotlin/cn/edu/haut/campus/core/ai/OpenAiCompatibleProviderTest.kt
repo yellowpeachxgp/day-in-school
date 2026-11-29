@@ -2,14 +2,54 @@ package cn.edu.haut.campus.core.ai
 
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.StoredBlobRef
+import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OpenAiCompatibleProviderTest {
+    @Test
+    fun legacyDirectTransportKeepsInvalidUrlFailureWithoutOpeningAConnection() = runTest {
+        val transport = HttpUrlConnectionAiTransport()
+        val invalidUrls = listOf("http://fixture.example/", "https://fixture@fixture.example/", "https://")
+        invalidUrls.forEach { url ->
+            val failure = runCatching {
+                transport.postJson(url, charArrayOf('x'), "{}")
+            }.exceptionOrNull() as AiTransportException
+            assertEquals(AiTransportFailureKind.INVALID_URL, failure.kind)
+        }
+    }
+
+    @Test
+    fun legacyProviderKeepsCallerDispatcherAndTransportErrorMapping() = runTest {
+        val caller = currentCoroutineContext()[ContinuationInterceptor]
+        var calls = 0
+        val harness = Harness(transport = object : AiTransport {
+            override suspend fun postJson(url: String, bearerKey: CharArray, body: String): AiTransportResponse {
+                calls += 1
+                yield()
+                assertSame(caller, currentCoroutineContext()[ContinuationInterceptor])
+                throw AiTransportException(AiTransportFailureKind.TIMEOUT)
+            }
+        })
+        val scope = AiTestFixtures.scope
+        val request = AiTestFixtures.request()
+        val preview = harness.provider.preview(scope, request)
+        val token = harness.consentCenter.issue(scope, AiTestFixtures.endpoint, preview)
+
+        val failure = harness.provider.send(scope, request, token) as AiResult.Failure
+
+        assertEquals(AiError.TIMEOUT, failure.error)
+        assertTrue(failure.retryable)
+        assertEquals(1, calls)
+    }
+
     @Test
     fun sendRequiresSingleUseConsentAndTransportsOnlyRedactedText() = runTest {
         val transport = RecordingTransport(
@@ -254,7 +294,7 @@ class OpenAiCompatibleProviderTest {
 
     private class Harness(
         enabled: Boolean = true,
-        transport: RecordingTransport,
+        transport: AiTransport,
         attachmentReader: AiAttachmentReader? = null
     ) {
         var configurationGeneration = 1L

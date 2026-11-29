@@ -13,10 +13,13 @@ import cn.edu.haut.campus.core.ai.AiKeyStore
 import cn.edu.haut.campus.core.ai.AiProviderException
 import cn.edu.haut.campus.core.ai.AiSettings
 import cn.edu.haut.campus.core.ai.AiSettingsStore
+import cn.edu.haut.campus.core.ai.AiTransportCall
 import cn.edu.haut.campus.core.ai.AiTransportKey
+import cn.edu.haut.campus.core.ai.AiTransportResponse
 import cn.edu.haut.campus.core.ai.HttpsUrl
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -38,7 +41,6 @@ import java.nio.CharBuffer
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -127,10 +129,10 @@ class AndroidAiKeyStore internal constructor(
                         verified.payload.wipe()
                     }
                 } finally {
-                    if (envelopeWriteCompleted) advanceConfigurationGeneration(scope)
                     keyCopy.fill(0.toChar())
                     keyBytes?.fill(0)
                     payload?.fill(0)
+                    if (envelopeWriteCompleted) advanceConfigurationGeneration(scope)
                 }
             }
             publish(scope)
@@ -247,11 +249,29 @@ class AndroidAiKeyStore internal constructor(
         private val material: KeyMaterial,
         private val owner: Job?
     ) : AiTransportKey {
-        override suspend fun <T> handoff(accept: (CharArray) -> T): T =
-            withCurrentConfiguration(scope, material.configurationGeneration) {
+        override suspend fun execute(create: suspend (CharArray) -> AiTransportCall): AiTransportResponse {
+            val chars = withCurrentConfiguration(scope, material.configurationGeneration) {
                 owner?.ensureActive()
-                material.handoff(accept)
+                material.handoff { it }
             }
+            // 准备阶段可以挂起，此时还没有提交客户端调用。
+            val call = create(chars)
+            var revocation: DisposableHandle? = null
+            try {
+                withCurrentConfiguration(scope, material.configurationGeneration) {
+                    owner?.ensureActive()
+                    revocation = configurationFor(scope).revocation.invokeOnCompletion { call.cancel() }
+                    // 注册撤权与真实客户端的非阻塞提交同在配置锁内。
+                    call.enqueue()
+                }
+                return call.awaitResponse()
+            } catch (failure: Throwable) {
+                runCatching { call.cancel() }
+                throw failure
+            } finally {
+                revocation?.dispose()
+            }
+        }
 
         override suspend fun ensureCurrent() {
             withCurrentConfiguration(scope, material.configurationGeneration) {
@@ -441,24 +461,33 @@ class AndroidAiKeyStore internal constructor(
         data object Invalid : EnvelopeRead
     }
 
+    private class ProfileConfiguration {
+        val mutex = Mutex()
+        var generation = 0L
+        var revocation = Job()
+    }
+
     companion object {
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
         /** Profile 级进程锁：擦除 hook 会新建 store 实例，实例内 mutex 无法阻止 put/wipe 跨实例交错。 */
-        private val scopeMutexes = ConcurrentHashMap<String, Mutex>()
-        private val configurationGenerations = ConcurrentHashMap<String, AtomicLong>()
+        private val profiles = ConcurrentHashMap<String, ProfileConfiguration>()
 
-        private fun mutexFor(scope: SchoolAccountScope): Mutex =
-            scopeMutexes.computeIfAbsent(AiByokStorageFormat.scopeStorageKey(scope)) { Mutex() }
+        private fun configurationFor(scope: SchoolAccountScope): ProfileConfiguration =
+            profiles.computeIfAbsent(AiByokStorageFormat.scopeStorageKey(scope)) { ProfileConfiguration() }
+
+        private fun mutexFor(scope: SchoolAccountScope): Mutex = configurationFor(scope).mutex
 
         /** consent 只需进程内串行世代：进程死亡后 token 已按设计全部失效，因此世代无需持久化。 */
-        private fun generationCounter(scope: SchoolAccountScope): AtomicLong =
-            configurationGenerations.computeIfAbsent(AiByokStorageFormat.scopeStorageKey(scope)) { AtomicLong(0) }
+        private fun currentConfigurationGeneration(scope: SchoolAccountScope): Long = configurationFor(scope).generation
 
-        private fun currentConfigurationGeneration(scope: SchoolAccountScope): Long = generationCounter(scope).get()
-
+        /** 所有写入方均持有同一配置锁。先推进世代，再取消已交给客户端的旧调用。 */
         private fun advanceConfigurationGeneration(scope: SchoolAccountScope) {
-            generationCounter(scope).incrementAndGet()
+            val profile = configurationFor(scope)
+            val previous = profile.revocation
+            profile.generation++
+            profile.revocation = Job()
+            previous.cancel()
         }
 
         private fun revokedKey() =

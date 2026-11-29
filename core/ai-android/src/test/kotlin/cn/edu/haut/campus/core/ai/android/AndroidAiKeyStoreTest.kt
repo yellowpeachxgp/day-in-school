@@ -11,7 +11,6 @@ import cn.edu.haut.campus.core.ai.AiPurpose
 import cn.edu.haut.campus.core.ai.AiRequest
 import cn.edu.haut.campus.core.ai.AiResult
 import cn.edu.haut.campus.core.ai.AiTransport
-import cn.edu.haut.campus.core.ai.AiTransportKey
 import cn.edu.haut.campus.core.ai.AiTransportResponse
 import cn.edu.haut.campus.core.ai.HttpsUrl
 import cn.edu.haut.campus.core.ai.OpenAiCompatibleProvider
@@ -37,8 +36,14 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import java.io.File
+import java.io.IOException
+import java.net.InetAddress
+import java.net.Proxy
+import java.net.UnknownHostException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 import kotlin.coroutines.ContinuationInterceptor
@@ -54,6 +59,17 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Dispatcher
+import okhttp3.Dns
+import okhttp3.EventListener
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Timeout
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -217,8 +233,8 @@ class AndroidAiKeyStoreTest {
     @Test
     fun clearAndReplacementAloneRevokeTheCopyBeforeCallerResumes(): Unit = runBlocking {
         for (change in ConfigurationChange.entries) {
-            val transport = PausedTransport()
-            val fixture = pendingSend("resume-$change", transport)
+            val calls = SyntheticCalls()
+            val fixture = pendingSend("resume-$change", OkHttpAiTransport(calls))
             PausedCallerDispatcher().use { caller ->
                 val request = async(caller, start = CoroutineStart.UNDISPATCHED) { fixture.send() }
                 caller.awaitReturn().run() // 设置读取完成，接下来开始解密。
@@ -234,75 +250,131 @@ class AndroidAiKeyStoreTest {
                     resumeKey.run()
                 }
                 assertRevoked(withTimeout(5_000) { request.await() }, copy)
-                assertFalse(transport.ready.isCompleted)
-                assertEquals(0, transport.calls)
+                assertFalse(calls.prepared.isCompleted)
+                assertEquals(0, calls.submissions.get())
             }
             fixture.writer.clear(scope)
         }
     }
 
     @Test
-    fun clearAndReplacementAloneRevokeTheCopyAtTransportHandoff(): Unit = runBlocking {
+    fun clearAndReplacementAloneBlockPreparedCallsBeforeClientEnqueue(): Unit = runBlocking {
         for (change in ConfigurationChange.entries) {
-            val transport = PausedTransport(pauseBeforeHandoff = true)
-            val fixture = pendingSend("handoff-$change", transport)
-            val request = async { fixture.send() }
+            val calls = SyntheticCalls(pauseBeforeEnqueue = true)
+            val fixture = pendingSend("enqueue-$change", OkHttpAiTransport(calls))
+            val request = async(Dispatchers.Default) { fixture.send() }
+            val call: SyntheticCall
             try {
-                withTimeout(5_000) { transport.ready.await() }
+                call = withTimeout(5_000) { calls.prepared.await() }
+                assertFalse(call.isExecuted())
                 assertTrue(withTimeout(5_000) { fixture.material.await() }.any { it != '\u0000' })
                 changeConfiguration(fixture.writer, change)
                 assertFalse(request.isCancelled)
             } finally {
-                transport.resumeHandoff.complete(Unit)
+                calls.resumePreparation.countDown()
             }
 
             assertRevoked(withTimeout(5_000) { request.await() }, fixture.material.await())
-            assertEquals(0, transport.calls)
+            assertFalse(call.isExecuted())
+            assertTrue(call.isCanceled())
+            assertEquals(0, calls.submissions.get())
             fixture.writer.clear(scope)
         }
     }
 
     @Test
-    fun clearWhileTransportIsSuspendedDoesNotWaitForItAndDiscardsLateResponse(): Unit = runBlocking {
-        val started = CompletableDeferred<Unit>()
-        val finish = CompletableDeferred<Unit>()
-        var calls = 0
-        val fixture = pendingSend("response", object : AiTransport {
-            override suspend fun postJson(url: String, bearerKey: CharArray, body: String): AiTransportResponse {
-                calls += 1
-                started.complete(Unit)
-                finish.await()
-                return fakeResponse()
-            }
-        })
+    fun clearCancelsSubmittedCallWithoutWaitingAndDiscardsLateResponse(): Unit = runBlocking {
+        val calls = SyntheticCalls(answerOnEnqueue = false)
+        val fixture = pendingSend("response", OkHttpAiTransport(calls))
         val request = async { fixture.send() }
-        try {
-            withTimeout(5_000) { started.await() }
-            withTimeout(5_000) { fixture.writer.clear(scope) }
-            assertFalse(request.isCompleted)
-        } finally {
-            finish.complete(Unit)
-        }
+        val call = withTimeout(5_000) { calls.enqueued.await() }
+        assertFalse(request.isCompleted)
+
+        withTimeout(5_000) { fixture.writer.clear(scope) }
 
         assertRevoked(withTimeout(5_000) { request.await() }, fixture.material.await())
-        assertEquals(1, calls)
+        assertTrue(call.isCanceled())
+        assertEquals(1, calls.submissions.get())
+        call.respond()
+        assertRevoked(request.await(), fixture.material.await())
+    }
+
+    @Test
+    fun clearCancelsARealQueuedClientCallBeforeAnyDnsLookup(): Unit = runBlocking {
+        val release = CountDownLatch(1)
+        val executor = Executors.newSingleThreadExecutor()
+        val submitted = CompletableDeferred<Call>()
+        val finished = CompletableDeferred<Unit>()
+        val dnsLookups = AtomicInteger()
+        try {
+            executor.execute { release.await(10, TimeUnit.SECONDS) }
+            val client = OkHttpClient.Builder()
+                .dispatcher(Dispatcher(executor))
+                .proxy(Proxy.NO_PROXY)
+                .dns(object : Dns {
+                    override fun lookup(hostname: String): List<InetAddress> {
+                        dnsLookups.incrementAndGet()
+                        throw UnknownHostException("合成回归禁止解析")
+                    }
+                })
+                .eventListener(object : EventListener() {
+                    override fun callStart(call: Call) {
+                        submitted.complete(call)
+                    }
+
+                    override fun callFailed(call: Call, ioe: IOException) {
+                        finished.complete(Unit)
+                    }
+                })
+                .build()
+            val fixture = pendingSend("queued-client", OkHttpAiTransport(client))
+            val request = async { fixture.send() }
+            val call = withTimeout(5_000) { submitted.await() }
+            withTimeout(5_000) { fixture.writer.clear(scope) }
+            assertTrue(call.isCanceled())
+            assertRevoked(withTimeout(5_000) { request.await() }, fixture.material.await())
+            release.countDown()
+            withTimeout(5_000) { finished.await() }
+            assertEquals(0, dnsLookups.get())
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
     }
 
     @Test
     fun clearingAnotherProfileDoesNotRevokeThisProfilesHandoff(): Unit = runBlocking {
-        val transport = PausedTransport(pauseBeforeHandoff = true)
-        val fixture = pendingSend("other-profile-handoff", transport)
+        val calls = SyntheticCalls(pauseBeforeEnqueue = true)
+        val fixture = pendingSend("other-profile-enqueue", OkHttpAiTransport(calls))
         fixture.writer.put(otherProfileScope, endpoint, charArrayOf('甲', '乙'))
-        val request = async { fixture.send() }
+        val request = async(Dispatchers.Default) { fixture.send() }
         try {
-            withTimeout(5_000) { transport.ready.await() }
+            withTimeout(5_000) { calls.prepared.await() }
             withTimeout(5_000) { fixture.writer.clear(otherProfileScope) }
         } finally {
-            transport.resumeHandoff.complete(Unit)
+            calls.resumePreparation.countDown()
         }
 
         assertTrue(withTimeout(5_000) { request.await() } is AiResult.Success)
-        assertEquals(1, transport.calls)
+        assertEquals(1, calls.submissions.get())
+        assertTrue(fixture.material.await().all { it == '\u0000' })
+        fixture.writer.clear(scope)
+    }
+
+    @Test
+    fun legacyTransportDoesNotReceiveTheRevocableCopy(): Unit = runBlocking {
+        var calls = 0
+        val fixture = pendingSend("legacy-transport", object : AiTransport {
+            override suspend fun postJson(url: String, bearerKey: CharArray, body: String): AiTransportResponse {
+                calls += 1
+                error("旧传输不得收到可撤回的密钥")
+            }
+        })
+
+        val result = withTimeout(5_000) { fixture.send() } as AiResult.Failure
+
+        assertEquals(AiError.INVALID_CONFIGURATION, result.error)
+        assertEquals(0, calls)
         assertTrue(fixture.material.await().all { it == '\u0000' })
         fixture.writer.clear(scope)
     }
@@ -553,25 +625,56 @@ class AndroidAiKeyStoreTest {
         val send: suspend () -> AiResult
     )
 
-    private class PausedTransport(private val pauseBeforeHandoff: Boolean = false) : AiTransport {
-        val ready = CompletableDeferred<Unit>()
-        val resumeHandoff = CompletableDeferred<Unit>()
-        var calls = 0
-            private set
+    private class SyntheticCalls(
+        private val pauseBeforeEnqueue: Boolean = false,
+        val answerOnEnqueue: Boolean = true
+    ) : Call.Factory {
+        val prepared = CompletableDeferred<SyntheticCall>()
+        val enqueued = CompletableDeferred<SyntheticCall>()
+        val resumePreparation = CountDownLatch(1)
+        val submissions = AtomicInteger()
 
-        override suspend fun postAuthorizedJson(url: String, body: String, key: AiTransportKey): AiTransportResponse {
-            ready.complete(Unit)
-            if (pauseBeforeHandoff) resumeHandoff.await()
-            key.handoff { calls += 1 }
-            return fakeResponse()
+        override fun newCall(request: Request): Call {
+            val call = SyntheticCall(request, this)
+            prepared.complete(call)
+            if (pauseBeforeEnqueue) check(resumePreparation.await(10, TimeUnit.SECONDS)) { "合成准备超时" }
+            return call
         }
-
-        override suspend fun postJson(url: String, bearerKey: CharArray, body: String): AiTransportResponse =
-            error("合成传输必须先从持有者领用")
     }
 
-    private companion object {
-        fun fakeResponse() = AiTransportResponse(200, """{"choices":[{"message":{"content":"合成响应"}}]}""")
+    private class SyntheticCall(
+        private val request: Request,
+        private val factory: SyntheticCalls
+    ) : Call {
+        private val cancellations = AtomicInteger()
+        private var callback: Callback? = null
+
+        override fun request(): Request = request
+        override fun execute(): Response = error("合成调用禁止同步执行")
+        override fun enqueue(responseCallback: Callback) {
+            factory.submissions.incrementAndGet()
+            callback = responseCallback
+            factory.enqueued.complete(this)
+            if (factory.answerOnEnqueue) respond()
+        }
+        override fun cancel() {
+            cancellations.incrementAndGet()
+        }
+        override fun isExecuted(): Boolean = callback != null
+        override fun isCanceled(): Boolean = cancellations.get() != 0
+        override fun timeout(): Timeout = Timeout.NONE
+        override fun clone(): Call = SyntheticCall(request, factory)
+
+        fun respond() {
+            val response = Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("合成响应")
+                .body("""{"choices":[{"message":{"content":"合成响应"}}]}""".toResponseBody())
+                .build()
+            checkNotNull(callback).onResponse(this, response)
+        }
     }
 
     private class PausedCallerDispatcher : CoroutineDispatcher(), AutoCloseable {

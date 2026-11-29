@@ -26,9 +26,22 @@ interface AiKeyMaterialAccess {
         block: suspend (endpoint: AiEndpoint, key: AiTransportKey, configurationGeneration: Long) -> T
     ): T = withKeyMaterial(scope) { endpoint, chars, generation ->
         val key = object : AiTransportKey {
-            override suspend fun <R> handoff(accept: (CharArray) -> R): R {
+            override suspend fun execute(create: suspend (CharArray) -> AiTransportCall): AiTransportResponse {
                 ensureCurrent()
-                return accept(chars)
+                val call = create(chars)
+                try {
+                    ensureCurrent()
+                    call.enqueue()
+                    return call.awaitResponse()
+                } catch (failure: Throwable) {
+                    runCatching { call.cancel() }
+                    throw failure
+                }
+            }
+
+            override suspend fun <R> useLegacy(block: suspend (CharArray) -> R): R {
+                ensureCurrent()
+                return block(chars)
             }
 
             override suspend fun ensureCurrent() = currentCoroutineContext().ensureActive()

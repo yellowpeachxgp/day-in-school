@@ -1,11 +1,6 @@
 package cn.edu.haut.campus.core.ai
 
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
@@ -44,22 +39,29 @@ class AiTransportException(
     cause: Throwable? = null
 ) : IOException(null, cause)
 
-/** 请求专用凭据。handoff 是实际传输接收凭据的入口，接收代码必须是短时操作。 */
+/** 尚未提交的可取消调用。enqueue 只提交给真实客户端，不能等待 DNS、握手、读写或响应。 */
+interface AiTransportCall {
+    fun enqueue()
+    /** 非阻塞且幂等。可在调用还排队或已经在途时执行。 */
+    fun cancel()
+    suspend fun awaitResponse(): AiTransportResponse
+}
+
+/** 请求专用凭据。create 只准备调用，实际 enqueue 由凭据所有者控制。 */
 interface AiTransportKey {
-    suspend fun <T> handoff(accept: (CharArray) -> T): T
+    suspend fun execute(create: suspend (CharArray) -> AiTransportCall): AiTransportResponse
     suspend fun ensureCurrent()
+
+    suspend fun <T> useLegacy(block: suspend (CharArray) -> T): T =
+        throw AiProviderException(AiError.INVALID_CONFIGURATION, "AI 传输不支持可撤回的调用")
 }
 
 interface AiTransport {
     suspend fun postJson(url: String, bearerKey: CharArray, body: String): AiTransportResponse
 
-    /** 兼容直接实现。若传输有调度或准备阶段，应先完成准备，再在出站前领用凭据。 */
-    suspend fun postAuthorizedJson(url: String, body: String, key: AiTransportKey): AiTransportResponse = coroutineScope {
-        val started = key.handoff { chars ->
-            async(start = CoroutineStart.UNDISPATCHED) { postJson(url, chars, body) }
-        }
-        started.await()
-    }
+    /** 旧实现只可使用允许直接调用的凭据。任意 suspend postJson 无法作为可撤回提交边界。 */
+    suspend fun postAuthorizedJson(url: String, body: String, key: AiTransportKey): AiTransportResponse =
+        key.useLegacy { chars -> postJson(url, chars, body) }
 }
 
 /** OpenAI 兼容 HTTPS POST 传输。禁止重定向，避免 Key 被转发到非预期主机。 */
@@ -71,17 +73,7 @@ class HttpUrlConnectionAiTransport(
         require(connectTimeoutMs in 1000..60000 && readTimeoutMs in 1000..120000) { "AI 网络超时配置非法" }
     }
 
-    override suspend fun postJson(url: String, bearerKey: CharArray, body: String): AiTransportResponse =
-        postOnIo(url, body) { connection -> connection.setAuthorization(bearerKey) }
-
-    override suspend fun postAuthorizedJson(url: String, body: String, key: AiTransportKey): AiTransportResponse =
-        postOnIo(url, body) { connection -> key.handoff { chars -> connection.setAuthorization(chars) } }
-
-    private suspend fun postOnIo(
-        url: String,
-        body: String,
-        authorize: suspend (HttpURLConnection) -> Unit
-    ): AiTransportResponse = withContext(Dispatchers.IO) {
+    override suspend fun postJson(url: String, bearerKey: CharArray, body: String): AiTransportResponse = withContext(Dispatchers.IO) {
         val uri = runCatching { URI(url) }.getOrElse { throw AiTransportException(AiTransportFailureKind.INVALID_URL, it) }
         if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank() || uri.rawUserInfo != null) {
             throw AiTransportException(AiTransportFailureKind.INVALID_URL)
@@ -96,12 +88,10 @@ class HttpUrlConnectionAiTransport(
                 doOutput = true
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Authorization", "Bearer " + String(bearerKey))
                 setRequestProperty("User-Agent", "day-in-school-byok/1")
             }
             val bodyBytes = body.toByteArray(Charsets.UTF_8)
-            // 完成 IO 调度和连接准备后才交接凭据；锁在连接开始读写前释放。
-            authorize(connection)
-            currentCoroutineContext().ensureActive()
             connection.outputStream.use { output -> output.write(bodyBytes) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
@@ -121,10 +111,6 @@ class HttpUrlConnectionAiTransport(
         } finally {
             connection?.disconnect()
         }
-    }
-
-    private fun HttpURLConnection.setAuthorization(key: CharArray) {
-        setRequestProperty("Authorization", "Bearer " + String(key))
     }
 
     private fun readLimited(input: InputStream, maxChars: Int): String {
