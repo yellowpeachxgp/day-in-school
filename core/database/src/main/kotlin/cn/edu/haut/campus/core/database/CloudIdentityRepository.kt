@@ -87,9 +87,26 @@ class CloudIdentityRepository internal constructor(
     private val database = environment.database
     private val cloudAndParcelDao = database.cloudAndParcelDao()
 
-    /** 云身份绑定观察流：门面原逻辑下沉，与快照读取同一 DAO 来源。 */
-    val cloudIdentityBindingFlow: Flow<CloudIdentityBindingEntity?> =
+    internal data class CloudBindingProjection(
+        val binding: CloudIdentityBindingEntity?,
+        val blocked: Boolean
+    )
+
+    /** Room 和偏好只作失效信号。发布前按身份锁读取同一份已提交快照。 */
+    internal val cloudBindingProjection: Flow<CloudBindingProjection> = combine(
+        preferences.data,
         cloudAndParcelDao.observeCloudIdentityBinding()
+    ) { _, _ ->
+        cloudIdentityMutex.withLock {
+            val prefs = preferences.data.first()
+            val generation = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
+            val raw = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
+            val binding = raw?.takeIf { hasCommittedCloudBinding(it, prefs, generation) }
+            CloudBindingProjection(binding, prefs.hasPendingCloudIdentityChange() || (raw != null && binding == null))
+        }
+    }.distinctUntilChanged()
+    val cloudIdentityBindingFlow: Flow<CloudIdentityBindingEntity?> =
+        cloudBindingProjection.map { it.binding }.distinctUntilChanged()
 
     /** 惰性读取门面 preferencesFlow（实例固定），避免构造期属性初始化环。 */
     private val preferencesFlow: Flow<AppPreferencesState>
@@ -143,14 +160,16 @@ class CloudIdentityRepository internal constructor(
 
     /** 预约页监听绑定和世代变更，锁内现读已提交的身份。解绑也保留可比较的世代。 */
     internal val librarySeatPageCloudScopes: Flow<LibrarySeatCloudScope> = combine(
-        preferences.data.map { it[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L }.distinctUntilChanged(),
-        cloudIdentityBindingFlow
+        preferences.data,
+        cloudAndParcelDao.observeCloudIdentityBinding()
     ) { _, _ ->
         bookingPlanStateMutex.withLock {
             cloudIdentityMutex.withLock {
-                val generation = readCloudIdentityGeneration()
-                LibrarySeatCloudScope(profileId, generation, snapshotCloudIdentitySessionLocked(generation)).also {
-                    librarySeatCloudGeneration.value = generation
+                val prefs = preferences.data.first()
+                val generation = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
+                val session = snapshotCloudIdentitySessionLocked(generation, prefs)
+                LibrarySeatCloudScope(profileId, generation, session).also {
+                    librarySeatCloudGeneration.value = generation.takeUnless { prefs.hasPendingCloudIdentityChange() }
                 }
             }
         }
@@ -164,8 +183,12 @@ class CloudIdentityRepository internal constructor(
         val next = readCloudIdentityGeneration() + 1L
         preferences.edit {
             it.writeCloudGeneration(next, cloudUserId, markUnlinkTombstone)
+            // 擦除沿用原有墓碑。新绑定不能继承这次接续提交。
+            if (markUnlinkTombstone) {
+                it.remove(CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING)
+            }
         }
-        librarySeatCloudGeneration.value = next
+        librarySeatCloudGeneration.value = next.takeUnless { preferences.data.first().hasPendingCloudIdentityChange() }
         return next
     }
 
@@ -185,21 +208,29 @@ class CloudIdentityRepository internal constructor(
 
     /** 统一快照读取入口：身份锁内原子读取 binding、世代和服务地址。 */
     suspend fun snapshotCloudIdentitySession(): CampusRepository.CloudIdentitySessionSnapshot? =
-        cloudIdentityMutex.withLock { snapshotCloudIdentitySessionLocked(readCloudIdentityGeneration()) }
+        cloudIdentityMutex.withLock {
+            val prefs = preferences.data.first()
+            snapshotCloudIdentitySessionLocked(prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L, prefs)
+        }
 
-    private suspend fun snapshotCloudIdentitySessionLocked(generation: Long): CampusRepository.CloudIdentitySessionSnapshot? {
+    private suspend fun snapshotCloudIdentitySessionLocked(
+        generation: Long,
+        prefs: Preferences
+    ): CampusRepository.CloudIdentitySessionSnapshot? {
         val binding = cloudAndParcelDao.getCloudIdentityBindingSnapshot() ?: return null
-        val prefs = preferences.data.first()
         if (!hasCommittedCloudBinding(binding, prefs, generation)) return null
         return cloudSessionFor(binding, generation, prefs[CampusRepositoryPrefKeys.CLOUD_API_BASE_URL])
     }
 
-    /** 中断可能只留下偏好的提交标记。旧 Room 绑定在恢复前不得使用另一归属的令牌。 */
+    private fun Preferences.hasPendingCloudIdentityChange(): Boolean =
+        this[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING] != null
+
+    /** 已准备的提交从 Room 成功到凭据发布一直封闭。无标记的旧数据继续按旧归属验证。 */
     private fun hasCommittedCloudBinding(binding: CloudIdentityBindingEntity, prefs: Preferences, generation: Long): Boolean {
         val stampedOwner = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION_OWNER]
         val unlinkGeneration = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_TOMBSTONE]
             ?.substringBeforeLast(':')?.substringAfterLast(':')?.toLongOrNull()
-        return binding.profileId == profileId && unlinkGeneration != generation &&
+        return !prefs.hasPendingCloudIdentityChange() && binding.profileId == profileId && unlinkGeneration != generation &&
             (stampedOwner == null || stampedOwner == binding.cloudUserId.trim())
     }
 
@@ -540,14 +571,14 @@ class CloudIdentityRepository internal constructor(
     }
 
     /** 只使用捕获时的有效令牌。没有当前可用令牌时按离线退出规则保留待核对证据。 */
-    private suspend fun requestCapturedCloudLogout(owner: CloudIdentityChangeOwner, unlink: Boolean): Boolean {
+    private suspend fun requestCapturedCloudUnlink(owner: CloudIdentityChangeOwner): Boolean {
         val session = owner.cloud.session ?: return false
         if (!owner.bindingCommitted || owner.accessToken.isBlank() || !isJwtNotExpired(owner.accessToken)) return false
         return withContext(Dispatchers.IO) {
             check(runtimePort.activeSessionGeneration == owner.profileSessionGeneration) { "账号已切换，请重新操作" }
             CampusCloudOidcHelper.logoutAllCloudSessions(
                 accessToken = owner.accessToken,
-                unlinkXpeach = unlink,
+                unlinkXpeach = true,
                 cloudBaseUrl = session.apiBaseUrl,
                 httpTransport = cloudHttpTransportForTest
             )
@@ -557,18 +588,30 @@ class CloudIdentityRepository internal constructor(
     suspend fun saveVerifiedXpeachCloudAccount(profile: XpeachCloudAccountProfile): CloudIdentityBindingEntity =
         withContext(Dispatchers.IO) {
             val before = withCloudIdentityChangeLock { cloudIdentityChangeOwnerLocked() }
-            val previousUser = before.cloud.session?.cloudUserId
-            val remotelyRevoked = previousUser != null && previousUser != profile.cloudUserId &&
-                requestCapturedCloudLogout(before, unlink = false)
-            val saved = checkNotNull(commitCloudIdentityChange(before, profile, remotelyRevoked))
+            val saved = checkNotNull(commitCloudIdentityChange(before, profile, remotelyRevoked = false))
             runtimePort.launchCloudSync()
+            val previous = before.cloud.session
+            if (previous != null && previous.cloudUserId != saved.cloudUserId && before.bindingCommitted &&
+                before.accessToken.isNotBlank() && isJwtNotExpired(before.accessToken)
+            ) {
+                // 普通换号只释放离开的会话族。服务回包不参与新绑定提交，也无法确认旧云端任务已撤回。
+                CampusCloudOidcHelper.logoutCurrentCloudSession(
+                    accessToken = before.accessToken,
+                    cloudBaseUrl = previous.apiBaseUrl,
+                    httpTransport = cloudHttpTransportForTest
+                )
+                val installed = cloudSessionFor(saved, before.cloud.generation + 1L, previous.apiBaseUrl)
+                check(runtimePort.activeSessionGeneration == before.profileSessionGeneration &&
+                    isCloudIdentitySnapshotCurrent(installed)
+                ) { "云端账号或会话已变化，请在当前账号继续" }
+            }
             saved
         }
 
     suspend fun unlinkXpeachCloudAccountAndRevokeCloudPlans() = withContext(Dispatchers.IO) {
         val before = withCloudIdentityChangeLock { cloudIdentityChangeOwnerLocked() }
         if (before.cloud.session == null) return@withContext
-        val remotelyRevoked = requestCapturedCloudLogout(before, unlink = true)
+        val remotelyRevoked = requestCapturedCloudUnlink(before)
         commitCloudIdentityChange(before, null, remotelyRevoked)
         Unit
     }
@@ -601,37 +644,40 @@ class CloudIdentityRepository internal constructor(
         runtimePort.wipeCommunityCacheForCloudIdentityChange()
         check(runtimePort.activeSessionGeneration == current.profileSessionGeneration) { "账号已切换，请重新操作" }
 
-        // 预约行与绑定在同一 Room 事务落地，撤提醒使用该事务读出的原行。
+        // 先封闭读取，再提交预约行和绑定。只有 Room 提交成功才能发布新凭据和新世代。
         withContext(NonCancellable) {
             librarySeatCloudGeneration.value = null
-            val (originals, rearm) = database.withTransaction {
+            preferences.edit { it[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING] = current.cloud.generation }
+            val rearm = database.withTransaction {
                 val oldPlans = if (previousUser == null) emptyList() else
                     cloudAndParcelDao.getLibraryBookingPlansSnapshot().filter { it.ownerCloudUserId?.trim() == previousUser.trim() }
-                val originals = mutableListOf<LibraryBookingPlanEntity>()
                 val rearm = mutableListOf<LibraryBookingPlanEntity>()
                 for (original in oldPlans) {
-                    if (original.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) {
-                        if (!switching) continue
+                    val ownedByCloud = original.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName
+                    if (!switching && (ownedByCloud || !original.isAwaitingBookingStage())) continue
+                    // 先按事务读取的原行撤销。即使 Room 已提交而发布中断，原通知也不会遗留给新世代。
+                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, original.id, original.generation)
+                    LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, original)
+                    if (ownedByCloud) {
                         persistDepartedCloudPlan(original, nextProfile == null, remotelyRevoked, now)
                     } else if (original.isAwaitingBookingStage()) {
                         // 保留待投时间事实并换计划代次，旧广播在同号重登后也不能投递。
                         val rotated = original.copy(generation = original.generation + 1, stateVersion = original.stateVersion + 1)
                         cloudAndParcelDao.upsertLibraryBookingPlan(rotated)
                         if (!switching) rearm += rotated
-                    } else if (!switching) {
-                        continue
                     }
-                    originals += original
                 }
                 if (binding == null) cloudAndParcelDao.clearCloudIdentityBinding()
                 else cloudAndParcelDao.upsertCloudIdentityBinding(binding)
-                preferences.edit { prefs ->
-                    if (resetCredentials) prefs.clearDepartedCloudPreferences()
-                    if (sealedAccess != null) prefs[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN] = sealedAccess
-                    if (sealedRefresh != null) prefs[CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN] = sealedRefresh
-                    prefs.writeCloudGeneration(nextGeneration, binding?.cloudUserId ?: previousUser, binding == null)
-                }
-                originals to rearm
+                rearm
+            }
+            preferences.edit { prefs ->
+                check(prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING] == current.cloud.generation)
+                if (resetCredentials) prefs.clearDepartedCloudPreferences()
+                if (sealedAccess != null) prefs[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN] = sealedAccess
+                if (sealedRefresh != null) prefs[CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN] = sealedRefresh
+                prefs.writeCloudGeneration(nextGeneration, binding?.cloudUserId ?: previousUser, binding == null)
+                prefs.remove(CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING)
             }
             if (resetCredentials) clearCachedCloudTokensLocked()
             if (sealedAccess != null) {
@@ -639,10 +685,6 @@ class CloudIdentityRepository internal constructor(
                 lastCloudTokenRefreshAtMs = now
             }
             if (sealedRefresh != null) cachedCloudRefreshToken = checkNotNull(nextProfile).refreshToken
-            for (original in originals) {
-                LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, original.id, original.generation)
-                LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, original)
-            }
             if (runtimePort.activeSessionGeneration == current.profileSessionGeneration) {
                 for (plan in rearm) {
                     LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, plan, profileId, current.profileSessionGeneration)
@@ -695,7 +737,7 @@ class CloudIdentityRepository internal constructor(
                 if (unlink) {
                     "RESULT_UNKNOWN" to "离线退出云端账号：无法联网确认云端排队任务是否已停止，请核实前勿重复提交同日抢座"
                 } else {
-                    "DELEGATION_STOPPED_RESULT_UNKNOWN" to "离线切换云端账号：未能联网确认原账号排队任务是否已停止，已隔离保留待核对记录"
+                    "DELEGATION_STOPPED_RESULT_UNKNOWN" to "已切换云端账号：原账号排队任务的停止情况尚未确认，已保留待核对记录"
                 }
             else -> "CANCELLED" to if (unlink) {
                 "已解绑 XPEACH 账号并撤回未执行的云端托管授权"
@@ -769,8 +811,9 @@ class CloudIdentityRepository internal constructor(
         bookingPlanStateMutex.withLock {
             val session = sessionGeneration()
             val owner = if (studentId == null || session == null) null else cloudIdentityMutex.withLock {
-                val generation = readCloudIdentityGeneration()
-                val cloudSession = snapshotCloudIdentitySessionLocked(generation)
+                val prefs = preferences.data.first()
+                val generation = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
+                val cloudSession = snapshotCloudIdentitySessionLocked(generation, prefs)
                 if (cloudSession != null && cloudSession.profileId != profileId) null
                 else LibraryBookingOwner(profileId, session, accountId, studentId, generation, cloudSession)
             }

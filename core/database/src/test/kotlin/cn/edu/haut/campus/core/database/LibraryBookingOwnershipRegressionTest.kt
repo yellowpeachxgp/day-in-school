@@ -2,6 +2,8 @@ package cn.edu.haut.campus.core.database
 
 import android.app.AlarmManager
 import android.app.NotificationManager
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.room.Room
@@ -13,6 +15,7 @@ import cn.edu.haut.campus.core.campusservices.OfficialWebScripts
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Base64
@@ -49,6 +52,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [31])
 class LibraryBookingOwnershipRegressionTest {
     private lateinit var fixture: RepairTestFixture
+    private lateinit var credentials: AcademicCredentialVault
+    @Volatile private var interruptCloudPublication = false
     private val context get() = RuntimeEnvironment.getApplication()
     private val repo get() = fixture.repository
     private val plans get() = repo.libraryBookingPlanRepository
@@ -75,12 +80,23 @@ class LibraryBookingOwnershipRegressionTest {
         )
         val database = Room.inMemoryDatabaseBuilder(context, HautDatabase::class.java).allowMainThreadQueries().build()
         val file = File.createTempFile("booking_owner_", ".preferences_pb")
-        val prefs = PreferenceDataStoreFactory.create(
+        val persistedPrefs = PreferenceDataStoreFactory.create(
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
             produceFile = { file }
         )
+        val prefs = object : DataStore<Preferences> by persistedPrefs {
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
+                persistedPrefs.updateData { previous ->
+                    val next = transform(previous)
+                    if (interruptCloudPublication && previous[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING] != null &&
+                        next[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING] == null
+                    ) throw IOException("合成中断：Room 完成后的偏好发布失败")
+                    next
+                }
+        }
+        credentials = fixtureVault()
         val repository = CampusRepository(
-            context, database, prefs, profile, academicCredentialVaultOverride = fixtureVault()
+            context, database, prefs, profile, academicCredentialVaultOverride = credentials
         ).also { it.activateSession(1L) }
         fixture = RepairTestFixture(database, repository, prefs, profile, file)
     }
@@ -372,20 +388,42 @@ class LibraryBookingOwnershipRegressionTest {
     @Test
     fun oldSwitchReplyCannotReplaceBindingThatWonAnUnlinkAndRelogin() = runBlocking {
         bindCloud { _, _ -> notFound }
+        val oldCloudPlan = createPlan().getOrThrow().copy(
+            ownerCloudUserId = "fixture-cloud-owner",
+            executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName,
+            cloudJobId = "synthetic-server-job"
+        )
+        dao.upsertLibraryBookingPlan(oldCloudPlan)
         val barrier = ResponseBarrier()
-        repo.cloudHttpTransportForTest = { _, url, body, bearer, _ ->
-            if (url.endsWith("/auth/logout-all")) {
-                assertTrue(bearer == fixtureAccessToken())
-                if (JSONObject(body.orEmpty()).optBoolean("unlink_xpeach")) """{"ok":true}"""
-                else barrier.respond("""{"ok":true}""")
-            } else notFound
+        val globalRequests = AtomicInteger()
+        val deviceRequests = AtomicInteger()
+        repo.cloudHttpTransportForTest = { method, url, body, bearer, _ ->
+            when {
+                url.endsWith("/auth/logout") -> {
+                    assertEquals("POST", method)
+                    assertTrue(bearer == fixtureAccessToken())
+                    deviceRequests.incrementAndGet()
+                    barrier.respond("""{"ok":true,"code":"LOGGED_OUT","data":{"revoked":true}}""")
+                }
+                url.endsWith("/auth/logout-all") -> {
+                    assertTrue(JSONObject(body.orEmpty()).optBoolean("unlink_xpeach"))
+                    assertTrue(bearer == fixtureAccessToken("fixture-losing-cloud"))
+                    globalRequests.incrementAndGet()
+                    """{"ok":true}"""
+                }
+                else -> notFound
+            }
         }
         val switching = async(Dispatchers.IO) { runCatching { loginCloud("fixture-losing-cloud", 70_000L) } }
         try {
             barrier.awaitRequest()
+            assertEquals(0, globalRequests.get())
+            assertEquals("fixture-losing-cloud", repo.cloudIdentityRepository.snapshotCloudIdentitySession()?.cloudUserId)
+            assertEquals("DELEGATION_STOPPED_RESULT_UNKNOWN", dao.getLibraryBookingPlanById(oldCloudPlan.id)?.status)
             withTimeout(8_000) { repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans() }
+            assertEquals(1, globalRequests.get())
             assertNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
-            loginCloud("fixture-cloud-owner", 60_000L)
+            loginCloud("fixture-cloud-owner", 60_000L, revision = "fresh")
             val restored = checkNotNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
             val reminder = createPlan().getOrThrow().copy(ownerCloudUserId = restored.cloudUserId)
             dao.upsertLibraryBookingPlan(reminder)
@@ -393,7 +431,10 @@ class LibraryBookingOwnershipRegressionTest {
             assertEquals("REMINDER_SENT", fire(reminder).fireStatus)
             barrier.release()
             assertTrue(withTimeout(10_000) { switching.await() }.isFailure)
+            assertEquals(1, deviceRequests.get())
+            assertEquals(1, globalRequests.get())
             assertEquals(restored, repo.cloudIdentityRepository.snapshotCloudIdentitySession())
+            assertTrue(repo.cloudIdentityRepository.resolveValidCloudAccessToken() == fixtureAccessToken(revision = "fresh"))
             assertTrue(notifications.activeNotifications.any { it.tag == tag })
         } finally {
             barrier.release()
@@ -451,6 +492,69 @@ class LibraryBookingOwnershipRegressionTest {
         assertTrue(engine.advanceBookingPlanStageAt(plan.id, TripleScheduleStage.FIRE, plan.fireAtEpochMillis).isFailure)
         assertEquals(plan, dao.getLibraryBookingPlanById(plan.id))
         assertTrue(notifications.activeNotifications.isEmpty())
+    }
+
+    @Test
+    fun sameCloudReloginInterruptedAfterRoomCommitStaysClosedUntilVerifiedAndRemindsOnce() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val oldCloud = plans.librarySeatPageCloudScopes.first()
+        val original = createPlan().getOrThrow().copy(ownerCloudUserId = "fixture-cloud-owner")
+        dao.upsertLibraryBookingPlan(original)
+        shadowOf(notifications).setNotificationsEnabled(false)
+        val pending = fire(original)
+        assertEquals(BOOKING_REMINDER_PENDING, pending.fireStatus)
+        shadowOf(notifications).setNotificationsEnabled(true)
+        val originalPrefs = fixture.dataStore.data.first()
+
+        interruptCloudPublication = true
+        try {
+            val result = runCatching { loginCloud("fixture-cloud-owner", 60_000L, revision = "interrupted") }
+            assertTrue(result.exceptionOrNull() is IOException)
+        } finally {
+            interruptCloudPublication = false
+        }
+        val prepared = fixture.dataStore.data.first()
+        assertEquals(oldCloud.generation, prepared[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING])
+        assertEquals(oldCloud.generation, prepared[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION])
+        assertTrue(originalPrefs[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN] ==
+            prepared[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN])
+        assertEquals(60_000L, dao.getCloudIdentityBindingSnapshot()?.peachBalanceMicropeach)
+        val rotated = checkNotNull(dao.getLibraryBookingPlanById(original.id))
+        assertEquals(original.generation + 1, rotated.generation)
+        assertEquals(BOOKING_REMINDER_PENDING, rotated.fireStatus)
+
+        repo.deactivateSession()
+        val reopened = CampusRepository(
+            context, fixture.database, fixture.dataStore, fixture.profile, academicCredentialVaultOverride = credentials
+        )
+        reopened.cloudHttpTransportForTest = { _, _, _, _, _ -> notFound }
+        reopened.activateSession(2L)
+        fixture = fixture.copy(repository = reopened)
+
+        assertNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
+        assertNull(repo.cloudIdentityRepository.cloudIdentityBindingFlow.first())
+        assertTrue(repo.cloudIdentityRepository.resolveValidCloudAccessToken().isBlank())
+        assertFalse(plans.libraryBookingPlansFlow.first().any { it.id == original.id })
+        assertNull(plans.librarySeatPageCloudScopes.first().session)
+        assertNull(plans.publishedLibrarySeatCloudGeneration.value)
+        assertTrue(engine.advanceBookingPlanStageAt(rotated.id, TripleScheduleStage.FIRE, rotated.fireAtEpochMillis).isFailure)
+        assertTrue(notifications.activeNotifications.isEmpty())
+
+        loginCloud("fixture-cloud-owner", 70_000L, revision = "verified")
+        val recoveredCloud = plans.librarySeatPageCloudScopes.first()
+        assertEquals(oldCloud.generation + 1L, recoveredCloud.generation)
+        assertNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING])
+        assertTrue(repo.cloudIdentityRepository.resolveValidCloudAccessToken() == fixtureAccessToken(revision = "verified"))
+        val recovered = checkNotNull(dao.getLibraryBookingPlanById(original.id))
+        assertEquals(rotated.generation + 1, recovered.generation)
+        assertEquals(pending.updatedAtEpochMillis, recovered.updatedAtEpochMillis)
+        assertTrue(engine.advanceBookingPlanStageAt(
+            recovered.id, TripleScheduleStage.FIRE, recovered.fireAtEpochMillis, expectedPlanGeneration = rotated.generation
+        ).isFailure)
+        assertEquals("REMINDER_SENT", fire(recovered).fireStatus)
+        assertEquals("REMINDER_SENT", fire(recovered).fireStatus)
+        assertEquals(listOf(LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, recovered)),
+            notifications.activeNotifications.map { it.tag })
     }
 
     @Test
@@ -532,7 +636,7 @@ class LibraryBookingOwnershipRegressionTest {
         loginCloud("fixture-cloud-owner", balance)
     }
 
-    private suspend fun loginCloud(account: String, balance: Long) {
+    private suspend fun loginCloud(account: String, balance: Long, revision: String = "initial") {
         repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             XpeachCloudAccountProfile(
                 cloudUserId = account,
@@ -541,7 +645,7 @@ class LibraryBookingOwnershipRegressionTest {
                 displayName = "合成云账号",
                 peachBalanceMicropeach = balance,
                 holdSupported = false,
-                accessToken = fixtureAccessToken(),
+                accessToken = fixtureAccessToken(account, revision),
                 refreshToken = "",
                 linkedAtEpochMillis = 1_000L
             )
@@ -573,10 +677,10 @@ class LibraryBookingOwnershipRegressionTest {
         )
     }
 
-    private fun fixtureAccessToken(): String {
+    private fun fixtureAccessToken(account: String = "fixture-cloud-owner", revision: String = "initial"): String {
         val encoder = Base64.getUrlEncoder().withoutPadding()
         val header = encoder.encodeToString("""{"alg":"HS256","typ":"JWT"}""".toByteArray())
-        val payload = encoder.encodeToString("""{"sub":"fixture-cloud-subject","exp":4102444800}""".toByteArray())
+        val payload = encoder.encodeToString("""{"sub":"$account","jti":"$revision","exp":4102444800}""".toByteArray())
         return "ctseal1:$header.$payload.synthetic"
     }
 

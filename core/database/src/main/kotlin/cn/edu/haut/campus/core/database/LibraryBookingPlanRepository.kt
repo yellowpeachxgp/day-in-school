@@ -121,13 +121,16 @@ class LibraryBookingPlanRepository internal constructor(
     val libraryBookingPlansFlow: Flow<List<LibraryBookingPlanEntity>> =
         combine(
             cloudAndParcelDao.observeLibraryBookingPlans(),
-            cloudAndParcelDao.observeCloudIdentityBinding(),
+            cloudIdentityRepository.cloudBindingProjection,
             preferencesFlow
-        ) { plans, binding, prefs ->
+        ) { plans, cloud, prefs ->
             plans.filter { plan ->
+                if (cloud.blocked && (plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName ||
+                    !plan.ownerCloudUserId.isNullOrBlank())
+                ) return@filter false
                 cloudIdentityRepository.isBookingPlanVisibleToIdentity(
                     plan = plan,
-                    activeCloudUserId = binding?.cloudUserId,
+                    activeCloudUserId = cloud.binding?.cloudUserId,
                     activeStudentId = prefs.savedStudentId
                 )
             }

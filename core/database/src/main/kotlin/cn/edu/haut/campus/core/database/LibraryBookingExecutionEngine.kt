@@ -156,7 +156,7 @@ class LibraryBookingExecutionEngine internal constructor(
         ) return false
         val ownerCloudId = plan.ownerCloudUserId?.trim().orEmpty()
         if (ownerCloudId.isNotEmpty() || plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) {
-            val activeCloudId = cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId?.trim()
+            val activeCloudId = cloudIdentityRepository.snapshotCloudIdentitySession()?.cloudUserId?.trim()
             if (ownerCloudId.isEmpty() || ownerCloudId != activeCloudId) return false
         }
         return sessionGeneration == runtimePort.activeSessionGeneration

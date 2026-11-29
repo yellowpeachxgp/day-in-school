@@ -2122,6 +2122,18 @@ object CampusCloudOidcHelper {
         val bookedRegionAlias: String? = null
     )
 
+    fun logoutCurrentCloudSession(
+        accessToken: String,
+        cloudBaseUrl: String,
+        httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)?
+    ) {
+        if (accessToken.isBlank()) return
+        runCatching {
+            val transport = httpTransport ?: ::httpJsonRequest
+            transport("POST", "${cloudBaseUrl.trimEnd('/')}/api/v1/auth/logout", "{}", accessToken, emptyMap())
+        }
+    }
+
     fun logoutAllCloudSessions(
         accessToken: String,
         unlinkXpeach: Boolean = true,

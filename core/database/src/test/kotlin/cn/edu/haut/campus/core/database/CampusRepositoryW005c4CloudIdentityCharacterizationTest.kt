@@ -323,10 +323,10 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
 
         repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_B", jwtB))
 
-        // 合成传输明确拒绝登出确认，已排队的云任务按离线换绑语义隔离。
+        // 设备会话退出不提供撤回任务的回执，已排队的云任务保留待核对。
         val armed = dao.getLibraryBookingPlanById("plan_a_armed")!!
         assertEquals("DELEGATION_STOPPED_RESULT_UNKNOWN", armed.status)
-        assertEquals("离线切换云端账号：未能联网确认原账号排队任务是否已停止，已隔离保留待核对记录", armed.lastDiagnosticMessage)
+        assertEquals("已切换云端账号：原账号排队任务的停止情况尚未确认，已保留待核对记录", armed.lastDiagnosticMessage)
         assertEquals("cloud_user_A", armed.ownerCloudUserId)
 
         val cjob = dao.getLibraryBookingPlanById("plan_a_cjob")!!
