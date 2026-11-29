@@ -2392,14 +2392,12 @@ class BookingDispatchExclusiveClaimDaoTest {
     fun sameStudentSameDayMultipleCloudJobsClaimOneToOneAndKeepHistory() = runBlocking {
         java.io.File(RuntimeEnvironment.getApplication().filesDir, "cloud_auth_provenance").deleteRecursively()
 
-        // Test BOTH orders: Order A = [CANCELLED, ARMED], Order B = [ARMED, CANCELLED], PLUS multiple unbound local rows on the same date + idempotent re-sync!
+        // 两种回包顺序使用独立的合成 Profile，计划和 Cloud 绑定都从空状态开始。
         for ((orderIdx, reverseOrder) in listOf(false, true).withIndex()) {
-            dao.getLibraryBookingPlansSnapshot().forEach { dao.deleteLibraryBookingPlan(it.id) }
-            // 下一个合成 Profile 使用空绑定分区，不能继承上一轮 Profile 的云身份行。
+            dao.clearLibraryBookingPlans()
             dao.clearCloudIdentityBinding()
             val repo = buildInMemoryTestRepo("multi_job_1to1_$orderIdx")
             repo.cloudHttpTransportForTest = { _, _, _, _, _ -> """{"ok":false}""" }
-            val jwt = testCloudJwt("cloud_user_same")
             repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
             repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
                 cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
@@ -2409,13 +2407,12 @@ class BookingDispatchExclusiveClaimDaoTest {
                     displayName = "Same Student User",
                     peachBalanceMicropeach = 50_000L,
                     holdSupported = false,
-                    accessToken = jwt,
+                    accessToken = testCloudJwt("cloud_user_same"),
                     refreshToken = "ctseal1:ref_same",
                     linkedAtEpochMillis = 1_000L
                 )
             )
 
-            // 1) Seed single local_pending (cloudJobId = null, ARMED) on 2026-11-28 + two unbound local rows on 2026-11-29!
             dao.upsertLibraryBookingPlan(
                 LibraryBookingPlanEntity(
                     id = "local_pending_28",
