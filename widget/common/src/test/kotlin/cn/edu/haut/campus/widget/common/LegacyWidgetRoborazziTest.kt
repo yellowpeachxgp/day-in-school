@@ -1,14 +1,17 @@
 package cn.edu.haut.campus.widget.common
 
 import android.app.Activity
+import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
+import android.util.SizeF
 import android.view.View
 import android.widget.Chronometer
 import android.widget.FrameLayout
@@ -43,6 +46,8 @@ import org.robolectric.annotation.Implements
 import org.robolectric.annotation.LooperMode
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers.ClassParameter
+import org.xmlpull.v1.XmlPullParser
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.ZonedDateTime
@@ -50,7 +55,7 @@ import java.time.ZonedDateTime
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [36],
-    qualifiers = "zh-rCN-notnight-mdpi",
+    qualifiers = "zh-rCN-w480dp-h800dp-notnight-mdpi",
     instrumentedPackages = ["cn.edu.haut.campus.widget.common"],
     shadows = [FixedWidgetScheduleShadow::class]
 )
@@ -185,8 +190,95 @@ class LegacyWidgetRoborazziTest {
         root.captureWidget()
     }
 
-    private fun renderToday(data: DirectScheduleData = fixture.data()) = render(
-        WidgetType.TODAY_4X2, TodayAppWidgetProvider::class.java, 360, 168, data
+    @Test
+    fun todayAt144DpHeight() {
+        val root = renderToday(heightDp = 144)
+        root.inspectLabels(
+            TodayR.id.tv_focus_title, TodayR.id.tv_focus_time, TodayR.id.tv_focus_meta,
+            TodayR.id.chronometer_today, TodayR.id.tv_sub_1_room, TodayR.id.tv_sub_2_room
+        )
+        root.captureWidget()
+    }
+
+    @Test
+    fun todayAtDeclaredMinimum() {
+        val (width, height) = declaredMinimum(TodayR.xml.widget_today_info)
+        assertEquals(180 to 110, width to height)
+        val root = renderToday(widthDp = width, heightDp = height)
+        root.inspectLabels(
+            TodayR.id.tv_focus_title, TodayR.id.tv_focus_time, TodayR.id.tv_focus_meta,
+            TodayR.id.chronometer_today
+        )
+        root.captureWidget()
+    }
+
+    @Test
+    fun nextClassAt144DpHeight() {
+        val root = renderNextClass(
+            now = fixture.beforeClasses.withHour(10).withMinute(20), widthDp = 174, heightDp = 144
+        )
+        root.inspectLabels(
+            NextClassR.id.tv_course_name, NextClassR.id.tv_time_range,
+            NextClassR.id.chronometer_countdown, NextClassR.id.tv_room_and_teacher
+        )
+        root.captureWidget()
+    }
+
+    @Test
+    fun nextClassAtDeclaredMinimum() {
+        val (width, height) = declaredMinimum(NextClassR.xml.widget_next_class_info)
+        assertEquals(110 to 110, width to height)
+        val root = renderNextClass(
+            now = fixture.beforeClasses.withHour(10).withMinute(20), widthDp = width, heightDp = height
+        )
+        root.inspectLabels(
+            NextClassR.id.tv_course_name, NextClassR.id.tv_time_range,
+            NextClassR.id.chronometer_countdown, NextClassR.id.tv_room_and_teacher
+        )
+        root.captureWidget()
+    }
+
+    private fun declaredMinimum(resource: Int): Pair<Int, Int> {
+        val namespace = "http://schemas.android.com/apk/res/android"
+        return context.resources.getXml(resource).use { parser ->
+            while (parser.next() != XmlPullParser.START_TAG) {
+                check(parser.eventType != XmlPullParser.END_DOCUMENT)
+            }
+            assertEquals("appwidget-provider", parser.name)
+            assertEquals(
+                AppWidgetProviderInfo.RESIZE_BOTH,
+                parser.getAttributeIntValue(namespace, "resizeMode", 0)
+            )
+            fun dimension(name: String) = parser.getAttributeValue(namespace, name).removeSuffix("dp").toInt()
+            dimension("minResizeWidth") to dimension("minResizeHeight")
+        }
+    }
+
+    private fun View.inspectLabels(vararg ids: Int) {
+        for (id in ids) {
+            val label = findViewById<TextView>(id)
+            val layout = requireNotNull(label.layout)
+            val visible = Rect()
+            label.getLocalVisibleRect(visible)
+            val textWidth = (0 until layout.lineCount).maxOf { layout.getLineMax(it) }
+            val omitted = (0 until layout.lineCount).sumOf { layout.getEllipsisCount(it) }
+            val contentWidth = label.width - label.compoundPaddingLeft - label.compoundPaddingRight
+            val contentHeight = label.height - label.compoundPaddingTop - label.compoundPaddingBottom
+            println(
+                "R0-7 文字 ${resources.getResourceEntryName(id)} 内容=${label.text} " +
+                    "视图=${label.width}×${label.height} 可见=${visible.width()}×${visible.height()} " +
+                    "文字区=${contentWidth}×${contentHeight} 排版=${textWidth}×${layout.height} 省略=$omitted"
+            )
+        }
+    }
+
+    private fun renderToday(
+        data: DirectScheduleData = fixture.data(),
+        now: ZonedDateTime = fixture.beforeClasses,
+        widthDp: Int = 360,
+        heightDp: Int = 168
+    ) = render(
+        WidgetType.TODAY_4X2, TodayAppWidgetProvider::class.java, widthDp, heightDp, data, now
     ) { manager, id, options -> TodayAppWidgetProvider.updateWidget(context, manager, id, options) }
 
     private fun renderWeek(data: DirectScheduleData) = render(
@@ -199,9 +291,11 @@ class LegacyWidgetRoborazziTest {
 
     private fun renderNextClass(
         data: DirectScheduleData = fixture.data(),
-        now: ZonedDateTime = fixture.beforeClasses
+        now: ZonedDateTime = fixture.beforeClasses,
+        widthDp: Int = 210,
+        heightDp: Int = 176
     ) = render(
-        WidgetType.NEXT_CLASS_2X2, NextClassAppWidgetProvider::class.java, 210, 176, data, now
+        WidgetType.NEXT_CLASS_2X2, NextClassAppWidgetProvider::class.java, widthDp, heightDp, data, now
     ) { manager, id, options -> NextClassAppWidgetProvider.updateSingleWidget(context, manager, id, options) }
 
     private fun render(
@@ -235,22 +329,38 @@ class LegacyWidgetRoborazziTest {
         host.addBoundWidget(config.appWidgetId, AppWidgetProviderInfo().apply {
             this.provider = ComponentName(context, provider)
         })
-        val options = Bundle().apply { putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, widthDp) }
-        update(manager, config.appWidgetId, options)
-        val root = requireNotNull(host.getViewFor(config.appWidgetId)) { "小组件未发布 RemoteViews" }
-
+        val widgetView = AppWidgetHostView(context)
+        // Robolectric 的默认影子省略 setAppWidget 的系统内边距，使用框架实现设置宿主。
+        Shadow.directlyOn<Any?>(
+            widgetView, AppWidgetHostView::class.java, "setAppWidget",
+            ClassParameter.from(Int::class.javaPrimitiveType, config.appWidgetId),
+            ClassParameter.from(AppWidgetProviderInfo::class.java, null)
+        )
         val density = context.resources.displayMetrics.density
         val width = (widthDp * density).toInt()
         val height = (heightDp * density).toInt()
-        // 倒计时首次以配置的格式显示时，组件已经挂到可见窗口。
-        widgetContainer.addView(root, FrameLayout.LayoutParams(width, height))
+        val outerWidth = width + widgetView.paddingLeft + widgetView.paddingRight
+        val outerHeight = height + widgetView.paddingTop + widgetView.paddingBottom
+
+        widgetView.updateAppWidgetSize(Bundle(), listOf(SizeF(outerWidth / density, outerHeight / density)))
+        val options = manager.getAppWidgetOptions(config.appWidgetId)
+        assertEquals(widthDp, options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH))
+        assertEquals(heightDp, options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT))
+        update(manager, config.appWidgetId, options)
+        val root = requireNotNull(host.getViewFor(config.appWidgetId)) { "小组件未发布 RemoteViews" }
+
+        widgetView.addView(root)
+        widgetContainer.addView(widgetView, FrameLayout.LayoutParams(outerWidth, outerHeight))
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(root.isAttachedToWindow)
-        root.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+        widgetView.measure(
+            View.MeasureSpec.makeMeasureSpec(outerWidth, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(outerHeight, View.MeasureSpec.EXACTLY)
         )
-        root.layout(0, 0, width, height)
+        widgetView.layout(0, 0, outerWidth, outerHeight)
+        assertEquals(width to height, root.width to root.height)
+        assertEquals(widgetView.paddingLeft to widgetView.paddingTop, root.left to root.top)
+        println("R0-7 尺寸 $type 宿主=${outerWidth}×${outerHeight} 内容=${root.width}×${root.height} 选项=${widthDp}×${heightDp}")
         root
     }
 
