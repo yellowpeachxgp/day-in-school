@@ -967,7 +967,12 @@ object DegreeAuditor {
         }
     }
 
-    private fun matchesCourseRef(ref: PlanCourseRef, courseKey: String, courseName: String): Boolean {
+    /**
+     * 课程身份匹配的唯一权威规则：两侧都有显式课程代码时只按代码相等判定——同名不同码
+     * 是不同课程，显式 code 冲突不得退化为名称命中；至少一侧缺代码时才按精确名称比较。
+     * 选课沙盘等下游缺口匹配必须复用本规则，不得另造近似语义。
+     */
+    fun matchesCourseRef(ref: PlanCourseRef, courseKey: String, courseName: String): Boolean {
         val refCode = normalizedNonBlank(ref.code)
         val key = normalizedNonBlank(courseKey)
         if (refCode != null && key != null) {

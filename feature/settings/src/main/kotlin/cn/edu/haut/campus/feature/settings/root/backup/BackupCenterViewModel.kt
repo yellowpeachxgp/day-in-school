@@ -549,11 +549,11 @@ class BackupCenterViewModel(
                     appContext = context.applicationContext,
                     backupService = VaultBackupServiceRegistry.forProfile(repository.profileId),
                     syncClient = E2eeSyncClientFactory.create(context.applicationContext, repository),
-                    cloudSessionProvider = { repository.snapshotCloudIdentitySession() != null },
+                    cloudSessionProvider = { repository.cloudIdentityRepository.snapshotCloudIdentitySession() != null },
                     syncWorkProfileId = repository.profileId,
                     syncWorkGeneration = repository.sessionGeneration ?: -1L,
                     postRestoreHooks = {
-                        runCatching { repository.rescheduleActiveLocalBookingPlans() }
+                        runCatching { repository.libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans() }
                         runCatching {
                             ReminderCoordinator.getInstance(context).reconcileNow(
                                 reason = "BACKUP_RESTORE",

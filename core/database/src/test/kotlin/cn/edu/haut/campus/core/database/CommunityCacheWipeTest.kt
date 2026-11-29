@@ -44,7 +44,7 @@ class CommunityCacheWipeTest {
             assertEquals(1, currentStore.countEntries())
             assertEquals(1, otherStore.countEntries())
 
-            fixture.repository.wipeAllPersonalData()
+            fixture.repository.profileDataWiper.wipeAllPersonalData()
 
             assertEquals(0, currentStore.countEntries())
             assertFalse(currentRoot.exists())
@@ -61,7 +61,7 @@ class CommunityCacheWipeTest {
             throw java.io.IOException("synthetic community cache delete failure")
         }
         try {
-            val error = runCatching { fixture.repository.wipeAllPersonalData() }.exceptionOrNull()
+            val error = runCatching { fixture.repository.profileDataWiper.wipeAllPersonalData() }.exceptionOrNull()
             assertTrue("文件缓存擦除失败必须传播，不得伪装成完成", error is java.io.IOException)
             assertEquals("synthetic community cache delete failure", error?.message)
         } finally {

@@ -162,7 +162,7 @@ class PeriodTimeSchemeRepositoryTest {
         )
         assertEquals(1, dao.countPeriodTimeSchemes())
         assertEquals(1, dao.countSchemePeriodTimes())
-        repo.wipeAllPersonalData()
+        repo.profileDataWiper.wipeAllPersonalData()
         assertEquals(0, dao.countPeriodTimeSchemes())
         assertEquals(0, dao.countSchemePeriodTimes())
         val restored = dao.getPeriodTimesSnapshot().filter {

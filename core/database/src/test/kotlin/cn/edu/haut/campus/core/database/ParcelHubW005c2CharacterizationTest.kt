@@ -109,7 +109,7 @@ class ParcelHubW005c2CharacterizationTest {
         val notifications = mutableListOf<String>()
         repo.onScheduleOrPolicyChangedListener = { reason -> notifications += reason }
 
-        val first = repo.upsertParcelItemFromInput(
+        val first = repo.parcelHubRepository.upsertParcelItemFromInput(
             trackingNumberRaw = " sf-123 456 ",
             carrierName = " 顺丰速运 ",
             pickupCodeInput = null,
@@ -129,9 +129,9 @@ class ParcelHubW005c2CharacterizationTest {
         assertTrue(first.fieldProvenanceJson.contains("parcel.manual"))
         assertEquals("[]", first.checkpointsJson)
         assertEquals(first, parcelDao.getParcelByTrackingNumber("SF123456"))
-        assertEquals(listOf(first), repo.parcelItemsFlow.first())
+        assertEquals(listOf(first), repo.parcelHubRepository.parcelItemsFlow.first())
 
-        val merged = repo.upsertParcelItemFromInput(
+        val merged = repo.parcelHubRepository.upsertParcelItemFromInput(
             trackingNumberRaw = "SF123456",
             carrierName = " null ",
             pickupCodeInput = " undefined ",
@@ -146,31 +146,31 @@ class ParcelHubW005c2CharacterizationTest {
         assertEquals("教材包裹", merged.itemTitle)
         assertEquals(ParcelLifecycleStatus.READY_FOR_PICKUP.wireName, merged.status)
 
-        repo.markParcelPickedUp(first.id)
+        repo.parcelHubRepository.markParcelPickedUp(first.id)
         val picked = parcelDao.getParcelByTrackingNumber("SF123456")!!
         assertEquals(ParcelLifecycleStatus.PICKED_UP.wireName, picked.status)
         assertEquals("本人已取件签收", picked.estimatedDeliveryText)
 
-        val targetA = repo.upsertParcelItemFromInput(
+        val targetA = repo.parcelHubRepository.upsertParcelItemFromInput(
             trackingNumberRaw = "YT00000001",
             stationNameInput = "莲花街北苑菜鸟驿站"
         ).getOrThrow()
-        val targetB = repo.upsertParcelItemFromInput(
+        val targetB = repo.parcelHubRepository.upsertParcelItemFromInput(
             trackingNumberRaw = "YT00000002",
             stationNameInput = "莲花街北苑菜鸟驿站"
         ).getOrThrow()
-        val otherStation = repo.upsertParcelItemFromInput(
+        val otherStation = repo.parcelHubRepository.upsertParcelItemFromInput(
             trackingNumberRaw = "YT00000003",
             stationNameInput = "嵩山路菜鸟驿站"
         ).getOrThrow()
 
-        repo.markAllStationParcelsPickedUp("莲花街北苑菜鸟驿站")
+        repo.parcelHubRepository.markAllStationParcelsPickedUp("莲花街北苑菜鸟驿站")
         val afterBatch = parcelDao.getParcelItemsSnapshot().associateBy { it.id }
         assertEquals(ParcelLifecycleStatus.PICKED_UP.wireName, afterBatch.getValue(targetA.id).status)
         assertEquals(ParcelLifecycleStatus.PICKED_UP.wireName, afterBatch.getValue(targetB.id).status)
         assertNotEquals(ParcelLifecycleStatus.PICKED_UP.wireName, afterBatch.getValue(otherStation.id).status)
 
-        repo.deleteParcelById(otherStation.id)
+        repo.parcelHubRepository.deleteParcelById(otherStation.id)
         assertNull(parcelDao.getParcelItemsSnapshot().firstOrNull { it.id == otherStation.id })
         assertTrue(parcelDao.observeParcelSourceConnections().first().isEmpty())
         assertEquals(
@@ -190,11 +190,11 @@ class ParcelHubW005c2CharacterizationTest {
 
     @Test
     fun w005c2_manual_parcel_rejects_invalid_tracking_and_unauthorized_provider() = runBlocking {
-        val invalidTracking = repo.upsertParcelItemFromInput(" abc ")
+        val invalidTracking = repo.parcelHubRepository.upsertParcelItemFromInput(" abc ")
         assertTrue(invalidTracking.isFailure)
         assertTrue(invalidTracking.exceptionOrNull()!!.message!!.contains("运单号格式不合法"))
 
-        val unauthorized = repo.upsertParcelItemFromInput(
+        val unauthorized = repo.parcelHubRepository.upsertParcelItemFromInput(
             trackingNumberRaw = "SF123456",
             providerId = "parcel.taobao.cainiao"
         )
@@ -205,8 +205,8 @@ class ParcelHubW005c2CharacterizationTest {
 
     @Test
     fun w005c2_xiaomi_web_login_persists_account_and_source_connection_locally() = runBlocking {
-        assertTrue(repo.getXiaomiAccounts().isEmpty())
-        val blankToken = repo.saveXiaomiAccountFromWebLogin(
+        assertTrue(repo.parcelHubRepository.getXiaomiAccounts().isEmpty())
+        val blankToken = repo.parcelHubRepository.saveXiaomiAccountFromWebLogin(
             token = " ",
             cUserId = "123456789",
             accountId = "123456789",
@@ -214,7 +214,7 @@ class ParcelHubW005c2CharacterizationTest {
         )
         assertTrue(blankToken.isFailure)
 
-        val savedResult = repo.saveXiaomiAccountFromWebLogin(
+        val savedResult = repo.parcelHubRepository.saveXiaomiAccountFromWebLogin(
             token = "dummy",
             cUserId = " 123456789 ",
             accountId = " 123456789 ",
@@ -226,8 +226,8 @@ class ParcelHubW005c2CharacterizationTest {
         assertEquals("123456789", saved.accountId)
         assertEquals(listOf("13800000000"), saved.phones)
         assertTrue(saved.enabled)
-        assertEquals(saved.id, repo.getXiaomiAccounts().single().id)
-        assertEquals(listOf("13800000000"), repo.getXiaomiAccounts().single().phones)
+        assertEquals(saved.id, repo.parcelHubRepository.getXiaomiAccounts().single().id)
+        assertEquals(listOf("13800000000"), repo.parcelHubRepository.getXiaomiAccounts().single().phones)
 
         val connection = parcelDao.observeParcelSourceConnections().first().single()
         assertEquals(saved.id, connection.id)
@@ -236,22 +236,22 @@ class ParcelHubW005c2CharacterizationTest {
         assertEquals("ACTIVE", connection.status)
         assertEquals("${saved.label} · ${saved.maskedPhonesSummary}", connection.accountAlias)
 
-        repo.removeXiaomiAccount(saved.accountId)
-        assertTrue(repo.getXiaomiAccounts().isEmpty())
+        repo.parcelHubRepository.removeXiaomiAccount(saved.accountId)
+        assertTrue(repo.parcelHubRepository.getXiaomiAccounts().isEmpty())
         assertTrue(parcelDao.observeParcelSourceConnections().first().isEmpty())
     }
 
     @Test
     fun w005c2_xiaomi_network_entrypoints_fail_closed_without_local_prerequisites() = runBlocking {
-        val codeWithoutAccount = repo.sendXiaomiPhoneVerificationCode("missing", "13800000000")
+        val codeWithoutAccount = repo.parcelHubRepository.sendXiaomiPhoneVerificationCode("missing", "13800000000")
         assertTrue(codeWithoutAccount.isFailure)
         assertTrue(codeWithoutAccount.exceptionOrNull()!!.message!!.contains("未找到对应的小米登录账号"))
 
-        val syncWithoutAccount = repo.syncXiaomiExpressPackages()
+        val syncWithoutAccount = repo.parcelHubRepository.syncXiaomiExpressPackages()
         assertTrue(syncWithoutAccount.isFailure)
         assertTrue(syncWithoutAccount.exceptionOrNull()!!.message!!.contains("尚未登录小米账号"))
 
-        val detailWithoutParcel = repo.fetchXiaomiParcelDetail("missing-parcel")
+        val detailWithoutParcel = repo.parcelHubRepository.fetchXiaomiParcelDetail("missing-parcel")
         assertTrue(detailWithoutParcel.isFailure)
         assertTrue(detailWithoutParcel.exceptionOrNull()!!.message!!.contains("未找到该包裹记录"))
         assertFalse(parcelDao.getParcelItemsSnapshot().isNotEmpty())

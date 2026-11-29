@@ -46,7 +46,8 @@ enum class EntityType {
     BLOB,
     PROFILE,
     TRAINING_PLAN_IMPORT,
-    AUDIT_OVERRIDE
+    AUDIT_OVERRIDE,
+    SELECTION_SCENARIO
 }
 
 /**

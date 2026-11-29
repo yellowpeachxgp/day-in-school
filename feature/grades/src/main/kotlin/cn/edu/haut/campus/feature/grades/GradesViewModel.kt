@@ -39,6 +39,11 @@ class GradesViewModel(
 
     init {
         scope.launch { termRepository.currentTermFlow.collect { value -> _uiState.update { it.copy(currentTerm = value) } } }
+        scope.launch {
+            termRepository.termContextFlow.collect { value ->
+                _uiState.update { it.copy(termContext = value) }
+            }
+        }
         scope.launch { gradesRepository.gradeAttemptsFlow.collect { value -> _uiState.update { it.copy(attempts = value) } } }
         scope.launch { examRepository.examSchedulesFlow.collect { value -> _uiState.update { it.copy(examSchedules = value) } } }
         scope.launch { examRepository.examTermReviewAuditsFlow.collect { value -> _uiState.update { it.copy(examTermReviewAudits = value) } } }
@@ -64,6 +69,13 @@ class GradesViewModel(
             GradesUiAction.OpenFocus -> emit(GradesUiEffect.NavigateToFocus)
             GradesUiAction.OpenEmptyClassrooms -> emit(GradesUiEffect.NavigateToEmptyClassrooms)
             GradesUiAction.OpenCompetitions -> emit(GradesUiEffect.NavigateToCompetitions)
+            GradesUiAction.SwitchToNaturalTerm -> {
+                scope.launch {
+                    // 点击边界重新读取学校时区当天，避免跨午夜后沿用 UI 中过期的 naturalTermId。
+                    val naturalTermId = termRepository.currentTermContext().naturalTermId
+                    termRepository.selectCurrentTerm(naturalTermId)
+                }
+            }
         }
     }
 

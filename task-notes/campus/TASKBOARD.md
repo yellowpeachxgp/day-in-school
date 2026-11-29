@@ -55,7 +55,7 @@
 | W2-04 | `:core:textextract`：端侧 OCR 与 PDF 文本抽取 | Android | R02、INF-00 | — | C09 | 已合并 | s7-w204 等 | feat/cis-w2-04-textextract | PR#78 | — | cddfb54 | — |
 | W2-05 | `:core:inbox`：分享入口、相对日期、规则解析器、指纹去重、改课预览与应用 | Android | W1-02b、W1-03、W2-04 | Room v14 | C09 | 进行中：切片一（日期/规则/去重/v14）已合并 PR#155；分享入口/预览应用未开始 | — | feat/cis-w2-05-inbox | PR#155 | — | 438fa000（切片一） | — |
 | W2-06 | `:core:ai` BYOK 通道（§6.8） | Android | W1-04 | — | C10 C27 | 进行中：切片一（Key 存储+Port）已合并 PR#150；切片二预览 UI 未开始 | — | feat/cis-w2-06-byok | PR#150 | — | ccda0234（切片一） | — |
-| W2-07 | 收件箱的 AI 解析器（可选路径，需预览和单次同意） | Android | W2-05、W2-06 | — | C09 C10 | 未开始 | — | — | — | — | — | — |
+| W2-07 | 收件箱的 AI 解析器（可选路径，需预览和单次同意） | Android | W2-05、W2-06 | — | C09 C10 | 待复审：rev1 的 buildingId 信任与手机号脱敏绕过均已修复，quick/android/secrets 已绿 | m-w207 | feat/cis-w2-07-ai-parser | PR#176 | be2a4495（quick/android/secrets） | — | 建议 2 独立审阅（BYOK 边界） |
 | W3-01 | 培养方案导入、`DegreeAuditor`、人工认定、依据追踪 | Android | W0-05 | Room v15（过渡 AUTO-042） | C11 | 第二轮修复中（PR#153） | m-w301fix3 | feat/cis-w3-01-degree-audit | PR#153 | — | — | — |
 | W3-02 | `:core:solver` 与 `TravelTimeMatrix`、无解解释 | Android | R04、W1-02a | — | C12 | 已合并 | w302-solver 等 | feat/cis-w3-02-solver | PR#87 | — | 240eb54 | — |
 | W3-03 | 选课沙盘：求解器 ↔ 选课草稿 ↔ 培养方案 | Android | W3-01、W3-02 | — | C12 | 未开始 | — | — | — | — | — | — |
@@ -95,7 +95,7 @@
 | W6-02 | `:core:ui-runtime` 声明式渲染器、6 个槽位接入与插件管理页（阶段2） | Android | W6-01a | — | C22 | 已合并 | m-w602 等 | feat/cis-w6-02-ui-runtime | PR#131 | — | b2160486 | — |
 | W6-03 | 室内路网数据包与室外到室内衔接（试点 1 栋楼，#35） | Android | W1-07、W5-01 | — | C23 | 进行中 | m-w603b | feat/cis-w6-03-indoor-nav | — | — | — | 数据模型/试点数据/骨架 UI 已实现，最终门禁中 |
 | W6-04 | 一日回放与两套课表通勤对比（#44 轻量） | Android | W1-02b、W3-02 | — | C24 | 未开始 | — | — | — | — | — | — |
-| W6-05 | 官方「计算机服务社维修预约」与非官方示例插件全流程、零修改宿主与失败安全验收（阶段2） | 两仓 | W6-01a、W6-02 | — | C22 | 未开始 | — | — | — | — | — | W6-01a/02 已就绪 |
+| W6-05 | 官方「计算机服务社维修预约」与非官方示例插件全流程、零修改宿主与失败安全验收（阶段2） | 两仓 | W6-01a、W6-02 | — | C22 | 待审阅 | m-w605fin | feat/cis-w6-05-plugin-e2e | Android PR#168；cloud PR#37 | Android 272dab15；cloud d672884 | — | 复审阻断已修：示例卡≤6节点且经 campus.services policy 渲染 open_url 可点击；已 merge 最新 main（Android 7fafa2df/cloud 81258e47）contracts 匹配；零宿主证明 PASS_BIT_EQUAL/PASS_INPUTS_EQUAL、门禁全绿；SIMULATED 替代真实社团 HTTPS 报名页属 I43 字面偏离，需主代理转用户复核（晨间报告待决项） |
 
 ## 更新规则
 
