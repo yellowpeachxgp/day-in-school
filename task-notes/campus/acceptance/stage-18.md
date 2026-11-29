@@ -58,5 +58,23 @@ JUnit 共 2,383 项，1,171 项实跑、1,212 项缓存。5 个 Android 模块�
 ## C11 生产入口与首轮断言
 
 - `DegreeAppNavigationTest.gradesOpenPersistedDegreeAuditAndDiscardDepartedSession` 在 `:app:testDebugUnitTest` 实跑。生产 `MainActivity` 经学业、成绩进入毕业进度，两档独立磁盘库载入合成成绩和方案。甲档显示「个人规划参考」、缺口、入账与来源依据。人工认定、撤销让学分 5→7→5，变更历史与档案绑定。
-- 切到乙档后重放甲档旧导入确认。乙档独立导入后为 0/11，甲档切回仍为 5/11；两边持久化检查各只保留有效方案和预期认定记录。生产 `AppGraph` 按当前档案数据库及会话代际保护读写。
+- 切到乙档后重放甲档旧导入确认。乙档独立导入后为 0/11，甲档切回仍为 5/11。两边持久化检查各只保留有效方案和预期认定记录。生产 `AppGraph` 按当前档案数据库及会话代际保护读写。
 - `DegreeAuditorTest` 45 项、`TrainingPlanImporterTest` 15 项、`DegreeViewModelTest` 6 项、`DegreeScreenTextTest` 2 项均为首轮实跑。其中 `overrideRequiresReason` 和 `traceCoversEveryCreditedCourse` 通过。完整毕业页和成绩页对照状态按上表区分。
+
+## C11 同头无缓存专项
+
+先存放首轮原件，再从相同冻结头运行 `cis-gate day-in-school acc/cis-stage-18 quick :app :feature:degree :feature:grades :core:degree :core:database`。18:40:56 UTC 开始，378 秒，门禁与进程退出 0。单工作线程、Gradle 构建缓存关闭、Roborazzi 比对启用。607 个 Gradle 任务全部实际执行，5 个模块共产出 60 份 JUnit XML、342 项通过，失败、错误与跳过均为 0。
+
+| 验收点 | 同头专项结果 |
+|---|---|
+| 生产入口与档案隔离 | `DegreeAppNavigationTest` 1 项实跑通过。生产学业入口、两档磁盘库、5→7→5、旧确认零写均复验通过。 |
+| Degree 输入、退出与依据 | `DegreeViewModelTest` 6 项、`DegreeScreenTextTest` 2 项、`VaultDegreeRepositoryTest` 12 项、`GatewayPlanAdapterTest` 1 项均实跑。人工理由、同毫秒撤销、持久化、来源和个人规划文案均有对应证据。 |
+| 成绩导入和 Room | `AcademicEntityWriteWiringTest` 3 项、`UniversalDatabaseMigrationChainTest` 12 项、`UniversalDatabaseMigrationTest` 15 项实跑通过。包含成绩写入覆盖旧行及迁移链。 |
+| 毕业页比对 | 8 张一致，覆盖加载、空态、错误、导入、人工认定、已就绪推导、未确认估算、未分类。 |
+| 成绩页比对 | 12 张一致，覆盖内容、加载、空态、两类错误、登录、权限、离线、部分结果、过期、学期不符及不支持。 |
+
+两组 Roborazzi 摘要的新增、变更、重录均为 0。专项原件 `campus://artifacts/cis-stage-18/6cf7c99427732a4276ec92346f570d863b271e3e/c11-quick/`，含 JUnit XML、基线和对照摘要。首轮缓存计数继续保留。
+
+## 阶段结论与复核
+
+C11 的生产毕业入口、合成导入、审计、档案隔离、来源展示、两组截图及迁移链在本阶段通过。两仓契约、冻结工作树扫描、实际主线首轮和开发机全量均通过。业务验证限定为合成夹具、回环与校园专用测试数据库，真机和真实校方流程未运行。交叉审阅待完成，本轮为 §12.8。
