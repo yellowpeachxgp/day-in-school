@@ -1,34 +1,30 @@
 package cn.edu.haut.campus.feature.procedures
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProcedureMapTargetResolverTest {
 
     @Test
-    fun buildingPlaceRefResolvesToMainMapBuildingQuery() {
+    fun buildingPlaceRefKeepsItsCampusAndBuildingIdentity() {
         val target = ProcedureMapTargetResolver.resolve("haut/lianhuajie/building/b_hospital")
 
-        assertTrue(target.resolved)
         assertEquals("校医院与后勤楼", target.label)
-        assertEquals("校医院", target.query)
+        assertEquals("haut/lianhuajie/building/b_hospital", target.destinationRef)
     }
 
     @Test
     fun campusPlaceRefOpensCampusWithoutFabricatingBuilding() {
-        val target = ProcedureMapTargetResolver.resolve("haut/lianhuajie/campus/lianhuajie")
+        val target = ProcedureMapTargetResolver.resolve("haut/songshanlu/campus/songshanlu")
 
-        assertTrue(target.resolved)
-        assertEquals("莲花街校区", target.label)
-        assertNull(target.query)
+        assertEquals("嵩山路校区", target.label)
+        assertEquals("haut/songshanlu/campus/songshanlu", target.destinationRef)
     }
 
     @Test
     fun unknownOrMalformedPlaceRefFailsClosed() {
-        assertFalse(ProcedureMapTargetResolver.resolve("bad-input").resolved)
-        assertFalse(ProcedureMapTargetResolver.resolve("haut/lianhuajie/building/not_in_graph").resolved)
+        assertNull(ProcedureMapTargetResolver.resolve("bad-input").destinationRef)
+        assertNull(ProcedureMapTargetResolver.resolve("haut/songshanlu/building/b_hospital").destinationRef)
     }
 }

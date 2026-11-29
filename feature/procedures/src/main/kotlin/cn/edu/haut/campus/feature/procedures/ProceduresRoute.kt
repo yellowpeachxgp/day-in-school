@@ -32,7 +32,7 @@ import cn.edu.haut.campus.feature.procedures.ui.ProceduresScreen
 fun ProceduresRoute(
     activeSession: ActiveSession,
     onBack: () -> Unit,
-    onNavigateToMap: (String?) -> Unit
+    onNavigateToMap: (String) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
     val repository = activeSession.repository
@@ -93,7 +93,7 @@ fun ProceduresRoute(
     LaunchedEffect(viewModel, context) {
         viewModel.effects.collect { effect ->
             when (effect) {
-                is ProceduresUiEffect.OpenMap -> navigateToMap(effect.query)
+                is ProceduresUiEffect.OpenMap -> navigateToMap(effect.placeRef)
                 is ProceduresUiEffect.OpenUrl -> {
                     if (!openProcedureUrl(context, effect.url)) {
                         viewModel.onAction(ProceduresUiAction.LinkOpenFailed(effect.url, effect.sourceItemId))

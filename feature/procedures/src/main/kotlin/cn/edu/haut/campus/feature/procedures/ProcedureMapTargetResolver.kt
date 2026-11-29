@@ -1,7 +1,7 @@
 package cn.edu.haut.campus.feature.procedures
 
 import cn.edu.haut.campus.core.campusgraph.BuildingNode
-import cn.edu.haut.campus.core.campusgraph.CampusGraphEntityType
+import cn.edu.haut.campus.core.campusgraph.CampusNode
 import cn.edu.haut.campus.core.campusgraph.CampusGraphIds
 import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
 import cn.edu.haut.campus.core.model.CampusId
@@ -10,9 +10,8 @@ import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.feature.procedures.state.ProcedureMapTargetUi
 
 /**
- * 把 datapack 的 Campus Graph placeRef 转成主地图搜索目标。
- * 校区级引用只返回校区名和空查询；楼宇/房间/服务则沿 parent 找楼宇，
- * 绝不把未知 slug 伪造为精确房间或楼宇。
+ * 用保持校区身份的 Campus Graph 引用定位地图。房间或服务可定位到所属楼宇，
+ * 只有校区级证据时定位到校区。
  */
 object ProcedureMapTargetResolver {
     private val graph by lazy { LegacyCampusGraphMigration.migrateHautLegacySnapshot() }
@@ -20,55 +19,25 @@ object ProcedureMapTargetResolver {
     fun resolve(rawPlaceRef: String): ProcedureMapTargetUi {
         val segments = rawPlaceRef.split('/')
         if (segments.size != 4 || segments.any { it.isEmpty() }) {
-            return ProcedureMapTargetUi(rawPlaceRef, "未解析地点", query = null, resolved = false)
+            return ProcedureMapTargetUi(rawPlaceRef, "未解析地点", destinationRef = null)
         }
         val ref = try {
             PlaceRef(rawPlaceRef, SchoolId(segments[0]), CampusId(segments[1]))
         } catch (error: IllegalArgumentException) {
-            return ProcedureMapTargetUi(rawPlaceRef, "未解析地点", query = null, resolved = false)
+            return ProcedureMapTargetUi(rawPlaceRef, "未解析地点", destinationRef = null)
         }
         val entity = graph.entity(ref)
-            ?: return ProcedureMapTargetUi(rawPlaceRef, "未收录地点（" + CampusGraphIds.slugOf(ref) + "）", query = null, resolved = false)
-        return when (entity.type) {
-            CampusGraphEntityType.CAMPUS -> ProcedureMapTargetUi(
-                placeRef = rawPlaceRef,
-                label = entity.name,
-                query = null,
-                resolved = true
-            )
-            CampusGraphEntityType.BUILDING -> {
-                val building = entity as BuildingNode
-                ProcedureMapTargetUi(
-                    placeRef = rawPlaceRef,
-                    label = building.name,
-                    query = building.shortName,
-                    resolved = true
-                )
-            }
-            else -> {
-                val building = buildingAncestorOf(ref)
-                if (building == null) {
-                    ProcedureMapTargetUi(rawPlaceRef, entity.name, query = null, resolved = true)
-                } else {
-                    ProcedureMapTargetUi(
-                        placeRef = rawPlaceRef,
-                        label = entity.name + " · " + building.name,
-                        query = building.shortName,
-                        resolved = true
-                    )
-                }
-            }
-        }
-    }
-
-    private fun buildingAncestorOf(ref: PlaceRef): BuildingNode? {
-        var cursor = graph.entity(ref)?.parent
+            ?: return ProcedureMapTargetUi(rawPlaceRef, "未收录地点（" + CampusGraphIds.slugOf(ref) + "）", destinationRef = null)
+        var cursor: PlaceRef? = ref
         val seen = hashSetOf<String>()
         while (cursor != null && seen.add(cursor.id)) {
-            val entity = graph.entity(cursor) ?: return null
-            if (entity is BuildingNode) return entity
-            cursor = entity.parent
+            val node = graph.entity(cursor) ?: break
+            if (node is CampusNode || node is BuildingNode) {
+                val label = if (node.ref == ref) entity.name else entity.name + " · " + node.name
+                return ProcedureMapTargetUi(rawPlaceRef, label, node.ref.id)
+            }
+            cursor = node.parent
         }
-        return null
+        return ProcedureMapTargetUi(rawPlaceRef, entity.name, destinationRef = null)
     }
 }

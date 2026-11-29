@@ -18,8 +18,7 @@ enum class ProceduresStatus {
 data class ProcedureMapTargetUi(
     val placeRef: String,
     val label: String,
-    val query: String?,
-    val resolved: Boolean
+    val destinationRef: String?
 )
 
 data class ProcedureContactUi(

@@ -84,7 +84,13 @@ internal fun rememberMapScreenAssembly(
         CustomCampusZoneCodec.decodeList(preferences.customCampusZonesJson)
     }
 
-    var isFullScreenMap by remember(initialClassroomQuery) {
+    val initialPlaceTarget = remember(initialClassroomQuery, activeSchool.id) {
+        MapPlaceTargetResolver.resolve(initialClassroomQuery, activeSchool.id)
+    }
+    val initialRoomQuery = initialClassroomQuery.takeIf { initialPlaceTarget == null }
+    var placeTarget by remember(initialClassroomQuery, activeSchool.id) { mutableStateOf(initialPlaceTarget) }
+    var handledResetTrigger by remember { mutableIntStateOf(if (initialPlaceTarget == null) 0 else resetTrigger) }
+    var isFullScreenMap by remember(initialClassroomQuery, activeSchool.id) {
         mutableStateOf(!initialClassroomQuery.isNullOrBlank())
     }
     var dayReplayActive by remember { mutableStateOf(false) }
@@ -92,11 +98,11 @@ internal fun rememberMapScreenAssembly(
     var showMapHospitalPharmacyDialog by remember { mutableStateOf(false) }
 
 
-    var searchQuery by remember(initialClassroomQuery) {
-        mutableStateOf(initialClassroomQuery.orEmpty())
+    var searchQuery by remember(initialClassroomQuery, initialRoomQuery) {
+        mutableStateOf(initialRoomQuery.orEmpty())
     }
     var selectedCategory by remember { mutableStateOf<CampusCategory?>(null) }
-    var selectedBuilding by remember { mutableStateOf<Building?>(null) }
+    var selectedBuilding by remember(initialPlaceTarget) { mutableStateOf<Building?>(null) }
     var manualOriginBuilding by remember { mutableStateOf<Building?>(null) }
     var inAppNavigationActive by remember { mutableStateOf(true) }
     var expandRouteSteps by remember { mutableStateOf(false) }
@@ -128,7 +134,7 @@ internal fun rememberMapScreenAssembly(
         mutableStateOf(CampusMapNavigator.hasLocationPermission(context))
     }
     var locationRefreshEpoch by remember { mutableIntStateOf(0) }
-    var isFollowingUser by remember { mutableStateOf(initialClassroomQuery.isNullOrBlank()) }
+    var isFollowingUser by remember(initialPlaceTarget) { mutableStateOf(initialClassroomQuery.isNullOrBlank()) }
 
 
     // 实时 GPS 定位流与电子罗盘朝向传感器流
@@ -144,9 +150,9 @@ internal fun rememberMapScreenAssembly(
     val effectiveHeadingDegrees = sensorHeadingDegrees ?: userLocation?.bearingDegrees
 
     // 融合 GPS 电子区划、莲花街/嵩山路围栏与课表教室文本的校区自动识别结果
-    val classroomHints = remember(rules, exams, initialClassroomQuery) {
+    val classroomHints = remember(rules, exams, initialRoomQuery) {
         buildList {
-            if (!initialClassroomQuery.isNullOrBlank()) add(initialClassroomQuery)
+            if (!initialRoomQuery.isNullOrBlank()) add(initialRoomQuery)
             rules.forEach { add(it.rawRoom) }
             exams.forEach {
                 add(it.rawRoom)
@@ -154,8 +160,8 @@ internal fun rememberMapScreenAssembly(
             }
         }
     }
-    val detectedCampus = remember(userLocation, customZones, classroomHints, preferences.selectedCampusId) {
-        CampusGeofenceRecognizer.detectActiveCampus(
+    val detectedCampus = remember(placeTarget, userLocation, customZones, classroomHints, preferences.selectedCampusId) {
+        placeTarget?.detectCampus() ?: CampusGeofenceRecognizer.detectActiveCampus(
             userLocation = userLocation,
             customZones = customZones,
             classroomHints = classroomHints,
@@ -224,7 +230,8 @@ internal fun rememberMapScreenAssembly(
     var mapZoom by remember { mutableFloatStateOf(16.3f) }
 
     // 切换校区（莲花街 / 嵩山路 / 自定义电子区划）时自动平移地图视口至目标校区中心
-    LaunchedEffect(detectedCampus.campusId) {
+    LaunchedEffect(detectedCampus.campusId, placeTarget == null) {
+        if (placeTarget != null) return@LaunchedEffect
         val (glat, glon) = CampusMapNavigator.wgs84ToGcj02(
             detectedCampus.centerLatitude,
             detectedCampus.centerLongitude
@@ -234,6 +241,26 @@ internal fun rememberMapScreenAssembly(
         selectedBuilding = campusBuildings.firstOrNull()
         manualOriginBuilding = null
         selectedIndoorRoom = null
+    }
+
+    val placeBuilding = remember(placeTarget, campusBuildings) { placeTarget?.buildingIn(campusBuildings) }
+    LaunchedEffect(placeTarget, placeBuilding) {
+        if (placeTarget == null) return@LaunchedEffect
+        val building = placeBuilding
+        selectedCategory = null
+        selectedBuilding = building
+        selectedIndoorRoom = null
+        manualOriginBuilding = null
+        isFollowingUser = false
+        inAppNavigationActive = building != null
+        val (latitude, longitude) = if (building == null) {
+            defaultCenterGcj
+        } else {
+            CampusMapNavigator.wgs84ToGcj02(building.latitude, building.longitude)
+        }
+        mapCenterLatGcj = latitude
+        mapCenterLonGcj = longitude
+        mapZoom = if (building == null) 16.3f else 17.4f
     }
 
     // 当处于定位跟随模式时，用户坐标变化即实时同步更新地图视口中心
@@ -250,7 +277,9 @@ internal fun rememberMapScreenAssembly(
     }
 
     LaunchedEffect(resetTrigger) {
-        if (resetTrigger > 0) {
+        if (resetTrigger > 0 && resetTrigger != handledResetTrigger) {
+            handledResetTrigger = resetTrigger
+            placeTarget = null
             isFullScreenMap = false
             expandRouteSteps = false
             manualOriginBuilding = null
@@ -321,8 +350,8 @@ internal fun rememberMapScreenAssembly(
             inAppNavigationActive = true
         }
     }
-    LaunchedEffect(campusBuildings.size) {
-        if (selectedBuilding == null && campusBuildings.isNotEmpty()) {
+    LaunchedEffect(campusBuildings.size, placeTarget == null) {
+        if (placeTarget == null && selectedBuilding == null && campusBuildings.isNotEmpty()) {
             selectedBuilding = campusBuildings.first()
         }
     }
@@ -339,7 +368,7 @@ internal fun rememberMapScreenAssembly(
         }
     }
 
-    val targetBuilding = selectedBuilding ?: filteredBuildings.firstOrNull()
+    val targetBuilding = selectedBuilding ?: filteredBuildings.firstOrNull().takeIf { placeTarget == null }
 
     // 当前选中楼宇对应的官方 GIS 建筑轮廓与楼层信息
     val activeBuildingFootprint: GisBuildingFootprint? = remember(targetBuilding, gisDataset) {
@@ -614,8 +643,9 @@ internal fun rememberMapScreenAssembly(
                 if (action.activateNavigation) inAppNavigationActive = true
                 if (action.openIndoorSecondaryMap) showIndoorSecondaryMap = true
             }
-            is MapUiAction.SelectCampus -> scope.launch {
-                repository.setSelectedCampusId(action.campusId)
+            is MapUiAction.SelectCampus -> {
+                placeTarget = null
+                scope.launch { repository.setSelectedCampusId(action.campusId) }
             }
             is MapUiAction.SelectGisStyleMode -> {
                 if (action.mode == GisMapStyleMode.OFFICIAL_25D_2026) {
@@ -886,7 +916,7 @@ internal fun rememberMapScreenAssembly(
         activeSchool = activeSchool,
         preferences = preferences,
         mapProviderAvailable = mapProvider != null,
-        selectedCampusPreferenceId = preferences.selectedCampusId,
+        selectedCampusPreferenceId = placeTarget?.campusId?.value ?: preferences.selectedCampusId,
         communityClubCount = preferences.campusCommunityCatalog.clubs.size,
         communityCompetitionCount = preferences.campusCommunityCatalog.competitions.size,
         electricityBadge = elecBadge,

@@ -33,8 +33,7 @@ object ProceduresPreviewFixtures {
     private val mapTarget = ProcedureMapTargetUi(
         placeRef = "haut/lianhuajie/building/b_hospital",
         label = "校医院与后勤楼",
-        query = "校医院",
-        resolved = true
+        destinationRef = "haut/lianhuajie/building/b_hospital"
     )
 
     private fun step(

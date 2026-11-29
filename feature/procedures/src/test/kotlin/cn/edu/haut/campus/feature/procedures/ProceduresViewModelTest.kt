@@ -228,6 +228,19 @@ class ProceduresViewModelTest {
         }
     }
 
+    @Test
+    fun campusOnlyMapClickEmitsACanonicalDestination() = runBlocking {
+        val vm = createViewModel(InMemoryGuideProgressStore())
+        try {
+            val placeRef = "haut/songshanlu/campus/songshanlu"
+            val pendingEffect = async(start = CoroutineStart.UNDISPATCHED) { vm.effects.first() }
+            vm.onAction(ProceduresUiAction.OpenMap(placeRef))
+            assertEquals(ProceduresUiEffect.OpenMap(placeRef), withTimeout(3_000) { pendingEffect.await() })
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun sourceReviewRefreshesAtMidnightInTheSchoolZoneWithoutProgressChanges() = runTest {

@@ -255,12 +255,12 @@ class ProceduresViewModel internal constructor(
     }
 
     private fun openMap(placeRef: String) {
-        val target = ProcedureMapTargetResolver.resolve(placeRef)
-        if (!target.resolved) {
+        val destinationRef = ProcedureMapTargetResolver.resolve(placeRef).destinationRef
+        if (destinationRef == null) {
             showNotice("该办理地点尚未收录进校园图，不能伪造地图位置")
             return
         }
-        emit(ProceduresUiEffect.OpenMap(target.query, target.label))
+        emit(ProceduresUiEffect.OpenMap(destinationRef))
     }
 
     private fun openFeedback(itemId: String) {
