@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.Room
@@ -30,6 +32,7 @@ import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
 import cn.edu.haut.campus.feature.inbox.InboxShareReceiverActivity
+import cn.edu.haut.campus.feature.inbox.InboxRoute
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -60,6 +63,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.time.DayOfWeek
@@ -386,6 +390,141 @@ class InboxShareColdStartTest {
         assertEquals(1, originalCount(active))
     }
 
+    @Test
+    fun ordinaryInboxClosesOpenPreviewBeforeRoomWipeAndAfterFailedRestart() {
+        val active = configuredOfflineSession()
+        seedOrdinaryNotice(active, OLD_NOTICE)
+        val database = active.repository.inboxDatabase
+        val item = await(background.async { database.inboxDao().getItemsSnapshot().single() })
+        await(background.async {
+            database.openHelper.writableDatabase.execSQL(
+                "CREATE TRIGGER reject_ordinary_inbox_wipe BEFORE DELETE ON inbox_items " +
+                    "BEGIN SELECT RAISE(ABORT, '合成收件箱擦除失败'); END"
+            )
+        })
+        val wiper = active.repository.profileDataWiper
+        try {
+            launchOrdinaryInbox { active }.use { route ->
+                route.requireText(OLD_NOTICE, 10_000)
+                assertTrue(route.clickText(OLD_NOTICE))
+                route.requireText("原文与候选对照")
+                route.requireText("新建日程", 10_000)
+                route.requireText("查看文本原件")
+                assertTrue(route.clickText("查看文本原件"))
+                waitUntil("已打开普通收件箱原件") {
+                    route.pump()
+                    ShadowDialog.getLatestDialog()?.isShowing == true
+                }
+                val dialog = checkNotNull(ShadowDialog.getLatestDialog())
+
+                val roomLock = lockWiper(active, "bookingPlanStateMutex")
+                val wipe = background.async { runCatching { wiper.wipeAllPersonalData() } }
+                try {
+                    waitUntil("擦除已开始但尚未清除 Room") { wiper.wipeState.value.phase == ProfileDataWipePhase.WIPING }
+                    assertOrdinaryInboxClosed(route)
+                    assertFalse(dialog.isShowing)
+                    assertEquals(1, inboxCount(active))
+                    assertEquals(1, originalCount(active))
+                    // 只改合成摘要，制造 Room 迟到的列表失效通知。
+                    assertEquals(1, await(background.async {
+                        database.inboxDao().updateItemExtraction(item.id, item.extractionBlobId, LATE_NOTICE, 1)
+                    }))
+                    assertOrdinaryInboxClosed(route)
+                } finally {
+                    roomLock.unlock()
+                }
+                assertTrue(await(wipe).isFailure)
+                assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
+                assertOrdinaryInboxClosed(route)
+            }
+        } finally {
+            await(background.async {
+                database.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_ordinary_inbox_wipe")
+            })
+        }
+
+        restartOnSameStorage()
+        val restored = restoreWithoutShare()
+        assertEquals(active.profileId, restored.profileId)
+        assertTrue(hasCompletedOnboarding(restored))
+        assertEquals(1, inboxCount(restored))
+        assertEquals(1, originalCount(restored))
+        launchOrdinaryInbox { restored }.use { route ->
+            assertOrdinaryInboxClosed(route)
+            await(background.async { restored.repository.profileDataWiper.wipeAllPersonalData() })
+            assertFalse(hasCompletedOnboarding(restored))
+            assertEquals(0, inboxCount(restored))
+            assertEquals(0, originalCount(restored))
+            assertOrdinaryInboxClosed(route)
+            await(background.async { restored.repository.campusServicesRepository.completeOnboarding() })
+            route.requireText("暂无待确认通知", 10_000)
+            seedOrdinaryNotice(restored, NEW_NOTICE)
+            route.requireText(NEW_NOTICE, 10_000)
+            route.requireNoText(OLD_NOTICE)
+            route.requireNoText(LATE_NOTICE)
+        }
+    }
+
+    @Test
+    fun canceledWipeHidesRetainedInboxAfterRestartWhileOtherProfileWorks() {
+        val active = configuredOfflineSession()
+        seedOrdinaryNotice(active, OLD_NOTICE)
+        val wiper = active.repository.profileDataWiper
+        launchOrdinaryInbox { active }.use { route ->
+            route.requireText(OLD_NOTICE, 10_000)
+            val roomLock = lockWiper(active, "bookingPlanStateMutex")
+            val wipe = background.async { wiper.wipeAllPersonalData() }
+            try {
+                assertOrdinaryInboxClosed(route)
+                await(background.async { wipe.cancelAndJoin() })
+                assertEquals(ProfileDataWipePhase.CANCELLED, wiper.wipeState.value.phase)
+            } finally {
+                roomLock.unlock()
+            }
+            assertOrdinaryInboxClosed(route)
+            assertEquals(1, inboxCount(active))
+            assertEquals(1, originalCount(active))
+        }
+
+        restartOnSameStorage()
+        val restored = restoreWithoutShare()
+        assertTrue(hasCompletedOnboarding(restored))
+        assertEquals(1, inboxCount(restored))
+        assertEquals(1, originalCount(restored))
+        val shown = mutableStateOf(restored)
+        launchOrdinaryInbox { shown.value }.use { route ->
+            assertOrdinaryInboxClosed(route)
+            val other = await(background.async {
+                val profile = sessions.createOfflineProfile(restored.school, "合成正常收件箱身份")
+                sessions.switchProfile(profile.id)
+            })
+            shown.value = other
+            seedOrdinaryNotice(other, NEW_NOTICE)
+            route.requireText(NEW_NOTICE, 10_000)
+            route.requireNoText(OLD_NOTICE)
+        }
+    }
+
+    private fun launchOrdinaryInbox(active: () -> ActiveSession): ComposeSemanticsHarness =
+        ComposeSemanticsHarness.launch { MaterialTheme { InboxRoute(active(), onBack = {}) } }
+
+    private fun assertOrdinaryInboxClosed(route: ComposeSemanticsHarness) {
+        route.requireText("当前身份尚未就绪，暂时无法打开收件箱", 10_000)
+        route.requireNoText(OLD_NOTICE)
+        route.requireNoText(LATE_NOTICE)
+        route.requireNoText("原文与候选对照")
+        route.requireNoText("查看文本原件")
+        route.requireNoText("新建日程")
+    }
+
+    private fun seedOrdinaryNotice(active: ActiveSession, title: String) {
+        val runtime = checkNotNull(InboxRuntime.current(active))
+        val result = await(background.async {
+            runtime.ingestText("$title 2026-12-03 14:00 在 A101 举行", InboxOrigin.SHARE_SHEET)
+        })
+        assertTrue(result is InboxIngestOutcome.Created)
+    }
+
     private fun configuredOfflineSession(): ActiveSession {
         val initial = restoreWithoutShare()
         return await(background.async {
@@ -422,7 +561,11 @@ class InboxShareColdStartTest {
 
     private fun lockConfigurationReset(active: ActiveSession): Mutex {
         // 阻塞生产擦除流程已有的末段锁，准确停在 Room 提交与 DataStore 重置之间。
-        val mutex = ReflectionHelpers.getField<Mutex>(active.repository.profileDataWiper, "cloudTokenMutex")
+        return lockWiper(active, "cloudTokenMutex")
+    }
+
+    private fun lockWiper(active: ActiveSession, field: String): Mutex {
+        val mutex = ReflectionHelpers.getField<Mutex>(active.repository.profileDataWiper, field)
         await(background.async { mutex.lock() })
         return mutex
     }
@@ -594,5 +737,8 @@ class InboxShareColdStartTest {
         const val CANCELED = "身份已切换或数据已清除，本次导入已取消"
         const val NOT_CONFIGURED = "请先打开应用设置身份，再重新分享"
         const val LEGACY_COURSE = "合成历史手动课"
+        const val OLD_NOTICE = "合成旧讲座"
+        const val LATE_NOTICE = "合成迟到摘要"
+        const val NEW_NOTICE = "合成新讲座"
     }
 }

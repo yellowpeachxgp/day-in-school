@@ -109,7 +109,7 @@ class InboxIngestService internal constructor(
         isAuthorized: () -> Boolean,
         extract: suspend () -> ExtractedText
     ): InboxIngestOutcome {
-        val generation = sessionGuard?.wipeState?.value?.generation ?: InboxRuntime.INITIAL_WIPE_GENERATION
+        val generation = currentWipeGeneration()
         if (sessionGuard?.isCurrent(generation) == false) return InboxIngestOutcome.Rejected("session-changed")
         if (!isAuthorized()) return InboxIngestOutcome.Rejected("share-authorization-revoked")
         val requireConfiguration = origin == InboxOrigin.SHARE_SHEET
@@ -185,9 +185,12 @@ class InboxIngestService internal constructor(
         outcome
     }
 
+    private fun currentWipeGeneration(): Long =
+        sessionGuard?.wipeState?.value?.generation ?: InboxRuntime.INITIAL_WIPE_GENERATION
+
     private suspend fun commit(
-        generation: Long = sessionGuard?.wipeState?.value?.generation ?: InboxRuntime.INITIAL_WIPE_GENERATION,
-        requireConfiguration: Boolean = false,
+        generation: Long,
+        requireConfiguration: Boolean,
         block: suspend () -> InboxIngestOutcome
     ): InboxIngestOutcome =
         if (sessionGuard == null) {
@@ -198,7 +201,11 @@ class InboxIngestService internal constructor(
         }
 
     /** 参考日期、候选替换和条目状态一起提交，避免确认与重解析交错。 */
-    suspend fun reparse(itemId: String, referenceDate: LocalDate?): InboxIngestOutcome = commit {
+    suspend fun reparse(
+        itemId: String,
+        referenceDate: LocalDate?,
+        generation: Long = currentWipeGeneration()
+    ): InboxIngestOutcome = commit(generation, requireConfiguration = true) {
         val item = store.getItem(itemId) ?: return@commit InboxIngestOutcome.Rejected("item-missing")
         if (item.status == InboxItemStatus.IGNORED.name ||
             store.getProposals(itemId).any { it.status == InboxProposalStatus.APPLIED }

@@ -58,7 +58,7 @@ class InboxProposalApplier internal constructor(
     private val occurrenceResolver: InboxOccurrenceResolver,
     private val personalEventStore: RoomPersonalEventStore?,
     private val scope: SchoolAccountScope,
-    private val withCurrentSession: suspend (suspend () -> InboxApplyItemResult) -> InboxApplyItemResult?,
+    private val withCurrentSession: suspend (Long?, suspend () -> InboxApplyItemResult) -> InboxApplyItemResult?,
     private val missingDateBasis: suspend (InboxItemEntity) -> Boolean,
     private val clock: () -> Instant = Instant::now
 ) {
@@ -82,11 +82,11 @@ class InboxProposalApplier internal constructor(
         }
     }
 
-    suspend fun applyConfirmed(confirmed: InboxConfirmation): InboxApplyItemResult {
+    suspend fun applyConfirmed(confirmed: InboxConfirmation, generation: Long? = null): InboxApplyItemResult {
         val id = confirmed.proposal.entity.id
         if (confirmed.owner !== confirmationOwner) return rejected(id, "session-changed")
         return try {
-            withCurrentSession { store.transaction { applyOne(confirmed) } }
+            withCurrentSession(generation) { store.transaction { applyOne(confirmed) } }
                 ?: rejected(id, "session-changed")
         } catch (error: CancellationException) {
             throw error

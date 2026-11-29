@@ -17,7 +17,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -59,6 +61,11 @@ class ProfileDataWiper internal constructor(
     private val mutableWipeState = MutableStateFlow(ProfileDataWipeState(0, ProfileDataWipePhase.IDLE))
     val wipeState = mutableWipeState.asStateFlow()
 
+    /** 驱动当前 Profile 的页面授权刷新；真正接纳与操作仍须持有擦除屏障。 */
+    val configuredAccessChanges = preferences.data.map { prefs ->
+        allowsPersistedAccess(prefs) && prefs[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED] == true
+    }.distinctUntilChanged()
+
     /** 空值表示许可已撤销或擦除未完成；false 表示仍需用户确认配置。 */
     suspend fun isConfiguredForShare(generation: Long): Boolean? =
         withAvailableProfileData(generation) { it[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED] == true }
@@ -79,10 +86,14 @@ class ProfileDataWiper internal constructor(
         val state = wipeState.value
         if (!state.allowsAccess || state.generation != generation) return@withLock null
         val prefs = preferences.data.first()
-        val persistedPhase = prefs[WIPE_PHASE]
-        // 进程在擦除中退出后，仍拒绝使用上一次的配置标记，直到重试成功。
-        if (persistedPhase != null && persistedPhase != ProfileDataWipePhase.SUCCEEDED.name) return@withLock null
+        if (!allowsPersistedAccess(prefs)) return@withLock null
         block(prefs)
+    }
+
+    private fun allowsPersistedAccess(prefs: Preferences): Boolean {
+        // 进程在擦除中退出后，仍拒绝使用上一次的配置标记，直到重试成功。
+        val persistedPhase = prefs[WIPE_PHASE]
+        return persistedPhase == null || persistedPhase == ProfileDataWipePhase.SUCCEEDED.name
     }
 
     var onBeforeWipePersonalDataHook: (suspend () -> Unit)?

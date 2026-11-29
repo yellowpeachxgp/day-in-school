@@ -2,9 +2,9 @@ package cn.edu.haut.campus.feature.inbox
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.inbox.android.InboxRuntime
@@ -16,16 +16,15 @@ import cn.edu.haut.campus.feature.inbox.ui.InboxScreen
 fun InboxRoute(activeSession: ActiveSession, onBack: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val runtime = InboxRuntime.current(activeSession) ?: InboxRuntime.bind(context, activeSession)
-    val wipe by runtime.wipeState.collectAsStateWithLifecycle()
-    val wipeGeneration = wipe.generation
-    val sessionKey = inboxSessionKey(activeSession.profileId, activeSession.generation) + ":" + wipeGeneration
+    val wipe by runtime.wipeState.collectAsState()
+    val sessionKey = inboxSessionKey(activeSession.profileId, activeSession.generation)
     val viewModelStoreOwner = rememberInboxViewModelStoreOwner(sessionKey)
     val viewModel: InboxViewModel = viewModel(
         viewModelStoreOwner = viewModelStoreOwner,
         key = sessionKey,
         factory = InboxViewModel.factory(runtime)
     )
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val state by viewModel.uiState.collectAsState()
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
@@ -36,9 +35,11 @@ fun InboxRoute(activeSession: ActiveSession, onBack: () -> Unit) {
         }
     }
 
+    val presented = viewModel.stateForDisplay(state, wipe.generation)
+    val original = presented.detail?.openOriginal
     InboxScreen(
-        state = state,
+        state = presented,
         onAction = viewModel::dispatch,
-        canReadOriginal = { it.scope == runtime.scope && runtime.isCurrent(wipeGeneration) }
+        canReadOriginal = { it == original?.ref && viewModel.canReadOriginal(original) }
     )
 }

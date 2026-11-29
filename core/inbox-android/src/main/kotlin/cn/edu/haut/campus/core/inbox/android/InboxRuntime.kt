@@ -25,6 +25,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 
 /**
@@ -59,6 +60,12 @@ class InboxRuntime private constructor(
     suspend fun isConfiguredForShare(generation: Long): Boolean? =
         sessionGuard.isConfiguredForShare(generation)
 
+    /** 订阅只用于打开或关闭页面。一次授权须由当前会话与持久配置共同确认。 */
+    fun observeConfiguredAccess() =
+        combine(sessions.states, wipeState, sessionGuard.configuredAccessChanges) { _, wipe, configured ->
+            wipe.generation.takeIf { configured && isCurrent(it) && isConfiguredForShare(it) == true }
+        }.distinctUntilChanged()
+
     suspend fun awaitRevocation(generation: Long) {
         combine(sessions.states, wipeState) { _, _ -> !isCurrent(generation) }.first { it }
     }
@@ -92,7 +99,9 @@ class InboxRuntime private constructor(
         occurrenceResolver = occurrenceResolver,
         personalEventStore = personalEventStore,
         scope = scope,
-        withCurrentSession = { block -> withCurrentSession(block = block) },
+        withCurrentSession = { generation, block ->
+            withCurrentSession(generation ?: wipeState.value.generation, block)
+        },
         missingDateBasis = { item ->
             item.referenceDateIso == null && (
                 item.parserError?.contains(ParseIssueKind.MISSING_REFERENCE_DATE.name) == true ||
@@ -105,7 +114,7 @@ class InboxRuntime private constructor(
     suspend fun <T> withCurrentSession(
         generation: Long = wipeState.value.generation,
         block: suspend () -> T
-    ): T? = sessionGuard.run(generation, block = block)
+    ): T? = sessionGuard.run(generation, requireConfiguration = true, block = block)
 
     /** 抽取适配始终可构造；OCR 模型缺失/校验失败在首次抽取时以 extraction-failed 体现，不连网降级。 */
     val extractionAvailable: Boolean get() = true
@@ -121,14 +130,19 @@ class InboxRuntime private constructor(
     ) = ingest.ingestText(text, origin, referenceDate, isAuthorized)
 
     /** 详情页原文对照用的完整抽取文本；只读 extraction blob，不含原件二进制。 */
-    suspend fun extractedTextForItem(itemId: String): String? = withCurrentSession {
+    suspend fun extractedTextForItem(
+        itemId: String,
+        generation: Long = wipeState.value.generation
+    ): String? = withCurrentSession(generation) {
         val item = store.getItem(itemId) ?: return@withCurrentSession null
         loadExtractedText(item, blobStore, scope)
     }
 
     /** 原件须同时属于当前 Profile 及正在查看的收件箱条目。 */
-    suspend fun originalsForItem(itemId: String): List<StoredBlobRef> =
-        withCurrentSession { originalRefs(itemId) }.orEmpty()
+    suspend fun originalsForItem(
+        itemId: String,
+        generation: Long = wipeState.value.generation
+    ): List<StoredBlobRef> = withCurrentSession(generation) { originalRefs(itemId) }.orEmpty()
 
     private suspend fun originalRefs(itemId: String): List<StoredBlobRef> {
         val item = store.getItem(itemId) ?: return emptyList()
@@ -138,7 +152,11 @@ class InboxRuntime private constructor(
         }
     }
 
-    suspend fun openOriginal(itemId: String, blobId: String): StoredBlob? = withCurrentSession {
+    suspend fun openOriginal(
+        itemId: String,
+        blobId: String,
+        generation: Long = wipeState.value.generation
+    ): StoredBlob? = withCurrentSession(generation) {
         store.transaction {
             if (originalRefs(itemId).none { it.blobId == blobId }) return@transaction null
             blobStore.get(blobId, scope)
@@ -173,6 +191,7 @@ internal class InboxSessionGuard(
 ) {
     private val wiper = expected.repository.profileDataWiper
     val wipeState = wiper.wipeState
+    val configuredAccessChanges = wiper.configuredAccessChanges
 
     fun isCurrent(generation: Long): Boolean {
         val wipe = wipeState.value

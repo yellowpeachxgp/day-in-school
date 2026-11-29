@@ -10,12 +10,12 @@ import cn.edu.haut.campus.core.inbox.android.InboxIngestService
 import cn.edu.haut.campus.core.inbox.android.InboxProposalView
 import cn.edu.haut.campus.core.inbox.android.InboxRuntime
 import cn.edu.haut.campus.core.inbox.android.RoomInboxStore
+import cn.edu.haut.campus.core.vault.StoredBlob
 import cn.edu.haut.campus.feature.inbox.state.InboxDetailUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxItemUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxOriginalUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxProposalUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxScreenStatus
-import cn.edu.haut.campus.feature.inbox.state.InboxTab
 import cn.edu.haut.campus.feature.inbox.state.InboxUiAction
 import cn.edu.haut.campus.feature.inbox.state.InboxUiEffect
 import cn.edu.haut.campus.feature.inbox.state.InboxUiState
@@ -24,12 +24,18 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
@@ -39,11 +45,14 @@ import kotlinx.coroutines.launch
 class InboxViewModel(
     private val runtime: InboxRuntime
 ) : ViewModel() {
+    private class Access(val generation: Long, val scope: CoroutineScope)
+
     private val store: RoomInboxStore = runtime.store
     private val mutableState = MutableStateFlow(InboxUiState())
     val uiState: StateFlow<InboxUiState> = mutableState.asStateFlow()
     private val mutableEffects = MutableSharedFlow<InboxUiEffect>(extraBufferCapacity = 16)
     val effects = mutableEffects.asSharedFlow()
+    @Volatile private var access: Access? = null
     private var itemsJob: Job? = null
     private var detailJob: Job? = null
     private var proposalsJob: Job? = null
@@ -52,16 +61,78 @@ class InboxViewModel(
     private val dateTimeLabel = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 
     init {
-        observeItems()
+        viewModelScope.launch {
+            runtime.observeConfiguredAccess().catch { emit(null) }.collect { generation ->
+                if (generation != null && runtime.isCurrent(generation)) {
+                    revokeAccess(InboxUiState())
+                    val parent = viewModelScope.coroutineContext
+                    val grant = Access(generation, CoroutineScope(parent + SupervisorJob(parent[Job])))
+                    access = grant
+                    observeItems(grant)
+                } else {
+                    revokeAccess()
+                }
+            }
+        }
     }
 
-    private fun observeItems() {
+    private fun isCurrent(grant: Access): Boolean =
+        access === grant && runtime.isCurrent(grant.generation)
+
+    private fun revokeAccess(nextState: InboxUiState = unavailableState) {
+        val previous = access
+        access = null
+        previous?.scope?.cancel()
+        itemsJob = null
+        detailJob = null
+        proposalsJob = null
+        originalJob = null
+        edits.value = emptyMap()
+        mutableState.value = nextState
+    }
+
+    override fun onCleared() {
+        revokeAccess()
+        super.onCleared()
+    }
+
+    /** 避免 Compose 在撤权与收集新状态之间继续显示已物化的数据。 */
+    internal fun stateForDisplay(state: InboxUiState, wipeGeneration: Long): InboxUiState =
+        if (state === mutableState.value &&
+            (state.loading || access?.let { it.generation == wipeGeneration && isCurrent(it) } == true)
+        ) state else unavailableState
+
+    internal fun canReadOriginal(original: StoredBlob?): Boolean =
+        original != null && original.ref.scope == runtime.scope &&
+            access?.let(::isCurrent) == true && mutableState.value.detail?.openOriginal === original
+
+    /** 同一授权内的重试与详情切换也会取消旧任务；迟到结果不能更新新页面。 */
+    private suspend fun publish(grant: Access, transform: (InboxUiState) -> InboxUiState): Boolean {
+        currentCoroutineContext().ensureActive()
+        if (!isCurrent(grant)) return false
+        return runtime.withCurrentSession(grant.generation) {
+            currentCoroutineContext().ensureActive()
+            if (!isCurrent(grant)) return@withCurrentSession false
+            mutableState.update(transform)
+            true
+        } == true
+    }
+
+    private fun observeItems(grant: Access) {
         itemsJob?.cancel()
-        itemsJob = viewModelScope.launch {
-            runCatching {
-                store.observeItems().collect { rows ->
+        itemsJob = grant.scope.launch {
+            try {
+                store.observeItems().collectLatest { rows ->
                     val models = rows.map { row ->
-                        val proposals = runCatching { store.getProposals(row.id) }.getOrDefault(emptyList())
+                        val proposals = runtime.withCurrentSession(grant.generation) {
+                            try {
+                                store.getProposals(row.id)
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
+                        } ?: return@collectLatest
                         val pending = proposals.count { it.status == InboxProposalStatus.PENDING }
                         InboxItemUiModel(
                             id = row.id,
@@ -77,19 +148,21 @@ class InboxViewModel(
                             parserErrorKind = row.parserError
                         )
                     }
-                    mutableState.update {
+                    publish(grant) {
                         it.copy(
                             loading = false,
                             status = if (models.isEmpty()) InboxScreenStatus.EMPTY else InboxScreenStatus.CONTENT,
                             statusDetail = null,
+                            statusRetryable = false,
                             items = models,
                             error = null
                         )
                     }
                 }
-            }.onFailure { error ->
-                if (error is CancellationException) throw error
-                mutableState.update {
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                publish(grant) {
                     it.copy(
                         loading = false,
                         status = InboxScreenStatus.ERROR_RETRYABLE,
@@ -102,21 +175,26 @@ class InboxViewModel(
     }
 
     fun dispatch(action: InboxUiAction) {
+        if (action == InboxUiAction.Back) {
+            emit(InboxUiEffect.NavigateBack)
+            return
+        }
+        val grant = access?.takeIf(::isCurrent) ?: return
         when (action) {
-            InboxUiAction.Back -> emit(InboxUiEffect.NavigateBack)
+            InboxUiAction.Back -> Unit
             InboxUiAction.BackToList -> backToList()
-            InboxUiAction.Retry -> observeItems()
+            InboxUiAction.Retry -> observeItems(grant)
             InboxUiAction.ClearMessage -> mutableState.update { it.copy(message = null, error = null) }
             is InboxUiAction.SelectTab -> mutableState.update { it.copy(tab = action.tab) }
-            is InboxUiAction.OpenItem -> openItem(action.itemId)
-            is InboxUiAction.OpenOriginal -> openOriginal(action.blobId)
+            is InboxUiAction.OpenItem -> openItem(grant, action.itemId)
+            is InboxUiAction.OpenOriginal -> openOriginal(grant, action.blobId)
             InboxUiAction.CloseOriginal -> closeOriginal()
             is InboxUiAction.UpdateReferenceDateEdit -> updateReferenceDateEdit(action.text)
-            InboxUiAction.ReparseWithReferenceDate -> reparse()
+            InboxUiAction.ReparseWithReferenceDate -> reparse(grant)
             is InboxUiAction.UpdateEdit -> updateEdit(action.proposalId, action.fieldKey, action.value)
-            is InboxUiAction.ConfirmProposal -> confirm(action.proposalId, action.confirmation)
-            is InboxUiAction.IgnoreProposal -> ignoreProposal(action.proposalId)
-            InboxUiAction.IgnoreItem -> ignoreItem()
+            is InboxUiAction.ConfirmProposal -> confirm(grant, action.proposalId, action.confirmation)
+            is InboxUiAction.IgnoreProposal -> ignoreProposal(grant, action.proposalId)
+            InboxUiAction.IgnoreItem -> ignoreItem(grant)
         }
     }
 
@@ -131,7 +209,8 @@ class InboxViewModel(
         mutableState.update { it.copy(detail = null) }
     }
 
-    private fun openItem(itemId: String) {
+    private fun openItem(grant: Access, itemId: String) {
+        if (mutableState.value.items.none { it.id == itemId }) return
         originalJob?.cancel()
         detailJob?.cancel()
         proposalsJob?.cancel()
@@ -150,19 +229,19 @@ class InboxViewModel(
                 )
             )
         }
-        detailJob = viewModelScope.launch {
-            val item = store.getItem(itemId)
+        detailJob = grant.scope.launch {
+            val item = runtime.withCurrentSession(grant.generation) { store.getItem(itemId) }
             if (item == null) {
-                mutableState.update { it.copy(detail = null, message = "条目不存在或已被清理") }
+                publish(grant) { it.copy(detail = null, message = "条目不存在或已被清理") }
                 return@launch
             }
-            val extracted = runtime.extractedTextForItem(itemId) ?: ""
-            val originals = runtime.originalsForItem(itemId).map {
+            val extracted = runtime.extractedTextForItem(itemId, grant.generation) ?: ""
+            val originals = runtime.originalsForItem(itemId, grant.generation).map {
                 InboxOriginalUiModel(it.blobId, mimeLabel(it.mimeType))
             }
             val issueKinds = parseIssueKinds(item.parserError)
-            mutableState.update { state ->
-                state.detail?.let { detail ->
+            val published = publish(grant) { state ->
+                state.detail?.takeIf { it.itemId == itemId }?.let { detail ->
                     state.copy(
                         detail = detail.copy(
                             extractedText = extracted,
@@ -175,23 +254,23 @@ class InboxViewModel(
                     )
                 } ?: state
             }
-            observeProposals(itemId)
+            if (published) observeProposals(grant, itemId)
         }
     }
 
-    private fun openOriginal(blobId: String) {
+    private fun openOriginal(grant: Access, blobId: String) {
         val itemId = mutableState.value.detail?.itemId ?: return
         originalJob?.cancel()
-        originalJob = viewModelScope.launch {
+        originalJob = grant.scope.launch {
             val original = try {
-                runtime.openOriginal(itemId, blobId)
+                runtime.openOriginal(itemId, blobId, grant.generation)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 null
             }
-            mutableState.update { state ->
-                val detail = state.detail?.takeIf { it.itemId == itemId } ?: return@update state
+            publish(grant) { state ->
+                val detail = state.detail?.takeIf { it.itemId == itemId } ?: return@publish state
                 if (original != null) {
                     state.copy(detail = detail.copy(openOriginal = original))
                 } else {
@@ -206,15 +285,18 @@ class InboxViewModel(
         mutableState.update { state -> state.copy(detail = state.detail?.copy(openOriginal = null)) }
     }
 
-    private fun observeProposals(itemId: String) {
+    private fun observeProposals(grant: Access, itemId: String) {
         proposalsJob?.cancel()
-        proposalsJob = viewModelScope.launch {
+        proposalsJob = grant.scope.launch {
             combine(store.observeProposals(itemId), edits) { views, edits -> views to edits }
                 .collectLatest { (views, input) ->
-                    val models = views.map { toUiModel(it, input[it.entity.id].orEmpty()) }
+                    val models = views.map {
+                        runtime.withCurrentSession(grant.generation) { toUiModel(it, input[it.entity.id].orEmpty()) }
+                            ?: return@collectLatest
+                    }
                     if (edits.value != input) return@collectLatest
-                    mutableState.update { state ->
-                        val detail = state.detail?.takeIf { it.itemId == itemId } ?: return@update state
+                    publish(grant) { state ->
+                        val detail = state.detail?.takeIf { it.itemId == itemId } ?: return@publish state
                         val merged = models.map { model ->
                             val previous = detail.proposals.firstOrNull { it.proposalId == model.proposalId }
                             model.copy(applying = model.pending && previous?.applying == true)
@@ -266,7 +348,7 @@ class InboxViewModel(
         }
     }
 
-    private fun reparse() {
+    private fun reparse(grant: Access) {
         val detail = mutableState.value.detail ?: return
         val raw = detail.referenceDateEdit.trim()
         val date = runCatching { LocalDate.parse(raw) }.getOrNull()
@@ -278,15 +360,15 @@ class InboxViewModel(
         mutableState.update { state ->
             state.detail?.let { state.copy(detail = it.copy(reparseInFlight = true)) } ?: state
         }
-        viewModelScope.launch {
+        grant.scope.launch {
             val outcome = try {
-                runtime.ingest.reparse(detail.itemId, date)
+                runtime.ingest.reparse(detail.itemId, date, grant.generation)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 InboxIngestOutcome.Rejected("reparse-crash")
             }
-            val item = store.getItem(detail.itemId)
+            val item = runtime.withCurrentSession(grant.generation) { store.getItem(detail.itemId) }
             val message = when (outcome) {
                 is InboxIngestOutcome.Created -> "已按新参考日期重新解析，生成 " + outcome.proposalCount + " 条候选"
                 is InboxIngestOutcome.ParseFailed -> "重新解析未得到可执行候选；请核对原文或日期"
@@ -297,7 +379,7 @@ class InboxViewModel(
                     else -> "无法重新解析：" + outcome.reasonKind
                 }
             }
-            mutableState.update { state ->
+            publish(grant) { state ->
                 state.detail?.takeIf { it.itemId == detail.itemId }?.let {
                     state.copy(
                         detail = it.copy(
@@ -324,29 +406,29 @@ class InboxViewModel(
         edits.value = edits.value + (proposalId to updated)
     }
 
-    private fun confirm(proposalId: String, confirmation: InboxConfirmation?) {
+    private fun confirm(grant: Access, proposalId: String, confirmation: InboxConfirmation?) {
         val detail = mutableState.value.detail ?: return
         val model = detail.proposals.firstOrNull { it.proposalId == proposalId } ?: return
         if (confirmation == null || model.confirmation !== confirmation ||
             !model.pending || !model.applicable || model.applying || detail.reparseInFlight
         ) return
         updateProposal(proposalId) { it.copy(applying = true, applyError = null) }
-        viewModelScope.launch {
-            val result = runtime.applier.applyConfirmed(confirmation)
+        grant.scope.launch {
+            val result = runtime.applier.applyConfirmed(confirmation, grant.generation)
             if (result.applied) {
-                mutableState.update { it.copy(message = "已应用到课表或日程") }
-                finishApplying(proposalId, null)
+                publish(grant) { it.copy(message = "已应用到课表或日程") }
+                finishApplying(grant, proposalId, null)
             } else {
                 val message = when (result.errorKind) {
                     "preview-changed", "proposal-changed" -> "资料已变化，请核对重新生成的预览"
                     "session-changed" -> "身份已切换，本次确认已取消"
                     else -> "应用失败，请核对候选后重试"
                 }
-                finishApplying(proposalId, message)
-                if (result.errorKind == "preview-changed" || result.errorKind == "proposal-changed") {
+                val published = finishApplying(grant, proposalId, message)
+                if (published && (result.errorKind == "preview-changed" || result.errorKind == "proposal-changed")) {
                     if (mutableState.value.detail?.itemId == detail.itemId) {
                         updateProposal(proposalId) { it.copy(confirmation = null, previewUpdating = true) }
-                        observeProposals(detail.itemId)
+                        observeProposals(grant, detail.itemId)
                     }
                 }
             }
@@ -361,8 +443,8 @@ class InboxViewModel(
         }
     }
 
-    private fun finishApplying(proposalId: String, error: String?) {
-        mutableState.update { state ->
+    private suspend fun finishApplying(grant: Access, proposalId: String, error: String?): Boolean =
+        publish(grant) { state ->
             state.detail?.let { d ->
                 state.copy(
                     detail = d.copy(
@@ -374,22 +456,25 @@ class InboxViewModel(
                 )
             } ?: state
         }
-    }
 
-    private fun ignoreProposal(proposalId: String) {
+    private fun ignoreProposal(grant: Access, proposalId: String) {
         val detail = mutableState.value.detail ?: return
-        viewModelScope.launch {
-            runtime.withCurrentSession { store.ignoreProposal(detail.itemId, proposalId, Instant.now()) } ?: return@launch
-            mutableState.update { it.copy(message = "已忽略该候选") }
+        grant.scope.launch {
+            runtime.withCurrentSession(grant.generation) {
+                store.ignoreProposal(detail.itemId, proposalId, Instant.now())
+            } ?: return@launch
+            publish(grant) { it.copy(message = "已忽略该候选") }
         }
     }
 
-    private fun ignoreItem() {
+    private fun ignoreItem(grant: Access) {
         val detail = mutableState.value.detail ?: return
-        viewModelScope.launch {
-            runtime.withCurrentSession { store.ignoreItem(detail.itemId, Instant.now()) } ?: return@launch
-            mutableState.update { it.copy(message = "整条通知已忽略") }
-            backToList()
+        grant.scope.launch {
+            runtime.withCurrentSession(grant.generation) {
+                store.ignoreItem(detail.itemId, Instant.now())
+            } ?: return@launch
+            val published = publish(grant) { it.copy(message = "整条通知已忽略") }
+            if (published && mutableState.value.detail?.itemId == detail.itemId) backToList()
         }
     }
 
@@ -430,6 +515,12 @@ class InboxViewModel(
     }
 
     companion object {
+        private val unavailableState = InboxUiState(
+            loading = false,
+            status = InboxScreenStatus.ERROR_NON_RETRYABLE,
+            statusDetail = "当前身份尚未就绪，暂时无法打开收件箱"
+        )
+
         fun factory(runtime: InboxRuntime): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
