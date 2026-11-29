@@ -19,14 +19,17 @@ import cn.edu.haut.campus.feature.settings.plugin.state.PluginPermissionDiff
 import cn.edu.haut.campus.feature.settings.state.ProfileSessionScopedViewModel
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -107,10 +110,8 @@ class PluginManagementViewModel(
         var archive: ByteArray? = null
         try {
             // 文件提供者可能阻塞。读取不占用账号切换锁，写入时才重新确认同一会话。
-            runInterruptible {
-                archive = readSignedZip(action.context.contentResolver, action.uri) {
-                    if (coordinator.currentSnapshot() !== session) throw CancellationException()
-                }
+            archive = readSignedZip(action.context.contentResolver, action.uri) {
+                if (coordinator.currentSnapshot() !== session) throw CancellationException()
             }
             coordinator.withActiveSession(session.profileId, session.generation) { current ->
                 if (current !== session) return@withActiveSession null
@@ -265,24 +266,38 @@ class PluginManagementViewModel(
 // 与包内 16 MiB 解包上限分开计量，为 ZIP 目录及头部预留空间。
 internal const val MAX_SIGNED_ZIP_BYTES = 20 * 1024 * 1024
 
-private fun readSignedZip(resolver: ContentResolver, uri: Uri, ensureCurrent: () -> Unit): ByteArray {
+private suspend fun readSignedZip(resolver: ContentResolver, uri: Uri, ensureCurrent: () -> Unit): ByteArray {
     if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException()
-    ensureCurrent()
-    val stream = resolver.openInputStream(uri) ?: throw IOException()
-    return stream.use { source ->
-        val archive = ByteArrayOutputStream()
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        while (true) {
-            ensureCurrent()
-            val remaining = MAX_SIGNED_ZIP_BYTES - archive.size()
-            val count = source.read(buffer, 0, minOf(buffer.size, remaining + 1))
-            if (count < 0) break
-            if (count > remaining) {
-                throw PackageException(PackageError.SIZE_LIMIT_EXCEEDED, "插件 ZIP 超过导入上限")
+    val archive = ByteArrayOutputStream()
+    coroutineScope {
+        ensureActive()
+        ensureCurrent()
+        val source = resolver.openInputStream(uri) ?: throw IOException()
+        // 子协程在首块读取前接管关闭，取消时能在另一 IO 线程主动关闭提供者的流和随附描述符。
+        val closeSource = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                source.close()
             }
-            if (count == 0) throw IOException()
-            archive.write(buffer, 0, count)
         }
-        archive.toByteArray()
+        try {
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                ensureActive()
+                ensureCurrent()
+                val remaining = MAX_SIGNED_ZIP_BYTES - archive.size()
+                val count = source.read(buffer, 0, minOf(buffer.size, remaining + 1))
+                if (count < 0) break
+                if (count > remaining) {
+                    throw PackageException(PackageError.SIZE_LIMIT_EXCEEDED, "插件 ZIP 超过导入上限")
+                }
+                if (count == 0) throw IOException()
+                archive.write(buffer, 0, count)
+            }
+        } finally {
+            closeSource.cancel()
+        }
     }
+    return archive.toByteArray()
 }

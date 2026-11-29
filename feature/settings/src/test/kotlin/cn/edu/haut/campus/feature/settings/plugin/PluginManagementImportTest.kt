@@ -28,6 +28,8 @@ import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.ExtensionPluginRuntimeRegistry
 import cn.edu.haut.campus.core.domain.SchoolDirectory
+import cn.edu.haut.campus.core.model.SchoolId
+import cn.edu.haut.campus.core.model.SchoolProfile
 import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.core.packages.crypto.PublisherKeyRegistry
@@ -227,12 +229,12 @@ class PluginManagementImportTest {
     }
 
     @Test
-    fun profileSwitchClosesInFlightReadAndLeavesBothPartitionsUnchanged() {
+    fun profileAndSchoolSwitchClosesReaderThatIgnoresThreadInterruption() {
         showManager()
         waitForText(IMPORT_LABEL)
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val closed = AtomicBoolean()
+        val closes = AtomicInteger()
         val data = signedZip("1.0.0", listOf("ui.slot.render"))
         choose(document("slow") {
             object : InputStream() {
@@ -240,22 +242,36 @@ class PluginManagementImportTest {
                 override fun read(): Int = error("必须分块读取")
                 override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
                     entered.countDown()
-                    check(release.await(10, TimeUnit.SECONDS))
+                    while (true) {
+                        try {
+                            check(release.await(20, TimeUnit.SECONDS))
+                            break
+                        } catch (_: InterruptedException) {
+                            // 这个合成提供者必须等到主动关闭才结束挂起的读取。
+                        }
+                    }
                     return source.read(bytes, offset, length)
                 }
-                override fun close() { closed.set(true) }
+                override fun close() {
+                    closes.incrementAndGet()
+                    release.countDown()
+                }
             }
         })
         try {
             compose.waitUntil(10_000) { entered.count == 0L }
-            val target = runBlocking { coordinator.createOfflineProfile(SchoolDirectory.hautProfile(), "另一合成档案") }
+            val targetSchool = SchoolProfile(SchoolId("plugin-import-fixture-school"), "另一所合成学校")
+            val target = runBlocking { coordinator.createOfflineProfile(targetSchool, "另一合成档案") }
             val next = CompletableFuture.supplyAsync { runBlocking { coordinator.switchProfile(target.id) } }
             compose.waitUntil(10_000) {
                 ShadowLooper.shadowMainLooper().idle()
                 next.isDone
             }
-            assertEquals(target.id, next.join().profileId)
-            compose.waitUntil(10_000) { closed.get() }
+            val current = next.join()
+            assertEquals(target.id, current.profileId)
+            assertEquals(targetSchool.id.value, current.repository.schoolId)
+            compose.waitUntil(10_000) { closes.get() != 0 }
+            assertEquals(1, closes.get())
             val targetInstaller = ExtensionPluginRuntimeRegistry.installerForContext(context, target.id)
             assertTrue(targetInstaller.snapshot().isEmpty())
             assertEquals(0L, installer.revision.value)
