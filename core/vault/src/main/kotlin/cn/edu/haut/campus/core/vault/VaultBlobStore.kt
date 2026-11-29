@@ -7,7 +7,7 @@ import cn.edu.haut.campus.core.database.BlobStoreMetadataRow
 import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.SchoolAccountScope
-import java.security.MessageDigest
+import cn.edu.haut.campus.core.model.json.Digests
 import java.time.Instant
 
 private const val BLOB_READ_CHUNK_BYTES = 512 * 1024
@@ -43,7 +43,7 @@ class VaultBlobStore(
     ): StoredBlobRef {
         require(content.size <= maxBytes) { "blob 超过大小上限" }
         require(owner == null || owner.scope == scope) { "blob owner 必须同 scope" }
-        val sha256 = sha256Hex(content)
+        val sha256 = Digests.sha256Hex(content)
         val blobId = blobIdFor(scope, sha256)
         val ref = StoredBlobRef(
             blobId = blobId,
@@ -170,13 +170,10 @@ class VaultBlobStore(
             scopeProfileId == scope.profileId.value &&
             scopeCampusId == scope.campusId?.value
 
-    private fun blobIdFor(scope: SchoolAccountScope, sha256: String): String {
-        val scopeDigest = sha256Hex(VaultScopeKeyCodec.encode(scope).toByteArray(Charsets.UTF_8)).take(16)
-        return "blob-" + scopeDigest + "-" + sha256.take(32)
-    }
-
-    private fun sha256Hex(bytes: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        return digest.joinToString("") { byte -> "%02x".format(byte) }
+    companion object {
+        internal fun blobIdFor(scope: SchoolAccountScope, sha256: String): String {
+            val scopeDigest = Digests.sha256Hex(VaultScopeKeyCodec.encode(scope)).take(16)
+            return "blob-" + scopeDigest + "-" + sha256.take(32)
+        }
     }
 }

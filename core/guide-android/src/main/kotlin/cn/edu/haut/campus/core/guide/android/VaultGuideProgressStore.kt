@@ -1,11 +1,13 @@
 package cn.edu.haut.campus.core.guide.android
 
 import androidx.room.InvalidationTracker
+import androidx.room.withTransaction
 import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.guide.GuidePersistenceException
 import cn.edu.haut.campus.core.guide.GuideProgressCodec
 import cn.edu.haut.campus.core.guide.GuideProgressStore
 import cn.edu.haut.campus.core.guide.OpportunityProgressSnapshot
+import cn.edu.haut.campus.core.guide.ProcedureMaterialProgressCodec
 import cn.edu.haut.campus.core.guide.ProcedureRunSnapshot
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
@@ -13,6 +15,7 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.vault.VaultBlobStore
 import java.util.WeakHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,10 +29,8 @@ import kotlinx.coroutines.sync.withLock
 /**
  * 基于既有 blob_store 的 guide 进度持久化。
  *
- * 不新增 Room schema：每个进度快照编码为 dis-guide-progress/v1 canonical JSON，
- * ownerEntityType/ownerEntityId 指向稳定 procedure/opportunity 身份。内容寻址 blob
- * 天然不可变；修订时先写新 blob，再删除同 owner 旧 blob。若进程在两步之间崩溃，
- * 读取端按 revision 确定性选择最高版本，绝不把多份残留拼接成混合状态。
+ * 基础 dis-guide-progress/v1 记录沿用既有 MIME 和 owner。办事材料以不同 MIME
+ * 按基础记录摘要绑定，和基础记录同事务写入及清理。载入按 revision 选择最新快照。
  */
 class VaultGuideProgressStore private constructor(
     private val database: HautDatabase
@@ -40,37 +41,57 @@ class VaultGuideProgressStore private constructor(
     private val localRevision = MutableStateFlow(0L)
 
     override suspend fun saveProcedureRun(snapshot: ProcedureRunSnapshot) {
+        val scope = snapshot.scope
+        val id = ownerId(KIND_PROCEDURE, scope, snapshot.packId, snapshot.itemId)
+        val owner = EntityRef(EntityType.PROCEDURE, id, scope)
         val encoded = GuideProgressCodec.encodeProcedureRun(snapshot).toByteArray(Charsets.UTF_8)
-        saveSnapshot(
-            kind = KIND_PROCEDURE,
-            scope = snapshot.scope,
-            packId = snapshot.packId,
-            itemId = snapshot.itemId,
-            encoded = encoded,
-            revision = snapshot.revision
-        )
+        writeProcedure {
+            requireNextRevision(KIND_PROCEDURE, scope, id, snapshot.revision)
+            val base = blobStore.put(encoded, MIME_TYPE, scope, owner)
+            val materials = if (snapshot.completedMaterials.isNotEmpty() || snapshot.materialNotes.isNotEmpty()) {
+                val payload = ProcedureMaterialProgressCodec.encode(snapshot, base.sha256).toByteArray(Charsets.UTF_8)
+                blobStore.put(payload, PROCEDURE_MATERIAL_MIME_TYPE, scope, owner)
+            } else {
+                null
+            }
+            removeOwnedBlobs(KIND_PROCEDURE, scope, id, MIME_TYPE, keepBlobId = base.blobId)
+            removeOwnedBlobs(KIND_PROCEDURE, scope, id, PROCEDURE_MATERIAL_MIME_TYPE, keepBlobId = materials?.blobId)
+        }
     }
 
     override suspend fun loadProcedureRun(
         scope: SchoolAccountScope,
         packId: String,
         itemId: String
-    ): ProcedureRunSnapshot? {
-        val snapshots = loadOwnedSnapshots<ProcedureRunSnapshot>(scope, KIND_PROCEDURE, ownerId(KIND_PROCEDURE, scope, packId, itemId))
-        return snapshots.maxByOrNull { it.revision }
+    ): ProcedureRunSnapshot? = database.withTransaction {
+        val id = ownerId(KIND_PROCEDURE, scope, packId, itemId)
+        loadOwnedSnapshots<ProcedureRunSnapshot>(scope, KIND_PROCEDURE, id).maxByOrNull { it.revision }
     }
 
     override suspend fun deleteProcedureRun(scope: SchoolAccountScope, packId: String, itemId: String) {
-        deleteOwned(KIND_PROCEDURE, scope, ownerId(KIND_PROCEDURE, scope, packId, itemId))
+        val id = ownerId(KIND_PROCEDURE, scope, packId, itemId)
+        writeProcedure {
+            removeOwnedBlobs(KIND_PROCEDURE, scope, id, MIME_TYPE)
+            removeOwnedBlobs(KIND_PROCEDURE, scope, id, PROCEDURE_MATERIAL_MIME_TYPE)
+        }
     }
 
     override fun observeProcedureRuns(scope: SchoolAccountScope): Flow<List<ProcedureRunSnapshot>> =
         observeChanges().map {
-            loadOwnedSnapshots<ProcedureRunSnapshot>(scope, KIND_PROCEDURE, ownerIdPrefix = null)
-                .groupBy { it.packId to it.itemId }
-                .mapNotNull { (_, versions) -> versions.maxByOrNull { it.revision } }
-                .sortedWith(compareBy<ProcedureRunSnapshot> { it.packId }.thenBy { it.itemId })
+            database.withTransaction {
+                loadOwnedSnapshots<ProcedureRunSnapshot>(scope, KIND_PROCEDURE, ownerIdPrefix = null)
+                    .groupBy { it.packId to it.itemId }
+                    .mapNotNull { (_, versions) -> versions.maxByOrNull { it.revision } }
+                    .sortedWith(compareBy<ProcedureRunSnapshot> { it.packId }.thenBy { it.itemId })
+            }
         }.distinctUntilChanged()
+
+    private suspend fun writeProcedure(block: suspend () -> Unit) {
+        writeMutex.withLock {
+            database.withTransaction(block)
+            localRevision.value += 1L
+        }
+    }
 
     override suspend fun saveOpportunityProgress(snapshot: OpportunityProgressSnapshot) {
         val encoded = GuideProgressCodec.encodeOpportunityProgress(snapshot).toByteArray(Charsets.UTF_8)
@@ -116,39 +137,29 @@ class VaultGuideProgressStore private constructor(
         val id = ownerId(kind, scope, packId, itemId)
         val owner = EntityRef(entityType(kind), id, scope)
         writeMutex.withLock {
-            val latestRevision = latestStoredRevision(kind, scope, id)
-            val expectedRevision = (latestRevision ?: 0L) + 1L
-            if (revision != expectedRevision) {
-                throw GuidePersistenceException(
-                    "guide 进度 revision 不是当前最新值的递增续写：expected=" + expectedRevision + ", actual=" + revision
-                )
-            }
+            requireNextRevision(kind, scope, id, revision)
             val ref = blobStore.put(encoded, MIME_TYPE, scope, owner)
-            dao.getBlobMetadataForOwner(
-                schoolId = scope.schoolId.value,
-                accountId = scope.accountId.value,
-                profileId = scope.profileId.value,
-                ownerEntityType = owner.type.name,
-                ownerEntityId = owner.id,
-                mimeType = MIME_TYPE
-            ).filter { it.blobId != ref.blobId }.forEach { stale ->
-                dao.deleteBlob(stale.blobId)
-            }
+            removeOwnedBlobs(kind, scope, id, MIME_TYPE, keepBlobId = ref.blobId)
             localRevision.value += 1L
         }
     }
 
     private suspend fun deleteOwned(kind: String, scope: SchoolAccountScope, ownerId: String) {
         writeMutex.withLock {
-            dao.getBlobMetadataForOwner(
-                schoolId = scope.schoolId.value,
-                accountId = scope.accountId.value,
-                profileId = scope.profileId.value,
-                ownerEntityType = entityType(kind).name,
-                ownerEntityId = ownerId,
-                mimeType = MIME_TYPE
-            ).forEach { row -> blobStore.delete(row.blobId, scope) }
+            removeOwnedBlobs(kind, scope, ownerId, MIME_TYPE)
             localRevision.value += 1L
+        }
+    }
+
+    private suspend fun removeOwnedBlobs(
+        kind: String,
+        scope: SchoolAccountScope,
+        id: String,
+        mimeType: String,
+        keepBlobId: String? = null
+    ) {
+        ownedBlobs(scope, kind, id, mimeType).forEach { row ->
+            if (row.blobId != keepBlobId) blobStore.delete(row.blobId, scope)
         }
     }
 
@@ -165,37 +176,76 @@ class VaultGuideProgressStore private constructor(
         awaitClose { database.invalidationTracker.removeObserver(observer) }
     }
 
+    private suspend fun ownedBlobs(
+        scope: SchoolAccountScope,
+        kind: String,
+        ownerId: String?,
+        mimeType: String
+    ) = if (ownerId != null) {
+        dao.getBlobMetadataForOwner(
+            schoolId = scope.schoolId.value,
+            accountId = scope.accountId.value,
+            profileId = scope.profileId.value,
+            ownerEntityType = entityType(kind).name,
+            ownerEntityId = ownerId,
+            mimeType = mimeType
+        )
+    } else {
+        dao.getBlobMetadataByOwnerType(
+            schoolId = scope.schoolId.value,
+            accountId = scope.accountId.value,
+            profileId = scope.profileId.value,
+            ownerEntityType = entityType(kind).name,
+            mimeType = mimeType
+        )
+    }
+
     private suspend fun <T> loadOwnedSnapshots(
         scope: SchoolAccountScope,
         kind: String,
         ownerIdPrefix: String?
-    ): List<T> {
-        val rows = if (ownerIdPrefix != null) {
-            dao.getBlobMetadataForOwner(
-                schoolId = scope.schoolId.value,
-                accountId = scope.accountId.value,
-                profileId = scope.profileId.value,
-                ownerEntityType = entityType(kind).name,
-                ownerEntityId = ownerIdPrefix,
-                mimeType = MIME_TYPE
-            )
-        } else {
-            dao.getBlobMetadataByOwnerType(
-                schoolId = scope.schoolId.value,
-                accountId = scope.accountId.value,
-                profileId = scope.profileId.value,
-                ownerEntityType = entityType(kind).name,
-                mimeType = MIME_TYPE
-            )
-        }
-        return rows.mapNotNull { row ->
+    ): List<T> =
+        ownedBlobs(scope, kind, ownerIdPrefix, MIME_TYPE).mapNotNull { row ->
             val blob = blobStore.get(row.blobId, scope) ?: return@mapNotNull null
             val text = blob.content().toString(Charsets.UTF_8)
             @Suppress("UNCHECKED_CAST")
             when (kind) {
-                KIND_PROCEDURE -> GuideProgressCodec.decodeProcedureRun(text) as T
+                KIND_PROCEDURE -> readProcedure(scope, row.ownerEntityId, blob.ref.sha256, text) as T?
                 else -> GuideProgressCodec.decodeOpportunityProgress(text) as T
             }
+        }
+
+    private suspend fun readProcedure(
+        scope: SchoolAccountScope,
+        storedOwnerId: String?,
+        baseSha256: String,
+        text: String
+    ): ProcedureRunSnapshot? {
+        val base = ProcedureMaterialProgressCodec.readBase(text)
+        val id = ownerId(KIND_PROCEDURE, scope, base.packId, base.itemId)
+        if (base.scope != scope || storedOwnerId != id) return null
+        val materials = ownedBlobs(scope, KIND_PROCEDURE, id, PROCEDURE_MATERIAL_MIME_TYPE).mapNotNull { row ->
+            val payload = try {
+                blobStore.get(row.blobId, scope)?.content()?.toString(Charsets.UTF_8)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: IllegalStateException) {
+                null
+            }
+            payload?.let { ProcedureMaterialProgressCodec.read(base, baseSha256, it) }
+        }
+        // 恢复合并可能留下旧材料记录。只有唯一一份匹配当前基础摘要的记录可见。
+        return materials.singleOrNull() ?: base
+    }
+
+    private suspend fun requireNextRevision(kind: String, scope: SchoolAccountScope, id: String, revision: Long) {
+        val expected = (latestStoredRevision(kind, scope, id) ?: 0L) + 1L
+        if (revision != expected) {
+            throw GuidePersistenceException(
+                "guide 进度 revision 不是当前最新值的递增续写：expected=" + expected + ", actual=" + revision
+            )
         }
     }
 
@@ -218,7 +268,8 @@ class VaultGuideProgressStore private constructor(
     companion object {
         private const val KIND_PROCEDURE = "procedure"
         private const val KIND_OPPORTUNITY = "opportunity"
-        internal const val MIME_TYPE = "application/dis-guide-progress+json"
+        internal const val MIME_TYPE = ProcedureMaterialProgressCodec.BASE_MIME_TYPE
+        internal const val PROCEDURE_MATERIAL_MIME_TYPE = ProcedureMaterialProgressCodec.MIME_TYPE
         private val stores = WeakHashMap<HautDatabase, VaultGuideProgressStore>()
 
         fun forDatabase(database: HautDatabase): VaultGuideProgressStore = synchronized(stores) {
@@ -226,6 +277,7 @@ class VaultGuideProgressStore private constructor(
         }
 
         internal fun ownerId(kind: String, scope: SchoolAccountScope, packId: String, itemId: String): String {
+            if (kind == KIND_PROCEDURE) return ProcedureMaterialProgressCodec.ownerId(scope, packId, itemId)
             val digest = Digests.sha256Hex(
                 kind,
                 scope.schoolId.value,
