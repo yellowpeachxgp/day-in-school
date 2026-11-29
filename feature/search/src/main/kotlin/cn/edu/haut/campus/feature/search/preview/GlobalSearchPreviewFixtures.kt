@@ -180,8 +180,12 @@ object GlobalSearchPreviewFixtures {
 
     fun stateFor(status: GlobalSearchStatus): GlobalSearchUiState = states.getValue(status)
 
-    fun materialResult(hit: GlobalSearchHitUi): GlobalSearchUiState =
-        content.copy(query = "课件", typeFilter = SearchTypeFilter.MATERIAL, results = listOf(hit), totalCount = 1)
+    val materialMetadata = materialResult("复习资料", materialMetadataHit)
+    val materialPage = materialResult("谓词逻辑", materialPageHit)
+    val materialWithoutPage = materialResult("特征值", materialWithoutPageHit)
+
+    private fun materialResult(query: String, hit: GlobalSearchHitUi): GlobalSearchUiState =
+        content.copy(query = query, typeFilter = SearchTypeFilter.MATERIAL, results = listOf(hit), totalCount = 1)
 }
 
 @Composable
@@ -203,7 +207,7 @@ internal fun GlobalSearchPreviewHarness(
 @Preview(name = "资料正文（页码未知）", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun GlobalSearchUnknownMaterialPagePreview() {
-    GlobalSearchPreviewHarness(GlobalSearchPreviewFixtures.materialResult(GlobalSearchPreviewFixtures.materialWithoutPageHit))
+    GlobalSearchPreviewHarness(GlobalSearchPreviewFixtures.materialWithoutPage)
 }
 
 @Preview(name = "全局搜索 Content", showBackground = true, widthDp = 393, heightDp = 852)

@@ -36,19 +36,13 @@ class GlobalSearchScreenRoborazziTest {
     @Test fun unsupportedGolden() = captureStatus(GlobalSearchStatus.UNSUPPORTED)
 
     @Test
-    fun materialMetadataGolden() = capture(
-        GlobalSearchPreviewFixtures.materialResult(GlobalSearchPreviewFixtures.materialMetadataHit)
-    )
+    fun materialMetadataGolden() = capture(GlobalSearchPreviewFixtures.materialMetadata)
 
     @Test
-    fun materialPageGolden() = capture(
-        GlobalSearchPreviewFixtures.materialResult(GlobalSearchPreviewFixtures.materialPageHit)
-    )
+    fun materialPageGolden() = capture(GlobalSearchPreviewFixtures.materialPage)
 
     @Test
-    fun materialWithoutPageGolden() = capture(
-        GlobalSearchPreviewFixtures.materialResult(GlobalSearchPreviewFixtures.materialWithoutPageHit)
-    )
+    fun materialWithoutPageGolden() = capture(GlobalSearchPreviewFixtures.materialWithoutPage)
 
     private fun captureStatus(status: GlobalSearchStatus) {
         capture(GlobalSearchPreviewFixtures.stateFor(status))

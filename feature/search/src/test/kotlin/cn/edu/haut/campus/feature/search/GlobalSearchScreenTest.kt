@@ -100,7 +100,7 @@ class GlobalSearchScreenTest {
         val actions = mutableListOf<GlobalSearchUiAction>()
         val hit = GlobalSearchPreviewFixtures.materialWithoutPageHit
         compose.setContent {
-            GlobalSearchPreviewHarness(GlobalSearchPreviewFixtures.materialResult(hit)) { actions += it }
+            GlobalSearchPreviewHarness(GlobalSearchPreviewFixtures.materialWithoutPage) { actions += it }
         }
 
         compose.onNode(hasScrollToIndexAction()).performScrollToKey(hit.key)
