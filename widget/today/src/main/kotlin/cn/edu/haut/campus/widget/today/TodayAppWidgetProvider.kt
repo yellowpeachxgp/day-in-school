@@ -7,10 +7,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import cn.edu.haut.campus.core.domain.ChineseLabel
 import cn.edu.haut.campus.core.model.ClassStatus
+import cn.edu.haut.campus.core.model.TimeEvidence
 import cn.edu.haut.campus.core.model.WidgetType
 import cn.edu.haut.campus.widget.common.ScheduleSnapshotUseCase
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
@@ -20,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 class TodayAppWidgetProvider : AppWidgetProvider() {
 
@@ -75,6 +78,12 @@ class TodayAppWidgetProvider : AppWidgetProvider() {
     companion object {
         private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
         private val DATE_FMT = DateTimeFormatter.ofPattern("MM月dd日")
+        private val SHORT_DATE_FMT = DateTimeFormatter.ofPattern("MM/dd")
+        private const val FOLLOWING_MIN_WIDTH_DP = 320
+        private const val FOLLOWING_MIN_HEIGHT_DP = 144
+        private const val STANDARD_WIDTH_DP = 360
+        private const val STANDARD_HEIGHT_DP = 160
+        private const val NARROW_WIDTH_DP = 210
 
         suspend fun updateWidget(
             context: Context,
@@ -90,10 +99,41 @@ class TodayAppWidgetProvider : AppWidgetProvider() {
             val day = snapshot.daySnapshot
             val views = RemoteViews(context.packageName, R.layout.widget_today_4x2)
 
-            val minWidthDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 260) ?: 260
+            val minWidthDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+                ?.takeIf { it > 0 } ?: Int.MAX_VALUE
+            val minHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+                ?.takeIf { it > 0 } ?: Int.MAX_VALUE
+            val narrow = minWidthDp < NARROW_WIDTH_DP
+            val short = minHeightDp < FOLLOWING_MIN_HEIGHT_DP
+            // 选项的宽高已扣除宿主内边距，紧凑时把空间优先留给焦点课程。
+            val showFollowing = minWidthDp >= FOLLOWING_MIN_WIDTH_DP && !short
             views.setViewVisibility(
                 R.id.layout_subsequent,
-                if (minWidthDp < 210) View.GONE else View.VISIBLE
+                if (showFollowing) View.VISIBLE else View.GONE
+            )
+            val compactSpacing = minWidthDp < STANDARD_WIDTH_DP || minHeightDp < STANDARD_HEIGHT_DP
+            val density = context.resources.displayMetrics.density
+            fun setSpacing(id: Int, horizontalDp: Int, verticalDp: Int) {
+                val horizontalPx = (horizontalDp * density).roundToInt()
+                val verticalPx = (verticalDp * density).roundToInt()
+                views.setViewPadding(id, horizontalPx, verticalPx, horizontalPx, verticalPx)
+            }
+            // 同一布局可由桌面重用，放大时显式恢复常规间距。
+            if (compactSpacing) {
+                setSpacing(R.id.today_widget_root, 8, 4)
+                setSpacing(R.id.layout_focus_card, 8, 2)
+                setSpacing(R.id.layout_sub_slot_1, 8, 2)
+                setSpacing(R.id.layout_sub_slot_2, 8, 2)
+            } else {
+                setSpacing(R.id.today_widget_root, 13, 13)
+                setSpacing(R.id.layout_focus_card, 11, 9)
+                setSpacing(R.id.layout_sub_slot_1, 10, 5)
+                setSpacing(R.id.layout_sub_slot_2, 10, 5)
+            }
+            views.setInt(R.id.tv_focus_title, "setMaxLines", if (short) 1 else 2)
+            views.setViewLayoutMargin(
+                R.id.layout_today_body, RemoteViews.MARGIN_TOP,
+                if (short) 3f else 8f, TypedValue.COMPLEX_UNIT_DIP
             )
 
             val accentArgb = snapshot.themeAccentArgb
@@ -104,22 +144,30 @@ class TodayAppWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.tv_sub_2_room, accentArgb)
 
             val weekText = day.teachingWeek?.let { "第 $it 教学周" } ?: "非教学周"
-            views.setTextViewText(
-                R.id.tv_today_header,
+            val header = if (minWidthDp < 250 && snapshot.chronometerTargetElapsedRealtime != null) {
+                "${day.date.format(SHORT_DATE_FMT)} ${day.date.dayOfWeek.ChineseLabel}"
+            } else {
                 "${day.date.format(DATE_FMT)} ${day.date.dayOfWeek.ChineseLabel} · $weekText"
-            )
+            }
+            views.setTextViewText(R.id.tv_today_header, header)
 
             val focus = day.activeOrNextClass
             if (focus != null) {
                 val occ = focus.occurrence
                 val isOngoing = focus.status == ClassStatus.IN_PROGRESS
+                val compactPeriod = narrow && !occ.hasResolvedTime
                 views.setTextViewText(
                     R.id.tv_focus_status,
-                    if (isOngoing) "正在上课" else "下一节课"
+                    when {
+                        compactPeriod && occ.timeEvidence == TimeEvidence.INVALID -> "时间待确认"
+                        compactPeriod -> "作息待设"
+                        isOngoing -> "正在上课"
+                        else -> "下一节课"
+                    }
                 )
                 views.setTextViewText(
                     R.id.tv_focus_time,
-                    occ.formatTimeOrPeriodRange(TIME_FMT)
+                    if (compactPeriod) occ.periodRangeText else occ.formatTimeOrPeriodRange(TIME_FMT)
                 )
                 views.setTextViewText(
                     R.id.tv_focus_title,
@@ -195,6 +243,7 @@ class TodayAppWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(
                     R.id.tv_focus_title,
                     when {
+                        !snapshot.hasImportedCourses && narrow -> "点击导入课表"
                         !snapshot.hasImportedCourses -> "点击导入本学期课表"
                         day.items.isEmpty() -> "今天没有课程安排"
                         else -> "今日 ${day.items.size} 节课已结束"
@@ -204,7 +253,7 @@ class TodayAppWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(
                     R.id.tv_focus_meta,
                     if (!snapshot.hasImportedCourses) {
-                        "登录教务系统即可一键同步课表与考试"
+                        if (narrow) "同步教务课表和考试" else "登录教务系统即可一键同步课表与考试"
                     } else {
                         hint?.let {
                             val ht = if (it.hasResolvedStartTime) it.firstCourseStartTime.format(TIME_FMT) else it.firstCoursePeriodRangeText
