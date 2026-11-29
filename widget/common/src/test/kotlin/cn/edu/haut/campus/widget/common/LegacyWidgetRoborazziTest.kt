@@ -91,7 +91,7 @@ class LegacyWidgetRoborazziTest {
         root.assertText(TodayR.id.tv_today_header, mondayHeader)
         root.assertText(TodayR.id.tv_focus_status, "未同步")
         root.assertText(TodayR.id.tv_focus_title, "点击导入本学期课表")
-        root.assertText(TodayR.id.tv_focus_meta, "登录教务系统即可一键同步课表与考试")
+        root.assertText(TodayR.id.tv_focus_meta, "登录教务系统即可一键同步课表与考试", allowEllipsis = true)
         assertEquals(View.GONE, root.findViewById<Chronometer>(TodayR.id.chronometer_today).visibility)
         root.captureWidget()
     }
@@ -186,7 +186,7 @@ class LegacyWidgetRoborazziTest {
     }
 
     private fun renderToday(data: DirectScheduleData = fixture.data()) = render(
-        WidgetType.TODAY_4X2, TodayAppWidgetProvider::class.java, 360, 144, data
+        WidgetType.TODAY_4X2, TodayAppWidgetProvider::class.java, 360, 168, data
     ) { manager, id, options -> TodayAppWidgetProvider.updateWidget(context, manager, id, options) }
 
     private fun renderWeek(data: DirectScheduleData) = render(
@@ -201,7 +201,7 @@ class LegacyWidgetRoborazziTest {
         data: DirectScheduleData = fixture.data(),
         now: ZonedDateTime = fixture.beforeClasses
     ) = render(
-        WidgetType.NEXT_CLASS_2X2, NextClassAppWidgetProvider::class.java, 174, 144, data, now
+        WidgetType.NEXT_CLASS_2X2, NextClassAppWidgetProvider::class.java, 210, 176, data, now
     ) { manager, id, options -> NextClassAppWidgetProvider.updateSingleWidget(context, manager, id, options) }
 
     private fun render(
@@ -254,12 +254,20 @@ class LegacyWidgetRoborazziTest {
         root
     }
 
-    private fun View.assertText(id: Int, expected: String) {
+    private fun View.assertText(id: Int, expected: String, allowEllipsis: Boolean = false) {
         val label = findViewById<TextView>(id)
         val name = resources.getResourceEntryName(id)
         assertEquals(name, expected, label.text.toString())
         assertEquals(name, View.VISIBLE, label.visibility)
         assertTrue(name, label.width > 0 && label.height > 0)
+        val textLayout = requireNotNull(label.layout)
+        val contentHeight = label.height - label.compoundPaddingTop - label.compoundPaddingBottom
+        assertTrue("$name 的文字应完整落在高度内", textLayout.height <= contentHeight)
+        if (!allowEllipsis) {
+            assertTrue("$name 的文字不应被省略", (0 until textLayout.lineCount).all {
+                textLayout.getEllipsisCount(it) == 0
+            })
+        }
     }
 
     private fun View.assertCountdown(id: Int, text: String, minutes: Long) {
