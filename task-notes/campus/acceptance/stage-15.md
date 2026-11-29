@@ -70,3 +70,19 @@ AC35 Cloud 冻结点 TAP 260、261 通过，第二发布者完成运行时生命
 两份旧 OCI 各 62,138,368 字节、逐字节相同。归档 SHA-256 均为 `a68531148e29d3b0ae5bd52de06f6b5e619cbca32a4c9cfc9f5e1c5a92f429af`，manifest 均为 `sha256:9239a9ce84a3f7c78efd3dd5c4ca729c2c69e192e9bbaa2897075f8f34b5618f`。两份原始 ZIP 均为 0，六份文本夹具和两款参考插件保留。重核回执 `campus://artifacts/cis-stage-15/7143168400a9614dcae87c11346c8e0ddfa61919/oci-history-recheck/`。
 
 冻结 Cloud 合并树相对这份旧 OCI 有 81 个 `contracts/` 文件变化，且 Dockerfile 把契约复制到镜像中。已安装的 `cis-gate` 提供 Android、Cloud、契约和扫描门禁，冻结 Cloud 的新 OCI A/B 构建未完成。Android #201（`6b1bf5575cf736677689e535ab33a00e82b33d56`）仍独立。AC35 保留部分证据，完整验收待同一最终冻结对上的冷 APK、OCI 及第二人安全复核。 [Cloud #45](https://github.com/yellowpeachxgp/cloud-in-school/pull/45) · [Android #201](https://github.com/yellowpeachxgp/day-in-school/pull/201)
+
+## AC34 Android 无缓存实跑
+
+Android 首轮的 `core:ui-runtime` 原件为缓存。在原件归档后，以同一冻结 SHA 通过 `cis-gate day-in-school acc/cis-stage-15 quick :core:ui-runtime` 关闭缓存补做，两端完整生命周期均有现场记录。专项 15:45:50 UTC 开始，60 秒实际退出 0。53 个 Gradle 任务均执行，75 项 JUnit 通过，49 张截图全部匹配。
+
+`W605PluginEndToEndTest` 实际安装签名官方示例，加载并渲染服务槽，记录允许的 `open_url` 命令，新增权限等待确认后升级，随后回滚并卸载。`W605PluginSlotPolicyUiTest` 在真实槽位策略下断言「打开报名页（演示·非真实入口）」可见并点击，命令由测试回调接收。两端均使用合成夹具，真实校方与外部服务无业务写入。Android 的第二发布者生命周期用例亦实际通过，作为 AC35 的运行时部分。
+
+专项原件 `campus://artifacts/cis-stage-15/992d7b3cf3f9c3662a85d4bdc4a5d79d9400e4d5/ac34-quick/`，含 9 份 JUnit XML、测试对照汇总、16 张必要基线图、命令和原始日志。
+
+## 验后回读与结论
+
+Android `secrets` 于 15:49:22 UTC 开始，9 秒实际退出 0，1701 个文件为 0 发现、0 警告。Cloud 冻结点同样 0 发现、0 警告。原件 `campus://artifacts/cis-stage-15/992d7b3cf3f9c3662a85d4bdc4a5d79d9400e4d5/secrets/`。
+
+2026-11-29T15:49:21Z 两仓 GitHub 与开发机 `main` 仍与冻结点一致，报告更新前两条开发机验收 ref 仍为实际冻结 SHA。
+
+阶段 15 因 Android 托管首轮失败而阻断。开发机全量、严格 Cloud、双向契约和两仓扫描均通过，AC34 两端合成实跑通过，AC35 保留部分证据。独立交叉复核待安排，本报告范围为 §12.8。
