@@ -25,6 +25,8 @@ import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiState
 import cn.edu.haut.campus.feature.settings.library.seat.state.verifiedSchoolOwner
 import cn.edu.haut.campus.feature.settings.state.ProfileSessionScopedViewModel
 import java.time.LocalDate
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,23 +55,22 @@ class LibrarySeatViewModel(
         val scopesWithConfirmation = combine(scopes, seats.confirmedSessionOwners) { scope, confirmed ->
             scope to (scope != null && (scope.schoolOwner == null || scope.schoolOwner == confirmed))
         }.distinctUntilChanged()
-        launchSessionJob {
-            scopesWithConfirmation.collectLatest { (scope, schoolConfirmed) ->
-                if (!isSessionValidForEmission()) return@collectLatest
-                mutableUiState.value = LibrarySeatUiState(planScope = scope)
-                if (scope != null && schoolConfirmed) {
-                    plans.librarySeatPagePlanChanges.collect {
-                        plans.publishLibrarySeatPagePlans(scope.schoolOwner, scope.cloud) { snapshot ->
-                            if (isSessionValidForEmission()) {
-                                mutableUiState.value = LibrarySeatUiState(
-                                    planScope = scope,
-                                    planSnapshot = snapshot?.let { LibrarySeatPlanSnapshot(scope, it) }
-                                )
-                            }
+        var publication: Job? = null
+        launchSessionCollect(scopesWithConfirmation) { (scope, schoolConfirmed) ->
+            publication?.cancel()
+            mutableUiState.value = LibrarySeatUiState(planScope = scope)
+            publication = if (scope != null && schoolConfirmed) launchSessionJob {
+                plans.librarySeatPagePlanChanges.collectLatest {
+                    plans.publishLibrarySeatPagePlans(scope.schoolOwner, scope.cloud) { snapshot ->
+                        if (isActive && isSessionValidForEmission()) {
+                            mutableUiState.value = LibrarySeatUiState(
+                                planScope = scope,
+                                planSnapshot = snapshot?.let { LibrarySeatPlanSnapshot(scope, it) }
+                            )
                         }
                     }
                 }
-            }
+            } else null
         }
     }
 
