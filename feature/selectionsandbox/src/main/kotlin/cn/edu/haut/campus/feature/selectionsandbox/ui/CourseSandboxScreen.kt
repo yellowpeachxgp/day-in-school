@@ -90,7 +90,12 @@ private fun SandboxContent(state: CourseSandboxUiState, onAction: (CourseSandbox
         Card {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("暂无可求解的选课目录", style = MaterialTheme.typography.titleMedium)
-                Text("导入或同步候选教学班后才能求解；已保存的本地草稿不会被自动提交。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (state.catalogAvailable) "导入或同步候选教学班后才能求解；已保存的本地草稿不会被自动提交。"
+                    else "当前账号暂无已接入的只读候选教学班目录。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -109,7 +114,7 @@ private fun SummaryCard(state: CourseSandboxUiState) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("本地选课沙盘", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "学期：" + state.termLabel + " · 草稿 " + state.draftEntryCount + " 门 · 培养方案缺口 " + state.degreeGapCount + " 个 · 可匹配缺口课程 " + state.requirementMatchCount + " 门",
+                "学期：" + state.termLabel + " · 草稿 " + state.draftEntryCount + " 门 · 培养方案缺口 " + (state.degreeGapCount ?: "未知") + " 个 · 可匹配缺口课程 " + state.requirementMatchCount + " 门",
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
@@ -168,7 +173,7 @@ private fun ConstraintEditorCard(state: CourseSandboxUiState, onAction: (CourseS
                     )
                 }
             }
-            Button(onClick = { onAction(CourseSandboxUiAction.SolveClicked) }, enabled = !state.working) {
+            Button(onClick = { onAction(CourseSandboxUiAction.SolveClicked) }, enabled = state.canSolve && !state.working) {
                 Text(if (state.working) "求解中…" else "求解可行性并生成方案")
             }
         }

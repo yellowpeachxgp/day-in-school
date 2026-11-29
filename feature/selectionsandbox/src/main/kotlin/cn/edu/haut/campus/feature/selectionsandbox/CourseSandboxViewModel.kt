@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.feature.selectionsandbox
 
 import androidx.lifecycle.ViewModel
+import cn.edu.haut.campus.core.selection.SelectionDraft
 import cn.edu.haut.campus.core.selection.SelectionDraftStore
 import cn.edu.haut.campus.core.selectionsandbox.CourseSandboxEvaluation
 import cn.edu.haut.campus.core.selectionsandbox.CourseSandboxInput
@@ -36,17 +37,35 @@ import kotlinx.coroutines.withContext
 /** 上下文提供方可用该异常显式表达登录、离线、权限或不支持等骨架状态。 */
 class CourseSandboxContextException(
     val status: CourseSandboxStatus,
-    message: String
+    message: String,
+    val termId: String? = null,
+    val draftEntryCount: Int = 0
 ) : IllegalStateException(message)
 
+internal fun legacyDraftExporter(store: SelectionDraftStore): suspend (CourseSandboxScenario) -> SelectionDraft =
+    { scenario ->
+        val current = store.load(scenario.exportDraft().scope)
+        val draft = scenario.exportDraft(Math.addExact(current.revision, 1L))
+        store.save(draft)
+        draft
+    }
+
 /** 选课沙盘状态边界：求解在 Default 调度器执行；方案保存与草稿导出绝不触发教务提交。 */
-class CourseSandboxViewModel(
+class CourseSandboxViewModel internal constructor(
     private val contextProvider: suspend () -> CourseSandboxInput,
     private val scenarioStore: CourseSandboxScenarioStore,
-    private val draftStore: SelectionDraftStore,
+    private val exportDraft: suspend (CourseSandboxScenario) -> SelectionDraft,
     private val solver: TimetableSolver = BranchAndBoundTimetableSolver.create(),
     private val nowProvider: () -> Instant = Instant::now
 ) : ViewModel() {
+    constructor(
+        contextProvider: suspend () -> CourseSandboxInput,
+        scenarioStore: CourseSandboxScenarioStore,
+        draftStore: SelectionDraftStore,
+        solver: TimetableSolver = BranchAndBoundTimetableSolver.create(),
+        nowProvider: () -> Instant = Instant::now
+    ) : this(contextProvider, scenarioStore, legacyDraftExporter(draftStore), solver, nowProvider)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutableState = MutableStateFlow(CourseSandboxUiState())
     val uiState = mutableState.asStateFlow()
@@ -89,19 +108,22 @@ class CourseSandboxViewModel(
 
     private fun refresh() {
         scope.launch {
-            mutableState.update { it.copy(status = CourseSandboxStatus.LOADING, errorMessage = null) }
+            input = null
+            lastGeneratedPlans = emptyList()
+            lastEvaluationInput = null
+            mutableState.update { it.copy(status = CourseSandboxStatus.LOADING, errorMessage = null, canSolve = false) }
             try {
                 val loaded = withContext(Dispatchers.Default) { contextProvider() }
-                input = loaded
-                lastGeneratedPlans = emptyList()
-                lastEvaluationInput = null
                 val scenarios = scenarioStore.list()
+                input = loaded
                 mutableState.update { state ->
                     state.copy(
-                        status = initialStatus(loaded, scenarios),
+                        status = initialStatus(loaded),
                         termLabel = loaded.termId,
                         draftEntryCount = loaded.draft.entries.size,
-                        degreeGapCount = loaded.auditReport?.gaps?.size ?: 0,
+                        degreeGapCount = loaded.auditReport?.gaps?.size,
+                        catalogAvailable = loaded.catalogAvailable,
+                        canSolve = loaded.offerings.isNotEmpty(),
                         requirementMatchCount = CourseSandboxPlanner.matchRequirements(loaded.offerings, loaded.auditReport).size,
                         generatedPlans = emptyList(),
                         savedScenarios = scenarios.map { it.toUi(state.compareScenarioIds) },
@@ -118,7 +140,25 @@ class CourseSandboxViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: CourseSandboxContextException) {
-                mutableState.update { it.copy(status = error.status, working = false, errorMessage = error.message) }
+                val scenarios = if (error.termId == null) emptyList() else try {
+                    scenarioStore.list()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                mutableState.update { state ->
+                    CourseSandboxUiState(
+                        status = error.status,
+                        termLabel = error.termId.orEmpty(),
+                        constraints = state.constraints,
+                        errorMessage = error.message,
+                        draftEntryCount = error.draftEntryCount,
+                        canSolve = false,
+                        catalogAvailable = false,
+                        savedScenarios = scenarios.map { it.toUi(emptySet()) }
+                    )
+                }
             } catch (error: Exception) {
                 mutableState.update {
                     it.copy(status = CourseSandboxStatus.ERROR_RETRYABLE, working = false, errorMessage = error.message ?: "选课沙盘加载失败")
@@ -132,6 +172,10 @@ class CourseSandboxViewModel(
             mutableState.update { it.copy(notice = "沙盘数据尚未加载完成") }
             return
         }
+        if (base.offerings.isEmpty()) {
+            mutableState.update { it.copy(notice = "暂无可求解的候选教学班") }
+            return
+        }
         val constraints = parseConstraints() ?: return
         val solvingInput = base.copy(constraints = constraints)
         input = solvingInput
@@ -140,6 +184,7 @@ class CourseSandboxViewModel(
             try {
                 val evaluation = withContext(Dispatchers.Default) { CourseSandboxPlanner.evaluate(solvingInput, solver) }
                 val scenarios = scenarioStore.list()
+                if (input !== solvingInput) return@launch
                 lastEvaluationInput = solvingInput
                 lastGeneratedPlans = evaluation.generatedPlans
                 mutableState.update { state ->
@@ -244,11 +289,27 @@ class CourseSandboxViewModel(
                     mutableState.update { it.copy(notice = "方案不存在或已删除") }
                     return@launch
                 }
-                val emptyExport = scenario.exportDraft()
-                val current = draftStore.load(emptyExport.scope)
-                val exported = scenario.exportDraft(revision = current.revision + 1L)
-                draftStore.save(exported)
-                mutableState.update { it.copy(notice = "已导出为本地选课草稿（revision " + exported.revision + "）；仍需用户在学校系统自行提交") }
+                val exported = exportDraft(scenario)
+                input = input?.let { current ->
+                    if (current.draft.scope == exported.scope) current.copy(draft = exported) else current
+                }
+                lastEvaluationInput = null
+                lastGeneratedPlans = emptyList()
+                mutableState.update { state ->
+                    state.copy(
+                        draftEntryCount = exported.entries.size,
+                        generatedPlans = emptyList(),
+                        draftConflictMessages = emptyList(),
+                        unresolvedDraftMessages = emptyList(),
+                        droppedDraftMessages = emptyList(),
+                        infeasibleStatusLabel = null,
+                        conflictCoreLabels = emptyList(),
+                        relaxationHints = emptyList(),
+                        emptyOutcomeLabel = null,
+                        working = false,
+                        notice = "已导出为本地选课草稿（版本 " + exported.revision + "）。请在学校系统自行操作。"
+                    )
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -303,8 +364,8 @@ class CourseSandboxViewModel(
         mutableState.update { it.copy(constraints = update(it.constraints), notice = null) }
     }
 
-    private fun initialStatus(input: CourseSandboxInput, scenarios: List<CourseSandboxScenario>): CourseSandboxStatus = when {
-        input.offerings.isEmpty() && scenarios.isEmpty() -> CourseSandboxStatus.EMPTY
+    private fun initialStatus(input: CourseSandboxInput): CourseSandboxStatus = when {
+        input.offerings.isEmpty() -> CourseSandboxStatus.EMPTY
         input.auditReport == null -> CourseSandboxStatus.PARTIAL
         else -> CourseSandboxStatus.CONTENT
     }

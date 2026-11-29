@@ -28,7 +28,13 @@ object SelectionSandboxRuntimeFactory {
         database: HautDatabase,
         scope: SchoolAccountScope,
         clock: () -> Instant = Instant::now
-    ): VaultCourseSandboxScenarioStore {
+    ): VaultCourseSandboxScenarioStore = createPersistence(database, scope, clock).scenarios
+
+    internal fun createPersistence(
+        database: HautDatabase,
+        scope: SchoolAccountScope,
+        clock: () -> Instant
+    ): CourseSandboxPersistence {
         val blobStore = VaultBlobStore(database = database, clock = clock)
         val documents = VersionedSelectionScenarioDocumentStore(database, blobStore, scope, clock)
         val outbox = RoomEventOutbox(database)
@@ -38,9 +44,17 @@ object SelectionSandboxRuntimeFactory {
             snapshotStores = listOf(SelectionScenarioSnapshotStore(documents, scope, clock)),
             clock = clock
         )
-        return VaultCourseSandboxScenarioStore(scope, documents, journal, clock, ownedCloseables = listOf(outbox))
+        return CourseSandboxPersistence(
+            scenarios = VaultCourseSandboxScenarioStore(scope, documents, journal, clock, ownedCloseables = listOf(outbox)),
+            drafts = VaultSandboxDrafts(scope, documents, journal)
+        )
     }
 }
+
+internal data class CourseSandboxPersistence(
+    val scenarios: VaultCourseSandboxScenarioStore,
+    val drafts: VaultSandboxDrafts
+)
 
 /** 多方案本地 Vault 存储；保存/删除进 journal，导出只读内容，绝不触发教务提交。 */
 class VaultCourseSandboxScenarioStore internal constructor(

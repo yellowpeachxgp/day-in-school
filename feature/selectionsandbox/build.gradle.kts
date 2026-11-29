@@ -46,6 +46,8 @@ dependencies {
     api(project(":core:selectionsandbox"))
     api(project(":core:designsystem"))
     implementation(project(":core:database"))
+    implementation(project(":core:degree"))
+    implementation(project(":core:timeline"))
     implementation(project(":core:vault"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.lifecycle.runtime.ktx)
