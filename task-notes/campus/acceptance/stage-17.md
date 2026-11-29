@@ -87,3 +87,18 @@ C27 的 `activeProfileEraseClearsBothRowsAndLeavesOtherOfflineProfileIntact` 在
 ## 实际主线托管
 
 Cloud `faefc74654daddaa033408b2871dd46141efabff` 的 `main` push 首轮已通过。 [Cloud 首轮](https://github.com/yellowpeachxgp/cloud-in-school/actions/runs/46287935907/attempts/1)
+
+Android `9a9b55e47edc9c3c337c6595aad5908f2e6e9659` 的 `main` push 首轮在 17:26:08 UTC 成功。跨仓契约、架构、全量测试与双 Lint/APK 三个作业均成功。截取的首轮状态中各作业的步骤无失败、跳过或取消。 [Android 首轮](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46288085413/attempts/1) · [跨仓契约](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46288085413/job/141425213894) · [架构](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46288085413/job/141425214080) · [全量及 APK](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46288085413/job/141425214125)
+
+Cloud 首轮在 17:09:38 UTC 成功，且唯一门禁作业 `141424740459` 成功。 [Cloud 门禁](https://github.com/yellowpeachxgp/cloud-in-school/actions/runs/46287935907/job/141424740459)
+
+## 阶段结论与交叉复核
+
+| 验收范围 | 结论 | 证据边界 |
+|---|---|---|
+| C20 | 通过 | 027 的合成办事流程、地图与提醒、界面对照和新旧备份读写已实际验证。 |
+| C22 | #201 生命周期通过；冷实物未运行 | 第二发布者真实安装器与宿主树已核对。冷双 APK 与 OCI 对照待有相应门禁后验证。 |
+| C27 / R0-6 | 当前工作树及合成隔离通过；历史复核阻断 | 当前两仓工作树 0 发现；历史退出 1，T1 两条及匿名新增计数待复核。 |
+| C28 | 通过 | 两个实际 main 契约双向核对，Cloud 现场主动与保留路由断言通过。 |
+
+本轮仅为 §12.8 阶段联调。业务执行限定在合成夹具、回环和专用测试数据库。真校方、真实账号、真机与正式 §14 终验均未执行。报告交叉复核和另一人独立秘密扫描待完成。
