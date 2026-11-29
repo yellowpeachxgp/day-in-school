@@ -3,6 +3,8 @@ package cn.edu.haut.campus.core.ai
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.StoredBlobRef
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Base64
@@ -17,6 +19,35 @@ interface AiKeyMaterialAccess {
         scope: SchoolAccountScope,
         block: suspend (endpoint: AiEndpoint, key: CharArray, configurationGeneration: Long) -> T
     ): T
+
+    /** 可变配置仓必须在传输领用时校验当前世代，不能只依赖解密时的快照。 */
+    suspend fun <T> withTransportKey(
+        scope: SchoolAccountScope,
+        block: suspend (endpoint: AiEndpoint, key: AiTransportKey, configurationGeneration: Long) -> T
+    ): T = withKeyMaterial(scope) { endpoint, chars, generation ->
+        val key = object : AiTransportKey {
+            override suspend fun execute(create: suspend (CharArray) -> AiTransportCall): AiTransportResponse {
+                ensureCurrent()
+                val call = create(chars)
+                try {
+                    ensureCurrent()
+                    call.enqueue()
+                    return call.awaitResponse()
+                } catch (failure: Throwable) {
+                    runCatching { call.cancel() }
+                    throw failure
+                }
+            }
+
+            override suspend fun <R> useLegacy(block: suspend (CharArray) -> R): R {
+                ensureCurrent()
+                return block(chars)
+            }
+
+            override suspend fun ensureCurrent() = currentCoroutineContext().ensureActive()
+        }
+        block(endpoint, key, generation)
+    }
 }
 
 interface AiAttachmentReader {
@@ -53,16 +84,16 @@ class OpenAiCompatibleProvider(
                 AiConsentVerdict.MISMATCH -> return AiResult.Failure(AiError.CONSENT_MISMATCH, retryable = false)
             }
             val visionAttachments = loadVisionAttachments(scope, endpoint, req)
-            keyMaterialAccess.withKeyMaterial(scope) { keyEndpoint, key, keyConfigurationGeneration ->
+            keyMaterialAccess.withTransportKey(scope) { keyEndpoint, key, keyConfigurationGeneration ->
                 if (keyConfigurationGeneration != preview.configurationGeneration) {
-                    return@withKeyMaterial AiResult.Failure(
+                    return@withTransportKey AiResult.Failure(
                         AiError.CONSENT_MISMATCH,
                         retryable = false,
                         detail = "AI 配置已变更，本次同意已失效"
                     )
                 }
                 if (keyEndpoint != endpoint) {
-                    return@withKeyMaterial AiResult.Failure(
+                    return@withTransportKey AiResult.Failure(
                         AiError.INVALID_CONFIGURATION,
                         retryable = false,
                         detail = "Key 与当前 endpoint 配置不一致"
@@ -74,7 +105,9 @@ class OpenAiCompatibleProvider(
                     maxTokens = req.maxTokens,
                     visionAttachments = visionAttachments
                 )
-                executeHttp(endpoint, key, body)
+                val result = executeHttp(endpoint, key, body)
+                key.ensureCurrent()
+                result
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -194,9 +227,9 @@ class OpenAiCompatibleProvider(
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    private suspend fun executeHttp(endpoint: AiEndpoint, key: CharArray, body: String): AiResult {
+    private suspend fun executeHttp(endpoint: AiEndpoint, key: AiTransportKey, body: String): AiResult {
         val response = try {
-            transport.postJson(OpenAiCompatibleCodec.chatCompletionsUrl(endpoint), key, body)
+            transport.postAuthorizedJson(OpenAiCompatibleCodec.chatCompletionsUrl(endpoint), body, key)
         } catch (error: AiTransportException) {
             return transportFailure(error)
         }

@@ -39,8 +39,29 @@ class AiTransportException(
     cause: Throwable? = null
 ) : IOException(null, cause)
 
+/** 尚未提交的可取消调用。enqueue 只提交给真实客户端，不能等待 DNS、握手、读写或响应。 */
+interface AiTransportCall {
+    fun enqueue()
+    /** 非阻塞且幂等。可在调用还排队或已经在途时执行。 */
+    fun cancel()
+    suspend fun awaitResponse(): AiTransportResponse
+}
+
+/** 请求专用凭据。create 只准备调用，实际 enqueue 由凭据所有者控制。 */
+interface AiTransportKey {
+    suspend fun execute(create: suspend (CharArray) -> AiTransportCall): AiTransportResponse
+    suspend fun ensureCurrent()
+
+    suspend fun <T> useLegacy(block: suspend (CharArray) -> T): T =
+        throw AiProviderException(AiError.INVALID_CONFIGURATION, "AI 传输不支持可撤回的调用")
+}
+
 interface AiTransport {
     suspend fun postJson(url: String, bearerKey: CharArray, body: String): AiTransportResponse
+
+    /** 旧实现只可使用允许直接调用的凭据。任意 suspend postJson 无法作为可撤回提交边界。 */
+    suspend fun postAuthorizedJson(url: String, body: String, key: AiTransportKey): AiTransportResponse =
+        key.useLegacy { chars -> postJson(url, chars, body) }
 }
 
 /** OpenAI 兼容 HTTPS POST 传输。禁止重定向，避免 Key 被转发到非预期主机。 */
