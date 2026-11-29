@@ -3,7 +3,7 @@
 ## 范围
 
 - 课程资料（课件、PDF、照片、笔记、作业）按课程与教学周归档。
-- 复用 W2-04 TextExtractPort 做 PDF 嵌入文本与图片 OCR；OCR/PDF 结果初始保持 UNCONFIRMED，用户确认前不得当作事实答案。
+- 复用 W2-04 TextExtractPort 做 PDF 嵌入文本与图片 OCR。抽取结果初始为 UNCONFIRMED，正文保存在 Vault，用户核对确认后才进入知识检索与问答。
 - 复用 W1-03 blob_store、search_docs/search_fts、personal_events 与 entity_journal；不新建 Room 表。
 - 作业截止写成 TimelineKind.TASK_DUE / TimelineTimeSemantics.DEADLINE，由统一 Timeline 投影读取。
 - 支持课程包 zip 导出（manifest、原始资料、抽取 JSON）。
@@ -26,7 +26,7 @@ KnowledgeRuntimeFactory.create(database, scope, textExtractor) 返回 KnowledgeR
 
 ## 搜索定位
 
-抽取正文按页切成不超过 search document 上限的 chunk 写入 FTS。搜索命中后重新读取行级 payload，返回零基 pageIndex、lineIndex 与 PDF point/图片像素 bounds；UI 展示页码时才转换为人类可读的一基页码。笔记使用 TEXT_LINE 坐标，不伪造图片或 PDF 坐标。
+已确认的抽取正文按页切分并写入 FTS。知识空间查询也会根据当前资料快照过滤旧版留下的待确认正文页。搜索命中后重新读取行级 payload，返回零基 pageIndex、lineIndex 与 PDF point/图片像素 bounds。UI 展示时转换为一基页码，笔记使用 TEXT_LINE 坐标。
 
 ## W3-05 复习排程
 
@@ -44,4 +44,6 @@ KnowledgeRuntimeFactory.create(database, scope, textExtractor) 返回 KnowledgeR
 
 `KnowledgeQaService` 先在本机 FTS/行级 payload 中检索证据并生成 `KnowledgeQaPreparation`，再经 W2-06 `AiProviderPort` 预览与单次 consent 发送；它不会接触或保存 Key。答案协议要求模型只引用 E1..En，客户端只接受 `USER_CONFIRMED` 抽取证据中的 ID；无效、编造或 UNCONFIRMED 引用一律丢弃，相关句子保守标为「模型补充」。证据保留零基 pageIndex/lineIndex，UI 展示时才转成一基页/行。
 
-问答 UI 的组合 owner 在 app 模块按 Profile 注入 `KnowledgeRuntimeFactory`、懒加载 TextExtractPort 与 `AiAndroidService`；组合销毁关闭 repository/outbox 与抽取资源。问答切片不包含资料详情阅读器与课程资料导入器。
+问答入口按 Profile 注入 `KnowledgeRuntimeFactory`、懒加载 TextExtractPort 与 `AiAndroidService`。组合销毁时关闭仓储与抽取资源。用户可选择文件归档，也可按课程查看待确认项，在本机逐页对照原件与抽取行。`setExtractionConfirmed` 在事务内核对当时显示的资料版本并更新索引。照片入口与 OCR 引擎使用同一份像素预算。
+
+发送和取消事件携带当前界面显示的预览标识。ViewModel 在锁内校验和领取一次待发快照，随后才签发当次同意。已确认原文的引用仍须逐字匹配该次预览中的单条本地抽取行。
