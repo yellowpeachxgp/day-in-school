@@ -1,7 +1,7 @@
 # 阶段 S 任务板（TASKBOARD）
 
 > 本文件是阶段 S 进度的唯一来源。每次派发、交回、阻塞、PR 创建、合并都必须立即更新，并经 PR 合入。
-> 当前快照：2026-11-29 23:46（Asia/Shanghai）。Android main 为 `992d7b3cf3f9c3662a85d4bdc4a5d79d9400e4d5`，Cloud main 为 `7143168400a9614dcae87c11346c8e0ddfa61919`。列车 019–025 已合入。Android 实际主线托管首轮有一项毕业进度测试失败，按总体规划 §12.5 暂停新功能列车。§14 双人终验尚未启动。
+> 当前快照：2026-11-30 00:02（Asia/Shanghai）。Android main 为 `992d7b3cf3f9c3662a85d4bdc4a5d79d9400e4d5`，Cloud main 为 `7143168400a9614dcae87c11346c8e0ddfa61919`。列车 019–025 已合入。Android 实际主线托管首轮有一项毕业进度测试失败，按总体规划 §12.5 暂停新功能列车。§14 双人终验尚未启动。
 
 ## 10 槽位状态
 
@@ -9,14 +9,14 @@
 |---|---|---|---|---|---|---|
 | 1 | Kuhn | 预约解绑提交与计划发布世代 | PR#187 | 2026-11-29 | 返修中 | 7ee66fed 双审有实际解绑和发布时间窗 |
 | 2 | Mill | 同 Profile 同数字代际重建后的资料问答入口恢复 | PR#173 | 2026-11-29 | 返修中 | 页面已关闭的收集者不能绑定到新宿主 |
-| 3 | Schrodinger | 实践课事务与第二发布者停用 | PR#179、PR#201 | 2026-11-29 | 独立现场 | #201 共享缓存锁首败已归档，专用缓存整仓与无缓存 app 复验已过；#179 在跑 |
-| 4 | Popper | 解决毕业进度认定测试的异步断言时序 | chore/cis-w3-01-degree-test-order | 2026-11-29 | 修复中 | Android 实际主线托管首轮失败，待独审、独立现场和修复列车 |
+| 3 | Schrodinger | 实践课事务与第二发布者停用 | PR#179、PR#201 | 2026-11-29 | 独立现场同头复验通过 | 两项首败原件均保留，#179 实跑相关 497 与 14 图，#201 无缓存第二发布者 8 项 |
+| 4 | Popper | 解决毕业进度认定测试的异步断言时序 | chore/cis-w3-01-degree-test-order | 2026-11-29 | 独审及独立现场通过 | 精确 `3ef75b87` 待正式 PR 和恢复主线 |
 | 5 | — | 办事进度导出兼容候选的独立验证 | PR#178 | 2026-11-29 | 待列车 | 双审及同头实地 203 直接执行、四图过 |
-| 6 | — | 025 实际双主线契约补偿及历史工具复核 | PR#184、PR#185 | 2026-11-29 | 实际契约通过 | 91 个契约文件同树，#185 待第三人独立现场 |
+| 6 | Rawls | 两仓当前文件脱敏及旧注释溯源 | Android PR#203、Cloud PR#47 | 2026-11-30 | 独立复核中 | 另两条 OPAC 注释用途待确证 |
 | 7 | — | 云端 OCI 实物一致及插件同仓入主 | Cloud PR#45 | 2026-11-29 | 025 已合 | 独立两 OCI 及 15 步生命周期结束 |
-| 8 | Feynman | 当前存量文档标识脱敏 | R0-6 双仓文档 | 2026-11-29 | 进行中 | 用户确认三组历史共24次，另2条Android注释待核 |
-| 9 | — | 阶段 S 合并列车 | train/cis-025 | 2026-11-29 | 025 已合，新功能列车暂停 | 先恢复 Android 实际主线托管健康 |
-| 10 | Fermat | 025 合后阶段 15 独立联调 | acc/cis-stage-15 | 2026-11-29 | 执行中 | 双仓实际契约已过，Android 托管首败单列 |
+| 8 | Feynman | 当前存量文档标识脱敏 | Android PR#203、Cloud PR#47 | 2026-11-29 | 已开 PR | 现行文件 9 处及 12 处脱敏，历史保留 |
+| 9 | Dalton | Android 主线恢复列车 | train/cis-026 | 2026-11-30 | 准备 | 仅 W3-01 修复，待正式 PR 后组车 |
+| 10 | Fermat、Volta、Ptolemy | 025 合后阶段 15 独立联调及报告复核 | PR#204 | 2026-11-29 | 交叉审阅及独立门禁通过 | 原 Android 托管首轮失败仍阻断阶段 15 |
 
 ## 阶段 S 卡片总表
 
@@ -110,10 +110,9 @@
 | stage-11 | BYOK 设置合入后的联调证据 | Android 文档 | 列车021 | — | C10 C24 C25 C26 C27 | 列车 023 已合并 | Ptolemy、Dirac | acc/cis-stage-11 | PR#196 | 9ffe4cac | 7e513e11 | 收录 22 条回执。C10、C27 整项阻断；C26 部分 |
 | stage-12 | 列车 022 四款小组件、迁移与 C28 联调 | Android 文档 | 列车022 | — | C26 C28 | 列车 024 已合并 | Fermat、Dirac | acc/cis-stage-12 | PR#197 | 7f7ffe0e | f64f441a | 无缓存 Android 2,307 与 144 图，Cloud 389 项，C26 部分 |
 | stage-13 | 列车 023 预约隔离与三阶段云端回归 | Android 文档 | 列车023 | — | C26 R0-7 | 025 已合并 | Fermat、Epicurus | acc/cis-stage-13 | PR#198 | 0cca642d | fa34f143 | Cloud 437 与 18主30子，Android仍待#187 |
-
 | stage-14 | 列车 024 的 BYOK 撤权与送出边界 | Android 文档 | 列车024 | — | C10 C27 | 025 已合并 | Ptolemy、Dirac | acc/cis-stage-14 | PR#199 | 60babd6d | 4e7a9a2e | C10合成通过，C27五项恢复，完整擦除待 #180 |
-| stage-15 | 列车 025 合入后的实际主线双仓联调 | Android 文档 | 列车025 | — | C22 C28 | 独立联调中 | Fermat | acc/cis-stage-15 | — | — | — | 实际双向契约退出 0，Cloud 托管首轮通过；Android 托管首轮失败保留 |
-| W6-05 后续 | 第二发布者实际镜像与 Android 停用 CI | 两仓 | W6-05 | — | C22 | Cloud已合，Android同头独立验收中 | Feynman、Zeno | fix/cis-w6-ac35-plugin-artifact | Cloud PR#45 / Android PR#201 | 4b379fd9 / 6b1bf557 | Cloud 71431684 | 实际OCI无缓存双产物一致，Android同一app CI停用及再启用待合 |
+| stage-15 | 列车 025 合入后的双仓联调 | Android 文档 | 列车025 | — | C22 C28 | 报告已复核，阶段阻断 | Fermat、Volta、Ptolemy | acc/cis-stage-15 | PR#204 | d09437fb | — | 现场 Android 2326、Cloud 442，实际双契约过。AC02 74 项和 AC34 合成通过。Android 托管首败保留 |
+| W6-05 后续 | 第二发布者实际镜像与 Android 停用 CI | 两仓 | W6-05 | — | C22 | Cloud 已合，Android 待列车 | Feynman、Zeno、Carson、Schrodinger | fix/cis-w6-ac35-plugin-artifact | Cloud PR#45 / Android PR#201 | 4b379fd9 / 6b1bf557 | Cloud 71431684 | 实际 OCI 双产物一致，Android 安装器停用再启用无缓存通过，首轮共享缓存锁回执留存 |
 
 ## 终验准备
 
