@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.core.packages.v2
 
 import cn.edu.haut.campus.core.packages.PackageException
+import cn.edu.haut.campus.core.packages.SyntheticPackages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -14,7 +15,7 @@ class ExtensionManifestV2RuntimeConformanceTest {
     @Test
     fun 契约夹具结论与规范错误码稳定() {
         val files = fixtureFiles()
-        assertTrue("共享夹具数量不足：" + files.size, files.size >= 58)
+        assertTrue("共享夹具数量不足：" + files.size, files.size >= 72)
         assertTrue(files.any { it.group == "valid" })
         assertTrue(files.any { it.group == "invalid" })
 
@@ -29,6 +30,7 @@ class ExtensionManifestV2RuntimeConformanceTest {
             if (file.name.startsWith("valid-")) {
                 val parsed = ExtensionManifestV2Codec.parseOrAdapt(text)
                 assertEquals(file.name, "org.example.runtime-fixture", parsed.pluginId)
+                println("[PLUGIN-CODEC] " + file.name + " 通过")
                 return@forEach
             }
 
@@ -44,6 +46,7 @@ class ExtensionManifestV2RuntimeConformanceTest {
                     expectedCode,
                     e.runtimeValidationCode
                 )
+                println("[PLUGIN-CODEC] " + file.name + " " + e.runtimeValidationCode)
             }
         }
     }
@@ -82,6 +85,24 @@ class ExtensionManifestV2RuntimeConformanceTest {
                 assertEquals(fileName + ": " + e.message, "runtime_schema_invalid", e.runtimeValidationCode)
             }
         }
+    }
+
+    @Test
+    fun outOfRangeManifestAcceptsMatchingHostVersion() {
+        val text = fixtureText("invalid-runtime_host_api_out_of_range-host-api-out-of-range.json")
+        val parsed = ExtensionManifestV2Codec.parseOrAdapt(text, currentHostApi = 3)
+        assertEquals("org.example.runtime-fixture", parsed.pluginId)
+        assertEquals(3, parsed.minHostApi)
+    }
+
+    @Test
+    fun pureAndroidV1StillAdapts() {
+        val bundle = SyntheticPackages.bundle()
+        val text = SyntheticPackages.manifest(bundle, id = "org.example.android-legacy-fixture")
+        val parsed = ExtensionManifestV2Codec.parseOrAdapt(text)
+        assertEquals("dis-extension/v2", parsed.schemaVersion)
+        assertEquals("dis-campus-plugin/v1", parsed.legacySchemaVersion)
+        assertEquals("org.example.android-legacy-fixture", parsed.pluginId)
     }
 
     @Test

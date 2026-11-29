@@ -140,7 +140,11 @@ object ExtensionManifestV2Codec {
             )
 
         if (formatOrSchema == PackageManifestCodec.FORMAT) {
-            val v1 = PackageManifestCodec.parse(jsonText)
+            val v1 = try {
+                PackageManifestCodec.parse(jsonText)
+            } catch (error: PackageException) {
+                reject(error.error, error.message ?: "旧版清单无效", error.runtimeValidationCode ?: RUNTIME_SCHEMA_INVALID)
+            }
             return adaptFromV1(v1, currentHostApi)
         }
 
@@ -162,7 +166,7 @@ object ExtensionManifestV2Codec {
         }
 
         val name = requiredString(root, "name")
-        if (isEcmaScriptBlank(name) || name.length > 80) {
+        if (isEcmaScriptBlank(name) || name.codePointLength() > 80) {
             reject(PackageError.MANIFEST_INVALID, "插件名称 name 长度必须为 1..80")
         }
 
@@ -175,21 +179,6 @@ object ExtensionManifestV2Codec {
         if (minHostApi < 1 || maxHostApi < 1) {
             reject(PackageError.MANIFEST_INVALID, "Host API 版本必须是正整数")
         }
-        if (minHostApi > maxHostApi) {
-            reject(
-                PackageError.MANIFEST_INVALID,
-                "插件 Host API 区间倒置 [" + minHostApi + ".." + maxHostApi + "]",
-                RUNTIME_HOST_API_RANGE_INVALID
-            )
-        }
-        if (currentHostApi < minHostApi || currentHostApi > maxHostApi) {
-            reject(
-                PackageError.HOST_API_TOO_OLD,
-                "插件要求 Host API [" + minHostApi + ".." + maxHostApi + "]，当前宿主为 " + currentHostApi,
-                RUNTIME_HOST_API_OUT_OF_RANGE
-            )
-        }
-
         val permissions = requiredArray(root, "permissions").map { item ->
             val permission = item.stringOrNull()
                 ?: reject(PackageError.MANIFEST_INVALID, "permissions 条目必须是字符串")
@@ -233,11 +222,11 @@ object ExtensionManifestV2Codec {
                 reject(PackageError.MANIFEST_INVALID, "ui_slots.card_id 格式非法")
             }
             val title = requiredString(obj, "title")
-            if (isEcmaScriptBlank(title) || title.length > 60) {
+            if (isEcmaScriptBlank(title) || title.codePointLength() > 60) {
                 reject(PackageError.MANIFEST_INVALID, "ui_slots.title 长度必须为 1..60")
             }
             val subtitle = optionalString(obj, "subtitle") ?: ""
-            if (subtitle.length > 120) {
+            if (subtitle.codePointLength() > 120) {
                 reject(PackageError.MANIFEST_INVALID, "ui_slots.subtitle 长度不能超过 120")
             }
             val actionCommand = requiredString(obj, "action_command")
@@ -262,7 +251,7 @@ object ExtensionManifestV2Codec {
                 reject(PackageError.MANIFEST_INVALID, "command.name 格式非法")
             }
             val description = optionalString(obj, "description") ?: ""
-            if (description.length > 200) {
+            if (description.codePointLength() > 200) {
                 reject(PackageError.MANIFEST_INVALID, "command.description 长度不能超过 200")
             }
             val requiredPermission = optionalString(obj, "required_permission")
@@ -274,20 +263,20 @@ object ExtensionManifestV2Codec {
                 )
             }
             val commandType = optionalString(obj, "type")
-            if (commandType != null && commandType.length > 64) {
+            if (commandType != null && commandType.codePointLength() > 64) {
                 reject(PackageError.MANIFEST_INVALID, "command.type 长度不能超过 64")
             }
             val route = optionalString(obj, "route")
-            if (route != null && route.length > 64) {
+            if (route != null && route.codePointLength() > 64) {
                 reject(PackageError.MANIFEST_INVALID, "command.route 长度不能超过 64")
             }
             val url = optionalString(obj, "url")
-            if (url != null && url.length > 240) {
+            if (url != null && url.codePointLength() > 240) {
                 reject(PackageError.MANIFEST_INVALID, "command.url 长度不能超过 240")
             }
             val artifactPath = optionalString(obj, "artifact_path")
             if (artifactPath != null) {
-                if (artifactPath.isEmpty() || artifactPath.length > 240) {
+                if (artifactPath.isEmpty() || artifactPath.codePointLength() > 240) {
                     reject(PackageError.MANIFEST_INVALID, "command.artifact_path 长度必须为 1..240")
                 }
                 assertSafeRelativePathWithRuntimeCode(artifactPath)
@@ -308,7 +297,7 @@ object ExtensionManifestV2Codec {
                 ?: reject(PackageError.MANIFEST_INVALID, "entry_artifacts 条目必须是对象")
             rejectUnknownFields(obj, ARTIFACT_KEYS, "entry_artifacts 条目")
             val relPath = requiredString(obj, "path")
-            if (isEcmaScriptBlank(relPath) || relPath.length > 240) {
+            if (relPath.isEmpty() || relPath.codePointLength() > 240) {
                 reject(PackageError.MANIFEST_INVALID, "插件文件路径长度必须为 1..240")
             }
             assertSafeRelativePathWithRuntimeCode(relPath)
@@ -332,6 +321,21 @@ object ExtensionManifestV2Codec {
         }
 
         val signature = parseSignature(root.fields["signature"])
+
+        if (minHostApi > maxHostApi) {
+            reject(
+                PackageError.MANIFEST_INVALID,
+                "插件 Host API 区间倒置 [" + minHostApi + ".." + maxHostApi + "]",
+                RUNTIME_HOST_API_RANGE_INVALID
+            )
+        }
+        if (currentHostApi < minHostApi || currentHostApi > maxHostApi) {
+            reject(
+                PackageError.HOST_API_TOO_OLD,
+                "插件要求 Host API [" + minHostApi + ".." + maxHostApi + "]，当前宿主为 " + currentHostApi,
+                RUNTIME_HOST_API_OUT_OF_RANGE
+            )
+        }
 
         return ExtensionManifestV2(
             schemaVersion = formatOrSchema,
@@ -449,7 +453,7 @@ object ExtensionManifestV2Codec {
             reject(PackageError.SIGNATURE_INVALID, "signature.algorithm 必须是 Ed25519", RUNTIME_SIGNATURE_INVALID)
         }
         val keyId = requiredString(obj, "key_id", RUNTIME_SIGNATURE_INVALID, PackageError.SIGNATURE_INVALID)
-        if (keyId.length < 3 || keyId.length > 64) {
+        if (keyId.codePointLength() < 3 || keyId.codePointLength() > 64) {
             reject(PackageError.SIGNATURE_INVALID, "signature.key_id 长度必须为 3..64", RUNTIME_SIGNATURE_INVALID)
         }
         val valueBase64 = requiredString(obj, "value_base64", RUNTIME_SIGNATURE_INVALID, PackageError.SIGNATURE_INVALID)
@@ -525,6 +529,8 @@ object ExtensionManifestV2Codec {
             code == 0x2028 || code == 0x2029 || code == 0x202F ||
             code == 0x205F || code == 0x3000 || code == 0xFEFF
     }
+
+    private fun String.codePointLength(): Int = Character.codePointCount(this, 0, length)
 
     private fun isEcmaScriptBlank(value: String): Boolean = value.all(::isEcmaScriptWhitespace)
 
