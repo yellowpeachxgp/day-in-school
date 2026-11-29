@@ -27,7 +27,6 @@ Android 首父链依次合入 #194 `6500c89c25c8a0191a7571d7a7d166dac729d152`、
 | cloud-in-school `acc/cis-stage-14 cloud` | 14:08:42–14:09:36 | 0 / 54 秒 | `campus://artifacts/cis-stage-14/9822d94bc46489468b8045274ac7fb9d412a1560/cloud/` |
 | cloud-in-school `acc/cis-stage-14 cloud`，显式实库 | 14:10:36–14:11:25 | 0 / 49 秒 | `campus://artifacts/cis-stage-14/9822d94bc46489468b8045274ac7fb9d412a1560/cloud-strict/` |
 | cloud-in-school `acc/cis-stage-14 secrets` | 14:13:30–14:13:32 | 0 / 2 秒 | `campus://artifacts/cis-stage-14/9822d94bc46489468b8045274ac7fb9d412a1560/secrets/` |
-
 | day-in-school `acc/cis-stage-14 quick :core:ai :core:ai-android`，无缓存 | 14:12:39–14:14:33 | 0 / 114 秒 | `campus://artifacts/cis-stage-14/f64f441a7e902efc0ff028d7c175453854065f01/quick/` |
 | day-in-school `acc/cis-stage-14 secrets` | 14:16:26–14:16:32 | 0 / 6 秒 | `campus://artifacts/cis-stage-14/f64f441a7e902efc0ff028d7c175453854065f01/secrets/` |
 
@@ -49,7 +48,7 @@ Cloud 常规首轮 437 项通过，零跳过。首轮启动遗漏显式的实库
 |---|---|---|
 | 单独取消、真实队列与原副本清零 | `cancellingOnlyThePausedCallerCancelsQueuedClientBeforeDispatch`、`clearCancelsARealQueuedClientCallBeforeAnyDnsLookup`、`promptCancellationBeforeCallerResumesClearsEveryAcquiredCopy`、`keyMaterialExistsOnlyInsideCallbackAndArrayIsWipedAfterwards` | 恢复。真实 OkHttp 队列中的旧调用未发出 DNS，回切取消清零已登记副本，正常消费结束清零同一借用副本。 |
 | Call 取消和 Profile 清除或替换重叠 | `revocationWaitsForCallerCancellationToFinishCancellingTheRealCall`、`clearAndReplacementAloneBlockPreparedCallsBeforeClientEnqueue`、`clearCancelsSubmittedCallWithoutWaitingAndDiscardsLateResponse` | 恢复。撤权与已排队 Call 按取消完成排序，旧请求无法提交，迟到结果被丢弃。 |
-| 响应读取、转换或关闭异常 | `responseConversionExceptionCompletesTheRequestAndWipesItsCopy`、`throwingFromCallbackClearsTheSameCopyAndPropagatesFailure`、`cancellationDuringSuspendedCallbackClearsTheSameCopy` | 恢复。合成响应转换故障结束等待，并清理同一副本；消费回调异常和挂起取消也清零原借用副本。 |
+| 响应读取、转换或关闭异常 | `responseConversionExceptionCompletesTheRequestAndWipesItsCopy`、`throwingFromCallbackClearsTheSameCopyAndPropagatesFailure`、`cancellationDuringSuspendedCallbackClearsTheSameCopy` | 恢复。合成响应转换故障结束等待，并清理同一副本。消费回调异常和挂起取消也清零原借用副本。 |
 | 合法 HTTP 错误映射 | `validHttpErrorsKeepTheirStatusMapping`、`legacyProviderKeepsCallerDispatcherAndTransportErrorMapping` | 恢复。错误状态映射及旧接口的调用方协程语义保留。 |
 | 同一确认只提交一次且请求体不重放 | `oneConsentCanSubmitOnlyOneNonReplayablePost` | 恢复。一次确认实际只提交一次 POST，且同一请求体只写一次。 |
 
