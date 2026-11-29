@@ -8,6 +8,7 @@ import android.os.Looper
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.Room
+import androidx.work.Configuration
 import cn.edu.haut.campus.core.database.AccountProfileEntity
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionState
@@ -50,7 +51,11 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.util.UUID
 
 /** 阻止清单中的 Application 在测试种入注册库之前启动。 */
-class InboxColdStartHostApplication : Application()
+class InboxColdStartHostApplication : Application(), Configuration.Provider {
+    // 装配真实调度接口，合成回归中的后台 Worker 保持停用。
+    override val workManagerConfiguration: Configuration =
+        Configuration.Builder().setExecutor { }.build()
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = InboxColdStartHostApplication::class)
