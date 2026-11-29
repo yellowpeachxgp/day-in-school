@@ -31,6 +31,10 @@ android {
         unitTests.all {
             it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            // 单 JVM 连续跑完全部 Robolectric 测试类会在约 20 个类后出现累积退化
+            // （compose 测试 60s 不 idle；小范围过滤运行与逐类隔离均全绿）。
+            // 限制单 fork 复用次数，把退化约束在可复现边界之外。
+            it.forkEvery = 10
         }
     }
 }
@@ -53,6 +57,8 @@ dependencies {
     api(project(":core:school-packages"))
     api(project(":core:ui-runtime"))
     api(project(":core:vault"))
+    api(project(":core:ai"))
+    api(project(":core:ai-android"))
     api(project(":core:campusservices"))
     api(project(":core:location"))
     api(project(":core:designsystem"))
@@ -65,6 +71,7 @@ dependencies {
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi.core)
     testImplementation(libs.roborazzi.compose)
