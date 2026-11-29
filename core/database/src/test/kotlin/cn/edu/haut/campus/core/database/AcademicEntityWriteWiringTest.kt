@@ -37,7 +37,7 @@ class AcademicEntityWriteWiringTest {
         val (f, port) = newFixture()
         f.dao.upsertGradeAttempts(listOf(gradeAttempt("grade-old").toEntity()))
 
-        f.repository.saveImportedGrades(
+        f.repository.gradesRepository.saveImportedGrades(
             attempts = listOf(gradeAttempt("grade-new")),
             replaceExisting = true
         )
@@ -54,7 +54,7 @@ class AcademicEntityWriteWiringTest {
         val termId = "2026-2027-1"
         f.dao.upsertExamSchedules(listOf(examItem("exam-old", termId).toEntity()))
 
-        f.repository.saveImportedExams(
+        f.repository.examRepository.saveImportedExams(
             exams = listOf(examItem("exam-new", termId)),
             replaceExisting = true,
             targetTermId = termId,
@@ -71,7 +71,7 @@ class AcademicEntityWriteWiringTest {
     fun manualCourseAddUsesCourseAggregateWriteBoundary() = runBlocking {
         val (f, port) = newFixture()
 
-        f.repository.addManualCourseWithRule(
+        f.repository.timetableRepository.addManualCourseWithRule(
             termId = "2026-2027-1",
             name = "合成手工课",
             teacher = "合成教师",

@@ -130,7 +130,7 @@ class VaultWipeTest {
             )
         )
 
-        fixture.repository.wipeAllPersonalData()
+        fixture.repository.profileDataWiper.wipeAllPersonalData()
 
         assertEquals(0, dao.countPersonalEvents())
         assertEquals(0, dao.countEntityJournal())

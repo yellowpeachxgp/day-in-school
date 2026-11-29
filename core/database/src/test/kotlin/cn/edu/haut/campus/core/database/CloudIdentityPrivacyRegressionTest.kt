@@ -142,39 +142,39 @@ class CloudIdentityPrivacyRegressionTest {
         val jwtA = testCloudJwt("cloud_user_A")
         repo.cloudHttpTransportForTest = { _, _, _, _, _ -> """{"ok":true,"data":{}}""" }
 
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
-        val s1 = repo.snapshotCloudIdentitySession()!!
-        assertTrue(repo.isCloudIdentitySnapshotCurrent(s1))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        val s1 = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!
+        assertTrue(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s1))
 
         // 同账号重新登录也推进世代 -> 旧快照失效（ABA 防护核心）
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, peach = 60_000L, displayName = "User A"))
-        assertFalse(repo.isCloudIdentitySnapshotCurrent(s1))
-        val s2 = repo.snapshotCloudIdentitySession()!!
-        assertTrue(repo.isCloudIdentitySnapshotCurrent(s2))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, peach = 60_000L, displayName = "User A"))
+        assertFalse(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s1))
+        val s2 = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!
+        assertTrue(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s2))
 
         // 换 base-url -> 旧快照失效
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(
                 customCloudApiBaseUrl = "https://mirror.example.com"
             )
         )
-        assertFalse(repo.isCloudIdentitySnapshotCurrent(s2))
-        val s3 = repo.snapshotCloudIdentitySession()!!
-        assertTrue(repo.isCloudIdentitySnapshotCurrent(s3))
+        assertFalse(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s2))
+        val s3 = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!
+        assertTrue(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s3))
 
         // 解绑 -> 快照失效且绑定消失
-        repo.unlinkXpeachCloudAccountAndRevokeCloudPlans()
-        assertFalse(repo.isCloudIdentitySnapshotCurrent(s3))
-        assertNull(repo.snapshotCloudIdentitySession())
+        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        assertFalse(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s3))
+        assertNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
         assertNull(dao.getCloudIdentityBindingSnapshot())
 
         // ABA 重绑同账号 -> 全新世代，此前任何快照都失效
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
-        assertFalse(repo.isCloudIdentitySnapshotCurrent(s1))
-        assertFalse(repo.isCloudIdentitySnapshotCurrent(s2))
-        assertFalse(repo.isCloudIdentitySnapshotCurrent(s3))
-        val s4 = repo.snapshotCloudIdentitySession()!!
-        assertTrue(repo.isCloudIdentitySnapshotCurrent(s4))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        assertFalse(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s1))
+        assertFalse(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s2))
+        assertFalse(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s3))
+        val s4 = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!
+        assertTrue(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s4))
         repo.cloudHttpTransportForTest = null
     }
 
@@ -200,12 +200,12 @@ class CloudIdentityPrivacyRegressionTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
-        val inFlight = async(Dispatchers.IO) { repo.syncWithCampusCloud() }
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        val inFlight = async(Dispatchers.IO) { repo.syncOrchestrator.syncWithCampusCloud() }
         assertTrue("A 同步应在传输层挂起", entered.await(10, TimeUnit.SECONDS))
 
         // 同步响应在途期间 A -> B：登录 B 推进世代
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_B", jwtB, peach = 40_000L, displayName = "User B"))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_B", jwtB, peach = 40_000L, displayName = "User B"))
         release.countDown()
         inFlight.await()
 
@@ -244,11 +244,11 @@ class CloudIdentityPrivacyRegressionTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
-        val inFlight = async(Dispatchers.IO) { repo.syncWithCampusCloud() }
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        val inFlight = async(Dispatchers.IO) { repo.syncOrchestrator.syncWithCampusCloud() }
         assertTrue(entered.await(10, TimeUnit.SECONDS))
 
-        repo.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
         release.countDown()
         inFlight.await()
 
@@ -278,12 +278,12 @@ class CloudIdentityPrivacyRegressionTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
-        val refresh = async(Dispatchers.IO) { repo.refreshXpeachWalletBalance() }
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        val refresh = async(Dispatchers.IO) { repo.cloudIdentityRepository.refreshXpeachWalletBalance() }
         assertTrue(entered.await(10, TimeUnit.SECONDS))
 
         // 响应在途期间解绑 -> 余额写回被丢弃，绑定行不可复活
-        repo.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
         release.countDown()
         refresh.await()
         delay(300)
@@ -306,11 +306,11 @@ class CloudIdentityPrivacyRegressionTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, peach = 11_000L, displayName = "User A"))
-        val refresh2 = async(Dispatchers.IO) { repo.refreshXpeachWalletBalance() }
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, peach = 11_000L, displayName = "User A"))
+        val refresh2 = async(Dispatchers.IO) { repo.cloudIdentityRepository.refreshXpeachWalletBalance() }
         assertTrue(entered2.await(10, TimeUnit.SECONDS))
-        repo.unlinkXpeachCloudAccountAndRevokeCloudPlans()
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, peach = 11_000L, displayName = "User A"))
+        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, peach = 11_000L, displayName = "User A"))
         release2.countDown()
         refresh2.await()
         delay(300)
@@ -367,11 +367,11 @@ class CloudIdentityPrivacyRegressionTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
         dao.upsertLibraryBookingPlan(armedCloudPlan("plan_cloud_1", "cloud_user_A"))
 
         // 定时入口（闹钟 pending intent 等价路径）触发 FIRE：只允许 GET 同步，严禁 execute-now/本地派发
-        val updated = repo.advanceBookingPlanStage(
+        val updated = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
             planId = "plan_cloud_1",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE
         ).getOrThrow()
@@ -393,13 +393,13 @@ class CloudIdentityPrivacyRegressionTest {
             calls.add("$method $url")
             """{"ok":true,"data":{}}"""
         }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_B", jwtB, displayName = "User B"))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_B", jwtB, displayName = "User B"))
         dao.upsertLibraryBookingPlan(armedCloudPlan("plan_cloud_foreign", "cloud_user_A"))
         // 登录触发的后台同步不属于本次断言范围：清空后再走 FIRE 定时入口
         delay(300)
         calls.clear()
 
-        repo.advanceBookingPlanStage(
+        repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
             planId = "plan_cloud_foreign",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE
         )
@@ -414,7 +414,7 @@ class CloudIdentityPrivacyRegressionTest {
     fun `explicit execute-now entry is gated to cloud plans`() = runBlocking {
         val repo = buildInMemoryTestRepo("execute_now_gate")
         dao.upsertLibraryBookingPlan(armedCloudPlan("plan_cloud_1", "cloud_user_A").copy(executionMode = "LOCAL_DEVICE"))
-        val res = repo.executeCloudBookingPlanNow("plan_cloud_1")
+        val res = repo.libraryBookingExecutionEngine.executeCloudBookingPlanNow("plan_cloud_1")
         assertTrue(res.isFailure)
     }
 
@@ -429,19 +429,19 @@ class CloudIdentityPrivacyRegressionTest {
             bodies.add("$url :: ${body.orEmpty()}")
             """{"ok":true,"data":{"id":"req_srv_1","status":"PENDING"}}"""
         }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
 
         // 同一条消息正文用户主动发送两次：幂等键必须不同（不能用正文 hash 去重）
-        repo.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user", clientMessageId = "uuid_send_1")
-        repo.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user", clientMessageId = "uuid_send_2")
+        repo.momentsRepository.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user", clientMessageId = "uuid_send_1")
+        repo.momentsRepository.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user", clientMessageId = "uuid_send_2")
         val submitBodies = bodies.filter { it.contains("/contact-requests") && !it.contains("/action") }
         assertEquals(2, submitBodies.size)
         assertTrue(submitBodies[0].contains("mcr_post_x_uuid_send_1"))
         assertTrue(submitBodies[1].contains("mcr_post_x_uuid_send_2"))
 
         // 不传 clientMessageId 时每次自动生成新键
-        repo.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user")
-        repo.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user")
+        repo.momentsRepository.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user")
+        repo.momentsRepository.submitMomentsContactRequest("post_x", "同一段认领说明", "wx:user")
         val allSubmits = bodies.filter { it.contains("/contact-requests") && !it.contains("/action") }
         assertEquals(4, allSubmits.size)
         val keys = allSubmits.map {
@@ -452,7 +452,7 @@ class CloudIdentityPrivacyRegressionTest {
 
         // REPLY 携带 client_message_id
         bodies.clear()
-        repo.handleMomentsContactRequestAction(
+        repo.momentsRepository.handleMomentsContactRequestAction(
             postId = "post_x",
             requestId = "req_srv_1",
             action = "REPLY",
@@ -463,7 +463,7 @@ class CloudIdentityPrivacyRegressionTest {
 
         // 公开留言端点请求体只含公开字段：私密联系方式/幂等键结构上无法进入公开 API
         bodies.clear()
-        repo.addMomentsComment("post_x", "公开线索：在 3 教服务台", "")
+        repo.momentsRepository.addMomentsComment("post_x", "公开线索：在 3 教服务台", "")
         val commentCall = bodies.single()
         assertTrue(commentCall.contains("/comments"))
         val commentBody = org.json.JSONObject(commentCall.substringAfter(" :: "))
@@ -519,14 +519,14 @@ class CloudIdentityPrivacyRegressionTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
         val barrier = ArmedBarrier()
         armOneShotCommitBarrier(repo, barrier)
 
-        val syncJob = async(Dispatchers.IO) { repo.syncWithCampusCloud() }
+        val syncJob = async(Dispatchers.IO) { repo.syncOrchestrator.syncWithCampusCloud() }
         withTimeout(10_000) { barrier.entered.await() } // 同步已进入"复核后、首写前"临界区
 
-        val mutation = async(Dispatchers.IO) { repo.unlinkXpeachCloudAccountAndRevokeCloudPlans() }
+        val mutation = async(Dispatchers.IO) { repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans() }
         // 屏障持有期间解绑必须被阻塞：世代不得推进、绑定不得清除
         delay(800)
         assertFalse("解绑在提交屏障持有期间必须阻塞等待", mutation.isCompleted)
@@ -541,7 +541,7 @@ class CloudIdentityPrivacyRegressionTest {
         assertNotNull("屏障内的包裹写入在解绑生效前已提交", dao.getParcelByTrackingNumber("trk_barrier_unlink"))
 
         // 变更生效后的新同步：身份复核必然失败，零过期写入
-        assertTrue(repo.syncWithCampusCloud().isFailure)
+        assertTrue(repo.syncOrchestrator.syncWithCampusCloud().isFailure)
         repo.syncCommitBarrierHookForTest = null
         repo.cloudHttpTransportForTest = null
     }
@@ -559,15 +559,15 @@ class CloudIdentityPrivacyRegressionTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
         val barrier = ArmedBarrier()
         armOneShotCommitBarrier(repo, barrier)
 
-        val syncJob = async(Dispatchers.IO) { repo.syncWithCampusCloud() }
+        val syncJob = async(Dispatchers.IO) { repo.syncOrchestrator.syncWithCampusCloud() }
         withTimeout(10_000) { barrier.entered.await() }
 
         val mutation = async(Dispatchers.IO) {
-            repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_B", jwtB, peach = 40_000L, displayName = "User B"))
+            repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_B", jwtB, peach = 40_000L, displayName = "User B"))
         }
         // 屏障持有期间换号必须被阻塞：绑定仍保持 A、世代不得推进
         delay(800)
@@ -596,29 +596,29 @@ class CloudIdentityPrivacyRegressionTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
-        val generationBefore = repo.snapshotCloudIdentitySession()!!.generation
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        val generationBefore = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation
         val barrier = ArmedBarrier()
         armOneShotCommitBarrier(repo, barrier)
 
-        val syncJob = async(Dispatchers.IO) { repo.syncWithCampusCloud() }
+        val syncJob = async(Dispatchers.IO) { repo.syncOrchestrator.syncWithCampusCloud() }
         withTimeout(10_000) { barrier.entered.await() }
 
         // A -> 解绑 -> 重绑 A：整段身份变更序列不得插入临界区
         val mutation = async(Dispatchers.IO) {
-            repo.unlinkXpeachCloudAccountAndRevokeCloudPlans()
-            repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, peach = 21_000L, displayName = "User A"))
+            repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+            repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, peach = 21_000L, displayName = "User A"))
         }
         delay(800)
         assertFalse("ABA 变更在提交屏障持有期间必须阻塞等待", mutation.isCompleted)
         assertEquals("cloud_user_A", dao.getCloudIdentityBindingSnapshot()?.cloudUserId)
-        assertEquals(generationBefore, repo.snapshotCloudIdentitySession()!!.generation)
+        assertEquals(generationBefore, repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation)
 
         barrier.release.complete(Unit)
         withTimeout(10_000) { syncJob.await() }
         withTimeout(10_000) { mutation.await() }
 
-        val after = repo.snapshotCloudIdentitySession()!!
+        val after = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!
         assertEquals("cloud_user_A", after.cloudUserId)
         assertTrue("ABA 重绑必须产生全新世代", after.generation > generationBefore)
         repo.syncCommitBarrierHookForTest = null
@@ -636,30 +636,30 @@ class CloudIdentityPrivacyRegressionTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
-        val baseBefore = repo.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        val baseBefore = repo.campusServicesRepository.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl
         val barrier = ArmedBarrier()
         armOneShotCommitBarrier(repo, barrier)
 
-        val syncJob = async(Dispatchers.IO) { repo.syncWithCampusCloud() }
+        val syncJob = async(Dispatchers.IO) { repo.syncOrchestrator.syncWithCampusCloud() }
         withTimeout(10_000) { barrier.entered.await() }
 
         val newBase = "https://r2barrier.example.com"
         val mutation = async(Dispatchers.IO) {
-            repo.updateNetworkProxyConfig(
+            repo.campusServicesRepository.updateNetworkProxyConfig(
                 cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = newBase)
             )
         }
         // 屏障持有期间换址必须被阻塞：apiBaseUrl 是身份会话快照成分
         delay(800)
         assertFalse("base-url 变更在提交屏障持有期间必须阻塞等待", mutation.isCompleted)
-        assertEquals(baseBefore, repo.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl)
+        assertEquals(baseBefore, repo.campusServicesRepository.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl)
 
         barrier.release.complete(Unit)
         withTimeout(10_000) { syncJob.await() }
         withTimeout(10_000) { mutation.await() }
 
-        assertEquals(newBase, repo.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl)
+        assertEquals(newBase, repo.campusServicesRepository.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl)
         repo.syncCommitBarrierHookForTest = null
         repo.cloudHttpTransportForTest = null
     }
@@ -675,9 +675,9 @@ class CloudIdentityPrivacyRegressionTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
         // 生产路径：hook 恒为 null，同步不得受闩锁影响
-        val res = withTimeout(10_000) { repo.syncWithCampusCloud() }
+        val res = withTimeout(10_000) { repo.syncOrchestrator.syncWithCampusCloud() }
         assertTrue(res.isSuccess)
         assertNotNull(dao.getParcelByTrackingNumber("trk_barrier_normal"))
         repo.cloudHttpTransportForTest = null
@@ -708,26 +708,26 @@ class CloudIdentityPrivacyRegressionTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
-        val baseA = repo.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl
-        val snapshotBefore = repo.snapshotCloudIdentitySession()!!
-        val inFlight = async(Dispatchers.IO) { repo.syncWithCampusCloud() }
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        val baseA = repo.campusServicesRepository.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl
+        val snapshotBefore = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!
+        val inFlight = async(Dispatchers.IO) { repo.syncOrchestrator.syncWithCampusCloud() }
         assertTrue("首个同步应在传输层挂起", entered.await(10, TimeUnit.SECONDS))
 
         // A -> B -> A：base-url 复原，但两次真实换址已令世代 +2，旧会话永不可复活
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(
                 customCloudApiBaseUrl = "https://mirror-b.example.com"
             )
         )
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseA)
         )
         release.countDown()
         withTimeout(10_000) { inFlight.await() }
 
         // ABA 后的新会话同步落定：其响应余额为 44.0；迟到写回若被接受会出现包裹与 33.0
-        val probe = withTimeout(10_000) { repo.syncWithCampusCloud() }
+        val probe = withTimeout(10_000) { repo.syncOrchestrator.syncWithCampusCloud() }
         assertTrue(probe.isSuccess)
         withTimeout(10_000) {
             while (dao.getCloudIdentityBindingSnapshot()?.peachBalanceMicropeach != 440_000L) delay(30)
@@ -736,7 +736,7 @@ class CloudIdentityPrivacyRegressionTest {
         val binding = dao.getCloudIdentityBindingSnapshot()!!
         assertEquals("cloud_user_A", binding.cloudUserId)
         assertNotEquals("旧会话 33.0 余额绝不许写回", 330_000L, binding.peachBalanceMicropeach)
-        assertFalse("A→B→A 复原后旧快照必须仍失效", repo.isCloudIdentitySnapshotCurrent(snapshotBefore))
+        assertFalse("A→B→A 复原后旧快照必须仍失效", repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(snapshotBefore))
         repo.cloudHttpTransportForTest = null
     }
 
@@ -745,23 +745,23 @@ class CloudIdentityPrivacyRegressionTest {
         val repo = buildInMemoryTestRepo("same_base")
         val jwtA = testCloudJwt("cloud_user_A")
         repo.cloudHttpTransportForTest = { _, _, _, _, _ -> """{"ok":true,"data":{}}""" }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
-        val s1 = repo.snapshotCloudIdentitySession()!!
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        val s1 = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!
 
         // 同值保存（尾斜杠等规范化等价写法）：世代绝不推进，在途会话不受误伤
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(
                 customCloudApiBaseUrl = s1.apiBaseUrl + "/"
             )
         )
-        assertTrue(repo.isCloudIdentitySnapshotCurrent(s1))
-        assertEquals(s1.generation, repo.snapshotCloudIdentitySession()!!.generation)
+        assertTrue(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s1))
+        assertEquals(s1.generation, repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation)
 
         // 仅改代理选项（base-url 原值）：同样不得推进世代
-        val cfg = repo.getNetworkProxyConfigSnapshot()
-        repo.updateNetworkProxyConfig(cfg.copy(proxyHost = "10.0.0.2", proxyPort = 9999))
-        assertTrue(repo.isCloudIdentitySnapshotCurrent(s1))
-        assertEquals(s1.generation, repo.snapshotCloudIdentitySession()!!.generation)
+        val cfg = repo.campusServicesRepository.getNetworkProxyConfigSnapshot()
+        repo.campusServicesRepository.updateNetworkProxyConfig(cfg.copy(proxyHost = "10.0.0.2", proxyPort = 9999))
+        assertTrue(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s1))
+        assertEquals(s1.generation, repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation)
         repo.cloudHttpTransportForTest = null
     }
 
@@ -770,59 +770,59 @@ class CloudIdentityPrivacyRegressionTest {
         val repo = buildInMemoryTestRepo("aba_reset")
         val jwtA = testCloudJwt("cloud_user_A")
         repo.cloudHttpTransportForTest = { _, _, _, _, _ -> """{"ok":true,"data":{}}""" }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
-        val gen0 = repo.snapshotCloudIdentitySession()!!.generation
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        val gen0 = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation
         val baseA = "https://mirror-a.example.com"
         val baseB = "https://mirror-b.example.com"
 
         // 单次 A->B（默认 -> B）：真实换址推进 +1
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseB)
         )
-        assertEquals(gen0 + 1, repo.snapshotCloudIdentitySession()!!.generation)
+        assertEquals(gen0 + 1, repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation)
 
         // B -> A（自定义网关）：再 +1；此时快照 apiBaseUrl 应为 A
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseA)
         )
-        val sA1 = repo.snapshotCloudIdentitySession()!!
+        val sA1 = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!
         assertEquals(gen0 + 2, sA1.generation)
         assertEquals(baseA, sA1.apiBaseUrl)
 
         // reset：A -> 默认（真实变化）+1，sA1 失效
-        repo.resetNetworkProxyConfig()
-        assertEquals(gen0 + 3, repo.snapshotCloudIdentitySession()!!.generation)
-        assertFalse(repo.isCloudIdentitySnapshotCurrent(sA1))
+        repo.campusServicesRepository.resetNetworkProxyConfig()
+        assertEquals(gen0 + 3, repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation)
+        assertFalse(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(sA1))
 
         // reset -> set 回到 A（ABA 等价序列）：base 复原但世代再 +1，绝不可复活 sA1
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseA)
         )
-        val sA2 = repo.snapshotCloudIdentitySession()!!
+        val sA2 = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!
         assertEquals(gen0 + 4, sA2.generation)
         assertEquals(baseA, sA2.apiBaseUrl)
-        assertFalse(repo.isCloudIdentitySnapshotCurrent(sA1))
+        assertFalse(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(sA1))
 
         // A -> B -> A 两次真实换址：共推进两代
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseB)
         )
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseA)
         )
-        assertEquals(gen0 + 6, repo.snapshotCloudIdentitySession()!!.generation)
+        assertEquals(gen0 + 6, repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation)
 
         // 同值重复 set：世代不得推进
-        repo.updateNetworkProxyConfig(
+        repo.campusServicesRepository.updateNetworkProxyConfig(
             cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseA)
         )
-        assertEquals(gen0 + 6, repo.snapshotCloudIdentitySession()!!.generation)
+        assertEquals(gen0 + 6, repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation)
 
         // reset（A -> 默认）：+1；已在默认网关时再 reset：生效值不变，世代不推进
-        repo.resetNetworkProxyConfig()
-        assertEquals(gen0 + 7, repo.snapshotCloudIdentitySession()!!.generation)
-        repo.resetNetworkProxyConfig()
-        assertEquals(gen0 + 7, repo.snapshotCloudIdentitySession()!!.generation)
+        repo.campusServicesRepository.resetNetworkProxyConfig()
+        assertEquals(gen0 + 7, repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation)
+        repo.campusServicesRepository.resetNetworkProxyConfig()
+        assertEquals(gen0 + 7, repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation)
         repo.cloudHttpTransportForTest = null
     }
 
@@ -837,30 +837,30 @@ class CloudIdentityPrivacyRegressionTest {
                 else -> """{"ok":true,"data":{}}"""
             }
         }
-        repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
-        val baseA = repo.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl
-        val generationBefore = repo.snapshotCloudIdentitySession()!!.generation
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+        val baseA = repo.campusServicesRepository.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl
+        val generationBefore = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation
         val barrier = ArmedBarrier()
         armOneShotCommitBarrier(repo, barrier)
 
-        val syncJob = async(Dispatchers.IO) { repo.syncWithCampusCloud() }
+        val syncJob = async(Dispatchers.IO) { repo.syncOrchestrator.syncWithCampusCloud() }
         withTimeout(10_000) { barrier.entered.await() }
 
         // A->B->A 两次真实换址：整段序列不得插入"复核→写入"临界区
         val mutation = async(Dispatchers.IO) {
-            repo.updateNetworkProxyConfig(
+            repo.campusServicesRepository.updateNetworkProxyConfig(
                 cn.edu.haut.campus.core.model.NetworkProxyConfig(
                     customCloudApiBaseUrl = "https://mirror-b2.example.com"
                 )
             )
-            repo.updateNetworkProxyConfig(
+            repo.campusServicesRepository.updateNetworkProxyConfig(
                 cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = baseA)
             )
         }
         delay(800)
         assertFalse("base-url ABA 在提交屏障持有期间必须整体阻塞", mutation.isCompleted)
-        assertEquals(generationBefore, repo.snapshotCloudIdentitySession()!!.generation)
-        assertEquals(baseA, repo.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl)
+        assertEquals(generationBefore, repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!.generation)
+        assertEquals(baseA, repo.campusServicesRepository.getNetworkProxyConfigSnapshot().customCloudApiBaseUrl)
 
         barrier.release.complete(Unit)
         withTimeout(10_000) { syncJob.await() }
@@ -868,7 +868,7 @@ class CloudIdentityPrivacyRegressionTest {
 
         // 临界区内同步按复核时身份合法提交；ABA 在其后落地并把世代推进 +2
         assertNotNull(dao.getParcelByTrackingNumber("trk_aba_barrier"))
-        val after = repo.snapshotCloudIdentitySession()!!
+        val after = repo.cloudIdentityRepository.snapshotCloudIdentitySession()!!
         assertEquals("A→B→A 两次真实换址必须恰好推进两代", generationBefore + 2, after.generation)
         assertEquals(baseA, after.apiBaseUrl)
         repo.syncCommitBarrierHookForTest = null
@@ -887,15 +887,15 @@ class CloudIdentityPrivacyRegressionTest {
         val root = CommunityCacheWipeRegistration.rootForProfile(context.filesDir, "prof_community_identity")
         try {
             writeCommunityCacheMarker(root, "before_login")
-            repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
+            repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, displayName = "User A"))
             assertFalse("首次登录前的旧 community 快照必须先清除", root.exists())
 
             writeCommunityCacheMarker(root, "after_login_a")
-            repo.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_B", jwtB, displayName = "User B"))
+            repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_B", jwtB, displayName = "User B"))
             assertFalse("切换云账号必须经 runtimePort 清空上一账号 community 快照", root.exists())
 
             writeCommunityCacheMarker(root, "after_login_b")
-            repo.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+            repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
             assertFalse("解绑必须经 runtimePort 清空 community 快照", root.exists())
         } finally {
             root.deleteRecursively()

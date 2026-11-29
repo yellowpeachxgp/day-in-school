@@ -24,34 +24,34 @@ class SettingsThemeViewModel(
 
     init {
         viewModelScope.launch {
-            repository.preferencesFlow.collectLatest { prefs ->
+            repository.campusServicesRepository.preferencesFlow.collectLatest { prefs ->
                 mutableUiState.update { it.copy(prefs = prefs) }
             }
         }
     }
 
-    override suspend fun setThemeMode(mode: String) = repository.setThemeMode(mode)
-    override suspend fun setUiDesignStyle(styleKey: String) = repository.setUiDesignStyle(styleKey)
+    override suspend fun setThemeMode(mode: String) = repository.campusServicesRepository.setThemeMode(mode)
+    override suspend fun setUiDesignStyle(styleKey: String) = repository.campusServicesRepository.setUiDesignStyle(styleKey)
     override suspend fun applyCuratedThemePreset(designStyleKey: String, paletteKey: String, clearWallpaper: Boolean) =
-        repository.applyCuratedThemePreset(designStyleKey, paletteKey, clearWallpaper)
-    override suspend fun setUseDynamicColor(enabled: Boolean) = repository.setUseDynamicColor(enabled)
+        repository.campusServicesRepository.applyCuratedThemePreset(designStyleKey, paletteKey, clearWallpaper)
+    override suspend fun setUseDynamicColor(enabled: Boolean) = repository.campusServicesRepository.setUseDynamicColor(enabled)
     override suspend fun setThemePalette(paletteKey: String, customSeedArgb: Long?) =
-        repository.setThemePalette(paletteKey, customSeedArgb)
+        repository.campusServicesRepository.setThemePalette(paletteKey, customSeedArgb)
     override suspend fun saveCustomWallpaperTheme(
         localPath: String,
         primarySeedArgb: Long,
         extractedSwatches: List<Long>,
         enableLiquidGlass: Boolean
-    ) = repository.saveCustomWallpaperTheme(localPath, primarySeedArgb, extractedSwatches, enableLiquidGlass)
+    ) = repository.campusServicesRepository.saveCustomWallpaperTheme(localPath, primarySeedArgb, extractedSwatches, enableLiquidGlass)
     override suspend fun saveExtractedDesktopSwatches(primarySeedArgb: Long, extractedSwatches: List<Long>) =
-        repository.saveExtractedDesktopSwatches(primarySeedArgb, extractedSwatches)
+        repository.campusServicesRepository.saveExtractedDesktopSwatches(primarySeedArgb, extractedSwatches)
     override suspend fun updateWallpaperVisualParams(alpha: Float?, blurDp: Float?, cardAlpha: Float?) =
-        repository.updateWallpaperVisualParams(alpha, blurDp, cardAlpha)
-    override suspend fun resetWallpaperVisualParams() = repository.resetWallpaperVisualParams()
-    override suspend fun clearCustomWallpaperTheme() = repository.clearCustomWallpaperTheme()
+        repository.campusServicesRepository.updateWallpaperVisualParams(alpha, blurDp, cardAlpha)
+    override suspend fun resetWallpaperVisualParams() = repository.campusServicesRepository.resetWallpaperVisualParams()
+    override suspend fun clearCustomWallpaperTheme() = repository.campusServicesRepository.clearCustomWallpaperTheme()
     override suspend fun updateHomeCardLayout(order: List<String>, hidden: Set<String>, fullWidth: Set<String>) =
-        repository.updateHomeCardLayout(order, hidden, fullWidth)
-    override suspend fun resetHomeCardLayout() = repository.resetHomeCardLayout()
+        repository.campusServicesRepository.updateHomeCardLayout(order, hidden, fullWidth)
+    override suspend fun resetHomeCardLayout() = repository.campusServicesRepository.resetHomeCardLayout()
 
     companion object {
         fun factory(repository: CampusRepository): ViewModelProvider.Factory = viewModelFactory {

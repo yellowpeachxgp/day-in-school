@@ -57,7 +57,7 @@ class SettingsProfileSessionGuardTest {
         val viewModel = SettingsHomeViewModel(oldRepository, coordinator.states)
         val beforeMarker = "切换前-" + UUID.randomUUID().toString().take(8)
 
-        oldRepository.saveStudentProfile(
+        oldRepository.gradesRepository.saveStudentProfile(
             StudentProfile(id = "stu_local", schoolId = "20230001", displayName = beforeMarker)
         )
         waitUntil("旧 ViewModel 未收到切换前资料") {
@@ -77,7 +77,7 @@ class SettingsProfileSessionGuardTest {
         }
 
         val afterMarker = "切换后串扰-" + UUID.randomUUID().toString().take(8)
-        oldRepository.saveStudentProfile(
+        oldRepository.gradesRepository.saveStudentProfile(
             StudentProfile(id = "stu_local", schoolId = "20230001", displayName = afterMarker)
         )
         waitFor(900L)

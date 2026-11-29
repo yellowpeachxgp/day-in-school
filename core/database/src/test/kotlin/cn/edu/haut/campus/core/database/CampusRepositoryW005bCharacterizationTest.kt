@@ -111,7 +111,7 @@ class CampusRepositoryW005bCharacterizationTest {
         val notifications = mutableListOf<String>()
         repo.onScheduleOrPolicyChangedListener = { reason -> notifications += reason }
 
-        val result = repo.executeRestoreCommand(
+        val result = repo.timetableRepository.executeRestoreCommand(
             restoreCommand(
                 rows = listOf(selectedRow(before.single { it.id == source.id })),
                 moves = listOf(selectedMove(moveId, before))
@@ -135,7 +135,7 @@ class CampusRepositoryW005bCharacterizationTest {
         repo.onScheduleOrPolicyChangedListener = { reason -> notifications += reason }
         val stale = selectedRow(before.single()).copy(mutationToken = "stale-token")
 
-        val result = repo.executeRestoreCommand(restoreCommand(rows = listOf(stale)))
+        val result = repo.timetableRepository.executeRestoreCommand(restoreCommand(rows = listOf(stale)))
 
         assertEquals(CampusRepository.OccurrenceCommandStatus.CONFLICT, result.status)
         assertEquals(before, overrides())
@@ -154,7 +154,7 @@ class CampusRepositoryW005bCharacterizationTest {
         repo.occurrenceCommandWriteProgressHook = { _, _ -> throw IllegalStateException("injected restore write failure") }
 
         val outcome = runCatching {
-            repo.executeRestoreCommand(
+            repo.timetableRepository.executeRestoreCommand(
                 restoreCommand(
                     rows = listOf(selectedRow(before.single { it.id == source.id })),
                     moves = listOf(selectedMove(moveId, before))
@@ -175,7 +175,7 @@ class CampusRepositoryW005bCharacterizationTest {
         val notifications = mutableListOf<String>()
         repo.onScheduleOrPolicyChangedListener = { reason -> notifications += reason }
 
-        val result = repo.unpauseOccurrence(termId, row.id, expectedMoveId = "move_keep")
+        val result = repo.timetableRepository.unpauseOccurrence(termId, row.id, expectedMoveId = "move_keep")
 
         assertEquals(CampusRepository.OccurrenceCommandStatus.APPLIED, result.status)
         val after = overrides().single()
@@ -202,11 +202,11 @@ class CampusRepositoryW005bCharacterizationTest {
             reason = "普通停课"
         )
 
-        repo.saveOccurrenceOverride(row)
+        repo.timetableRepository.saveOccurrenceOverride(row)
         val first = overrides().single()
-        repo.saveOccurrenceOverride(row)
+        repo.timetableRepository.saveOccurrenceOverride(row)
         val second = overrides().single()
-        repo.deleteOccurrenceOverride(row.id)
+        repo.timetableRepository.deleteOccurrenceOverride(row.id)
 
         assertTrue(first.mutationToken.isNotBlank())
         assertNotEquals(first.mutationToken, second.mutationToken)
@@ -235,9 +235,9 @@ class CampusRepositoryW005bCharacterizationTest {
         val notifications = mutableListOf<String>()
         repo.onScheduleOrPolicyChangedListener = { reason -> notifications += reason }
 
-        repo.toggleMomentsPostFavorite("post_w005b")
-        repo.toggleMomentsBookFavorite("book_w005b")
-        val afterAdd = repo.preferencesFlow.first().campusMomentsSnapshot
+        repo.momentsRepository.toggleMomentsPostFavorite("post_w005b")
+        repo.momentsRepository.toggleMomentsBookFavorite("book_w005b")
+        val afterAdd = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
 
         assertEquals(setOf("post_w005b"), afterAdd.favoritePostIds)
         assertEquals(setOf("book_w005b"), afterAdd.favoriteBookIds)
@@ -246,7 +246,7 @@ class CampusRepositoryW005bCharacterizationTest {
         fixture.dataStore.edit { prefs ->
             prefs.remove(CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN)
         }
-        val guestSnapshot = repo.preferencesFlow.first().campusMomentsSnapshot
+        val guestSnapshot = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
         val rawAfterLogout = fixture.dataStore.data.first()
         assertTrue(guestSnapshot.favoritePostIds.isEmpty())
         assertTrue(guestSnapshot.favoriteBookIds.isEmpty())
@@ -256,8 +256,8 @@ class CampusRepositoryW005bCharacterizationTest {
         fixture.dataStore.edit { prefs ->
             prefs[stringPreferencesKey("cloud_access_token_v1")] = "test-cloud-token"
         }
-        repo.toggleMomentsPostFavorite("post_w005b")
-        val afterRemove = repo.preferencesFlow.first().campusMomentsSnapshot
+        repo.momentsRepository.toggleMomentsPostFavorite("post_w005b")
+        val afterRemove = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
 
         assertTrue(afterRemove.favoritePostIds.isEmpty())
         assertEquals(setOf("book_w005b"), afterRemove.favoriteBookIds)
@@ -336,7 +336,7 @@ class CampusRepositoryW005bCharacterizationTest {
             prefs[CampusRepositoryPrefKeys.MOMENTS_MY_TAG_CODES] = "HAUT-TAG-W005B"
         }
 
-        val result = repo.refreshCampusMomentsSnapshot()
+        val result = repo.momentsRepository.refreshCampusMomentsSnapshot()
 
         assertTrue(result.isSuccess)
         val snapshot = result.getOrThrow()
@@ -400,17 +400,17 @@ class CampusRepositoryW005bCharacterizationTest {
             }
             """.trimIndent()
         )
-        val before = repo.preferencesFlow.first().campusMomentsSnapshot
+        val before = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
 
         val outcomes = listOf(
-            repo.toggleMomentsPostResolved("mp_w005b_guarded"),
-            repo.deleteMomentsPost("mp_w005b_guarded"),
-            repo.toggleMomentsBookSold("mb_w005b_guarded"),
-            repo.deleteMomentsBookListing("mb_w005b_guarded")
+            repo.momentsRepository.toggleMomentsPostResolved("mp_w005b_guarded"),
+            repo.momentsRepository.deleteMomentsPost("mp_w005b_guarded"),
+            repo.momentsRepository.toggleMomentsBookSold("mb_w005b_guarded"),
+            repo.momentsRepository.deleteMomentsBookListing("mb_w005b_guarded")
         )
 
         assertTrue(outcomes.all { it.isFailure })
         assertTrue(outcomes.all { it.exceptionOrNull()?.message?.contains("登录云端账号") == true })
-        assertEquals(before, repo.preferencesFlow.first().campusMomentsSnapshot)
+        assertEquals(before, repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot)
     }
 }

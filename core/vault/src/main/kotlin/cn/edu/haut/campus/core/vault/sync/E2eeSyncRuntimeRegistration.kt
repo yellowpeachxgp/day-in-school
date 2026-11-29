@@ -11,7 +11,7 @@ object E2eeSyncRuntimeRegistration {
 
     fun register(context: Context, repository: CampusRepository) {
         val appContext = context.applicationContext
-        repository.registerBeforeWipeHook(WIPE_HOOK_KEY) {
+        repository.profileDataWiper.registerBeforeWipeHook(WIPE_HOOK_KEY) {
             val client = E2eeSyncClientFactory.create(appContext, repository)
             if (client != null) {
                 // 本地擦除不是云端账户删除：先尽力撤销本设备和同意，避免旧安装继续复制；失败绝不阻塞本地密钥销毁。

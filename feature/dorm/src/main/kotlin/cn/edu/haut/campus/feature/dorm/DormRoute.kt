@@ -24,7 +24,7 @@ fun DormRoute(
     val repository = activeSession.repository
     val sessionKey = dormSessionKey(activeSession.profileId, activeSession.generation)
     val viewModelStoreOwner = rememberDormViewModelStoreOwner(sessionKey)
-    val prefs by repository.preferencesFlow.collectAsStateWithLifecycle(initialValue = null)
+    val prefs by repository.campusServicesRepository.preferencesFlow.collectAsStateWithLifecycle(initialValue = null)
     val cloudBaseKey = NetworkProxyConfig.normalizeCloudApiBaseUrl(prefs?.networkProxyConfig?.customCloudApiBaseUrl)
     val runtimeResult by produceState<Result<DormCollaborationRuntime>?>(initialValue = null, sessionKey, cloudBaseKey) {
         value = runCatching {

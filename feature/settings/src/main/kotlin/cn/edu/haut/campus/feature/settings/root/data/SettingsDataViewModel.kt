@@ -24,7 +24,7 @@ class SettingsDataViewModel(
 
     init {
         viewModelScope.launch {
-            repository.preferencesFlow.collectLatest { prefs ->
+            repository.campusServicesRepository.preferencesFlow.collectLatest { prefs ->
                 mutableUiState.update { it.copy(prefs = prefs) }
             }
         }
@@ -37,7 +37,7 @@ class SettingsDataViewModel(
         focusEnabled: Boolean?,
         showTodayFocusQuickPill: Boolean?,
         timetableInterchangeEnabled: Boolean?
-    ) = repository.setCampusServiceFeatureFlag(
+    ) = repository.campusServicesRepository.setCampusServiceFeatureFlag(
         utilitiesEnabled,
         libraryNativeEnabled,
         librarySeatEnabled,
@@ -45,10 +45,10 @@ class SettingsDataViewModel(
         showTodayFocusQuickPill,
         timetableInterchangeEnabled
     )
-    override suspend fun setAutoSyncEnabled(enabled: Boolean) = repository.setAutoSyncEnabled(enabled)
-    override suspend fun setGpaPrivacyShield(enabled: Boolean) = repository.setGpaPrivacyShield(enabled)
-    override suspend fun resetOnboardingForGuide() = repository.resetOnboardingForGuide()
-    override suspend fun wipeAllPersonalData() = repository.wipeAllPersonalData()
+    override suspend fun setAutoSyncEnabled(enabled: Boolean) = repository.syncOrchestrator.setAutoSyncEnabled(enabled)
+    override suspend fun setGpaPrivacyShield(enabled: Boolean) = repository.gradesRepository.setGpaPrivacyShield(enabled)
+    override suspend fun resetOnboardingForGuide() = repository.campusServicesRepository.resetOnboardingForGuide()
+    override suspend fun wipeAllPersonalData() = repository.profileDataWiper.wipeAllPersonalData()
 
     companion object {
         fun factory(repository: CampusRepository): ViewModelProvider.Factory = viewModelFactory {
