@@ -179,8 +179,15 @@ class InboxProposalApplier internal constructor(
         val missingTarget = duplicates.any {
             it.type == EntityType.PERSONAL_EVENT && personalEventStore?.readDraft(TimelineEventId(it.id)) == null
         }
-        val preview = if (missingTarget) {
+        val createAction = action is ProposedAction.CreateEvent || action is ProposedAction.CreateTask
+        val createId = if (createAction) stableEventId(fingerprint) else null
+        val suppliedId = (action as? ProposedAction.CreateEvent)?.draft?.id
+        val preview = if (createId != null && suppliedId != null && suppliedId != createId) {
+            base.copy(blockingIssues = base.blockingIssues + "新建候选指向已有标识，请重新解析通知")
+        } else if (missingTarget) {
             base.copy(blockingIssues = base.blockingIssues + "此前应用的原事项已不存在")
+        } else if (createId != null && duplicates.isEmpty() && personalEventStore?.readDraft(createId) != null) {
+            base.copy(blockingIssues = base.blockingIssues + "本身份已有同一标识的日程，请核对原事项")
         } else if (duplicates.size == 1 && (base.applicable || source == null)) {
             InboxApplyPlanner.buildItem(
                 id, action, selection?.snapshot(), selection?.periods.orEmpty(), duplicates,
@@ -246,15 +253,18 @@ class InboxProposalApplier internal constructor(
     private fun rejected(id: String, kind: String) =
         InboxApplyItemResult(id, applied = false, refs = emptyList(), errorKind = kind)
 
+    private fun stableEventId(fingerprint: String): TimelineEventId =
+        TimelineEventId(PersonalEventDraft.PERSONAL_TIMELINE_SOURCE + ":inbox-" + fingerprint.take(32))
+
     private suspend fun applyCreateEvent(
         action: ProposedAction.CreateEvent,
         itemRef: EntityRef,
         fingerprint: String
     ): EntityRef {
         val store = checkNotNull(personalEventStore) { "个人日程存储未就绪" }
-        val stableId = TimelineEventId(PersonalEventDraft.PERSONAL_TIMELINE_SOURCE + ":inbox-" + fingerprint.substring(0, 32))
+        val stableId = stableEventId(fingerprint)
         val draft = action.draft.copy(
-            id = action.draft.id ?: stableId,
+            id = stableId,
             sourceEntity = action.draft.sourceEntity ?: itemRef,
             links = (action.draft.links + listOfNotNull(itemRef)).distinct()
         )
@@ -271,7 +281,7 @@ class InboxProposalApplier internal constructor(
         val store = personalEventStore ?: throw IllegalStateException("personal-event-store-missing")
         val zone = repository.timeZone
         val start = action.due ?: receivedAt
-        val stableId = TimelineEventId(PersonalEventDraft.PERSONAL_TIMELINE_SOURCE + ":inbox-" + fingerprint.substring(0, 32))
+        val stableId = stableEventId(fingerprint)
         val provenance = cn.edu.haut.campus.core.model.DataProvenance(
             providerId = "core.inbox",
             schoolId = scope.schoolId,

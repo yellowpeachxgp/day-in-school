@@ -190,6 +190,22 @@ class InboxConfirmationTest {
     }
 
     @Test
+    fun createCandidateCannotOverwriteAnExistingEventWithoutReceipt() = runBlocking {
+        val fixture = fixture()
+        val text = "学术讲座 2026-12-03 14:00 在 A101 举行"
+        val first = applyText(fixture, text)
+        val event = checkNotNull(fixture.database.vaultDao().getPersonalEvent(first.refs.single().id))
+        fixture.database.inboxDao().deleteProposalById(first.key)
+
+        val imported = fixture.runtime.ingestText("$text。", InboxOrigin.SHARE_SHEET) as InboxIngestOutcome.Created
+        val pending = fixture.runtime.store.getProposals(imported.itemId).single()
+        val preview = fixture.runtime.applier.previewForProposal(pending, emptyMap())
+        assertFalse(preview.preview.applicable)
+        assertFalse(fixture.runtime.applier.applyConfirmed(preview).applied)
+        assertEquals(listOf(event), fixture.database.vaultDao().getPersonalEventsSnapshot())
+    }
+
+    @Test
     fun ambiguousRevisionDoesNotCreateOrChangeAnEvent() = runBlocking {
         val fixture = fixture()
         applyText(fixture, "学术讲座 2026-12-03 14:00 在 A101 举行")
