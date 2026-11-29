@@ -6,8 +6,12 @@ import cn.edu.haut.campus.core.designsystem.HautCampusTheme
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaAnswerUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaCourseUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaEvidenceUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaPendingMaterialUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaPreviewMessageUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaPreviewUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaReviewLineUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaReviewPageUi
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaReviewUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaSegmentUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaStatus
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiState
@@ -28,15 +32,6 @@ object KnowledgeQaPreviewFixtures {
             locationLabel = "第 1 页 第 2 行",
             excerpt = "矩阵的秩是行向量组的极大无关组个数。",
             needsConfirmation = false
-        ),
-        KnowledgeQaEvidenceUi(
-            id = "E2",
-            materialId = "mat-fixture-pdf",
-            title = "第五章课件",
-            courseName = "线性代数",
-            locationLabel = "第 3 页 第 1 行",
-            excerpt = "矩阵的秩与初等变换",
-            needsConfirmation = true
         )
     )
     private val samplePreview = KnowledgeQaPreviewUi(
@@ -53,8 +48,6 @@ object KnowledgeQaPreviewFixtures {
                     用户问题：矩阵的秩是什么
                     [E1] 线代第七周笔记，第 1 页第 2 行
                     可引用原文：${sampleEvidence.first().excerpt}
-                    [E2] 第五章课件，第 3 页第 1 行，待用户确认
-                    仅供参考：${sampleEvidence.last().excerpt}
                 """.trimIndent()
             )
         )
@@ -92,6 +85,31 @@ object KnowledgeQaPreviewFixtures {
     )
 
     val sendPreview = base.copy(preview = samplePreview, previewEvidence = sampleEvidence, answer = null)
+    private val classroomPhoto = KnowledgeQaPendingMaterialUi(
+        id = "mat-fixture-photo",
+        title = "线性代数板书照片",
+        courseId = "linear-algebra",
+        courseName = "线性代数",
+        teachingWeek = 7,
+        hasText = true
+    )
+    val pendingExtractions = base.copy(
+        selectedCourseId = classroomPhoto.courseId,
+        answer = null,
+        pendingExtractions = listOf(
+            classroomPhoto,
+            KnowledgeQaPendingMaterialUi("mat-fixture-pdf", "进程同步课件", "operating-system", "操作系统", 5, true)
+        )
+    )
+    val extractionReview = KnowledgeQaReviewUi(
+        id = 1L,
+        material = classroomPhoto,
+        pdf = false,
+        pages = listOf(
+            KnowledgeQaReviewPageUi(0, listOf(KnowledgeQaReviewLineUi(0, "初等变换不改变矩阵的秩。")))
+        ),
+        originalsOpened = setOf(0)
+    )
 
     val states: Map<KnowledgeQaStatus, KnowledgeQaUiState> = linkedMapOf(
         KnowledgeQaStatus.LOADING to base.copy(status = KnowledgeQaStatus.LOADING, preview = null, answer = null),

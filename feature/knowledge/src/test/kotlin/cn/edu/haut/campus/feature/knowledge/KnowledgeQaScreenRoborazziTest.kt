@@ -1,13 +1,21 @@
 package cn.edu.haut.campus.feature.knowledge
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -18,16 +26,19 @@ import cn.edu.haut.campus.feature.knowledge.preview.KnowledgeQaPreviewFixtures
 import cn.edu.haut.campus.feature.knowledge.preview.KnowledgeQaPreviewTheme
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaStatus
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiAction
+import cn.edu.haut.campus.feature.knowledge.ui.ExtractionReviewDialog
 import cn.edu.haut.campus.feature.knowledge.ui.KnowledgeQaScreen
 import cn.edu.haut.campus.feature.knowledge.ui.QaAnswerBlock
 import cn.edu.haut.campus.feature.knowledge.ui.QaPreviewBlock
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.io.ByteArrayOutputStream
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.assertEquals
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -96,12 +107,73 @@ class KnowledgeQaScreenRoborazziTest {
     @Test
     fun previewShowsOutboundTextAndSingleConsent() {
         val state = KnowledgeQaPreviewFixtures.sendPreview
-        show { QaPreviewBlock(requireNotNull(state.preview), state.previewEvidence, sending = false, onAction = {}) }
+        val preview = requireNotNull(state.preview)
+        val actions = mutableListOf<KnowledgeQaUiAction>()
+        show { QaPreviewBlock(preview, state.previewEvidence, sending = false, onAction = { actions += it }) }
 
         composeRule.onNodeWithText("完整出站内容").assertIsDisplayed()
-        composeRule.onNodeWithText("抽取待确认：不得当作事实原文").assertIsDisplayed()
-        composeRule.onNodeWithText("同意并发送一次").assertHasClickAction()
+        composeRule.onNodeWithText("抽取待确认：不得当作事实原文").assertDoesNotExist()
+        val send = composeRule.onNodeWithText("同意并发送一次")
+        send.assertHasClickAction()
         composeRule.onRoot().captureRoboImage()
+        send.performClick()
+        assertEquals(listOf(KnowledgeQaUiAction.SendWithConsentClicked(preview.id)), actions)
+    }
+
+    @Test
+    fun showsPendingMaterialsForCurrentProfileAndCourse() {
+        val state = KnowledgeQaPreviewFixtures.pendingExtractions
+        val actions = mutableListOf<KnowledgeQaUiAction>()
+        show { KnowledgeQaScreen(state, onAction = { actions += it }, onBack = {}, profileLabel = "个人学习身份") }
+
+        composeRule.onNodeWithText("待确认的资料原文").assertIsDisplayed()
+        composeRule.onNodeWithText("个人学习身份", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("线性代数板书照片").assertIsDisplayed()
+        composeRule.onNodeWithText("进程同步课件").assertDoesNotExist()
+        composeRule.onRoot().captureRoboImage()
+        composeRule.onNodeWithText("核对原件").performClick()
+        assertEquals(listOf(KnowledgeQaUiAction.OpenExtractionReview("mat-fixture-photo")), actions)
+    }
+
+    @Test
+    fun displaysLocalOriginalAndRequiresExplicitExtractionConfirmation() {
+        val ready = KnowledgeQaPreviewFixtures.extractionReview
+        val review = mutableStateOf(ready.copy(originalsOpened = emptySet()))
+        val original = mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+        val actions = mutableListOf<KnowledgeQaUiAction>()
+        show {
+            ExtractionReviewDialog(
+                review = review.value,
+                original = original.value,
+                loadingOriginal = false,
+                onAction = { actions += it }
+            )
+        }
+        val confirm = composeRule.onNodeWithText("确认并加入检索")
+        confirm.assertIsNotEnabled()
+        composeRule.onNodeWithText("无法显示本机原件", substring = true).assertIsDisplayed()
+
+        val bitmap = Bitmap.createBitmap(640, 280, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.rgb(250, 247, 232))
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(34, 61, 81)
+            textSize = 33f
+        }
+        canvas.drawText("线性代数课堂板书", 40f, 85f, ink)
+        canvas.drawText("初等变换不改变矩阵的秩。", 40f, 170f, ink)
+        val bytes = ByteArrayOutputStream().apply { bitmap.compress(Bitmap.CompressFormat.PNG, 100, this) }.toByteArray()
+        bitmap.recycle()
+        original.value = renderCourseMaterialOriginalPage(RuntimeEnvironment.getApplication(), bytes, false, 0).asImageBitmap()
+        review.value = ready
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("核对进度 1/1 页").assertIsDisplayed()
+        composeRule.onNodeWithText("抽取文本").assertIsDisplayed()
+        confirm.assertIsEnabled()
+        composeRule.onNode(isDialog()).captureRoboImage()
+        confirm.performClick()
+        assertEquals(listOf(KnowledgeQaUiAction.ConfirmExtraction(ready.id)), actions)
     }
 
     private fun show(content: @Composable () -> Unit) {
