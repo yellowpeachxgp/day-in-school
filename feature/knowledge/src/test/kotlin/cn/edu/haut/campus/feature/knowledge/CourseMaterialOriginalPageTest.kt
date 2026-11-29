@@ -45,7 +45,7 @@ class CourseMaterialOriginalPageTest {
         )
         try {
             val pixel = page.getPixel(page.width / 2, page.height / 2)
-            assertTrue(Color.blue(pixel) > 150 && Color.red(pixel) < 80)
+            assertTrue(Color.red(pixel) < 100 && Color.green(pixel) < 100 && Color.blue(pixel) < 100)
             assertEquals(1800, page.width)
             assertEquals(900, page.height)
         } finally {
@@ -97,7 +97,7 @@ class CourseMaterialOriginalPageTest {
                             try {
                                 val pixel = secondPage.getPixel(secondPage.width / 2, secondPage.height / 2)
                                 if (blank) assertEquals(Color.WHITE, pixel)
-                                else assertTrue(Color.blue(pixel) > 150 && Color.red(pixel) < 80)
+                                else assertTrue(Color.red(pixel) < 100 && Color.green(pixel) < 100 && Color.blue(pixel) < 100)
                             } finally {
                                 secondPage.recycle()
                             }
@@ -124,6 +124,23 @@ internal fun mixedCoursePdf(blank: Boolean = false, word: String? = "Matrix"): B
     fun stream(graphics: String, attributes: String = ""): String =
         "<< $attributes /Length ${graphics.length} >>\nstream\n${graphics}endstream"
 
+    val raster = buildString {
+        repeat(40) { y ->
+            repeat(80) { x ->
+                val ink = when (y) {
+                    in 6..8 -> x in 9..43
+                    in 13..14 -> x in 9..66
+                    in 18..21 -> x in 9..61
+                    in 27..28 -> x in 9..55
+                    in 33..34 -> x in 9..35
+                    else -> false
+                }
+                append(if (ink) "28" else "FA")
+            }
+            append('\n')
+        }
+        append(">\n")
+    }
     val objects = listOf(
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>",
@@ -133,8 +150,8 @@ internal fun mixedCoursePdf(blank: Boolean = false, word: String? = "Matrix"): B
         stream(if (word == null) "q 320 0 0 160 0 0 cm /Scan Do Q\n" else "BT /F1 24 Tf 24 112 Td ($word) Tj ET\n"),
         stream(if (blank) "\n" else "q 320 0 0 160 0 0 cm /Scan Do Q\n"),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        stream("0000FF>\n", "/Type /XObject /Subtype /Image /Width 1 /Height 1 " +
-            "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode")
+        stream(raster, "/Type /XObject /Subtype /Image /Width 80 /Height 40 " +
+            "/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /ASCIIHexDecode")
     )
     return buildString {
         append("%PDF-1.4\n")
