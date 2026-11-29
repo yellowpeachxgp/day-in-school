@@ -32,6 +32,12 @@
 
 实际设置生产接线在冻结点逐段核对。我的页「AI 服务」经 `SettingsHomeRouteSection`、`SettingsScreen` 通到 `MainActivity` 的 AI 服务分支。该分支进入 `AiServiceRoute`，服务按当前账号 scope 装配，owner 由 Profile 与会话代数绑定。已核对现有守卫与设置页用例，动态结果待首跑回执。 [#182](https://github.com/yellowpeachxgp/day-in-school/pull/182)
 
+### C10/C27 阻断
+
+本轮冻结提交的 `AndroidAiKeyStore.withKeyMaterial` 在 IO 上解密并生成 `KeyMaterial`。解密载荷在 IO 内清零，传给调用者的字符缓冲只由上下文切回后的外层 `finally` 清零。调度切回遇到协程取消时，外层清理可能未进入，已解密的字符缓冲没有清零保证。
+
+证据为冻结源码 `AndroidAiKeyStore.kt:183–205`（blob `c901773040dd80021e5f2e2776b0880184c21287`）及主代理转交的 #173 独立合成场景结论。主代理已开 C10/C27 共享修复卡。C10 与 C27 整项均阻断，C27 全表验收另待。#182 的正常设置、预览、截图和门禁执行结果单列。 [冻结源码](https://github.com/yellowpeachxgp/day-in-school/blob/f0145b0cbef627dfa6a229d2e7287143a5b18cbf/core/ai-android/src/main/kotlin/cn/edu/haut/campus/core/ai/android/AndroidAiKeyStore.kt#L183-L205)
+
 ## C24/C25 台账与 stage-9、stage-10 关联
 
 #183 主体是台账、决策及终验模板，#188 保存 C25 的阶段 9 首轮证据。本轮同时按任务核对 #186 涉及的 C24 回放与三处截图护栏。#188 的报告及 JSONL 在冻结点和原报告提交的 Git blob 一致。原始 `android-full` 在三个 Loading 用例阻断，退出 143、耗时 482 秒，记录 `7679566d-efc9-464b-9f7e-b0ea905ef073`。stage-10 在 `82a6453059a321376b076b15382366a1868ae5ae` 实测各 44 张通过，关联结论保持可追溯。 [#183](https://github.com/yellowpeachxgp/day-in-school/pull/183) · [#188](https://github.com/yellowpeachxgp/day-in-school/pull/188) · [stage-9 报告](https://github.com/yellowpeachxgp/day-in-school/blob/f0145b0cbef627dfa6a229d2e7287143a5b18cbf/task-notes/campus/acceptance/stage-9.md) · [stage-10 报告](https://github.com/yellowpeachxgp/day-in-school/blob/79ab285b4c2da941fcac612d07c589bab0b59a68/task-notes/campus/acceptance/stage-10.md)
