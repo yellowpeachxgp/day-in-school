@@ -116,6 +116,7 @@ dependencies {
     implementation(project(":feature:today"))
     implementation(project(":feature:timetable"))
     implementation(project(":feature:grades"))
+    implementation(project(":feature:degree"))
     implementation(project(":feature:map"))
     implementation(project(":feature:importer"))
     implementation(project(":feature:settings"))
@@ -125,6 +126,7 @@ dependencies {
     implementation(project(":feature:opportunities"))
     implementation(project(":feature:facilityradar"))
     implementation(project(":feature:procedures"))
+    implementation(project(":feature:search"))
 
     implementation(project(":widget:common"))
     implementation(project(":widget:nextclass"))
@@ -135,6 +137,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.work.runtime.ktx)

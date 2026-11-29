@@ -34,6 +34,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,7 +87,8 @@ fun GradesScreen(
     state: GradesUiState,
     onAction: (GradesUiAction) -> Unit,
     modifier: Modifier = Modifier,
-    resetTrigger: Int = 0
+    resetTrigger: Int = 0,
+    onNavigateToDegree: (() -> Unit)? = null
 ) {
     when (state.status) {
         GradesScreenStatus.LOADING,
@@ -103,7 +105,8 @@ fun GradesScreen(
             state = state,
             onAction = onAction,
             modifier = modifier,
-            resetTrigger = resetTrigger
+            resetTrigger = resetTrigger,
+            onNavigateToDegree = onNavigateToDegree
         )
     }
 }
@@ -113,7 +116,8 @@ private fun GradesLegacyContent(
     state: GradesUiState,
     onAction: (GradesUiAction) -> Unit,
     modifier: Modifier = Modifier,
-    resetTrigger: Int = 0
+    resetTrigger: Int = 0,
+    onNavigateToDegree: (() -> Unit)?
 ) {
     val scrollState = rememberScrollState()
     val navigateToImporter: () -> Unit = { onAction(GradesUiAction.OpenImporter) }
@@ -239,6 +243,9 @@ private fun GradesLegacyContent(
                 status = state.status,
                 modifier = Modifier.fillMaxWidth()
             )
+            onNavigateToDegree?.let { navigate ->
+                TextButton(onClick = navigate) { Text("毕业进度") }
+            }
 
             state.termMismatchBanner?.let { banner ->
                 XPeachCard(

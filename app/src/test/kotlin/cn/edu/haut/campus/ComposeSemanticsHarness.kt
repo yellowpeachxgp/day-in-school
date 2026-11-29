@@ -2,8 +2,12 @@ package cn.edu.haut.campus
 
 import android.app.Application
 import android.content.ComponentName
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
@@ -14,11 +18,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import org.robolectric.Robolectric
 import org.robolectric.Shadows
 import java.io.Closeable
+import java.time.Duration
 
 /** Robolectric 专用空 Activity；只在 src/test 注册，不进入生产 manifest。 */
 class ComposeSemanticsHarnessActivity : ComponentActivity()
@@ -32,24 +38,27 @@ class ComposeSemanticsHarnessActivity : ComponentActivity()
  */
 @OptIn(ExperimentalComposeUiApi::class)
 class ComposeSemanticsHarness private constructor(
-    private val scenario: ActivityScenario<ComposeSemanticsHarnessActivity>,
+    private val scenario: ActivityScenario<out ComponentActivity>,
     private val rootForTest: RootForTest
 ) : Closeable {
+
+    private fun composeRoots(): List<RootForTest> = (listOf(rootForTest) +
+        WindowInspector.getGlobalWindowViews().mapNotNull(::findViewRootForTest)).distinct()
 
     fun pump() {
         Robolectric.flushForegroundThreadScheduler()
         repeat(3) {
-            rootForTest.measureAndLayoutForTest()
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+            composeRoots().forEach { it.measureAndLayoutForTest() }
             Robolectric.flushForegroundThreadScheduler()
         }
     }
 
     fun nodes(): List<SemanticsNode> {
         pump()
-        return rootForTest.semanticsOwner.getAllSemanticsNodes(
-            mergingEnabled = false,
-            skipDeactivatedNodes = true
-        )
+        return composeRoots().flatMap { root ->
+            root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false, skipDeactivatedNodes = true)
+        }
     }
 
     fun allTexts(): List<String> = nodes()
@@ -110,6 +119,63 @@ class ComposeSemanticsHarness private constructor(
 
     fun dumpText(): String = allTexts().distinct().joinToString("\n") { "- " + it }
 
+    fun tapText(text: String) {
+        val node = nodes().firstOrNull { text in directTexts(it) && !it.boundsInWindow.isEmpty }
+            ?: throw AssertionError("未找到触摸目标「$text」\n" + dumpText())
+        val center = node.boundsInWindow.center
+        scenario.onActivity { activity ->
+            val startedAt = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(startedAt, SystemClock.uptimeMillis(), action, center.x, center.y, 0)
+                try {
+                    activity.dispatchTouchEvent(event)
+                } finally {
+                    event.recycle()
+                }
+            }
+        }
+        pump()
+    }
+
+    fun captureClick(text: String): () -> Boolean = nodes()
+        .firstNotNullOfOrNull { node ->
+            if (subtreeText(node) == text && node.config.contains(SemanticsActions.OnClick)) {
+                node.config[SemanticsActions.OnClick].action
+            } else {
+                null
+            }
+        } ?: throw AssertionError("未找到可点击文本「$text」\n" + dumpText())
+
+    fun clickExact(text: String) {
+        check(captureClick(text).invoke()) { "未执行「$text」的点击" }
+        pump()
+    }
+
+    fun enterText(text: String) {
+        val editor = nodes().single { it.config.contains(SemanticsActions.SetText) }
+        check(editor.config[SemanticsActions.SetText].action?.invoke(AnnotatedString(text)) == true) {
+            "文本输入未生效"
+        }
+        pump()
+    }
+
+    fun scrollToText(fragment: String, forward: Boolean = true) {
+        repeat(16) {
+            if (hasText(fragment)) return
+            val scroller = nodes().firstOrNull {
+                it.config.contains(SemanticsProperties.VerticalScrollAxisRange) &&
+                    it.config.contains(SemanticsActions.ScrollBy)
+            }
+            if (scroller != null) {
+                scroller.config[SemanticsActions.ScrollBy].action?.invoke(0f, if (forward) 480f else -480f)
+            } else {
+                Thread.sleep(25L)
+            }
+            repeat(4) { pump() }
+        }
+        requireText(fragment)
+    }
+
     private fun directTexts(node: SemanticsNode): List<String> {
         val config = node.config
         val result = mutableListOf<String>()
@@ -151,11 +217,17 @@ class ComposeSemanticsHarness private constructor(
                 ComponentName(appContext, ComposeSemanticsHarnessActivity::class.java)
             )
             val scenario = ActivityScenario.launch(ComposeSemanticsHarnessActivity::class.java)
-            var root: RootForTest? = null
             scenario.onActivity { activity ->
                 activity.setContent { content() }
-                root = findViewRootForTest(activity.window.decorView)
             }
+            return attach(scenario)
+        }
+
+        fun launchMainActivity(): ComposeSemanticsHarness = attach(ActivityScenario.launch(MainActivity::class.java))
+
+        private fun attach(scenario: ActivityScenario<out ComponentActivity>): ComposeSemanticsHarness {
+            var root: RootForTest? = null
+            scenario.onActivity { activity -> root = findViewRootForTest(activity.window.decorView) }
             val resolved = root ?: throw AssertionError("Compose ViewRootForTest 未创建")
             return ComposeSemanticsHarness(scenario, resolved).also { it.pump() }
         }
