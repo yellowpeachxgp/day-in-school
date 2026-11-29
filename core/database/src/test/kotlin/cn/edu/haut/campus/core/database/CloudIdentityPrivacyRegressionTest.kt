@@ -163,7 +163,7 @@ class CloudIdentityPrivacyRegressionTest {
         assertTrue(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s3))
 
         // 解绑 -> 快照失效且绑定消失
-        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest())
         assertFalse(repo.cloudIdentityRepository.isCloudIdentitySnapshotCurrent(s3))
         assertNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
         assertNull(dao.getCloudIdentityBindingSnapshot())
@@ -248,7 +248,7 @@ class CloudIdentityPrivacyRegressionTest {
         val inFlight = async(Dispatchers.IO) { repo.syncOrchestrator.syncWithCampusCloud() }
         assertTrue(entered.await(10, TimeUnit.SECONDS))
 
-        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest())
         release.countDown()
         inFlight.await()
 
@@ -283,7 +283,7 @@ class CloudIdentityPrivacyRegressionTest {
         assertTrue(entered.await(10, TimeUnit.SECONDS))
 
         // 响应在途期间解绑 -> 余额写回被丢弃，绑定行不可复活
-        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest())
         release.countDown()
         refresh.await()
         delay(300)
@@ -309,7 +309,7 @@ class CloudIdentityPrivacyRegressionTest {
         repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, peach = 11_000L, displayName = "User A"))
         val refresh2 = async(Dispatchers.IO) { repo.cloudIdentityRepository.refreshXpeachWalletBalance() }
         assertTrue(entered2.await(10, TimeUnit.SECONDS))
-        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest())
         repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, peach = 11_000L, displayName = "User A"))
         release2.countDown()
         refresh2.await()
@@ -526,7 +526,7 @@ class CloudIdentityPrivacyRegressionTest {
         val syncJob = async(Dispatchers.IO) { repo.syncOrchestrator.syncWithCampusCloud() }
         withTimeout(10_000) { barrier.entered.await() } // 同步已进入"复核后、首写前"临界区
 
-        val mutation = async(Dispatchers.IO) { repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans() }
+        val mutation = async(Dispatchers.IO) { assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest()) }
         // 屏障持有期间解绑必须被阻塞：世代不得推进、绑定不得清除
         delay(800)
         assertFalse("解绑在提交屏障持有期间必须阻塞等待", mutation.isCompleted)
@@ -606,7 +606,7 @@ class CloudIdentityPrivacyRegressionTest {
 
         // A -> 解绑 -> 重绑 A：整段身份变更序列不得插入临界区
         val mutation = async(Dispatchers.IO) {
-            repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+            assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest())
             repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwtA, peach = 21_000L, displayName = "User A"))
         }
         delay(800)
@@ -895,7 +895,7 @@ class CloudIdentityPrivacyRegressionTest {
             assertFalse("切换云账号必须经 runtimePort 清空上一账号 community 快照", root.exists())
 
             writeCommunityCacheMarker(root, "after_login_b")
-            repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+            assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest())
             assertFalse("解绑必须经 runtimePort 清空 community 快照", root.exists())
         } finally {
             root.deleteRecursively()

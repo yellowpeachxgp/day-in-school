@@ -8,6 +8,7 @@ import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.CloudIdentityBindingEntity
+import cn.edu.haut.campus.core.database.CloudUnlinkConfirmation
 import cn.edu.haut.campus.core.database.InstalledExtensionPluginEntity
 import cn.edu.haut.campus.feature.settings.cloud.state.XPeachCloudUiAction
 import cn.edu.haut.campus.feature.settings.cloud.state.XPeachCloudUiState
@@ -27,6 +28,9 @@ class XPeachCloudViewModel(
 
     init {
         launchSessionCollect(repository.cloudIdentityRepository.cloudIdentityBindingFlow) { value -> mutableUiState.update { it.copy(cloudBinding = value) } }
+        launchSessionCollect(repository.cloudIdentityRepository.cloudUnlinkNeedsVerification) { value ->
+            mutableUiState.update { it.copy(cloudUnlinkNeedsVerification = value) }
+        }
         launchSessionCollect(repository.libraryBookingPlanRepository.libraryBookingPlansFlow) { value -> mutableUiState.update { it.copy(bookingPlans = value) } }
         launchSessionCollect(repository.campusServicesRepository.installedExtensionPluginsFlow) { value -> mutableUiState.update { it.copy(plugins = value) } }
     }
@@ -37,8 +41,11 @@ class XPeachCloudViewModel(
     override suspend fun refreshXpeachWalletBalance(): Double? = repository.cloudIdentityRepository.refreshXpeachWalletBalance()
     override suspend fun saveVerifiedXpeachCloudAccount(profile: XpeachCloudAccountProfile): CloudIdentityBindingEntity =
         repository.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(profile)
-    override suspend fun unlinkXpeachCloudAccountAndRevokeCloudPlans() =
-        repository.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+    override suspend fun prepareCloudUnlink(expectedCloudUserId: String) =
+        repository.cloudIdentityRepository.prepareCloudUnlink(expectedCloudUserId)
+    override suspend fun unlinkXpeachCloudAccountAndRevokeCloudPlans(confirmation: CloudUnlinkConfirmation) =
+        repository.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans(confirmation)
+    override suspend fun verifyPendingCloudUnlink() = repository.cloudIdentityRepository.verifyPendingCloudUnlink()
     override suspend fun reconfirmAndRestoreCloudBookingPlans(): Result<CloudSyncSnapshotResult> =
         repository.syncOrchestrator.reconfirmAndRestoreCloudBookingPlans()
     override suspend fun upsertExtensionPlugin(entity: InstalledExtensionPluginEntity) =

@@ -7,6 +7,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.room.withTransaction
 import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
+import cn.edu.haut.campus.core.campusservices.CloudLogoutClient
+import cn.edu.haut.campus.core.campusservices.CloudLogoutException
+import cn.edu.haut.campus.core.campusservices.CloudLogoutOutcome
 import cn.edu.haut.campus.core.campusservices.CloudSyncSnapshotResult
 import cn.edu.haut.campus.core.campusservices.CloudTokenSecureVault
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionOwner
@@ -86,6 +89,11 @@ class CloudIdentityRepository internal constructor(
     private val preferences = environment.preferences
     private val database = environment.database
     private val cloudAndParcelDao = database.cloudAndParcelDao()
+    private val unlinkRequestMutex = Mutex()
+
+    val cloudUnlinkNeedsVerification: Flow<Boolean> = preferences.data.map {
+        it.unlinkAttempt()?.phase?.let { phase -> phase != CloudUnlinkPhase.ENDED_UNVERIFIED } == true
+    }.distinctUntilChanged()
 
     internal data class CloudBindingProjection(
         val binding: CloudIdentityBindingEntity?,
@@ -186,6 +194,7 @@ class CloudIdentityRepository internal constructor(
             // 擦除沿用原有墓碑。新绑定不能继承这次接续提交。
             if (markUnlinkTombstone) {
                 it.remove(CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING)
+                it.remove(CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_ATTEMPT)
             }
         }
         librarySeatCloudGeneration.value = next.takeUnless { preferences.data.first().hasPendingCloudIdentityChange() }
@@ -340,6 +349,10 @@ class CloudIdentityRepository internal constructor(
             if (!studentNoStillExpected()) {
                 return@withLock ""
             }
+            val pendingUnlink = preferences.data.first().unlinkAttempt()
+            if (pendingUnlink != null && pendingUnlink.generation == identitySnapshot.generation &&
+                pendingUnlink.phase != CloudUnlinkPhase.ENDED_UNVERIFIED
+            ) return@withLock ""
             if (!forceRefresh && cachedCloudAccessToken.isNotBlank() && isJwtNotExpired(cachedCloudAccessToken, nowMs)) {
                 return@withLock cachedCloudAccessToken
             }
@@ -523,16 +536,6 @@ class CloudIdentityRepository internal constructor(
         }
     }
 
-    private data class CloudIdentityChangeOwner(
-        val profileSessionGeneration: Long,
-        val cloud: LibrarySeatCloudScope,
-        val issuer: String?,
-        val bindingCommitted: Boolean,
-        val accessToken: String
-    ) {
-        override fun toString(): String = "CloudIdentityChangeOwner(generation=${cloud.generation})"
-    }
-
     /** 等待预约或令牌锁时不占另一把锁。网络调用发生在此屏障之外。 */
     private suspend fun <T> withCloudIdentityChangeLock(block: suspend () -> T): T {
         while (true) {
@@ -557,50 +560,62 @@ class CloudIdentityRepository internal constructor(
         val generation = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
         val session = binding?.let { cloudSessionFor(it, generation, prefs[CampusRepositoryPrefKeys.CLOUD_API_BASE_URL]) }
         val committed = binding != null && hasCommittedCloudBinding(binding, prefs, generation)
-        val currentAccessToken = cachedCloudAccessToken.ifBlank {
-            cloudTokenVault.unseal(prefs[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN].orEmpty())
-        }
+        val persistedAccess = prefs[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN].orEmpty()
+        val currentAccessToken = cachedCloudAccessToken.ifBlank { cloudTokenVault.unseal(persistedAccess) }
         check(runtimePort.activeSessionGeneration == profileGeneration) { "账号已切换，请重新操作" }
         return CloudIdentityChangeOwner(
             profileGeneration,
             LibrarySeatCloudScope(profileId, generation, session),
             binding?.ssoIssuer,
             committed,
-            currentAccessToken
+            currentAccessToken,
+            persistedAccess
         )
     }
 
-    /** 只使用捕获时的有效令牌。没有当前可用令牌时按离线退出规则保留待核对证据。 */
-    private suspend fun requestCapturedCloudUnlink(owner: CloudIdentityChangeOwner): Boolean {
-        val session = owner.cloud.session ?: return false
-        if (!owner.bindingCommitted || owner.accessToken.isBlank() || !isJwtNotExpired(owner.accessToken)) return false
-        return withContext(Dispatchers.IO) {
-            check(runtimePort.activeSessionGeneration == owner.profileSessionGeneration) { "账号已切换，请重新操作" }
-            CampusCloudOidcHelper.logoutCloudSession(
-                accessToken = owner.accessToken,
-                unlinkXpeach = true,
-                cloudBaseUrl = session.apiBaseUrl,
-                httpTransport = cloudHttpTransportForTest
-            )
+    private fun Preferences.unlinkAttempt(): CloudUnlinkAttempt? =
+        this[CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_ATTEMPT]?.let { CloudUnlinkAttempt.decode(it) }
+
+    private fun logoutClient(session: CampusRepository.CloudIdentitySessionSnapshot): CloudLogoutClient =
+        CampusCloudOidcHelper.logoutClient(session.apiBaseUrl, cloudHttpTransportForTest)
+
+    private fun readCloudUnlinkPrecondition(owner: CloudIdentityChangeOwner): String {
+        val session = owner.cloud.session
+        if (session == null || !owner.bindingCommitted || !isJwtNotExpired(owner.accessToken)) {
+            throw CloudLogoutException(CloudLogoutOutcome.AUTH_REQUIRED)
         }
+        return logoutClient(session).readUnlinkPrecondition(
+            owner.accessToken, session.cloudUserId, owner.issuer.orEmpty(), session.ssoSubject
+        )
+    }
+
+    /** 捕获可供用户确认的原会话及服务端快照。准备操作只读取，不撤销授权。 */
+    suspend fun prepareCloudUnlink(expectedCloudUserId: String): CloudUnlinkConfirmation = withContext(Dispatchers.IO) {
+        val owner = withCloudIdentityChangeLock {
+            val phase = preferences.data.first().unlinkAttempt()?.phase
+            check(phase == null || phase == CloudUnlinkPhase.ENDED_UNVERIFIED) { "请先核验上次解绑结果" }
+            cloudIdentityChangeOwnerLocked().also {
+                check(it.cloud.session?.cloudUserId == expectedCloudUserId) { "云端账号已变化，请重新操作" }
+            }
+        }
+        val precondition = readCloudUnlinkPrecondition(owner)
+        withCloudIdentityChangeLock {
+            check(cloudIdentityChangeOwnerLocked() == owner) { "云端会话已变化，请重新读取授权状态" }
+        }
+        CloudUnlinkConfirmation(owner, precondition)
     }
 
     suspend fun saveVerifiedXpeachCloudAccount(profile: XpeachCloudAccountProfile): CloudIdentityBindingEntity =
         withContext(Dispatchers.IO) {
             val before = withCloudIdentityChangeLock { cloudIdentityChangeOwnerLocked() }
-            val saved = checkNotNull(commitCloudIdentityChange(before, profile, remotelyRevoked = false))
+            val saved = checkNotNull(commitCloudIdentityChange(before, profile))
             runtimePort.launchCloudSync()
             val previous = before.cloud.session
             if (previous != null && previous.cloudUserId != saved.cloudUserId && before.bindingCommitted &&
                 before.accessToken.isNotBlank() && isJwtNotExpired(before.accessToken)
             ) {
                 // 普通换号只释放离开的会话族。服务回包不参与新绑定提交，也无法确认旧云端任务已撤回。
-                CampusCloudOidcHelper.logoutCloudSession(
-                    accessToken = before.accessToken,
-                    unlinkXpeach = false,
-                    cloudBaseUrl = previous.apiBaseUrl,
-                    httpTransport = cloudHttpTransportForTest
-                )
+                logoutClient(previous).logoutDevice(before.accessToken, previous.cloudUserId)
                 val installed = cloudSessionFor(saved, before.cloud.generation + 1L, previous.apiBaseUrl)
                 check(runtimePort.activeSessionGeneration == before.profileSessionGeneration &&
                     isCloudIdentitySnapshotCurrent(installed)
@@ -609,26 +624,129 @@ class CloudIdentityRepository internal constructor(
             saved
         }
 
-    suspend fun unlinkXpeachCloudAccountAndRevokeCloudPlans() = withContext(Dispatchers.IO) {
-        val before = withCloudIdentityChangeLock { cloudIdentityChangeOwnerLocked() }
-        if (before.cloud.session == null) return@withContext
-        val remotelyRevoked = requestCapturedCloudUnlink(before)
-        commitCloudIdentityChange(before, null, remotelyRevoked)
-        Unit
+    suspend fun unlinkXpeachCloudAccountAndRevokeCloudPlans(confirmation: CloudUnlinkConfirmation): CloudUnlinkResult =
+        withContext(Dispatchers.IO) {
+            unlinkRequestMutex.withLock {
+                val before = confirmation.owner
+                val session = checkNotNull(before.cloud.session)
+                val attempt = CloudUnlinkAttempt(
+                    session.generation, session.cloudUserId, before.unlinkOwnerDigest(),
+                    cloudUnlinkDigest(confirmation.precondition), CloudUnlinkPhase.REQUESTED
+                )
+                val prepared = withCloudIdentityChangeLock {
+                    if (cloudIdentityChangeOwnerLocked() != before || !confirmation.submitted.compareAndSet(false, true)) {
+                        return@withCloudIdentityChangeLock CloudUnlinkResult.SESSION_CHANGED
+                    }
+                    if (!isJwtNotExpired(before.accessToken)) return@withCloudIdentityChangeLock CloudUnlinkResult.AUTH_REQUIRED
+                    val phase = preferences.data.first().unlinkAttempt()?.phase
+                    if (phase != null && phase != CloudUnlinkPhase.ENDED_UNVERIFIED) {
+                        return@withCloudIdentityChangeLock CloudUnlinkResult.PENDING_VERIFICATION
+                    }
+                    preferences.edit { it[CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_ATTEMPT] = attempt.encode() }
+                    null
+                }
+                if (prepared != null) return@withLock prepared
+                withContext(NonCancellable) {
+                    val outcome = logoutClient(session).unlinkAll(before.accessToken, session.cloudUserId, confirmation.precondition)
+                    if (outcome == CloudLogoutOutcome.CONFIRMED) {
+                        val confirmed = attempt.copy(phase = CloudUnlinkPhase.ACKNOWLEDGED)
+                        withCloudIdentityChangeLock { replaceUnlinkAttemptLocked(attempt, confirmed) }
+                        finishConfirmedCloudUnlink(confirmed, before)
+                    } else {
+                        if (outcome != CloudLogoutOutcome.UNKNOWN) {
+                            withCloudIdentityChangeLock { replaceUnlinkAttemptLocked(attempt, null) }
+                        }
+                        when (outcome) {
+                            CloudLogoutOutcome.AUTH_REQUIRED -> CloudUnlinkResult.AUTH_REQUIRED
+                            CloudLogoutOutcome.CONFLICT -> CloudUnlinkResult.NEEDS_CONFIRMATION
+                            CloudLogoutOutcome.REJECTED -> CloudUnlinkResult.REJECTED
+                            else -> CloudUnlinkResult.PENDING_VERIFICATION
+                        }
+                    }
+                }
+            }
+        }
+
+    /** 核验只以原会话读取。原会话失效时保留未知证据，新的解绑必须重新确认。 */
+    suspend fun verifyPendingCloudUnlink(): CloudUnlinkResult = withContext(Dispatchers.IO) {
+        unlinkRequestMutex.withLock {
+            val attempt = preferences.data.first().unlinkAttempt()
+            if (attempt == null || attempt.phase == CloudUnlinkPhase.ENDED_UNVERIFIED) {
+                return@withLock CloudUnlinkResult.ENDED_UNVERIFIED
+            }
+            if (attempt.phase == CloudUnlinkPhase.ACKNOWLEDGED) return@withLock finishConfirmedCloudUnlink(attempt)
+            val owner = withCloudIdentityChangeLock { cloudIdentityChangeOwnerLocked() }
+            val observed = runCatching {
+                check(owner.unlinkOwnerDigest() == attempt.ownerDigest)
+                readCloudUnlinkPrecondition(owner)
+            }
+            if ((observed.exceptionOrNull() as? CloudLogoutException)?.outcome == CloudLogoutOutcome.UNKNOWN) {
+                return@withLock CloudUnlinkResult.PENDING_VERIFICATION
+            }
+            withCloudIdentityChangeLock {
+                val snapshot = observed.getOrNull()
+                val ended = if (snapshot == null) attempt.copy(phase = CloudUnlinkPhase.ENDED_UNVERIFIED) else null
+                replaceUnlinkAttemptLocked(attempt, ended)
+                if (cloudIdentityChangeOwnerLocked() != owner) return@withCloudIdentityChangeLock CloudUnlinkResult.SESSION_CHANGED
+                when {
+                    snapshot == null -> CloudUnlinkResult.ENDED_UNVERIFIED
+                    cloudUnlinkDigest(snapshot) == attempt.confirmationDigest -> CloudUnlinkResult.SESSION_STILL_ACTIVE
+                    else -> CloudUnlinkResult.NEEDS_CONFIRMATION
+                }
+            }
+        }
+    }
+
+    private suspend fun replaceUnlinkAttemptLocked(expected: CloudUnlinkAttempt, next: CloudUnlinkAttempt?) {
+        preferences.edit {
+            if (it.unlinkAttempt() != expected) return@edit
+            if (next == null) it.remove(CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_ATTEMPT)
+            else it[CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_ATTEMPT] = next.encode()
+        }
+    }
+
+    private suspend fun finishConfirmedCloudUnlink(
+        attempt: CloudUnlinkAttempt,
+        originalOwner: CloudIdentityChangeOwner? = null
+    ): CloudUnlinkResult {
+        val owner = withCloudIdentityChangeLock {
+            val prefs = preferences.data.first()
+            if (prefs.unlinkAttempt() != attempt || runtimePort.activeSessionGeneration == null) return@withCloudIdentityChangeLock null
+            val current = cloudIdentityChangeOwnerLocked()
+            val roomAlreadyCommitted = current.cloud.session == null && current.cloud.generation == attempt.generation &&
+                prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING] == attempt.generation
+            if (!roomAlreadyCommitted && current.unlinkOwnerDigest() != attempt.ownerDigest) {
+                replaceUnlinkAttemptLocked(attempt, null)
+                return@withCloudIdentityChangeLock null
+            }
+            if (originalOwner != null && current != originalOwner) {
+                return@withCloudIdentityChangeLock null
+            }
+            current
+        } ?: return CloudUnlinkResult.SESSION_CHANGED
+        commitCloudIdentityChange(owner, null, confirmedUnlink = attempt)
+        return CloudUnlinkResult.COMPLETED
     }
 
     private suspend fun commitCloudIdentityChange(
         expected: CloudIdentityChangeOwner,
         nextProfile: XpeachCloudAccountProfile?,
-        remotelyRevoked: Boolean
+        confirmedUnlink: CloudUnlinkAttempt? = null
     ): CloudIdentityBindingEntity? = withCloudIdentityChangeLock {
+        check(nextProfile != null || confirmedUnlink != null)
         val current = cloudIdentityChangeOwnerLocked()
         check(current == expected && runtimePort.activeSessionGeneration == expected.profileSessionGeneration) {
             "云端账号或会话已变化，请重新操作"
         }
+        val oldPrefs = preferences.data.first()
+        if (confirmedUnlink != null) {
+            check(oldPrefs.unlinkAttempt() == confirmedUnlink) { "解绑回执已变化，请重新核验" }
+        }
         val now = System.currentTimeMillis()
         val nextGeneration = current.cloud.generation + 1L
-        val previousUser = current.cloud.session?.cloudUserId
+        val previousUser = current.cloud.session?.cloudUserId ?: confirmedUnlink?.cloudUserId
+        val roomAlreadyCommitted = confirmedUnlink != null && current.cloud.session == null &&
+            oldPrefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING] == current.cloud.generation
         val switching = nextProfile == null || previousUser != nextProfile.cloudUserId
         val resetCredentials = switching || !current.bindingCommitted
         val binding = nextProfile?.let { profile ->
@@ -649,7 +767,7 @@ class CloudIdentityRepository internal constructor(
         withContext(NonCancellable) {
             librarySeatCloudGeneration.value = null
             preferences.edit { it[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING] = current.cloud.generation }
-            val rearm = database.withTransaction {
+            val rearm = if (roomAlreadyCommitted) emptyList() else database.withTransaction {
                 val oldPlans = if (previousUser == null) emptyList() else
                     cloudAndParcelDao.getLibraryBookingPlansSnapshot().filter { it.ownerCloudUserId?.trim() == previousUser.trim() }
                 val rearm = mutableListOf<LibraryBookingPlanEntity>()
@@ -669,7 +787,7 @@ class CloudIdentityRepository internal constructor(
                     // 先按事务读出的原行撤销。发布中断时，已离开的归属也不会留下旧提醒。
                     LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, original)
                     if (ownedByCloud) {
-                        persistDepartedCloudPlan(original, nextProfile == null, remotelyRevoked, now)
+                        persistDepartedCloudPlan(original, nextProfile == null, now)
                     } else if (original.isAwaitingBookingStage()) {
                         // 保留待投时间事实并换计划代次，旧广播在同号重登后也不能投递。
                         val rotated = original.copy(generation = original.generation + 1, stateVersion = original.stateVersion + 1)
@@ -688,6 +806,7 @@ class CloudIdentityRepository internal constructor(
                 if (sealedRefresh != null) prefs[CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN] = sealedRefresh
                 prefs.writeCloudGeneration(nextGeneration, binding?.cloudUserId ?: previousUser, binding == null)
                 prefs.remove(CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING)
+                if (confirmedUnlink != null) prefs.remove(CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_ATTEMPT)
             }
             if (resetCredentials) clearCachedCloudTokensLocked()
             if (sealedAccess != null) {
@@ -724,7 +843,6 @@ class CloudIdentityRepository internal constructor(
     private suspend fun persistDepartedCloudPlan(
         plan: LibraryBookingPlanEntity,
         unlink: Boolean,
-        remotelyRevoked: Boolean,
         now: Long
     ) {
         val owner = checkNotNull(plan.ownerCloudUserId).trim()
@@ -743,12 +861,8 @@ class CloudIdentityRepository internal constructor(
                 } else {
                     "切换云端账号时该任务正在派发或待核对，已保留原账号（$owner）证据供追溯"
                 }
-            !plan.cloudJobId.isNullOrBlank() && !plan.cloudJobId.startsWith("cjob_") && !remotelyRevoked ->
-                if (unlink) {
-                    "RESULT_UNKNOWN" to "离线退出云端账号：无法联网确认云端排队任务是否已停止，请核实前勿重复提交同日抢座"
-                } else {
-                    "DELEGATION_STOPPED_RESULT_UNKNOWN" to "已切换云端账号：原账号排队任务的停止情况尚未确认，已保留待核对记录"
-                }
+            !unlink && !plan.cloudJobId.isNullOrBlank() && !plan.cloudJobId.startsWith("cjob_") ->
+                "DELEGATION_STOPPED_RESULT_UNKNOWN" to "已切换云端账号：原账号排队任务的停止情况尚未确认，已保留待核对记录"
             else -> "CANCELLED" to if (unlink) {
                 "已解绑 XPEACH 账号并撤回未执行的云端托管授权"
             } else {

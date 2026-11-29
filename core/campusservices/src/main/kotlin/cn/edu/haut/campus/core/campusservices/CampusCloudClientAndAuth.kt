@@ -2122,21 +2122,12 @@ object CampusCloudOidcHelper {
         val bookedRegionAlias: String? = null
     )
 
-    fun logoutCloudSession(
-        accessToken: String,
-        unlinkXpeach: Boolean,
-        cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL,
+    fun logoutClient(
+        cloudBaseUrl: String,
         httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)? = null
-    ): Boolean {
-        if (accessToken.isBlank()) return false
-        return runCatching {
-            val transport = httpTransport ?: ::httpJsonRequest
-            val cleanBase = cloudBaseUrl.trimEnd('/')
-            val endpoint = if (unlinkXpeach) "logout-all" else "logout"
-            val body = if (unlinkXpeach) JSONObject().put("unlink_xpeach", true).toString() else "{}"
-            val raw = transport("POST", "$cleanBase/api/v1/auth/$endpoint", body, accessToken, emptyMap())
-            JSONObject(raw).optBoolean("ok", false)
-        }.getOrDefault(false)
+    ): CloudLogoutClient = CloudLogoutClient(cloudBaseUrl) { method, url, body, bearer, headers ->
+        if (httpTransport == null) httpJsonResponse(method, url, body, bearer, headers, guardedLogout = true)
+        else CloudLogoutHttpResponse(null, httpTransport(method, url, body, bearer, headers))
     }
 
     fun stopCloudDelegationWithoutLiveSeatCancel(
@@ -3474,8 +3465,18 @@ object CampusCloudOidcHelper {
         bodyJson: String?,
         bearerToken: String?,
         extraHeaders: Map<String, String> = emptyMap()
-    ): String {
+    ): String = httpJsonResponse(method, url, bodyJson, bearerToken, extraHeaders).body
+
+    private fun httpJsonResponse(
+        method: String,
+        url: String,
+        bodyJson: String?,
+        bearerToken: String?,
+        extraHeaders: Map<String, String>,
+        guardedLogout: Boolean = false
+    ): CloudLogoutHttpResponse {
         val validatedUrl = validateAllowedCloudUrl(url)
+        val bodyBytes = bodyJson?.toByteArray(StandardCharsets.UTF_8)
         val conn = (validatedUrl.openConnection() as HttpURLConnection).apply {
             requestMethod = method
             instanceFollowRedirects = false
@@ -3488,18 +3489,20 @@ object CampusCloudOidcHelper {
             for ((k, v) in extraHeaders) {
                 setRequestProperty(k, v)
             }
-            if (bodyJson != null) {
+            if (bodyBytes != null) {
                 doOutput = true
+                if (guardedLogout) setFixedLengthStreamingMode(bodyBytes.size)
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
         }
         try {
-            if (bodyJson != null) {
+            if (bodyBytes != null) {
                 conn.outputStream.use { out ->
-                    out.write(bodyJson.toByteArray(StandardCharsets.UTF_8))
+                    out.write(bodyBytes)
                 }
             }
             val code = conn.responseCode
+            if (guardedLogout && (code == 401 || code == 409)) return CloudLogoutHttpResponse(code, "")
             val stream = if (code >= 400) conn.errorStream else conn.inputStream
             val text = stream?.use { input ->
                 val maxBytes = 2 * 1024 * 1024
@@ -3517,7 +3520,7 @@ object CampusCloudOidcHelper {
                 }
                 out.toString(StandardCharsets.UTF_8.name())
             }.orEmpty()
-            return text
+            return CloudLogoutHttpResponse(code, text)
         } finally {
             conn.disconnect()
         }

@@ -11,6 +11,7 @@ import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 data class XPeachCloudUiState(
     val matrix: SettingsUiMatrix = SettingsUiMatrix.Content,
     val cloudBinding: CloudIdentityBindingEntity? = null,
+    val cloudUnlinkNeedsVerification: Boolean = false,
     val bookingPlans: List<LibraryBookingPlanEntity> = emptyList(),
     val plugins: List<InstalledExtensionPluginEntity> = emptyList()
 )

@@ -259,7 +259,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 displayName = "User A",
                 peachBalanceMicropeach = 0L,
                 holdSupported = false,
-                accessToken = "ctseal1:token_user_A",
+                accessToken = syntheticCloudBearer("cloud_user_A"),
                 refreshToken = "ctseal1:refresh_user_A",
                 linkedAtEpochMillis = 2_000L
             )
@@ -279,8 +279,8 @@ class BookingDispatchExclusiveClaimDaoTest {
         org.junit.Assert.assertTrue(secretPostForA.canViewerReadRealContact)
         org.junit.Assert.assertTrue(secretPostForA.isOwner)
 
-        // 2. Account A logs out -> offline guest opens Moments: restricted contact & owner role MUST be scrubbed!
-        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        // 2. 解绑确认后离线读集市，受限联系方式和成员权限均应清除。
+        assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest())
         val guestStateOffline = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
         val secretPostForGuest = guestStateOffline.posts.first { it.id == "mp_on_request_secret" }
         val publicPostForGuest = guestStateOffline.posts.first { it.id == "mp_public_open" }
@@ -327,7 +327,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 displayName = "User B",
                 peachBalanceMicropeach = 0L,
                 holdSupported = false,
-                accessToken = "ctseal1:token_user_B",
+                accessToken = syntheticCloudBearer("cloud_user_B"),
                 refreshToken = "ctseal1:refresh_user_B",
                 linkedAtEpochMillis = 4_000L
             )
@@ -409,7 +409,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             )
         )
 
-        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest())
         val stoppedAfterUnlink = dao.getLibraryBookingPlanById("plan_cloud_stopped_confirmed")!!
         assertEquals("DELEGATION_STOPPED_SCHOOL_CONFIRMED", stoppedAfterUnlink.status)
         assertEquals("88776655", stoppedAfterUnlink.externalBookingId)

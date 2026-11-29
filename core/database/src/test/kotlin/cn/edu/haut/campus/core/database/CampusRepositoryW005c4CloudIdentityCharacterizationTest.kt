@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -237,7 +238,7 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
             it[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS] = "f1"
             it[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_BOOK_IDS] = "fb1"
         }
-        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest())
         assertNull(dao.getCloudIdentityBindingSnapshot())
         assertNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
         val after = dataStore.data.first()
@@ -262,7 +263,7 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
         dao.upsertLibraryBookingPlan(cloudPlan("plan_confirmed", "cloud_user_A", "CONFIRMED"))
         dao.upsertLibraryBookingPlan(cloudPlan("plan_foreign", "cloud_user_B", "ARMED"))
 
-        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest())
 
         val armed = dao.getLibraryBookingPlanById("plan_armed")!!
         assertEquals("CANCELLED", armed.status)
@@ -291,21 +292,45 @@ class CampusRepositoryW005c4CloudIdentityCharacterizationTest {
         val repo = buildInMemoryTestRepo("unlink_offline")
         inertTransport(repo)
         val jwt = testCloudJwt("cloud_user_A")
-        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwt))
-        repo.cloudHttpTransportForTest = { _, _, _, _, _ -> throw java.io.IOException("offline") }
-        dao.upsertLibraryBookingPlan(cloudPlan("plan_real_job", "cloud_user_A", "ARMED", cloudJobId = "srv_job_9"))
-        dao.upsertLibraryBookingPlan(cloudPlan("plan_cjob", "cloud_user_A", "ARMED", cloudJobId = "cjob_local"))
-
-        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
-
-        val realJob = dao.getLibraryBookingPlanById("plan_real_job")!!
-        assertEquals("RESULT_UNKNOWN", realJob.status)
-        assertEquals("RESULT_UNKNOWN", realJob.fireStatus)
-        assertEquals("离线退出云端账号：无法联网确认云端排队任务是否已停止，请核实前勿重复提交同日抢座", realJob.lastDiagnosticMessage)
-
-        val cjob = dao.getLibraryBookingPlanById("plan_cjob")!!
-        assertEquals("CANCELLED", cjob.status)
-        assertEquals("已解绑 XPEACH 账号并撤回未执行的云端托管授权", cjob.lastDiagnosticMessage)
+        val binding = repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(loginProfile("cloud_user_A", jwt))
+        val realJob = cloudPlan("plan_real_job", "cloud_user_A", "ARMED", cloudJobId = "srv_job_9")
+        val cjob = cloudPlan("plan_cjob", "cloud_user_A", "ARMED", cloudJobId = "cjob_local")
+        dao.upsertLibraryBookingPlan(realJob)
+        dao.upsertLibraryBookingPlan(cjob)
+        val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
+        repo.cloudHttpTransportForTest = { method, url, body, bearer, _ ->
+            when {
+                url.endsWith(fixtureCloudUnlinkPreviewPath) -> {
+                    check(method == "GET" && bearer == jwt)
+                    calls += "读取"
+                    if (calls.size == 1) fixtureUnlinkPreview(binding)
+                    else """{"ok":false,"error":{"code":"CLOUD_AUTH_REQUIRED"}}"""
+                }
+                url.endsWith(fixtureCloudUnlinkPath) -> {
+                    check(method == "POST" && bearer == jwt)
+                    check(JSONObject(body.orEmpty()).optString("logout_all_precondition") == fixtureLogoutPrecondition)
+                    calls += "提交"
+                    throw java.io.IOException("合成超时")
+                }
+                else -> """{"ok":false}"""
+            }
+        }
+        val identity = repo.cloudIdentityRepository
+        val confirmation = identity.prepareCloudUnlink(binding.cloudUserId)
+        assertEquals(listOf("读取"), calls)
+        assertEquals(CloudUnlinkResult.PENDING_VERIFICATION, identity.unlinkXpeachCloudAccountAndRevokeCloudPlans(confirmation))
+        assertTrue(identity.cloudUnlinkNeedsVerification.first())
+        assertTrue(identity.resolveValidCloudAccessToken().isBlank())
+        assertEquals(realJob, dao.getLibraryBookingPlanById(realJob.id))
+        assertEquals(cjob, dao.getLibraryBookingPlanById(cjob.id))
+        assertEquals(CloudUnlinkResult.ENDED_UNVERIFIED, identity.verifyPendingCloudUnlink())
+        assertFalse(identity.cloudUnlinkNeedsVerification.first())
+        val journal = checkNotNull(dataStore.data.first()[CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_ATTEMPT])
+        assertEquals(CloudUnlinkPhase.ENDED_UNVERIFIED, CloudUnlinkAttempt.decode(journal).phase)
+        assertFalse(journal.contains(fixtureLogoutPrecondition))
+        assertFalse(journal.contains(jwt))
+        assertEquals(listOf("读取", "提交", "读取"), calls)
+        assertEquals(binding.cloudUserId, dao.getCloudIdentityBindingSnapshot()?.cloudUserId)
         repo.cloudHttpTransportForTest = null
     }
 

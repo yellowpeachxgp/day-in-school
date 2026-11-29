@@ -299,7 +299,7 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
             repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(XpeachCloudAccountProfile(
                 cloudUserId = cloudUser, ssoIssuer = "合成发行方", ssoSubject = "$cloudUser-合成主体",
                 displayName = "合成云用户", peachBalanceMicropeach = 0, holdSupported = false,
-                accessToken = "", refreshToken = "", linkedAtEpochMillis = 0
+                accessToken = syntheticCloudBearer(cloudUser), refreshToken = "", linkedAtEpochMillis = 0
             ))
         }
         suspend fun visible(scope: LibrarySeatCloudScope) =
@@ -335,7 +335,7 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
 
         val otherSubject = checkNotNull(relogin.session).copy(ssoSubject = "合成旧主体")
         assertNull(visible(relogin.copy(session = otherSubject)))
-        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest())
         val signedOut = plans.librarySeatPageCloudScopes.first()
         assertTrue(signedOut.generation > relogin.generation)
         assertNull(signedOut.session)

@@ -18,7 +18,6 @@ import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -364,7 +363,7 @@ class LibraryBookingOwnershipRegressionTest {
                 barrier.respond("""{"ok":true}""")
             } else notFound
         }
-        val unlink = async(Dispatchers.IO) { runCatching { repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans() } }
+        val unlink = async(Dispatchers.IO) { repo.confirmCloudUnlinkForTest(throughExistingUnlinkTransport = true) }
         try {
             barrier.awaitRequest()
             withTimeout(8_000) { loginCloud(reboundUser, 60_000L) }
@@ -376,7 +375,7 @@ class LibraryBookingOwnershipRegressionTest {
             val tag = LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, newReminder)
             assertEquals("REMINDER_SENT", fire(newReminder).fireStatus)
             barrier.release()
-            assertTrue(withTimeout(10_000) { unlink.await() }.isFailure)
+            assertEquals(CloudUnlinkResult.SESSION_CHANGED, withTimeout(10_000) { unlink.await() })
             assertEquals(rebound, repo.cloudIdentityRepository.snapshotCloudIdentitySession())
             assertEquals("REMINDER_SENT", dao.getLibraryBookingPlanById(newReminder.id)?.fireStatus)
             assertTrue(notifications.activeNotifications.any { it.tag == tag })
@@ -401,6 +400,7 @@ class LibraryBookingOwnershipRegressionTest {
             when {
                 url.endsWith("/auth/logout") -> {
                     assertEquals("POST", method)
+                    assertEquals(fixtureCloudFamily, JSONObject(body.orEmpty()).optString("expected_family_id"))
                     assertFalse(JSONObject(body.orEmpty()).has("unlink_xpeach"))
                     assertTrue(bearer == fixtureAccessToken())
                     deviceRequests.incrementAndGet()
@@ -421,7 +421,8 @@ class LibraryBookingOwnershipRegressionTest {
             assertEquals(0, globalRequests.get())
             assertEquals("fixture-losing-cloud", repo.cloudIdentityRepository.snapshotCloudIdentitySession()?.cloudUserId)
             assertEquals("DELEGATION_STOPPED_RESULT_UNKNOWN", dao.getLibraryBookingPlanById(oldCloudPlan.id)?.status)
-            withTimeout(8_000) { repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans() }
+            assertEquals(CloudUnlinkResult.COMPLETED,
+                withTimeout(8_000) { repo.confirmCloudUnlinkForTest(throughExistingUnlinkTransport = true) })
             assertEquals(1, globalRequests.get())
             assertNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
             loginCloud("fixture-cloud-owner", 60_000L, revision = "fresh")
@@ -441,6 +442,108 @@ class LibraryBookingOwnershipRegressionTest {
         } finally {
             barrier.release()
         }
+    }
+
+    @Test
+    fun protectedUnlinkClosesRejectedConfirmationsWithoutRetryOrLocalMutation() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val identity = repo.cloudIdentityRepository
+        val binding = checkNotNull(dao.getCloudIdentityBindingSnapshot())
+        val current = identity.snapshotCloudIdentitySession()
+        val reminder = createPlan().getOrThrow().copy(ownerCloudUserId = binding.cloudUserId)
+        dao.upsertLibraryBookingPlan(reminder)
+        assertEquals("REMINDER_SENT", fire(reminder).fireStatus)
+        val tag = LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, reminder)
+        val writes = AtomicInteger()
+        for ((code, result) in listOf(
+            "CLOUD_AUTH_REQUIRED" to CloudUnlinkResult.AUTH_REQUIRED,
+            "CONFLICT" to CloudUnlinkResult.NEEDS_CONFIRMATION
+        )) {
+            repo.cloudHttpTransportForTest = { method, url, body, bearer, _ ->
+                when {
+                    url.endsWith(fixtureCloudUnlinkPreviewPath) -> {
+                        check(method == "GET" && bearer == fixtureAccessToken())
+                        fixtureUnlinkPreview(binding)
+                    }
+                    url.endsWith(fixtureCloudUnlinkPath) -> {
+                        check(method == "POST" && bearer == fixtureAccessToken())
+                        val payload = JSONObject(body.orEmpty())
+                        check(payload.opt("unlink_xpeach") == true &&
+                            payload.optString("logout_all_precondition") == fixtureLogoutPrecondition)
+                        writes.incrementAndGet()
+                        """{"ok":false,"error":{"code":"$code"}}"""
+                    }
+                    else -> notFound
+                }
+            }
+            val before = writes.get()
+            val confirmation = identity.prepareCloudUnlink(binding.cloudUserId)
+            assertEquals(before, writes.get())
+            assertEquals(result, identity.unlinkXpeachCloudAccountAndRevokeCloudPlans(confirmation))
+            assertEquals(CloudUnlinkResult.SESSION_CHANGED, identity.unlinkXpeachCloudAccountAndRevokeCloudPlans(confirmation))
+            assertEquals(before + 1, writes.get())
+            assertFalse(identity.cloudUnlinkNeedsVerification.first())
+            assertEquals(current, identity.snapshotCloudIdentitySession())
+            assertTrue(notifications.activeNotifications.any { it.tag == tag })
+        }
+    }
+
+    @Test
+    fun staleLocalConfirmationAndLegacyPreviewCannotSendGlobalUnlink() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val identity = repo.cloudIdentityRepository
+        val binding = checkNotNull(dao.getCloudIdentityBindingSnapshot())
+        val writes = AtomicInteger()
+        var includeProof = true
+        repo.cloudHttpTransportForTest = { _, url, _, _, _ ->
+            when {
+                url.endsWith(fixtureCloudUnlinkPreviewPath) ->
+                    fixtureUnlinkPreview(binding, if (includeProof) fixtureLogoutPrecondition else "")
+                url.endsWith(fixtureCloudUnlinkPath) -> {
+                    writes.incrementAndGet()
+                    fixtureUnlinkAck(binding.cloudUserId)
+                }
+                else -> notFound
+            }
+        }
+        val oldConfirmation = identity.prepareCloudUnlink(binding.cloudUserId)
+        loginCloud(binding.cloudUserId, 61_000L, revision = "fresh")
+        assertEquals(CloudUnlinkResult.SESSION_CHANGED, identity.unlinkXpeachCloudAccountAndRevokeCloudPlans(oldConfirmation))
+        includeProof = false
+        assertTrue(runCatching { identity.prepareCloudUnlink(binding.cloudUserId) }.isFailure)
+        assertEquals(0, writes.get())
+        assertFalse(identity.cloudUnlinkNeedsVerification.first())
+        assertEquals(61_000L, dao.getCloudIdentityBindingSnapshot()?.peachBalanceMicropeach)
+    }
+
+    @Test
+    fun acknowledgedGlobalUnlinkRecoversAfterRoomCommitWithoutAnotherRemoteRequest() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val cloud = checkNotNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
+        val previous = createPlan().getOrThrow().copy(ownerCloudUserId = cloud.cloudUserId)
+        dao.upsertLibraryBookingPlan(previous)
+        interruptCloudPublication = true
+        try {
+            assertTrue(runCatching { repo.confirmCloudUnlinkForTest() }.exceptionOrNull() is IOException)
+        } finally {
+            interruptCloudPublication = false
+        }
+        assertNull(dao.getCloudIdentityBindingSnapshot())
+        val rotated = checkNotNull(dao.getLibraryBookingPlanById(previous.id))
+        assertEquals(previous.generation + 1, rotated.generation)
+        val requests = AtomicInteger()
+        reopenRepository { _, _, _, _, _ ->
+            requests.incrementAndGet()
+            notFound
+        }
+        val identity = repo.cloudIdentityRepository
+        assertTrue(identity.cloudUnlinkNeedsVerification.first())
+        assertEquals(CloudUnlinkResult.COMPLETED, identity.verifyPendingCloudUnlink())
+        assertFalse(identity.cloudUnlinkNeedsVerification.first())
+        assertEquals(0, requests.get())
+        assertEquals(rotated, dao.getLibraryBookingPlanById(previous.id))
+        assertNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING])
+        assertEquals(cloud.generation + 1L, plans.librarySeatPageCloudScopes.first().generation)
     }
 
     @Test
@@ -535,13 +638,7 @@ class LibraryBookingOwnershipRegressionTest {
         assertEquals("REMINDER_SENT", dao.getLibraryBookingPlanById(archiveId)?.fireStatus)
         assertEquals(day.plusDays(3).toString(), dao.getLibraryBookingPlanById(alreadyPosted.id)?.targetLocalDate)
 
-        repo.deactivateSession()
-        val reopened = CampusRepository(
-            context, fixture.database, fixture.dataStore, fixture.profile, academicCredentialVaultOverride = credentials
-        )
-        reopened.cloudHttpTransportForTest = { _, _, _, _, _ -> notFound }
-        reopened.activateSession(2L)
-        fixture = fixture.copy(repository = reopened)
+        reopenRepository { _, _, _, _, _ -> notFound }
 
         assertNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
         assertNull(repo.cloudIdentityRepository.cloudIdentityBindingFlow.first())
@@ -668,6 +765,16 @@ class LibraryBookingOwnershipRegressionTest {
         )
     }
 
+    private fun reopenRepository(transport: CloudHttpTransportForTest) {
+        repo.deactivateSession()
+        val reopened = CampusRepository(
+            context, fixture.database, fixture.dataStore, fixture.profile, academicCredentialVaultOverride = credentials
+        )
+        reopened.cloudHttpTransportForTest = transport
+        reopened.activateSession(2L)
+        fixture = fixture.copy(repository = reopened)
+    }
+
     private fun fixtureVault(): AcademicCredentialVault {
         val keys = ConcurrentHashMap<String, SecretKey>()
         val envelopes = ConcurrentHashMap<String, ByteArray>()
@@ -693,12 +800,8 @@ class LibraryBookingOwnershipRegressionTest {
         )
     }
 
-    private fun fixtureAccessToken(account: String = "fixture-cloud-owner", revision: String = "initial"): String {
-        val encoder = Base64.getUrlEncoder().withoutPadding()
-        val header = encoder.encodeToString("""{"alg":"HS256","typ":"JWT"}""".toByteArray())
-        val payload = encoder.encodeToString("""{"sub":"$account","jti":"$revision","exp":4102444800}""".toByteArray())
-        return "ctseal1:$header.$payload.synthetic"
-    }
+    private fun fixtureAccessToken(account: String = "fixture-cloud-owner", revision: String = "initial"): String =
+        syntheticCloudBearer(account, revision)
 
     private fun hasFireAlarm(plan: LibraryBookingPlanEntity): Boolean =
         shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.any { alarm ->

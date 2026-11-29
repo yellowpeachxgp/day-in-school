@@ -52,9 +52,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
+import cn.edu.haut.campus.core.campusservices.CloudLogoutException
 import cn.edu.haut.campus.core.campusservices.MobileAuthTransactionStart
 import cn.edu.haut.campus.core.campusservices.NativeOidcLoginResult
 import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
+import cn.edu.haut.campus.core.database.CloudUnlinkConfirmation
+import cn.edu.haut.campus.core.database.CloudUnlinkResult
 import cn.edu.haut.campus.feature.settings.cloud.state.XPeachCloudUiAction
 import cn.edu.haut.campus.feature.settings.cloud.state.XPeachCloudUiState
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiAction
@@ -95,6 +98,23 @@ internal fun XPeachCloudAccountScreenContent(
     var showBindDialog by remember { mutableStateOf(false) }
     var isSyncingSnapshot by remember { mutableStateOf(false) }
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
+    var unlinkConfirmation by remember(actions) { mutableStateOf<CloudUnlinkConfirmation?>(null) }
+    var isCheckingUnlink by remember(actions) { mutableStateOf(false) }
+
+    fun reportUnlink(action: suspend () -> CloudUnlinkResult) {
+        if (isCheckingUnlink) return
+        isCheckingUnlink = true
+        scope.launch {
+            try {
+                feedbackBanner = action().feedbackText()
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                feedbackBanner = "未能确认本机提交结果，请核验解绑状态。"
+            } finally {
+                isCheckingUnlink = false
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner, showBindDialog) {
         val observer = LifecycleEventObserver { _, event ->
@@ -192,6 +212,16 @@ internal fun XPeachCloudAccountScreenContent(
             }
 
             if (selectedTab == 0) {
+                if (state.cloudUnlinkNeedsVerification) {
+                    XPeachCard(modifier = Modifier.fillMaxWidth()) {
+                        Text("解绑结果待核验", style = MaterialTheme.typography.titleMedium)
+                        Text("云端可能已收到解绑请求。核验只读取原会话状态。", style = MaterialTheme.typography.bodySmall)
+                        TextButton(
+                            enabled = !isCheckingUnlink,
+                            onClick = { reportUnlink { actions.verifyPendingCloudUnlink() } }
+                        ) { Text("核验解绑结果") }
+                    }
+                }
                 XPeachCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "服务说明",
@@ -328,6 +358,12 @@ internal fun XPeachCloudAccountScreenContent(
                             Text("进入云端抢座工作台")
                         }
 
+                        TextButton(
+                            enabled = !isCheckingUnlink,
+                            onClick = { showBindDialog = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("切换或重新登录云账号") }
+
                         Spacer(modifier = Modifier.height(8.dp))
                         FilledTonalButton(
                             enabled = !isSyncingSnapshot,
@@ -396,17 +432,26 @@ internal fun XPeachCloudAccountScreenContent(
                                 Text("网页端")
                             }
                             OutlinedButton(
+                                enabled = !isCheckingUnlink && !state.cloudUnlinkNeedsVerification,
                                 onClick = {
+                                    isCheckingUnlink = true
                                     scope.launch {
-                                        actions.unlinkXpeachCloudAccountAndRevokeCloudPlans()
-                                        feedbackBanner = "已退出账号，并停止未执行的云端抢座任务"
+                                        try {
+                                            unlinkConfirmation = actions.prepareCloudUnlink(binding.cloudUserId)
+                                        } catch (error: Exception) {
+                                            if (error is kotlinx.coroutines.CancellationException) throw error
+                                            feedbackBanner = (error as? CloudLogoutException)?.message
+                                                ?: "无法读取当前授权状态，请重新打开解绑确认。"
+                                        } finally {
+                                            isCheckingUnlink = false
+                                        }
                                     }
                                 },
                                 shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("退出账号", color = MaterialTheme.colorScheme.error)
+                                Text("全局解绑", color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -611,6 +656,20 @@ internal fun XPeachCloudAccountScreenContent(
         }
     }
 
+    unlinkConfirmation?.let { confirmation ->
+        XPeachAlertDialog(
+            onDismissRequest = { unlinkConfirmation = null },
+            title = { Text("解绑当前云账号？") },
+            text = { Text("此操作会退出该云账号的所有设备、撤回云端预约授权并停止未执行的委托。已派发的预约证据和本机历史会保留。") },
+            dismissButton = { TextButton(onClick = { unlinkConfirmation = null }) { Text("取消") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    unlinkConfirmation = null
+                    reportUnlink { actions.unlinkXpeachCloudAccountAndRevokeCloudPlans(confirmation) }
+                }) { Text("确认全局解绑") }
+            }
+        )
+    }
     if (showBindDialog) {
         XpeachNativeOidcLoginDialog(
             installEphemeralId = "eph_${actions.profileId}",
@@ -627,6 +686,17 @@ internal fun XPeachCloudAccountScreenContent(
             }
         )
     }
+}
+
+private fun CloudUnlinkResult.feedbackText(): String = when (this) {
+    CloudUnlinkResult.COMPLETED -> "云端已确认解绑，并撤回未执行的云端预约授权。"
+    CloudUnlinkResult.SESSION_CHANGED -> "当前会话已变化，原解绑动作已结束。"
+    CloudUnlinkResult.AUTH_REQUIRED -> "原会话已失效，解绑动作已结束。请重新登录后按需确认。"
+    CloudUnlinkResult.NEEDS_CONFIRMATION -> "云端授权状态已变化。若仍需解绑，请重新确认。"
+    CloudUnlinkResult.SESSION_STILL_ACTIVE -> "原会话仍有效。若仍需解绑，请重新确认。"
+    CloudUnlinkResult.REJECTED -> "云端拒绝了本次解绑。请重新读取授权状态。"
+    CloudUnlinkResult.PENDING_VERIFICATION -> "解绑结果尚未确认，请联网后核验。"
+    CloudUnlinkResult.ENDED_UNVERIFIED -> "原动作已结束，解绑结果仍未确认。请重新登录后查看当前状态。"
 }
 
 @Composable
