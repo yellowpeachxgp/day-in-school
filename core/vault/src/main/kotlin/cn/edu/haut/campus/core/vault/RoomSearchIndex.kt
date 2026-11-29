@@ -106,31 +106,28 @@ class RoomSearchIndex(
         if (rewrite.isEmpty || (rewrite.ftsQuery == null && rewrite.singleCharFallbacks.isEmpty())) {
             return SearchPage(hits = emptyList(), totalCount = 0, nextOffset = null)
         }
-        val sql = buildSearchSql(scope, q, rewrite.normalizedQuery, rewrite.ftsQuery, rewrite.singleCharFallbacks)
-        val buckets = scanClassifiedCandidates(sql, rewrite.normalizedQuery)
-        val totalCount = buckets.sumOf { it.size }
-        val selected = selectStablePage(buckets, q.offset, q.limit)
-        if (selected.isEmpty()) {
-            return SearchPage(hits = emptyList(), totalCount = totalCount, nextOffset = null)
-        }
-        val rowsById = loadRowsById(selected.map { it.rowId })
-        val hits = selected.mapNotNull { candidate ->
-            rowsById[candidate.rowId]?.let { row ->
+        val units = structuredQueryUnits(rewrite.normalizedQuery)
+        val sql = buildSearchSql(scope, q, units, rewrite.ftsQuery, rewrite.singleCharFallbacks)
+        // 归因与回读共用同一快照，避免并发写入替换 rowid 后把旧命中证据关联到新正文。
+        return database.withTransaction {
+            val buckets = scanClassifiedCandidates(sql, units)
+            val totalCount = buckets.sumOf { it.size }
+            val selected = selectStablePage(buckets, q.offset, q.limit)
+            val rowsById = loadRowsById(selected.map { it.rowId })
+            val hits = selected.map { candidate ->
+                val row = rowsById.getValue(candidate.rowId)
+                val document = row.toDocument()
                 SearchHit(
-                    document = row.toDocument(),
-                    snippet = makeSnippet(row.toDocument()),
+                    document = document,
+                    snippet = makeSnippet(document),
                     channel = candidate.primaryChannel,
                     updatedAt = Instant.ofEpochMilli(row.updatedAtEpochMs),
                     matchedChannels = candidate.matchedChannels,
                 )
             }
+            val nextOffset = (q.offset + hits.size).takeIf { hits.isNotEmpty() && it < totalCount }
+            SearchPage(hits = hits, totalCount = totalCount, nextOffset = nextOffset)
         }
-        val nextOffset = if (q.offset + selected.size < totalCount) q.offset + selected.size else null
-        return SearchPage(
-            hits = hits,
-            totalCount = totalCount,
-            nextOffset = nextOffset,
-        )
     }
 
     suspend fun rebuild(scope: SchoolAccountScope, contributors: List<SearchIndexContributor>): SearchRebuildReport =
@@ -182,7 +179,7 @@ class RoomSearchIndex(
 
     private fun scanClassifiedCandidates(
         sql: SearchSql,
-        normalizedQuery: String,
+        units: List<FieldQueryUnit>,
     ): List<MutableList<ClassifiedCandidate>> {
         val buckets = Array(SearchHitChannel.entries.size) { mutableListOf<ClassifiedCandidate>() }
         database.openHelper.writableDatabase.query(sql.selectSql, bindArgs(sql.args)).use { cursor ->
@@ -192,7 +189,7 @@ class RoomSearchIndex(
                     body = cursor.getString(2),
                     code = if (cursor.isNull(3)) null else cursor.getString(3),
                     aliasesJson = cursor.getString(4),
-                    normalizedQuery = normalizedQuery,
+                    units = units,
                     metadataEvidenceAllowed = cursor.getString(5) != EntityType.COURSE_MATERIAL_PAGE.name,
                 ) ?: continue
                 if (!isTrustworthyIndexedCandidate(
@@ -259,40 +256,28 @@ class RoomSearchIndex(
     private fun buildSearchSql(
         scope: SchoolAccountScope,
         query: SearchQuery,
-        normalizedQuery: String,
+        units: List<FieldQueryUnit>,
         ftsQuery: String?,
         singleCharFallbacks: List<String>
     ): SearchSql {
         val args = mutableListOf<Any?>()
-        val countArgs = mutableListOf<Any?>()
         val fromWhere = StringBuilder()
         if (ftsQuery != null) {
             fromWhere.append("FROM search_docs JOIN search_fts ON search_fts.docid = search_docs.rowid WHERE search_fts MATCH ?")
             args += ftsQuery
-            countArgs += ftsQuery
         } else {
             fromWhere.append("FROM search_docs WHERE 1 = 1")
         }
         singleCharFallbacks.forEach { fallback ->
             fromWhere.append(" AND instr(search_docs.normalizedText, ?) > 0")
             args += fallback
-            countArgs += fallback
         }
-        appendFieldAttributionPredicate(
-            fromWhere = fromWhere,
-            args = args,
-            countArgs = countArgs,
-            normalizedQuery = normalizedQuery
-        )
+        appendFieldAttributionPredicate(fromWhere, args, units)
         fromWhere.append(" AND search_docs.scopeSchoolId = ? AND search_docs.scopeAccountId = ? AND search_docs.scopeProfileId = ?")
-        listOf(scope.schoolId.value, scope.accountId.value, scope.profileId.value).forEach {
-            args += it
-            countArgs += it
-        }
+        args.addAll(listOf(scope.schoolId.value, scope.accountId.value, scope.profileId.value))
         scope.campusId?.let { campus ->
             fromWhere.append(" AND search_docs.scopeCampusId = ?")
             args += campus.value
-            countArgs += campus.value
         }
         fromWhere.append(" AND search_docs.deleted = 0")
         query.facetEquals.forEach { (key, value) ->
@@ -300,7 +285,6 @@ class RoomSearchIndex(
             fromWhere.append(" AND instr(search_docs.facetsJson, ?) > 0")
             val exactPair = "\"" + key + "\":\"" + value + "\""
             args += exactPair
-            countArgs += exactPair
         }
         if (query.types.isNotEmpty()) {
             fromWhere.append(" AND search_docs.entityType IN (")
@@ -308,31 +292,26 @@ class RoomSearchIndex(
                 if (index > 0) fromWhere.append(',')
                 fromWhere.append('?')
                 args += type.name
-                countArgs += type.name
             }
             fromWhere.append(")")
         }
         query.termId?.let { termId ->
             fromWhere.append(" AND search_docs.termId = ?")
             args += termId
-            countArgs += termId
         }
         query.atFrom?.let { atFrom ->
             fromWhere.append(" AND search_docs.atEpochMs >= ?")
             args += atFrom.toEpochMilli()
-            countArgs += atFrom.toEpochMilli()
         }
         query.atToExclusive?.let { atToExclusive ->
             fromWhere.append(" AND search_docs.atEpochMs < ?")
             args += atToExclusive.toEpochMilli()
-            countArgs += atToExclusive.toEpochMilli()
         }
         // bm25/matchinfo 在 Android FTS4/Robolectric 组合中不是可移植能力（实测 no such function）。
         // 候选扫描必须保持确定 SQL 顺序；Kotlin 只按 channel 分桶，不能再先 LIMIT，否则窗口外 TITLE 会被永久漏掉。
         val order = " ORDER BY search_docs.updatedAtEpochMs DESC, search_docs.rowid ASC"
         val selectSql = "SELECT search_docs.rowid, search_docs.title, search_docs.body, search_docs.code, search_docs.aliasesJson, search_docs.entityType, search_docs.facetsJson " + fromWhere + order
-        val countSql = "SELECT COUNT(*) " + fromWhere
-        return SearchSql(selectSql = selectSql, args = args, countSql = countSql, countArgs = countArgs)
+        return SearchSql(selectSql = selectSql, args = args)
     }
 
     /**
@@ -342,10 +321,8 @@ class RoomSearchIndex(
     private fun appendFieldAttributionPredicate(
         fromWhere: StringBuilder,
         args: MutableList<Any?>,
-        countArgs: MutableList<Any?>,
-        normalizedQuery: String
+        units: List<FieldQueryUnit>
     ) {
-        val units = structuredQueryUnits(normalizedQuery)
         if (units.isEmpty()) return
         val columns = listOf("tokenStreamTitle", "tokenStreamBody", "tokenStreamCode", "tokenStreamAlias")
         val conditionArgs = mutableListOf<String>()
@@ -373,7 +350,6 @@ class RoomSearchIndex(
         }
         fromWhere.append(" AND ").append(fieldConditions.joinToString(" OR ", "(", ")"))
         args.addAll(conditionArgs)
-        countArgs.addAll(conditionArgs)
     }
 
     private fun structuredQueryUnits(normalizedQuery: String): List<FieldQueryUnit> {
@@ -401,10 +377,9 @@ class RoomSearchIndex(
         body: String,
         code: String?,
         aliasesJson: String,
-        normalizedQuery: String,
+        units: List<FieldQueryUnit>,
         metadataEvidenceAllowed: Boolean,
     ): ChannelMatch? {
-        val units = structuredQueryUnits(normalizedQuery)
         fun containsAll(normalized: String): Boolean = normalized.isNotBlank() && units.all { unit ->
             unit.runs.all { run -> queryRunMatches(normalized, run) }
         }
@@ -557,9 +532,7 @@ class RoomSearchIndex(
 
     private data class SearchSql(
         val selectSql: String,
-        val args: List<Any?>,
-        val countSql: String,
-        val countArgs: List<Any?>
+        val args: List<Any?>
     )
 
     private data class ClassifiedCandidate(

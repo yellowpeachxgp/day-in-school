@@ -285,6 +285,10 @@ class RoomSearchIndexTest {
         assertEquals("title-target", firstPage.hits.first().document.ref.id)
         assertEquals(SearchHitChannel.TITLE, firstPage.hits.first().channel)
 
+        val boundary = index.query(scope, SearchQuery(scope, "目标", limit = 2, offset = 499))
+        assertEquals(listOf("body-target-21", "body-target-20"), boundary.hits.map { it.document.ref.id })
+        assertEquals(501, boundary.nextOffset)
+
         val tail = index.query(scope, SearchQuery(scope, "目标", limit = 100, offset = 500))
         assertEquals(21, tail.hits.size)
         assertNull(tail.nextOffset)
@@ -313,6 +317,7 @@ class RoomSearchIndexTest {
             type = EntityType.COURSE_MATERIAL,
             title = "离散数学课件",
             body = "",
+            code = "MATH201",
             aliases = listOf("离散课件")
         )
         index.upsert(parent)
@@ -323,11 +328,31 @@ class RoomSearchIndexTest {
                     type = EntityType.COURSE_MATERIAL_PAGE,
                     title = "离散数学课件",
                     body = "第 " + pageIndex + " 页没有目标词",
+                    code = parent.code,
                     aliases = listOf("离散课件"),
                     facets = mapOf("materialId" to "mat-1", "pageIndex" to pageIndex.toString())
                 )
             )
         }
+        val dao = database.vaultDao()
+        for (row in dao.getSearchDocsSnapshot().filter { it.entityType == EntityType.COURSE_MATERIAL_PAGE.name }) {
+            // 按旧投影格式写入实际 FTS，验证升级前保存的页文档也不能靠元数据命中。
+            val titleStream = SearchTextNormalizer.tokenStreamFor(row.title)
+            val codeStream = SearchTextNormalizer.tokenStreamFor(row.code)
+            val aliasStream = SearchTextNormalizer.tokenStreamFor("离散课件")
+            dao.upsertSearchDoc(
+                row.copy(
+                    normalizedText = SearchTextNormalizer.normalizePlain(
+                        listOfNotNull(row.title, row.body, row.code, "离散课件").joinToString(" ")
+                    ),
+                    tokenStream = listOf(titleStream, row.tokenStreamBody, codeStream, aliasStream).joinToString(" "),
+                    tokenStreamTitle = titleStream,
+                    tokenStreamCode = codeStream,
+                    tokenStreamAlias = aliasStream,
+                )
+            )
+        }
+        dao.rebuildSearchFts()
         index.upsert(
             document(
                 id = "mat-1/page-missing-part-0",
@@ -347,11 +372,14 @@ class RoomSearchIndexTest {
             )
         )
 
-        val metadataPage = index.query(scope, SearchQuery(scope, "离散课件", types = setOf(EntityType.COURSE_MATERIAL, EntityType.COURSE_MATERIAL_PAGE)))
-        assertEquals(listOf("mat-1"), metadataPage.hits.map { it.document.ref.id })
-        assertEquals(1, metadataPage.totalCount)
+        val types = setOf(EntityType.COURSE_MATERIAL, EntityType.COURSE_MATERIAL_PAGE)
+        for (query in listOf("离散数学课件", "离散课件", "MATH201", "散")) {
+            val metadataPage = index.query(scope, SearchQuery(scope, query, types = types))
+            assertEquals(query, listOf("mat-1"), metadataPage.hits.map { it.document.ref.id })
+            assertEquals(query, 1, metadataPage.totalCount)
+        }
 
-        val bodyPage = index.query(scope, SearchQuery(scope, "齐次方程", types = setOf(EntityType.COURSE_MATERIAL, EntityType.COURSE_MATERIAL_PAGE)))
+        val bodyPage = index.query(scope, SearchQuery(scope, "齐次方程", types = types))
         assertEquals(listOf("mat-1/page-3-part-0"), bodyPage.hits.map { it.document.ref.id })
         assertEquals(1, bodyPage.totalCount)
         assertTrue(bodyPage.hits.single().matchedChannels.contains(SearchHitChannel.BODY))

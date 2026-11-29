@@ -382,11 +382,7 @@ class GlobalSearchViewModel(
                 document.type == EntityType.COURSE_MATERIAL || document.type == EntityType.COURSE_MATERIAL_PAGE -> "更新 " + formatInstant(semanticTime)
                 else -> "记录 " + formatInstant(semanticTime)
             },
-            locationLabel = if (document.type == EntityType.COURSE_MATERIAL_PAGE && pageIndex == null) {
-                "页码未知 · 不定位"
-            } else {
-                locationLabel(document.type, pageIndex)
-            },
+            locationLabel = locationLabel(document.type, pageIndex),
             deeplink = document.deeplink,
             destination = destination,
             canNavigate = canNavigate,
@@ -458,7 +454,8 @@ class GlobalSearchViewModel(
     }
 
     private fun locationLabel(type: EntityType, pageIndex: Int?): String = when (type) {
-        EntityType.COURSE_MATERIAL_PAGE -> "第 " + ((pageIndex ?: 0) + 1) + " 页 · 资料正文"
+        EntityType.COURSE_MATERIAL_PAGE -> pageIndex?.let { "第 " + (it.toLong() + 1) + " 页 · 资料正文" }
+            ?: "页码未知 · 不定位"
         EntityType.COURSE_MATERIAL -> "资料元数据"
         EntityType.COURSE -> "课程表"
         EntityType.EXAM -> "考试安排"
