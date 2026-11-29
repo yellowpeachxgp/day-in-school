@@ -78,9 +78,13 @@ class ContentPackCatalogIntegrationTest {
         assertTrue(offline.installed.single().stale)
         assertTrue(offline.installed.single().reviewDue)
         assertEquals(LocalDate.parse("2026-04-01"), offline.installed.single().reviewBy)
+        val cached = repository(day = "2026-04-02").readInstalled(PACK)
+        assertTrue(cached.stale)
+        assertTrue(cached.reviewDue)
 
         cloud.offline = false
         cloud.retired = true
+        assertFailure(CatalogFailure.RETIRED) { repository.readInstalled(PACK) }
         val retired = repository.refresh().installed.single()
         assertTrue(retired.retired)
         assertFalse(retired.stale)

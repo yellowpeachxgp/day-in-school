@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.packages.PackageException
 import cn.edu.haut.campus.core.packages.datapack.DIS_DATAPACK_SIGNATURE_SCHEME
+import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.core.packages.datapack.DataPackTrustRoot
 import cn.edu.haut.campus.core.packages.datapack.DetachedDataPackSignature
 import cn.edu.haut.campus.core.packages.datapack.DisDatapack
@@ -43,7 +44,12 @@ data class ContentPackCatalogSnapshot(
     val failure: CatalogFailure?
 )
 
-data class InstalledContentPackContent(val pack: DisDatapack, val provenance: DataProvenance)
+data class InstalledContentPackContent(
+    val pack: DisDatapack,
+    val provenance: DataProvenance,
+    val stale: Boolean,
+    val reviewDue: Boolean
+)
 
 internal interface ContentPackSessionAccess {
     suspend fun snapshot(): CampusRepository.CloudIdentitySessionSnapshot?
@@ -123,7 +129,23 @@ class ContentPackCatalogRepository internal constructor(
 
     suspend fun readInstalled(packId: String): InstalledContentPackContent {
         val identity = snapshot()
-        val (record, bytes) = sessions.withCurrent(identity) { store(identity).load(packId) }
+        val store = store(identity)
+        val selected = sessions.withCurrent(identity) { store.metadata(packId) }
+        if (selected.retired) throw CatalogException(CatalogFailure.RETIRED)
+        val stale = try {
+            val client = onlineClient(identity)
+            val current = network { client.detail(packId, PackageVersion(selected.version)) }
+            if (current.retired) retire(identity, store, current)
+            sessions.withCurrent(identity) { store.recheck(current, clock.millis()) }
+            false
+        } catch (error: CatalogException) {
+            if (error.failure !in setOf(CatalogFailure.UNAVAILABLE, CatalogFailure.NOT_FOUND, CatalogFailure.AUTH_REQUIRED)) {
+                throw error
+            }
+            true
+        }
+        val (record, bytes) = sessions.withCurrent(identity) { store.load(packId) }
+        if (record.version != selected.version) throw CatalogException(CatalogFailure.VERSION_CONFLICT)
         val root = trustRoot?.takeIf { record.publisherFingerprint in it.fingerprints }
             ?: throw CatalogException(CatalogFailure.UNTRUSTED_PUBLISHER)
         val pack = withContext(Dispatchers.Default) {
@@ -144,8 +166,11 @@ class ContentPackCatalogRepository internal constructor(
             verified
         }
         return sessions.withCurrent(identity) {
-            store(identity).requireUsable(record)
-            InstalledContentPackContent(pack, record.provenance())
+            store.requireUsable(record)
+            InstalledContentPackContent(
+                pack, record.provenance(), stale,
+                DisDatapackLoader.freshness(pack, LocalDate.now(clock)) == DataPackFreshness.REVIEW_DUE
+            )
         }
     }
 

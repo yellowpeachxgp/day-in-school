@@ -20,6 +20,9 @@ internal class RoomContentPackStore(
 
     suspend fun list(): List<InstalledContentPackRecord> = dao.list(profile, school, authority)
 
+    suspend fun metadata(id: String): InstalledContentPackRecord =
+        dao.read(profile, school, authority, id) ?: throw CatalogException(CatalogFailure.NOT_FOUND)
+
     suspend fun retire(id: String, version: PackageVersion, nowMillis: Long) =
         dao.retire(profile, school, authority, id, version.value, nowMillis)
 
@@ -69,7 +72,7 @@ internal class RoomContentPackStore(
         }
 
     suspend fun load(id: String): Pair<InstalledContentPackRecord, ByteArray> = database.withTransaction {
-        val record = dao.read(profile, school, authority, id) ?: throw CatalogException(CatalogFailure.NOT_FOUND)
+        val record = metadata(id)
         if (record.retired) throw CatalogException(CatalogFailure.RETIRED)
         if (record.artifactSize !in 1..MAX_CATALOG_ARTIFACT_BYTES ||
             dao.artifactLength(profile, school, authority, id) != record.artifactSize

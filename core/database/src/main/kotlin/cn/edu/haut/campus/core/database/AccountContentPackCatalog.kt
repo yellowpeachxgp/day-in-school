@@ -1,12 +1,19 @@
 package cn.edu.haut.campus.core.database
 
 import cn.edu.haut.campus.core.campusservices.readCampusCloudBytes
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import cn.edu.haut.campus.core.packages.datapack.DataPackTrustRoot
 import cn.edu.haut.campus.core.packages.datapack.catalog.CatalogException
 import cn.edu.haut.campus.core.packages.datapack.catalog.CatalogFailure
 import cn.edu.haut.campus.core.packages.datapack.catalog.DataPackCatalogResponse
 import cn.edu.haut.campus.core.packages.datapack.catalog.DataPackCatalogTransport
 import java.time.Clock
+
+val CampusRepository.contentPackIdentityEpoch: Flow<Long>
+    get() = repositoryEnvironment.preferences.data.map {
+        it[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
+    }
 
 /** 仅组合根提供受信任发行者。未配置公钥时能阅读目录，安装与离线验签关闭。 */
 suspend fun AccountSessionCoordinator.createContentPackCatalog(
