@@ -329,8 +329,11 @@ class InboxShareColdStartTest {
             InboxRuntime.deactivateCurrent()
             for (repository in repositories) {
                 closeScope(repository, "repoScope")
-                val preferences = ReflectionHelpers.getField<Any>(repository, "preferences")
-                val store = ReflectionHelpers.getField<Any>(preferences, "delegate")
+                var store = ReflectionHelpers.getField<Any>(repository, "preferences")
+                // Preferences 工厂在 Android 上有多层公开委托包装。释放负责文件锁的 DataStore 实现。
+                while (store.javaClass.name == "androidx.datastore.preferences.core.PreferenceDataStore") {
+                    store = ReflectionHelpers.getField<Any>(store, "delegate")
+                }
                 closeScope(store, "scope")
                 repository.inboxDatabase.close()
             }
