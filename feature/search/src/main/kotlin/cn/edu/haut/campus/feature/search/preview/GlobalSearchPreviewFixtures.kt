@@ -14,6 +14,7 @@ import cn.edu.haut.campus.feature.search.state.EntityHistoryDrawerUi
 import cn.edu.haut.campus.feature.search.state.EntityHistoryEntryUi
 import cn.edu.haut.campus.feature.search.state.GlobalSearchHitUi
 import cn.edu.haut.campus.feature.search.state.GlobalSearchStatus
+import cn.edu.haut.campus.feature.search.state.GlobalSearchUiAction
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiState
 import cn.edu.haut.campus.feature.search.state.SearchHitDestination
 import cn.edu.haut.campus.feature.search.state.SearchTypeFilter
@@ -57,7 +58,7 @@ object GlobalSearchPreviewFixtures {
         deeplink = "dayinschool://preview/" + id,
         destination = destination,
         canNavigate = canNavigate,
-        navigationHint = if (canNavigate) "跳转后可按返回键回到搜索" else "资料查看器尚未接入宿主；页码与历史已在本页展示",
+        navigationHint = if (canNavigate) "跳转后可按返回键回到搜索" else "资料查看器尚未接入，可查看资料历史",
         pageIndex = pageIndex,
     )
 
@@ -92,6 +93,26 @@ object GlobalSearchPreviewFixtures {
         locationLabel = "第 3 页 · 资料正文",
         pageIndex = 2,
     )
+    val materialMetadataHit = hit(
+        id = "material-preview-2",
+        type = EntityType.COURSE_MATERIAL,
+        title = "离散数学复习资料",
+        typeLabel = "资料",
+        snippet = "课程原始讲义与课堂笔记",
+        destination = SearchHitDestination.KNOWLEDGE,
+        canNavigate = false,
+        locationLabel = "资料元数据",
+    )
+    val materialWithoutPageHit = hit(
+        id = "material-preview-3/page-unknown-part-0",
+        type = EntityType.COURSE_MATERIAL_PAGE,
+        title = "线性代数讲义",
+        typeLabel = "资料页",
+        snippet = "特征值与矩阵对角化",
+        destination = SearchHitDestination.KNOWLEDGE,
+        canNavigate = false,
+        locationLabel = "页码未知 · 不定位",
+    ).copy(deeplink = null, navigationHint = "缺少有效页码，可查看资料历史")
     val eventHit = hit(
         id = "personal-event-preview-1",
         type = EntityType.PERSONAL_EVENT,
@@ -158,10 +179,16 @@ object GlobalSearchPreviewFixtures {
     )
 
     fun stateFor(status: GlobalSearchStatus): GlobalSearchUiState = states.getValue(status)
+
+    fun materialResult(hit: GlobalSearchHitUi): GlobalSearchUiState =
+        content.copy(query = "课件", typeFilter = SearchTypeFilter.MATERIAL, results = listOf(hit), totalCount = 1)
 }
 
 @Composable
-internal fun GlobalSearchPreviewHarness(state: GlobalSearchUiState) {
+internal fun GlobalSearchPreviewHarness(
+    state: GlobalSearchUiState,
+    onAction: (GlobalSearchUiAction) -> Unit = {},
+) {
     HautCampusTheme(
         darkTheme = false,
         themeMode = "LIGHT",
@@ -169,8 +196,14 @@ internal fun GlobalSearchPreviewHarness(state: GlobalSearchUiState) {
         dynamicColor = false,
         themePaletteKey = "HAUT_BLUE",
     ) {
-        GlobalSearchScreen(state = state, onAction = {})
+        GlobalSearchScreen(state = state, onAction = onAction)
     }
+}
+
+@Preview(name = "资料正文（页码未知）", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun GlobalSearchUnknownMaterialPagePreview() {
+    GlobalSearchPreviewHarness(GlobalSearchPreviewFixtures.materialResult(GlobalSearchPreviewFixtures.materialWithoutPageHit))
 }
 
 @Preview(name = "全局搜索 Content", showBackground = true, widthDp = 393, heightDp = 852)
