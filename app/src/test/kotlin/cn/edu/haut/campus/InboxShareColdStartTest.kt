@@ -17,9 +17,12 @@ import cn.edu.haut.campus.core.database.ActiveProfileEntity
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.GlobalProfileRegistry
+import cn.edu.haut.campus.core.database.ProfileDataWipePhase
 import cn.edu.haut.campus.core.database.inboxDatabase
 import cn.edu.haut.campus.core.database.inboxScope
 import cn.edu.haut.campus.core.domain.SchoolDirectory
+import cn.edu.haut.campus.core.inbox.InboxOrigin
+import cn.edu.haut.campus.core.inbox.android.InboxIngestOutcome
 import cn.edu.haut.campus.core.inbox.android.InboxRuntime
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.SchoolProfile
@@ -39,6 +42,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
@@ -287,6 +291,151 @@ class InboxShareColdStartTest {
         }
     }
 
+    @Test
+    fun sharesCannotWriteBetweenRoomWipeAndConfigurationReset() {
+        val active = configuredOfflineSession()
+        val runtime = checkNotNull(InboxRuntime.current(active))
+        val wiper = active.repository.profileDataWiper
+        val oldGeneration = wiper.wipeState.value.generation
+        assertEquals(true, await(background.async { runtime.isConfiguredForShare(oldGeneration) }))
+        seedShare(active)
+
+        val resetLock = lockConfigurationReset(active)
+        val wipe = background.async { wiper.wipeAllPersonalData() }
+        try {
+            awaitRoomCleared(active)
+            val wiping = wiper.wipeState.value
+            assertEquals(ProfileDataWipePhase.WIPING, wiping.phase)
+            assertTrue(wiping.generation > oldGeneration)
+            assertNull(await(background.async { runtime.isConfiguredForShare(wiping.generation) }))
+            assertRejectedShare(active)
+        } finally {
+            resetLock.unlock()
+        }
+
+        await(wipe)
+        assertEquals(ProfileDataWipePhase.SUCCEEDED, wiper.wipeState.value.phase)
+        assertEquals(false, await(background.async { runtime.isConfiguredForShare(wiper.wipeState.value.generation) }))
+        await(background.async { active.repository.campusServicesRepository.completeOnboarding() })
+        assertEquals(InboxIngestOutcome.Rejected("share-authorization-revoked"), await(background.async {
+            runtime.ingestText("合成的旧授权通知", InboxOrigin.SHARE_SHEET, isAuthorized = { runtime.isCurrent(oldGeneration) })
+        }))
+        assertEquals(0, inboxCount(active))
+        assertEquals(0, originalCount(active))
+        seedShare(active)
+    }
+
+    @Test
+    fun canceledWipeKeepsItsProfileClosedAfterProcessRestart() {
+        val active = configuredOfflineSession()
+        val wiper = active.repository.profileDataWiper
+        seedShare(active)
+
+        val resetLock = lockConfigurationReset(active)
+        val wipe = background.async { wiper.wipeAllPersonalData() }
+        try {
+            awaitRoomCleared(active)
+            await(background.async { wipe.cancelAndJoin() })
+            assertEquals(ProfileDataWipePhase.CANCELLED, wiper.wipeState.value.phase)
+        } finally {
+            resetLock.unlock()
+        }
+        assertTrue(hasCompletedOnboarding(active))
+        assertRejectedShare(active)
+
+        restartOnSameStorage()
+        val waiting = startAppAndPauseRestore()
+        val receiver = startShare()
+        finishRestore.complete(Unit)
+        val restored = readySession()
+        assertSame(waiting, restored)
+        assertEquals(active.profileId, restored.profileId)
+        assertTrue(hasCompletedOnboarding(restored))
+        waitForMessage(receiver, CANCELED)
+        assertNull(shadowOf(receiver.get()).nextStartedActivity)
+        assertEquals(0, inboxCount(restored))
+        assertEquals(0, originalCount(restored))
+        closeShare()
+
+        // 上一轮的中断状态可由显式重试收尾；之后仍需重新确认身份配置。
+        await(background.async { restored.repository.profileDataWiper.wipeAllPersonalData() })
+        assertFalse(hasCompletedOnboarding(restored))
+    }
+
+    @Test
+    fun failedRoomWipeClosesShareAdmissionWithoutClaimingSuccess() {
+        val active = configuredOfflineSession()
+        seedShare(active)
+        val wiper = active.repository.profileDataWiper
+        val database = active.repository.inboxDatabase
+        await(background.async {
+            val sql = database.openHelper.writableDatabase
+            sql.execSQL("CREATE TRIGGER reject_test_wipe BEFORE DELETE ON inbox_items BEGIN SELECT RAISE(ABORT, '合成擦除失败'); END")
+            try {
+                assertTrue(runCatching { wiper.wipeAllPersonalData() }.isFailure)
+            } finally {
+                sql.execSQL("DROP TRIGGER reject_test_wipe")
+            }
+        })
+        assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
+        assertTrue(hasCompletedOnboarding(active))
+        val receiver = startShare()
+        waitForMessage(receiver, CANCELED)
+        assertNull(shadowOf(receiver.get()).nextStartedActivity)
+        assertEquals(1, inboxCount(active))
+        assertEquals(1, originalCount(active))
+    }
+
+    private fun configuredOfflineSession(): ActiveSession {
+        val initial = restoreWithoutShare()
+        return await(background.async {
+            val profile = sessions.createOfflineProfile(initial.school, "合成擦除测试身份")
+            sessions.switchProfile(profile.id)
+        }).also { assertTrue(hasCompletedOnboarding(it)) }
+    }
+
+    private fun seedShare(active: ActiveSession) {
+        val receiver = startShare()
+        waitUntil("合成分享保存完成") { receiver.get().isFinishing }
+        assertEquals(1, inboxCount(active))
+        assertEquals(1, originalCount(active))
+        closeShare()
+    }
+
+    private fun assertRejectedShare(active: ActiveSession) {
+        val receiver = startShare()
+        waitForMessage(receiver, CANCELED)
+        assertNull(shadowOf(receiver.get()).nextStartedActivity)
+        assertEquals(0, inboxCount(active))
+        assertEquals(0, originalCount(active))
+        closeShare()
+    }
+
+    private fun closeShare() {
+        share?.close()
+        share = null
+    }
+
+    private fun lockConfigurationReset(active: ActiveSession): Mutex {
+        // 阻塞生产擦除流程已有的末段锁，准确停在 Room 提交与 DataStore 重置之间。
+        val mutex = ReflectionHelpers.getField<Mutex>(active.repository.profileDataWiper, "cloudTokenMutex")
+        await(background.async { mutex.lock() })
+        return mutex
+    }
+
+    private fun awaitRoomCleared(active: ActiveSession) {
+        waitUntil("Room 已完成清除") { inboxCount(active) == 0 }
+        assertEquals(0, originalCount(active))
+        assertTrue(hasCompletedOnboarding(active))
+    }
+
+    private fun hasCompletedOnboarding(active: ActiveSession): Boolean = await(background.async {
+        active.repository.campusServicesRepository.preferencesFlow.first().hasCompletedOnboarding
+    })
+
+    private fun originalCount(active: ActiveSession): Int =
+        await(background.async { active.repository.inboxDatabase.vaultDao().countBlobStore() })
+
     private fun assertColdShareRejected(): AccountSessionState.Ready {
         val waiting = startAppAndPauseRestore()
         val receiver = startShare()
@@ -298,7 +447,7 @@ class InboxShareColdStartTest {
         }))
         waitForMessage(receiver, NOT_CONFIGURED)
         assertEquals(0, inboxCount(waiting))
-        assertEquals(0, await(background.async { waiting.repository.inboxDatabase.vaultDao().countBlobStore() }))
+        assertEquals(0, originalCount(waiting))
         assertNull(shadowOf(receiver.get()).nextStartedActivity)
         return restored
     }
@@ -314,8 +463,7 @@ class InboxShareColdStartTest {
      * 反射仅释放 Robolectric 同 JVM 中的实例，磁盘状态由生产接口写入和恢复。
      */
     private fun restartOnSameStorage() {
-        share?.close()
-        share = null
+        closeShare()
         val previousApp = checkNotNull(campusApplication)
         val previousSessions = sessions
         val registry = ReflectionHelpers.getField<GlobalProfileRegistry>(previousSessions, "registry")

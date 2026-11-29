@@ -16,7 +16,8 @@ import cn.edu.haut.campus.feature.inbox.ui.InboxScreen
 fun InboxRoute(activeSession: ActiveSession, onBack: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val runtime = InboxRuntime.current(activeSession) ?: InboxRuntime.bind(context, activeSession)
-    val wipeGeneration by runtime.wipeGeneration.collectAsStateWithLifecycle()
+    val wipe by runtime.wipeState.collectAsStateWithLifecycle()
+    val wipeGeneration = wipe.generation
     val sessionKey = inboxSessionKey(activeSession.profileId, activeSession.generation) + ":" + wipeGeneration
     val viewModelStoreOwner = rememberInboxViewModelStoreOwner(sessionKey)
     val viewModel: InboxViewModel = viewModel(

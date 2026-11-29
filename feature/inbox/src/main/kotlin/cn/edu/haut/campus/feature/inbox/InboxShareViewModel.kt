@@ -16,7 +16,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -54,12 +53,19 @@ internal class InboxShareViewModel(application: Application) : AndroidViewModel(
         }
         val incoming = Intent(intent)
         val atDelivery = sessions.states.value
+        val deliveryWipe = (atDelivery as? AccountSessionState.Ready)?.active?.repository?.profileDataWiper?.wipeState?.value
+        if (deliveryWipe?.allowsAccess == false) {
+            close(SESSION_CHANGED)
+            return
+        }
+        // 等待首次恢复的分享只持有初始世代；已就绪时则保留 Intent 到达时的世代。
+        val generation = deliveryWipe?.generation ?: InboxRuntime.INITIAL_WIPE_GENERATION
         intake = viewModelScope.launch {
             try {
                 val waitingForRestore = atDelivery is AccountSessionState.Loading
                 val restored = if (waitingForRestore) sessions.awaitInitialRestore() else atDelivery
                 when (restored) {
-                    is AccountSessionState.Ready -> importInto(restored.active, incoming, waitingForRestore)
+                    is AccountSessionState.Ready -> importInto(restored.active, incoming, generation)
                     is AccountSessionState.Switching -> close(SESSION_CHANGED)
                     is AccountSessionState.Failure -> close("身份恢复失败，请打开应用重试后重新分享")
                     AccountSessionState.Loading -> close("无法确认本次分享的身份")
@@ -72,15 +78,13 @@ internal class InboxShareViewModel(application: Application) : AndroidViewModel(
         }
     }
 
-    private suspend fun importInto(active: ActiveSession, intent: Intent, waitedForRestore: Boolean) {
+    private suspend fun importInto(active: ActiveSession, intent: Intent, generation: Long) {
         if (sessions.currentSnapshot() !== active) {
             close(SESSION_CHANGED)
             return
         }
         val context = getApplication<Application>()
         val runtime = InboxRuntime.current(active) ?: InboxRuntime.bind(context, active)
-        // Runtime 在首次发布 Ready 前绑定。等待中的分享不能越过这期间开始的擦除。
-        val generation = if (waitedForRestore) InboxRuntime.INITIAL_WIPE_GENERATION else runtime.wipeGeneration.value
         if (!runtime.isCurrent(generation)) {
             close(SESSION_CHANGED)
             return
@@ -88,11 +92,17 @@ internal class InboxShareViewModel(application: Application) : AndroidViewModel(
         mutableState.value = InboxShareState.Processing("正在导入…")
         coroutineScope {
             val work = async(start = CoroutineStart.LAZY) {
-                // 自动建档和旧库迁移都只恢复存储。分享以当次 Profile 持久保存的配置确认作为准入。
-                val preferences = active.repository.campusServicesRepository.preferencesFlow.first()
-                if (!preferences.hasCompletedOnboarding) {
-                    close("请先打开应用设置身份，再重新分享")
-                    return@async
+                // 在同一 Profile 的擦除屏障内检查持久配置；摄取事务会再次复核。
+                when (runtime.isConfiguredForShare(generation)) {
+                    null -> {
+                        close(SESSION_CHANGED)
+                        return@async
+                    }
+                    false -> {
+                        close("请先打开应用设置身份，再重新分享")
+                        return@async
+                    }
+                    true -> Unit
                 }
                 val result = InboxShareImport(context, runtime) {
                     isActive && runtime.isCurrent(generation)
@@ -119,12 +129,8 @@ internal class InboxShareViewModel(application: Application) : AndroidViewModel(
     }
 
     suspend fun openInbox(state: InboxShareState.Imported, navigate: (AccountBackgroundScope) -> Boolean): Boolean {
-        val opened = state.runtime.withCurrentSession {
+        val opened = state.runtime.withCurrentSession(state.wipeGeneration) {
             if (mutableState.value !== state) return@withCurrentSession false
-            if (!state.runtime.isCurrent(state.wipeGeneration)) {
-                close(SESSION_CHANGED)
-                return@withCurrentSession false
-            }
             close(state.message)
             navigate(state.account)
         }

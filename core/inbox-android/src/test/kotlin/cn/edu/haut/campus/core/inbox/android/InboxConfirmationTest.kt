@@ -273,22 +273,7 @@ class InboxConfirmationTest {
         val preview = fixture.runtime.applier.previewForProposal(notice, emptyMap())
         val extractionStarted = CompletableDeferred<Unit>()
         val resumeExtraction = CompletableDeferred<Unit>()
-        val blobs = VaultBlobStore(fixture.database)
-        val service = InboxIngestService(
-            old.repository, fixture.runtime.store, blobs,
-            InboxTextExtractionAdapter(blobs, fixture.runtime.scope) {
-                object : TextExtractPort {
-                    override suspend fun extractPdf(request: PdfExtractionRequest): Nothing {
-                        extractionStarted.complete(Unit)
-                        resumeExtraction.await()
-                        error("模拟抽取失败")
-                    }
-                    override suspend fun extractImage(request: ImageExtractionRequest): Nothing = error("仅 PDF")
-                    override fun close() = Unit
-                }
-            },
-            fixture.runtime.scope, InboxSessionGuard(sessions, old)
-        )
+        val service = pausedPdfIngest(fixture, extractionStarted, resumeExtraction)
         val intake = async(Dispatchers.Default) {
             service.ingestPdf(byteArrayOf(1, 2, 3), InboxOrigin.SHARE_SHEET)
         }
@@ -311,6 +296,53 @@ class InboxConfirmationTest {
     }
 
     @Test
+    fun pdfExtractionFromBeforeWipeCannotCommitAfterReconfiguration() = runBlocking {
+        val fixture = fixture()
+        val extractionStarted = CompletableDeferred<Unit>()
+        val resumeExtraction = CompletableDeferred<Unit>()
+        val service = pausedPdfIngest(fixture, extractionStarted, resumeExtraction)
+        val intake = async(Dispatchers.Default) {
+            service.ingestPdf(byteArrayOf(1, 2, 3), InboxOrigin.SHARE_SHEET)
+        }
+        try {
+            withTimeout(10_000) { extractionStarted.await() }
+            val repository = fixture.session.repository
+            repository.profileDataWiper.wipeAllPersonalData()
+            repository.campusServicesRepository.completeOnboarding()
+            resumeExtraction.complete(Unit)
+            assertEquals(InboxIngestOutcome.Rejected("session-changed"), intake.await())
+            assertEquals(0, fixture.database.inboxDao().countItems())
+            assertEquals(0, fixture.database.vaultDao().countBlobStore())
+        } finally {
+            resumeExtraction.complete(Unit)
+        }
+    }
+
+    private fun pausedPdfIngest(
+        fixture: Fixture,
+        extractionStarted: CompletableDeferred<Unit>,
+        resumeExtraction: CompletableDeferred<Unit>
+    ): InboxIngestService {
+        val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        val blobs = VaultBlobStore(fixture.database)
+        val adapter = InboxTextExtractionAdapter(blobs, fixture.runtime.scope) {
+            object : TextExtractPort {
+                override suspend fun extractPdf(request: PdfExtractionRequest): Nothing {
+                    extractionStarted.complete(Unit)
+                    resumeExtraction.await()
+                    error("模拟抽取失败")
+                }
+                override suspend fun extractImage(request: ImageExtractionRequest): Nothing = error("仅 PDF")
+                override fun close() = Unit
+            }
+        }
+        return InboxIngestService(
+            fixture.session.repository, fixture.runtime.store, blobs, adapter,
+            fixture.runtime.scope, InboxSessionGuard(sessions, fixture.session)
+        )
+    }
+
+    @Test
     fun pdfOriginalBelongsToItsProfileAndWipeRevokesItsViewer() = runBlocking {
         val fixture = fixture()
         val context = RuntimeEnvironment.getApplication()
@@ -325,7 +357,7 @@ class InboxConfirmationTest {
         val blobId = fixture.runtime.originalsForItem(outcome.itemId).single().blobId
         val stored = checkNotNull(fixture.runtime.openOriginal(outcome.itemId, blobId))
         assertTrue(bytes.contentEquals(stored.content()))
-        val initialGeneration = fixture.runtime.wipeGeneration.value
+        val initialGeneration = fixture.runtime.wipeState.value.generation
 
         val other = sessions.createOfflineProfile(fixture.session.school, "原件隔离测试身份")
         val otherSession = switchProfile(sessions, other.id)
@@ -336,7 +368,7 @@ class InboxConfirmationTest {
 
         val restored = switchProfile(sessions, fixture.session.profileId)
         val runtime = InboxRuntime.bind(context, restored)
-        val generation = runtime.wipeGeneration.value
+        val generation = runtime.wipeState.value.generation
         assertTrue(bytes.contentEquals(checkNotNull(runtime.openOriginal(outcome.itemId, blobId)).content()))
         val revoked = async { runtime.awaitRevocation(generation) }
         try {

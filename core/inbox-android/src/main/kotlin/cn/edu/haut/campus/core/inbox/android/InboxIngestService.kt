@@ -109,11 +109,15 @@ class InboxIngestService internal constructor(
         isAuthorized: () -> Boolean,
         extract: suspend () -> ExtractedText
     ): InboxIngestOutcome {
-        if (sessionGuard?.isCurrent() == false) return InboxIngestOutcome.Rejected("session-changed")
+        val generation = sessionGuard?.wipeState?.value?.generation ?: InboxRuntime.INITIAL_WIPE_GENERATION
+        if (sessionGuard?.isCurrent(generation) == false) return InboxIngestOutcome.Rejected("session-changed")
         if (!isAuthorized()) return InboxIngestOutcome.Rejected("share-authorization-revoked")
+        val requireConfiguration = origin == InboxOrigin.SHARE_SHEET
         store.getItemByContentHash(hash)?.let {
-            return if (isAuthorized()) InboxIngestOutcome.Duplicate(it.id)
-            else InboxIngestOutcome.Rejected("share-authorization-revoked")
+            return commit(generation, requireConfiguration) {
+                if (!isAuthorized()) InboxIngestOutcome.Rejected("share-authorization-revoked")
+                else InboxIngestOutcome.Duplicate(it.id)
+            }
         }
         val extracted = try {
             extract()
@@ -123,7 +127,7 @@ class InboxIngestService internal constructor(
             null
         }
         return try {
-            commitShare(hash, isAuthorized) {
+            commitShare(hash, generation, requireConfiguration, isAuthorized) {
                 val now = clock()
                 val itemId = "inbox-" + idGenerator()
                 val itemRef = EntityRef(EntityType.INBOX_ITEM, itemId, scope)
@@ -170,20 +174,27 @@ class InboxIngestService internal constructor(
 
     private suspend fun commitShare(
         hash: String,
+        generation: Long,
+        requireConfiguration: Boolean,
         isAuthorized: () -> Boolean,
         write: suspend () -> InboxIngestOutcome
-    ): InboxIngestOutcome = commit {
+    ): InboxIngestOutcome = commit(generation, requireConfiguration) {
         if (!isAuthorized()) throw ShareAuthorizationRevoked()
         val outcome = store.getItemByContentHash(hash)?.let { InboxIngestOutcome.Duplicate(it.id) } ?: write()
         if (!isAuthorized()) throw ShareAuthorizationRevoked()
         outcome
     }
 
-    private suspend fun commit(block: suspend () -> InboxIngestOutcome): InboxIngestOutcome =
+    private suspend fun commit(
+        generation: Long = sessionGuard?.wipeState?.value?.generation ?: InboxRuntime.INITIAL_WIPE_GENERATION,
+        requireConfiguration: Boolean = false,
+        block: suspend () -> InboxIngestOutcome
+    ): InboxIngestOutcome =
         if (sessionGuard == null) {
             store.transaction(block)
         } else {
-            sessionGuard.run { store.transaction(block) } ?: InboxIngestOutcome.Rejected("session-changed")
+            sessionGuard.run(generation, requireConfiguration) { store.transaction(block) }
+                ?: InboxIngestOutcome.Rejected("session-changed")
         }
 
     /** 参考日期、候选替换和条目状态一起提交，避免确认与重解析交错。 */
