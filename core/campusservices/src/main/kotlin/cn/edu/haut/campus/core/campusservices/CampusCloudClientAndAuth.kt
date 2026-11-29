@@ -2122,21 +2122,9 @@ object CampusCloudOidcHelper {
         val bookedRegionAlias: String? = null
     )
 
-    fun logoutCurrentCloudSession(
+    fun logoutCloudSession(
         accessToken: String,
-        cloudBaseUrl: String,
-        httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)?
-    ) {
-        if (accessToken.isBlank()) return
-        runCatching {
-            val transport = httpTransport ?: ::httpJsonRequest
-            transport("POST", "${cloudBaseUrl.trimEnd('/')}/api/v1/auth/logout", "{}", accessToken, emptyMap())
-        }
-    }
-
-    fun logoutAllCloudSessions(
-        accessToken: String,
-        unlinkXpeach: Boolean = true,
+        unlinkXpeach: Boolean,
         cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL,
         httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)? = null
     ): Boolean {
@@ -2144,13 +2132,9 @@ object CampusCloudOidcHelper {
         return runCatching {
             val transport = httpTransport ?: ::httpJsonRequest
             val cleanBase = cloudBaseUrl.trimEnd('/')
-            val raw = transport(
-                "POST",
-                "$cleanBase/api/v1/auth/logout-all",
-                JSONObject().put("unlink_xpeach", unlinkXpeach).toString(),
-                accessToken,
-                emptyMap()
-            )
+            val endpoint = if (unlinkXpeach) "logout-all" else "logout"
+            val body = if (unlinkXpeach) JSONObject().put("unlink_xpeach", true).toString() else "{}"
+            val raw = transport("POST", "$cleanBase/api/v1/auth/$endpoint", body, accessToken, emptyMap())
             JSONObject(raw).optBoolean("ok", false)
         }.getOrDefault(false)
     }

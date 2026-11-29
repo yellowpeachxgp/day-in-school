@@ -304,6 +304,13 @@ object LibrarySeatAlarmSubsystem {
     internal fun reminderNotificationTag(profileId: String, plan: LibraryBookingPlanEntity): String =
         "booking-reminder/$profileId/${originalReminderPlanId(plan)}/${plan.generation}"
 
+    internal fun hasActiveFireReminder(context: Context, profileId: String, plan: LibraryBookingPlanEntity): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        val tag = reminderNotificationTag(profileId, plan)
+        val id = requestCodeFor(originalReminderPlanId(plan), TripleScheduleStage.FIRE.wireName, plan.generation)
+        return manager.activeNotifications.any { it.tag == tag && it.id == id }
+    }
+
     internal fun cancelPlanNotifications(context: Context, profileId: String, plan: LibraryBookingPlanEntity) {
         val manager = NotificationManagerCompat.from(context)
         val tag = reminderNotificationTag(profileId, plan)

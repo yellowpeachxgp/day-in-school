@@ -576,7 +576,7 @@ class CloudIdentityRepository internal constructor(
         if (!owner.bindingCommitted || owner.accessToken.isBlank() || !isJwtNotExpired(owner.accessToken)) return false
         return withContext(Dispatchers.IO) {
             check(runtimePort.activeSessionGeneration == owner.profileSessionGeneration) { "账号已切换，请重新操作" }
-            CampusCloudOidcHelper.logoutAllCloudSessions(
+            CampusCloudOidcHelper.logoutCloudSession(
                 accessToken = owner.accessToken,
                 unlinkXpeach = true,
                 cloudBaseUrl = session.apiBaseUrl,
@@ -595,8 +595,9 @@ class CloudIdentityRepository internal constructor(
                 before.accessToken.isNotBlank() && isJwtNotExpired(before.accessToken)
             ) {
                 // 普通换号只释放离开的会话族。服务回包不参与新绑定提交，也无法确认旧云端任务已撤回。
-                CampusCloudOidcHelper.logoutCurrentCloudSession(
+                CampusCloudOidcHelper.logoutCloudSession(
                     accessToken = before.accessToken,
+                    unlinkXpeach = false,
                     cloudBaseUrl = previous.apiBaseUrl,
                     httpTransport = cloudHttpTransportForTest
                 )
@@ -655,8 +656,17 @@ class CloudIdentityRepository internal constructor(
                 for (original in oldPlans) {
                     val ownedByCloud = original.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName
                     if (!switching && (ownedByCloud || !original.isAwaitingBookingStage())) continue
-                    // 先按事务读取的原行撤销。即使 Room 已提交而发布中断，原通知也不会遗留给新世代。
                     LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, original.id, original.generation)
+                    if (!switching && original.isBookingReminderPending() &&
+                        LibraryBookingTripleScheduleStrictSeam.isFireWindowDue(original, original.updatedAtEpochMillis) &&
+                        LibrarySeatAlarmSubsystem.hasActiveFireReminder(appContext, profileId, original)
+                    ) {
+                        // 同一归属的稳定 ID 已投递，补回执并照常续排，避免用新世代重复提醒。
+                        val acknowledged = cloudAndParcelDao.recordBookingReminderDelivery(original, now)
+                        if (acknowledged.generation != original.generation) rearm += acknowledged
+                        continue
+                    }
+                    // 先按事务读出的原行撤销。发布中断时，已离开的归属也不会留下旧提醒。
                     LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, original)
                     if (ownedByCloud) {
                         persistDepartedCloudPlan(original, nextProfile == null, remotelyRevoked, now)

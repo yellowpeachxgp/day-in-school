@@ -401,6 +401,7 @@ class LibraryBookingOwnershipRegressionTest {
             when {
                 url.endsWith("/auth/logout") -> {
                     assertEquals("POST", method)
+                    assertFalse(JSONObject(body.orEmpty()).has("unlink_xpeach"))
                     assertTrue(bearer == fixtureAccessToken())
                     deviceRequests.incrementAndGet()
                     barrier.respond("""{"ok":true,"code":"LOGGED_OUT","data":{"revoked":true}}""")
@@ -500,11 +501,18 @@ class LibraryBookingOwnershipRegressionTest {
         bindCloud { _, _ -> notFound }
         val oldCloud = plans.librarySeatPageCloudScopes.first()
         val original = createPlan().getOrThrow().copy(ownerCloudUserId = "fixture-cloud-owner")
+        val alreadyPosted = createPlan(date = day.plusDays(2), repeatDays = 2).getOrThrow()
+            .copy(ownerCloudUserId = "fixture-cloud-owner")
         dao.upsertLibraryBookingPlan(original)
+        dao.upsertLibraryBookingPlan(alreadyPosted)
         shadowOf(notifications).setNotificationsEnabled(false)
         val pending = fire(original)
         assertEquals(BOOKING_REMINDER_PENDING, pending.fireStatus)
+        assertEquals(BOOKING_REMINDER_PENDING, fire(alreadyPosted).fireStatus)
         shadowOf(notifications).setNotificationsEnabled(true)
+        // 模拟系统收下准确的稳定 ID 后，旧进程尚未来得及更新 Room。
+        val postedTag = LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, alreadyPosted)
+        postFixtureNotification(alreadyPosted, postedTag)
         val originalPrefs = fixture.dataStore.data.first()
 
         interruptCloudPublication = true
@@ -523,6 +531,9 @@ class LibraryBookingOwnershipRegressionTest {
         val rotated = checkNotNull(dao.getLibraryBookingPlanById(original.id))
         assertEquals(original.generation + 1, rotated.generation)
         assertEquals(BOOKING_REMINDER_PENDING, rotated.fireStatus)
+        val archiveId = LibrarySeatAlarmSubsystem.reminderArchiveId(alreadyPosted)
+        assertEquals("REMINDER_SENT", dao.getLibraryBookingPlanById(archiveId)?.fireStatus)
+        assertEquals(day.plusDays(3).toString(), dao.getLibraryBookingPlanById(alreadyPosted.id)?.targetLocalDate)
 
         repo.deactivateSession()
         val reopened = CampusRepository(
@@ -539,7 +550,7 @@ class LibraryBookingOwnershipRegressionTest {
         assertNull(plans.librarySeatPageCloudScopes.first().session)
         assertNull(plans.publishedLibrarySeatCloudGeneration.value)
         assertTrue(engine.advanceBookingPlanStageAt(rotated.id, TripleScheduleStage.FIRE, rotated.fireAtEpochMillis).isFailure)
-        assertTrue(notifications.activeNotifications.isEmpty())
+        assertEquals(listOf(postedTag), notifications.activeNotifications.map { it.tag })
 
         loginCloud("fixture-cloud-owner", 70_000L, revision = "verified")
         val recoveredCloud = plans.librarySeatPageCloudScopes.first()
@@ -554,8 +565,11 @@ class LibraryBookingOwnershipRegressionTest {
         ).isFailure)
         assertEquals("REMINDER_SENT", fire(recovered).fireStatus)
         assertEquals("REMINDER_SENT", fire(recovered).fireStatus)
-        assertEquals(listOf(LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, recovered)),
-            notifications.activeNotifications.map { it.tag })
+        assertTrue(hasFireAlarm(checkNotNull(dao.getLibraryBookingPlanById(alreadyPosted.id))))
+        assertEquals(
+            listOf(postedTag, LibrarySeatAlarmSubsystem.reminderNotificationTag(fixture.profile.id, recovered)).sorted(),
+            notifications.activeNotifications.map { it.tag }.sorted()
+        )
     }
 
     @Test

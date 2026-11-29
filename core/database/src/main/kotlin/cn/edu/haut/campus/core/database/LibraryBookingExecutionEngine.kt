@@ -21,6 +21,60 @@ internal fun LibraryBookingPlanEntity.isAwaitingBookingStage(): Boolean =
 internal fun LibraryBookingPlanEntity.isBookingReminderPending(): Boolean =
     fireStatus == BOOKING_REMINDER_PENDING && isAwaitingBookingStage()
 
+/** 调用者持有预约锁和 Room 事务，只在已观察到提醒投递后写入回执。 */
+internal suspend fun CloudAndParcelDao.recordBookingReminderDelivery(
+    pending: LibraryBookingPlanEntity,
+    now: Long
+): LibraryBookingPlanEntity {
+    val sent = pending.copy(
+        status = "REMINDER_SENT",
+        fireStatus = "REMINDER_SENT",
+        remainingDays = 0,
+        stateVersion = pending.stateVersion + 1,
+        lastDiagnosticMessage = "已发送到点提醒，请前往学校官方入口手动选座",
+        updatedAtEpochMillis = now
+    )
+    val facts = LibraryBookingTripleScheduleStrictSeam.factsOrNull(pending)
+    val nextDate = facts?.targetLocalDate?.plusDays(1)
+    val nextGeneration = pending.generation + 1
+    val schedule = if (pending.remainingDays > 1 && facts != null && nextDate != null) {
+        runCatching {
+            DualEngineReservationPlanner.computeSchedule(
+                planId = pending.id,
+                targetDate = nextDate,
+                targetTime = facts.targetLocalTime,
+                generation = nextGeneration,
+                nowEpochMillis = now,
+                schoolWindow = facts.schoolWindow
+            )
+        }.getOrNull()
+    } else null
+    if (schedule == null) {
+        upsertLibraryBookingPlan(sent)
+        return sent
+    }
+    upsertLibraryBookingPlan(
+        sent.copy(id = LibrarySeatAlarmSubsystem.reminderArchiveId(pending))
+    )
+    val next = pending.copy(
+        targetLocalDate = schedule.targetLocalDate.toString(),
+        precheckAtEpochMillis = schedule.precheckAtEpochMillis,
+        finalCheckAtEpochMillis = schedule.finalCheckAtEpochMillis,
+        fireAtEpochMillis = schedule.fireAtEpochMillis,
+        precheckStatus = "ARMED",
+        finalCheckStatus = "ARMED",
+        fireStatus = "ARMED",
+        status = "ARMED",
+        remainingDays = pending.remainingDays - 1,
+        generation = nextGeneration,
+        stateVersion = sent.stateVersion + 1,
+        lastDiagnosticMessage = "已发送本日手动提醒，次日提醒已就绪",
+        updatedAtEpochMillis = now
+    )
+    upsertLibraryBookingPlan(next)
+    return next
+}
+
 /**
  * 本机预约三阶段、官方手动选座提醒和遗留委托的结果恢复。
  */
@@ -232,7 +286,7 @@ class LibraryBookingExecutionEngine internal constructor(
         val acknowledged = database.withTransaction {
             val latest = cloudAndParcelDao.getLibraryBookingPlanById(pending.id)
             if (latest != pending || runtimePort.activeSessionGeneration != sessionGeneration) return@withTransaction null
-            completeReminder(pending, clock())
+            cloudAndParcelDao.recordBookingReminderDelivery(pending, clock())
         } ?: return pending
 
         LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, pending.id, knownGeneration = pending.generation)
@@ -240,56 +294,6 @@ class LibraryBookingExecutionEngine internal constructor(
             LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, acknowledged, profileId, sessionGeneration, clock())
         }
         return acknowledged
-    }
-
-    private suspend fun completeReminder(pending: LibraryBookingPlanEntity, now: Long): LibraryBookingPlanEntity {
-        val sent = pending.copy(
-            status = "REMINDER_SENT",
-            fireStatus = "REMINDER_SENT",
-            remainingDays = 0,
-            stateVersion = pending.stateVersion + 1,
-            lastDiagnosticMessage = "已发送到点提醒，请前往学校官方入口手动选座",
-            updatedAtEpochMillis = now
-        )
-        val facts = LibraryBookingTripleScheduleStrictSeam.factsOrNull(pending)
-        val nextDate = facts?.targetLocalDate?.plusDays(1)
-        val nextGeneration = pending.generation + 1
-        val schedule = if (pending.remainingDays > 1 && facts != null && nextDate != null) {
-            runCatching {
-                DualEngineReservationPlanner.computeSchedule(
-                    planId = pending.id,
-                    targetDate = nextDate,
-                    targetTime = facts.targetLocalTime,
-                    generation = nextGeneration,
-                    nowEpochMillis = now,
-                    schoolWindow = facts.schoolWindow
-                )
-            }.getOrNull()
-        } else null
-        if (schedule == null) {
-            cloudAndParcelDao.upsertLibraryBookingPlan(sent)
-            return sent
-        }
-        cloudAndParcelDao.upsertLibraryBookingPlan(
-            sent.copy(id = LibrarySeatAlarmSubsystem.reminderArchiveId(pending))
-        )
-        val next = pending.copy(
-            targetLocalDate = schedule.targetLocalDate.toString(),
-            precheckAtEpochMillis = schedule.precheckAtEpochMillis,
-            finalCheckAtEpochMillis = schedule.finalCheckAtEpochMillis,
-            fireAtEpochMillis = schedule.fireAtEpochMillis,
-            precheckStatus = "ARMED",
-            finalCheckStatus = "ARMED",
-            fireStatus = "ARMED",
-            status = "ARMED",
-            remainingDays = pending.remainingDays - 1,
-            generation = nextGeneration,
-            stateVersion = sent.stateVersion + 1,
-            lastDiagnosticMessage = "已发送本日手动提醒，次日提醒已就绪",
-            updatedAtEpochMillis = now
-        )
-        cloudAndParcelDao.upsertLibraryBookingPlan(next)
-        return next
     }
 
     /**
