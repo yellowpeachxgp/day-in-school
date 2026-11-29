@@ -56,6 +56,10 @@ class TimetableRepository internal constructor(
     val occurrenceOverridesFlow: Flow<List<OccurrenceOverride>> =
         dao.observeOccurrenceOverrides().map { list -> list.map { it.toDomain() } }
 
+    /** 课表导入审计流：门面原逻辑下沉，写入方与读取方同属课表域。 */
+    val importAuditsFlow: Flow<List<ImportAudit>> =
+        dao.observeImportAudits().map { list -> list.map { it.toDomain() } }
+
     /** 旧版调入核对完成 journal：跨 ViewModel 重建恢复，Room 行删除/改令牌后自动失效。 */
     val legacyRestoreReviewTargetsFlow: Flow<List<OccurrenceOverride>> =
         legacyRestoreReviewJournalStore.targetsFlow

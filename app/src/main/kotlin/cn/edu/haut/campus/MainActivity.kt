@@ -136,6 +136,7 @@ import cn.edu.haut.campus.feature.settings.SettingsScreen
 import cn.edu.haut.campus.feature.settings.SchoolCenterScreen
 import cn.edu.haut.campus.feature.settings.StudyFocusScreen
 import cn.edu.haut.campus.feature.settings.XPeachCloudAccountScreen
+import cn.edu.haut.campus.feature.settings.ai.AiServiceRoute
 import cn.edu.haut.campus.feature.facilityradar.FacilityRadarRoute
 import cn.edu.haut.campus.feature.teamtime.TeamTimeRoute
 import cn.edu.haut.campus.feature.timetable.TimetableScreen
@@ -178,7 +179,7 @@ class MainActivity : ComponentActivity() {
             when (val state = sessionState) {
                 is AccountSessionState.Ready -> key(state.active.profileId, state.active.generation) {
                     val active = state.active
-                    val prefs by active.repository.preferencesFlow.collectAsState(initial = null)
+                    val prefs by active.repository.campusServicesRepository.preferencesFlow.collectAsState(initial = null)
                     val readyPrefs = prefs
                     SideEffect {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -429,7 +430,7 @@ fun HautCampusRootApp(
     // 打开应用时若已绑定教务凭据且开启了自动同步，后台自动静默更新最新课表、期初/期中/期末考试与成绩
     LaunchedEffect(prefs.hasCompletedOnboarding, prefs.autoSyncEnabled, prefs.hasSavedCredentials) {
         if (isHautCampus && prefs.hasCompletedOnboarding && prefs.autoSyncEnabled && prefs.hasSavedCredentials) {
-            val res = repository.performDynamicAcademicSync(force = false)
+            val res = repository.syncOrchestrator.performDynamicAcademicSync(force = false)
             res?.onSuccess {
                 WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
             }
@@ -440,19 +441,19 @@ fun HautCampusRootApp(
     LaunchedEffect(repository, prefs.hasCompletedOnboarding) {
         if (prefs.hasCompletedOnboarding) {
             runCatching {
-                val xiaomiAccounts = repository.getXiaomiAccounts()
+                val xiaomiAccounts = repository.parcelHubRepository.getXiaomiAccounts()
                 if (xiaomiAccounts.any { it.enabled && it.phones.isNotEmpty() }) {
-                    repository.syncXiaomiExpressPackages()
+                    repository.parcelHubRepository.syncXiaomiExpressPackages()
                 }
             }
             runCatching {
-                repository.refreshCampusCommunityContent()
+                repository.campusServicesRepository.refreshCampusCommunityContent()
             }
             runCatching {
-                repository.syncWithCampusCloud()
+                repository.syncOrchestrator.syncWithCampusCloud()
             }
             runCatching {
-                repository.performPeriodicUtilitySampleIfEligible()
+                repository.campusServicesRepository.performPeriodicUtilitySampleIfEligible()
             }
             WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
         }
@@ -637,6 +638,12 @@ fun HautCampusRootApp(
             "automation" -> {
                 AutomationRoute(
                     activeSession = activeSession,
+                    onBack = { overlayScreen = null }
+                )
+            }
+            "ai_service" -> {
+                AiServiceRoute(
+                    repository = repository,
                     onBack = { overlayScreen = null }
                 )
             }
@@ -838,6 +845,7 @@ fun HautCampusRootApp(
                                 onNavigateToParcelHub = { overlayScreen = "parcel_hub" },
                                 onNavigateToXpeachCloud = { overlayScreen = "xpeach_cloud" },
                                 onNavigateToAutomation = { overlayScreen = "automation" },
+                                onNavigateToAiService = { overlayScreen = "ai_service" },
                                 onNavigateToDorm = { overlayScreen = "dorm" },
                                 onNavigateToTeamTime = { overlayScreen = "teamtime" },
                                 onNavigateToOpportunities = { overlayScreen = "opportunities" },

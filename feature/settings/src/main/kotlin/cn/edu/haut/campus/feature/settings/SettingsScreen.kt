@@ -190,6 +190,7 @@ fun SettingsScreen(
     onNavigateToParcelHub: () -> Unit = {},
     onNavigateToXpeachCloud: () -> Unit = {},
     onNavigateToAutomation: () -> Unit = {},
+    onNavigateToAiService: () -> Unit = {},
     onNavigateToDorm: () -> Unit = {},
     onNavigateToTeamTime: () -> Unit = {},
     onNavigateToOpportunities: () -> Unit = {},
@@ -244,9 +245,9 @@ fun SettingsScreen(
         }
     }
 
-    val importAudits by repository.importAuditsFlow.collectAsState(initial = emptyList())
-    val currentTerm by repository.currentTermFlow.collectAsState(initial = null)
-    val calendarOverrides by repository.calendarOverridesFlow.collectAsState(initial = emptyList())
+    val importAudits by repository.timetableRepository.importAuditsFlow.collectAsState(initial = emptyList())
+    val currentTerm by repository.termRepository.currentTermFlow.collectAsState(initial = null)
+    val calendarOverrides by repository.termRepository.calendarOverridesFlow.collectAsState(initial = emptyList())
 
     val today = remember { ZonedDateTime.now(HAUT_ZONE_ID).toLocalDate() }
     val resolvedWeekInfo = remember(today, currentTerm, calendarOverrides) {
@@ -400,6 +401,7 @@ fun SettingsScreen(
                     onNavigateToParcelHub = onNavigateToParcelHub,
                     onNavigateToXpeachCloud = onNavigateToXpeachCloud,
                     onNavigateToAutomation = onNavigateToAutomation,
+                    onNavigateToAiService = onNavigateToAiService,
                     onNavigateToDorm = onNavigateToDorm,
                     onNavigateToTeamTime = onNavigateToTeamTime,
                     onNavigateToOpportunities = onNavigateToOpportunities,

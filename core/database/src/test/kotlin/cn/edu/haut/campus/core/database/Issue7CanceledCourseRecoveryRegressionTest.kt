@@ -103,7 +103,7 @@ class Issue7CanceledCourseRecoveryRegressionTest {
         dao.upsertRule(r1.toEntity())
         val before = activeOccurrences(listOf(r1)).single()
 
-        repo.cancelClassOccurrenceOnDate(before, term.id, reason = "误操作停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(before, term.id, reason = "误操作停课")
         assertTrue("停课后 active 排课必须隐藏", activeOccurrences(listOf(r1)).isEmpty())
         val canceled = canceledOccurrences(listOf(r1))
         assertEquals("停课课程必须仍能在「当日已停课」中发现", 1, canceled.size)
@@ -150,7 +150,7 @@ class Issue7CanceledCourseRecoveryRegressionTest {
         val mergedBefore = activeOccurrences(listOf(r1, r2)).single()
         assertEquals(setOf(r1.id, r2.id), mergedBefore.mergedRuleIds.toSet())
 
-        repo.cancelClassOccurrenceOnDate(mergedBefore, term.id, reason = "误操作停课")
+        repo.timetableRepository.cancelClassOccurrenceOnDate(mergedBefore, term.id, reason = "误操作停课")
         assertTrue(activeOccurrences(listOf(r1, r2)).isEmpty())
         assertEquals("合并连排课的两条规则都必须保留停课身份", 2, dao.getOccurrenceOverridesSnapshot().size)
         val canceled = canceledOccurrences(listOf(r1, r2))
