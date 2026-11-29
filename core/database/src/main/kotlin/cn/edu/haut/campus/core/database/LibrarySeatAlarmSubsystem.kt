@@ -441,7 +441,7 @@ internal data class StrictStageAlarmExecution(
 
 /**
  * receiver 的可测试核心：先由调用方在账号会话锁内提供当前 ActiveSession，
- * 再严格核对 plan generation / FIRE instant / executionMode，最后才进入 repository strict seam。
+ * 再由同一个执行引擎严格核对计划代次、FIRE 时刻和执行模式。
  * 任一证据不匹配都返回 null，表示闹钟只能唤醒、不得执行或通知。
  */
 internal suspend fun executeStrictStageAlarm(
@@ -453,24 +453,7 @@ internal suspend fun executeStrictStageAlarm(
         suspend (ActiveSession) -> StrictStageAlarmExecution?
     ) -> StrictStageAlarmExecution?
 ): StrictStageAlarmExecution? = withSession(command.profileId, command.sessionGeneration) { session ->
-    val repo = session.repository
-    val before = repo.peekLibraryBookingPlanForStrictAlarm(command.planId)
-        ?: return@withSession null
-    if (before.generation != command.planGeneration ||
-        before.fireAtEpochMillis != command.fireAtEpochMillis ||
-        before.executionMode != command.executionMode
-    ) {
-        return@withSession null
-    }
-    val updated = repo.advanceBookingPlanStage(
-        planId = command.planId,
-        stage = command.stage,
-        nowEpochMillis = nowEpochMillis,
-        expectedPlanGeneration = command.planGeneration,
-        expectedFireAtEpochMillis = command.fireAtEpochMillis,
-        expectedExecutionMode = command.executionMode
-    ).getOrNull() ?: return@withSession null
-    StrictStageAlarmExecution(before = before, updated = updated)
+    session.repository.libraryBookingExecutionEngine.advanceScheduledBookingStage(command, nowEpochMillis)
 }
 
 class LibrarySeatAlarmReceiver : BroadcastReceiver() {

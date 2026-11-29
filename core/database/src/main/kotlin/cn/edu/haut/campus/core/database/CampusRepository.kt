@@ -1506,7 +1506,7 @@ class CampusRepository internal constructor(
         runtimePort = libraryBookingRuntimePort
     )
 
-    private val libraryBookingExecutionEngine = LibraryBookingExecutionEngine(
+    internal val libraryBookingExecutionEngine = LibraryBookingExecutionEngine(
         environment = repositoryEnvironment,
         appContext = appContext,
         cloudIdentityRepository = cloudIdentityRepository,
@@ -1584,16 +1584,15 @@ class CampusRepository internal constructor(
         librarySeatRepository.fetchLibraryRegionSeats(regionId, bookingDate)
 
     suspend fun advanceBookingPlanStage(
-        planId: String, stage: TripleScheduleStage, nowEpochMillis: Long = System.currentTimeMillis(),
-        expectedPlanGeneration: Int? = null, expectedFireAtEpochMillis: Long? = null, expectedExecutionMode: String? = null
+        planId: String,
+        stage: TripleScheduleStage,
+        nowEpochMillis: Long = System.currentTimeMillis()
     ): Result<LibraryBookingPlanEntity> =
         libraryBookingExecutionEngine.advanceBookingPlanStage(
-            planId = planId, stage = stage, nowEpochMillis = nowEpochMillis,
-            expectedPlanGeneration = expectedPlanGeneration, expectedFireAtEpochMillis = expectedFireAtEpochMillis,
-            expectedExecutionMode = expectedExecutionMode
+            planId = planId,
+            stage = stage,
+            nowEpochMillis = nowEpochMillis
         )
-
-    internal suspend fun peekLibraryBookingPlanForStrictAlarm(planId: String): LibraryBookingPlanEntity? = cloudAndParcelDao.getLibraryBookingPlanById(planId)
 
     /**
      * 用户显式"现在执行"入口（与定时 stage API 分离）：仅接受 CLOUD_HOSTED 计划，
@@ -1639,8 +1638,8 @@ class CampusRepository internal constructor(
             bookingId = bookingId
         )
 
-    suspend fun rescheduleActiveLocalBookingPlans(nowEpochMillis: Long = System.currentTimeMillis()) =
-        libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans(nowEpochMillis)
+    suspend fun rescheduleActiveLocalBookingPlans() =
+        libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans()
 
     // --- Parcel Hub (Multi-Source Express Aggregation, OTP Filter & Provenance Merge) ---
     val parcelItemsFlow: Flow<List<ParcelItemEntity>> =

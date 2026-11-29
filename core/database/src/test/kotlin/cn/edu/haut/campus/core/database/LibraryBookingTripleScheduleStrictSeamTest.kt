@@ -250,47 +250,25 @@ class LibraryBookingTripleScheduleStrictSeamTest {
     fun staleGenerationOrFireInstantIsRejectedEvenInsideWindow() = runBlocking {
         val plan = coherentPlan("plan_w011_stale_generation", generation = 3)
         bookingDao.upsertLibraryBookingPlan(plan)
-        val before = persisted(plan.id)
-
-        val wrongGeneration = repo.advanceBookingPlanStage(
+        val alarm = LibrarySeatAlarmSubsystem.StrictStageAlarmCommand(
             planId = plan.id,
             stage = TripleScheduleStage.FIRE,
-            nowEpochMillis = plan.fireAtEpochMillis,
-            expectedPlanGeneration = plan.generation + 1,
-            expectedFireAtEpochMillis = plan.fireAtEpochMillis
-        ).getOrThrow()
-        assertEquals(before, wrongGeneration)
-
-        val wrongFireAt = repo.advanceBookingPlanStage(
-            planId = plan.id,
-            stage = TripleScheduleStage.FIRE,
-            nowEpochMillis = plan.fireAtEpochMillis,
-            expectedPlanGeneration = plan.generation,
-            expectedFireAtEpochMillis = plan.fireAtEpochMillis + 1L
-        ).getOrThrow()
-        assertEquals(before, wrongFireAt)
-        assertEquals(before, persisted(plan.id))
-
-        val wrongMode = repo.advanceBookingPlanStage(
-            planId = plan.id,
-            stage = TripleScheduleStage.FIRE,
-            nowEpochMillis = plan.fireAtEpochMillis,
-            expectedPlanGeneration = plan.generation,
-            expectedFireAtEpochMillis = plan.fireAtEpochMillis,
-            expectedExecutionMode = BookingExecutionMode.CLOUD_HOSTED.wireName
-        ).getOrThrow()
-        assertEquals(before, wrongMode)
-        assertEquals(before, persisted(plan.id))
-
-        val correct = repo.advanceBookingPlanStage(
-            planId = plan.id,
-            stage = TripleScheduleStage.FIRE,
-            nowEpochMillis = plan.fireAtEpochMillis,
-            expectedPlanGeneration = plan.generation,
-            expectedFireAtEpochMillis = plan.fireAtEpochMillis,
-            expectedExecutionMode = plan.executionMode
-        ).getOrThrow()
-        assertEquals("REMINDER_SENT", correct.status)
+            profileId = fixture.profile.id,
+            sessionGeneration = 1L,
+            planGeneration = plan.generation,
+            fireAtEpochMillis = plan.fireAtEpochMillis,
+            executionMode = plan.executionMode
+        )
+        val engine = repo.libraryBookingExecutionEngine
+        for (stale in listOf(
+            alarm.copy(planGeneration = plan.generation + 1),
+            alarm.copy(fireAtEpochMillis = plan.fireAtEpochMillis + 1),
+            alarm.copy(executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName)
+        )) {
+            assertNull(engine.advanceScheduledBookingStage(stale, plan.fireAtEpochMillis))
+            assertEquals(plan, persisted(plan.id))
+        }
+        assertEquals("REMINDER_SENT", engine.advanceScheduledBookingStage(alarm, plan.fireAtEpochMillis)?.updated?.status)
     }
 
     @Test
@@ -391,9 +369,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         val denied = repo.advanceBookingPlanStage(
             planId = plan.id,
             stage = TripleScheduleStage.FIRE,
-            nowEpochMillis = plan.fireAtEpochMillis,
-            expectedPlanGeneration = plan.generation,
-            expectedFireAtEpochMillis = plan.fireAtEpochMillis
+            nowEpochMillis = plan.fireAtEpochMillis
         )
 
         assertTrue(denied.isFailure)
@@ -560,7 +536,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
             fireAtEpochMillis = plan.fireAtEpochMillis
         )
 
-        repo.rescheduleActiveLocalBookingPlans(nowEpochMillis = expiresAt + 1L)
+        repo.libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans(nowEpochMillis = expiresAt + 1L)
 
         val restored = persisted(plan.id)
         assertEquals("EXPIRED", restored.status)
@@ -588,7 +564,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         }
         val beforeAlarmCount = alarmsForPlan()
 
-        repo.rescheduleActiveLocalBookingPlans(nowEpochMillis = expiresAt + 1L)
+        repo.libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans(nowEpochMillis = expiresAt + 1L)
 
         val restored = persisted(plan.id)
         assertEquals("RESULT_UNKNOWN", restored.status)
@@ -724,7 +700,8 @@ class LibraryBookingTripleScheduleStrictSeamTest {
         }.toMap()
 
         try {
-            repo.rescheduleActiveLocalBookingPlans(plan.precheckAtEpochMillis - 1)
+            val engine = repo.libraryBookingExecutionEngine
+            engine.rescheduleActiveLocalBookingPlans(plan.precheckAtEpochMillis - 1)
             assertEquals(TripleScheduleStage.entries.toSet(), scheduledStages().keys)
             val steps = listOf(
                 TripleScheduleStage.PRECHECK to ("PRECHECK_OK" to plan.precheckAtEpochMillis),
@@ -741,7 +718,7 @@ class LibraryBookingTripleScheduleStrictSeamTest {
                 assertEquals(plan.stateVersion + index + 1, durablyAdvanced.stateVersion)
                 executeCommandWithFixtureSession(command, triggerAt)
                 assertEquals(durablyAdvanced, persisted(plan.id))
-                repo.rescheduleActiveLocalBookingPlans(triggerAt)
+                engine.rescheduleActiveLocalBookingPlans(triggerAt)
                 assertEquals(steps.drop(index + 1).map { it.first }.toSet(), scheduledStages().keys)
             }
             val completed = persisted(plan.id)

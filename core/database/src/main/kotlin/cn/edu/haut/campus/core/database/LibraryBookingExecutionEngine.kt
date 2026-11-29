@@ -61,20 +61,35 @@ class LibraryBookingExecutionEngine internal constructor(
     suspend fun advanceBookingPlanStage(
         planId: String,
         stage: TripleScheduleStage,
-        nowEpochMillis: Long = System.currentTimeMillis(),
-        expectedPlanGeneration: Int? = null,
-        expectedFireAtEpochMillis: Long? = null,
-        expectedExecutionMode: String? = null
+        nowEpochMillis: Long = System.currentTimeMillis()
     ): Result<LibraryBookingPlanEntity> =
         advanceBookingPlanStageInternal(
             planId = planId,
             stage = stage,
             allowCloudExecuteNow = false,
-            nowEpochMillis = nowEpochMillis,
-            expectedPlanGeneration = expectedPlanGeneration,
-            expectedFireAtEpochMillis = expectedFireAtEpochMillis,
-            expectedExecutionMode = expectedExecutionMode
+            nowEpochMillis = nowEpochMillis
         )
+
+    internal suspend fun advanceScheduledBookingStage(
+        command: LibrarySeatAlarmSubsystem.StrictStageAlarmCommand,
+        nowEpochMillis: Long
+    ): StrictStageAlarmExecution? {
+        val plan = cloudAndParcelDao.getLibraryBookingPlanById(command.planId) ?: return null
+        if (plan.generation != command.planGeneration ||
+            plan.fireAtEpochMillis != command.fireAtEpochMillis ||
+            plan.executionMode != command.executionMode
+        ) {
+            return null
+        }
+        val updated = advanceBookingPlanStageInternal(
+            planId = command.planId,
+            stage = command.stage,
+            allowCloudExecuteNow = false,
+            nowEpochMillis = nowEpochMillis,
+            scheduledPlan = plan
+        ).getOrNull() ?: return null
+        return StrictStageAlarmExecution(before = plan, updated = updated)
+    }
 
     /**
      * 用户显式"现在执行"入口（与定时 stage API 分离）：仅接受 CLOUD_HOSTED 计划，
@@ -102,23 +117,14 @@ class LibraryBookingExecutionEngine internal constructor(
         stage: TripleScheduleStage,
         allowCloudExecuteNow: Boolean,
         nowEpochMillis: Long = System.currentTimeMillis(),
-        expectedPlanGeneration: Int? = null,
-        expectedFireAtEpochMillis: Long? = null,
-        expectedExecutionMode: String? = null
+        scheduledPlan: LibraryBookingPlanEntity? = null
     ): Result<LibraryBookingPlanEntity> = runCatching {
         // repository strict seam：旧 Profile/旧会话持有的仓库对象不得继续推进预约阶段；
         // receiver 另用 withActiveSession 原子校验 profile+generation，二者互为纵深防线。
         runtimePort.requireActiveSession()
-        val current = cloudAndParcelDao.getLibraryBookingPlanById(planId)
+        val current = scheduledPlan ?: cloudAndParcelDao.getLibraryBookingPlanById(planId)
             ?: throw IllegalArgumentException("未找到预约计划 $planId")
         check(current.schoolId == environment.accountProfile.schoolId) { "预约计划与当前学校不匹配" }
-        if ((expectedPlanGeneration != null && current.generation != expectedPlanGeneration) ||
-            (expectedFireAtEpochMillis != null && current.fireAtEpochMillis != expectedFireAtEpochMillis) ||
-            (expectedExecutionMode != null && current.executionMode != expectedExecutionMode)
-        ) {
-            // 旧 PendingIntent / 旧代次恢复入口：严格 fail-closed，且不得把过期闹钟伪装成有效阶段推进。
-            return@runCatching current
-        }
         if (current.status in setOf(
                 "CONFIRMED",
                 "DELEGATION_STOPPED_SCHOOL_CONFIRMED",
@@ -302,7 +308,7 @@ class LibraryBookingExecutionEngine internal constructor(
                         }
                     }
                     if (claimedExclusively <= 0) {
-                        return@runCatching cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: current
+                        return@runCatching scheduledPlan ?: cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: current
                     }
 
                     val hadExternalWriteAttempt = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -599,10 +605,11 @@ class LibraryBookingExecutionEngine internal constructor(
                 // 若在 PRECHECK / FINAL_CHECK 期间计划已被取消、切换引擎或代次更新，严禁回写覆盖最新状态
                 if (stage != TripleScheduleStage.FIRE) {
                     if (latestInDb.generation != current.generation ||
+                        latestInDb.fireAtEpochMillis != current.fireAtEpochMillis ||
                         latestInDb.executionMode != current.executionMode ||
                         latestInDb.status !in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
                     ) {
-                        return@withTransaction latestInDb
+                        return@withTransaction scheduledPlan ?: latestInDb
                     }
                     // 与并发闹钟/恢复入口交错时只允许首个调用成为条件 UPDATE 胜者；
                     // 非胜者返回本调用读取快照，使 receiver 能识别“本次零推进”而不重复通知。
