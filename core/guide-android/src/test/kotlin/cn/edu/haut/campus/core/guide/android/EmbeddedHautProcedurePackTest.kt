@@ -1,7 +1,10 @@
 package cn.edu.haut.campus.core.guide.android
 
+import androidx.room.Room
+import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.guide.FlowRunner
 import cn.edu.haut.campus.core.guide.GuideRunStatus
+import cn.edu.haut.campus.core.guide.GuideSecurityException
 import cn.edu.haut.campus.core.guide.InMemoryGuideProgressStore
 import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.ProfileId
@@ -9,7 +12,11 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackKind
+import cn.edu.haut.campus.core.timeline.TimeWindow
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import kotlinx.coroutines.test.runTest
@@ -34,6 +41,30 @@ class EmbeddedHautProcedurePackTest {
         assertEquals("2026.11.29", pack.version)
         assertTrue(pack.items.all { pack.metadataFor(it.id).verificationLevel == VerificationLevel.UNVERIFIED })
         assertTrue(pack.signerFingerprint.isNotBlank())
+    }
+
+    @Test
+    fun invalidProcedureSignatureLeavesSharedRuntimeUsable() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val zone = ZoneId.of("Asia/Shanghai")
+        val opportunity = EmbeddedHautOpportunityPack.load(context, LocalDate.of(2026, 11, 29))
+        val database = Room.inMemoryDatabaseBuilder(context, HautDatabase::class.java).build()
+        try {
+            val runtime = GuideAndroidRuntime(
+                opportunityResult = Result.success(opportunity),
+                procedurePackage = Result.failure(GuideSecurityException("办事流程包验签失败")),
+                progressStore = VaultGuideProgressStore.forDatabase(database),
+                zone = zone
+            )
+            val scope = SchoolAccountScope(SchoolId("haut"), AccountId("test-account"), ProfileId("test-profile"))
+            val window = TimeWindow(Instant.parse("2026-11-29T00:00:00Z"), Instant.parse("2026-11-30T00:00:00Z"))
+
+            assertTrue(runtime.procedurePackage.isFailure)
+            assertEquals(opportunity, runtime.opportunityPackage)
+            assertTrue(runtime.timelineSource.observe(scope, window).first().isEmpty())
+        } finally {
+            database.close()
+        }
     }
 
     @Test

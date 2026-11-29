@@ -45,22 +45,19 @@ fun ProceduresRoute(
 
     val sessionKey = proceduresSessionKey(activeSession.profileId, activeSession.generation)
     val viewModelStoreOwner = rememberProceduresViewModelStoreOwner(sessionKey)
-    val runtimeResult = remember(context, activeSession.profileId, activeSession.generation) {
-        runCatching {
-            GuideAndroidRuntimeRegistry.hautGuide(
-                context = context,
-                database = repository.currentAccountDatabase,
-                zone = repository.timeZone
-            )
-        }
+    val guideRuntime = remember(context, sessionKey) {
+        GuideAndroidRuntimeRegistry.hautGuide(
+            context = context,
+            database = repository.currentAccountDatabase,
+            zone = repository.timeZone
+        )
     }
-    val guideRuntime = runtimeResult.getOrNull()
-    if (guideRuntime == null) {
+    val guidePackage = guideRuntime.procedurePackage.getOrNull()
+    if (guidePackage == null) {
         ProceduresScreen(
             state = ProceduresUiState(
                 status = ProceduresStatus.ERROR,
-                errorMessage = "内置办事流程包验签或加载失败；已按 fail-closed 停用：" +
-                    (runtimeResult.exceptionOrNull()?.message ?: "未知错误")
+                errorMessage = "内置办事流程包无法读取或验签，办事目录已停用。"
             ),
             onAction = {},
             onBack = onBack
@@ -71,7 +68,7 @@ fun ProceduresRoute(
     val factory = remember(context, activeSession.profileId, activeSession.generation) {
         ProceduresViewModel.factory(
             accountScope = repository.currentAccountScope,
-            guidePackage = guideRuntime.procedurePackage,
+            guidePackage = guidePackage,
             flowRunner = guideRuntime.flowRunner,
             progressStore = guideRuntime.progressStore,
             zone = repository.timeZone

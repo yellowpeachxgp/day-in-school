@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SnapshotCompleteness
 import cn.edu.haut.campus.core.model.SourceRef
 import cn.edu.haut.campus.core.model.json.Digests
+import cn.edu.haut.campus.core.packages.datapack.DisDatapackKind
 import cn.edu.haut.campus.core.packages.datapack.ProcedureStep
 import cn.edu.haut.campus.core.timeline.BusyLevel
 import cn.edu.haut.campus.core.timeline.EventStatus
@@ -21,8 +22,13 @@ import java.time.DateTimeException
 import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 
 private const val GUIDE_TITLE_METADATA_KEY = "guide.title"
 
@@ -43,10 +49,27 @@ class GuideTimelineSource(
         TimelineKind.OPPORTUNITY_MILESTONE
     )
 
-    override fun observe(scope: SchoolAccountScope, window: TimeWindow): Flow<List<TimelineEvent>> =
-        combine(store.observeProcedureRuns(scope), store.observeOpportunityProgress(scope)) { runs, opportunities ->
-            project(scope, window, runs, opportunities)
+    override fun observe(scope: SchoolAccountScope, window: TimeWindow): Flow<List<TimelineEvent>> = combine(
+        observeProgress(scope, DisDatapackKind.PROCEDURE_GUIDE) { store.observeProcedureRuns(scope) },
+        observeProgress(scope, DisDatapackKind.OPPORTUNITY_CATALOG) { store.observeOpportunityProgress(scope) }
+    ) { runs, opportunities ->
+        project(scope, window, runs, opportunities)
+    }
+
+    /** Guide 是可选来源；一类快照无法读取时，另一类来源和 Today 仍可继续更新。 */
+    private fun <T> observeProgress(
+        scope: SchoolAccountScope,
+        kind: DisDatapackKind,
+        observe: () -> Flow<List<T>>
+    ): Flow<List<T>> {
+        if (guidePackages.none { it.kind == kind && it.schoolId == scope.schoolId.value }) {
+            return flowOf(emptyList())
         }
+        return flow { emitAll(observe()) }.catch { error ->
+            if (error is CancellationException || error !is Exception) throw error
+            emit(emptyList())
+        }
+    }
 
     private fun project(
         scope: SchoolAccountScope,

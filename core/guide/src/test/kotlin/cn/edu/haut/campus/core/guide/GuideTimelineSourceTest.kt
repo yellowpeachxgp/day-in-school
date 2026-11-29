@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.guide
 
+import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackKind
 import cn.edu.haut.campus.core.timeline.BusyLevel
 import cn.edu.haut.campus.core.timeline.DefaultTimelineService
@@ -13,7 +14,9 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -197,6 +200,24 @@ class GuideTimelineSourceTest {
         val events = service.observe(GuideTestFixtures.scope, window, TimelineFilter.ALL).first()
 
         assertEquals(1, events.size)
+        assertEquals(TimelineKind.OPPORTUNITY_MILESTONE, events.single().kind)
+    }
+
+    @Test
+    fun unreadable_procedure_progress_does_not_stop_opportunity_projection() = runTest {
+        val scope = GuideTestFixtures.scope
+        val opportunity = opportunityPack()
+        val store = InMemoryGuideProgressStore()
+        OpportunityProgressTracker(store, clock).track(scope, opportunity, "innovation-grant")
+        val unreadable = object : GuideProgressStore by store {
+            override fun observeProcedureRuns(scope: SchoolAccountScope): Flow<List<ProcedureRunSnapshot>> = flow {
+                throw GuidePersistenceException("旧流程快照无法解码")
+            }
+        }
+        val service = DefaultTimelineService(GuideTimelineSource(listOf(procedurePack(), opportunity), unreadable, zone))
+
+        val events = service.observe(scope, window, TimelineFilter.ALL).first()
+
         assertEquals(TimelineKind.OPPORTUNITY_MILESTONE, events.single().kind)
     }
 
