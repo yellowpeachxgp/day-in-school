@@ -1,6 +1,9 @@
 package cn.edu.haut.campus.feature.settings.plugin.state
 
+import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.Immutable
+import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
 @Immutable
@@ -39,13 +42,22 @@ data class PluginManagementUiState(
     val matrix: SettingsUiMatrix = SettingsUiMatrix.Loading,
     val plugins: List<PluginManagementPluginUi> = emptyList(),
     val busyPluginId: String? = null,
+    val importing: Boolean = false,
     val feedback: String? = null
-)
+) {
+    val busy: Boolean get() = importing || busyPluginId != null
+}
 
 sealed interface PluginManagementUiAction {
+    class ImportSignedZip internal constructor(
+        internal val context: Context,
+        internal val uri: Uri,
+        internal val session: ActiveSession
+    ) : PluginManagementUiAction
+
     data class RevokePermission(val pluginId: String, val permission: String) : PluginManagementUiAction
     data class SetEnabled(val pluginId: String, val enabled: Boolean) : PluginManagementUiAction
-    data class ConfirmUpgrade(val pluginId: String) : PluginManagementUiAction
+    data class ConfirmUpgrade(val pluginId: String, val reviewedVersion: String) : PluginManagementUiAction
     data class Rollback(val pluginId: String) : PluginManagementUiAction
     data class Uninstall(val pluginId: String) : PluginManagementUiAction
     data object ConsumeFeedback : PluginManagementUiAction

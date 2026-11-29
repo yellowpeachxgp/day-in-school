@@ -69,7 +69,7 @@ class PluginManagementScreenTest {
                 PluginManagementUiAction.SetEnabled("org.example.repair-club", false),
                 PluginManagementUiAction.Rollback("org.example.repair-club"),
                 PluginManagementUiAction.Uninstall("org.example.repair-club"),
-                PluginManagementUiAction.ConfirmUpgrade("org.example.parcel-notes")
+                PluginManagementUiAction.ConfirmUpgrade("org.example.parcel-notes", "1.1.0")
             ),
             actions
         )

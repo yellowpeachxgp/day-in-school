@@ -1,9 +1,15 @@
 package cn.edu.haut.campus.feature.settings.plugin
 
+import android.content.ContentResolver
+import android.net.Uri
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionState
+import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.packages.PackageError
+import cn.edu.haut.campus.core.packages.PackageException
 import cn.edu.haut.campus.core.packages.v2.ExtensionInstallation
 import cn.edu.haut.campus.core.packages.v2.ExtensionPluginInstaller
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementPluginUi
@@ -12,12 +18,18 @@ import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiState
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginPermissionDiff
 import cn.edu.haut.campus.feature.settings.state.ProfileSessionScopedViewModel
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 
 /** 插件管理页状态 holder；生命周期写操作直连 W6-01a 安装器，不新增 CampusRepository facade。 */
@@ -27,7 +39,7 @@ class PluginManagementViewModel(
     profileId: String,
     sessionGeneration: Long?,
     isSessionActive: () -> Boolean,
-    sessionStates: StateFlow<AccountSessionState>
+    private val sessionStates: StateFlow<AccountSessionState>
 ) : ProfileSessionScopedViewModel(profileId, sessionGeneration, isSessionActive, sessionStates) {
     private val mutableUiState = MutableStateFlow(PluginManagementUiState())
     val uiState: StateFlow<PluginManagementUiState> = mutableUiState.asStateFlow()
@@ -35,12 +47,13 @@ class PluginManagementViewModel(
 
     init {
         launchSessionCollect(installer.revision) {
-            launchSessionJob { refreshSnapshot() }
+            if (!mutableUiState.value.busy) launchSessionJob { refreshSnapshot() }
         }
     }
 
     fun onAction(action: PluginManagementUiAction) {
         when (action) {
+            is PluginManagementUiAction.ImportSignedZip -> importSignedZip(action)
             is PluginManagementUiAction.RevokePermission -> runLifecycle(action.pluginId, "已撤销权限 " + action.permission) {
                 installer.revokePermission(schoolId, action.pluginId, action.permission)
             }
@@ -51,7 +64,10 @@ class PluginManagementViewModel(
                 installer.setEnabled(schoolId, action.pluginId, action.enabled)
             }
             is PluginManagementUiAction.ConfirmUpgrade -> runLifecycle(action.pluginId, "已确认升级权限") {
-                installer.confirmPendingPermissions(schoolId, action.pluginId)
+                synchronized(installer) {
+                    check(installer.installation(schoolId, action.pluginId)?.pendingVersion == action.reviewedVersion)
+                    installer.confirmPendingPermissions(schoolId, action.pluginId)
+                }
             }
             is PluginManagementUiAction.Rollback -> runLifecycle(action.pluginId, "已回滚插件") {
                 installer.rollback(schoolId, action.pluginId)
@@ -63,23 +79,98 @@ class PluginManagementViewModel(
         }
     }
 
-    private fun runLifecycle(pluginId: String, successMessage: String, block: () -> Unit) {
-        if (mutableUiState.value.busyPluginId != null) return
-        mutableUiState.update { it.copy(busyPluginId = pluginId, feedback = null) }
+    private fun importSignedZip(action: PluginManagementUiAction.ImportSignedZip) {
+        val session = action.session
+        val coordinator = AccountSessionCoordinator.getInstance(action.context)
+        if (mutableUiState.value.busy || currentPluginSession() !== session || coordinator.currentSnapshot() !== session) return
+        mutableUiState.update { it.copy(importing = true, feedback = null) }
         launchSessionJob {
-            val feedback = runCatching {
-                withContext(Dispatchers.IO) { block() }
-                successMessage
-            }.getOrElse { error -> "操作失败：" + (error.message ?: error.javaClass.simpleName) }
-            mutableUiState.update { it.copy(busyPluginId = null, feedback = feedback) }
-            refreshSnapshot()
+            try {
+                val feedback = installSelectedArchive(coordinator, action)
+                if (currentPluginSession() === session) {
+                    refreshSnapshot()
+                    coordinator.withActiveSession(session.profileId, session.generation) { current ->
+                        if (current === session) mutableUiState.update { it.copy(feedback = feedback) }
+                    }
+                }
+            } finally {
+                mutableUiState.update { it.copy(importing = false) }
+            }
         }
     }
 
+    private suspend fun installSelectedArchive(
+        coordinator: AccountSessionCoordinator,
+        action: PluginManagementUiAction.ImportSignedZip
+    ): String? = withContext(Dispatchers.IO) {
+        val session = action.session
+        var archive: ByteArray? = null
+        try {
+            // 文件提供者可能阻塞。读取不占用账号切换锁，写入时才重新确认同一会话。
+            runInterruptible {
+                archive = readSignedZip(action.context.contentResolver, action.uri) {
+                    if (coordinator.currentSnapshot() !== session) throw CancellationException()
+                }
+            }
+            coordinator.withActiveSession(session.profileId, session.generation) { current ->
+                if (current !== session) return@withActiveSession null
+                currentCoroutineContext().ensureActive()
+                val installed = installer.installArchive(checkNotNull(archive), schoolId).installation
+                if (installed.pendingVersion == null) "已导入签名插件包" else "插件包已验证，请复核升级权限"
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: PackageException) {
+            when (error.error) {
+                PackageError.SIGNATURE_MISSING,
+                PackageError.SIGNATURE_INVALID,
+                PackageError.SIGNATURE_UNTRUSTED_PUBLISHER -> "插件签名未通过验证"
+                PackageError.SIZE_LIMIT_EXCEEDED -> "插件包超过大小限制"
+                else -> "无法导入插件包，请检查包格式或重试"
+            }
+        } catch (_: Exception) {
+            "无法读取或保存插件包，请重试"
+        } finally {
+            archive?.fill(0)
+        }
+    }
+
+    private fun runLifecycle(pluginId: String, successMessage: String, block: () -> Unit) {
+        val session = currentPluginSession() ?: return
+        if (mutableUiState.value.busy) return
+        mutableUiState.update { it.copy(busyPluginId = pluginId, feedback = null) }
+        launchSessionJob {
+            try {
+                val feedback = try {
+                    withContext(Dispatchers.IO) {
+                        if (currentPluginSession() !== session) throw CancellationException()
+                        block()
+                    }
+                    successMessage
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    "插件操作失败，请重试"
+                }
+                if (currentPluginSession() === session) {
+                    refreshSnapshot()
+                    mutableUiState.update { it.copy(feedback = feedback) }
+                }
+            } finally {
+                mutableUiState.update { it.copy(busyPluginId = null) }
+            }
+        }
+    }
+
+    private fun currentPluginSession(): ActiveSession? = (sessionStates.value as? AccountSessionState.Ready)
+        ?.active
+        ?.takeIf { isSessionValidForEmission() && it.repository.schoolId == schoolId }
+
     private suspend fun refreshSnapshot() {
+        val session = currentPluginSession() ?: return
         val generation = refreshGeneration.incrementAndGet()
         val snapshot = withContext(Dispatchers.IO) { loadSnapshot() }
-        if (generation == refreshGeneration.get() && isSessionValidForEmission()) {
+        if (generation == refreshGeneration.get() && currentPluginSession() === session) {
             mutableUiState.update {
                 it.copy(
                     matrix = if (snapshot.isEmpty()) SettingsUiMatrix.Empty else SettingsUiMatrix.Content,
@@ -105,13 +196,14 @@ class PluginManagementViewModel(
         val activePermissions = activeVerified?.manifest?.permissions.orEmpty()
         val pendingPermissions = pendingVerified?.manifest?.permissions.orEmpty()
         val usage = installer.scopedStorageUsage(schoolId, installation.pluginId)
-        val auditErrors = installer.auditLines()
-            .filter { it.contains(installation.pluginId) }
-            .takeLast(3)
+        val verificationErrors = buildList {
+            if (activeVerified == null) add("当前版本未通过验签")
+            if (installation.pendingVersion != null && pendingVerified == null) add("待确认版本未通过验签")
+        }
         return PluginManagementPluginUi(
             pluginId = installation.pluginId,
-            name = installation.name,
-            publisherId = installation.publisherId,
+            name = activeVerified?.manifest?.name ?: installation.name,
+            publisherId = activeVerified?.publisherId ?: "未能验证",
             schemaFormat = installation.schemaFormat,
             activeVersion = installation.activeVersion,
             previousVersion = installation.previousVersion,
@@ -136,8 +228,8 @@ class PluginManagementViewModel(
             storageBytes = usage.first.bytes,
             cacheFiles = usage.second.files,
             cacheBytes = usage.second.bytes,
-            recentErrors = auditErrors,
-            disabledReason = installation.disabledReason,
+            recentErrors = verificationErrors,
+            disabledReason = "宿主已记录停用".takeIf { installation.status == "DISABLED" && installation.disabledReason != null },
             uiSlotCount = activeVerified?.manifest?.uiSlots?.size ?: 0,
             updatedAtEpochMillis = installation.updatedAtEpochMillis
         )
@@ -167,5 +259,28 @@ class PluginManagementViewModel(
                 )
             }
         }
+    }
+}
+
+// 与包内 16 MiB 解包上限分开计量，为 ZIP 目录及头部预留空间。
+internal const val MAX_SIGNED_ZIP_BYTES = 20 * 1024 * 1024
+
+private fun readSignedZip(resolver: ContentResolver, uri: Uri, ensureCurrent: () -> Unit): ByteArray {
+    if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException()
+    ensureCurrent()
+    val stream = resolver.openInputStream(uri) ?: throw IOException()
+    return stream.use { source ->
+        val archive = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            ensureCurrent()
+            val count = source.read(buffer)
+            if (count < 0) break
+            if (count > MAX_SIGNED_ZIP_BYTES - archive.size()) {
+                throw PackageException(PackageError.SIZE_LIMIT_EXCEEDED, "插件 ZIP 超过导入上限")
+            }
+            archive.write(buffer, 0, count)
+        }
+        archive.toByteArray()
     }
 }
