@@ -43,7 +43,7 @@ internal data class FacilityTimerAlarm(
         Intent(context, FacilityTimerReceiver::class.java).apply {
             action = ACTION
             data = Uri.Builder().scheme("dayinschool").authority("facility-timer")
-                .appendPath(timerId).appendQueryParameter("due", dueAt.toString()).build()
+                .appendPath(timerId).build()
             putExtra(EXTRA_TIMER, timerId)
             putExtra(EXTRA_DUE, dueAt)
         },
@@ -98,11 +98,7 @@ internal class FacilityTimerReminders(
 
     suspend fun deactivate(owner: AccountBackgroundScope, wiping: Boolean = false) = mutex.withLock {
         for (alarm in scheduled.filter { it.owner == owner }) cancelAlarm(alarm)
-        for (notification in notifications.activeNotifications) {
-            if (notification.tag?.startsWith(notificationPrefix(owner)) == true) {
-                notifications.cancel(notification.tag, notification.id)
-            }
-        }
+        clearNotifications(owner)
         if (wiping) {
             // 现有擦除先删除社区分区。若在途计时写入刚好越过删除，再清空该档案的计时。
             val store = store(owner)
@@ -111,13 +107,13 @@ internal class FacilityTimerReminders(
     }
 
     suspend fun fire(alarm: FacilityTimerAlarm) = mutex.withLock {
-        cancelAlarm(alarm)
         val store = store(alarm.owner)
         val timers = store.read()
         val timer = timers.firstOrNull {
             it.timerId == alarm.timerId && it.dueAtEpochMs == alarm.dueAt &&
                 it.status == FacilityTimerStatus.ACTIVE && it.reminder == FacilityTimerReminder.PENDING
         } ?: return@withLock
+        cancelAlarm(alarm)
         if (!canNotify()) return@withLock
         if (!timer.isDue(clock.millis())) {
             schedule(alarm)
@@ -139,7 +135,14 @@ internal class FacilityTimerReminders(
             emptySet()
         }
         for (alarm in scheduled.filter { it.owner == owner && it !in desired }) cancelAlarm(alarm)
-        for (timer in timers.filter { it.status != FacilityTimerStatus.ACTIVE }) cancelReminder(owner, timer)
+        for (timer in timers) {
+            val alarm = FacilityTimerAlarm(owner, timer.timerId, timer.dueAtEpochMs)
+            if (alarm !in desired) cancelAlarm(alarm)
+        }
+        val delivered = timers.filter {
+            it.status == FacilityTimerStatus.ACTIVE && it.reminder == FacilityTimerReminder.CLAIMED
+        }.mapTo(mutableSetOf()) { notificationTag(owner, it) }
+        clearNotifications(owner, delivered)
         if (!permitted) return FacilityReminderAvailability.NOTIFICATIONS_DISABLED
         var complete = true
         for (alarm in desired) {
@@ -200,6 +203,14 @@ internal class FacilityTimerReminders(
             true
         } catch (_: SecurityException) {
             false
+        }
+    }
+
+    private fun clearNotifications(owner: AccountBackgroundScope, retained: Set<String> = emptySet()) {
+        val prefix = notificationPrefix(owner)
+        for (notice in notifications.activeNotifications) {
+            val tag = notice.tag ?: continue
+            if (tag.startsWith(prefix) && tag !in retained) notifications.cancel(tag, notice.id)
         }
     }
 

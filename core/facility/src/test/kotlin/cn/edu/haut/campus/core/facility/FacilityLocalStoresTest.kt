@@ -37,6 +37,21 @@ class FacilityLocalStoresTest {
     }
 
     @Test
+    fun legacyTimerWithoutReminderFieldDoesNotSubscribeOnUpgrade() = runTest {
+        val root = Files.createTempDirectory("facility-legacy-timer").toFile()
+        val storeRoot = FacilityRadarLocalDirectories.rootForProfile(root, "profile-a")
+        assertTrue(storeRoot.mkdirs())
+        File(storeRoot, "timers.json").writeText(
+            """{"schema_version":1,"timers":[{"timer_id":"legacy","place_ref":"haut/lianhuajie/facility/washer-1",
+               "facility_name":"合成洗衣机","kind":"WASHING","duration_minutes":1,"started_at_epoch_ms":1000,
+               "due_at_epoch_ms":61000,"status":"ACTIVE","completed_at_epoch_ms":null,"cancelled_at_epoch_ms":null}]}""",
+        )
+        val timer = FacilityLocalStores.fileBacked(root, "profile-a").timers.read().single()
+        assertEquals(61_000L, timer.dueAtEpochMs)
+        assertEquals(FacilityTimerReminder.NONE, timer.reminder)
+    }
+
+    @Test
     fun corruptOrUnsupportedLocalDataFailsClosed() = runTest {
         val root = Files.createTempDirectory("facility-store-corrupt").toFile()
         val storeRoot = FacilityRadarLocalDirectories.rootForProfile(root, "profile-a")

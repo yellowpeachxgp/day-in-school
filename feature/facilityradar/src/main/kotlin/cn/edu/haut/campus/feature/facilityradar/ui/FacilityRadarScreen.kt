@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -332,6 +333,7 @@ private fun TimerEditor(draft: FacilityTimerDraft, working: Boolean, onAction: (
                     value = draft.minutes,
                     onValueChange = { onAction(FacilityRadarUiAction.TimerMinutesChanged(it)) },
                     label = { Text("时长（分钟）") },
+                    modifier = Modifier.testTag("facility-timer-minutes"),
                     supportingText = { Text("1 至 720 分钟") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,

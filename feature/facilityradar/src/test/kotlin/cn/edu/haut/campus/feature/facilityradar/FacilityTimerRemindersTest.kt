@@ -70,6 +70,27 @@ class FacilityTimerRemindersTest {
     }
 
     @Test
+    fun restartClearsTheOldNotificationAfterAnEditCommittedBeforeCleanup() = runBlocking {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val original = timer()
+        val firstRuntime = FacilityTimerReminders(app, clock)
+        firstRuntime.sync(account) { listOf(original) }
+        clock.now = Instant.ofEpochMilli(original.dueAtEpochMs)
+        firstRuntime.fire(alarms().single())
+        assertEquals(1, notificationManager.activeNotifications.size)
+
+        val edited = original.copy(
+            startedAtEpochMs = clock.millis(),
+            dueAtEpochMs = clock.millis() + 60_000L,
+        )
+        FacilityLocalStores.fileBacked(app.filesDir, account.profileId).timers.write(listOf(edited))
+        FacilityTimerReminders(app, clock).sync(account)
+
+        assertTrue(notificationManager.activeNotifications.isEmpty())
+        assertEquals(edited.dueAtEpochMs, alarms().single().dueAt)
+    }
+
+    @Test
     fun deniedNotificationsKeepTheTimerAndDoNotClaimDelivery() = runBlocking {
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val reminders = FacilityTimerReminders(app, clock)

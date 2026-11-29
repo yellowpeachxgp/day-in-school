@@ -3,7 +3,11 @@ package cn.edu.haut.campus.feature.facilityradar
 import android.Manifest
 import android.app.AlarmManager
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -53,20 +57,21 @@ class FacilityRadarTimerRouteTest {
     fun routeSavesEditsAndCompletesARealLocalAlarmWithoutCloudLogin() {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         showRoute()
-        compose.onNodeWithText("手动计时").performScrollTo().performClick()
-        compose.onNodeWithText("时长（分钟）").performTextReplacement("3")
-        compose.onNodeWithText("保存计时").performClick()
-        compose.waitUntil(10_000L) { alarms().singleOrNull()?.dueAt == clock.millis() + 180_000L }
+        click("手动计时")
+        setMinutesAndSave("3")
+        waitForText("已设置手动计时")
+        assertEquals(3, runBlocking { stores.timers.read() }.single().durationMinutes)
         val first = alarms().single()
+        assertEquals(clock.millis() + 180_000L, first.dueAt)
 
-        compose.onNodeWithText("修改").performScrollTo().performClick()
-        compose.onNodeWithText("时长（分钟）").performTextReplacement("8")
-        compose.onNodeWithText("保存计时").performClick()
-        compose.waitUntil(10_000L) { alarms().singleOrNull()?.dueAt == clock.millis() + 480_000L }
+        click("修改")
+        setMinutesAndSave("8")
+        waitForText("计时已从现在重新开始")
+        assertEquals(clock.millis() + 480_000L, alarms().single().dueAt)
         assertEquals(first.timerId, alarms().single().timerId)
         assertNotEquals(first.dueAt, alarms().single().dueAt)
 
-        compose.onNodeWithText("完成").performScrollTo().performClick()
+        click("完成")
         compose.waitUntil(10_000L) { alarms().isEmpty() }
         assertEquals(FacilityTimerStatus.COMPLETED, runBlocking { stores.timers.read() }.single().status)
     }
@@ -76,13 +81,29 @@ class FacilityRadarTimerRouteTest {
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         var settingsOpened = false
         showRoute { settingsOpened = true }
-        compose.onNodeWithText("手动计时").performScrollTo().performClick()
+        click("手动计时")
         compose.onNodeWithText("保存计时").performClick()
-        compose.onNodeWithText("通知未开启，计时仍保存在本机。").performScrollTo().assertExists()
-        compose.onNodeWithText("通知设置").performScrollTo().performClick()
+        waitForText("通知未开启，计时仍保存在本机。")
+        click("通知设置")
         compose.runOnIdle { assertTrue(settingsOpened) }
         assertEquals(FacilityTimerStatus.ACTIVE, runBlocking { stores.timers.read() }.single().status)
         assertTrue(alarms().isEmpty())
+    }
+
+    private fun setMinutesAndSave(value: String) {
+        val field = compose.onNodeWithTag("facility-timer-minutes")
+        field.performTextReplacement(value)
+        field.assertTextContains(value)
+        compose.onNodeWithText("保存计时").assertIsEnabled().performClick()
+    }
+
+    private fun waitForText(text: String) {
+        compose.waitUntil(10_000L) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun click(text: String) {
+        waitForText(text)
+        compose.onNodeWithText(text).performScrollTo().performClick()
     }
 
     private fun showRoute(onOpenSettings: () -> Unit = {}) {
