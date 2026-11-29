@@ -4,14 +4,23 @@ import androidx.room.Room
 import cn.edu.haut.campus.core.database.CourseEntity
 import cn.edu.haut.campus.core.database.ExamScheduleEntity
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.database.toEntity
 import cn.edu.haut.campus.core.model.AccountId
+import cn.edu.haut.campus.core.model.Actor
+import cn.edu.haut.campus.core.model.Course
+import cn.edu.haut.campus.core.model.CourseScheduleRule
+import cn.edu.haut.campus.core.model.OccurrenceOverride
+import cn.edu.haut.campus.core.model.Term
 import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -471,6 +480,133 @@ class RoomSearchIndexTest {
         )
         assertEquals(listOf("course-term", "exam-term").sorted(), timed.hits.map { it.document.ref.id }.sorted())
         assertEquals(2, timed.totalCount)
+    }
+
+    @Test
+    fun cursorResumesAfterDeletedRowsIncludingThePreviousPageBoundary() = runBlocking {
+        val refs = (1..5).map { sequence ->
+            document("cursor-" + sequence, EntityType.COURSE, "离散课程 " + sequence, "").also {
+                index.upsert(it)
+            }.ref
+        }
+        val query = SearchQuery(scope, "离散", limit = 2)
+        val first = index.query(scope, query)
+        assertEquals(refs.take(2), first.hits.map { it.document.ref })
+        val cursor = checkNotNull(first.nextCursor)
+
+        index.delete(refs[0])
+        index.delete(refs[1])
+
+        val next = index.query(scope, query.copy(offset = checkNotNull(first.nextOffset), after = cursor))
+        assertEquals(3, next.totalCount)
+        assertEquals(refs.subList(2, 4), next.hits.map { it.document.ref })
+        val tail = index.query(scope, query.copy(after = checkNotNull(next.nextCursor)))
+        assertEquals(listOf(refs.last()), tail.hits.map { it.document.ref })
+        assertNull(tail.nextCursor)
+    }
+
+    @Test
+    fun examDeletedByJournalAfterSnapshotIsNotRestoredByBackfill() = runBlocking {
+        val dao = database.campusDao()
+        val ref = EntityRef(EntityType.EXAM, "synthetic-exam-delete", scope)
+        val row = ExamScheduleEntity(
+            id = ref.id, termId = "synthetic-term", courseCode = "TEST101", courseName = "离散演练",
+            examBatchName = "期末", examStageLabel = "", examFormat = "", rawTimeText = "",
+            examDateIso = null, startTimeIso = null, endTimeIso = null, rawRoom = "W111",
+            seatNumber = null, campusName = "合成校区", isRetake = false,
+            syncedAtEpochMilli = clockNow.toEpochMilli(), originTermId = null,
+        )
+        val outbox = RoomEventOutbox(database)
+        try {
+            val journal = RoomVaultJournal(
+                database = database, outbox = outbox,
+                snapshotStores = listOf(ExamScheduleSnapshotStore(database)), searchIndex = index,
+            )
+            journal.write(ref, Actor.SYNC) { dao.upsertExamSchedules(listOf(row)) }
+            assertEquals(1, index.query(scope, SearchQuery(scope, "W111")).totalCount)
+            val contributor = object : SearchIndexContributor {
+                override val type = EntityType.EXAM
+
+                override suspend fun fullRebuild(scope: SchoolAccountScope): Sequence<SearchDocument> {
+                    val captured = ExamScheduleSearchIndexContributor(database).fullRebuild(scope).toList()
+                    journal.write(ref, Actor.SYNC) { dao.deleteExamScheduleById(ref.id) }
+                    return captured.asSequence()
+                }
+            }
+
+            val report = VaultSearchIndexBackfill(database, index, listOf(contributor)).backfill(scope)
+
+            assertEquals(1, report.skippedMissingSourceCount)
+            assertNull(dao.getExamScheduleById(ref.id))
+            assertEquals(0, index.query(scope, SearchQuery(scope, "W111")).totalCount)
+            assertTrue(report.integrity.isConsistent)
+        } finally {
+            outbox.close()
+        }
+    }
+
+    @Test
+    fun courseSearchUsesBothTermsAndOnlyMatchingEffectiveLessonTime() = runBlocking {
+        val dao = database.campusDao()
+        val spring = Term("synthetic-spring", "2025-2026", 2, LocalDate.parse("2026-04-06"), weekCount = 2)
+        val autumn = Term("synthetic-autumn", "2026-2027", 1, LocalDate.parse("2026-09-07"), weekCount = 2)
+        dao.upsertTerms(listOf(spring.toEntity(), autumn.toEntity()))
+        val scheduled = Course(id = "scheduled", name = "离散数学", colorArgb = 1)
+        val other = Course(id = "other", name = "离散研讨", colorArgb = 1)
+        dao.upsertCourses(listOf(scheduled.toEntity(), other.toEntity()))
+        fun rule(id: String, courseId: String, term: Term, day: DayOfWeek) = CourseScheduleRule(
+            id = id, courseId = courseId, termId = term.id, weekday = day,
+            startPeriod = 1, endPeriod = 2, weeks = setOf(1), rawRoom = "合成教室",
+            customStartTime = LocalTime.of(9, 0), customEndTime = LocalTime.of(10, 0),
+        )
+        dao.upsertRules(
+            listOf(
+                rule("spring-rule", scheduled.id, spring, DayOfWeek.MONDAY),
+                rule("autumn-rule", scheduled.id, autumn, DayOfWeek.MONDAY),
+                rule("other-rule", other.id, spring, DayOfWeek.WEDNESDAY),
+            ).map { it.toEntity() }
+        )
+        val query = SearchQuery(scope, "离散", types = setOf(EntityType.COURSE))
+        VaultSearchIndexBackfill(database, index).backfill(scope)
+        assertEquals(2, index.query(scope, query).totalCount)
+        val autumnHit = index.query(scope, query.copy(termId = autumn.id)).hits.single().document
+        assertEquals(scheduled.id, autumnHit.ref.id)
+        assertEquals(autumn.id, autumnHit.termId)
+
+        val morning = query.copy(
+            termId = spring.id,
+            atFrom = Instant.parse("2026-04-06T01:00:00Z"),
+            atToExclusive = Instant.parse("2026-04-06T01:01:00Z"),
+        )
+        val morningHit = index.query(scope, morning).hits.single().document
+        assertEquals(scheduled.id, morningHit.ref.id)
+        assertEquals(morning.atFrom, morningHit.at)
+        assertEquals(spring.id, morningHit.termId)
+        assertEquals(0, index.query(scope, morning.copy(
+            atFrom = Instant.parse("2026-04-06T00:59:00Z"),
+            atToExclusive = morning.atFrom,
+        )).totalCount)
+
+        dao.upsertOccurrenceOverride(
+            OccurrenceOverride(
+                id = "cancel-spring", date = spring.startDate, termId = spring.id,
+                courseRuleId = "spring-rule", canceled = true,
+            ).toEntity()
+        )
+        assertEquals(0, index.query(scope, morning).totalCount)
+    }
+
+    @Test
+    fun gradeShieldIgnoresScoreEvidenceAndReturnsSanitizedGradeDocument() = runBlocking {
+        index.upsert(document("score-test", EntityType.GRADE_ATTEMPT, "离散数学", "合成分数 93"))
+        val score = SearchQuery(scope, "93")
+
+        assertEquals(1, index.query(scope, score).totalCount)
+        assertEquals(0, index.query(scope, score.copy(hideGradeScores = true)).totalCount)
+        val masked = index.query(scope, score.copy(text = "离散", hideGradeScores = true)).hits.single()
+        assertEquals("离散数学", masked.document.title)
+        assertEquals("", masked.document.body)
+        assertFalse(masked.snippet.contains("93"))
     }
 
     private fun document(

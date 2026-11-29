@@ -64,7 +64,9 @@ data class SearchQuery(
     val offset: Int = 0,
     val termId: String? = null,
     val atFrom: Instant? = null,
-    val atToExclusive: Instant? = null
+    val atToExclusive: Instant? = null,
+    val after: SearchCursor? = null,
+    val hideGradeScores: Boolean = false,
 ) {
     init {
         require(text.length <= 512) { "搜索查询过长" }
@@ -100,10 +102,19 @@ data class SearchHit(
     val matchedChannels: Set<SearchHitChannel> = emptySet()
 )
 
+/** 排序边界独立于边界行是否还存在，续页时不需要重新查找上一页的最后一条。 */
+data class SearchCursor internal constructor(
+    internal val scope: SchoolAccountScope,
+    internal val channel: SearchHitChannel,
+    internal val updatedAtEpochMs: Long,
+    internal val rowId: Long,
+)
+
 data class SearchPage(
     val hits: List<SearchHit>,
     val totalCount: Int,
-    val nextOffset: Int?
+    val nextOffset: Int?,
+    val nextCursor: SearchCursor? = null,
 )
 
 interface CampusSearch {

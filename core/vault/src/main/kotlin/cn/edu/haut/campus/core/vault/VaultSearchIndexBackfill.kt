@@ -8,6 +8,7 @@ data class SearchIndexBackfillReport(
     val skippedNewerIndexCount: Int,
     val rebuiltFts: Boolean,
     val integrity: SearchIndexIntegrity,
+    val skippedMissingSourceCount: Int = 0,
 )
 
 /**
@@ -24,6 +25,12 @@ class VaultSearchIndexBackfill(
     private val clock: () -> java.time.Instant = java.time.Instant::now,
 ) {
     private val contributors = contributors ?: defaultContributors(database)
+    private val sources = listOf(
+        CourseEntitySnapshotStore(database),
+        GradeAttemptSnapshotStore(database),
+        ExamScheduleSnapshotStore(database),
+        PersonalEventSnapshotStore(database, searchIndex),
+    ).associateBy { it.type }
 
     suspend fun backfill(scope: SchoolAccountScope): SearchIndexBackfillReport {
         // 不持有跨全量行的长事务：单行 upsert 与 FTS trigger 已原子一致，部分回填也可在下次打开页面继续；
@@ -31,12 +38,18 @@ class VaultSearchIndexBackfill(
         val snapshotStartedAtEpochMs = clock().toEpochMilli()
         var count = 0
         var skippedNewer = 0
+        var skippedMissing = 0
         contributors.forEach { contributor ->
             contributor.fullRebuild(scope).forEach { document ->
                 require(document.ref.scope == scope) { "backfill contributor 返回跨 scope 文档: " + contributor.type }
                 require(document.type == contributor.type) { "backfill contributor 返回类型不一致文档: " + contributor.type }
-                if (!searchIndex.upsertIfIndexNotUpdatedAfter(document, snapshotStartedAtEpochMs)) {
-                    skippedNewer++
+                val source = sources[contributor.type]
+                when (searchIndex.backfillDocument(document, snapshotStartedAtEpochMs) {
+                    if (source == null) document else source.projectSearchDocument(document.ref)
+                }) {
+                    RoomSearchIndex.BackfillWrite.APPLIED -> Unit
+                    RoomSearchIndex.BackfillWrite.NEWER_INDEX -> skippedNewer++
+                    RoomSearchIndex.BackfillWrite.MISSING_SOURCE -> skippedMissing++
                 }
                 count++
             }
@@ -54,6 +67,7 @@ class VaultSearchIndexBackfill(
         return SearchIndexBackfillReport(
             contributorDocumentCount = count,
             skippedNewerIndexCount = skippedNewer,
+            skippedMissingSourceCount = skippedMissing,
             rebuiltFts = rebuilt,
             integrity = integrity,
         )
