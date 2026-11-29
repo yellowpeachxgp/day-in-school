@@ -415,25 +415,30 @@ class RoomSearchIndexTest {
     }
 
     @Test
-    fun backfillGuardKeepsNewerConcurrentIndexWrite() = runBlocking {
-        val newer = document("course-guard", EntityType.COURSE, "离散数学", "新正文")
-        index.upsert(newer)
-        val newerTimestamp = index.query(scope, SearchQuery(scope, "离散")).hits.single().updatedAt
-        val stale = document("course-guard", EntityType.COURSE, "离散数学", "旧正文")
-        val contributor = object : SearchIndexContributor {
-            override val type: EntityType = EntityType.COURSE
-            override suspend fun fullRebuild(scope: SchoolAccountScope): Sequence<SearchDocument> = sequenceOf(stale)
+    fun backfillGuardKeepsConcurrentWritesAtOrAfterSnapshotStart() = runBlocking {
+        for (deltaMs in listOf(0L, 1L)) {
+            val snapshotStart = clockNow
+            val stale = document("course-guard", EntityType.COURSE, "离散数学", "旧正文")
+            val contributor = object : SearchIndexContributor {
+                override val type: EntityType = EntityType.COURSE
+
+                override suspend fun fullRebuild(scope: SchoolAccountScope): Sequence<SearchDocument> {
+                    clockNow = snapshotStart.plusMillis(deltaMs)
+                    index.upsert(stale.copy(body = "新正文 " + deltaMs))
+                    return sequenceOf(stale)
+                }
+            }
+
+            val report = VaultSearchIndexBackfill(
+                database = database,
+                searchIndex = index,
+                contributors = listOf(contributor),
+                clock = { snapshotStart }
+            ).backfill(scope)
+
+            assertEquals(1, report.skippedNewerIndexCount)
+            assertEquals("新正文 " + deltaMs, index.query(scope, SearchQuery(scope, "离散")).hits.single().document.body)
         }
-
-        val report = VaultSearchIndexBackfill(
-            database = database,
-            searchIndex = index,
-            contributors = listOf(contributor),
-            clock = { newerTimestamp.minusMillis(1L) }
-        ).backfill(scope)
-
-        assertEquals(1, report.skippedNewerIndexCount)
-        assertEquals("新正文", index.query(scope, SearchQuery(scope, "离散")).hits.single().document.body)
     }
 
     @Test

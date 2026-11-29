@@ -85,7 +85,8 @@ class RoomSearchIndex(
                 accountId = document.ref.scope.accountId.value,
                 profileId = document.ref.scope.profileId.value
             )
-            if (existing != null && existing.updatedAtEpochMs > snapshotStartedAtEpochMs) {
+            // 毫秒分辨率下 “== 快照起点” 也无法证明先于快照提交；保守跳过，下一轮回填再评估。
+            if (existing != null && existing.updatedAtEpochMs >= snapshotStartedAtEpochMs) {
                 return@withTransaction false
             }
             upsert(document)
