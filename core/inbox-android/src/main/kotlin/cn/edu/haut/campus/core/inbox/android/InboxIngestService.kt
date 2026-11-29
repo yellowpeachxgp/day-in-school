@@ -283,7 +283,7 @@ class InboxIngestService(
 
     private suspend fun buildParseContext(referenceDate: LocalDate, now: Instant): ParseContext? {
         parseContextOverride?.let { return it(referenceDate, now) }
-        val data = repository?.getDirectScheduleDataSnapshot() ?: return null
+        val data = repository?.timetableRepository?.getDirectScheduleDataSnapshot() ?: return null
         val term = data.term ?: return null
         val termContext = TermContext(
             termId = term.id,

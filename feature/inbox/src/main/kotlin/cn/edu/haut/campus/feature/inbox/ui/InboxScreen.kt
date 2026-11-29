@@ -279,6 +279,7 @@ private fun ProposalCard(proposal: InboxProposalUiModel, onAction: (InboxUiActio
                     PreviewFieldRow(
                         field = field,
                         editValue = proposal.editValues[field.key],
+                        enabled = !proposal.applying,
                         onEdit = { value -> onAction(InboxUiAction.UpdateEdit(proposal.proposalId, field.key, value)) }
                     )
                     Spacer(Modifier.height(6.dp))
@@ -298,11 +299,15 @@ private fun ProposalCard(proposal: InboxProposalUiModel, onAction: (InboxUiActio
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { onAction(InboxUiAction.ConfirmProposal(proposal.proposalId)) },
-                        enabled = proposal.applicable && !proposal.applying,
+                        onClick = { onAction(InboxUiAction.ConfirmProposal(proposal.proposalId, proposal.confirmation)) },
+                        enabled = proposal.applicable && !proposal.applying && !proposal.previewUpdating,
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text(if (proposal.applying) "应用中…" else "确认应用")
+                        Text(when {
+                            proposal.applying -> "应用中…"
+                            proposal.previewUpdating -> "更新预览中…"
+                            else -> "确认应用"
+                        })
                     }
                     OutlinedButton(
                         onClick = { onAction(InboxUiAction.IgnoreProposal(proposal.proposalId)) },
@@ -325,6 +330,7 @@ private fun ProposalCard(proposal: InboxProposalUiModel, onAction: (InboxUiActio
 private fun PreviewFieldRow(
     field: ApplyPreviewField,
     editValue: String?,
+    enabled: Boolean,
     onEdit: (String) -> Unit
 ) {
     Column {
@@ -350,6 +356,7 @@ private fun PreviewFieldRow(
             OutlinedTextField(
                 value = editValue ?: "",
                 onValueChange = onEdit,
+                enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("修正「" + field.label + "」，留空保持预览值") },
                 singleLine = true,

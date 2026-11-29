@@ -4,6 +4,7 @@ import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.DataProvenance
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
+import cn.edu.haut.campus.core.model.PeriodTime
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
@@ -54,28 +55,9 @@ class InboxApplyPlannerTest {
         "room" to Confidence.MEDIUM
     )
 
-    private class FakeLookup(private val byKey: Map<Pair<String, LocalDate>, InboxOccurrenceSnapshot>) : InboxOccurrenceLookup {
-        override suspend fun findOccurrence(courseRef: EntityRef, date: LocalDate): InboxOccurrenceSnapshot? =
-            byKey[courseRef.id to date]
-    }
-
-    private class FakeFingerprintLookup(
-        private val applied: Map<String, List<EntityRef>> = emptyMap()
-    ) : InboxAppliedFingerprintLookup {
-        override suspend fun findAppliedRefs(fingerprint: String, excludeProposalId: String?): List<EntityRef> =
-            applied[fingerprint] ?: emptyList()
-    }
-
-    private fun planner(
-        lookup: InboxOccurrenceLookup,
-        fingerprints: FakeFingerprintLookup = FakeFingerprintLookup()
-    ): InboxApplyPlanner {
-        val fingerprinter = InMemoryNoticeFingerprinter(scope)
-        return InboxApplyPlanner(
-            occurrenceLookup = lookup,
-            appliedFingerprintLookup = fingerprints,
-            fingerprintOf = { fingerprinter.fingerprint(it) }
-        )
+    private val targetPeriods = (1..12).associateWith { number ->
+        val start = LocalTime.of(8, 0).plusMinutes((number - 1) * 50L)
+        PeriodTime("period-$number", "test-table", number, start, start.plusMinutes(45))
     }
 
     @Test
@@ -87,9 +69,7 @@ class InboxApplyPlannerTest {
             confidence = confidence,
             sourceSpans = listOf(span)
         )
-        val planner = planner(FakeLookup(mapOf(("course-math" to LocalDate.of(2026, 11, 27)) to occurrence)))
-        val preview = planner.buildPreview(listOf(action))
-        val item = preview.items.single()
+        val item = InboxApplyPlanner.buildItem("test", action, occurrence, targetPeriods)
         assertEquals("单次停课", item.kindLabel)
         assertTrue(item.applicable)
         assertTrue(item.blockingIssues.isEmpty())
@@ -112,8 +92,7 @@ class InboxApplyPlannerTest {
             confidence = confidence,
             sourceSpans = listOf(span)
         )
-        val planner = planner(FakeLookup(mapOf(("course-math" to LocalDate.of(2026, 11, 27)) to occurrence)))
-        val item = planner.buildPreview(listOf(action)).items.single()
+        val item = InboxApplyPlanner.buildItem("test", action, occurrence, targetPeriods)
         assertEquals("单次调课", item.kindLabel)
         assertTrue(item.warnings.any { it.contains("沿用原节次") })
         val periodField = item.fields.first { it.key == "period" }
@@ -127,16 +106,36 @@ class InboxApplyPlannerTest {
     }
 
     @Test
-    fun rescheduleWithStartPeriodOnlyShiftsWholeSpan() {
-        val params = InboxApplyPlanner.resolveRescheduleParams(
-            change = OccurrenceChange.Reschedule(targetDate = LocalDate.of(2026, 11, 30), startPeriod = 7),
-            occurrence = occurrence
+    fun rescheduleUsesTargetDayClockAndBlocksMissingConversion() {
+        val action = ProposedAction.ModifyCourseOccurrence(
+            courseRef = mathRef,
+            date = occurrence.date,
+            change = OccurrenceChange.Reschedule(
+                targetDate = LocalDate.of(2026, 11, 30),
+                startTime = targetPeriods.getValue(7).startLocalTime,
+                endTime = targetPeriods.getValue(8).endLocalTime
+            ),
+            confidence = confidence,
+            sourceSpans = listOf(span)
         )
+        val item = InboxApplyPlanner.buildItem("test", action, occurrence, targetPeriods)
+        val params = checkNotNull(item.effectiveReschedule)
+        assertTrue(item.applicable)
         assertEquals(7, params.startPeriod)
         assertEquals(8, params.endPeriod)
-        assertFalse(params.periodInherited)
-        assertTrue(params.roomInherited)
         assertEquals("A101", params.room)
+        assertTrue(item.warnings.any { it.contains("转换为 第7-8节") })
+        assertEquals("13:00–14:35", item.fields.first { it.key == "time" }.after)
+
+        val invalid = InboxApplyPlanner.buildItem("test", action, occurrence, targetPeriods - 8)
+        assertFalse(invalid.applicable)
+        assertTrue(invalid.blockingIssues.single().contains("无法唯一对应"))
+
+        val edited = InboxActionEditor.applyEdits(action, mapOf("period" to "原节次"), zone)
+        val rebuilt = InboxApplyPlanner.buildItem("test", edited, occurrence, targetPeriods)
+        assertTrue(rebuilt.applicable)
+        assertEquals(3, rebuilt.effectiveReschedule?.startPeriod)
+        assertTrue(rebuilt.warnings.any { it.contains("沿用原节次") })
     }
 
     @Test
@@ -148,8 +147,7 @@ class InboxApplyPlannerTest {
             confidence = confidence,
             sourceSpans = listOf(span)
         )
-        val planner = planner(FakeLookup(emptyMap()))
-        val item = planner.buildPreview(listOf(action)).items.single()
+        val item = InboxApplyPlanner.buildItem("test", action)
         assertFalse(item.applicable)
         assertTrue(item.blockingIssues.single().contains("未能"))
         Unit
@@ -157,7 +155,6 @@ class InboxApplyPlannerTest {
 
     @Test
     fun duplicateAppliedFingerprintSurfacesWarning() = runBlocking {
-        val fingerprinter = InMemoryNoticeFingerprinter(scope)
         val action = ProposedAction.CreateTask(
             title = "提交实验报告",
             due = Instant.parse("2026-11-30T12:00:00Z"),
@@ -165,13 +162,8 @@ class InboxApplyPlannerTest {
             confidence = linkedMapOf("title" to Confidence.HIGH),
             sourceSpans = listOf(span)
         )
-        val fp = fingerprinter.fingerprint(action)
         val target = EntityRef(EntityType.PERSONAL_EVENT, "personal:inbox-existing", scope)
-        val planner = planner(
-            FakeLookup(emptyMap()),
-            FakeFingerprintLookup(mapOf(fp to listOf(target)))
-        )
-        val item = planner.buildPreview(listOf(action)).items.single()
+        val item = InboxApplyPlanner.buildItem("test", action, duplicates = listOf(target))
         assertTrue(item.warnings.any { it.contains("已应用") })
         assertEquals(listOf(target), item.duplicateAppliedRefs)
         Unit
@@ -203,8 +195,7 @@ class InboxApplyPlannerTest {
             confidence = linkedMapOf("title" to Confidence.HIGH, "date" to Confidence.MEDIUM),
             sourceSpans = listOf(span)
         )
-        val planner = planner(FakeLookup(emptyMap()))
-        val item = planner.buildPreview(listOf(action)).items.single()
+        val item = InboxApplyPlanner.buildItem("test", action)
         assertEquals("新建日程", item.kindLabel)
         assertEquals("学术讲座", item.fields.first { it.key == "title" }.after)
         assertTrue(item.fields.first { it.key == "start" }.after!!.contains("2026-11-30"))

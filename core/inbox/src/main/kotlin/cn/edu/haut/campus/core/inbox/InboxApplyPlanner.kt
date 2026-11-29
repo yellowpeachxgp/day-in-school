@@ -1,63 +1,64 @@
 package cn.edu.haut.campus.core.inbox
 
+import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
+import cn.edu.haut.campus.core.model.PeriodTime
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
-/** 调课提案在确认/应用时的有效参数。缺失字段默认沿用源节次，预览必须如实展示默认值来源。 */
+/** 课表实际写入的调课参数与目标日期作息。 */
 data class EffectiveRescheduleParams(
     val targetDate: LocalDate,
     val startPeriod: Int,
     val endPeriod: Int,
     val room: String,
-    val periodInherited: Boolean,
-    val roomInherited: Boolean
+    val startTime: LocalTime?,
+    val endTime: LocalTime?
 )
 
-/** 预览与应用共用的纯 JVM 规划器：同一份 diff 既驱动确认页展示，也在写入前复核。 */
-class InboxApplyPlanner(
-    private val occurrenceLookup: InboxOccurrenceLookup,
-    private val appliedFingerprintLookup: InboxAppliedFingerprintLookup,
-    private val fingerprintOf: (ProposedAction) -> String
-) {
-
-    suspend fun buildPreview(actions: List<ProposedAction>, proposalKeys: List<String>? = null): ApplyPreview {
-        val items = actions.mapIndexed { index, action ->
-            val key = proposalKeys?.getOrNull(index) ?: ("preview-" + index)
-            buildItem(key, action)
-        }
-        return ApplyPreview(items)
-    }
-
-    suspend fun buildItem(key: String, action: ProposedAction): ApplyPreviewItem {
-        val duplicates = runCatching {
-            appliedFingerprintLookup.findAppliedRefs(fingerprintOf(action), null)
-        }.getOrDefault(emptyList())
+/** 生成确认页的有效差异，调课写入直接使用这里计算的参数。 */
+object InboxApplyPlanner {
+    fun buildItem(
+        key: String,
+        action: ProposedAction,
+        occurrence: InboxOccurrenceSnapshot? = null,
+        targetPeriods: Map<Int, PeriodTime> = emptyMap(),
+        duplicates: List<EntityRef> = emptyList(),
+        courseIssue: String? = null
+    ): ApplyPreviewItem {
         val duplicateWarnings = if (duplicates.isNotEmpty()) {
-            listOf("相同内容的通知此前已应用过；确认后将收敛到已有记录，不重复创建")
+            listOf("此通知已应用。确认后会关联原记录")
         } else {
             emptyList()
         }
         return when (action) {
-            is ProposedAction.ModifyCourseOccurrence -> buildCourseChangeItem(key, action, duplicates, duplicateWarnings)
+            is ProposedAction.ModifyCourseOccurrence ->
+                buildCourseChangeItem(key, action, occurrence, targetPeriods, courseIssue, duplicates, duplicateWarnings)
             is ProposedAction.CreateEvent -> buildCreateEventItem(key, action, duplicates, duplicateWarnings)
             is ProposedAction.CreateTask -> buildCreateTaskItem(key, action, duplicates, duplicateWarnings)
             is ProposedAction.UpdateExisting -> buildUpdateExistingItem(key, action, duplicates, duplicateWarnings)
         }
     }
 
-    private suspend fun buildCourseChangeItem(
+    private fun buildCourseChangeItem(
         key: String,
         action: ProposedAction.ModifyCourseOccurrence,
-        duplicates: List<cn.edu.haut.campus.core.model.EntityRef>,
+        occurrence: InboxOccurrenceSnapshot?,
+        targetPeriods: Map<Int, PeriodTime>,
+        courseIssue: String?,
+        duplicates: List<EntityRef>,
         duplicateWarnings: List<String>
     ): ApplyPreviewItem {
-        val occurrence = occurrenceLookup.findOccurrence(action.courseRef, action.date)
         val blocking = ArrayList<String>()
         val warnings = ArrayList<String>(duplicateWarnings)
-        if (occurrence == null) {
-            blocking += "未能在当前课表找到 " + action.date + " 的该课程节次；请核对通知日期或学期"
+        if (duplicates.isEmpty()) {
+            if (courseIssue != null) blocking += courseIssue
+            if (occurrence == null && courseIssue == null) {
+                blocking += "未能在当前课表找到 " + action.date + " 的唯一课程实例，请核对原通知"
+            }
         }
+        var effectiveReschedule: EffectiveRescheduleParams? = null
         val courseLabel = occurrence?.courseName ?: action.courseRef.id
         val fields = ArrayList<ApplyPreviewField>()
         var title = courseLabel
@@ -80,7 +81,7 @@ class InboxApplyPlanner(
                     key = "reason",
                     label = "原因",
                     before = null,
-                    after = change.reason ?: "（通知未说明）",
+                    after = change.reason ?: "单次停课",
                     confidence = action.confidence["reason"],
                     editable = true
                 )
@@ -89,53 +90,26 @@ class InboxApplyPlanner(
                 kindLabel = "单次调课"
                 title = courseLabel + " " + action.date + " 调课"
                 if (occurrence != null) {
-                    val effective = resolveRescheduleParams(change, occurrence)
-                    if (effective.periodInherited) {
-                        warnings += "未识别调入节次，默认沿用原节次；可在确认前修正"
-                    }
-                    if (effective.roomInherited) {
-                        warnings += "未识别调入教室，默认沿用原教室；可在确认前修正"
-                    }
+                    val effective = resolveRescheduleParams(change, occurrence, targetPeriods, warnings, blocking)
+                    effectiveReschedule = effective
                     fields += ApplyPreviewField(
-                        key = "date",
-                        label = "日期",
-                        before = occurrence.date.toString(),
-                        after = effective.targetDate.toString(),
-                        confidence = action.confidence["targetDate"],
-                        editable = true
+                        "date", "日期", occurrence.date.toString(), change.targetDate.toString(),
+                        action.confidence["targetDate"], editable = true
                     )
                     fields += ApplyPreviewField(
-                        key = "period",
-                        label = "节次",
-                        before = occurrence.periodLabel,
-                        after = if (effective.startPeriod == effective.endPeriod) {
-                            "第" + effective.startPeriod + "节"
-                        } else {
-                            "第" + effective.startPeriod + "-" + effective.endPeriod + "节"
-                        },
-                        confidence = action.confidence["targetPeriod"],
-                        editable = true
-                    )
-                    val beforeTime = formatTimeRange(occurrence.startTime, occurrence.endTime)
-                    val afterTime = if (change.startTime != null && change.endTime != null) {
-                        formatTimeRange(change.startTime, change.endTime)
-                    } else {
-                        beforeTime
-                    }
-                    fields += ApplyPreviewField(
-                        key = "time",
-                        label = "时间",
-                        before = beforeTime,
-                        after = afterTime,
-                        confidence = action.confidence["targetTime"]
+                        "period", "节次", occurrence.periodLabel,
+                        effective?.let { periodLabel(it.startPeriod, it.endPeriod) } ?: "请选择节次",
+                        action.confidence["targetPeriod"], editable = true
                     )
                     fields += ApplyPreviewField(
-                        key = "room",
-                        label = "教室",
-                        before = occurrence.room.ifBlank { "（无）" },
-                        after = effective.room.ifBlank { "（无）" },
-                        confidence = action.confidence["room"],
-                        editable = true
+                        "time", "时间", formatTimeRange(occurrence.startTime, occurrence.endTime),
+                        formatTimeRange(effective?.startTime, effective?.endTime),
+                        action.confidence["targetTime"]
+                    )
+                    fields += ApplyPreviewField(
+                        "room", "教室", occurrence.room.ifBlank { "（无）" },
+                        (change.room ?: occurrence.room).ifBlank { "（无）" },
+                        action.confidence["room"], editable = true
                     )
                 }
             }
@@ -143,6 +117,7 @@ class InboxApplyPlanner(
                 kindLabel = "单次换教室"
                 title = courseLabel + " " + action.date + " 换教室"
                 if (occurrence != null) {
+                    if (occurrence.endPeriod > 12) blocking += "原节次超出课表可写范围"
                     fields += ApplyPreviewField(
                         key = "room",
                         label = "教室",
@@ -162,14 +137,15 @@ class InboxApplyPlanner(
             fields = fields,
             warnings = warnings,
             blockingIssues = blocking,
-            duplicateAppliedRefs = duplicates
+            duplicateAppliedRefs = duplicates,
+            effectiveReschedule = effectiveReschedule
         )
     }
 
     private fun buildCreateEventItem(
         key: String,
         action: ProposedAction.CreateEvent,
-        duplicates: List<cn.edu.haut.campus.core.model.EntityRef>,
+        duplicates: List<EntityRef>,
         duplicateWarnings: List<String>
     ): ApplyPreviewItem {
         val draft = action.draft
@@ -201,7 +177,7 @@ class InboxApplyPlanner(
     private fun buildCreateTaskItem(
         key: String,
         action: ProposedAction.CreateTask,
-        duplicates: List<cn.edu.haut.campus.core.model.EntityRef>,
+        duplicates: List<EntityRef>,
         duplicateWarnings: List<String>
     ): ApplyPreviewItem {
         val dueText = action.due?.toString() ?: "（无截止时间）"
@@ -235,7 +211,7 @@ class InboxApplyPlanner(
     private fun buildUpdateExistingItem(
         key: String,
         action: ProposedAction.UpdateExisting,
-        duplicates: List<cn.edu.haut.campus.core.model.EntityRef>,
+        duplicates: List<EntityRef>,
         duplicateWarnings: List<String>
     ): ApplyPreviewItem {
         val blocking = ArrayList<String>()
@@ -267,35 +243,65 @@ class InboxApplyPlanner(
         )
     }
 
-    companion object {
-        /** 调课有效参数的唯一出处：预览展示与写入执行必须使用同一结果，保证所见即所得。 */
-        fun resolveRescheduleParams(
-            change: OccurrenceChange.Reschedule,
-            occurrence: InboxOccurrenceSnapshot
-        ): EffectiveRescheduleParams {
-            val startPeriod = change.startPeriod ?: occurrence.startPeriod
-            val endPeriod = change.endPeriod ?: run {
-                if (change.startPeriod != null) {
-                    // 只识别出开始节次时，按源节次跨度平移，避免把多节连排压缩成单节。
-                    val span = occurrence.endPeriod - occurrence.startPeriod
-                    minOf(30, change.startPeriod + span)
-                } else {
-                    occurrence.endPeriod
-                }
+    private fun resolveRescheduleParams(
+        change: OccurrenceChange.Reschedule,
+        occurrence: InboxOccurrenceSnapshot,
+        targetPeriods: Map<Int, PeriodTime>,
+        warnings: MutableList<String>,
+        blocking: MutableList<String>
+    ): EffectiveRescheduleParams? {
+        val hasClock = change.startTime != null || change.endTime != null
+        val clockRange = if (hasClock) {
+            val rawTime = (change.startTime?.toString() ?: "未注明") + "–" + (change.endTime?.toString() ?: "未注明")
+            val match = targetPeriods.values.filter { it.startLocalTime == change.startTime }.flatMap { start ->
+                targetPeriods.values.filter { end ->
+                    end.endLocalTime == change.endTime &&
+                        (change.startPeriod == null || change.startPeriod == start.periodNo) &&
+                        (change.endPeriod == null || change.endPeriod == end.periodNo) &&
+                        validPeriodRange(start.periodNo, end.periodNo, targetPeriods)
+                }.map { end -> start.periodNo to end.periodNo }
+            }.singleOrNull()
+            if (match == null) {
+                blocking += "通知钟点 $rawTime 无法唯一对应目标日期的作息。请输入目标节次，或填写「原节次」。"
+                return null
             }
-            return EffectiveRescheduleParams(
-                targetDate = change.targetDate,
-                startPeriod = startPeriod,
-                endPeriod = maxOf(startPeriod, endPeriod),
-                room = change.room ?: occurrence.room,
-                periodInherited = change.startPeriod == null,
-                roomInherited = change.room == null
-            )
+            warnings += "通知钟点 $rawTime 按目标日期的作息转换为 " + periodLabel(match.first, match.second)
+            match
+        } else {
+            null
         }
-
-        private fun formatTimeRange(start: java.time.LocalTime?, end: java.time.LocalTime?): String {
-            if (start == null || end == null) return "（时间待确认）"
-            return start.toString() + "-" + end.toString()
+        val start = clockRange?.first ?: change.startPeriod ?: occurrence.startPeriod
+        val end = clockRange?.second ?: change.endPeriod ?: if (change.startPeriod == null) {
+            occurrence.endPeriod
+        } else {
+            start + occurrence.endPeriod - occurrence.startPeriod
         }
+        if (change.startPeriod != null && change.endPeriod == null && clockRange == null) {
+            warnings += "通知只提供开始节次，按原课程节数预览为 " + periodLabel(start, end)
+        }
+        val room = change.room ?: occurrence.room
+        if (clockRange == null && change.startPeriod == null) warnings += "调入沿用原节次，钟点按目标日作息显示"
+        if (change.room == null) warnings += "调入沿用原教室"
+        if (!validPeriodRange(start, end, targetPeriods)) {
+            blocking += "目标日作息不包含完整有效的节次范围，请重新选择调入节次"
+            return null
+        }
+        return EffectiveRescheduleParams(
+            change.targetDate, start, end, room,
+            targetPeriods.getValue(start).startLocalTime, targetPeriods.getValue(end).endLocalTime
+        )
     }
+
+    private fun validPeriodRange(start: Int, end: Int, periods: Map<Int, PeriodTime>): Boolean {
+        if (start !in 1..12 || end !in start..12) return false
+        val rows = (start..end).map { periods[it] ?: return false }
+        return rows.all { it.endLocalTime.isAfter(it.startLocalTime) } &&
+            rows.zipWithNext().all { (a, b) -> !b.startLocalTime.isBefore(a.endLocalTime) }
+    }
+
+    private fun periodLabel(start: Int, end: Int): String =
+        if (start == end) "第${start}节" else "第${start}-${end}节"
+
+    private fun formatTimeRange(start: LocalTime?, end: LocalTime?): String =
+        if (start == null || end == null) "（时间待确认）" else "$start–$end"
 }

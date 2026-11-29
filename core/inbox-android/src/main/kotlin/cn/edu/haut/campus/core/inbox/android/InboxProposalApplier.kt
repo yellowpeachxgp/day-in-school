@@ -1,16 +1,17 @@
 package cn.edu.haut.campus.core.inbox.android
 
 import cn.edu.haut.campus.core.database.CampusRepository
-import cn.edu.haut.campus.core.database.inboxEntityWritePort
-import cn.edu.haut.campus.core.inbox.ApplyPreview
 import cn.edu.haut.campus.core.inbox.ApplyPreviewItem
+import cn.edu.haut.campus.core.inbox.InboxActionEditor
 import cn.edu.haut.campus.core.inbox.InboxApplyPlanner
 import cn.edu.haut.campus.core.inbox.InboxProposalStatus
+import cn.edu.haut.campus.core.inbox.InboxItemStatus
 import cn.edu.haut.campus.core.inbox.NoticeFingerprintFactory
 import cn.edu.haut.campus.core.inbox.OccurrenceChange
-import cn.edu.haut.campus.core.inbox.ProposalApplier
 import cn.edu.haut.campus.core.inbox.ProposedAction
 import cn.edu.haut.campus.core.model.Actor
+import cn.edu.haut.campus.core.model.ClassOccurrence
+import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.SchoolAccountScope
@@ -20,6 +21,7 @@ import cn.edu.haut.campus.core.timeline.TimelineEventId
 import cn.edu.haut.campus.core.timeline.TimelineKind
 import cn.edu.haut.campus.core.vault.RoomPersonalEventStore
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 
 /** 单条候选应用结果；失败不抛出中断整批，错误文本只含类别不含通知内容。 */
 data class InboxApplyItemResult(
@@ -29,153 +31,188 @@ data class InboxApplyItemResult(
     val errorKind: String? = null
 )
 
-/**
- * 改课/日程/待办的应用执行器。硬性规则的执行侧：preview 的 diff 与 apply 的写入共用
- * 同一 InboxApplyPlanner 参数求解；写入全部走 Actor.INBOX 与 EntityWriter 审计链；
- * 指纹幂等收敛——相同提案此前已应用时引用既有目标，绝不重复创建。
- */
-class InboxProposalApplier(
+/** 只在详情页创建，绑定已持久化的候选版本、有效差异及选中的课程实例。 */
+class InboxConfirmation internal constructor(
+    internal val proposal: InboxProposalView,
+    internal val plan: InboxApplicationPlan
+) {
+    val preview: ApplyPreviewItem get() = plan.preview
+}
+
+internal data class InboxApplicationPlan(
+    val preview: ApplyPreviewItem,
+    val fingerprint: String,
+    val intentFingerprint: String,
+    val source: ClassOccurrence?,
+    val termId: String?
+)
+
+/** 将已展示的预览与当前 Profile、Room 事务及业务审计链绑定。 */
+class InboxProposalApplier internal constructor(
     private val repository: CampusRepository,
     private val store: RoomInboxStore,
     private val occurrenceResolver: InboxOccurrenceResolver,
     private val personalEventStore: RoomPersonalEventStore?,
     private val scope: SchoolAccountScope,
+    private val withCurrentSession: suspend (suspend () -> InboxApplyItemResult) -> InboxApplyItemResult?,
     private val clock: () -> Instant = Instant::now
-) : ProposalApplier {
-
-    private val fingerprintLookup = object : cn.edu.haut.campus.core.inbox.InboxAppliedFingerprintLookup {
-        override suspend fun findAppliedRefs(fingerprint: String, excludeProposalId: String?): List<EntityRef> =
-            store.getAppliedRefsByFingerprint(fingerprint, excludeProposalId)
-    }
-    private val planner = InboxApplyPlanner(
-        occurrenceLookup = occurrenceResolver,
-        appliedFingerprintLookup = fingerprintLookup,
-        fingerprintOf = { action -> NoticeFingerprintFactory.fingerprint(scope, action) }
-    )
-
-    override suspend fun preview(p: List<ProposedAction>): ApplyPreview = planner.buildPreview(p)
-
-    /** 确认页按候选 id 键控构建预览；UI 逐项展示/编辑后用同一 key 回写应用。 */
-    suspend fun previewForProposal(proposalId: String, action: ProposedAction): ApplyPreviewItem =
-        planner.buildItem(proposalId, action)
-
-    /** MASTER_PLAN 接口形状的动作级应用；生产路径应走 applyProposals 以同步候选状态。 */
-    override suspend fun apply(confirmed: ApplyPreview): List<EntityRef> {
-        val results = applyItems(confirmed.items, proposalIdByKey = emptyMap(), itemRef = null)
-        return results.flatMap { it.refs }
-    }
-
-    /**
-     * 候选级应用：逐条复核阻断条件 → 执行写入 → 更新候选状态与条目状态归约。
-     * 单条失败不影响其他候选；失败候选保持 PENDING 并在返回值标注 errorKind。
-     */
-    /**
-     * 候选级应用。调用方必须把 ApplyPreviewItem.key 设为候选 id（view.entity.id），
-     * 结果按同一 key 回写候选状态；单条失败不影响其他候选。
-     */
-    suspend fun applyProposals(
-        itemId: String,
-        selections: List<Pair<InboxProposalView, ApplyPreviewItem>>
-    ): List<InboxApplyItemResult> {
-        val itemRef = EntityRef(EntityType.INBOX_ITEM, itemId, scope)
-        selections.forEach { (view, item) ->
-            require(item.key == view.entity.id) { "预览项 key 必须是候选 id，否则无法回写状态" }
+) {
+    suspend fun previewForProposal(proposal: InboxProposalView, edits: Map<String, String>): InboxConfirmation {
+        val action = InboxActionEditor.applyEdits(proposal.action, edits, repository.timeZone)
+        return store.transaction {
+            check(store.getProposal(proposal.entity.id) == proposal && proposal.status == InboxProposalStatus.PENDING) {
+                "候选已变化，请查看最新预览"
+            }
+            InboxConfirmation(proposal, prepare(proposal.entity.id, action))
         }
-        val results = applyItems(selections.map { it.second }, emptyMap(), itemRef)
+    }
+
+    suspend fun applyConfirmed(confirmed: InboxConfirmation): InboxApplyItemResult {
+        val id = confirmed.proposal.entity.id
+        return try {
+            withCurrentSession { store.transaction { applyOne(confirmed) } }
+                ?: rejected(id, "session-changed")
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            rejected(id, error.javaClass.simpleName)
+        }
+    }
+
+    private suspend fun applyOne(confirmed: InboxConfirmation): InboxApplyItemResult {
+        val plan = confirmed.plan
+        val id = plan.preview.key
+        val proposal = store.getProposal(id)
+        val itemId = confirmed.proposal.entity.inboxItemId
+        val item = store.getItem(itemId)
+        if (proposal == null || proposal != confirmed.proposal || proposal.status != InboxProposalStatus.PENDING ||
+            item?.status != InboxItemStatus.PENDING.name
+        ) return rejected(id, "proposal-changed")
+        if (!plan.preview.applicable) return rejected(id, "blocking-issues")
+
+        // 同一业务结果的并发确认可以关联赢家的回执。发现回执后不会触发业务写入。
+        val previewedRefs = plan.preview.duplicateAppliedRefs
+        val existing = if (plan.source == null && plan.preview.action is ProposedAction.ModifyCourseOccurrence) {
+            store.getAppliedRefsByFingerprint(plan.intentFingerprint, matchIntent = true)
+        } else {
+            store.getAppliedRefsByFingerprint(plan.fingerprint)
+        }
+        if (existing.size > 1 || (previewedRefs.isNotEmpty() && existing != previewedRefs)) {
+            return rejected(id, "preview-changed")
+        }
+        val refs = existing.ifEmpty {
+            val current = prepare(id, plan.preview.action)
+            if (current != plan) return rejected(id, "preview-changed")
+            val itemRef = EntityRef(EntityType.INBOX_ITEM, itemId, scope)
+            when (val action = plan.preview.action) {
+                is ProposedAction.ModifyCourseOccurrence -> listOf(applyCourseChange(action, current))
+                is ProposedAction.CreateEvent -> listOf(applyCreateEvent(action, itemRef, plan.fingerprint))
+                is ProposedAction.CreateTask -> listOf(applyCreateTask(action, itemRef, plan.fingerprint))
+                is ProposedAction.UpdateExisting -> error("尚无可应用的更新")
+            }
+        }
         val now = clock()
-        results.forEach { result ->
-            if (result.applied) {
-                store.markProposalOutcome(result.key, InboxProposalStatus.APPLIED, result.refs, now)
-            }
-        }
+        store.markApplied(id, plan.fingerprint, plan.intentFingerprint, refs, now)
         store.recomputeItemStatus(itemId, now)
-        return results
+        return InboxApplyItemResult(id, applied = true, refs = refs)
     }
 
-    private suspend fun applyItems(
-        items: List<ApplyPreviewItem>,
-        proposalIdByKey: Map<String, String>,
-        itemRef: EntityRef?
-    ): List<InboxApplyItemResult> {
-        return items.map { item ->
-            if (!item.applicable) {
-                return@map InboxApplyItemResult(item.key, applied = false, refs = emptyList(), errorKind = "blocking-issues")
+    private suspend fun prepare(id: String, action: ProposedAction): InboxApplicationPlan {
+        val intent = NoticeFingerprintFactory.fingerprint(scope, action)
+        val selection = (action as? ProposedAction.ModifyCourseOccurrence)?.let { occurrenceResolver.resolve(it) }
+        val source = selection?.occurrence
+        val base = InboxApplyPlanner.buildItem(
+            id, action, selection?.snapshot(), selection?.periods.orEmpty(), courseIssue = selection?.issue
+        )
+        val effective = base.effectiveReschedule
+        val normalized = if (action is ProposedAction.ModifyCourseOccurrence && effective != null) {
+            action.copy(change = OccurrenceChange.Reschedule(
+                effective.targetDate, startPeriod = effective.startPeriod, endPeriod = effective.endPeriod,
+                room = effective.room.takeIf { it.isNotBlank() }
+            ))
+        } else {
+            action
+        }
+        val fingerprint = if (source == null) intent else {
+            val actionFingerprint = NoticeFingerprintFactory.fingerprint(scope, normalized)
+            Digests.sha256Hex(actionFingerprint + "\n" + selection?.termId + "\n" + source.occurrenceId)
+        }
+        val duplicates = when {
+            action !is ProposedAction.ModifyCourseOccurrence -> store.getAppliedRefsByFingerprint(fingerprint)
+            source != null -> store.getAppliedRefsByFingerprint(fingerprint, allowLegacy = false)
+            selection?.issue == null -> store.getAppliedRefsByFingerprint(intent, matchIntent = true)
+            else -> emptyList()
+        }
+        val preview = if (duplicates.size == 1 && (base.applicable || source == null)) {
+            InboxApplyPlanner.buildItem(
+                id, action, selection?.snapshot(), selection?.periods.orEmpty(), duplicates
+            )
+        } else if (duplicates.size > 1) {
+            base.copy(blockingIssues = base.blockingIssues + "重复通知对应多个原记录，请核对")
+        } else if (effective != null && selection?.otherTargetOccurrences.orEmpty().any {
+                it.startPeriod <= effective.endPeriod && it.endPeriod >= effective.startPeriod
             }
-            runCatching {
-                applyOne(item, proposalIdByKey[item.key], itemRef)
-            }.getOrElse { error ->
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                InboxApplyItemResult(item.key, applied = false, refs = emptyList(), errorKind = error.javaClass.simpleName)
-            }
+        ) {
+            base.copy(blockingIssues = base.blockingIssues + "目标节次已有同一课程，请核对调入安排")
+        } else {
+            base
         }
+        return InboxApplicationPlan(preview, fingerprint, intent, source, selection?.termId)
     }
 
-    private suspend fun applyOne(item: ApplyPreviewItem, proposalId: String?, itemRef: EntityRef?): InboxApplyItemResult {
-        val action = item.action
-        val fingerprint = NoticeFingerprintFactory.fingerprint(scope, action)
-        // 指纹幂等收敛：相同提案此前已应用（含其他条目），直接引用既有目标，不重复创建。
-        val existing = store.getAppliedRefsByFingerprint(fingerprint, excludeProposalId = proposalId)
-        if (existing.isNotEmpty()) {
-            return InboxApplyItemResult(item.key, applied = true, refs = existing)
-        }
-        val refs = when (action) {
-            is ProposedAction.ModifyCourseOccurrence -> applyCourseChange(action)
-            is ProposedAction.CreateEvent -> listOf(applyCreateEvent(action, itemRef))
-            is ProposedAction.CreateTask -> listOf(applyCreateTask(action, itemRef, fingerprint))
-            is ProposedAction.UpdateExisting -> listOf(applyUpdateExisting(action))
-        }
-        return InboxApplyItemResult(item.key, applied = refs.isNotEmpty(), refs = refs)
-    }
-
-    private suspend fun applyCourseChange(action: ProposedAction.ModifyCourseOccurrence): List<EntityRef> {
-        val resolved = occurrenceResolver.resolveClassOccurrence(action.courseRef.id, action.date)
-            ?: throw IllegalStateException("occurrence-missing")
-        val (occurrence, termId) = resolved
-        when (val change = action.change) {
+    private suspend fun applyCourseChange(
+        action: ProposedAction.ModifyCourseOccurrence,
+        plan: InboxApplicationPlan
+    ): EntityRef {
+        val occurrence = checkNotNull(plan.source)
+        val termId = checkNotNull(plan.termId)
+        val timetable = repository.timetableRepository
+        val appliedId = when (val change = action.change) {
             is OccurrenceChange.Cancel -> {
-                repository.timetableRepository.cancelClassOccurrenceOnDate(
-                    occ = occurrence,
-                    termId = termId,
-                    reason = change.reason ?: "单次停课",
-                    actor = Actor.INBOX,
-                    actorDetail = "inbox-notice-cancel"
+                timetable.cancelClassOccurrenceOnDate(
+                    occurrence, termId, change.reason ?: "单次停课", Actor.INBOX, "inbox-notice-cancel"
                 )
+                check(occurrenceResolver.activeOn(occurrenceResolver.read(), occurrence.date)
+                    .none { it.occurrenceId == occurrence.occurrenceId }) { "课表未确认停课结果" }
+                occurrence.occurrenceId
             }
             is OccurrenceChange.Reschedule -> {
-                val snapshot = occurrenceResolver.findOccurrence(action.courseRef, action.date)
-                    ?: throw IllegalStateException("occurrence-missing")
-                val effective = InboxApplyPlanner.resolveRescheduleParams(change, snapshot)
-                repository.timetableRepository.rescheduleSingleOccurrenceCrossDate(
-                    occ = occurrence,
-                    termId = termId,
-                    targetDate = effective.targetDate,
-                    newStartPeriod = effective.startPeriod,
-                    newEndPeriod = effective.endPeriod,
-                    newRoom = effective.room,
-                    reason = null,
-                    actor = Actor.INBOX,
-                    actorDetail = "inbox-notice-reschedule"
+                val effective = checkNotNull(plan.preview.effectiveReschedule)
+                timetable.rescheduleSingleOccurrenceCrossDate(
+                    occurrence, termId, effective.targetDate, effective.startPeriod, effective.endPeriod,
+                    effective.room, actor = Actor.INBOX, actorDetail = "inbox-notice-reschedule"
                 )
+                val updated = occurrenceResolver.read()
+                check(occurrenceResolver.activeOn(updated, occurrence.date)
+                    .none { it.occurrenceId == occurrence.occurrenceId }) { "课表仍保留原实例" }
+                occurrenceResolver.activeOn(updated, effective.targetDate).single {
+                    it.courseId == occurrence.courseId && it.startPeriod == effective.startPeriod &&
+                        it.endPeriod == effective.endPeriod && it.rawRoom == effective.room &&
+                        it.startTime == effective.startTime && it.endTime == effective.endTime
+                }.occurrenceId
             }
             is OccurrenceChange.ChangeRoom -> {
-                repository.timetableRepository.saveSingleDayOccurrenceEdit(
-                    occ = occurrence,
-                    termId = termId,
-                    newStartPeriod = occurrence.startPeriod,
-                    newEndPeriod = occurrence.endPeriod,
-                    newRoom = change.room,
-                    reason = "单次换教室",
-                    actor = Actor.INBOX,
-                    actorDetail = "inbox-notice-change-room"
+                timetable.saveSingleDayOccurrenceEdit(
+                    occurrence, termId, occurrence.startPeriod, occurrence.endPeriod, change.room,
+                    "单次换教室", Actor.INBOX, "inbox-notice-change-room"
                 )
+                occurrenceResolver.activeOn(occurrenceResolver.read(), occurrence.date).single {
+                    it.occurrenceId == occurrence.occurrenceId && it.rawRoom == change.room
+                }.occurrenceId
             }
         }
-        return listOf(EntityRef(EntityType.COURSE_OCCURRENCE, occurrence.occurrenceId, scope))
+        return EntityRef(EntityType.COURSE_OCCURRENCE, appliedId, scope)
     }
 
-    private suspend fun applyCreateEvent(action: ProposedAction.CreateEvent, itemRef: EntityRef?): EntityRef {
-        val store = personalEventStore ?: throw IllegalStateException("personal-event-store-missing")
-        val fingerprint = NoticeFingerprintFactory.fingerprint(scope, action)
+    private fun rejected(id: String, kind: String) =
+        InboxApplyItemResult(id, applied = false, refs = emptyList(), errorKind = kind)
+
+    private suspend fun applyCreateEvent(
+        action: ProposedAction.CreateEvent,
+        itemRef: EntityRef,
+        fingerprint: String
+    ): EntityRef {
+        val store = checkNotNull(personalEventStore) { "个人日程存储未就绪" }
         val stableId = TimelineEventId(PersonalEventDraft.PERSONAL_TIMELINE_SOURCE + ":inbox-" + fingerprint.substring(0, 32))
         val draft = action.draft.copy(
             id = action.draft.id ?: stableId,
@@ -227,11 +264,4 @@ class InboxProposalApplier(
         return EntityRef(EntityType.PERSONAL_EVENT, written.value, scope)
     }
 
-    /**
-     * 切片二没有任何解析器会产生 UpdateExisting；预览层已将其标记为不可应用。
-     * 即使上层绕过预览直接调用，也在这里 fail-closed，绝不静默改写已有事项。
-     */
-    private suspend fun applyUpdateExisting(action: ProposedAction.UpdateExisting): EntityRef {
-        throw IllegalStateException("update-existing-unsupported")
-    }
 }

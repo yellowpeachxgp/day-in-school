@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.inbox.android
 
+import androidx.room.withTransaction
 import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.database.InboxItemEntity
 import cn.edu.haut.campus.core.database.InboxProposalEntity
@@ -76,26 +77,72 @@ class RoomInboxStore(
         pending.forEach { dao.deleteProposalById(it.id) }
     }
 
-    suspend fun getAppliedRefsByFingerprint(fingerprint: String, excludeProposalId: String?): List<EntityRef> {
-        val rows = dao.getProposalsByFingerprint(fingerprint)
-            .filter { it.inScope() && it.status == InboxProposalStatus.APPLIED.name && it.id != excludeProposalId }
-        return rows.flatMap { decodeAppliedRefs(it.appliedRefsJson) }
+    internal suspend fun <T> transaction(block: suspend () -> T): T = database.withTransaction(block)
+
+    internal suspend fun getProposal(proposalId: String): InboxProposalView? =
+        dao.getProposal(proposalId)?.takeIf { it.inScope() }?.let(::decodeProposal)
+
+    /** 已应用指纹放在回执中，保留原解析指纹与同一条目内的唯一索引。 */
+    internal suspend fun getAppliedRefsByFingerprint(
+        fingerprint: String,
+        matchIntent: Boolean = false,
+        allowLegacy: Boolean = true
+    ): List<EntityRef> {
+        val key = if (matchIntent) "intentFingerprint" else "fingerprint"
+        val marker = "\"$key\":\"$fingerprint\""
+        return dao.getAppliedByFingerprint(scope.profileId.value, fingerprint, marker)
+            .filter { it.inScope() }
+            .flatMap { row ->
+                val receipt = row.appliedRefsJson?.let { Json.parse(it) }
+                val storedFingerprint = receipt?.str(key)
+                if (storedFingerprint == fingerprint ||
+                    (allowLegacy && receipt?.asArrOrNull != null && row.fingerprint == fingerprint)
+                ) {
+                    decodeAppliedRefs(row.appliedRefsJson)
+                } else {
+                    emptyList()
+                }
+            }
+            .filter { it.scope == scope }
+            .distinct()
     }
 
-    suspend fun markProposalOutcome(
+    internal suspend fun markApplied(
         proposalId: String,
-        status: InboxProposalStatus,
-        appliedRefs: List<EntityRef>?,
+        fingerprint: String,
+        intentFingerprint: String,
+        refs: List<EntityRef>,
         now: Instant
     ) {
-        val refsJson = appliedRefs?.let { encodeAppliedRefs(it) }
-        dao.updateProposalOutcome(
-            proposalId = proposalId,
-            status = status.name,
-            appliedRefsJson = refsJson,
-            appliedAtEpochMs = if (status == InboxProposalStatus.APPLIED) now.toEpochMilli() else null,
-            updatedAtEpochMs = now.toEpochMilli()
-        )
+        require(refs.isNotEmpty() && refs.all { it.scope == scope }) { "应用回执必须指向本身份的记录" }
+        val receipt = Json.canonical(JsonValue.Obj(mapOf(
+            "fingerprint" to JsonValue.Str(fingerprint),
+            "intentFingerprint" to JsonValue.Str(intentFingerprint),
+            "refs" to JsonValue.Arr(refs.map(InboxActionJsonCodec::encodeEntityRef))
+        )))
+        check(dao.updateProposalOutcome(
+            proposalId, InboxProposalStatus.APPLIED.name, receipt, now.toEpochMilli(), now.toEpochMilli()
+        ) == 1) { "候选已发生变化" }
+    }
+
+    suspend fun ignoreProposal(itemId: String, proposalId: String, now: Instant) = transaction {
+        val proposal = getProposal(proposalId)
+        if (proposal?.entity?.inboxItemId != itemId) return@transaction
+        dao.updateProposalOutcome(proposalId, InboxProposalStatus.IGNORED.name, null, null, now.toEpochMilli())
+        recomputeItemStatus(itemId, now)
+    }
+
+    suspend fun ignoreItem(itemId: String, now: Instant) = transaction {
+        val item = getItem(itemId) ?: return@transaction
+        val proposals = getProposals(itemId)
+        proposals.filter { it.status == InboxProposalStatus.PENDING }.forEach {
+            dao.updateProposalOutcome(it.entity.id, InboxProposalStatus.IGNORED.name, null, null, now.toEpochMilli())
+        }
+        if (proposals.any { it.status == InboxProposalStatus.APPLIED }) {
+            recomputeItemStatus(itemId, now)
+        } else {
+            updateItemStatus(itemId, InboxItemStatus.IGNORED, item.parserError, now)
+        }
     }
 
     /** 按全部候选当前状态归约条目稳定态；APPLIED/IGNORED 终态条目可因剩余候选继续推进。 */
@@ -136,14 +183,12 @@ class RoomInboxStore(
             scopeCampusId == scope.campusId?.value
 
     companion object {
-        fun encodeAppliedRefs(refs: List<EntityRef>): String {
-            return Json.canonical(JsonValue.Arr(refs.map { InboxActionJsonCodec.encodeEntityRef(it) }))
-        }
-
         fun decodeAppliedRefs(json: String?): List<EntityRef> {
             if (json.isNullOrBlank()) return emptyList()
             return runCatching {
-                Json.parse(json).asArrOrNull?.items?.map { InboxActionJsonCodec.decodeEntityRef(it) } ?: emptyList()
+                val value = Json.parse(json)
+                val refs = value.asArrOrNull ?: value.asObjOrNull?.fields?.get("refs")?.asArrOrNull
+                refs?.items?.map(InboxActionJsonCodec::decodeEntityRef).orEmpty()
             }.getOrDefault(emptyList())
         }
     }

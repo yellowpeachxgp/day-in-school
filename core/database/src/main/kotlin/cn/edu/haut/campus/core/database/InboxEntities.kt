@@ -127,7 +127,18 @@ interface InboxDao {
     @Query("SELECT * FROM inbox_proposals WHERE fingerprint = :fingerprint ORDER BY updatedAtEpochMs DESC, id ASC")
     suspend fun getProposalsByFingerprint(fingerprint: String): List<InboxProposalEntity>
 
-    @Query("UPDATE inbox_proposals SET status = :status, appliedRefsJson = :appliedRefsJson, appliedAtEpochMs = :appliedAtEpochMs, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :proposalId")
+    @Query("""
+        SELECT * FROM inbox_proposals
+        WHERE status = 'APPLIED' AND scopeProfileId = :profileId
+            AND (fingerprint = :fingerprint OR instr(appliedRefsJson, :receiptMarker) > 0)
+    """)
+    suspend fun getAppliedByFingerprint(
+        profileId: String,
+        fingerprint: String,
+        receiptMarker: String
+    ): List<InboxProposalEntity>
+
+    @Query("UPDATE inbox_proposals SET status = :status, appliedRefsJson = :appliedRefsJson, appliedAtEpochMs = :appliedAtEpochMs, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :proposalId AND status = 'PENDING'")
     suspend fun updateProposalOutcome(
         proposalId: String,
         status: String,

@@ -3,8 +3,8 @@ package cn.edu.haut.campus.feature.inbox
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import cn.edu.haut.campus.core.inbox.InboxActionEditor
 import cn.edu.haut.campus.core.inbox.InboxProposalStatus
+import cn.edu.haut.campus.core.inbox.android.InboxConfirmation
 import cn.edu.haut.campus.core.inbox.android.InboxIngestOutcome
 import cn.edu.haut.campus.core.inbox.android.InboxIngestService
 import cn.edu.haut.campus.core.inbox.android.InboxProposalView
@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -44,6 +46,7 @@ class InboxViewModel(
     private var itemsJob: Job? = null
     private var detailJob: Job? = null
     private var proposalsJob: Job? = null
+    private val edits = MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
     private val dateTimeLabel = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 
     init {
@@ -107,7 +110,7 @@ class InboxViewModel(
             is InboxUiAction.UpdateReferenceDateEdit -> updateReferenceDateEdit(action.text)
             InboxUiAction.ReparseWithReferenceDate -> reparse()
             is InboxUiAction.UpdateEdit -> updateEdit(action.proposalId, action.fieldKey, action.value)
-            is InboxUiAction.ConfirmProposal -> confirm(action.proposalId)
+            is InboxUiAction.ConfirmProposal -> confirm(action.proposalId, action.confirmation)
             is InboxUiAction.IgnoreProposal -> ignoreProposal(action.proposalId)
             InboxUiAction.IgnoreItem -> ignoreItem()
         }
@@ -125,6 +128,8 @@ class InboxViewModel(
 
     private fun openItem(itemId: String) {
         detailJob?.cancel()
+        proposalsJob?.cancel()
+        edits.value = emptyMap()
         mutableState.update {
             it.copy(
                 detail = InboxDetailUiModel(
@@ -166,57 +171,57 @@ class InboxViewModel(
         }
     }
 
-    /** 候选流驱动详情页；PENDING 候选每次进入都重建预览 diff，保证 diff 反映最新课表。 */
     private fun observeProposals(itemId: String) {
         proposalsJob?.cancel()
         proposalsJob = viewModelScope.launch {
-            store.observeProposals(itemId).collect { views ->
-                val models = views.map { view -> toUiModel(view) }
-                mutableState.update { state ->
-                    state.detail?.takeIf { it.itemId == itemId }?.let { detail ->
-                        // 保留用户正在输入的修正值，不能被流刷新冲掉。
+            combine(store.observeProposals(itemId), edits) { views, edits -> views to edits }
+                .collectLatest { (views, input) ->
+                    val models = views.map { toUiModel(it, input[it.entity.id].orEmpty()) }
+                    if (edits.value != input) return@collectLatest
+                    mutableState.update { state ->
+                        val detail = state.detail?.takeIf { it.itemId == itemId } ?: return@update state
                         val merged = models.map { model ->
-                            val existing = detail.proposals.firstOrNull { it.proposalId == model.proposalId }
-                            if (existing != null && existing.editValues.isNotEmpty() && model.pending) {
-                                model.copy(editValues = existing.editValues)
-                            } else {
-                                model
-                            }
+                            val previous = detail.proposals.firstOrNull { it.proposalId == model.proposalId }
+                            model.copy(applying = model.pending && previous?.applying == true)
                         }
                         state.copy(detail = detail.copy(proposals = merged))
-                    } ?: state
+                    }
                 }
-            }
         }
     }
 
-    private suspend fun toUiModel(view: InboxProposalView): InboxProposalUiModel {
-        if (view.status != InboxProposalStatus.PENDING) {
-            return InboxProposalUiModel(
-                proposalId = view.entity.id,
-                kindLabel = kindLabelOf(view),
-                title = titleOf(view),
-                statusName = view.status.name,
-                fields = emptyList(),
-                warnings = emptyList(),
-                blockingIssues = emptyList(),
-                duplicateNotice = false,
-                editValues = emptyMap()
-            )
+    private suspend fun toUiModel(view: InboxProposalView, editValues: Map<String, String>): InboxProposalUiModel {
+        val pending = view.status == InboxProposalStatus.PENDING
+        var issue: String? = null
+        val confirmation = if (pending) try {
+            runtime.applier.previewForProposal(view, editValues)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: IllegalArgumentException) {
+            issue = error.message ?: "请核对修正内容"
+            null
+        } catch (_: Exception) {
+            issue = "预览已变化，请重新打开候选"
+            null
+        } else null
+        val preview = confirmation?.preview
+        val fields = preview?.fields ?: if (pending && editValues.isNotEmpty()) {
+            mutableState.value.detail?.proposals?.firstOrNull { it.proposalId == view.entity.id }
+                ?.fields?.map { it.copy(after = "（待修正）") }.orEmpty()
+        } else {
+            emptyList()
         }
-        val preview = runCatching {
-            runtime.applier.previewForProposal(view.entity.id, view.action)
-        }.getOrNull()
         return InboxProposalUiModel(
             proposalId = view.entity.id,
             kindLabel = preview?.kindLabel ?: kindLabelOf(view),
             title = preview?.title ?: titleOf(view),
             statusName = view.status.name,
-            fields = preview?.fields ?: emptyList(),
-            warnings = preview?.warnings ?: emptyList(),
-            blockingIssues = preview?.blockingIssues ?: listOf("预览构建失败，已阻止应用"),
+            fields = fields,
+            warnings = preview?.warnings.orEmpty(),
+            blockingIssues = preview?.blockingIssues ?: listOfNotNull(issue),
             duplicateNotice = preview?.duplicateAppliedRefs?.isNotEmpty() == true,
-            editValues = emptyMap()
+            editValues = editValues,
+            confirmation = confirmation
         )
     }
 
@@ -261,76 +266,51 @@ class InboxViewModel(
     }
 
     private fun updateEdit(proposalId: String, fieldKey: String, value: String) {
-        mutableState.update { state ->
-            state.detail?.let { detail ->
-                val proposals = detail.proposals.map { model ->
-                    if (model.proposalId == proposalId) {
-                        model.copy(editValues = model.editValues + (fieldKey to value.take(200)))
-                    } else {
-                        model
+        val detail = mutableState.value.detail ?: return
+        val model = detail.proposals.firstOrNull { it.proposalId == proposalId } ?: return
+        val input = value.take(200)
+        if (model.applying || model.editValues[fieldKey] == input) return
+        val updated = model.editValues + (fieldKey to input)
+        updateProposal(proposalId) {
+            it.copy(editValues = updated, confirmation = null, previewUpdating = true, applyError = null)
+        }
+        edits.value = edits.value + (proposalId to updated)
+    }
+
+    private fun confirm(proposalId: String, confirmation: InboxConfirmation?) {
+        val detail = mutableState.value.detail ?: return
+        val model = detail.proposals.firstOrNull { it.proposalId == proposalId } ?: return
+        if (confirmation == null || model.confirmation !== confirmation ||
+            !model.pending || !model.applicable || model.applying || detail.reparseInFlight
+        ) return
+        updateProposal(proposalId) { it.copy(applying = true, applyError = null) }
+        viewModelScope.launch {
+            val result = runtime.applier.applyConfirmed(confirmation)
+            if (result.applied) {
+                mutableState.update { it.copy(message = "已应用到课表或日程") }
+                finishApplying(proposalId, null)
+            } else {
+                val message = when (result.errorKind) {
+                    "preview-changed", "proposal-changed" -> "资料已变化，请核对重新生成的预览"
+                    "session-changed" -> "身份已切换，本次确认已取消"
+                    else -> "应用失败，请核对候选后重试"
+                }
+                finishApplying(proposalId, message)
+                if (result.errorKind == "preview-changed" || result.errorKind == "proposal-changed") {
+                    if (mutableState.value.detail?.itemId == detail.itemId) {
+                        updateProposal(proposalId) { it.copy(confirmation = null, previewUpdating = true) }
+                        observeProposals(detail.itemId)
                     }
                 }
-                state.copy(detail = detail.copy(proposals = proposals))
-            } ?: state
+            }
         }
     }
 
-    /** 硬性规则执行点：逐字段修正 → 重新校验预览 → 用户确认后才写入；阻断项绝不应用。 */
-    private fun confirm(proposalId: String) {
-        val detail = mutableState.value.detail ?: return
-        val model = detail.proposals.firstOrNull { it.proposalId == proposalId } ?: return
-        if (!model.pending || model.applying) return
+    private fun updateProposal(proposalId: String, transform: (InboxProposalUiModel) -> InboxProposalUiModel) {
         mutableState.update { state ->
-            state.detail?.let { d ->
-                state.copy(
-                    detail = d.copy(
-                        proposals = d.proposals.map {
-                            if (it.proposalId == proposalId) it.copy(applying = true, applyError = null) else it
-                        }
-                    )
-                )
-            } ?: state
-        }
-        viewModelScope.launch {
-            val view = store.getProposals(detail.itemId).firstOrNull { it.entity.id == proposalId }
-            if (view == null) {
-                finishApplying(proposalId, "候选不存在或状态已变化")
-                return@launch
-            }
-            // 1) 逐字段修正重建动作
-            val edited = try {
-                InboxActionEditor.applyEdits(view.action, model.editValues, runtime.zone())
-            } catch (error: IllegalArgumentException) {
-                finishApplying(proposalId, error.message ?: "修正内容无法解析")
-                return@launch
-            }
-            // 2) 用修正后动作重建预览并复核阻断条件
-            val preview = runCatching {
-                runtime.applier.previewForProposal(proposalId, edited)
-            }.getOrNull()
-            if (preview == null) {
-                finishApplying(proposalId, "预览构建失败，已阻止应用")
-                return@launch
-            }
-            if (!preview.applicable) {
-                finishApplying(proposalId, preview.blockingIssues.firstOrNull() ?: "存在阻断问题")
-                return@launch
-            }
-            // 3) 确认应用
-            val results = runCatching {
-                runtime.applier.applyProposals(detail.itemId, listOf(view to preview))
-            }.getOrElse { error ->
-                if (error is CancellationException) throw error
-                finishApplying(proposalId, "应用失败：" + error.javaClass.simpleName)
-                return@launch
-            }
-            val result = results.firstOrNull()
-            if (result != null && result.applied) {
-                mutableState.update { it.copy(message = "已应用到课表/日程") }
-                finishApplying(proposalId, null)
-            } else {
-                finishApplying(proposalId, "应用未完成：" + (result?.errorKind ?: "未知原因"))
-            }
+            val detail = state.detail ?: return@update state
+            val proposals = detail.proposals.map { if (it.proposalId == proposalId) transform(it) else it }
+            state.copy(detail = detail.copy(proposals = proposals))
         }
     }
 
@@ -352,8 +332,7 @@ class InboxViewModel(
     private fun ignoreProposal(proposalId: String) {
         val detail = mutableState.value.detail ?: return
         viewModelScope.launch {
-            store.markProposalOutcome(proposalId, InboxProposalStatus.IGNORED, null, Instant.now())
-            store.recomputeItemStatus(detail.itemId, Instant.now())
+            runtime.withCurrentSession { store.ignoreProposal(detail.itemId, proposalId, Instant.now()) } ?: return@launch
             mutableState.update { it.copy(message = "已忽略该候选") }
         }
     }
@@ -361,10 +340,7 @@ class InboxViewModel(
     private fun ignoreItem() {
         val detail = mutableState.value.detail ?: return
         viewModelScope.launch {
-            val pending = store.getProposals(detail.itemId).filter { it.status == InboxProposalStatus.PENDING }
-            val now = Instant.now()
-            pending.forEach { store.markProposalOutcome(it.entity.id, InboxProposalStatus.IGNORED, null, now) }
-            store.updateItemStatus(detail.itemId, cn.edu.haut.campus.core.inbox.InboxItemStatus.IGNORED, null, now)
+            runtime.withCurrentSession { store.ignoreItem(detail.itemId, Instant.now()) } ?: return@launch
             mutableState.update { it.copy(message = "整条通知已忽略") }
             backToList()
         }

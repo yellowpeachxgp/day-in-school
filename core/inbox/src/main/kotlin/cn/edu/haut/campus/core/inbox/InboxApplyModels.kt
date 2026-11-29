@@ -58,19 +58,6 @@ data class InboxOccurrenceSnapshot(
         }
 }
 
-/** 预览/应用规划查找课程节次的端口；Android 实现按当前课表投影解析。 */
-interface InboxOccurrenceLookup {
-    suspend fun findOccurrence(courseRef: EntityRef, date: LocalDate): InboxOccurrenceSnapshot?
-}
-
-/**
- * 指纹级重复应用检测端口。返回已应用候选的写入引用；
- * 用于预览提示与_apply 时的幂等收敛，绝不静默创建第二份相同日程。
- */
-interface InboxAppliedFingerprintLookup {
-    suspend fun findAppliedRefs(fingerprint: String, excludeProposalId: String?): List<EntityRef>
-}
-
 /** 预览中的一行字段 diff。before/after 都是面向用户的展示文本；缺失用 null 表示。 */
 data class ApplyPreviewField(
     val key: String,
@@ -100,7 +87,8 @@ data class ApplyPreviewItem(
     val fields: List<ApplyPreviewField>,
     val warnings: List<String> = emptyList(),
     val blockingIssues: List<String> = emptyList(),
-    val duplicateAppliedRefs: List<EntityRef> = emptyList()
+    val duplicateAppliedRefs: List<EntityRef> = emptyList(),
+    val effectiveReschedule: EffectiveRescheduleParams? = null
 ) {
     init {
         require(key.isNotBlank() && key.length <= 128 && key.none { it.isISOControl() || it.isWhitespace() }) {

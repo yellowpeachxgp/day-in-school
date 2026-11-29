@@ -2,6 +2,7 @@ package cn.edu.haut.campus.feature.inbox.state
 
 import androidx.compose.runtime.Immutable
 import cn.edu.haut.campus.core.inbox.ApplyPreviewField
+import cn.edu.haut.campus.core.inbox.android.InboxConfirmation
 
 /** MASTER_PLAN §10.2 的统一状态矩阵。 */
 enum class InboxScreenStatus {
@@ -51,7 +52,9 @@ data class InboxProposalUiModel(
     val duplicateNotice: Boolean,
     val editValues: Map<String, String>,
     val applying: Boolean = false,
-    val applyError: String? = null
+    val applyError: String? = null,
+    val confirmation: InboxConfirmation? = null,
+    val previewUpdating: Boolean = false
 ) {
     val applicable: Boolean get() = blockingIssues.isEmpty()
     val pending: Boolean get() = statusName == "PENDING"
@@ -100,7 +103,7 @@ sealed interface InboxUiAction {
     data class UpdateReferenceDateEdit(val text: String) : InboxUiAction
     data object ReparseWithReferenceDate : InboxUiAction
     data class UpdateEdit(val proposalId: String, val fieldKey: String, val value: String) : InboxUiAction
-    data class ConfirmProposal(val proposalId: String) : InboxUiAction
+    data class ConfirmProposal(val proposalId: String, val confirmation: InboxConfirmation?) : InboxUiAction
     data class IgnoreProposal(val proposalId: String) : InboxUiAction
     data object IgnoreItem : InboxUiAction
 }

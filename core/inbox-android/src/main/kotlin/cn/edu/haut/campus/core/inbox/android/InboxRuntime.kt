@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.core.inbox.android
 
 import android.content.Context
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.HautDatabase
@@ -40,7 +41,8 @@ class InboxRuntime private constructor(
         engineProvider = { InboxTextExtractionAdapter.sharedEngine(appContext) }
     )
 
-    val occurrenceResolver = InboxOccurrenceResolver(repository)
+    private val occurrenceResolver = InboxOccurrenceResolver(repository)
+    private val sessions = AccountSessionCoordinator.getInstance(appContext)
 
     val ingest: InboxIngestService = InboxIngestService(
         database = database,
@@ -68,8 +70,12 @@ class InboxRuntime private constructor(
         occurrenceResolver = occurrenceResolver,
         personalEventStore = personalEventStore,
         scope = scope,
+        withCurrentSession = { block -> withCurrentSession(block) },
         clock = clockFn
     )
+
+    suspend fun <T> withCurrentSession(block: suspend () -> T): T? =
+        sessions.withActiveSession(session.profileId, session.generation) { block() }
 
     /** 抽取适配始终可构造；OCR 模型缺失/校验失败在首次抽取时以 extraction-failed 体现，不连网降级。 */
     val extractionAvailable: Boolean get() = true

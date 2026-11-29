@@ -18,7 +18,7 @@ object InboxActionEditor {
     private val dateTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
     fun applyEdits(action: ProposedAction, edits: Map<String, String>, zone: ZoneId): ProposedAction {
-        if (edits.isEmpty()) return action
+        if (edits.values.all { it.isBlank() }) return action
         return when (action) {
             is ProposedAction.ModifyCourseOccurrence -> editCourseChange(action, edits)
             is ProposedAction.CreateEvent -> editCreateEvent(action, edits, zone)
@@ -43,6 +43,8 @@ object InboxActionEditor {
             }
             is OccurrenceChange.Reschedule -> {
                 var targetDate = change.targetDate
+                var startTime = change.startTime
+                var endTime = change.endTime
                 var startPeriod = change.startPeriod
                 var endPeriod = change.endPeriod
                 var room = change.room
@@ -52,9 +54,11 @@ object InboxActionEditor {
                     touched = true
                 }
                 edits["period"]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
-                    val range = parsePeriodRange(raw)
-                    startPeriod = range.first
-                    endPeriod = range.second
+                    val range = if (raw == "原节次") null else parsePeriodRange(raw)
+                    startPeriod = range?.first
+                    endPeriod = range?.second
+                    startTime = null
+                    endTime = null
                     touched = true
                 }
                 edits["room"]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
@@ -65,8 +69,8 @@ object InboxActionEditor {
                 if (touched) {
                     OccurrenceChange.Reschedule(
                         targetDate = targetDate,
-                        startTime = change.startTime,
-                        endTime = change.endTime,
+                        startTime = startTime,
+                        endTime = endTime,
                         startPeriod = startPeriod,
                         endPeriod = endPeriod,
                         room = room
@@ -129,7 +133,7 @@ object InboxActionEditor {
                 parseDateTime(raw).atZone(zone).toInstant()
             }
         }
-        edits["checklist"]?.let { raw ->
+        edits["checklist"]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
             checklist = raw.split('\n', '；', ';')
                 .map { it.trim().removePrefix("-").trim() }
                 .filter { it.isNotEmpty() }
