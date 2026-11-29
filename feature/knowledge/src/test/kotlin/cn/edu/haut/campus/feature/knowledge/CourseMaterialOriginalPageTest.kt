@@ -124,34 +124,23 @@ internal fun mixedCoursePdf(blank: Boolean = false, word: String? = "Matrix"): B
     fun stream(graphics: String, attributes: String = ""): String =
         "<< $attributes /Length ${graphics.length} >>\nstream\n${graphics}endstream"
 
-    val raster = buildString {
-        repeat(40) { y ->
-            repeat(80) { x ->
-                val ink = when (y) {
-                    in 6..8 -> x in 9..43
-                    in 13..14 -> x in 9..66
-                    in 18..21 -> x in 9..61
-                    in 27..28 -> x in 9..55
-                    in 33..34 -> x in 9..35
-                    else -> false
-                }
-                append(if (ink) "28" else "FA")
-            }
-            append('\n')
-        }
-        append(">\n")
-    }
+    // 用同一像素图像拼合几行墨迹，原件不含可抽取字形。
+    val scan = "q 140 0 0 10 32 120 cm /Scan Do Q\n" +
+        "q 222 0 0 5 32 99 cm /Scan Do Q\n" +
+        "q 198 0 0 7 32 77 cm /Scan Do Q\n" +
+        "q 185 0 0 5 32 53 cm /Scan Do Q\n" +
+        "q 110 0 0 5 32 33 cm /Scan Do Q\n"
     val objects = listOf(
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 160] " +
             "/Resources << /Font << /F1 7 0 R >> /XObject << /Scan 8 0 R >> >> /Contents 5 0 R >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 160] /Resources << /XObject << /Scan 8 0 R >> >> /Contents 6 0 R >>",
-        stream(if (word == null) "q 320 0 0 160 0 0 cm /Scan Do Q\n" else "BT /F1 24 Tf 24 112 Td ($word) Tj ET\n"),
-        stream(if (blank) "\n" else "q 320 0 0 160 0 0 cm /Scan Do Q\n"),
+        stream(if (word == null) scan else "BT /F1 24 Tf 24 112 Td ($word) Tj ET\n"),
+        stream(if (blank) "\n" else scan),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        stream(raster, "/Type /XObject /Subtype /Image /Width 80 /Height 40 " +
-            "/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /ASCIIHexDecode")
+        stream("444444>\n", "/Type /XObject /Subtype /Image /Width 1 /Height 1 " +
+            "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode")
     )
     return buildString {
         append("%PDF-1.4\n")
