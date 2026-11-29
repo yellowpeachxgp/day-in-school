@@ -199,10 +199,25 @@ class RoomVaultJournal(
             )
         }
         val ref = entityRefOf(original)
+        // 待排子记录随课次撤销，避免单独回放形成半边状态。
+        if (ref.type == EntityType.UNSCHEDULED_ACADEMIC_COURSE) throw UnsupportedVaultEntityException(ref.type)
         val store = snapshotStores[ref.type] ?: throw UnsupportedVaultEntityException(ref.type)
         val current = store.read(ref)
         val target = original.beforeJson?.let(CanonicalJson::of)
         validateSnapshotSafety(target)
+        val childRows = causalChildren(ref, original)
+        val pendingStore = snapshotStores[EntityType.UNSCHEDULED_ACADEMIC_COURSE] as? UnscheduledAcademicCourseSnapshotStore
+        if (ref.type == EntityType.COURSE && pendingStore != null) {
+            val pendingChanges = childRows.asSequence().map { it.first }
+                .filter { it.entityType == pendingStore.type.name }
+                .map(::toEntityChange)
+                .toList()
+            pendingStore.validateCourseRevert(
+                toEntityChange(original),
+                current,
+                pendingChanges
+            )
+        }
 
         store.apply(ref, target)
         val restored = store.read(ref)
@@ -229,7 +244,7 @@ class RoomVaultJournal(
             writeGroupId = original.writeGroupId
         )
         updateSearchProjection(ref, store)
-        revertCausalChildren(rootRef = ref, parentOriginal = original, actor = actor)
+        revertCausalChildren(childRows, original, actor)
         val marked = dao.markJournalReverted(changeId, reversal.changeId)
         if (marked != 1) {
             throw JournalRevertInvariantException("撤销标记写入失败: changeId=" + changeId)
@@ -243,13 +258,12 @@ class RoomVaultJournal(
         return outcome
     }
 
-    /**
-     * 撤销因果子实体。子写入必须与根写入共享 writeGroupId，且 journal source 指向根实体；
-     * 例如课程资料归档派生作业截止，撤销资料创建/更新时同一事务恢复或删除对应 personal_event，
-     * 不留下 Timeline 孤儿。普通 batch 中无 source 指向的兄弟实体不受牵连。
-     */
-    private suspend fun revertCausalChildren(rootRef: EntityRef, parentOriginal: EntityJournalEntity, actor: Actor) {
-        val childRows = dao.getJournalGroup(parentOriginal.writeGroupId)
+    /** 因果子记录与根记录同组，且 source 指向根实体。普通批量写入的兄弟记录各自独立。 */
+    private suspend fun causalChildren(
+        rootRef: EntityRef,
+        parentOriginal: EntityJournalEntity
+    ): List<Pair<EntityJournalEntity, SourceRef>> =
+        dao.getJournalGroup(parentOriginal.writeGroupId)
             .filter { it.changeId != parentOriginal.changeId }
             .filter { it.revertedByChangeId == null }
             .mapNotNull { row ->
@@ -260,6 +274,12 @@ class RoomVaultJournal(
                 }
                 if (source?.entity == rootRef) row to source else null
             }
+
+    private suspend fun revertCausalChildren(
+        childRows: List<Pair<EntityJournalEntity, SourceRef>>,
+        parentOriginal: EntityJournalEntity,
+        actor: Actor
+    ) {
         childRows.forEach { (childRow, childSource) ->
             val childRef = entityRefOf(childRow)
             val childStore = snapshotStores[childRef.type] ?: throw UnsupportedVaultEntityException(childRef.type)
@@ -434,5 +454,10 @@ class RoomVaultJournal(
         if (source == null) return
         require(source.provenance.schoolId == ref.scope.schoolId) { "source 学校与被写实体 scope 不一致" }
         require(source.provenance.accountId == ref.scope.accountId) { "source 账号与被写实体 scope 不一致" }
+        if (ref.type == EntityType.UNSCHEDULED_ACADEMIC_COURSE) {
+            require(source.entity.type == EntityType.COURSE && source.entity.scope == ref.scope) {
+                "待排课程与来源课程必须属于同一身份"
+            }
+        }
     }
 }

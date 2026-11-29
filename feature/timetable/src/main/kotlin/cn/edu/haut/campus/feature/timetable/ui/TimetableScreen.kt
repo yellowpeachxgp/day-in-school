@@ -1147,6 +1147,9 @@ private fun TimetableLegacyContent(
         confirmDeleteMasterRule = confirmDeleteMasterRule,
         onConfirmDeleteMasterRuleChange = { confirmDeleteMasterRule = it },
         schedulingPracticalCourse = schedulingPracticalCourse,
+        schedulingPracticalCourseIsCurrent = schedulingPracticalCourse?.let {
+            it.termId == term?.id && it in unscheduledCourses
+        } ?: true,
         onSchedulingPracticalCourseDismiss = { schedulingPracticalCourse = null },
         showAddCourseDialog = showAddCourseDialog,
         onAddCourseDialogDismiss = { showAddCourseDialog = false },

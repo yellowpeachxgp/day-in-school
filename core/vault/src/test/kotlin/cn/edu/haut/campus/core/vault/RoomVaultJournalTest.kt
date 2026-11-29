@@ -11,6 +11,7 @@ import cn.edu.haut.campus.core.database.OccurrenceOverrideEntity
 import cn.edu.haut.campus.core.events.CanonicalJson
 import cn.edu.haut.campus.core.events.DomainEvent
 import cn.edu.haut.campus.core.events.DomainEventCodecRegistry
+import cn.edu.haut.campus.core.events.EventOutbox
 import cn.edu.haut.campus.core.events.InMemoryEventOutbox
 import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.Actor
@@ -367,6 +368,110 @@ class RoomVaultJournalTest {
     }
 
     @Test
+    fun courseRevertRejectsRulePrimaryKeyNowOwnedByAnotherCourse() = runBlocking {
+        val journal = newJournal(RoomEventOutbox(database))
+        val deletion = removeCourseForOwnershipTest(journal)
+        val dao = database.campusDao()
+        val otherCourse = courseRow().copy(id = "course-other", name = "合成其他课程")
+        dao.upsertCourse(otherCourse)
+        dao.upsertRule(ruleRow().copy(courseId = otherCourse.id))
+
+        assertCourseRevertHasNoWrites(journal, deletion.changeId)
+    }
+
+    @Test
+    fun courseRevertRejectsRulePrimaryKeyNowOwnedByAnotherTermOfSameCourse() = runBlocking {
+        val journal = newJournal(RoomEventOutbox(database))
+        val deletion = removeCourseForOwnershipTest(journal)
+        val dao = database.campusDao()
+        dao.upsertCourse(courseRow().copy(name = "合成当前课程"))
+        dao.upsertRule(ruleRow().copy(termId = "2025-2026-2"))
+
+        assertCourseRevertHasNoWrites(journal, deletion.changeId)
+    }
+
+    @Test
+    fun courseRevertRejectsOverridePrimaryKeyNowOwnedThroughAnotherCourseRule() = runBlocking {
+        val journal = newJournal(RoomEventOutbox(database))
+        val deletion = removeCourseForOwnershipTest(journal)
+        val dao = database.campusDao()
+        val otherCourse = courseRow().copy(id = "course-other")
+        val otherRule = ruleRow().copy(id = "rule-other", courseId = otherCourse.id)
+        dao.upsertCourse(otherCourse)
+        dao.upsertRule(otherRule)
+        dao.upsertOccurrenceOverride(overrideRow("other-revision").copy(courseId = null, courseRuleId = otherRule.id))
+
+        assertCourseRevertHasNoWrites(journal, deletion.changeId)
+    }
+
+    @Test
+    fun courseRevertRejectsOverridePrimaryKeyNowOwnedByAnotherRuleOfSameCourse() = runBlocking {
+        val journal = newJournal(RoomEventOutbox(database))
+        val deletion = removeCourseForOwnershipTest(journal)
+        val dao = database.campusDao()
+        val otherRule = ruleRow().copy(id = "rule-later", rawRoom = "合成当前教室")
+        dao.upsertCourse(courseRow())
+        dao.upsertRule(otherRule)
+        dao.upsertOccurrenceOverride(overrideRow("later-revision").copy(courseRuleId = otherRule.id))
+
+        assertCourseRevertHasNoWrites(journal, deletion.changeId)
+    }
+
+    @Test
+    fun courseRevertRejectsExistingOverrideWithDisagreeingParents() = runBlocking {
+        val journal = newJournal(RoomEventOutbox(database))
+        val dao = database.campusDao()
+        val rule = ruleRow()
+        journal.write(courseRef, Actor.USER) {
+            dao.upsertCourse(courseRow())
+            dao.upsertRule(rule)
+        }
+        val creation = journal.history(courseRef).first().single { it.op == ChangeKind.CREATED }
+        val otherCourse = courseRow().copy(id = "course-other")
+        dao.upsertCourse(otherCourse)
+        dao.upsertOccurrenceOverride(overrideRow("current-revision").copy(courseId = otherCourse.id))
+
+        assertCourseRevertHasNoWrites(journal, creation.changeId)
+    }
+
+    @Test
+    fun courseRevertRejectsJournalFromAnotherScopeBeforeAnyWrite() = runBlocking {
+        val journal = newJournal(RoomEventOutbox(database))
+        val deletion = removeCourseForOwnershipTest(journal)
+        val dao = database.vaultDao()
+        val row = checkNotNull(dao.getJournalEntry(deletion.changeId))
+        val anotherProfile = dao.upsertJournal(row.copy(changeId = 0, scopeProfileId = "prof_other", eventId = null))
+        val anotherCampus = dao.upsertJournal(row.copy(changeId = 0, scopeCampusId = "other_campus", eventId = null))
+
+        assertCourseRevertHasNoWrites(journal, anotherProfile)
+        assertCourseRevertHasNoWrites(journal, anotherCampus)
+    }
+
+    @Test
+    fun courseRevertRestoresLegacyOverrideWithRuleOnlyOwnerAfterNormalReschedule() = runBlocking {
+        val journal = newJournal(RoomEventOutbox(database))
+        val dao = database.campusDao()
+        val rule = ruleRow()
+        val oldOverride = overrideRow("legacy-revision").copy(courseId = null)
+        journal.write(courseRef, Actor.USER) {
+            dao.upsertCourse(courseRow())
+            dao.upsertRule(rule)
+            dao.upsertOccurrenceOverride(oldOverride)
+        }
+        journal.write(courseRef, Actor.USER) {
+            dao.upsertRule(rule.copy(startPeriod = 3, endPeriod = 4))
+            dao.upsertOccurrenceOverride(oldOverride.copy(courseId = courseRef.id, canceled = false))
+        }
+        val change = journal.history(courseRef).first().single { it.op == ChangeKind.UPDATED }
+
+        assertEquals(RevertStatus.APPLIED, journal.revert(change.changeId).status)
+        assertEquals(listOf(rule), dao.getRulesSnapshot())
+        val restored = dao.getOccurrenceOverridesSnapshot().single()
+        assertEquals(oldOverride, restored.copy(mutationToken = oldOverride.mutationToken))
+        assertFalse(oldOverride.mutationToken == restored.mutationToken)
+    }
+
+    @Test
     fun revertGradeUpdateRestoresRowAndMarksJournal() = runBlocking {
         val outbox = InMemoryEventOutbox()
         val journal = newJournal(outbox)
@@ -417,13 +522,54 @@ class RoomVaultJournalTest {
         assertEquals(0, database.vaultDao().countEntityJournal())
     }
 
-    private fun newJournal(outbox: InMemoryEventOutbox): RoomVaultJournal {
+    private suspend fun removeCourseForOwnershipTest(journal: RoomVaultJournal): EntityChange {
+        val dao = database.campusDao()
+        val primary = ruleRow()
+        val unrelatedTarget = primary.copy(id = "rule-also-removed", weekdayIso = 3)
+        journal.write(courseRef, Actor.USER) {
+            dao.upsertCourse(courseRow())
+            dao.upsertRules(listOf(primary, unrelatedTarget))
+            dao.upsertOccurrenceOverride(overrideRow("original-revision"))
+        }
+        journal.write(courseRef, Actor.USER) {
+            dao.deleteOccurrenceOverrideById(overrideRow("").id)
+            dao.deleteRuleById(primary.id)
+            dao.deleteRuleById(unrelatedTarget.id)
+            dao.deleteCourseById(courseRef.id)
+        }
+        return journal.history(courseRef).first().single { it.op == ChangeKind.DELETED }
+    }
+
+    private suspend fun assertCourseRevertHasNoWrites(journal: RoomVaultJournal, changeId: Long) {
+        val dao = database.campusDao()
+        val vault = database.vaultDao()
+        val courses = dao.getCoursesSnapshot()
+        val rules = dao.getRulesSnapshot()
+        val overrides = dao.getOccurrenceOverridesSnapshot()
+        val changes = vault.countEntityJournal()
+        val original = vault.getJournalEntry(changeId)
+        val outbox = vault.getOutboxSnapshot()
+        val indexSize = vault.countSearchDocs()
+
+        val failure = runCatching { journal.revert(changeId) }.exceptionOrNull()
+
+        assertTrue(failure is JournalRevertInvariantException)
+        assertEquals(courses, dao.getCoursesSnapshot())
+        assertEquals(rules, dao.getRulesSnapshot())
+        assertEquals(overrides, dao.getOccurrenceOverridesSnapshot())
+        assertEquals(changes, vault.countEntityJournal())
+        assertEquals(original, vault.getJournalEntry(changeId))
+        assertEquals(outbox, vault.getOutboxSnapshot())
+        assertEquals(indexSize, vault.countSearchDocs())
+    }
+
+    private fun newJournal(outbox: EventOutbox): RoomVaultJournal {
         var id = 0
         return RoomVaultJournal(
             database = database,
             outbox = outbox,
             snapshotStores = listOf(
-                CourseEntitySnapshotStore(database),
+                CourseEntitySnapshotStore(database, scope),
                 GradeAttemptSnapshotStore(database),
                 ExamScheduleSnapshotStore(database)
             ),
