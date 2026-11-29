@@ -92,7 +92,7 @@ class InboxRuntime private constructor(
         occurrenceResolver = occurrenceResolver,
         personalEventStore = personalEventStore,
         scope = scope,
-        withCurrentSession = { block -> withCurrentSession(block) },
+        withCurrentSession = { block -> withCurrentSession(block = block) },
         missingDateBasis = { item ->
             item.referenceDateIso == null && (
                 item.parserError?.contains(ParseIssueKind.MISSING_REFERENCE_DATE.name) == true ||
