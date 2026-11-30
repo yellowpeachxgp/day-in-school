@@ -9,7 +9,9 @@ data class DraftEntry(
     val courseName: String,
     val teachingClassId: String,
     val action: SelectionAction = SelectionAction.ENROLL,
-    val slots: List<ClassSlot> = emptyList()
+    val slots: List<ClassSlot> = emptyList(),
+    /** 方案导出时记录的时段只供回看。重新排课时以当前教学班时段为准。 */
+    val slotsAreSnapshot: Boolean = false
 ) {
 
     init {

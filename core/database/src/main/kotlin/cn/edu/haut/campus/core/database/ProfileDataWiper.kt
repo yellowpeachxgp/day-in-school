@@ -4,17 +4,33 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.room.withTransaction
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.ParcelLifecycleStatus
 import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
 import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+
+enum class ProfileDataWipePhase { IDLE, WIPING, SUCCEEDED, FAILED, CANCELLED }
+
+data class ProfileDataWipeState(val generation: Long, val phase: ProfileDataWipePhase) {
+    val allowsAccess: Boolean
+        get() = phase == ProfileDataWipePhase.IDLE || phase == ProfileDataWipePhase.SUCCEEDED
+}
 
 /**
  * W0-05 个人数据生命周期编排器。
@@ -42,6 +58,44 @@ class ProfileDataWiper internal constructor(
     private val automationDao = database.automationDao()
     private val inboxDao = database.inboxDao()
     private val beforeWipeHooks = ConcurrentHashMap<String, suspend () -> Unit>()
+    private val profileDataAccessMutex = Mutex()
+    private val mutableWipeState = MutableStateFlow(ProfileDataWipeState(0, ProfileDataWipePhase.IDLE))
+    val wipeState = mutableWipeState.asStateFlow()
+
+    /** 驱动当前 Profile 的页面授权刷新；真正接纳与操作仍须持有擦除屏障。 */
+    val configuredAccessChanges = preferences.data.map { prefs ->
+        allowsPersistedAccess(prefs) && prefs[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED] == true
+    }.distinctUntilChanged()
+
+    /** 空值表示许可已撤销或擦除未完成；false 表示仍需用户确认配置。 */
+    suspend fun isConfiguredForShare(generation: Long): Boolean? =
+        withAvailableProfileData(generation) { it[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED] == true }
+
+    /** 由会话持有方调用，锁序为会话 → 擦除屏障 → Room 事务。 */
+    suspend fun <T> withProfileDataAccess(
+        generation: Long,
+        requireConfiguration: Boolean,
+        block: suspend () -> T
+    ): T? = withAvailableProfileData(generation) {
+        if (!requireConfiguration || it[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED] == true) block() else null
+    }
+
+    private suspend fun <T> withAvailableProfileData(
+        generation: Long,
+        block: suspend (Preferences) -> T
+    ): T? = profileDataAccessMutex.withLock {
+        val state = wipeState.value
+        if (!state.allowsAccess || state.generation != generation) return@withLock null
+        val prefs = preferences.data.first()
+        if (!allowsPersistedAccess(prefs)) return@withLock null
+        block(prefs)
+    }
+
+    private fun allowsPersistedAccess(prefs: Preferences): Boolean {
+        // 进程在擦除中退出后，仍拒绝使用上一次的配置标记，直到重试成功。
+        val persistedPhase = prefs[WIPE_PHASE]
+        return persistedPhase == null || persistedPhase == ProfileDataWipePhase.SUCCEEDED.name
+    }
 
     var onBeforeWipePersonalDataHook: (suspend () -> Unit)?
         get() = beforeWipeHooks["reminder_coordinator_hook"]
@@ -156,6 +210,35 @@ class ProfileDataWiper internal constructor(
     }
 
     suspend fun wipeAllPersonalData() {
+        val wiping = profileDataAccessMutex.withLock {
+            val current = wipeState.value
+            check(current.phase != ProfileDataWipePhase.WIPING) { "本身份的数据正在清除" }
+            ProfileDataWipeState(current.generation + 1, ProfileDataWipePhase.WIPING)
+                .also { mutableWipeState.value = it }
+        }
+        // 仅在推进世代时持有屏障；后续擦除沿用现有锁序，接纳请求可立即拒绝。
+        try {
+            preferences.edit { it[WIPE_PHASE] = wiping.phase.name }
+            erasePersonalData()
+            currentCoroutineContext().ensureActive()
+            mutableWipeState.value = wiping.copy(phase = ProfileDataWipePhase.SUCCEEDED)
+        } catch (failure: Throwable) {
+            val phase = if (failure is CancellationException) ProfileDataWipePhase.CANCELLED else ProfileDataWipePhase.FAILED
+            // 保持 WIPING 到失败结果落盘，防止重试与上一轮写入交错。
+            withContext(NonCancellable) {
+                try {
+                    preferences.edit { it[WIPE_PHASE] = phase.name }
+                } catch (persistenceFailure: Throwable) {
+                    if (persistenceFailure !== failure) failure.addSuppressed(persistenceFailure)
+                } finally {
+                    mutableWipeState.value = wiping.copy(phase = phase)
+                }
+            }
+            throw failure
+        }
+    }
+
+    private suspend fun erasePersonalData() {
         // community 文件缓存属于个人云快照：删除失败必须向外传播，绝不能在 runCatching 后宣称完成伪擦除。
         CommunityCacheWipeRegistration.wipeProfile(appContext.filesDir, accountProfileId)
         for (hook in beforeWipeHooks.values) {
@@ -277,7 +360,12 @@ class ProfileDataWiper internal constructor(
                 prefs[CampusRepositoryPrefKeys.SEEDED] = true
                 prefs[CampusRepositoryPrefKeys.CLEAN_BASE_V2] = true
                 prefs[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED] = false
+                prefs[WIPE_PHASE] = ProfileDataWipePhase.SUCCEEDED.name
             }
         }
+    }
+
+    private companion object {
+        val WIPE_PHASE = stringPreferencesKey("profile_data_wipe_phase_v1")
     }
 }

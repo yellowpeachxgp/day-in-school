@@ -1,5 +1,10 @@
 package cn.edu.haut.campus.feature.settings.plugin.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,12 +22,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementPluginUi
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiAction
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiState
@@ -33,7 +47,7 @@ import java.time.format.DateTimeFormatter
 
 private val UPDATE_TIME_FMT = DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneId.of("Asia/Shanghai"))
 
-/** AC-33 插件管理页纯 UI：只看声明式验签状态，不提供任何手填安装或代码执行入口。 */
+/** 本机签名包导入与插件生命周期管理。 */
 @Composable
 fun PluginManagementScreen(
     state: PluginManagementUiState,
@@ -42,6 +56,9 @@ fun PluginManagementScreen(
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         MatrixBanner(state)
+        if (state.matrix.status == SettingsUiMatrix.Status.CONTENT || state.matrix.status == SettingsUiMatrix.Status.EMPTY) {
+            SignedZipPicker(enabled = !state.busy, onAction = onAction)
+        }
         state.feedback?.let { feedback ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                 Row(
@@ -54,7 +71,7 @@ fun PluginManagementScreen(
                 }
             }
         }
-        if (state.busyPluginId != null) {
+        if (state.busy) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
         when (state.matrix.status) {
@@ -70,12 +87,51 @@ fun PluginManagementScreen(
                 PluginCard(
                     plugin = plugin,
                     busy = state.busyPluginId == plugin.pluginId,
-                    actionsEnabled = state.busyPluginId == null,
+                    actionsEnabled = !state.busy,
                     onAction = onAction
                 )
             }
         }
     }
+}
+
+@Composable
+private fun SignedZipPicker(enabled: Boolean, onAction: (PluginManagementUiAction) -> Unit) {
+    val context = LocalContext.current.applicationContext
+    // 选档返回时不得用当时的会话替换发起选档的会话。重建页面后不恢复这个引用。
+    var selectingFor by remember { mutableStateOf<ActiveSession?>(null, referentialEqualityPolicy()) }
+    var pickerUnavailable by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(LocalZipDocument) { uri ->
+        val session = selectingFor
+        selectingFor = null
+        if (uri != null && session != null) {
+            onAction(PluginManagementUiAction.ImportSignedZip(context, uri, session))
+        }
+    }
+    OutlinedButton(
+        enabled = enabled && selectingFor == null,
+        onClick = {
+            val session = AccountSessionCoordinator.getInstance(context).currentSnapshot()
+            if (session != null) {
+                selectingFor = session
+                pickerUnavailable = false
+                try {
+                    launcher.launch(arrayOf("application/zip", "application/x-zip-compressed"))
+                } catch (_: ActivityNotFoundException) {
+                    selectingFor = null
+                    pickerUnavailable = true
+                }
+            }
+        }
+    ) { Text("导入签名插件包") }
+    if (pickerUnavailable) {
+        Text("系统文件选择器不可用", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private object LocalZipDocument : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>): Intent =
+        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
 }
 
 @Composable
@@ -117,12 +173,13 @@ private fun PluginCard(
                 StatusPill(if (plugin.status == "ENABLED") "已启用" else if (plugin.status == "PENDING_PERMISSION_REVIEW") "待确认" else "已停用", plugin.status == "ENABLED")
             }
             InfoRow("发布者", plugin.publisherId)
-            InfoRow("来源 / 签名", plugin.schemaFormat + if (plugin.signatureVerified) " · 签名已验证" else " · 签名验证失败")
+            val source = if (plugin.signatureVerified) "本机签名包 · 签名已验证" else "本机安装记录 · 签名验证失败"
+            InfoRow("来源 / 签名", source + " · " + plugin.schemaFormat)
             InfoRow("槽位", plugin.uiSlotCount.toString() + " 个声明式槽位")
             InfoRow("数据占用", "存储 " + plugin.storageFiles + " 项/" + formatBytes(plugin.storageBytes) + " · 缓存 " + plugin.cacheFiles + " 项/" + formatBytes(plugin.cacheBytes))
             InfoRow("更新时间", UPDATE_TIME_FMT.format(Instant.ofEpochMilli(plugin.updatedAtEpochMillis)))
-            plugin.disabledReason?.let { InfoRow("最近错误", it) }
-            plugin.recentErrors.lastOrNull()?.let { InfoRow("审计/错误", it.take(160)) }
+            plugin.disabledReason?.let { InfoRow("停用", it) }
+            plugin.recentErrors.forEach { InfoRow("最近错误", it) }
 
             if (plugin.pendingVersion != null) {
                 PendingUpgradeCard(plugin, actionsEnabled, onAction)
@@ -187,13 +244,15 @@ private fun PendingUpgradeCard(
     actionsEnabled: Boolean,
     onAction: (PluginManagementUiAction) -> Unit
 ) {
+    val pendingVersion = plugin.pendingVersion ?: return
+    val pendingDigest = plugin.pendingManifestDigest
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("permission-diff"),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.tertiaryContainer
     ) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("待确认升级：" + plugin.activeVersion + " → " + plugin.pendingVersion, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text("待确认升级：" + plugin.activeVersion + " → " + pendingVersion, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Text(
                 "新增权限：" + (plugin.pendingPermissionDiff.added.joinToString("、").ifBlank { "无" }),
                 style = MaterialTheme.typography.bodySmall
@@ -206,6 +265,10 @@ private fun PendingUpgradeCard(
                 "移除权限：" + (plugin.pendingPermissionDiff.removed.joinToString("、").ifBlank { "无" }),
                 style = MaterialTheme.typography.bodySmall
             )
+            if (pendingDigest != null) {
+                Text("已验签清单摘要", style = MaterialTheme.typography.labelSmall)
+                Text(pendingDigest, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            }
             if (plugin.status == "DISABLED") {
                 Text(
                     "插件当前停用；先启用进入权限复核，再确认升级。",
@@ -214,8 +277,12 @@ private fun PendingUpgradeCard(
                 )
             }
             Button(
-                onClick = { onAction(PluginManagementUiAction.ConfirmUpgrade(plugin.pluginId)) },
-                enabled = actionsEnabled && plugin.status == "PENDING_PERMISSION_REVIEW",
+                onClick = {
+                    if (pendingDigest != null) {
+                        onAction(PluginManagementUiAction.ConfirmUpgrade(plugin.pluginId, pendingVersion, pendingDigest))
+                    }
+                },
+                enabled = actionsEnabled && plugin.status == "PENDING_PERMISSION_REVIEW" && pendingDigest != null,
                 modifier = Modifier.testTag("confirm-upgrade")
             ) { Text("确认升级权限") }
         }

@@ -7,6 +7,7 @@ import cn.edu.haut.campus.feature.teamtime.TeamTimePollStatus
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeCandidateUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeGroupUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimePollOptionUi
+import cn.edu.haut.campus.feature.teamtime.state.TeamTimePollSummaryUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimePollUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeShareUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeStatus
@@ -100,6 +101,18 @@ object TeamTimePreviewFixtures {
         poll = samplePoll,
     )
 
+    val confirmedConflict = content.copy(
+        candidates = emptyList(),
+        polls = listOf(TeamTimePollSummaryUi(samplePoll.pollId, samplePoll.title, "已确认", hasConflict = true)),
+        poll = samplePoll.copy(
+            status = TeamTimePollStatus.CONFIRMED,
+            statusLabel = "已确认",
+            options = samplePoll.options.map { it.copy(confirmed = it.mine) },
+            confirmedEventId = "event-preview",
+            lastConflictDetectedLabel = "2026-12-01 12:00",
+        ),
+    )
+
     val states: Map<TeamTimeStatus, TeamTimeUiState> = linkedMapOf(
         TeamTimeStatus.LOADING to content.copy(status = TeamTimeStatus.LOADING, groups = emptyList(), candidates = emptyList(), poll = null),
         TeamTimeStatus.EMPTY to content.copy(status = TeamTimeStatus.EMPTY, groups = emptyList(), selectedGroupId = null, candidates = emptyList(), poll = null),
@@ -134,6 +147,12 @@ internal fun TeamTimePreviewHarness(state: TeamTimeUiState) {
 @Composable
 private fun TeamTimeContentPreview() {
     TeamTimePreviewHarness(TeamTimePreviewFixtures.stateFor(TeamTimeStatus.CONTENT))
+}
+
+@Preview(name = "组队找时间 已确认会期的冲突提示", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TeamTimeConfirmedConflictPreview() {
+    TeamTimePreviewHarness(TeamTimePreviewFixtures.confirmedConflict)
 }
 
 @Preview(name = "组队找时间 Empty", showBackground = true, widthDp = 393, heightDp = 852)

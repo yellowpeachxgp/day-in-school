@@ -50,7 +50,7 @@ object CourseSandboxPreviewFixtures {
 
     val states: Map<CourseSandboxStatus, CourseSandboxUiState> = linkedMapOf(
         CourseSandboxStatus.LOADING to base.copy(status = CourseSandboxStatus.LOADING, generatedPlans = emptyList()),
-        CourseSandboxStatus.EMPTY to base.copy(status = CourseSandboxStatus.EMPTY, generatedPlans = emptyList(), savedScenarios = emptyList(), compareScenarioIds = emptySet()),
+        CourseSandboxStatus.EMPTY to base.copy(status = CourseSandboxStatus.EMPTY, generatedPlans = emptyList(), savedScenarios = emptyList(), compareScenarioIds = emptySet(), canSolve = false),
         CourseSandboxStatus.CONTENT to base.copy(status = CourseSandboxStatus.CONTENT),
         CourseSandboxStatus.PARTIAL to base.copy(status = CourseSandboxStatus.PARTIAL, unresolvedDraftMessages = listOf("草稿课程《大学物理》的教学班不在当前目录")),
         CourseSandboxStatus.STALE to base.copy(status = CourseSandboxStatus.STALE, notice = "课程目录快照已超过 24 小时（预览）"),

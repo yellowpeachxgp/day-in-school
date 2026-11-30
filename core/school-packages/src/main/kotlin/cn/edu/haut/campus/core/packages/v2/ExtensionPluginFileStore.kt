@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.packages.PackageException
 import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
@@ -82,8 +83,9 @@ class ExtensionPluginFileStore(
         val pluginId = verified.manifest.pluginId
         val version = verified.manifest.version.value
         val target = versionDir(pluginId, version)
-        if (Files.isDirectory(target) && Files.isRegularFile(target.resolve("manifest.json"))) return
-        if (Files.isDirectory(target)) deleteRecursively(target)
+        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            throw PackageException(PackageError.STAGING_FAILED, "该插件版本已有文件")
+        }
         val staging = stagingDir.resolve("staged-" + UUID.randomUUID().toString().replace("-", ""))
         var writeIndex = 0
         try {

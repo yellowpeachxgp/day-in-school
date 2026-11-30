@@ -120,6 +120,7 @@ import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
 import cn.edu.haut.campus.core.reminder.focus.FocusDeliveryTracker
 import cn.edu.haut.campus.core.reminder.focus.FocusNotificationFactory
 import cn.edu.haut.campus.feature.automation.AutomationRoute
+import cn.edu.haut.campus.feature.inbox.InboxRoute
 import cn.edu.haut.campus.feature.dorm.DormRoute
 import cn.edu.haut.campus.feature.grades.GradesScreen
 import cn.edu.haut.campus.feature.importer.ImporterScreen
@@ -128,6 +129,7 @@ import cn.edu.haut.campus.feature.opportunities.OpportunitiesRoute
 import cn.edu.haut.campus.feature.procedures.ProceduresRoute
 import cn.edu.haut.campus.feature.search.GlobalSearchRoute
 import cn.edu.haut.campus.feature.search.state.GlobalSearchInputs
+import cn.edu.haut.campus.feature.selectionsandbox.CourseSandboxRoute
 import cn.edu.haut.campus.feature.settings.CampusCommunityScreen
 import cn.edu.haut.campus.feature.settings.CampusMomentsScreen
 import cn.edu.haut.campus.feature.settings.DormElectricityScreen
@@ -348,6 +350,7 @@ class MainActivity : ComponentActivity() {
                     "xpeach_cloud",
                     "school_center",
                     "automation",
+                    "inbox",
                     "opportunities",
                     "procedures",
                     "global_search"
@@ -690,6 +693,12 @@ fun HautCampusRootApp(
                     onBack = { overlayScreen = null }
                 )
             }
+            "inbox" -> {
+                InboxRoute(
+                    activeSession = activeSession,
+                    onBack = { overlayScreen = null }
+                )
+            }
             "dorm" -> {
                 DormRoute(
                     activeSession = activeSession,
@@ -754,6 +763,13 @@ fun HautCampusRootApp(
                 AccountDegreeRoute(
                     activeSession = activeSession,
                     sessions = sessions,
+                    onBack = { overlayScreen = null }
+                )
+            }
+            "course_sandbox" -> {
+                CourseSandboxRoute(
+                    coordinator = sessions,
+                    session = activeSession,
                     onBack = { overlayScreen = null }
                 )
             }
@@ -838,15 +854,25 @@ fun HautCampusRootApp(
                                 onNavigateToTimetable = { currentTab = PrimaryBottomTab.TIMETABLE },
                                 resetTrigger = if (currentTab == PrimaryBottomTab.TODAY) tabResetCounter else 0
                             )
-                            PrimaryBottomTab.TIMETABLE -> TimetableScreen(
-                                repository = repository,
-                                onNavigateToImporter = { overlayScreen = "importer" },
-                                onNavigateToMapWithRoom = { room ->
-                                    mapRoomQuery = room
-                                    currentTab = PrimaryBottomTab.CAMPUS
-                                },
-                                resetTrigger = if (currentTab == PrimaryBottomTab.TIMETABLE) tabResetCounter else 0
-                            )
+                            PrimaryBottomTab.TIMETABLE -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                                TextButton(
+                                    onClick = { overlayScreen = "course_sandbox" },
+                                    modifier = Modifier.align(Alignment.End).padding(end = 16.dp)
+                                ) {
+                                    Text("选课沙盘")
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    TimetableScreen(
+                                        repository = repository,
+                                        onNavigateToImporter = { overlayScreen = "importer" },
+                                        onNavigateToMapWithRoom = { room ->
+                                            mapRoomQuery = room
+                                            currentTab = PrimaryBottomTab.CAMPUS
+                                        },
+                                        resetTrigger = if (currentTab == PrimaryBottomTab.TIMETABLE) tabResetCounter else 0
+                                    )
+                                }
+                            }
                             PrimaryBottomTab.GRADES -> GradesScreen(
                                 gradesRepository = repository.gradesRepository,
                                 examRepository = repository.examRepository,
@@ -930,6 +956,7 @@ fun HautCampusRootApp(
                                 onNavigateToXpeachCloud = { overlayScreen = "xpeach_cloud" },
                                 onNavigateToAutomation = { overlayScreen = "automation" },
                                 onNavigateToAiService = { overlayScreen = "ai_service" },
+                                onNavigateToInbox = { overlayScreen = "inbox" },
                                 onNavigateToGlobalSearch = {
                                     searchReturn = null
                                     overlayScreen = "global_search"
