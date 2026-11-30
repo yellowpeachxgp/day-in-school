@@ -1,3 +1,12 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.io.IOException
+import java.nio.file.Files
+import java.security.KeyFactory
+import java.security.spec.InvalidKeySpecException
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
+
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
@@ -37,6 +46,75 @@ android {
             it.forkEvery = 10
         }
     }
+}
+
+abstract class StageContentPackPublisherKeys : DefaultTask() {
+    @get:InputFile
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val publisherFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assetDirectory: DirectoryProperty
+
+    @TaskAction
+    fun stage() {
+        val input = publisherFile.orNull?.asFile
+        val json = if (input == null) "{}" else validatedPublicKeys(input)
+        val asset = assetDirectory.file("content-packs/trusted-publishers.json").get().asFile
+        asset.parentFile.mkdirs()
+        asset.writeText(json + "\n")
+    }
+
+    private fun validatedPublicKeys(input: File): String {
+        val error = "内容包信任配置必须是学校 ID 到 Ed25519 公钥 Base64 数组的 JSON，且不超过 16 KiB"
+        require(input.length() in 1L..16_384L) { error }
+        val parsed = try {
+            JsonSlurper().parseText(Files.readString(input.toPath()))
+        } catch (_: RuntimeException) {
+            throw GradleException(error)
+        } catch (_: IOException) {
+            throw GradleException(error)
+        }
+        val schools = parsed as? Map<*, *> ?: throw GradleException(error)
+        val schoolId = Regex("[a-z0-9][a-z0-9_-]{1,63}")
+        val rawKeyPrefix = Base64.getDecoder().decode("MCowBQYDK2VwAyEA")
+        val factory = KeyFactory.getInstance("Ed25519")
+        for ((id, values) in schools) {
+            require(id is String && schoolId.matches(id) && values is List<*> && values.size in 1..8) { error }
+            for (value in values) {
+                require(value is String && value.length in 40..128) { error }
+                val bytes = try {
+                    Base64.getDecoder().decode(value)
+                } catch (_: IllegalArgumentException) {
+                    throw GradleException(error)
+                }
+                val spki = if (bytes.size == 32) rawKeyPrefix + bytes else bytes
+                require(spki.size == 44 && spki.copyOfRange(0, rawKeyPrefix.size).contentEquals(rawKeyPrefix)) { error }
+                try {
+                    factory.generatePublic(X509EncodedKeySpec(spki))
+                } catch (_: InvalidKeySpecException) {
+                    throw GradleException(error)
+                }
+            }
+        }
+        return JsonOutput.toJson(schools)
+    }
+}
+
+val contentPackPublisherKeys = providers.gradleProperty("cisContentPackPublisherKeysFile")
+val testContentPackPublisherKeys = providers.gradleProperty("cisContentPackTestPublisherKeysFile")
+androidComponents.onVariants { variant ->
+    val input = if (variant.buildType == "debug") {
+        contentPackPublisherKeys.orElse(testContentPackPublisherKeys)
+    } else {
+        contentPackPublisherKeys
+    }
+    val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
+    val keys = tasks.register<StageContentPackPublisherKeys>("stage${variantName}ContentPackPublisherKeys") {
+        publisherFile.set(layout.file(input.map { rootProject.file(it) }))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(keys, StageContentPackPublisherKeys::assetDirectory)
 }
 
 roborazzi {

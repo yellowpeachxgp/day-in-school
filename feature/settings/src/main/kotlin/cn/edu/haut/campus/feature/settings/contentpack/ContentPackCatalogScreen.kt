@@ -19,6 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.database.ContentPackCatalogSnapshot
 import cn.edu.haut.campus.core.database.InstalledContentPack
@@ -113,7 +114,8 @@ internal fun ContentPackCatalogScreen(
                             if (installed == null || entry.latestVersion > installed.version) {
                                 Button(
                                     enabled = !busy && installsEnabled,
-                                    onClick = { onInstall(entry) }
+                                    onClick = { onInstall(entry) },
+                                    modifier = Modifier.testTag("content-pack-install:" + entry.packId)
                                 ) { Text(if (installed == null) "安装" else "更新") }
                             }
                         }

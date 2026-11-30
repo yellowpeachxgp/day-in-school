@@ -17,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,5 +61,13 @@ class ContentPackSettingsEntryTest {
         assertNotNull(decodeHostContentPackTrust(ByteArrayInputStream(json), SchoolId("study")))
         assertNull(decodeHostContentPackTrust(ByteArrayInputStream(json), SchoolId("other")))
         assertNull(decodeHostContentPackTrust(ByteArrayInputStream(ByteArray(16_385)), SchoolId("study")))
+    }
+
+    @Test
+    fun trustAssetIsPresentInTheNormalSettingsVariant() {
+        val assets = RuntimeEnvironment.getApplication().assets
+        assets.open("content-packs/trusted-publishers.json").use { input ->
+            assertTrue(input.bufferedReader().readText().trim().startsWith("{"))
+        }
     }
 }
