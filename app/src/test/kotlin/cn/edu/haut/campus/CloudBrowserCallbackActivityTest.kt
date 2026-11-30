@@ -229,7 +229,7 @@ class CloudBrowserCallbackActivityTest {
             CloudBrowserPendingStore.Pending(
                 browser.transaction.loginTxn,
                 browser.transaction.pkce.codeVerifier,
-                System.currentTimeMillis() - 1L,
+                0L,
                 scope
             )
         )
@@ -251,7 +251,7 @@ class CloudBrowserCallbackActivityTest {
         val resumed = browser.newTransport(pendingFile)
         forgetBrowserProcess(resumed)
         withActivity(browser.intent()) {
-            requireText(it.get(), "学业")
+            requireText(it.get(), "学业", forbidden = "云账号与扩展")
             requireNoCloudPage(it.get())
         }
         assertEquals(0, resumed.polls.get())
@@ -346,10 +346,12 @@ class CloudBrowserCallbackActivityTest {
         }
     }
 
-    private fun requireText(activity: MainActivity, text: String) {
+    private fun requireText(activity: MainActivity, text: String, forbidden: String? = null) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
         while (System.nanoTime() < deadline) {
-            if (screenTexts(activity).contains(text)) return
+            val texts = screenTexts(activity)
+            if (forbidden != null) assertFalse("冷启动不应出现被拒绝的页面", texts.contains(forbidden))
+            if (texts.contains(text)) return
             Thread.sleep(20)
         }
         throw AssertionError("未显示预期测试文案：$text")
