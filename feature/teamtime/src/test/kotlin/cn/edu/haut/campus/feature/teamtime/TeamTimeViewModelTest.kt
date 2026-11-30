@@ -269,6 +269,14 @@ class TeamTimeViewModelTest {
             minAttendees: Int,
         ): CommunityResult<List<TeamTimeCandidate>> = success(candidates)
 
+        override suspend fun listPolls(groupId: String, cursor: String?) = success(
+            TeamTimePollPage(listOfNotNull(createdPoll?.takeIf { it.groupId == groupId }?.summary()), null),
+        )
+
+        override suspend fun getPoll(groupId: String, pollId: String): CommunityResult<TeamTimePoll> =
+            createdPoll?.takeIf { it.groupId == groupId && it.pollId == pollId }?.let { success(it) }
+                ?: CommunityResult.NotEnabled
+
         override suspend fun createPoll(
             groupId: String,
             title: String,

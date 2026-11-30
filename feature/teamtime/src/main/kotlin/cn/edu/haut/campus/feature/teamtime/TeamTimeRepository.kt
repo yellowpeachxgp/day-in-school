@@ -9,7 +9,9 @@ import cn.edu.haut.campus.core.community.confirmGroupPoll
 import cn.edu.haut.campus.core.community.createGroup
 import cn.edu.haut.campus.core.community.createGroupPoll
 import cn.edu.haut.campus.core.community.deleteMyGroupAvailability
+import cn.edu.haut.campus.core.community.getGroupPoll
 import cn.edu.haut.campus.core.community.listGroupMembers
+import cn.edu.haut.campus.core.community.listGroupPolls
 import cn.edu.haut.campus.core.community.listGroups
 import cn.edu.haut.campus.core.community.queryGroupAvailability
 import cn.edu.haut.campus.core.community.replaceMyGroupAvailability
@@ -66,6 +68,9 @@ interface TeamTimeRepository {
         durationMinutes: Int,
         minAttendees: Int,
     ): CommunityResult<List<TeamTimeCandidate>>
+
+    suspend fun listPolls(groupId: String, cursor: String? = null): CommunityResult<TeamTimePollPage>
+    suspend fun getPoll(groupId: String, pollId: String): CommunityResult<TeamTimePoll>
 
     suspend fun createPoll(
         groupId: String,
@@ -145,6 +150,23 @@ class CommunityTeamTimeRepository(
             ),
             idempotencyKey = newIdempotencyKey("tt-query-"),
         ).mapEnvelopeData(TeamTimeJson::parseAvailabilityQuery)
+
+    override suspend fun listPolls(groupId: String, cursor: String?): CommunityResult<TeamTimePollPage> =
+        client.listGroupPolls(groupId, cursor = cursor).mapEnvelope { response ->
+            TeamTimePollPage(
+                polls = TeamTimeJson.parsePollList(response.data, groupId, scope.schoolId.value),
+                nextCursor = response.meta.str("next_cursor")?.takeIf { it.isNotBlank() && it != cursor },
+            )
+        }
+
+    override suspend fun getPoll(groupId: String, pollId: String): CommunityResult<TeamTimePoll> =
+        client.getGroupPoll(pollId).mapEnvelopeData { data ->
+            TeamTimeJson.parsePoll(data).also { poll ->
+                require(poll.pollId == pollId && poll.groupId == groupId && poll.schoolId == scope.schoolId.value) {
+                    "投票详情超出当前群组范围"
+                }
+            }
+        }
 
     override suspend fun createPoll(
         groupId: String,
@@ -278,10 +300,14 @@ private suspend fun <T> runCatchingExceptCancellation(block: suspend () -> T): R
 
 private inline fun <T> CommunityResult<CommunityEnvelope>.mapEnvelopeData(
     crossinline parser: (cn.edu.haut.campus.core.model.json.JsonValue?) -> T,
+): CommunityResult<T> = mapEnvelope { parser(it.data) }
+
+private inline fun <T> CommunityResult<CommunityEnvelope>.mapEnvelope(
+    parser: (CommunityEnvelope) -> T,
 ): CommunityResult<T> = when (this) {
     is CommunityResult.Success -> try {
         CommunityResult.Success(
-            value = parser(value.data),
+            value = parser(value),
             provenance = provenance,
             staleness = staleness,
             cachedAtEpochMillis = cachedAtEpochMillis,

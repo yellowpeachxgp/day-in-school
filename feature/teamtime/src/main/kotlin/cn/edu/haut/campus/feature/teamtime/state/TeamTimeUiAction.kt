@@ -18,6 +18,9 @@ sealed interface TeamTimeUiAction {
     data class CandidateToggled(val key: String) : TeamTimeUiAction
     data class PollTitleChanged(val value: String) : TeamTimeUiAction
     data object CreatePollClicked : TeamTimeUiAction
+    data object RefreshPollsClicked : TeamTimeUiAction
+    data object MorePollsClicked : TeamTimeUiAction
+    data class PollSelected(val pollId: String) : TeamTimeUiAction
     data class VoteClicked(val optionId: String) : TeamTimeUiAction
     data class ConfirmClicked(val optionId: String) : TeamTimeUiAction
 }
