@@ -508,6 +508,11 @@ class VaultKnowledgeRepositoryEdgeTest {
         val material = repository.archiveMaterial(pdfRequest("第七周讲义", byteArrayOf(91, 92)))
         val index = RoomSearchIndex(database)
         val types = setOf(EntityType.COURSE_MATERIAL, EntityType.COURSE_MATERIAL_PAGE)
+        val pageQuery = SearchQuery(scope, "对角化", types)
+
+        assertEquals(0, index.query(scope, pageQuery).totalCount)
+        assertTrue(repository.searchMaterials(scope, "对角化").isEmpty())
+        repository.setExtractionConfirmed(scope, material.id, confirmed = true, expectedMaterial = material)
 
         for (text in listOf(material.title, requireNotNull(course.courseCode), course.courseName)) {
             val metadata = index.query(scope, SearchQuery(scope, text, types))
@@ -519,7 +524,7 @@ class VaultKnowledgeRepositoryEdgeTest {
             assertNull(repository.searchMaterials(scope, text).single().pageIndex)
         }
 
-        val pageHits = index.query(scope, SearchQuery(scope, "对角化", types))
+        val pageHits = index.query(scope, pageQuery)
         assertEquals(2, pageHits.totalCount)
         assertEquals(setOf("2", "4"), pageHits.hits.map { it.document.facets["pageIndex"] }.toSet())
         for (hit in pageHits.hits) {
