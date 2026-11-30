@@ -132,6 +132,7 @@ class FileCommunityCacheStore internal constructor(
     private val rootKey = rootDir.toAbsolutePath().normalize().toString()
     private val lock = ROOT_LOCKS.computeIfAbsent(rootKey) { Any() }
     private val instanceWipeGeneration = WIPE_GENERATIONS[rootKey] ?: 0L
+    private var diskPrepared = false
 
     init {
         require(maxEntries > 0) { "maxEntries 必须为正数" }
@@ -143,33 +144,25 @@ class FileCommunityCacheStore internal constructor(
 
     override suspend fun read(key: CommunityCacheKey): CommunityCachedEnvelope? = withContext(Dispatchers.IO) {
         synchronized(lock) {
-            if (isCacheAccessBlocked()) return@synchronized null
+            if (!prepareAccessLocked()) return@synchronized null
             val file = responsesDir.resolve(key.storageId + ".json")
             if (!Files.isRegularFile(file)) return@synchronized null
-            if (runCatching { Files.size(file) }.getOrDefault(Long.MAX_VALUE) > maxEntryBytes) {
-                runCatching { Files.deleteIfExists(file) }
-                return@synchronized null
-            }
-            val parsed = runCatching {
-                val text = Files.newBufferedReader(file, Charsets.UTF_8).use { it.readText() }
-                Json.parse(text).asObjOrNull
-            }.getOrNull()
-            val decoded = parsed?.let { decodeEntry(it, key) }
+            val snapshot = cleanResponseFileLocked(file) ?: return@synchronized null
+            val decoded = decodeEntry(snapshot, key)
             if (decoded == null) {
-                runCatching { Files.deleteIfExists(file) }
-                null
-            } else {
-                decoded
+                deleteResponseLocked(file)
             }
+            decoded
         }
     }
 
     override suspend fun write(key: CommunityCacheKey, envelope: CommunityEnvelope, cachedAtEpochMillis: Long) =
         withContext(Dispatchers.IO) {
             synchronized(lock) {
-                if (!isCacheAccessBlocked()) {
+                if (prepareAccessLocked()) {
                     writeEntryLocked(key, envelope, cachedAtEpochMillis)
                 }
+                Unit
             }
         }
 
@@ -184,20 +177,31 @@ class FileCommunityCacheStore internal constructor(
         expectedInvalidationGeneration: Long,
     ): Boolean = withContext(Dispatchers.IO) {
         synchronized(lock) {
-            if (isCacheAccessBlocked()) {
+            if ((INVALIDATION_GENERATIONS[rootKey] ?: 0L) != expectedInvalidationGeneration) {
                 false
-            } else if ((INVALIDATION_GENERATIONS[rootKey] ?: 0L) != expectedInvalidationGeneration) {
+            } else if (!prepareAccessLocked()) {
                 false
             } else {
                 writeEntryLocked(key, envelope, cachedAtEpochMillis)
-                true
             }
         }
     }
 
-    private fun writeEntryLocked(key: CommunityCacheKey, envelope: CommunityEnvelope, cachedAtEpochMillis: Long) {
+    private fun writeEntryLocked(
+        key: CommunityCacheKey,
+        envelope: CommunityEnvelope,
+        cachedAtEpochMillis: Long,
+    ): Boolean {
+        val snapshot = projectOfflineGroupSnapshot(key.operationId, key.resolvedPath, envelope.data, envelope.meta.str("next_cursor"))
+            ?: return false
+        val entry = encodeEntry(key.operationId, key.resolvedPath, key.storageId, snapshot, cachedAtEpochMillis)
         Files.createDirectories(responsesDir)
-        val entry = encodeEntry(key, envelope, cachedAtEpochMillis)
+        replaceResponseLocked(responsesDir.resolve(key.storageId + ".json"), entry)
+        pruneOverflow()
+        return true
+    }
+
+    private fun replaceResponseLocked(target: Path, entry: JsonValue.Obj) {
         val bytes = Json.canonical(entry).toByteArray(Charsets.UTF_8)
         if (bytes.size > maxEntryBytes) {
             throw IOException("community cache entry exceeds " + maxEntryBytes + " bytes")
@@ -205,15 +209,61 @@ class FileCommunityCacheStore internal constructor(
         val temporary = Files.createTempFile(responsesDir, "write-", ".tmp")
         try {
             Files.write(temporary, bytes)
-            val target = responsesDir.resolve(key.storageId + ".json")
-            try {
-                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            } catch (error: java.nio.file.AtomicMoveNotSupportedException) {
-                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
-            }
-            pruneOverflow()
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally {
             runCatching { Files.deleteIfExists(temporary) }
+        }
+    }
+
+    private fun prepareAccessLocked(): Boolean {
+        if ((WIPE_GENERATIONS[rootKey] ?: 0L) != instanceWipeGeneration) return false
+        if (!diskPrepared) {
+            scrubResponsesLocked()
+            diskPrepared = true
+        }
+        return !WIPE_FAILURES.containsKey(rootKey) &&
+            !INVALIDATION_FAILURES.containsKey(rootKey) &&
+            !invalidationTombstonePresentOrUnknown()
+    }
+
+    private fun scrubResponsesLocked() {
+        if (Files.notExists(responsesDir)) return
+        Files.newDirectoryStream(responsesDir).use { files ->
+            for (file in files) {
+                if (!Files.isRegularFile(file)) continue
+                // 旧版本中止的临时文件也可能包含完整响应。
+                if (file.fileName.toString().endsWith(".json")) cleanResponseFileLocked(file)
+                else deleteResponseLocked(file)
+            }
+        }
+    }
+
+    private fun cleanResponseFileLocked(file: Path): JsonValue.Obj? {
+        val entry = runCatching {
+            if (Files.size(file) > maxEntryBytes) null
+            else Files.newBufferedReader(file, Charsets.UTF_8).use { Json.parse(it.readText()).asObjOrNull }
+        }.getOrNull()
+        val cleanEntry = entry?.let { projectEntry(it, file.fileName.toString().removeSuffix(".json")) }
+        if (cleanEntry == null) {
+            deleteResponseLocked(file)
+            return null
+        }
+        if (cleanEntry != entry) {
+            try {
+                replaceResponseLocked(file, cleanEntry)
+            } catch (_: IOException) {
+                // 不能原子替换时淘汰旧文件，调用者只会得到缓存未命中。
+                deleteResponseLocked(file)
+                return null
+            }
+        }
+        return cleanEntry
+    }
+
+    private fun deleteResponseLocked(file: Path) {
+        deleteResponseFileImpl(file)
+        if (!Files.notExists(file)) {
+            throw IOException("community cache response could not be removed")
         }
     }
 
@@ -227,12 +277,7 @@ class FileCommunityCacheStore internal constructor(
                 writeInvalidationTombstoneLocked(nextGeneration)
                 if (Files.exists(responsesDir)) {
                     Files.list(responsesDir).use { stream ->
-                        stream.filter { Files.isRegularFile(it) }.forEach { file ->
-                            deleteResponseFileImpl(file)
-                            if (Files.exists(file)) {
-                                throw IOException("community cache invalidation did not remove " + file.fileName)
-                            }
-                        }
+                        stream.filter { Files.isRegularFile(it) }.forEach(::deleteResponseLocked)
                     }
                 }
                 Files.createDirectories(responsesDir)
@@ -244,6 +289,7 @@ class FileCommunityCacheStore internal constructor(
             } catch (error: Exception) {
                 // 失效失败不得让既有失权快照或迟到写回继续使用；重试清理或 wipe 成功后才会解除。
                 INVALIDATION_FAILURES[rootKey] = true
+                scrubAfterFailedRemovalLocked(error)
                 throw error
             }
         }
@@ -255,18 +301,36 @@ class FileCommunityCacheStore internal constructor(
             // 先推进本进程内代际再删除：擦除前已在途的旧实例写入在锁释放后必然失效，
             // 而擦除后新建的实例采用新代际，可以继续正常使用同一目录。
             WIPE_GENERATIONS[rootKey] = (WIPE_GENERATIONS[rootKey] ?: 0L) + 1L
-            INVALIDATION_GENERATIONS[rootKey] = (INVALIDATION_GENERATIONS[rootKey] ?: 0L) + 1L
+            val nextGeneration = (INVALIDATION_GENERATIONS[rootKey] ?: 0L) + 1L
+            INVALIDATION_GENERATIONS[rootKey] = nextGeneration
             try {
-                deleteTreeImpl(rootDir)
+                if (!Files.notExists(rootDir)) {
+                    // 先擦响应目录，确保中途中断时阻断标记仍在。
+                    writeInvalidationTombstoneLocked(nextGeneration)
+                    deleteTreeImpl(responsesDir)
+                    if (!Files.notExists(responsesDir)) throw IOException("community cache responses could not be wiped")
+                    deleteTreeImpl(rootDir)
+                    if (!Files.notExists(rootDir)) throw IOException("community cache directory could not be wiped")
+                }
                 WIPE_FAILURES.remove(rootKey)
                 INVALIDATION_FAILURES.remove(rootKey)
             } catch (error: Exception) {
                 // 擦除失败必须同时“显式传播 + 阻断后续读写”：调用方不得宣称成功，
                 // 新实例也不得把可能残留的失权快照当作可用缓存。重试 wipe 成功后才解除阻断。
                 WIPE_FAILURES[rootKey] = true
+                scrubAfterFailedRemovalLocked(error)
                 throw error
             }
             Unit
+        }
+    }
+
+    private fun scrubAfterFailedRemovalLocked(error: Exception) {
+        // 删除受阻时尽可能剥除残留旧文件的私有字段，并保留失效标记与原始失败。
+        try {
+            scrubResponsesLocked()
+        } catch (scrubFailure: Exception) {
+            error.addSuppressed(scrubFailure)
         }
     }
 
@@ -278,12 +342,6 @@ class FileCommunityCacheStore internal constructor(
             }
         }
     }
-
-    private fun isCacheAccessBlocked(): Boolean =
-        WIPE_FAILURES.containsKey(rootKey) ||
-            INVALIDATION_FAILURES.containsKey(rootKey) ||
-            (WIPE_GENERATIONS[rootKey] ?: 0L) != instanceWipeGeneration ||
-            invalidationTombstonePresentOrUnknown()
 
     private fun invalidationTombstonePresentOrUnknown(): Boolean {
         val exists = Files.exists(invalidationTombstone)
@@ -304,30 +362,46 @@ class FileCommunityCacheStore internal constructor(
         Files.write(invalidationTombstone, Json.canonical(marker).toByteArray(Charsets.UTF_8))
     }
 
-    private fun encodeEntry(key: CommunityCacheKey, envelope: CommunityEnvelope, cachedAtEpochMillis: Long): JsonValue.Obj {
-        return JsonValue.Obj(
-            linkedMapOf(
-                "schema_version" to JsonValue.Num("1"),
-                "operation_id" to JsonValue.Str(key.operationId),
-                "path" to JsonValue.Str(key.resolvedPath),
-                "key_sha256" to JsonValue.Str(key.storageId),
-                "cached_at_epoch_ms" to JsonValue.Num(cachedAtEpochMillis.toString()),
-                "envelope" to envelope.raw,
-            ),
-        )
+    private fun encodeEntry(
+        operationId: String,
+        path: String,
+        storageId: String,
+        snapshot: CommunityOfflineGroupSnapshot,
+        cachedAtEpochMillis: Long,
+    ): JsonValue.Obj = JsonValue.Obj(buildMap {
+        put("schema_version", JsonValue.Num("2"))
+        put("operation_id", JsonValue.Str(operationId))
+        put("path", JsonValue.Str(path))
+        put("key_sha256", JsonValue.Str(storageId))
+        put("cached_at_epoch_ms", JsonValue.Num(cachedAtEpochMillis.toString()))
+        put("data", snapshot.data)
+        snapshot.nextCursor?.let { put("next_cursor", JsonValue.Str(it)) }
+    })
+
+    private fun projectEntry(entry: JsonValue.Obj, storageId: String): JsonValue.Obj? {
+        if (!storageId.matches(storageIdPattern) || entry.str("key_sha256") != storageId) return null
+        val operationId = entry.str("operation_id") ?: return null
+        val path = entry.str("path") ?: return null
+        val fetchedAt = entry.obj("cached_at_epoch_ms")?.longOrNull()?.takeIf { it >= 0L } ?: return null
+        val snapshot = when (entry.obj("schema_version")?.intOrNull()) {
+            1 -> {
+                val envelope = entry.obj("envelope")?.asObjOrNull?.let(::parseCommunityEnvelope) ?: return null
+                projectOfflineGroupSnapshot(operationId, path, envelope.data, envelope.meta.str("next_cursor"))
+            }
+            2 -> projectOfflineGroupSnapshot(operationId, path, entry.obj("data"), entry.str("next_cursor"))
+            else -> null
+        } ?: return null
+        return encodeEntry(operationId, path, storageId, snapshot, fetchedAt)
     }
 
     private fun decodeEntry(entry: JsonValue.Obj, key: CommunityCacheKey): CommunityCachedEnvelope? {
-        val version = entry.obj("schema_version")?.longOrNull() ?: return null
-        if (version != 1L) return null
         if (entry.str("operation_id") != key.operationId) return null
         if (entry.str("path") != key.resolvedPath) return null
         if (entry.str("key_sha256") != key.storageId) return null
         val cachedAt = entry.obj("cached_at_epoch_ms")?.longOrNull() ?: return null
-        if (cachedAt < 0L) return null
-        val rawEnvelope = entry.obj("envelope")?.asObjOrNull ?: return null
-        val envelope = parseCommunityEnvelope(rawEnvelope) ?: return null
-        return CommunityCachedEnvelope(envelope = envelope, cachedAtEpochMillis = cachedAt)
+        val data = entry.obj("data") ?: return null
+        val snapshot = CommunityOfflineGroupSnapshot(data, entry.str("next_cursor"))
+        return CommunityCachedEnvelope(snapshot.envelope(key.operationId), cachedAt)
     }
 
     private fun pruneOverflow() {
@@ -361,6 +435,7 @@ class FileCommunityCacheStore internal constructor(
     }
 
     private companion object {
+        private val storageIdPattern = Regex("[a-f0-9]{64}")
         private val ROOT_LOCKS = ConcurrentHashMap<String, Any>()
         private val WIPE_GENERATIONS = ConcurrentHashMap<String, Long>()
         private val WIPE_FAILURES = ConcurrentHashMap<String, Boolean>()

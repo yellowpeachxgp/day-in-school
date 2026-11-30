@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.dorm
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import cn.edu.haut.campus.core.community.GroupMemberRoster
 import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
@@ -11,6 +12,7 @@ import cn.edu.haut.campus.feature.dorm.state.DormUiAction
 import cn.edu.haut.campus.feature.dorm.state.DormUiState
 import cn.edu.haut.campus.feature.dorm.state.DutyRotaDraft
 import cn.edu.haut.campus.feature.dorm.state.LedgerEntryDraft
+import cn.edu.haut.campus.feature.dorm.state.RepairDraft
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -117,6 +119,41 @@ class DormViewModel(
                 if (error is CancellationException) throw error
                 if (requestSequence == refreshSequence) applyError(error)
             }
+        }
+    }
+
+    internal fun onGroupJoined(groupId: String) {
+        clearGroupDetails()
+        refresh(preferredGroupId = groupId, notice = "已加入宿舍群组")
+    }
+
+    internal fun onGroupLeft(groupId: String) {
+        val snapshot = mutableState.value.snapshot ?: return
+        if (snapshot.selectedGroupId != groupId) return
+        clearGroupDetails(snapshot.groups.filterNot { it.groupId == groupId })
+        refresh(notice = "已退出此宿舍群组")
+    }
+
+    internal fun onGroupRosterChanged(groupId: String, roster: GroupMemberRoster?) {
+        if (mutableState.value.snapshot?.selectedGroupId != groupId) return
+        mutableState.update { state ->
+            val snapshot = state.snapshot ?: return@update state
+            val role = roster?.ownRole ?: return@update state
+            state.copy(snapshot = snapshot.copy(groups = snapshot.groups.map { group ->
+                if (group.groupId == groupId) group.copy(myRole = role.name, memberCount = roster.members.size) else group
+            }))
+        }
+        refresh(preferredGroupId = groupId, notice = "已更新群组成员")
+    }
+
+    private fun clearGroupDetails(groups: List<DormGroupSummary>? = null) {
+        mutableState.update { state ->
+            state.copy(
+                snapshot = DormSnapshot(groups = groups ?: state.snapshot?.groups.orEmpty(), selectedGroupId = null),
+                ledgerDraft = LedgerEntryDraft(),
+                dutyRotaDraft = DutyRotaDraft(),
+                repairDraft = RepairDraft(),
+            )
         }
     }
 

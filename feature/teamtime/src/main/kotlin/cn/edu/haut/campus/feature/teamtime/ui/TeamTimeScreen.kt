@@ -43,6 +43,7 @@ import cn.edu.haut.campus.feature.teamtime.state.TeamTimeUiState
 fun TeamTimeScreen(
     state: TeamTimeUiState,
     onAction: (TeamTimeUiAction) -> Unit,
+    groupControls: @Composable () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -69,7 +70,7 @@ fun TeamTimeScreen(
                 TeamTimeStatus.EMPTY,
                 TeamTimeStatus.CONTENT,
                 TeamTimeStatus.PARTIAL,
-                TeamTimeStatus.STALE -> TeamTimeContent(state, onAction)
+                TeamTimeStatus.STALE -> TeamTimeContent(state, onAction, groupControls)
                 else -> TeamTimeStateCard(state, onAction)
             }
             Spacer(Modifier.height(24.dp))
@@ -81,6 +82,7 @@ fun TeamTimeScreen(
 private fun TeamTimeContent(
     state: TeamTimeUiState,
     onAction: (TeamTimeUiAction) -> Unit,
+    groupControls: @Composable () -> Unit,
 ) {
     if (state.status == TeamTimeStatus.PARTIAL || state.status == TeamTimeStatus.STALE) {
         Text(
@@ -90,6 +92,7 @@ private fun TeamTimeContent(
         )
     }
     GroupSection(state, onAction)
+    groupControls()
     if (state.selectedGroupId != null) {
         ShareSection(state, onAction)
         QuerySection(state, onAction)
@@ -100,7 +103,7 @@ private fun TeamTimeContent(
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("还没有可用群组", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "先创建一个学习、项目或社团群组。群组成员邀请与管理沿用群组云能力；本页只处理共同空闲、投票和确认。",
+                    "创建学习、项目或社团群组，或用邀请码加入已有群组。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

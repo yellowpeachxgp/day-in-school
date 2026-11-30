@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.community.CommunityClientFactory
 import cn.edu.haut.campus.core.community.CommunityFeatureGate
 import cn.edu.haut.campus.core.community.CommunitySessionSnapshot
 import cn.edu.haut.campus.core.community.CommunityTransport
+import cn.edu.haut.campus.core.community.GroupMembershipPort
 import cn.edu.haut.campus.core.community.OkHttpCommunityTransport
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.CloudIdentityRepository
@@ -39,6 +40,7 @@ class DormCollaborationRuntime(
     val collaborationPort: DormCollaborationPort,
     val utilityStatusPort: DormUtilityStatusPort,
     val currentCloudUserId: suspend () -> String?,
+    val groupMembership: GroupMembershipPort? = null,
 )
 
 /** W4-08 生产装配：复用 W4-05 文件缓存 client；身份访问只经只读 val 暴露的 CloudIdentityRepository 窄 port。 */
@@ -51,6 +53,7 @@ internal object DormCollaborationAssembly {
         clock: Clock = Clock.systemUTC(),
         identityPort: DormCloudIdentityPort = CloudIdentityDormPort(repository.cloudIdentityRepository),
     ): DormCollaborationRuntime {
+        val sessionGeneration = repository.sessionGeneration
         val initialIdentity = identityPort.snapshot()
         val baseUrl = initialIdentity?.apiBaseUrl ?: NetworkProxyConfig.normalizeCloudApiBaseUrl(
             repository.campusServicesRepository.preferencesFlow.first().networkProxyConfig.customCloudApiBaseUrl,
@@ -83,6 +86,12 @@ internal object DormCollaborationAssembly {
             collaborationPort = CommunityDormCollaborationAdapter(clientAssembly.client),
             utilityStatusPort = RepositoryDormUtilityStatusPort(repository),
             currentCloudUserId = { identityPort.snapshot()?.cloudUserId },
+            groupMembership = initialIdentity?.let { initial ->
+                clientAssembly.client.groupMembership(CommunityCacheIdentity(initial.cloudUserId, initial.generation)) {
+                    sessionGeneration != null && repository.sessionGeneration == sessionGeneration &&
+                        identityPort.snapshot() == initial
+                }
+            },
         )
     }
 }

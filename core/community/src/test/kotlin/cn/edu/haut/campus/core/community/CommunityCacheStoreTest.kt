@@ -41,7 +41,7 @@ class CommunityCacheStoreTest {
 
             val read = store.read(cacheKey)
             assertEquals(42L, read?.cachedAtEpochMillis)
-            assertEquals("req-cache", read?.envelope?.requestId)
+            assertEquals("community-cache", read?.envelope?.requestId)
             assertEquals(1, store.countEntries())
 
             val otherStore = FileCommunityCacheStore(secondRoot)
@@ -197,7 +197,8 @@ class CommunityCacheStoreTest {
 
             val persisted = Files.readString(responseFile, Charsets.UTF_8)
             assertFalse(persisted.contains(cloudUserId))
-            assertEquals("req-cache", store.read(cacheKey)?.envelope?.requestId)
+            assertFalse(persisted.contains("req-cache"))
+            assertEquals(9L, store.read(cacheKey)?.cachedAtEpochMillis)
         } finally {
             filesDir.deleteRecursively()
         }
@@ -238,7 +239,7 @@ class CommunityCacheStoreTest {
             assertFalse(root.exists())
             val replacement = FileCommunityCacheStore(root)
             replacement.write(cacheKey, envelope("req-after-retry"), 12L)
-            assertEquals("req-after-retry", replacement.read(cacheKey)?.envelope?.requestId)
+            assertEquals(12L, replacement.read(cacheKey)?.cachedAtEpochMillis)
         } finally {
             filesDir.deleteRecursively()
         }
@@ -290,7 +291,7 @@ class CommunityCacheStoreTest {
             assertFalse(Files.exists(tombstone))
             assertEquals(0, store.countEntries())
             store.write(cacheKey, envelope("req-after-retry"), 13L)
-            assertEquals("req-after-retry", store.read(cacheKey)?.envelope?.requestId)
+            assertEquals(13L, store.read(cacheKey)?.cachedAtEpochMillis)
         } finally {
             filesDir.deleteRecursively()
         }

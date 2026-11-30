@@ -52,6 +52,28 @@ class DormViewModelTest {
     }
 
     @Test
+    fun leavingDormGroupDropsOnlyItsDetailsAndDraft() = runTest {
+        val initial = DormPreviewFixtures.contentSnapshot
+        val other = initial.groups.first().copy(groupId = "group-other", name = "另一宿舍群")
+        val port = FakeDormCollaborationPort(initial.copy(groups = initial.groups + other))
+        val viewModel = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.snapshot?.ledgerEntries.orEmpty().isNotEmpty())
+        viewModel.dispatch(DormUiAction.UpdateLedgerDraft(LedgerEntryDraft(title = "本组草稿")))
+
+        port.snapshot = DormSnapshot(groups = listOf(other), selectedGroupId = other.groupId)
+        viewModel.onGroupLeft(DormPreviewFixtures.groupId)
+        val cleared = viewModel.uiState.value
+        assertEquals(listOf(other), cleared.snapshot?.groups)
+        assertEquals(null, cleared.snapshot?.selectedGroupId)
+        assertTrue(cleared.snapshot?.ledgerEntries.orEmpty().isEmpty())
+        assertTrue(cleared.snapshot?.members.orEmpty().isEmpty())
+        assertEquals("", cleared.ledgerDraft.title)
+        advanceUntilIdle()
+        assertEquals(other.groupId, viewModel.uiState.value.snapshot?.selectedGroupId)
+    }
+
+    @Test
     fun authenticationAndNetworkErrorsMapToNeedsLoginAndOffline() = runTest {
         val authPort = FakeDormCollaborationPort(
             DormPreviewFixtures.contentSnapshot,
@@ -157,7 +179,7 @@ class DormViewModelTest {
     }
 
     private class FakeDormCollaborationPort(
-        private val snapshot: DormSnapshot,
+        var snapshot: DormSnapshot,
         private val loadError: DormCollaborationException? = null,
     ) : DormCollaborationPort {
         val settlementInputs = mutableListOf<DormSettlementInput>()
