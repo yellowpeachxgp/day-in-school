@@ -190,26 +190,22 @@ internal object SearchEngine {
                     }
                 }
 
-                val bounds = creditBounds(node, excludedVariable = -1)
-                if (compiled.creditUpperActive && bounds.first > compiled.maxCreditMilli) return false
-                if (compiled.creditLowerActive && bounds.second < compiled.minCreditMilli) return false
+                val (minCredits, maxCredits) = creditBounds(node, excludedVariable = -1)
+                if (!creditRangeCanFit(minCredits, maxCredits)) return false
 
                 for (variableIndex in compiled.variables.indices) {
                     if (node.assignments[variableIndex] != Int.MIN_VALUE) continue
-                    val variable = compiled.variables[variableIndex]
                     val before = node.domains[variableIndex]
-                    val filtered = before.filter { value ->
-                        val valueCredits = if (value == SKIP_VALUE) 0L else variable.creditsMilli
-                        val others = creditBounds(node, variableIndex)
-                        val otherMin = others.first - node.assignedCreditsMilli
-                        val otherMax = others.second - node.assignedCreditsMilli
-                        val after = node.assignedCreditsMilli + valueCredits
-                        (!compiled.creditUpperActive || after + otherMin <= compiled.maxCreditMilli) &&
-                            (!compiled.creditLowerActive || after + otherMax >= compiled.minCreditMilli)
-                    }.toIntArray()
-                    if (filtered.isEmpty()) return false
-                    if (filtered.size != before.size) {
-                        node.domains[variableIndex] = filtered
+                    val credits = compiled.variables[variableIndex].creditsMilli
+                    val (otherMin, otherMax) = creditBounds(node, variableIndex)
+
+                    // 一门课的所有教学班共用学分。值域若允许跳过，跳过值始终排在首位。
+                    val firstCandidate = if (before.isNotEmpty() && before[0] == SKIP_VALUE) 1 else 0
+                    val from = if (creditRangeCanFit(otherMin, otherMax)) 0 else firstCandidate
+                    val until = if (creditRangeCanFit(otherMin + credits, otherMax + credits)) before.size else firstCandidate
+                    if (from >= until) return false
+                    if (from != 0 || until != before.size) {
+                        node.domains[variableIndex] = before.copyOfRange(from, until)
                         stats.propagations++
                         changed = true
                     }
@@ -246,6 +242,10 @@ internal object SearchEngine {
                 if (!changed && !assignedSingleton) return true
             }
         }
+
+        private fun creditRangeCanFit(minCredits: Long, maxCredits: Long): Boolean =
+            (!compiled.creditUpperActive || minCredits <= compiled.maxCreditMilli) &&
+                (!compiled.creditLowerActive || maxCredits >= compiled.minCreditMilli)
 
         private fun creditBounds(node: Node, excludedVariable: Int): Pair<Long, Long> {
             var min = node.assignedCreditsMilli
