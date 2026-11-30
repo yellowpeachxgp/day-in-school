@@ -221,6 +221,84 @@ class ExtensionPackageSecurityTest {
     }
 
     @Test
+    fun sameVersionImportsOnlyMatchingVerifiedContentAndPreservesPendingFiles() {
+        val root = Files.createTempDirectory("w602-immutable-version")
+        try {
+            val store = ExtensionPluginFileStore(root)
+            val installer = ExtensionPluginInstaller(store, registry)
+            val pluginId = "org.example.signed"
+            val artifactPath = "dist/data.txt"
+            val original = "合成资料".toByteArray()
+            val basePermissions = listOf("ui.slot.render")
+            val addedPermissions = basePermissions + "storage.scoped"
+            fun archive(version: String, permissions: List<String>, bytes: ByteArray, name: String = "签名样包"): ByteArray {
+                val manifest = signedManifest(
+                    version = version, permissions = permissions, artifacts = mapOf(artifactPath to bytes), name = name
+                )
+                return zipOf(mapOf("manifest.json" to manifest.toByteArray(), artifactPath to bytes))
+            }
+
+            installer.installArchive(archive("1.0.0", basePermissions, original), "schoolx")
+            val pendingVersion = "1.1.0"
+            val pendingArchive = archive(pendingVersion, addedPermissions, original)
+            val pending = installer.installArchive(pendingArchive, "schoolx")
+            val replayed = installer.installArchive(pendingArchive, "schoolx")
+            assertEquals(pending.manifestDigest, replayed.manifestDigest)
+            assertEquals("1.0.0", replayed.installation.activeVersion)
+            assertEquals(pendingVersion, replayed.installation.pendingVersion)
+            assertEquals(basePermissions, replayed.installation.grantedPermissions)
+
+            val revision = installer.revision.value
+            val savedManifest = checkNotNull(store.readVersionManifestBytes(pluginId, pendingVersion))
+            val changedManifest = archive(pendingVersion, addedPermissions, original, "同版本的另一份原件")
+            val changedArtifact = archive(pendingVersion, addedPermissions, "另一份合成资料".toByteArray())
+            assertPackageError(PackageError.PACKAGE_ID_MISMATCH) { installer.installArchive(changedManifest, "schoolx") }
+            assertPackageError(PackageError.PACKAGE_ID_MISMATCH) { installer.installArchive(changedArtifact, "schoolx") }
+            assertPackageError(PackageError.PACKAGE_ID_MISMATCH) { installer.installArchive(changedArtifact, "schooly") }
+
+            assertEquals(revision, installer.revision.value)
+            assertEquals(replayed.installation, installer.installation("schoolx", pluginId))
+            assertEquals(null, installer.installation("schooly", pluginId))
+            assertTrue(checkNotNull(store.readVersionManifestBytes(pluginId, pendingVersion)).contentEquals(savedManifest))
+            assertTrue(store.readVersionArtifactMap(pluginId, pendingVersion).getValue(artifactPath).contentEquals(original))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun reviewedUpgradeRequiresBothVersionAndVerifiedManifestDigest() {
+        val root = Files.createTempDirectory("w602-reviewed-package")
+        try {
+            val installer = ExtensionPluginInstaller(ExtensionPluginFileStore(root), registry)
+            val pluginId = "org.example.signed"
+            val artifacts = mapOf("dist/data.txt" to "合成资料".toByteArray())
+            val basePermissions = listOf("ui.slot.render")
+            val addedPermissions = basePermissions + "storage.scoped"
+            installer.install(signedManifest(version = "1.0.0", permissions = basePermissions, artifacts = artifacts).toByteArray(), artifacts, "schoolx")
+            val first = installer.install(signedManifest(version = "1.1.0", permissions = addedPermissions, artifacts = artifacts).toByteArray(), artifacts, "schoolx")
+            val second = installer.install(signedManifest(version = "1.2.0", permissions = addedPermissions, artifacts = artifacts).toByteArray(), artifacts, "schoolx")
+            val revision = installer.revision.value
+
+            assertPackageError(PackageError.PERMISSION_REAUTHORIZATION_REQUIRED) {
+                installer.confirmPendingPermissions("schoolx", pluginId, "1.1.0", second.manifestDigest)
+            }
+            assertPackageError(PackageError.PERMISSION_REAUTHORIZATION_REQUIRED) {
+                installer.confirmPendingPermissions("schoolx", pluginId, "1.2.0", first.manifestDigest)
+            }
+            assertEquals(revision, installer.revision.value)
+            assertEquals(second.installation, installer.installation("schoolx", pluginId))
+            assertEquals(basePermissions, second.installation.grantedPermissions)
+
+            val confirmed = installer.confirmPendingPermissions("schoolx", pluginId, "1.2.0", second.manifestDigest)
+            assertEquals("1.2.0", confirmed.activeVersion)
+            assertEquals(addedPermissions, confirmed.grantedPermissions)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun rollbackReverifiesStoredSignatureAndArtifactIntegrityFailClosed() {
         val root = Files.createTempDirectory("w601a-rollback-reverify")
         try {
@@ -395,7 +473,8 @@ class ExtensionPackageSecurityTest {
         allowedOrigins: List<String> = listOf("https://plugin.example.com"),
         artifacts: Map<String, ByteArray>,
         minHostApi: Int = 2,
-        maxHostApi: Int = 2
+        maxHostApi: Int = 2,
+        name: String = "Signed Fixture"
     ): String {
         val artifactRows = artifacts.entries.sortedBy { it.key }.map { (path, bytes) ->
             JsonValue.Obj(mapOf(
@@ -407,7 +486,7 @@ class ExtensionPackageSecurityTest {
         val fields = linkedMapOf<String, JsonValue>(
             "schema_version" to JsonValue.Str("dis-extension/v2"),
             "plugin_id" to JsonValue.Str(pluginId),
-            "name" to JsonValue.Str("Signed Fixture"),
+            "name" to JsonValue.Str(name),
             "version" to JsonValue.Str(version),
             "min_host_api" to JsonValue.Num(minHostApi.toString()),
             "max_host_api" to JsonValue.Num(maxHostApi.toString()),
