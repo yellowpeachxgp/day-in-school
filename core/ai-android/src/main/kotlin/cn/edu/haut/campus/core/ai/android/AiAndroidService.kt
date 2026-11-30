@@ -1,9 +1,11 @@
 package cn.edu.haut.campus.core.ai.android
 
 import android.content.Context
+import cn.edu.haut.campus.core.ai.AiAttachmentReader
 import cn.edu.haut.campus.core.ai.AiConsentCenter
 import cn.edu.haut.campus.core.ai.AiConsentToken
 import cn.edu.haut.campus.core.ai.AiEndpoint
+import cn.edu.haut.campus.core.ai.AiKeyMaterialAccess
 import cn.edu.haut.campus.core.ai.AiKeyStatus
 import cn.edu.haut.campus.core.ai.AiSettings
 import cn.edu.haut.campus.core.ai.AiSettingsAccess
@@ -13,7 +15,10 @@ import cn.edu.haut.campus.core.ai.AiResult
 import cn.edu.haut.campus.core.ai.AiSendPreview
 import cn.edu.haut.campus.core.ai.OpenAiCompatibleProvider
 import cn.edu.haut.campus.core.ai.AiTransport
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import kotlinx.coroutines.flow.Flow
 import java.util.concurrent.ConcurrentHashMap
@@ -22,8 +27,11 @@ import java.util.concurrent.ConcurrentHashMap
 class AiAndroidService internal constructor(
     private val store: AndroidAiKeyStore,
     val consentCenter: AiConsentCenter,
-    private val provider: AiProviderPort
+    private val attachmentReader: AiAttachmentReader?,
+    private val transport: AiTransport
 ) {
+    private val provider = providerUsing(store)
+
     fun settings(scope: SchoolAccountScope): Flow<AiSettings> = store.observeSettings(scope)
     fun keyStatus(scope: SchoolAccountScope): Flow<AiKeyStatus> = store.status(scope)
 
@@ -49,6 +57,20 @@ class AiAndroidService internal constructor(
     /** 窄化暴露给领域解析器工厂；不暴露 AndroidAiKeyStore 或任何 Key 读取能力。 */
     fun providerPort(): AiProviderPort = provider
 
+    /** 资料问答把宿主的当前会话绑定到同一套 BYOK 提交和撤权。 */
+    fun providerPortForSession(coordinator: AccountSessionCoordinator, session: ActiveSession): AiProviderPort =
+        providerUsing(store.keyAccessForSession(session.repository.currentAccountScope) { call ->
+            coordinator.submitWhileCurrent(session, call::cancel, call::enqueue)
+        })
+
+    private fun providerUsing(keys: AiKeyMaterialAccess) = OpenAiCompatibleProvider(
+        settingsAccess = store,
+        keyMaterialAccess = keys,
+        consentCenter = consentCenter,
+        attachmentReader = attachmentReader,
+        transport = transport
+    )
+
     /** 窄化暴露 BYOK 非秘密设置读取面；endpoint/keyStatus/enabled 可用于入口可用性判断。 */
     fun settingsAccess(): AiSettingsAccess = store
 
@@ -64,18 +86,12 @@ class AiAndroidService internal constructor(
             context: Context,
             database: HautDatabase?,
             transport: AiTransport = OkHttpAiTransport()
-        ): AiAndroidService {
-            val store = AndroidAiKeyStore(context)
-            val consentCenter = AiConsentCenter()
-            val provider = OpenAiCompatibleProvider(
-                settingsAccess = store,
-                keyMaterialAccess = store,
-                consentCenter = consentCenter,
-                attachmentReader = database?.let(::VaultAiAttachmentReader),
-                transport = transport
-            )
-            return AiAndroidService(store, consentCenter, provider)
-        }
+        ): AiAndroidService = AiAndroidService(
+            store = AndroidAiKeyStore(context),
+            consentCenter = AiConsentCenter(),
+            attachmentReader = database?.let(::VaultAiAttachmentReader),
+            transport = transport
+        )
     }
 }
 

@@ -113,6 +113,8 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:academic"))
     implementation(project(":core:location"))
+    implementation(project(":core:knowledge"))
+    implementation(project(":core:textextract"))
 
     implementation(project(":feature:today"))
     implementation(project(":feature:timetable"))
@@ -128,6 +130,7 @@ dependencies {
     implementation(project(":feature:teamtime"))
     implementation(project(":feature:opportunities"))
     implementation(project(":feature:facilityradar"))
+    implementation(project(":feature:knowledge"))
     implementation(project(":feature:procedures"))
     implementation(project(":feature:search"))
 

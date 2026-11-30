@@ -128,3 +128,22 @@ SOFTWARE.
    - 不复制上游“云雀 / Lark”品牌名称、应用图标或 XML 布局资源；全部使用本项目原生 Jetpack Compose Bento 设计系统独立实现。
    - 详细的逐文件来源映射见 [`docs/provenance/PARCEL_HUB_UPSTREAM.md`](docs/provenance/PARCEL_HUB_UPSTREAM.md)。
 
+---
+
+## 6. 端侧文本抽取（OCR 与 PDF）组件声明
+
+W2-04/W3-06 起，课程资料文本索引与问答组合会携带 `:core:textextract`。该模块只做端侧离线抽取，不引入 GMS、不引入 OpenCV，也不把图片或文本上传给学校/云端；BYOK 问答是否发送摘录始终由用户逐次预览和同意决定。
+
+| 组件 | 固定版本 / 来源 | 许可证 | 打包与使用方式 |
+| --- | --- | --- | --- |
+| PaddleOCR PP-OCRv6_tiny detection ONNX | HuggingFace `PaddlePaddle/PP-OCRv6_tiny_det_onnx` revision `2ba1506c0380b8f0b03dd142459aac66d4421f6c` | Apache-2.0 | bundled asset `ppocrv6_tiny_det.onnx`；SHA-256 `193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8` |
+| PaddleOCR PP-OCRv6_tiny recognition ONNX | HuggingFace `PaddlePaddle/PP-OCRv6_tiny_rec_onnx` revision `2612ab37152ae0a677521bae4e1e3d4fb4cf7c30` | Apache-2.0 | bundled asset `ppocrv6_tiny_rec.onnx`；SHA-256 `9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6` |
+| PaddleOCR 图像预处理、DB 后处理、unclip、透视裁剪与 CTC 解码参考实现 | PaddleOCR deploy/ppocr-android（PaddlePaddle Authors） | Apache-2.0 | 不使用 OpenCV；相关语义以纯 Kotlin/Android 重写并保留源码内版权注释 |
+| ONNX Runtime Android | Maven `com.microsoft.onnxruntime:onnxruntime-android:1.21.1` | MIT | Android 端侧推理运行时；懒初始化，未使用 OCR 时不加载模型或 native session |
+| PdfBox-Android | Maven `com.tom-roush:pdfbox-android` 2.0.27 patch 0 | 主代码 Apache-2.0；捆绑 LiberationSans 字体 SIL OFL 1.1，另含 Adobe Glyph List、Unicode Bidi Mirroring、TwelveMonkeys 等上游通知 | 只用于未加密 PDF 嵌入文本与坐标抽取；BouncyCastle 加密/签名传递依赖已排除 |
+| ONNX Runtime JVM | Maven `com.microsoft.onnxruntime:onnxruntime:1.21.1` | MIT | 仅 testImplementation 用于开发机 JVM 单测，不进入 APK |
+
+许可证全文与上游通知保存在 `core/textextract/licenses/`：Apache-2.0 见 [`Apache-2.0.txt`](core/textextract/licenses/Apache-2.0.txt)，MIT 见 [`MIT.txt`](core/textextract/licenses/MIT.txt)，PdfBox 完整 LICENSE/捆绑组件条款见 [`PdfBox-LICENSE-and-bundled-licenses.txt`](core/textextract/licenses/PdfBox-LICENSE-and-bundled-licenses.txt)，NOTICE 见 [`PdfBox-NOTICE.txt`](core/textextract/licenses/PdfBox-NOTICE.txt)，组件矩阵见 [`THIRD_PARTY.md`](core/textextract/licenses/THIRD_PARTY.md)。
+
+包体边界：W2-04 已实测 universal Debug 接入会显著增加 APK（主要来自四 ABI ONNX Runtime native 库）。阶段 S 按 D12 不构建、签名或部署生产 Release；当前组合只在开发/内部 Debug 形态保留全部 ABI 以维护 Android 12–16 与模拟器覆盖，并通过懒初始化避免未使用 OCR 时的运行时内存/加载成本。任何 Release、分发或 ABI 裁剪决策都必须在单独包体专项中重新评估，不得把当前 Debug 组合视为生产包体批准。
+

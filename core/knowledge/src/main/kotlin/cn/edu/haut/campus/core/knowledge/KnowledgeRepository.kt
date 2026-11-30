@@ -4,12 +4,27 @@ import cn.edu.haut.campus.core.model.Actor
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import java.io.OutputStream
 
+/**
+ * 受宿主管理的单次归档在最外层事务写完后申请成功返回。
+ * 许可实现与撤权串行，获准时同步执行 mark，拒绝时抛出取消。执行 mark 后不再挂起。
+ */
+fun interface ArchiveCommitPermit {
+    suspend fun authorize(mark: () -> Unit)
+}
+
 /** 课程知识空间端口。实现必须本地优先、按 scope 隔离，不得联网或代理 AI。 */
 interface KnowledgeRepository : AutoCloseable {
     /** 关闭工厂创建的 outbox 门面；调用后本 repository 不得再写入。 */
-    suspend fun archiveMaterial(request: ArchiveMaterialRequest, actor: Actor = Actor.USER): CourseMaterial
+    suspend fun archiveMaterial(
+        request: ArchiveMaterialRequest,
+        actor: Actor = Actor.USER,
+        commitPermit: ArchiveCommitPermit? = null
+    ): CourseMaterial
 
     suspend fun getMaterial(scope: SchoolAccountScope, materialId: String): CourseMaterial?
+
+    /** 读取当前身份归档的原件，供本机核对抽取结果。 */
+    suspend fun readMaterialContent(scope: SchoolAccountScope, materialId: String): ByteArray?
 
     suspend fun listMaterials(
         scope: SchoolAccountScope,
@@ -25,11 +40,22 @@ interface KnowledgeRepository : AutoCloseable {
         limit: Int = 20
     ): List<KnowledgeSearchHit>
 
+    /**
+     * 读取某份资料已归档抽取文本的行级 payload，供问答证据扩展与原文回溯使用。
+     * 返回行保持零基 pageIndex/lineIndex；pageIndex 非空时只返回该页。没有抽取结果或资料不存在时返回空列表。
+     */
+    suspend fun readExtractionLines(
+        scope: SchoolAccountScope,
+        materialId: String,
+        pageIndex: Int? = null
+    ): List<KnowledgeTextLine>
+
     suspend fun setExtractionConfirmed(
         scope: SchoolAccountScope,
         materialId: String,
         confirmed: Boolean,
-        actor: Actor = Actor.USER
+        actor: Actor = Actor.USER,
+        expectedMaterial: CourseMaterial? = null
     ): CourseMaterial
 
     suspend fun upsertReviewTask(task: ReviewTask, actor: Actor = Actor.USER): ReviewTask

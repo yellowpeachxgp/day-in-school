@@ -219,7 +219,7 @@ class VaultKnowledgeRepositoryEdgeTest {
             extractedLine(0, 2, "特征值与"),
             extractedLine(1, 2, "特征向量")
         )
-        repository.archiveMaterial(
+        archiveConfirmed(
             ArchiveMaterialRequest(
                 scope = scope,
                 course = course,
@@ -253,7 +253,7 @@ class VaultKnowledgeRepositoryEdgeTest {
             extractedLine(0, 4, "nonlinear systems"),
             extractedLine(1, 4, "prealgebra notes")
         )
-        repository.archiveMaterial(
+        archiveConfirmed(
             ArchiveMaterialRequest(
                 scope = scope,
                 course = course,
@@ -274,7 +274,7 @@ class VaultKnowledgeRepositoryEdgeTest {
     @Test
     fun asciiTermAdjacentToCjkKeepsExactLineAndPageLocation() = runBlocking {
         extractor.pdfLines = listOf(extractedLine(0, 1, "缓存CPU指令"))
-        repository.archiveMaterial(
+        archiveConfirmed(
             ArchiveMaterialRequest(
                 scope = scope,
                 course = course,
@@ -296,7 +296,7 @@ class VaultKnowledgeRepositoryEdgeTest {
     @Test
     fun singleChineseCharacterUsesBodyFallbackLocation() = runBlocking {
         extractor.pdfLines = listOf(extractedLine(0, 2, "矩阵分析"))
-        repository.archiveMaterial(pdfRequest("矩阵课件", byteArrayOf(1)))
+        archiveConfirmed(pdfRequest("矩阵课件", byteArrayOf(1)))
         val hits = repository.searchMaterials(scope, "阵")
         assertEquals(1, hits.size)
         assertEquals(2, hits[0].pageIndex)
@@ -306,7 +306,7 @@ class VaultKnowledgeRepositoryEdgeTest {
     @Test
     fun mixedScriptMatchDoesNotCrossPunctuationBoundary() = runBlocking {
         extractor.pdfLines = listOf(extractedLine(0, 3, "CPU、缓存"))
-        repository.archiveMaterial(pdfRequest("CPU缓存课件", byteArrayOf(2)))
+        archiveConfirmed(pdfRequest("CPU缓存课件", byteArrayOf(2)))
         val hits = repository.searchMaterials(scope, "CPU缓存")
         assertEquals(1, hits.size)
         assertNull(hits[0].pageIndex)
@@ -316,7 +316,7 @@ class VaultKnowledgeRepositoryEdgeTest {
     @Test
     fun asciiTailPrefixAcceptsUnicodeContinuation() = runBlocking {
         extractor.pdfLines = listOf(extractedLine(0, 1, "café notes"))
-        repository.archiveMaterial(pdfRequest("咖啡课件", byteArrayOf(3)))
+        archiveConfirmed(pdfRequest("咖啡课件", byteArrayOf(3)))
         val hits = repository.searchMaterials(scope, "caf")
         assertEquals(1, hits.size)
         assertEquals(1, hits[0].pageIndex)
@@ -326,7 +326,7 @@ class VaultKnowledgeRepositoryEdgeTest {
     @Test
     fun mixedScriptMatchDoesNotEmbedInLongerAsciiWord() = runBlocking {
         extractor.pdfLines = listOf(extractedLine(0, 2, "vCPU缓存"))
-        repository.archiveMaterial(pdfRequest("CPU缓存课件", byteArrayOf(4)))
+        archiveConfirmed(pdfRequest("CPU缓存课件", byteArrayOf(4)))
         val hits = repository.searchMaterials(scope, "CPU缓存")
         assertEquals(1, hits.size)
         assertNull(hits[0].pageIndex)
@@ -336,7 +336,7 @@ class VaultKnowledgeRepositoryEdgeTest {
     @Test
     fun mixedScriptMatchAcceptsNaturalScriptBoundaries() = runBlocking {
         extractor.pdfLines = listOf(extractedLine(0, 4, "CPU缓存RAM"))
-        repository.archiveMaterial(pdfRequest("混排边界课件", byteArrayOf(6)))
+        archiveConfirmed(pdfRequest("混排边界课件", byteArrayOf(6)))
 
         val forward = repository.searchMaterials(scope, "CPU缓存")
         assertEquals(1, forward.size)
@@ -354,7 +354,7 @@ class VaultKnowledgeRepositoryEdgeTest {
     @Test
     fun mixedScriptTailPrefixCanLocateLongFinalWordRun() = runBlocking {
         extractor.pdfLines = listOf(extractedLine(0, 1, "缓存protocol"))
-        repository.archiveMaterial(pdfRequest("协议课件", byteArrayOf(7)))
+        archiveConfirmed(pdfRequest("协议课件", byteArrayOf(7)))
 
         val hits = repository.searchMaterials(scope, "缓存pro")
         assertEquals(1, hits.size)
@@ -369,7 +369,7 @@ class VaultKnowledgeRepositoryEdgeTest {
             extractedLine(0, 2, "缓存protocol"),
             extractedLine(1, 2, "x pr")
         )
-        repository.archiveMaterial(pdfRequest("缓存pr 缓存pro x 课件", byteArrayOf(8)))
+        archiveConfirmed(pdfRequest("缓存pr 缓存pro x 课件", byteArrayOf(8)))
 
         val shortRunHits = repository.searchMaterials(scope, "缓存pr")
         assertEquals(1, shortRunHits.size)
@@ -407,6 +407,9 @@ class VaultKnowledgeRepositoryEdgeTest {
         assertEquals(1, extractor.lastImageWidth)
         assertEquals(1, extractor.lastImageHeight)
         assertEquals(ExtractionSourceKind.IMAGE_OCR, material.extraction?.sourceKind)
+        assertTrue(repository.searchMaterials(scope, "缓存一致性").isEmpty())
+        assertTrue(pngBytes.contentEquals(checkNotNull(repository.readMaterialContent(scope, material.id))))
+        repository.setExtractionConfirmed(scope, material.id, confirmed = true, expectedMaterial = material)
         val hits = repository.searchMaterials(scope, "缓存一致性")
         assertEquals(1, hits.size)
         assertEquals(material.id, hits[0].materialId)
@@ -505,6 +508,11 @@ class VaultKnowledgeRepositoryEdgeTest {
         val material = repository.archiveMaterial(pdfRequest("第七周讲义", byteArrayOf(91, 92)))
         val index = RoomSearchIndex(database)
         val types = setOf(EntityType.COURSE_MATERIAL, EntityType.COURSE_MATERIAL_PAGE)
+        val pageQuery = SearchQuery(scope, "对角化", types)
+
+        assertEquals(0, index.query(scope, pageQuery).totalCount)
+        assertTrue(repository.searchMaterials(scope, "对角化").isEmpty())
+        repository.setExtractionConfirmed(scope, material.id, confirmed = true, expectedMaterial = material)
 
         for (text in listOf(material.title, requireNotNull(course.courseCode), course.courseName)) {
             val metadata = index.query(scope, SearchQuery(scope, text, types))
@@ -516,7 +524,7 @@ class VaultKnowledgeRepositoryEdgeTest {
             assertNull(repository.searchMaterials(scope, text).single().pageIndex)
         }
 
-        val pageHits = index.query(scope, SearchQuery(scope, "对角化", types))
+        val pageHits = index.query(scope, pageQuery)
         assertEquals(2, pageHits.totalCount)
         assertEquals(setOf("2", "4"), pageHits.hits.map { it.document.facets["pageIndex"] }.toSet())
         for (hit in pageHits.hits) {
@@ -581,7 +589,7 @@ class VaultKnowledgeRepositoryEdgeTest {
     @Test
     fun unicodeCombiningMarkCanContinueTailPrefixMatch() = runBlocking {
         extractor.pdfLines = listOf(extractedLine(0, 1, "किताबें"))
-        repository.archiveMaterial(pdfRequest("हिन्दी课件", byteArrayOf(5)))
+        archiveConfirmed(pdfRequest("हिन्दी课件", byteArrayOf(5)))
         val hits = repository.searchMaterials(scope, "कित")
         assertEquals(1, hits.size)
         assertEquals(1, hits[0].pageIndex)
@@ -613,6 +621,11 @@ class VaultKnowledgeRepositoryEdgeTest {
             mimeType = mime,
             contentBytes = bytes
         )
+
+    private suspend fun archiveConfirmed(request: ArchiveMaterialRequest): CourseMaterial {
+        val material = repository.archiveMaterial(request)
+        return repository.setExtractionConfirmed(scope, material.id, confirmed = true, expectedMaterial = material)
+    }
 
     private fun pdfRequest(title: String, bytes: ByteArray): ArchiveMaterialRequest =
         ArchiveMaterialRequest(

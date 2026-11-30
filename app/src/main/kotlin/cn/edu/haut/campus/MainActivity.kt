@@ -213,7 +213,7 @@ class MainActivity : ComponentActivity() {
                             HautCampusRootApp(
                                 repository = active.repository,
                                 prefs = readyPrefs,
-                                activeSession = active,
+                                readySession = state,
                                 sessions = sessions,
                                 onSwitchProfile = { profileId ->
                                     pendingAccountIntent = null
@@ -335,6 +335,7 @@ class MainActivity : ComponentActivity() {
                     "xpeach_cloud",
                     "school_center",
                     "automation",
+                    "knowledge_qa",
                     "inbox",
                     "opportunities",
                     "procedures",
@@ -406,7 +407,7 @@ private fun AccountSessionStatusScreen(message: String, onRetry: (() -> Unit)? =
 fun HautCampusRootApp(
     repository: CampusRepository,
     prefs: AppPreferencesState,
-    activeSession: ActiveSession,
+    readySession: AccountSessionState.Ready,
     sessions: AccountSessionCoordinator,
     onSwitchProfile: (String) -> Unit,
     externalTabRequest: String?,
@@ -414,6 +415,7 @@ fun HautCampusRootApp(
     externalOverlayRequest: String? = null,
     onConsumeExternalRequest: () -> Unit
 ) {
+    val activeSession = readySession.active
     var currentTab by rememberSaveable { mutableStateOf(PrimaryBottomTab.TODAY) }
     var overlayScreen by rememberSaveable { mutableStateOf<String?>(null) }
     var searchReturn by remember(activeSession.profileId, activeSession.generation) {
@@ -662,6 +664,12 @@ fun HautCampusRootApp(
             "ai_service" -> {
                 AiServiceRoute(
                     repository = repository,
+                    onBack = { overlayScreen = null }
+                )
+            }
+            "knowledge_qa" -> {
+                KnowledgeQaOverlayRoute(
+                    readySession = readySession,
                     onBack = { overlayScreen = null }
                 )
             }
@@ -928,6 +936,7 @@ fun HautCampusRootApp(
                                 onNavigateToXpeachCloud = { overlayScreen = "xpeach_cloud" },
                                 onNavigateToAutomation = { overlayScreen = "automation" },
                                 onNavigateToAiService = { overlayScreen = "ai_service" },
+                                onNavigateToKnowledgeQa = { overlayScreen = "knowledge_qa" },
                                 onNavigateToInbox = { overlayScreen = "inbox" },
                                 onNavigateToGlobalSearch = {
                                     searchReturn = null

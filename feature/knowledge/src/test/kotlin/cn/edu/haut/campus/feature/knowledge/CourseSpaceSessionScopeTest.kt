@@ -4,11 +4,13 @@ import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import cn.edu.haut.campus.core.knowledge.ArchiveCommitPermit
 import cn.edu.haut.campus.core.knowledge.ArchiveMaterialRequest
 import cn.edu.haut.campus.core.knowledge.CourseMaterial
 import cn.edu.haut.campus.core.knowledge.KnowledgeExportSummary
 import cn.edu.haut.campus.core.knowledge.KnowledgeRepository
 import cn.edu.haut.campus.core.knowledge.KnowledgeSearchHit
+import cn.edu.haut.campus.core.knowledge.KnowledgeTextLine
 import cn.edu.haut.campus.core.knowledge.ReviewTask
 import cn.edu.haut.campus.core.knowledge.ReviewTaskState
 import cn.edu.haut.campus.core.model.AccountId
@@ -150,10 +152,15 @@ class CourseSpaceSessionScopeTest {
             closeCount++
         }
 
-        override suspend fun archiveMaterial(request: ArchiveMaterialRequest, actor: Actor): CourseMaterial =
+        override suspend fun archiveMaterial(
+            request: ArchiveMaterialRequest,
+            actor: Actor,
+            commitPermit: ArchiveCommitPermit?
+        ): CourseMaterial =
             throw UnsupportedOperationException("test repository does not archive")
 
         override suspend fun getMaterial(scope: SchoolAccountScope, materialId: String): CourseMaterial? = null
+        override suspend fun readMaterialContent(scope: SchoolAccountScope, materialId: String): ByteArray? = null
 
         override suspend fun listMaterials(scope: SchoolAccountScope, courseId: String?, teachingWeek: Int?): List<CourseMaterial> =
             emptyList()
@@ -166,11 +173,18 @@ class CourseSpaceSessionScopeTest {
             limit: Int
         ): List<KnowledgeSearchHit> = emptyList()
 
+        override suspend fun readExtractionLines(
+            scope: SchoolAccountScope,
+            materialId: String,
+            pageIndex: Int?
+        ): List<KnowledgeTextLine> = emptyList()
+
         override suspend fun setExtractionConfirmed(
             scope: SchoolAccountScope,
             materialId: String,
             confirmed: Boolean,
-            actor: Actor
+            actor: Actor,
+            expectedMaterial: CourseMaterial?
         ): CourseMaterial = throw UnsupportedOperationException("test repository has no materials")
 
         override suspend fun upsertReviewTask(task: ReviewTask, actor: Actor): ReviewTask = task
