@@ -189,7 +189,7 @@ class ProfileDataWiper internal constructor(
                         markUnlinkTombstone = true
                     )
                     withContext(Dispatchers.IO) {
-                        CloudBrowserPendingStore(appContext).wipeProfile(accountProfileId)
+                        CloudBrowserPendingStore(appContext, accountProfileId).wipe()
                     }
                 }
                 database.withTransaction {

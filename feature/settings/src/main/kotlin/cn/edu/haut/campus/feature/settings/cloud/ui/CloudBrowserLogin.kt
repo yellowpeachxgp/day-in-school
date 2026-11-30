@@ -5,6 +5,7 @@ import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.MobileAuthTransactionStart
 import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CloudBrowserPendingStore
 import cn.edu.haut.campus.core.database.CloudLoginScope
@@ -13,6 +14,7 @@ import cn.edu.haut.campus.feature.settings.cloud.state.XPeachCloudUiAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -53,9 +55,14 @@ object CloudBrowserLogin {
         internal val login: OwnedBrowserLogin? = null
     )
 
-    private class ProcessState(val store: CloudBrowserPendingStore, val sessions: AccountSessionCoordinator) {
-        var loaded = false
+    private class ProcessState(private val app: Context, val sessions: AccountSessionCoordinator) {
+        private var storage: Pair<String, CloudBrowserPendingStore>? = null
+        var loadedFor: ActiveSession? = null
         var pending: OwnedBrowserLogin? = null
+
+        fun storeFor(profileId: String): CloudBrowserPendingStore =
+            storage?.takeIf { it.first == profileId }?.second
+                ?: CloudBrowserPendingStore(app, profileId).also { storage = profileId to it }
     }
 
     private val lock = Any()
@@ -67,21 +74,26 @@ object CloudBrowserLogin {
     fun attach(context: Context) {
         synchronized(lock) {
             if (process == null) {
-                process = ProcessState(CloudBrowserPendingStore(context), AccountSessionCoordinator.getInstance(context))
+                process = ProcessState(context.applicationContext, AccountSessionCoordinator.getInstance(context))
             }
         }
     }
 
     suspend fun restorePending() {
-        if (synchronized(lock) { process?.loaded != false }) return
+        val state = synchronized(lock) { process } ?: return
+        val active = (state.sessions.states.first {
+            it is AccountSessionState.Ready || it is AccountSessionState.Failure
+        } as? AccountSessionState.Ready)?.active ?: return
         withContext(Dispatchers.IO) {
-            synchronized(lock) {
-                val state = process ?: return@synchronized
-                if (!state.loaded) {
-                    state.pending = state.store.restore(System.currentTimeMillis())?.let {
-                        OwnedBrowserLogin(it, resumedTransport)
-                    }
-                    state.loaded = true
+            state.sessions.withActiveSession(active.profileId, active.generation) { current ->
+                synchronized(lock) {
+                    if (process !== state || state.loadedFor === current) return@synchronized
+                    state.pending?.callbackTicket = null
+                    received.value = null
+                    state.pending = state.storeFor(current.profileId).restore(System.currentTimeMillis())
+                        ?.takeIf { it.owner.profileGeneration == current.generation }
+                        ?.let { OwnedBrowserLogin(it, resumedTransport) }
+                    state.loadedFor = current
                 }
             }
         }
@@ -104,10 +116,10 @@ object CloudBrowserLogin {
                     if (process !== state) throw CloudLoginSupersededException()
                     check(transaction.expiresAtEpochMillis > System.currentTimeMillis()) { "浏览器登录待办已过期" }
                     // 先持久提交，再允许调用方启动浏览器。
-                    state.store.save(persisted)
+                    state.storeFor(owner.profileId).save(persisted)
                     state.pending?.callbackTicket = null
                     received.value = null
-                    state.loaded = true
+                    state.loadedFor = session
                     login = OwnedBrowserLogin(persisted, transport).also { state.pending = it }
                 }
             }
@@ -121,9 +133,12 @@ object CloudBrowserLogin {
     suspend fun stageCallback(callback: Callback, publish: (Callback) -> Unit) {
         restorePending()
         synchronized(lock) {
-            val login = process?.pending
-                ?.takeIf { it.persisted.transactionId == callback.transactionId && isPendingLocked(it) }
-                ?: return
+            val state = process ?: return
+            val active = state.sessions.currentSnapshot() ?: return
+            val login = state.pending?.takeIf {
+                it.owner.profileId == active.profileId && it.owner.profileGeneration == active.generation &&
+                    it.persisted.transactionId == callback.transactionId && isPendingLocked(it)
+            } ?: return
             publish(Callback(callback.ticket, callback.transactionId, login))
         }
     }
@@ -156,7 +171,7 @@ object CloudBrowserLogin {
 
     internal fun current(profileId: String, profileGeneration: Long): OwnedBrowserLogin? = synchronized(lock) {
         process?.pending
-            ?.takeIf { isPendingLocked(it) && it.owner.profileId == profileId && it.owner.profileGeneration == profileGeneration }
+            ?.takeIf { it.owner.profileId == profileId && it.owner.profileGeneration == profileGeneration && isPendingLocked(it) }
     }
 
     fun discard(login: OwnedBrowserLogin): Boolean = synchronized(lock) { discardLocked(login) }
@@ -168,7 +183,8 @@ object CloudBrowserLogin {
         login.revoking = true
         login.callbackTicket = null
         received.value = null
-        val removed = if (claiming) state.store.claim(login.persisted) else state.store.discard(login.persisted)
+        val store = state.storeFor(login.owner.profileId)
+        val removed = if (claiming) store.claim(login.persisted) else store.discard(login.persisted)
         if (removed) state.pending = null
         return removed
     }
