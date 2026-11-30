@@ -77,14 +77,28 @@ internal object TeamTimeJson {
         )
     }
 
+    fun parsePollList(data: JsonValue?, groupId: String, schoolId: String): List<TeamTimePollSummary> =
+        data.asArr("data").items.map { value ->
+            val poll = value.asObj("group poll")
+            require(poll.reqString("group_id") == groupId && poll.reqString("school_id") == schoolId) { "投票列表超出当前群组范围" }
+            val status = TeamTimePollStatus.valueOf(poll.reqString("status"))
+            TeamTimePollSummary(
+                pollId = poll.reqString("poll_id"),
+                title = poll.reqString("title"),
+                status = status,
+                lastConflictDetectedAt = poll.lastConflictDetectedAt(status),
+            )
+        }
+
     fun parsePoll(data: JsonValue?): TeamTimePoll {
         val obj = data.asObj("group poll")
+        val status = TeamTimePollStatus.valueOf(obj.reqString("status"))
         return TeamTimePoll(
             pollId = obj.reqString("poll_id"),
             groupId = obj.reqString("group_id"),
             schoolId = obj.reqString("school_id"),
             title = obj.reqString("title"),
-            status = TeamTimePollStatus.valueOf(obj.reqString("status")),
+            status = status,
             options = obj.reqArray("options").items.map(::parsePollOption),
             votingDeadlineAt = parseTeamTimeInstant(obj.reqString("voting_deadline_at"), "voting_deadline_at"),
             createdByMemberId = obj.reqString("created_by_member_id"),
@@ -94,8 +108,13 @@ internal object TeamTimeJson {
             confirmedOptionId = obj.optString("confirmed_option_id"),
             confirmedEventId = obj.optString("confirmed_event_id"),
             myVoteOptionId = obj.optString("my_vote_option_id"),
+            lastConflictDetectedAt = obj.lastConflictDetectedAt(status),
         )
     }
+
+    private fun JsonValue.Obj.lastConflictDetectedAt(status: TeamTimePollStatus) =
+        optString("last_conflict_detected_at")?.takeIf { status == TeamTimePollStatus.CONFIRMED }
+            ?.let { parseTeamTimeInstant(it, "last_conflict_detected_at") }
 
     private fun parsePollOption(value: JsonValue?): TeamTimePollOption {
         val obj = value.asObj("poll option")
