@@ -1,8 +1,17 @@
 package cn.edu.haut.campus.feature.settings.plugin
 
 import android.app.Activity
+import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Intent
+import android.content.res.AssetFileDescriptor
+import android.database.Cursor
 import android.net.Uri
+import android.os.CancellationSignal
+import android.os.OperationCanceledException
+import android.os.ParcelFileDescriptor
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
@@ -53,18 +62,19 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.util.ReflectionHelpers
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.util.Base64
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -73,12 +83,12 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = PluginManagementImportTest.FixtureApplication::class)
 class PluginManagementImportTest {
     @get:Rule val compose = createComposeRule()
     @get:Rule val folder = TemporaryFolder()
 
-    private val context get() = RuntimeEnvironment.getApplication()
+    private val context get() = RuntimeEnvironment.getApplication() as FixtureApplication
     private val picker = DocumentPicker()
     private val viewModels = ViewModelStore()
     private lateinit var coordinator: AccountSessionCoordinator
@@ -236,6 +246,74 @@ class PluginManagementImportTest {
     }
 
     @Test
+    fun switchingProfileCancelsBlockedDescriptorOpen() {
+        showManager()
+        waitForText(IMPORT_LABEL)
+        val entered = CountDownLatch(1)
+        val canceled = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        choose(context.documents.register("blocked-open") { signal ->
+            signal.setOnCancelListener { canceled.countDown() }
+            entered.countDown()
+            try {
+                check(canceled.await(20, TimeUnit.SECONDS))
+                signal.throwIfCanceled()
+                error("解锁后应观察到取消")
+            } catch (error: OperationCanceledException) {
+                finished.countDown()
+                throw error
+            }
+        })
+
+        compose.waitUntil(10_000) { entered.count == 0L }
+        val target = switchToOtherSchool()
+        compose.waitUntil(10_000) { finished.count == 0L }
+        assertNoInstallations(target)
+    }
+
+    @Test
+    fun descriptorReturnedAfterCancellationIsClosedWithoutReadingOrInstalling() {
+        showManager()
+        waitForText(IMPORT_LABEL)
+        val entered = CountDownLatch(1)
+        val canceled = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        val streamOpens = AtomicInteger()
+        val file = folder.newFile().apply { writeBytes(signedZip("1.0.0", listOf("ui.slot.render"))) }
+        choose(context.documents.register("late-open") { signal ->
+            signal.setOnCancelListener { canceled.countDown() }
+            entered.countDown()
+            // 这个提供者收到取消后依然返回合成签名包的描述符。
+            check(release.await(20, TimeUnit.SECONDS))
+            object : AssetFileDescriptor(
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY), 0, AssetFileDescriptor.UNKNOWN_LENGTH
+            ) {
+                override fun createInputStream(): FileInputStream {
+                    streamOpens.incrementAndGet()
+                    return super.createInputStream()
+                }
+
+                override fun close() {
+                    super.close()
+                    closed.countDown()
+                }
+            }
+        })
+        try {
+            compose.waitUntil(10_000) { entered.count == 0L }
+            val target = switchToOtherSchool()
+            compose.waitUntil(10_000) { canceled.count == 0L }
+            release.countDown()
+            compose.waitUntil(10_000) { closed.count == 0L }
+            assertEquals(0, streamOpens.get())
+            assertNoInstallations(target)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun profileAndSchoolSwitchClosesReaderThatIgnoresThreadInterruption() {
         showManager()
         waitForText(IMPORT_LABEL)
@@ -267,24 +345,35 @@ class PluginManagementImportTest {
         })
         try {
             compose.waitUntil(10_000) { entered.count == 0L }
-            val targetSchool = SchoolProfile(SchoolId("plugin-import-fixture-school"), "另一所合成学校")
-            val target = runBlocking { coordinator.createOfflineProfile(targetSchool, "另一合成档案") }
-            val next = CompletableFuture.supplyAsync { runBlocking { coordinator.switchProfile(target.id) } }
-            compose.waitUntil(10_000) {
-                ShadowLooper.shadowMainLooper().idle()
-                next.isDone
-            }
-            val current = next.join()
-            assertEquals(target.id, current.profileId)
-            assertEquals(targetSchool.id.value, current.repository.schoolId)
+            val target = switchToOtherSchool()
             compose.waitUntil(10_000) { closes.get() != 0 }
             assertEquals(1, closes.get())
-            val targetInstaller = ExtensionPluginRuntimeRegistry.installerForContext(context, target.id)
-            assertTrue(targetInstaller.snapshot().isEmpty())
-            assertEquals(0L, installer.revision.value)
+            assertNoInstallations(target)
         } finally {
             release.countDown()
         }
+    }
+
+    private fun switchToOtherSchool(): ActiveSession {
+        val school = SchoolProfile(SchoolId("plugin-import-fixture-school"), "另一所合成学校")
+        val profile = runBlocking { coordinator.createOfflineProfile(school, "另一合成档案") }
+        val next = CompletableFuture.supplyAsync { runBlocking { coordinator.switchProfile(profile.id) } }
+        compose.waitUntil(10_000) {
+            ShadowLooper.shadowMainLooper().idle()
+            next.isDone
+        }
+        return next.join().also { current ->
+            assertEquals(profile.id, current.profileId)
+            assertEquals(school.id.value, current.repository.schoolId)
+        }
+    }
+
+    private fun assertNoInstallations(target: ActiveSession) {
+        assertTrue(installer.snapshot().isEmpty())
+        assertEquals(0L, installer.revision.value)
+        val targetInstaller = ExtensionPluginRuntimeRegistry.installerForContext(context, target.profileId)
+        assertTrue(targetInstaller.snapshot().isEmpty())
+        assertEquals(0L, targetInstaller.revision.value)
     }
 
     private fun showManager(keepPickerMounted: Boolean = false) {
@@ -332,10 +421,36 @@ class PluginManagementImportTest {
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     }
 
-    private fun document(name: String, open: () -> InputStream): Uri =
-        Uri.Builder().scheme("content").authority("plugin-import-test").appendPath(name).build().also { uri ->
-            shadowOf(context.contentResolver).registerInputStreamSupplier(uri) { open() }
+    private fun document(name: String, open: () -> InputStream): Uri = context.documents.register(name) {
+        val source = open()
+        val file = folder.newFile()
+        object : AssetFileDescriptor(
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY), 0, AssetFileDescriptor.UNKNOWN_LENGTH
+        ) {
+            override fun createInputStream(): FileInputStream {
+                val descriptor = this
+                return object : FileInputStream(file) {
+                    override fun read(bytes: ByteArray, offset: Int, length: Int): Int = source.read(bytes, offset, length)
+
+                    override fun close() {
+                        try {
+                            super.close()
+                        } finally {
+                            descriptor.close()
+                        }
+                    }
+                }
+            }
+
+            override fun close() {
+                try {
+                    source.close()
+                } finally {
+                    super.close()
+                }
+            }
         }
+    }
 
     private fun installationPermissions(): Set<String> =
         checkNotNull(installer.installation(schoolId, PLUGIN)).grantedPermissions.toSet()
@@ -390,6 +505,34 @@ class PluginManagementImportTest {
                 launchIntent = contract.createIntent(RuntimeEnvironment.getApplication(), input)
             }
         }
+    }
+
+    class FixtureApplication : Application() {
+        val documents = FixtureDocuments()
+        private val fixtureResolver by lazy { ContentResolver.wrap(documents) }
+
+        override fun getContentResolver(): ContentResolver = fixtureResolver
+    }
+
+    class FixtureDocuments : ContentProvider() {
+        private val openers = ConcurrentHashMap<Uri, (CancellationSignal) -> AssetFileDescriptor>()
+
+        fun register(name: String, open: (CancellationSignal) -> AssetFileDescriptor): Uri =
+            Uri.Builder().scheme("content").authority("plugin-import-test").appendPath(name).build().also { uri ->
+                openers[uri] = open
+            }
+
+        override fun openAssetFile(uri: Uri, mode: String, signal: CancellationSignal?): AssetFileDescriptor {
+            check(mode == "r")
+            return openers.getValue(uri)(checkNotNull(signal))
+        }
+
+        override fun onCreate(): Boolean = true
+        override fun getType(uri: Uri): String = "application/zip"
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = throw UnsupportedOperationException()
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = throw UnsupportedOperationException()
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = throw UnsupportedOperationException()
     }
 
     private companion object {

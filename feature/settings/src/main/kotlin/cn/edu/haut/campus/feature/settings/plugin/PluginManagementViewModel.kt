@@ -1,7 +1,9 @@
 package cn.edu.haut.campus.feature.settings.plugin
 
 import android.content.ContentResolver
+import android.content.res.AssetFileDescriptor
 import android.net.Uri
+import android.os.CancellationSignal
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -30,10 +32,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.resumeWithException
 
 /** 插件管理页状态 holder；生命周期写操作直连 W6-01a 安装器，不新增 CampusRepository facade。 */
 class PluginManagementViewModel(
@@ -282,7 +287,15 @@ private suspend fun readSignedZip(resolver: ContentResolver, uri: Uri, ensureCur
     coroutineScope {
         ensureActive()
         ensureCurrent()
-        val source = resolver.openInputStream(uri) ?: throw IOException()
+        val descriptor = openSignedZipDescriptor(resolver, uri)
+        val source = try {
+            ensureActive()
+            ensureCurrent()
+            descriptor.createInputStream()
+        } catch (error: Throwable) {
+            runCatching { descriptor.close() }
+            throw error
+        }
         // 子协程在首块读取前接管关闭，取消时能在另一 IO 线程主动关闭提供者的流和随附描述符。
         val closeSource = launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -311,3 +324,21 @@ private suspend fun readSignedZip(resolver: ContentResolver, uri: Uri, ensureCur
     }
     return archive.toByteArray()
 }
+
+private suspend fun openSignedZipDescriptor(resolver: ContentResolver, uri: Uri): AssetFileDescriptor =
+    suspendCancellableCoroutine { continuation ->
+        val signal = CancellationSignal()
+        // 打开调用可能阻塞。由另一 IO 线程通知提供者，避免切档等待远端取消。
+        continuation.invokeOnCancellation {
+            Dispatchers.IO.dispatch(EmptyCoroutineContext) { runCatching { signal.cancel() } }
+        }
+        val descriptor = try {
+            continuation.context.ensureActive()
+            resolver.openAssetFileDescriptor(uri, "r", signal) ?: throw IOException()
+        } catch (error: Exception) {
+            continuation.resumeWithException(error)
+            return@suspendCancellableCoroutine
+        }
+        // 提供者可能在取消后仍返回，交接失败时继续由打开方清理描述符。
+        continuation.resume(descriptor) { _, lateDescriptor, _ -> runCatching { lateDescriptor.close() } }
+    }
