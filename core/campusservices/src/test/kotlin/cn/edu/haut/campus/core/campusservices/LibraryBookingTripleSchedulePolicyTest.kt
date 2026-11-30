@@ -11,6 +11,48 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LibraryBookingTripleSchedulePolicyTest {
+    @Test
+    fun configuredSchoolWindowControlsPlannerAndRuntimeBoundaries() {
+        val window = LibraryBookingSchoolWindow(LocalTime.of(9, 15), LocalTime.of(18, 10), ZoneId.of("America/New_York"))
+        val date = LocalDate.of(2026, 11, 3)
+        val target = LocalTime.of(18, 5)
+        val now = date.atStartOfDay(window.zoneId).toInstant().toEpochMilli()
+        val schedule = DualEngineReservationPlanner.computeSchedule(
+            "configured-window", date, target, nowEpochMillis = now, schoolWindow = window
+        )
+        val facts = LibraryBookingTripleScheduleFacts(
+            BookingExecutionMode.MANUAL_REMINDER, date, target, schedule.zoneId, schedule.fireAtEpochMillis, window
+        )
+        val close = date.atTime(window.endsBefore).atZone(window.zoneId).toInstant().toEpochMilli()
+        assertEquals(window.zoneId, schedule.zoneId)
+        assertEquals(close, schedule.expiresAtEpochMillis)
+        val windows = LibraryBookingTripleSchedulePolicy.deriveWindows(facts)
+        assertEquals(schedule.precheckAtEpochMillis, windows.precheck.opensAtEpochMillis)
+        assertEquals(schedule.finalCheckAtEpochMillis, windows.finalCheck.opensAtEpochMillis)
+        assertEquals(close, windows.expiresAtEpochMillis)
+        assertEquals(
+            LibraryBookingStageGateDecision.DUE,
+            LibraryBookingTripleSchedulePolicy.evaluateLocalStage(facts, TripleScheduleStage.FIRE, close).decision
+        )
+        assertEquals(
+            LibraryBookingStageGateDecision.FIRE_WINDOW_CLOSED,
+            LibraryBookingTripleSchedulePolicy.evaluateLocalStage(facts, TripleScheduleStage.FIRE, close + 1).decision
+        )
+        listOf(window.startsAt.minusSeconds(1), window.endsBefore).forEach { outside ->
+            assertTrue(runCatching {
+                DualEngineReservationPlanner.computeSchedule(
+                    "outside-window", date, outside, nowEpochMillis = now, schoolWindow = window
+                )
+            }.isFailure)
+            assertEquals(
+                LibraryBookingStageGateDecision.TARGET_OUTSIDE_SCHOOL_WINDOW,
+                LibraryBookingTripleSchedulePolicy.evaluateLocalStage(
+                    facts.copy(targetLocalTime = outside), TripleScheduleStage.PRECHECK, now
+                ).decision
+            )
+        }
+    }
+
     private val shanghai: ZoneId = ZoneId.of("Asia/Shanghai")
 
     @Test

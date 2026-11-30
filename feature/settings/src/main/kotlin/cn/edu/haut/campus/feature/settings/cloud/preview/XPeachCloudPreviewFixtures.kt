@@ -20,7 +20,7 @@ object XPeachCloudPreviewFixtures {
     val errorTerminal = XPeachCloudUiState(matrix = SettingsUiMatrix.error(retryable = false, message = "预览错误（不可重试）"))
     val needsPermission = XPeachCloudUiState(matrix = SettingsUiMatrix.NeedsPermission)
     val needsLogin = XPeachCloudUiState(matrix = SettingsUiMatrix.NeedsLogin)
-    val offline = XPeachCloudUiState(matrix = SettingsUiMatrix.Offline)
+    val offline = XPeachCloudUiState(matrix = SettingsUiMatrix.Offline, cloudUnlinkNeedsVerification = true)
     val unsupported = XPeachCloudUiState(matrix = SettingsUiMatrix.Unsupported)
 
     val matrixStates: Map<String, XPeachCloudUiState> = linkedMapOf(

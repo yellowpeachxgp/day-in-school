@@ -6,18 +6,18 @@ import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.DualEngineReservationPlanner
 import cn.edu.haut.campus.core.campusservices.HautLibrarySeatAuthClient
-import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
+import cn.edu.haut.campus.core.campusservices.LibraryBookingSchoolWindow
+import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionOwner
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** 微桃 → 🍑 整数/小数自适应显示（1.0 显示为 "1"，0.5 显示为 "0.5"） */
@@ -57,16 +57,12 @@ class CloudPlanPriceDriftException(
 )
 
 /**
- * 图书馆预约计划创建、归属可见性、云端切换协调与显式学校退座。
- * 实现从 CampusRepository 兼容门面逐字迁入；bookingPlanStateMutex 仍为门面同一锁实例，
- * 身份复核、补偿恢复、测试钩子与后台云同步回连时序保持不变。
+ * 图书馆预约计划创建、归属可见性与既有云端计划交接。
  */
 class LibraryBookingPlanRepository internal constructor(
     private val environment: CampusRepositoryEnvironment,
     private val appContext: Context,
     private val cloudIdentityRepository: CloudIdentityRepository,
-    private val librarySeatRepository: LibrarySeatRepository,
-    private val bookingPlanStateMutex: Mutex,
     private val runtimePort: LibraryBookingRuntimePort
 ) {
     private val database = environment.database
@@ -87,24 +83,24 @@ class LibraryBookingPlanRepository internal constructor(
     private val schoolId: String
         get() = environment.accountProfile.schoolId
 
-    private val isSessionActive: Boolean
-        get() = runtimePort.isSessionActive
-
     private fun requireActiveSession() = runtimePort.requireActiveSession()
 
     private suspend fun syncWithCampusCloud() = runtimePort.syncWithCampusCloud()
 
-    private fun readCachedLibrarySeatSession() =
-        librarySeatRepository.readCachedLibrarySeatSession()
+    private suspend fun <T> withBookingOwner(block: suspend (LibraryBookingOwner?) -> T): T =
+        cloudIdentityRepository.withBookingOperationOwner({ runtimePort.activeSessionGeneration }, block)
 
-    private suspend fun ensureLibrarySeatSession(forceRefresh: Boolean = false) =
-        librarySeatRepository.ensureLibrarySeatSession(forceRefresh)
+    private suspend fun <T> withCurrentBookingOwner(expected: LibraryBookingOwner, block: suspend () -> T): T =
+        withBookingOwner { current ->
+            check(current == expected) { "账号或会话已变化，请刷新预约记录" }
+            block()
+        }
 
-    private suspend fun snapshotCloudIdentitySession() =
-        cloudIdentityRepository.snapshotCloudIdentitySession()
-
-    private suspend fun isCloudIdentitySnapshotCurrent(snapshot: CampusRepository.CloudIdentitySessionSnapshot) =
-        cloudIdentityRepository.isCloudIdentitySnapshotCurrent(snapshot)
+    private suspend fun requireCurrentPlan(snapshot: LibraryBookingPlanEntity) {
+        check(cloudAndParcelDao.getLibraryBookingPlanById(snapshot.id) == snapshot) {
+            "预约计划已变化，请刷新后重试"
+        }
+    }
 
     /**
      * 仅测试用：云端计划"401→令牌刷新→重提交"窗口的确定性闩锁（生产恒为 null）。
@@ -126,28 +122,113 @@ class LibraryBookingPlanRepository internal constructor(
     val libraryBookingPlansFlow: Flow<List<LibraryBookingPlanEntity>> =
         combine(
             cloudAndParcelDao.observeLibraryBookingPlans(),
-            cloudAndParcelDao.observeCloudIdentityBinding(),
+            cloudIdentityRepository.cloudBindingProjection,
             preferencesFlow
-        ) { plans, binding, prefs ->
+        ) { plans, cloud, prefs ->
             plans.filter { plan ->
+                if (cloud.blocked && (plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName ||
+                    !plan.ownerCloudUserId.isNullOrBlank())
+                ) return@filter false
                 cloudIdentityRepository.isBookingPlanVisibleToIdentity(
                     plan = plan,
-                    activeCloudUserId = binding?.cloudUserId,
+                    activeCloudUserId = cloud.binding?.cloudUserId,
                     activeStudentId = prefs.savedStudentId
                 )
             }
         }
 
+    val librarySeatPageCloudScopes: Flow<LibrarySeatCloudScope>
+        get() = cloudIdentityRepository.librarySeatPageCloudScopes
+
+    val publishedLibrarySeatCloudGeneration
+        get() = cloudIdentityRepository.publishedLibrarySeatCloudGeneration
+
+    /** Room 的独立流只提供失效信号。 */
+    val librarySeatPagePlanChanges: Flow<Unit> = combine(
+        cloudAndParcelDao.observeLibraryBookingPlans(),
+        cloudAndParcelDao.observeCloudIdentityBinding()
+    ) { _, _ -> Unit }
+
+    val cloudAccountBookingChanges: Flow<Unit> = combine(
+        librarySeatPagePlanChanges, librarySeatPageCloudScopes, preferencesFlow.map { it.savedStudentId }.distinctUntilChanged()
+    ) { _, _, _ -> Unit }
+
+    /** 云账号卡片和历史行使用同一份锁内快照。独立的 Room/偏好流只负责触发重读。 */
+    suspend fun publishCloudAccountBookings(publish: (CloudAccountBookings?) -> Unit) = withBookingOwner { owner ->
+        if (owner == null || publishedLibrarySeatCloudGeneration.value != owner.cloudGeneration) {
+            publish(null)
+            return@withBookingOwner
+        }
+        val binding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
+        val session = owner.cloudSession
+        if (binding?.profileId != session?.profileId || binding?.cloudUserId != session?.cloudUserId ||
+            binding?.ssoSubject != session?.ssoSubject
+        ) {
+            publish(null)
+            return@withBookingOwner
+        }
+        val bookings = cloudAndParcelDao.getLibraryBookingPlansSnapshot().filter { plan ->
+            plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName &&
+                cloudIdentityRepository.isBookingPlanVisibleToIdentity(plan, session?.cloudUserId, owner.studentId)
+        }
+        publish(CloudAccountBookings(owner.profileId, owner.sessionGeneration, owner.cloudGeneration, binding, bookings))
+    }
+
+    fun observeLibrarySeatPagePlans(
+        expectedOwner: LibrarySeatSessionOwner?,
+        expectedCloud: LibrarySeatCloudScope
+    ): Flow<LibrarySeatPagePlans?> = librarySeatPagePlanChanges.map {
+        withBookingOwner { current -> readLibrarySeatPagePlansLocked(current, expectedOwner, expectedCloud) }
+    }
+
+    /** 最终 UI 发布和 Cloud 身份提交共用所有权锁。回调只更新状态，不能挂起。 */
+    suspend fun publishLibrarySeatPagePlans(
+        expectedOwner: LibrarySeatSessionOwner?,
+        expectedCloud: LibrarySeatCloudScope,
+        publish: (LibrarySeatPagePlans?) -> Unit
+    ) = withBookingOwner { current ->
+        publish(readLibrarySeatPagePlansLocked(current, expectedOwner, expectedCloud))
+    }
+
+    private suspend fun readLibrarySeatPagePlansLocked(
+        current: LibraryBookingOwner?,
+        expectedOwner: LibrarySeatSessionOwner?,
+        expectedCloud: LibrarySeatCloudScope
+    ): LibrarySeatPagePlans? {
+        val studentId = expectedOwner?.studentNo.orEmpty()
+        if (current == null || current.studentId != studentId ||
+            current.credentialAccountId != expectedOwner?.credentialAccountId ||
+            expectedCloud != LibrarySeatCloudScope(current.profileId, current.cloudGeneration, current.cloudSession) ||
+            (expectedOwner != null && (expectedOwner.profileId != profileId ||
+                expectedOwner.schoolId != schoolId || expectedOwner.sessionGeneration != current.sessionGeneration ||
+                !cloudIdentityRepository.isLibrarySeatPageSchoolOwnerConfirmed(expectedOwner)))
+        ) return null
+        val binding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
+        val session = current.cloudSession
+        if (binding?.profileId != session?.profileId || binding?.cloudUserId != session?.cloudUserId ||
+            binding?.ssoSubject != session?.ssoSubject
+        ) return null
+        val visible = cloudAndParcelDao.getLibraryBookingPlansSnapshot().filter { plan ->
+            current.owns(plan, schoolId)
+        }
+        return LibrarySeatPagePlans(visible, binding)
+    }
+
     suspend fun getAllLibraryBookingPlansForAuditSnapshot(): List<LibraryBookingPlanEntity> =
         cloudAndParcelDao.getLibraryBookingPlansSnapshot()
 
-    suspend fun snapshotBookingSubmissionIdentity(): CampusRepository.BookingSubmissionIdentity {
-        val session = snapshotCloudIdentitySession()
+    suspend fun snapshotBookingSubmissionIdentity(): CampusRepository.BookingSubmissionIdentity =
+        cloudIdentityRepository.withBookingStudentId { student ->
+            snapshotBookingSubmissionIdentity(student.orEmpty())
+        }
+
+    private suspend fun snapshotBookingSubmissionIdentity(studentNo: String): CampusRepository.BookingSubmissionIdentity {
+        val session = cloudIdentityRepository.snapshotCloudIdentitySession()
         val prefs = preferencesFlow.first()
         return CampusRepository.BookingSubmissionIdentity(
             profileId, session?.cloudUserId.orEmpty(), session?.generation ?: -1L,
             session?.apiBaseUrl ?: NetworkProxyConfig.normalizeCloudApiBaseUrl(prefs.networkProxyConfig.customCloudApiBaseUrl),
-            (cloudIdentityRepository.buildDelegatedCredentialBundle().first ?: prefs.savedStudentId.orEmpty()).trim()
+            studentNo
         )
     }
 
@@ -166,28 +247,44 @@ class LibraryBookingPlanRepository internal constructor(
          * 防止上一轮云端报价跨引擎/跨身份残留进入新的本机计划。
          */
         acceptedPriceMicropeach: Long? = null,
-        nowEpochMillis: Long = System.currentTimeMillis(),
+        nowEpochMillis: Long? = null,
         expectedIdentity: CampusRepository.BookingSubmissionIdentity? = null
     ): Result<LibraryBookingPlanEntity> = runCatching {
+        requireActiveSession()
+        val syntheticCloudTransport = cloudHttpTransportForTest
+        check(executionMode != BookingExecutionMode.CLOUD_HOSTED || syntheticCloudTransport != null) {
+            HautLibrarySeatAuthClient.OFFICIAL_MANUAL_ACTION_MESSAGE
+        }
+        val requestedAt = nowEpochMillis ?: System.currentTimeMillis()
+        val planMode = if (executionMode == BookingExecutionMode.LOCAL_DEVICE) {
+            BookingExecutionMode.MANUAL_REMINDER
+        } else executionMode
+        val schoolWindow = checkNotNull(LibraryBookingSchoolWindow.forSchool(schoolId)) { "当前学校没有已知的预约窗口" }
         CampusCloudOidcHelper.configurePersistentAuthStorageDir(
             java.io.File(appContext.filesDir, "cloud_auth_provenance")
         )
         val normalizedRepeatDays = repeatDays.coerceIn(1, 30)
         // 本次创建实际钉入/计费的单价：存在用户确认报价时一律用确认价，
         // 否则回退为该执行模式向用户展示过的常量价（绝不静默按云端新价改签）。
-        val effectiveExpectedPriceMicropeach = if (executionMode == BookingExecutionMode.CLOUD_HOSTED) {
-            (acceptedPriceMicropeach ?: executionMode.priceMicropeach).coerceAtLeast(0L)
+        val effectiveExpectedPriceMicropeach = if (planMode == BookingExecutionMode.CLOUD_HOSTED) {
+            (acceptedPriceMicropeach ?: planMode.priceMicropeach).coerceAtLeast(0L)
         } else {
-            executionMode.priceMicropeach
+            planMode.priceMicropeach
         }
         val targetDateStr = targetDate.toString()
         val prefsSnap = preferencesFlow.first()
-        val activeBindingSnap = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-        // 统一身份快照（profileId + cloudUserId + generation + apiBase + ssoSubject）：
-        // 云端分支的余额写回与委托提交前复核均以此为准
-        val identitySessionAtStart = snapshotCloudIdentitySession()
-        val (studentNoBundlePre, delegatedBundlePre) = cloudIdentityRepository.buildDelegatedCredentialBundle()
-        val currentStudentNo = (studentNoBundlePre ?: prefsSnap.savedStudentId.orEmpty()).trim()
+        val (ownerAtStart, activeBindingSnap, allPlansSnapshot) = withBookingOwner { owner ->
+            Triple(
+                checkNotNull(owner) { "请重新确认当前学校账号" },
+                cloudAndParcelDao.getCloudIdentityBindingSnapshot(),
+                cloudAndParcelDao.getLibraryBookingPlansSnapshot()
+            )
+        }
+        val identitySessionAtStart = ownerAtStart.cloudSession
+        val currentStudentNo = ownerAtStart.studentId
+        val delegatedBundlePre = if (planMode == BookingExecutionMode.CLOUD_HOSTED) {
+            cloudIdentityRepository.buildDelegatedCredentialBundle().second
+        } else null
         if (expectedIdentity != null) {
             requireActiveSession()
             val actualIdentity = CampusRepository.BookingSubmissionIdentity(
@@ -200,7 +297,6 @@ class LibraryBookingPlanRepository internal constructor(
         }
 
         // 0) 跨引擎切换与同日同人防重协调：统一按真实学校身份（学号）与明确 owner 归属判重（不同人隔离不误伤，同一学号跨账号仍严格防重！）
-        val allPlansSnapshot = cloudAndParcelDao.getLibraryBookingPlansSnapshot()
         val existingForDate = allPlansSnapshot.filter { plan ->
             cloudIdentityRepository.isSamePersonBookingConflictCandidate(
                 candidate = plan,
@@ -234,9 +330,8 @@ class LibraryBookingPlanRepository internal constructor(
             )
         }
 
-        val cloudBaseUrl = NetworkProxyConfig.normalizeCloudApiBaseUrl(
-            prefsSnap.networkProxyConfig.customCloudApiBaseUrl
-        )
+        val cloudBaseUrl = identitySessionAtStart?.apiBaseUrl
+            ?: NetworkProxyConfig.normalizeCloudApiBaseUrl(prefsSnap.networkProxyConfig.customCloudApiBaseUrl)
         val parsedTime = DualEngineReservationPlanner.parseTargetLocalTime(targetTimeText)
         val planId = "plan_${UUID.randomUUID().toString().replace("-", "").take(14)}"
         val schedule = DualEngineReservationPlanner.computeSchedule(
@@ -244,9 +339,11 @@ class LibraryBookingPlanRepository internal constructor(
             targetDate = targetDate,
             targetTime = parsedTime,
             generation = 1,
-            nowEpochMillis = nowEpochMillis
+            nowEpochMillis = requestedAt,
+            schoolWindow = schoolWindow
         )
         val initialStatus = when {
+            planMode != BookingExecutionMode.CLOUD_HOSTED -> "ARMED"
             schedule.finalCheckInitialStatus == "FINAL_CHECK_LATE_OK" -> "FINAL_CHECK_OK"
             schedule.precheckInitialStatus == "PRECHECK_LATE_OK" -> "PRECHECK_OK"
             else -> "ARMED"
@@ -254,10 +351,11 @@ class LibraryBookingPlanRepository internal constructor(
 
         var remoteCloudJobId: String? = null
         var planOwnerCloudUserId: String? = null
+        val stoppedLocalLeases = mutableListOf<Pair<LibraryBookingPlanEntity, LibraryBookingPlanEntity>>()
 
         // 若目标为本机抢座/提醒：必须按「父计划关联与续期可能性」选取全部相关云端计划（包括旧 FAILED/EXPIRED 子任务及跨日连续计划），
         // 先向云端执行权威核查与父计划停止，绝不因本地旧子任务已终态而跳过协调！
-        if (executionMode != BookingExecutionMode.CLOUD_HOSTED) {
+        if (planMode != BookingExecutionMode.CLOUD_HOSTED) {
             val cloudPlansRequiringCoordination = allPlansSnapshot.filter { plan ->
                 if (plan.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName) return@filter false
                 val belongsToSamePerson =
@@ -285,10 +383,21 @@ class LibraryBookingPlanRepository internal constructor(
             }
 
             for (cloudPlan in cloudPlansRequiringCoordination) {
-                var cloudToken = cloudIdentityRepository.resolveValidCloudAccessToken(forceRefresh = false)
-                if (cloudToken.isBlank()) {
-                    cloudToken = cloudIdentityRepository.resolveValidCloudAccessToken(forceRefresh = true)
+                check(ownerAtStart.owns(cloudPlan, schoolId)) {
+                    "该学号已有其他账号的云端计划，请在原账号核实后再切换"
                 }
+                val cloudToken = cloudIdentityRepository.resolveValidCloudAccessToken(
+                    forceRefresh = false,
+                    expectedIdentity = identitySessionAtStart,
+                    expectedStudentNo = currentStudentNo
+                ).ifBlank {
+                    cloudIdentityRepository.resolveValidCloudAccessToken(
+                        forceRefresh = true,
+                        expectedIdentity = identitySessionAtStart,
+                        expectedStudentNo = currentStudentNo
+                    )
+                }
+                withCurrentBookingOwner(ownerAtStart) { requireCurrentPlan(cloudPlan) }
                 val checkRes = withContext(Dispatchers.IO) {
                     CampusCloudOidcHelper.coordinateStopCloudJobBeforeEngineSwitchDetailed(
                         accessToken = cloudToken,
@@ -296,93 +405,62 @@ class LibraryBookingPlanRepository internal constructor(
                         planId = cloudPlan.id,
                         targetLocalDate = targetDateStr,
                         cloudBaseUrl = cloudBaseUrl,
-                        httpTransport = cloudHttpTransportForTest
+                        httpTransport = syntheticCloudTransport
                     )
                 }
-                val isSameTargetDateRow = cloudPlan.targetLocalDate == targetDateStr
-                when (checkRes.outcome) {
-                    CampusCloudOidcHelper.EngineSwitchCloudCheckOutcome.SAFE_TO_SWITCH_STOPPED -> {
-                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, cloudPlan.id)
-                        bookingPlanStateMutex.withLock {
-                            val nextStatus = if (cloudPlan.status in setOf("FAILED", "EXPIRED", "CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED") &&
-                                (!isSameTargetDateRow || cloudPlan.status in setOf("FAILED", "EXPIRED"))
-                            ) {
-                                if (cloudPlan.status == "CONFIRMED") "DELEGATION_STOPPED_SCHOOL_CONFIRMED" else cloudPlan.status
-                            } else {
-                                "CANCELLED"
-                            }
-                            cloudAndParcelDao.upsertLibraryBookingPlan(
+                val safeToSwitch = checkRes.outcome == CampusCloudOidcHelper.EngineSwitchCloudCheckOutcome.SAFE_TO_SWITCH_STOPPED
+                val isSameDay = cloudPlan.targetLocalDate == targetDateStr
+                withCurrentBookingOwner(ownerAtStart) {
+                    database.withTransaction {
+                        requireCurrentPlan(cloudPlan)
+                        val updated = when (checkRes.outcome) {
+                            CampusCloudOidcHelper.EngineSwitchCloudCheckOutcome.SAFE_TO_SWITCH_STOPPED -> {
+                                val nextStatus = when (cloudPlan.status) {
+                                    "FAILED", "EXPIRED" -> cloudPlan.status
+                                    "CONFIRMED" -> "DELEGATION_STOPPED_SCHOOL_CONFIRMED"
+                                    "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> cloudPlan.status
+                                    else -> "CANCELLED"
+                                }
                                 cloudPlan.copy(
                                     status = nextStatus,
                                     fireStatus = nextStatus,
                                     generation = cloudPlan.generation + 1,
-                                    stateVersion = cloudPlan.stateVersion + 1,
-                                    remainingDays = 0,
-                                    lastDiagnosticMessage = "已与云端协调停止父计划及排队子任务，安全切换为本机模式",
-                                    updatedAtEpochMillis = nowEpochMillis
+                                    lastDiagnosticMessage = "已与云端协调停止父计划及排队子任务，安全切换为本机模式"
                                 )
+                            }
+                            CampusCloudOidcHelper.EngineSwitchCloudCheckOutcome.BLOCKED_ALREADY_CONFIRMED,
+                            CampusCloudOidcHelper.EngineSwitchCloudCheckOutcome.BLOCKED_ALREADY_DISPATCHED_OR_UNKNOWN -> {
+                                if (!isSameDay) return@withTransaction
+                                val confirmed = checkRes.outcome ==
+                                    CampusCloudOidcHelper.EngineSwitchCloudCheckOutcome.BLOCKED_ALREADY_CONFIRMED
+                                cloudPlan.copy(
+                                    status = checkRes.resolvedStatus,
+                                    fireStatus = checkRes.resolvedStatus,
+                                    externalBookingId = if (confirmed) checkRes.externalBookingId ?: cloudPlan.externalBookingId else cloudPlan.externalBookingId,
+                                    evidenceSha256 = if (confirmed) checkRes.evidenceSha256 ?: cloudPlan.evidenceSha256 else cloudPlan.evidenceSha256,
+                                    preferredAreaName = checkRes.bookedRegionAlias?.takeIf { confirmed && it.isNotBlank() } ?: cloudPlan.preferredAreaName,
+                                    preferredSeatLabel = checkRes.bookedSeatAlias?.takeIf { confirmed && it.isNotBlank() } ?: cloudPlan.preferredSeatLabel,
+                                    lastDiagnosticMessage = checkRes.reason
+                                )
+                            }
+                            CampusCloudOidcHelper.EngineSwitchCloudCheckOutcome.BLOCKED_OFFLINE_UNCOORDINATED -> return@withTransaction
+                        }
+                        cloudAndParcelDao.upsertLibraryBookingPlan(
+                            updated.copy(
+                                stateVersion = cloudPlan.stateVersion + 1,
+                                remainingDays = 0,
+                                updatedAtEpochMillis = System.currentTimeMillis()
                             )
-                        }
-                    }
-                    CampusCloudOidcHelper.EngineSwitchCloudCheckOutcome.BLOCKED_ALREADY_CONFIRMED -> {
-                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, cloudPlan.id)
-                        if (isSameTargetDateRow) {
-                            bookingPlanStateMutex.withLock {
-                                cloudAndParcelDao.upsertLibraryBookingPlan(
-                                    cloudPlan.copy(
-                                        status = checkRes.resolvedStatus,
-                                        fireStatus = checkRes.resolvedStatus,
-                                        externalBookingId = checkRes.externalBookingId ?: cloudPlan.externalBookingId,
-                                        evidenceSha256 = checkRes.evidenceSha256 ?: cloudPlan.evidenceSha256,
-                                        preferredAreaName = checkRes.bookedRegionAlias?.takeIf { it.isNotBlank() } ?: cloudPlan.preferredAreaName,
-                                        preferredSeatLabel = checkRes.bookedSeatAlias?.takeIf { it.isNotBlank() } ?: cloudPlan.preferredSeatLabel,
-                                        remainingDays = 0,
-                                        stateVersion = cloudPlan.stateVersion + 1,
-                                        lastDiagnosticMessage = checkRes.reason,
-                                        updatedAtEpochMillis = nowEpochMillis
-                                    )
-                                )
-                            }
-                        }
-                        throw IllegalStateException(checkRes.reason)
-                    }
-                    CampusCloudOidcHelper.EngineSwitchCloudCheckOutcome.BLOCKED_ALREADY_DISPATCHED_OR_UNKNOWN -> {
-                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, cloudPlan.id)
-                        if (isSameTargetDateRow) {
-                            bookingPlanStateMutex.withLock {
-                                cloudAndParcelDao.upsertLibraryBookingPlan(
-                                    cloudPlan.copy(
-                                        status = checkRes.resolvedStatus,
-                                        fireStatus = checkRes.resolvedStatus,
-                                        remainingDays = 0,
-                                        stateVersion = cloudPlan.stateVersion + 1,
-                                        lastDiagnosticMessage = checkRes.reason,
-                                        updatedAtEpochMillis = nowEpochMillis
-                                    )
-                                )
-                            }
-                        }
-                        throw IllegalStateException(checkRes.reason)
-                    }
-                    CampusCloudOidcHelper.EngineSwitchCloudCheckOutcome.BLOCKED_OFFLINE_UNCOORDINATED -> {
-                        throw IllegalStateException(checkRes.reason)
+                        )
+                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, cloudPlan.id, cloudPlan.generation)
                     }
                 }
+                check(safeToSwitch) { checkRes.reason }
             }
         } else {
             val binding = activeBindingSnap
                 ?: throw IllegalStateException("使用云端抢座需先登录 XPeach 云账号；您也可随时切换为「本机抢座」（无需登录云账号）")
-            if (cloudHttpTransportForTest == null) {
-                if (currentStudentNo.isBlank()) {
-                    throw IllegalStateException("开启云端准点抢座需先登录并保存校园学号与统一认证密码")
-                }
-                val hasSavedPassword = !delegatedBundlePre.isNullOrBlank() && runCatching {
-                    org.json.JSONObject(delegatedBundlePre).optString("password").isNotBlank()
-                }.getOrDefault(false)
-                if (!hasSavedPassword) {
-                    throw IllegalStateException("开启云端准点抢座需保存校园统一认证密码（避免凌晨登录态过期），请重新验证并保存学号与密码")
-                }
-            }
+            val transport = checkNotNull(syntheticCloudTransport)
             var token = cloudIdentityRepository.resolveValidCloudAccessToken(
                 forceRefresh = false,
                 expectedIdentity = identitySessionAtStart,
@@ -404,7 +482,7 @@ class LibraryBookingPlanRepository internal constructor(
                     CampusCloudOidcHelper.fetchLivePeachBalance(
                         accessToken = token,
                         cloudBaseUrl = cloudBaseUrl,
-                        httpTransport = cloudHttpTransportForTest
+                        httpTransport = transport
                     )
                 }
                 if (livePeach != null) {
@@ -426,138 +504,60 @@ class LibraryBookingPlanRepository internal constructor(
             }
             planOwnerCloudUserId = binding.cloudUserId
 
-            data class StoppedLocalPlanLease(
-                val snapshotBeforeStop: LibraryBookingPlanEntity,
-                val expectedStoppedGeneration: Int,
-                val expectedStoppedStateVersion: Int,
-                val expectedOwnerCloudUserId: String?,
-                val expectedOwnerStudentId: String?,
-                val handoffDiagnosticMarker: String
-            )
-
-            // 1) 严格交接顺序：先在互斥锁与事务内原子停止并围栏隔离同日本机排队计划，记录临时停止租约标识，验证撤回成功后才允许向云端发起创建！
+            // 只有仍与原始快照完全相同的同日本机计划可以临时停排，已领取的提醒继续投递。
             val queuedLocalPlans = existingForDate.filter {
-                it.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName &&
-                    it.status != "REMINDER_SENT"
+                it.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName && it.isAwaitingBookingStage()
             }
-            val handoffOpToken = "HANDOFF_TO_CLOUD:$planId:${UUID.randomUUID().toString().replace("-", "").take(8)}"
-            val handoffDiagnostic = "正在切换至云端托管抢座，已先行原子停止本机排队计划 [$handoffOpToken]"
-            val stoppedLocalLeases = mutableListOf<StoppedLocalPlanLease>()
+            val handoffDiagnostic = "云端交接暂时停止本机排队计划 [HANDOFF_TO_CLOUD:$planId]"
 
             suspend fun restoreStoppedLocalPlansSafely() {
                 if (stoppedLocalLeases.isEmpty()) return
-                val liveBindingNow = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-                val liveStuNow = (cloudIdentityRepository.buildDelegatedCredentialBundle().first ?: preferencesFlow.first().savedStudentId.orEmpty()).trim()
-                if (liveBindingNow?.cloudUserId?.trim() != binding.cloudUserId.trim() ||
-                    (currentStudentNo.isNotEmpty() && liveStuNow != currentStudentNo) ||
-                    (currentStudentNo.isEmpty() && liveStuNow.isNotEmpty())
-                ) {
-                    // 等待云端响应期间已切换云账号或学号：严禁恢复旧快照或重排闹钟！
-                    return
-                }
-                val restoredForAlarm = mutableListOf<LibraryBookingPlanEntity>()
-                bookingPlanStateMutex.withLock {
-                    val liveBindingLocked = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-                    val liveStuLocked = (cloudIdentityRepository.buildDelegatedCredentialBundle().first ?: preferencesFlow.first().savedStudentId.orEmpty()).trim()
-                    if (liveBindingLocked?.cloudUserId?.trim() != binding.cloudUserId.trim() ||
-                        (currentStudentNo.isNotEmpty() && liveStuLocked != currentStudentNo) ||
-                        (currentStudentNo.isEmpty() && liveStuLocked.isNotEmpty())
-                    ) {
-                        return@withLock
-                    }
-                    database.withTransaction {
-                        val restoreTs = System.currentTimeMillis()
-                        for (lease in stoppedLocalLeases) {
-                            val currentDbRow = cloudAndParcelDao.getLibraryBookingPlanById(lease.snapshotBeforeStop.id)
-                                ?: continue
-                            val unchangedSinceTempStop =
-                                currentDbRow.status == "CANCELLED" &&
-                                    currentDbRow.generation == lease.expectedStoppedGeneration &&
-                                    currentDbRow.stateVersion == lease.expectedStoppedStateVersion &&
-                                    currentDbRow.ownerCloudUserId.orEmpty() == lease.expectedOwnerCloudUserId.orEmpty() &&
-                                    currentDbRow.ownerStudentId.orEmpty() == lease.expectedOwnerStudentId.orEmpty() &&
-                                    currentDbRow.lastDiagnosticMessage == lease.handoffDiagnosticMarker
-                            if (!unchangedSinceTempStop) {
-                                // 等待期间用户已取消、编辑或变更了该计划：保留用户最新决定，绝不用旧快照覆盖！
-                                continue
-                            }
-                            val restored = lease.snapshotBeforeStop.copy(
-                                generation = currentDbRow.generation + 1,
-                                stateVersion = currentDbRow.stateVersion + 1,
-                                updatedAtEpochMillis = restoreTs
-                            )
-                            cloudAndParcelDao.upsertLibraryBookingPlan(restored)
-                            val reread = cloudAndParcelDao.getLibraryBookingPlanById(restored.id)
-                            if (reread != null && reread.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")) {
-                                restoredForAlarm += reread
-                            }
+                withBookingOwner { currentOwner ->
+                    if (currentOwner != ownerAtStart) return@withBookingOwner
+                    val restoredForAlarm = database.withTransaction {
+                        val restored = mutableListOf<LibraryBookingPlanEntity>()
+                        for ((before, stopped) in stoppedLocalLeases) {
+                            if (cloudAndParcelDao.getLibraryBookingPlanById(stopped.id) != stopped) continue
+                            restored += before.copy(
+                                generation = stopped.generation + 1,
+                                stateVersion = stopped.stateVersion + 1
+                            ).also { cloudAndParcelDao.upsertLibraryBookingPlan(it) }
                         }
+                        restored
                     }
-                }
-                for (rereadPlan in restoredForAlarm) {
-                    val latestVerify = cloudAndParcelDao.getLibraryBookingPlanById(rereadPlan.id)
-                    if (latestVerify != null &&
-                        latestVerify.generation == rereadPlan.generation &&
-                        latestVerify.stateVersion == rereadPlan.stateVersion &&
-                        latestVerify.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
-                    ) {
-                        LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, latestVerify)
+                    val now = nowEpochMillis ?: System.currentTimeMillis()
+                    for (restored in restoredForAlarm) {
+                        LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, restored, profileId, ownerAtStart.sessionGeneration, now)
                     }
                 }
             }
 
-            for (localPlan in queuedLocalPlans) {
-                LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, localPlan.id)
-                var stopFailedReason: String? = null
-                bookingPlanStateMutex.withLock {
-                    database.withTransaction {
-                        val cancelledRows = cloudAndParcelDao.cancelQueuedBookingPlanAtomically(
-                            planId = localPlan.id,
-                            diagnosticMessage = handoffDiagnostic,
-                            nowEpochMillis = nowEpochMillis
-                        )
-                        if (cancelledRows > 0) {
-                            val stoppedRow = cloudAndParcelDao.getLibraryBookingPlanById(localPlan.id)
-                            if (stoppedRow != null) {
-                                stoppedLocalLeases += StoppedLocalPlanLease(
-                                    snapshotBeforeStop = localPlan,
-                                    expectedStoppedGeneration = stoppedRow.generation,
-                                    expectedStoppedStateVersion = stoppedRow.stateVersion,
-                                    expectedOwnerCloudUserId = stoppedRow.ownerCloudUserId,
-                                    expectedOwnerStudentId = stoppedRow.ownerStudentId,
-                                    handoffDiagnosticMarker = handoffDiagnostic
-                                )
-                            }
-                        } else {
-                            val latestLocal = cloudAndParcelDao.getLibraryBookingPlanById(localPlan.id)
-                            if (latestLocal == null || latestLocal.status !in setOf("CANCELLED", "REMINDER_SENT")) {
-                                stopFailedReason = "本机同日抢座计划已进入执行或待核对状态（状态：${latestLocal?.status ?: "UNKNOWN"}），已拒绝创建云端任务以避免双引擎重复预约"
-                            }
+            withCurrentBookingOwner(ownerAtStart) {
+                val stopped = database.withTransaction {
+                    val currentLocalPlans = cloudAndParcelDao.getLibraryBookingPlansSnapshot().filter {
+                        it.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName &&
+                            it.isAwaitingBookingStage() &&
+                            cloudIdentityRepository.isSamePersonBookingConflictCandidate(it, targetDateStr, binding.cloudUserId, currentStudentNo)
+                    }
+                    check(currentLocalPlans.toSet() == queuedLocalPlans.toSet()) {
+                        "同日本机计划已推进，请刷新后再切换"
+                    }
+                    queuedLocalPlans.map { local ->
+                        check(ownerAtStart.owns(local, schoolId) && !local.isBookingReminderPending()) {
+                            "同日本机计划正在投递提醒或归属已变化，请刷新后再切换"
                         }
+                        check(cloudAndParcelDao.cancelQueuedBookingPlanAtomically(local.id, handoffDiagnostic, requestedAt) == 1) {
+                            "同日本机计划已变化，请刷新后再切换"
+                        }
+                        local to checkNotNull(cloudAndParcelDao.getLibraryBookingPlanById(local.id))
                     }
                 }
-                if (stopFailedReason != null) {
-                    restoreStoppedLocalPlansSafely()
-                    throw IllegalStateException(stopFailedReason!!)
+                stoppedLocalLeases += stopped
+                for ((local, _) in stopped) {
+                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, local.id, local.generation)
                 }
             }
 
-            // 2) 本机已 100% 原子停止后，向云端提交托管计划（带幂等键 planId）
-            //    提交前即时复核：身份/世代/base-url 与学号必须仍与开始快照一致，
-            //    切号期间的排队提交一律停止并恢复原有本机计划
-            if (identitySessionAtStart == null ||
-                !isCloudIdentitySnapshotCurrent(identitySessionAtStart) ||
-                (expectedIdentity != null && !isSessionActive)
-            ) {
-                restoreStoppedLocalPlansSafely()
-                throw IllegalStateException("云端账号在任务创建期间已切换或解绑，已停止向云端提交旧会话委托")
-            }
-            val liveStudentBeforeSubmit = (cloudIdentityRepository.buildDelegatedCredentialBundle().first
-                ?: preferencesFlow.first().savedStudentId.orEmpty()).trim()
-            if (liveStudentBeforeSubmit != currentStudentNo) {
-                restoreStoppedLocalPlansSafely()
-                throw IllegalStateException("校园学号在任务创建期间已切换，已停止向云端提交旧学号委托")
-            }
             val formattedTime = DualEngineReservationPlanner.formatLocalTimeHms(parsedTime)
             val cleanArea = preferredAreaName.trim().ifBlank { "五层中区" }
             val cleanSeat = preferredSeatLabel.trim().ifBlank { "01桌 B座" }
@@ -575,50 +575,25 @@ class LibraryBookingPlanRepository internal constructor(
                     repeatDays = normalizedRepeatDays,
                     // 报价钉死：把创建时向用户展示/用户已重新确认的价格写入 expected_price_micropeach，
                     // 云端调价即 409 走诚实再确认（下同），绝不静默按新价改签；
-                    // 存在用户确认报价时绝不再回落覆盖为 executionMode 常量价
+                    // 存在用户确认报价时绝不再回落覆盖为 planMode 常量价
                     expectedPriceMicropeach = effectiveExpectedPriceMicropeach,
                     // 报价归属校验：服务端返回他人 quote 必须保守拒绝重新取价
                     expectedCloudUserId = identitySessionAtStart?.cloudUserId,
-                    httpTransport = cloudHttpTransportForTest
+                    httpTransport = transport
                 )
             }
             if (submitOutcome is CampusCloudOidcHelper.CloudPlanSubmissionOutcome.RejectedPrePersist && submitOutcome.isAuthExpired) {
-                // R5-C 令牌刷新重提前的身份/学号复验（复验①·发起前）：
-                // 首交后被 401 拒绝只能证明 pre-persist，切号/换址/换学号期间的旧会话提交
-                // 绝不得携新令牌重试——refresh 发起、返回、凭据写回三点再验（resolver 内），
-                // 此处先做业务侧复核，身份不符即恢复本机计划并中止
-                val liveStudentBeforeRetry = (cloudIdentityRepository.buildDelegatedCredentialBundle().first
-                    ?: preferencesFlow.first().savedStudentId.orEmpty()).trim()
-                if (!isCloudIdentitySnapshotCurrent(identitySessionAtStart) ||
-                    liveStudentBeforeRetry != currentStudentNo
-                ) {
-                    restoreStoppedLocalPlansSafely()
-                    throw IllegalStateException("云端账号或学号在任务提交期间已切换，已停止旧会话的令牌刷新与重提交")
-                }
-                // 测试闩锁（生产为 null）：确定性覆盖"401→refresh"窗口的切号/换址交错
+                withCurrentBookingOwner(ownerAtStart) { }
                 cloudSubmitRetryBarrierHookForTest?.invoke()
+                withCurrentBookingOwner(ownerAtStart) { }
                 token = cloudIdentityRepository.resolveValidCloudAccessToken(
                     forceRefresh = true,
                     failedAccessToken = token,
                     expectedIdentity = identitySessionAtStart,
                     expectedStudentNo = currentStudentNo
                 )
-                if (token.isBlank() && !isCloudIdentitySnapshotCurrent(identitySessionAtStart)) {
-                    // resolver 以身份失效为由拒绝：旧提交绝不得携新 token 重试
-                    restoreStoppedLocalPlansSafely()
-                    throw IllegalStateException("云端账号、学号或网络地址在任务提交期间已切换，已停止旧会话重提交")
-                }
+                withCurrentBookingOwner(ownerAtStart) { }
                 if (token.isNotBlank()) {
-                    // 复验③·重提前：拿回的令牌必须仍属于开始时的身份会话与学号——
-                    // 切号后旧提交不得携新 token 重试，网络地址也继续沿用已验证 base
-                    val liveStudentAfterRetry = (cloudIdentityRepository.buildDelegatedCredentialBundle().first
-                        ?: preferencesFlow.first().savedStudentId.orEmpty()).trim()
-                    if (!isCloudIdentitySnapshotCurrent(identitySessionAtStart) ||
-                        liveStudentAfterRetry != currentStudentNo
-                    ) {
-                        restoreStoppedLocalPlansSafely()
-                        throw IllegalStateException("令牌刷新期间云端账号或学号已切换，已停止携新令牌重提旧提交")
-                    }
                     submitOutcome = withContext(Dispatchers.IO) {
                         CampusCloudOidcHelper.submitCloudHostedReservationPlanDetailed(
                             accessToken = token,
@@ -631,14 +606,14 @@ class LibraryBookingPlanRepository internal constructor(
                             planIdempotencyKey = planId,
                             cloudBaseUrl = cloudBaseUrl,
                             repeatDays = normalizedRepeatDays,
-                            // 令牌刷新重提交仍钉入同一成交价（用户确认价优先于常量价），绝不漂移
                             expectedPriceMicropeach = effectiveExpectedPriceMicropeach,
-                            expectedCloudUserId = identitySessionAtStart.cloudUserId,
-                            httpTransport = cloudHttpTransportForTest
+                            expectedCloudUserId = identitySessionAtStart?.cloudUserId,
+                            httpTransport = transport
                         )
                     }
                 }
             }
+            withCurrentBookingOwner(ownerAtStart) { }
 
             when (val finalOutcome = submitOutcome) {
                 is CampusCloudOidcHelper.CloudPlanSubmissionOutcome.Accepted -> {
@@ -647,13 +622,13 @@ class LibraryBookingPlanRepository internal constructor(
                 is CampusCloudOidcHelper.CloudPlanSubmissionOutcome.RejectedPrePersist -> {
                     // 云端在持久化计划前明确拒绝（4xx 或前置授权失败），云端无半途任务，安全补偿恢复原有本机排队计划
                     restoreStoppedLocalPlansSafely()
-                    throw IllegalStateException("云端未能受理该抢座计划（${finalOutcome.reason}）；已为您恢复原有本机排队计划")
+                    throw IllegalStateException("云端未能受理该抢座计划（${finalOutcome.reason}）")
                 }
                 is CampusCloudOidcHelper.CloudPlanSubmissionOutcome.QuoteUnusable -> {
                     // 报价端点存在但返回坏数据/未知错误：提示重新获取报价，绝不静默降级
                     // 到仅 expected_price 的 legacy 钉价路径；此时计划与绑定写均未发生
                     restoreStoppedLocalPlansSafely()
-                    throw IllegalStateException("云端报价获取异常（${finalOutcome.reason}），请重新获取报价后再创建；已为您恢复原有本机排队计划")
+                    throw IllegalStateException("云端报价获取异常（${finalOutcome.reason}），请重新获取报价后再创建")
                 }
                 is CampusCloudOidcHelper.CloudPlanSubmissionOutcome.PriceDriftConflict -> {
                     // 报价漂移 409：云端价格已变更——恢复本机计划后抛出专用异常，
@@ -677,7 +652,7 @@ class LibraryBookingPlanRepository internal constructor(
                             planId = planId,
                             targetLocalDate = targetDateStr,
                             cloudBaseUrl = cloudBaseUrl,
-                            httpTransport = cloudHttpTransportForTest
+                            httpTransport = transport
                         )
                     }
                     if (reconcile.outcome == CampusCloudOidcHelper.EngineSwitchCloudCheckOutcome.SAFE_TO_SWITCH_STOPPED) {
@@ -695,7 +670,7 @@ class LibraryBookingPlanRepository internal constructor(
                         executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName,
                         targetLocalDate = targetDateStr,
                         targetLocalTime = formattedTime,
-                        timezoneId = DualEngineReservationPlanner.HAUT_ZONE.id,
+                        timezoneId = schedule.zoneId.id,
                         precheckAtEpochMillis = schedule.precheckAtEpochMillis,
                         finalCheckAtEpochMillis = schedule.finalCheckAtEpochMillis,
                         fireAtEpochMillis = schedule.fireAtEpochMillis,
@@ -715,23 +690,21 @@ class LibraryBookingPlanRepository internal constructor(
                         stateVersion = 1,
                         generation = 1,
                         lastDiagnosticMessage = "云端创建响应中断（${finalOutcome.reason}），无法确认云端未受理；已保持本机计划停止并记录待核对状态以防双引擎重复预约",
-                        createdAtEpochMillis = nowEpochMillis,
-                        updatedAtEpochMillis = nowEpochMillis,
+                        createdAtEpochMillis = requestedAt,
+                        updatedAtEpochMillis = requestedAt,
                         repeatDays = normalizedRepeatDays,
                         remainingDays = 0,
                         ownerCloudUserId = planOwnerCloudUserId,
                         ownerStudentId = currentStudentNo.ifBlank { null }
                     )
-                    bookingPlanStateMutex.withLock {
-                        cloudAndParcelDao.upsertLibraryBookingPlan(ambiguousEntity)
-                    }
+                    persistCloudBookingResult(ownerAtStart, ambiguousEntity, stoppedLocalLeases.map { it.second })
                     throw IllegalStateException(ambiguousEntity.lastDiagnosticMessage!!)
                 }
             }
         }
 
         val repeatHint = if (normalizedRepeatDays > 1) {
-            "（已开启连续 $normalizedRepeatDays 天自动抢座，每日完成后自动续期次日任务）"
+            "（连续 $normalizedRepeatDays 天）"
         } else {
             ""
         }
@@ -739,15 +712,15 @@ class LibraryBookingPlanRepository internal constructor(
         val entity = LibraryBookingPlanEntity(
             id = planId,
             schoolId = schoolId,
-            executionMode = executionMode.wireName,
+            executionMode = planMode.wireName,
             targetLocalDate = targetDateStr,
             targetLocalTime = DualEngineReservationPlanner.formatLocalTimeHms(parsedTime),
-            timezoneId = DualEngineReservationPlanner.HAUT_ZONE.id,
+            timezoneId = schedule.zoneId.id,
             precheckAtEpochMillis = schedule.precheckAtEpochMillis,
             finalCheckAtEpochMillis = schedule.finalCheckAtEpochMillis,
             fireAtEpochMillis = schedule.fireAtEpochMillis,
-            precheckStatus = schedule.precheckInitialStatus,
-            finalCheckStatus = schedule.finalCheckInitialStatus,
+            precheckStatus = if (planMode == BookingExecutionMode.CLOUD_HOSTED) schedule.precheckInitialStatus else "ARMED",
+            finalCheckStatus = if (planMode == BookingExecutionMode.CLOUD_HOSTED) schedule.finalCheckInitialStatus else "ARMED",
             fireStatus = schedule.fireInitialStatus,
             preferredAreaName = preferredAreaName.trim().ifBlank { "五层中区" },
             preferredSeatLabel = preferredSeatLabel.trim().ifBlank { "01桌 B座" },
@@ -762,120 +735,140 @@ class LibraryBookingPlanRepository internal constructor(
             status = initialStatus,
             stateVersion = 1,
             generation = 1,
-            lastDiagnosticMessage = when (executionMode) {
+            lastDiagnosticMessage = when (planMode) {
                 BookingExecutionMode.CLOUD_HOSTED ->
                     "已交由云端托管（任务号 ${remoteCloudJobId ?: planId.takeLast(8)}）：将在 ${targetDate} ${DualEngineReservationPlanner.formatLocalTimeHms(parsedTime)} 自动登录并准点抢座$repeatHint"
-                BookingExecutionMode.MANUAL_REMINDER ->
-                    "已开启到点提醒：将在 ${targetDate} ${DualEngineReservationPlanner.formatLocalTimeHms(parsedTime)} 弹出选座通知$repeatHint"
-                BookingExecutionMode.LOCAL_DEVICE ->
-                    "已开启本机准点抢座：将在 ${targetDate} ${DualEngineReservationPlanner.formatLocalTimeHms(parsedTime)} 唤醒本机执行自动抢座$repeatHint"
+                BookingExecutionMode.MANUAL_REMINDER, BookingExecutionMode.LOCAL_DEVICE ->
+                    "已开启到点提醒：将在 ${targetDate} ${DualEngineReservationPlanner.formatLocalTimeHms(parsedTime)} 提醒前往学校官方入口手动选座$repeatHint"
             },
-            createdAtEpochMillis = nowEpochMillis,
-            updatedAtEpochMillis = nowEpochMillis,
+            createdAtEpochMillis = requestedAt,
+            updatedAtEpochMillis = requestedAt,
             repeatDays = normalizedRepeatDays,
             remainingDays = normalizedRepeatDays,
             ownerCloudUserId = planOwnerCloudUserId,
             ownerStudentId = currentStudentNo.ifBlank { null }
         )
-        bookingPlanStateMutex.withLock {
-            // 云端已受理时必须保留原归属回执；本机尚未创建则在实际落库前复核旧确认。
-            if (expectedIdentity != null && executionMode != BookingExecutionMode.CLOUD_HOSTED) {
-                requireActiveSession()
-                check(snapshotBookingSubmissionIdentity() == expectedIdentity) { "确认身份已变化，请刷新页面后重新确认创建" }
-            }
-            cloudAndParcelDao.upsertLibraryBookingPlan(entity)
-        }
-        if (executionMode == BookingExecutionMode.CLOUD_HOSTED) {
-            LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, entity.id)
+        if (planMode == BookingExecutionMode.CLOUD_HOSTED) {
+            persistCloudBookingResult(ownerAtStart, entity, stoppedLocalLeases.map { it.second })
             repoScope.launch { runCatching { syncWithCampusCloud() } }
+            entity
         } else {
-            LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, entity)
-            if (executionMode == BookingExecutionMode.LOCAL_DEVICE) {
-                repoScope.launch {
-                    runCatching {
-                        val token = readCachedLibrarySeatSession()?.rawToken
-                            ?: (ensureLibrarySeatSession(forceRefresh = false) as? LibrarySeatSessionState.Authenticated)?.snapshot?.rawToken
-                        if (!token.isNullOrBlank()) {
-                            HautLibrarySeatAuthClient.prewarmAutomatedSeatTargets(
-                                rawToken = token,
-                                targetDate = entity.targetLocalDate,
-                                preferredAreaName = entity.preferredAreaName,
-                                preferredSeatLabel = entity.preferredSeatLabel,
-                                planId = entity.id,
-                                planVersion = entity.generation
-                            )
-                        }
+            withCurrentBookingOwner(ownerAtStart) {
+                if (expectedIdentity != null) {
+                    check(snapshotBookingSubmissionIdentity(currentStudentNo) == expectedIdentity) {
+                        "确认身份已变化，请刷新页面后重新确认创建"
                     }
                 }
+                val now = nowEpochMillis ?: System.currentTimeMillis()
+                val finalSchedule = DualEngineReservationPlanner.computeSchedule(
+                    planId = planId,
+                    targetDate = targetDate,
+                    targetTime = parsedTime,
+                    nowEpochMillis = now,
+                    schoolWindow = schoolWindow
+                )
+                val armed = entity.copy(
+                    precheckAtEpochMillis = finalSchedule.precheckAtEpochMillis,
+                    finalCheckAtEpochMillis = finalSchedule.finalCheckAtEpochMillis,
+                    fireAtEpochMillis = finalSchedule.fireAtEpochMillis,
+                    createdAtEpochMillis = now,
+                    updatedAtEpochMillis = now
+                )
+                cloudAndParcelDao.upsertLibraryBookingPlan(armed)
+                LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, armed, profileId, ownerAtStart.sessionGeneration, now)
+                armed
             }
         }
-        entity
+    }
+
+    private suspend fun persistCloudBookingResult(
+        owner: LibraryBookingOwner,
+        result: LibraryBookingPlanEntity,
+        stoppedRows: List<LibraryBookingPlanEntity>
+    ) = withCurrentBookingOwner(owner) {
+        database.withTransaction {
+            for (row in stoppedRows) requireCurrentPlan(row)
+            check(cloudAndParcelDao.getLibraryBookingPlanById(result.id) == null) { "该云端预约记录已更新，请刷新后查看" }
+            cloudAndParcelDao.upsertLibraryBookingPlan(result)
+        }
     }
 
     @Volatile
     internal var liveSeatCancelObserverForTest: ((planId: String?, bookingId: String?) -> Unit)? = null
 
+    /** 生产退座使用学校官方入口；合成回执仍覆盖旧记录的所有权校验。 */
     suspend fun cancelActiveLibrarySeatBooking(
         planId: String? = null,
         bookingId: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         liveSeatCancelObserverForTest?.invoke(planId, bookingId)
         runCatching {
-            val plan = planId?.let { cloudAndParcelDao.getLibraryBookingPlanById(it) }
-            val hasCloudJob = plan != null && !plan.cloudJobId.isNullOrBlank() && !plan.cloudJobId.startsWith("cjob_")
-            var cloudCancelConfirmed = false
-            if (hasCloudJob && plan != null) {
-                val cloudToken = cloudIdentityRepository.resolveValidCloudAccessToken()
-                if (cloudToken.isNotBlank()) {
-                    val cloudBaseUrl = NetworkProxyConfig.normalizeCloudApiBaseUrl(
-                        preferencesFlow.first().networkProxyConfig.customCloudApiBaseUrl
-                    )
-                    cloudCancelConfirmed = CampusCloudOidcHelper.cancelCloudHostedReservationSeat(
-                        accessToken = cloudToken,
-                        jobId = plan.cloudJobId!!,
-                        cloudBaseUrl = cloudBaseUrl
-                    )
+            val transport = checkNotNull(cloudHttpTransportForTest) { HautLibrarySeatAuthClient.OFFICIAL_MANUAL_ACTION_MESSAGE }
+            val (owner, plan) = withBookingOwner { liveOwner ->
+                val current = checkNotNull(liveOwner) { "请重新确认预约归属" }
+                val row = checkNotNull(planId?.let { cloudAndParcelDao.getLibraryBookingPlanById(it) }) {
+                    "未找到当前预约记录"
                 }
-            }
-            val currentToken = readCachedLibrarySeatSession()?.rawToken
-                ?: (ensureLibrarySeatSession(forceRefresh = false) as? LibrarySeatSessionState.Authenticated)?.snapshot?.rawToken
-            val targetBookingId = bookingId ?: plan?.externalBookingId
-            val msg = if (cloudCancelConfirmed) {
-                "云端已通过学校权威回查确认取消该笔座位预约"
-            } else {
-                val validLocalToken = currentToken ?: throw IllegalStateException(
-                    if (hasCloudJob) "云端退座未确认完成且本地未登录图书馆账号，退座结果待核对"
-                    else "请先登录图书馆账号"
-                )
-                val firstRes = HautLibrarySeatAuthClient.cancelActiveSeatBooking(validLocalToken, targetBookingId)
-                if (firstRes.isSuccess) {
-                    firstRes.getOrThrow()
-                } else {
-                    val refreshed = ensureLibrarySeatSession(forceRefresh = true)
-                    val nextToken = (refreshed as? LibrarySeatSessionState.Authenticated)?.snapshot?.rawToken
-                        ?: throw (firstRes.exceptionOrNull() ?: IllegalStateException("退座失败"))
-                    HautLibrarySeatAuthClient.cancelActiveSeatBooking(nextToken, targetBookingId).getOrThrow()
+                check(current.owns(row, schoolId) && (bookingId == null || bookingId == row.externalBookingId)) {
+                    "预约归属已变化，请刷新后核实"
                 }
+                current to row
             }
-            if (plan != null) {
-                LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id)
-                bookingPlanStateMutex.withLock {
-                    database.withTransaction {
-                        val latest = cloudAndParcelDao.getLibraryBookingPlanById(plan.id) ?: plan
-                        cloudAndParcelDao.upsertLibraryBookingPlan(
-                            latest.copy(
-                                status = "SCHOOL_CANCELLED",
-                                generation = latest.generation + 1,
-                                stateVersion = latest.stateVersion + 1,
-                                remainingDays = 0,
-                                lastDiagnosticMessage = msg,
-                                updatedAtEpochMillis = System.currentTimeMillis()
-                            )
+            val session = checkNotNull(owner.cloudSession) { "请重新确认预约归属" }
+            val jobId = checkNotNull(plan.cloudJobId?.takeUnless { it.isBlank() || it.startsWith("cjob_") }) {
+                "未找到可核对的云端任务"
+            }
+            val token = cloudIdentityRepository.resolveValidCloudAccessToken(
+                expectedIdentity = session,
+                expectedStudentNo = owner.studentId
+            )
+            withCurrentBookingOwner(owner) { requireCurrentPlan(plan) }
+            check(CampusCloudOidcHelper.cancelCloudHostedReservationSeat(token, jobId, session.apiBaseUrl, transport)) {
+                "退座结果待核对"
+            }
+            val message = "云端已通过学校权威回查确认取消该笔座位预约"
+            withCurrentBookingOwner(owner) {
+                database.withTransaction {
+                    requireCurrentPlan(plan)
+                    cloudAndParcelDao.upsertLibraryBookingPlan(
+                        plan.copy(
+                            status = "SCHOOL_CANCELLED",
+                            fireStatus = "SCHOOL_CANCELLED",
+                            generation = plan.generation + 1,
+                            stateVersion = plan.stateVersion + 1,
+                            remainingDays = 0,
+                            lastDiagnosticMessage = message,
+                            updatedAtEpochMillis = System.currentTimeMillis()
                         )
-                    }
+                    )
                 }
+                LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
+                LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, plan)
             }
-            msg
+            message
         }
     }
 }
+
+/** 预约页一次读取所使用的计划与云绑定。 */
+class LibrarySeatPagePlans(
+    val plans: List<LibraryBookingPlanEntity>,
+    val cloudBinding: CloudIdentityBindingEntity?
+)
+
+/** 云端解绑后也携带世代，避免将两次未绑定状态混为一次会话。 */
+data class LibrarySeatCloudScope(
+    val profileId: String,
+    val generation: Long,
+    val session: CampusRepository.CloudIdentitySessionSnapshot?
+) {
+    override fun toString(): String = "LibrarySeatCloudScope(generation=$generation)"
+}
+
+data class CloudAccountBookings(
+    val profileId: String,
+    val profileGeneration: Long,
+    val cloudGeneration: Long,
+    val binding: CloudIdentityBindingEntity?,
+    val plans: List<LibraryBookingPlanEntity>
+)

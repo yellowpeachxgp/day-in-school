@@ -297,7 +297,7 @@ object CampusCloudOidcHelper {
             authorizeUrl = authorizeUrl,
             pkce = pkce,
             expiresAtEpochMillis = System.currentTimeMillis() + 15 * 60 * 1000L
-        ).also { latestBrowserTxn = it }
+        )
     }
 
     /**
@@ -536,12 +536,6 @@ object CampusCloudOidcHelper {
         val bindingId: String,
         val consentId: String
     )
-
-    @Volatile
-    private var latestDeepLinkCallbackPair: Pair<String, String>? = null
-
-    @Volatile
-    private var latestBrowserTxn: MobileAuthTransactionStart? = null
 
     private val scopedAuthMetadataCache =
         java.util.concurrent.ConcurrentHashMap<String, ScopedCloudAuthMetadata>()
@@ -1024,35 +1018,6 @@ object CampusCloudOidcHelper {
                 updateScopedAuthMetadataFromSnapshotData(cleanBase, accessToken, root.optJSONObject("data"))
             }
         }
-    }
-
-    fun getLatestBrowserTxn(): MobileAuthTransactionStart? = latestBrowserTxn
-
-    fun clearLatestBrowserTxn() {
-        latestBrowserTxn = null
-    }
-
-    fun notifyDeepLinkCallback(url: String?): Pair<String, String>? {
-        val pair = extractCallbackTicketAndTxn(url) ?: return null
-        val activeTxn = latestBrowserTxn ?: return null
-        if (System.currentTimeMillis() > activeTxn.expiresAtEpochMillis) {
-            latestBrowserTxn = null
-            return null
-        }
-        if (pair.second != activeTxn.loginTxn) {
-            return null
-        }
-        latestDeepLinkCallbackPair = pair
-        return pair
-    }
-
-    fun consumeDeepLinkCallback(expectedTxn: String? = null): Pair<String, String>? {
-        val pair = latestDeepLinkCallbackPair ?: return null
-        latestDeepLinkCallbackPair = null
-        if (!expectedTxn.isNullOrBlank() && pair.second != expectedTxn) {
-            return null
-        }
-        return pair
     }
 
     fun extractCallbackTicketAndTxn(url: String?): Pair<String, String>? {
@@ -2122,25 +2087,12 @@ object CampusCloudOidcHelper {
         val bookedRegionAlias: String? = null
     )
 
-    fun logoutAllCloudSessions(
-        accessToken: String,
-        unlinkXpeach: Boolean = true,
-        cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL,
+    fun logoutClient(
+        cloudBaseUrl: String,
         httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)? = null
-    ): Boolean {
-        if (accessToken.isBlank()) return false
-        return runCatching {
-            val transport = httpTransport ?: ::httpJsonRequest
-            val cleanBase = cloudBaseUrl.trimEnd('/')
-            val raw = transport(
-                "POST",
-                "$cleanBase/api/v1/auth/logout-all",
-                JSONObject().put("unlink_xpeach", unlinkXpeach).toString(),
-                accessToken,
-                emptyMap()
-            )
-            JSONObject(raw).optBoolean("ok", false)
-        }.getOrDefault(false)
+    ): CloudLogoutClient = CloudLogoutClient(cloudBaseUrl) { method, url, body, bearer, headers ->
+        if (httpTransport == null) httpJsonResponse(method, url, body, bearer, headers, guardedLogout = true)
+        else CloudLogoutHttpResponse(null, httpTransport(method, url, body, bearer, headers))
     }
 
     fun stopCloudDelegationWithoutLiveSeatCancel(
@@ -2709,24 +2661,17 @@ object CampusCloudOidcHelper {
         }.getOrDefault(false)
     }
 
-    /**
-     * 在云端取消并释放已占座位 (`/api/v1/reservation-jobs/{jobId}/cancel-seat`)
-     */
+    /** 通过显式合成传输核对旧退座回执。 */
     fun cancelCloudHostedReservationSeat(
         accessToken: String,
         jobId: String,
-        cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL
+        cloudBaseUrl: String,
+        httpTransport: (String, String, String?, String?, Map<String, String>) -> String
     ): Boolean {
         if (accessToken.isBlank() || jobId.isBlank()) return false
         return runCatching {
-            val cleanBase = cloudBaseUrl.trimEnd('/')
-            val raw = httpJsonRequest(
-                method = "POST",
-                url = "$cleanBase/api/v1/reservation-jobs/$jobId/cancel-seat",
-                bodyJson = "{}",
-                bearerToken = accessToken
-            )
-            isCloudSeatCancelConfirmed(raw)
+            val url = "${cloudBaseUrl.trimEnd('/')}/api/v1/reservation-jobs/$jobId/cancel-seat"
+            isCloudSeatCancelConfirmed(httpTransport("POST", url, "{}", accessToken, emptyMap()))
         }.getOrDefault(false)
     }
 
@@ -3485,8 +3430,18 @@ object CampusCloudOidcHelper {
         bodyJson: String?,
         bearerToken: String?,
         extraHeaders: Map<String, String> = emptyMap()
-    ): String {
+    ): String = httpJsonResponse(method, url, bodyJson, bearerToken, extraHeaders).body
+
+    private fun httpJsonResponse(
+        method: String,
+        url: String,
+        bodyJson: String?,
+        bearerToken: String?,
+        extraHeaders: Map<String, String>,
+        guardedLogout: Boolean = false
+    ): CloudLogoutHttpResponse {
         val validatedUrl = validateAllowedCloudUrl(url)
+        val bodyBytes = bodyJson?.toByteArray(StandardCharsets.UTF_8)
         val conn = (validatedUrl.openConnection() as HttpURLConnection).apply {
             requestMethod = method
             instanceFollowRedirects = false
@@ -3499,18 +3454,20 @@ object CampusCloudOidcHelper {
             for ((k, v) in extraHeaders) {
                 setRequestProperty(k, v)
             }
-            if (bodyJson != null) {
+            if (bodyBytes != null) {
                 doOutput = true
+                if (guardedLogout) setFixedLengthStreamingMode(bodyBytes.size)
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
         }
         try {
-            if (bodyJson != null) {
+            if (bodyBytes != null) {
                 conn.outputStream.use { out ->
-                    out.write(bodyJson.toByteArray(StandardCharsets.UTF_8))
+                    out.write(bodyBytes)
                 }
             }
             val code = conn.responseCode
+            if (guardedLogout && (code == 401 || code == 409)) return CloudLogoutHttpResponse(code, "")
             val stream = if (code >= 400) conn.errorStream else conn.inputStream
             val text = stream?.use { input ->
                 val maxBytes = 2 * 1024 * 1024
@@ -3528,7 +3485,7 @@ object CampusCloudOidcHelper {
                 }
                 out.toString(StandardCharsets.UTF_8.name())
             }.orEmpty()
-            return text
+            return CloudLogoutHttpResponse(code, text)
         } finally {
             conn.disconnect()
         }

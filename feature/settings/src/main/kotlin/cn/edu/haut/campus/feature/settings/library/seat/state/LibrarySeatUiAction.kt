@@ -6,19 +6,18 @@ import cn.edu.haut.campus.core.campusservices.LibraryRegionSeatsSnapshot
 import cn.edu.haut.campus.core.campusservices.LibrarySeatActionOutcome
 import cn.edu.haut.campus.core.campusservices.LibrarySeatActionType
 import cn.edu.haut.campus.core.campusservices.LibrarySeatOverviewSnapshot
-import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionSnapshot
+import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionOwner
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.campusservices.LibraryStudyRegionItem
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
+import cn.edu.haut.campus.core.database.LibrarySeatCloudScope
 import java.time.LocalDate
 
 /** 图书馆选座/云端抢座用户动作面；粒度与拆分前调用一致，确保纯搬移。 */
 interface LibrarySeatUiAction {
-    fun readCachedLibrarySeatSession(): LibrarySeatSessionSnapshot?
-    suspend fun captureLibrarySeatWebToken(rawToken: String): LibrarySeatSessionSnapshot?
     suspend fun clearLibrarySeatSession()
-    suspend fun fetchLibrarySeatOverview(): Result<LibrarySeatOverviewSnapshot>
+    suspend fun fetchLibrarySeatOverview(owner: LibrarySeatSessionOwner): Result<LibrarySeatOverviewSnapshot>
     suspend fun ensureLibrarySeatSession(forceRefresh: Boolean = false): LibrarySeatSessionState
     suspend fun executeLibrarySeatAction(
         action: LibrarySeatActionType,
@@ -53,7 +52,9 @@ interface LibrarySeatUiAction {
     suspend fun advanceBookingPlanStage(
         planId: String,
         stage: TripleScheduleStage,
-        nowEpochMillis: Long = System.currentTimeMillis()
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        expectedCloud: LibrarySeatCloudScope? = null,
+        expectedPlanGeneration: Int? = null
     ): Result<LibraryBookingPlanEntity>
     suspend fun executeCloudBookingPlanNow(
         planId: String,

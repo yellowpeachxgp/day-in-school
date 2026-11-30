@@ -1,19 +1,33 @@
 package cn.edu.haut.campus.core.database
 
+import android.content.Intent
 import android.security.keystore.KeyGenParameterSpec
+import android.webkit.CookieManager
 import androidx.datastore.preferences.core.edit
+import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.LibraryRegionSeatsSnapshot
+import cn.edu.haut.campus.core.campusservices.HautLibrarySeatAuthClient
 import cn.edu.haut.campus.core.campusservices.LibrarySeatActionType
+import cn.edu.haut.campus.core.campusservices.LibrarySeatAuthException
+import cn.edu.haut.campus.core.campusservices.LibrarySeatOverviewSnapshot
 import cn.edu.haut.campus.core.campusservices.LibrarySeatRefreshSource
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionSnapshot
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionVault
 import cn.edu.haut.campus.core.campusservices.LibrarySeatUserInfo
 import cn.edu.haut.campus.core.campusservices.LibraryStudyRegionItem
+import cn.edu.haut.campus.core.campusservices.OfficialServiceRoutePolicy
+import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -37,6 +51,7 @@ import java.util.Enumeration
 import javax.crypto.KeyGenerator
 import javax.crypto.KeyGeneratorSpi
 import javax.crypto.SecretKey
+import org.json.JSONObject
 
 /**
  * W0-05-c3 图书馆座位访问簇搬迁特征冻结。
@@ -130,13 +145,42 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
     )
 
     @Test
+    fun legacyBookingWithAuthenticatedSeatSnapshotStillOnlySendsManualReminder() = runBlocking {
+        val unbound = sessionSnapshot("session-fixture-seat")
+        bindStudent(unbound.userInfo.userNo)
+        val snapshot = unbound.copy(owner = repo.librarySeatRepository.sessionOwners.filterNotNull().first())
+        newVault().saveSnapshot(snapshot)
+        assertEquals(snapshot, repo.librarySeatRepository.readCachedLibrarySeatSession())
+        val plan = repo.libraryBookingPlanRepository.createDualEngineBookingPlan(
+            executionMode = cn.edu.haut.campus.core.campusservices.BookingExecutionMode.LOCAL_DEVICE,
+            targetDate = java.time.LocalDate.of(2099, 1, 7),
+            targetTimeText = "08:30",
+            preferredAreaName = "合成阅览区",
+            preferredSeatLabel = "模拟座位",
+            nowEpochMillis = 1_000L
+        ).getOrThrow()
+        assertEquals("MANUAL_REMINDER", plan.executionMode)
+        fixture.database.cloudAndParcelDao().upsertLibraryBookingPlan(plan.copy(executionMode = "LOCAL_DEVICE"))
+        val fired = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
+            plan.id, cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE, plan.fireAtEpochMillis
+        ).getOrThrow()
+        assertEquals("REMINDER_SENT", fired.status)
+        assertNull(fired.externalBookingId)
+        assertEquals(snapshot, repo.librarySeatRepository.readCachedLibrarySeatSession())
+    }
+
+    @Test
     fun w005c3_library_session_vault_read_and_clear_snapshot() = runBlocking {
         val vault = newVault()
-        val snapshot = sessionSnapshot("token-w005c3-valid-16")
-
+        val unbound = sessionSnapshot("token-w005c3-valid-16")
         assertNull(repo.librarySeatRepository.readCachedLibrarySeatSession())
-        vault.saveSnapshot(snapshot)
+        vault.saveSnapshot(unbound)
+        assertEquals(unbound, vault.readSnapshot())
+        assertNull(repo.librarySeatRepository.readCachedLibrarySeatSession())
 
+        bindStudent(unbound.userInfo.userNo)
+        val snapshot = unbound.copy(owner = repo.librarySeatRepository.sessionOwners.filterNotNull().first())
+        vault.saveSnapshot(snapshot)
         assertEquals(snapshot, repo.librarySeatRepository.readCachedLibrarySeatSession())
 
         repo.librarySeatRepository.clearLibrarySeatSession()
@@ -160,7 +204,7 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
 
         val action = repo.librarySeatRepository.executeLibrarySeatAction(LibrarySeatActionType.SIGN_IN, bookingId = 123L)
         assertTrue(action.isFailure)
-        assertEquals(requiredMessage, action.exceptionOrNull()?.message)
+        assertEquals(HautLibrarySeatAuthClient.OFFICIAL_MANUAL_ACTION_MESSAGE, action.exceptionOrNull()?.message)
     }
 
     @Test
@@ -197,5 +241,314 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         val cachedSeats = repo.librarySeatRepository.loadLibraryPlanningSeats(region, date, refresh = false)
         assertTrue(cachedSeats.isFailure)
         assertEquals("请先登录图书馆账号", cachedSeats.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun seatPagePlansRejectPreviousBindingEvenWhenTheStudentIsTheSame() = runBlocking {
+        val seats = repo.librarySeatRepository
+        val plans = repo.libraryBookingPlanRepository
+        val first = subjectSnapshot("fixture-student-a")
+        val second = subjectSnapshot("fixture-student-b")
+        val transport = SeatFixtureTransport(first, second)
+        seats.readTransportForTest = transport
+        val cloud = plans.librarySeatPageCloudScopes.first()
+        val dao = fixture.database.cloudAndParcelDao()
+        val planA = storedPagePlan("合成预约甲", first.userInfo.userNo)
+        val planB = storedPagePlan("合成预约乙", second.userInfo.userNo)
+        dao.upsertLibraryBookingPlan(planA)
+        dao.upsertLibraryBookingPlan(planB)
+        assertTrue(seats.saveLibrarySeatCredentialsAndLogin(first.userInfo.userNo, "合成读取夹具") is LibrarySeatSessionState.Authenticated)
+        val originalOwner = checkNotNull(seats.sessionOwners.first())
+        assertEquals(listOf(planA.id), plans.observeLibrarySeatPagePlans(originalOwner, cloud).first()?.plans?.map { it.id })
+
+        transport.rejectNext = true
+        assertTrue(seats.saveLibrarySeatCredentialsAndLogin(second.userInfo.userNo, "合成读取夹具") is LibrarySeatSessionState.AuthError)
+        val pendingOwner = checkNotNull(seats.sessionOwners.first())
+        assertEquals(second.userInfo.userNo, pendingOwner.studentNo)
+        assertNull(seats.confirmedSessionOwners.value)
+        assertNull(plans.observeLibrarySeatPagePlans(originalOwner, cloud).first())
+        assertNull(plans.observeLibrarySeatPagePlans(pendingOwner, cloud).first())
+        assertEquals(setOf(planA.id, planB.id), dao.getLibraryBookingPlansSnapshot().map { it.id }.toSet())
+
+        transport.rejectNext = false
+        assertTrue(seats.ensureLibrarySeatSession() is LibrarySeatSessionState.Authenticated)
+        assertEquals(listOf(planB.id), plans.observeLibrarySeatPagePlans(pendingOwner, cloud).first()?.plans?.map { it.id })
+        assertTrue(seats.saveLibrarySeatCredentialsAndLogin(first.userInfo.userNo, "合成读取夹具") is LibrarySeatSessionState.Authenticated)
+        val restoredOwner = checkNotNull(seats.sessionOwners.first())
+        assertEquals(originalOwner.studentNo, restoredOwner.studentNo)
+        assertNull(plans.observeLibrarySeatPagePlans(originalOwner, cloud).first())
+        val wrongGeneration = restoredOwner.copy(sessionGeneration = restoredOwner.sessionGeneration + 1)
+        assertNull(plans.observeLibrarySeatPagePlans(wrongGeneration, cloud).first())
+        assertEquals(listOf(planA.id), plans.observeLibrarySeatPagePlans(restoredOwner, cloud).first()?.plans?.map { it.id })
+    }
+
+    @Test
+    fun seatPageCloudProjectionUsesLiveGenerationAndFiltersOldPlansAfterSwitchAndLogout() = runBlocking {
+        val seats = repo.librarySeatRepository
+        val plans = repo.libraryBookingPlanRepository
+        val dao = fixture.database.cloudAndParcelDao()
+        val school = subjectSnapshot("fixture-student-a")
+        seats.readTransportForTest = SeatFixtureTransport(school, subjectSnapshot("fixture-student-b"))
+        assertTrue(seats.saveLibrarySeatCredentialsAndLogin(school.userInfo.userNo, "合成读取夹具") is LibrarySeatSessionState.Authenticated)
+        val owner = checkNotNull(seats.confirmedSessionOwners.value)
+        val local = storedPagePlan("合成本地提醒", owner.studentNo)
+        val cloudA = storedPagePlan("合成云端甲", owner.studentNo, "fixture-cloud-a")
+        val cloudB = storedPagePlan("合成云端乙", owner.studentNo, "fixture-cloud-b")
+        repo.cloudHttpTransportForTest = { _, _, _, _, _ -> error("合成场景不触发远端请求") }
+        suspend fun bind(cloudUser: String) {
+            repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(XpeachCloudAccountProfile(
+                cloudUserId = cloudUser, ssoIssuer = "合成发行方", ssoSubject = "$cloudUser-合成主体",
+                displayName = "合成云用户", peachBalanceMicropeach = 0, holdSupported = false,
+                accessToken = syntheticCloudBearer(cloudUser), refreshToken = "", linkedAtEpochMillis = 0
+            ))
+        }
+        suspend fun visible(scope: LibrarySeatCloudScope) =
+            plans.observeLibrarySeatPagePlans(owner, scope).first()?.plans?.map { it.id }?.toSet()
+
+        dao.upsertLibraryBookingPlan(local)
+        dao.upsertLibraryBookingPlan(cloudA)
+        bind(checkNotNull(cloudA.ownerCloudUserId))
+        val oldCloud = plans.librarySeatPageCloudScopes.first()
+        assertEquals(setOf(local.id, cloudA.id), visible(oldCloud))
+        var published: LibrarySeatPagePlans? = null
+        plans.publishLibrarySeatPagePlans(owner, oldCloud) { published = it }
+        assertEquals(setOf(local.id, cloudA.id), published?.plans?.map { it.id }?.toSet())
+
+        // 先提交计划行，旧会话看不到另一云主体的行。
+        dao.upsertLibraryBookingPlan(cloudB)
+        assertEquals(setOf(local.id, cloudA.id), visible(oldCloud))
+        bind(checkNotNull(cloudB.ownerCloudUserId))
+        val currentCloud = plans.librarySeatPageCloudScopes.first()
+        assertNull(visible(oldCloud))
+        // 已读取旧世代，身份先提交后才尝试向页面发布。
+        plans.publishLibrarySeatPagePlans(owner, oldCloud) { published = it }
+        assertNull(published)
+        assertEquals(currentCloud.generation, plans.publishedLibrarySeatCloudGeneration.value)
+        assertEquals(setOf(local.id, cloudB.id), visible(currentCloud))
+
+        // 先推进同账号新会话世代，再读取仍带旧诊断的其他归属行。
+        bind(checkNotNull(cloudB.ownerCloudUserId))
+        val relogin = plans.librarySeatPageCloudScopes.first()
+        assertTrue(relogin.generation > currentCloud.generation)
+        assertNull(visible(currentCloud))
+        assertEquals(setOf(local.id, cloudB.id), visible(relogin))
+
+        val otherSubject = checkNotNull(relogin.session).copy(ssoSubject = "合成旧主体")
+        assertNull(visible(relogin.copy(session = otherSubject)))
+        assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest())
+        val signedOut = plans.librarySeatPageCloudScopes.first()
+        assertTrue(signedOut.generation > relogin.generation)
+        assertNull(signedOut.session)
+        assertNull(visible(relogin))
+        assertEquals(setOf(local.id), visible(signedOut))
+        plans.publishLibrarySeatPagePlans(owner, relogin) { published = it }
+        assertNull(published)
+        plans.publishLibrarySeatPagePlans(owner, signedOut) { published = it }
+        assertEquals(setOf(local.id), published?.plans?.map { it.id }?.toSet())
+        assertEquals(setOf(local.id, cloudA.id, cloudB.id), dao.getLibraryBookingPlansSnapshot().map { it.id }.toSet())
+    }
+
+    private fun storedPagePlan(id: String, student: String, cloud: String? = null) = LibraryBookingPlanEntity(
+        id = id, schoolId = fixture.profile.schoolId,
+        executionMode = if (cloud == null) BookingExecutionMode.MANUAL_REMINDER.wireName else BookingExecutionMode.CLOUD_HOSTED.wireName,
+        targetLocalDate = "2041-07-01", targetLocalTime = "07:00", timezoneId = "Asia/Shanghai",
+        precheckAtEpochMillis = 0, finalCheckAtEpochMillis = 0, fireAtEpochMillis = 0,
+        precheckStatus = "PENDING", finalCheckStatus = "PENDING", fireStatus = "CONFIRMED",
+        preferredAreaName = "合成阅览区", preferredSeatLabel = "合成座位", allowAlternativeSeat = false,
+        cloudJobId = null, externalBookingId = null, evidenceSha256 = null, priceMicropeach = 0,
+        paymentState = "NOT_REQUIRED", status = "CONFIRMED", stateVersion = 1, generation = 1,
+        lastDiagnosticMessage = "合成历史诊断", createdAtEpochMillis = 0, updatedAtEpochMillis = 0,
+        ownerCloudUserId = cloud, ownerStudentId = student
+    )
+
+    @Test
+    fun failedStudentSwitchDropsOldNativeReadsAndOpensCredentialFreeOfficialPages() = runBlocking {
+        val seats = repo.librarySeatRepository
+        val old = subjectSnapshot("fixture-student-a")
+        val next = subjectSnapshot("fixture-student-b")
+        val transport = SeatFixtureTransport(old, next)
+        seats.readTransportForTest = transport
+        val loggedIn = seats.saveLibrarySeatCredentialsAndLogin(old.userInfo.userNo, "合成读取夹具")
+        assertTrue(loggedIn is LibrarySeatSessionState.Authenticated)
+        assertEquals(old.rawToken, seats.readCachedLibrarySeatSession()?.rawToken)
+
+        // 模拟升级前共享 WebView 中已有的同源登录态和另一服务的授权。
+        val cookieManager = CookieManager.getInstance()
+        val appWebOrigin = OfficialServiceRoutePolicy.SEAT_BOOKING_ENTRY_URL.substringBefore('#')
+        val unrelated = "https://unrelated.example.invalid/"
+        cookieManager.setCookie(appWebOrigin, "fixture_web=dummy")
+        cookieManager.setCookie(unrelated, "fixture_other=placeholder")
+
+        transport.rejectNext = true
+        assertTrue(seats.saveLibrarySeatCredentialsAndLogin(next.userInfo.userNo, "合成读取夹具") is LibrarySeatSessionState.AuthError)
+        assertNull(seats.readCachedLibrarySeatSession())
+        assertNull(newVault().readSnapshot())
+        assertNull(seats.captureLibrarySeatWebToken(old.rawToken))
+        assertTrue(seats.fetchLibrarySeatOverview().isFailure)
+        assertTrue(seats.fetchLibraryStudyRegions("2099-01-09").isFailure)
+        assertTrue(seats.fetchLibraryRegionSeats(21L, "2099-01-09").isFailure)
+        assertTrue(seats.executeLibrarySeatAction(LibrarySeatActionType.SIGN_IN, 21L).isFailure)
+        val (student, bundle) = repo.cloudIdentityRepository.buildDelegatedCredentialBundle()
+        assertEquals(next.userInfo.userNo, student)
+        val delegated = JSONObject(checkNotNull(bundle))
+        for (key in listOf("raw_token", "cas_tgc", "cas_jsessionid")) assertEquals("", delegated.getString(key))
+
+        val selection = OfficialServiceRoutePolicy.librarySeatManualIntent(false)
+        val management = OfficialServiceRoutePolicy.librarySeatManualIntent(true)
+        assertFalse(selection.data == management.data)
+        for (intent in listOf(selection, management)) {
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertTrue(intent.categories.orEmpty().contains(Intent.CATEGORY_BROWSABLE))
+            assertTrue(OfficialServiceRoutePolicy.isLibrarySeatOrigin(intent.dataString))
+            assertNull(intent.data?.encodedQuery)
+            assertNull(intent.data?.encodedUserInfo)
+            assertNull(intent.extras)
+            assertNull(intent.clipData)
+            assertFalse(intent.dataString.orEmpty().contains(old.rawToken))
+            assertFalse(intent.dataString.orEmpty().contains(old.casTgcCookie.orEmpty()))
+        }
+        assertTrue(cookieManager.getCookie(appWebOrigin).orEmpty().contains("fixture_web=dummy"))
+        assertTrue(cookieManager.getCookie(unrelated).orEmpty().contains("fixture_other=placeholder"))
+        assertTrue(transport.usedSeatTokens.isEmpty())
+
+        transport.rejectNext = false
+        val recovered = seats.ensureLibrarySeatSession() as LibrarySeatSessionState.Authenticated
+        assertEquals(next.userInfo.userNo, recovered.snapshot.owner?.studentNo)
+        assertEquals(next.rawToken, recovered.snapshot.rawToken)
+        val oldOwner = (loggedIn as LibrarySeatSessionState.Authenticated).snapshot.owner
+        assertTrue(seats.fetchLibrarySeatOverview(checkNotNull(oldOwner)).isFailure)
+        assertTrue(seats.fetchLibrarySeatOverview(checkNotNull(recovered.snapshot.owner)).isSuccess)
+        assertEquals(listOf(next.rawToken), transport.usedSeatTokens)
+    }
+
+    @Test
+    fun lateCookieRefreshAfterStudentChangeCannotRefillTheVault() = runBlocking {
+        val seats = repo.librarySeatRepository
+        val old = subjectSnapshot("fixture-student-a")
+        val next = subjectSnapshot("fixture-student-b")
+        val transport = SeatFixtureTransport(old, next)
+        seats.readTransportForTest = transport
+        assertTrue(seats.saveLibrarySeatCredentialsAndLogin(old.userInfo.userNo, "合成读取夹具") is LibrarySeatSessionState.Authenticated)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        transport.onExchange = {
+            entered.complete(Unit)
+            release.await()
+            old
+        }
+        val inFlight = async(Dispatchers.IO) { seats.ensureLibrarySeatSession(forceRefresh = true) }
+        try {
+            withTimeout(5_000L) { entered.await() }
+            bindStudent(next.userInfo.userNo)
+            assertNull(seats.readCachedLibrarySeatSession())
+            release.complete(Unit)
+            assertTrue(withTimeout(5_000L) { inFlight.await() } is LibrarySeatSessionState.AuthError)
+            assertNull(newVault().readSnapshot())
+            val current = seats.ensureLibrarySeatSession() as LibrarySeatSessionState.Authenticated
+            assertEquals(next.userInfo.userNo, current.snapshot.userInfo.userNo)
+            assertEquals(next.rawToken, seats.readCachedLibrarySeatSession()?.rawToken)
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
+    @Test
+    fun seatHistoryResponseDuringStudentSwitchIsDiscardedAndNotRetriedWithAnotherAccount() = runBlocking {
+        val seats = repo.librarySeatRepository
+        val old = subjectSnapshot("fixture-student-a")
+        val next = subjectSnapshot("fixture-student-b")
+        val transport = SeatFixtureTransport(old, next)
+        seats.readTransportForTest = transport
+        val oldSession = seats.saveLibrarySeatCredentialsAndLogin(old.userInfo.userNo, "合成读取夹具")
+            as LibrarySeatSessionState.Authenticated
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        transport.beforeOverview = {
+            entered.complete(Unit)
+            release.await()
+        }
+        val inFlight = async(Dispatchers.IO) { seats.fetchLibrarySeatOverview(oldSession.snapshot.owner) }
+        try {
+            withTimeout(5_000L) { entered.await() }
+            bindStudent(next.userInfo.userNo)
+            release.complete(Unit)
+            assertTrue(withTimeout(5_000L) { inFlight.await() }.isFailure)
+            assertEquals(listOf(old.rawToken), transport.usedSeatTokens)
+            transport.beforeOverview = {}
+            assertTrue(seats.fetchLibrarySeatOverview(checkNotNull(oldSession.snapshot.owner)).isFailure)
+            assertTrue(seats.fetchLibrarySeatOverview().isSuccess)
+            assertEquals(listOf(old.rawToken, next.rawToken), transport.usedSeatTokens)
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
+    @Test
+    fun wrongSchoolSubjectAndOldProfileGenerationCannotAuthorizeCachedReads() = runBlocking {
+        val seats = repo.librarySeatRepository
+        val old = subjectSnapshot("fixture-student-a")
+        val next = subjectSnapshot("fixture-student-b")
+        val transport = SeatFixtureTransport(old, next)
+        seats.readTransportForTest = transport
+        assertTrue(seats.saveLibrarySeatCredentialsAndLogin(old.userInfo.userNo, "合成读取夹具") is LibrarySeatSessionState.Authenticated)
+        repo.deactivateSession()
+        repo.activateSession(2L)
+        assertNull(seats.readCachedLibrarySeatSession())
+        transport.nextSubjectOverride = old
+        assertTrue(seats.saveLibrarySeatCredentialsAndLogin(next.userInfo.userNo, "合成读取夹具") is LibrarySeatSessionState.AuthError)
+        assertNull(newVault().readSnapshot())
+        transport.nextSubjectOverride = next.copy(userInfo = next.userInfo.copy(userNo = ""))
+        assertTrue(seats.ensureLibrarySeatSession() is LibrarySeatSessionState.AuthError)
+        assertNull(seats.readCachedLibrarySeatSession())
+        assertTrue(transport.usedSeatTokens.isEmpty())
+    }
+
+    private suspend fun bindStudent(student: String) {
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials(student, "合成读取夹具", "2026", "1")
+    }
+
+    private fun subjectSnapshot(student: String): LibrarySeatSessionSnapshot =
+        sessionSnapshot("fixture-seat-$student").let { snapshot ->
+            snapshot.copy(
+                userInfo = snapshot.userInfo.copy(userNo = student),
+                refreshSource = LibrarySeatRefreshSource.BACKGROUND_PASSWORD_LOGIN
+            )
+        }
+
+    private class SeatFixtureTransport(
+        private val old: LibrarySeatSessionSnapshot,
+        private val next: LibrarySeatSessionSnapshot
+    ) : LibrarySeatReadTransport {
+        var rejectNext = false
+        var nextSubjectOverride: LibrarySeatSessionSnapshot? = null
+        var onExchange: (suspend () -> LibrarySeatSessionSnapshot?)? = null
+        var beforeOverview: suspend () -> Unit = {}
+        val usedSeatTokens = mutableListOf<String>()
+
+        override suspend fun validate(rawToken: String): LibrarySeatUserInfo? =
+            listOf(old, next).single { it.rawToken == rawToken }.userInfo
+
+        override suspend fun exchange(tgc: String, session: String?): LibrarySeatSessionSnapshot? =
+            checkNotNull(onExchange) { "不应使用旧 Cookie 刷新" }.invoke()
+
+        override suspend fun login(studentNo: String, password: String): Result<LibrarySeatSessionSnapshot> = when (studentNo) {
+            old.userInfo.userNo -> Result.success(old)
+            next.userInfo.userNo -> if (rejectNext) {
+                Result.failure(LibrarySeatAuthException("合成学校登录失败"))
+            } else Result.success(nextSubjectOverride ?: next)
+            else -> error("未知合成学号")
+        }
+
+        override suspend fun overview(rawToken: String): Result<LibrarySeatOverviewSnapshot> {
+            usedSeatTokens.add(rawToken)
+            beforeOverview()
+            return Result.success(LibrarySeatOverviewSnapshot(null, emptyList(), emptyList()))
+        }
+
+        override suspend fun regions(rawToken: String, date: String): Result<List<LibraryStudyRegionItem>> =
+            error("登录失败时不应读取区域")
+
+        override suspend fun seats(rawToken: String, regionId: Long, date: String): Result<LibraryRegionSeatsSnapshot> =
+            error("登录失败时不应读取座位")
     }
 }

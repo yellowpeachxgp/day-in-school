@@ -1,9 +1,35 @@
 package cn.edu.haut.campus.core.campusservices
 
+import cn.edu.haut.campus.core.domain.SchoolDirectory
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+
+/** 应用内置的校方规则。学校没有已知规则时，运行时拒绝本地预约调度。 */
+data class LibraryBookingSchoolWindow(
+    val startsAt: LocalTime,
+    val endsBefore: LocalTime,
+    val zoneId: ZoneId
+) {
+    init {
+        require(startsAt < endsBefore) { "学校预约窗口的起点必须早于终点" }
+    }
+
+    operator fun contains(time: LocalTime): Boolean = time >= startsAt && time < endsBefore
+
+    companion object {
+        val HAUT = LibraryBookingSchoolWindow(
+            startsAt = LocalTime.of(7, 0),
+            endsBefore = LocalTime.of(21, 30),
+            zoneId = ZoneId.of("Asia/Shanghai")
+        )
+
+        private val bySchoolId = mapOf(SchoolDirectory.HAUT_SCHOOL_ID.value to HAUT)
+
+        fun forSchool(schoolId: String): LibraryBookingSchoolWindow? = bySchoolId[schoolId]
+    }
+}
 
 /**
  * T−30/T−5/T 三阶段预约窗口的纯 JVM 语义模型。
@@ -17,7 +43,8 @@ data class LibraryBookingTripleScheduleFacts(
     val targetLocalDate: LocalDate,
     val targetLocalTime: LocalTime,
     val timezoneId: ZoneId,
-    val fireAtEpochMillis: Long
+    val fireAtEpochMillis: Long,
+    val schoolWindow: LibraryBookingSchoolWindow = LibraryBookingSchoolWindow.HAUT
 )
 
 data class LibraryBookingStageWindow(
@@ -68,32 +95,30 @@ data class LibraryBookingStageGateEvaluation(
 object LibraryBookingTripleSchedulePolicy {
     const val FIRE_MAX_LATENESS_MILLIS: Long = 30L * 60L * 1000L
 
-    fun isWithinSchoolTargetWindow(targetLocalTime: LocalTime): Boolean =
-        !targetLocalTime.isBefore(DualEngineReservationPlanner.WINDOW_START) &&
-            targetLocalTime.isBefore(DualEngineReservationPlanner.WINDOW_END_EXCLUSIVE)
-
     fun schoolWindowEndAtEpochMillis(
         targetLocalDate: LocalDate,
-        timezoneId: ZoneId
+        timezoneId: ZoneId,
+        schoolWindow: LibraryBookingSchoolWindow = LibraryBookingSchoolWindow.HAUT
     ): Long = ZonedDateTime.of(
         targetLocalDate,
-        DualEngineReservationPlanner.WINDOW_END_EXCLUSIVE,
+        schoolWindow.endsBefore,
         timezoneId
     ).toInstant().toEpochMilli()
 
     /**
-     * 从持久化事实推导 FIRE 过期点：min(fireAt + maxLateness, 当日 21:30)。
+     * 从持久化事实与当前校规推导 FIRE 过期点，取允许迟到时限与当日校规截止的较早者。
      * 生产默认 maxLateness 为 30 分钟；显式参数仅供 planner 保持既有自定义测试/兼容入口。
      */
     fun expiresAtEpochMillis(
         targetLocalDate: LocalDate,
         timezoneId: ZoneId,
         fireAtEpochMillis: Long,
-        maxLatenessMillis: Long = FIRE_MAX_LATENESS_MILLIS
+        maxLatenessMillis: Long = FIRE_MAX_LATENESS_MILLIS,
+        schoolWindow: LibraryBookingSchoolWindow = LibraryBookingSchoolWindow.HAUT
     ): Long {
         val lateness = maxLatenessMillis.coerceAtLeast(0L)
         val fireExpiry = saturatingAdd(fireAtEpochMillis, lateness)
-        return minOf(fireExpiry, schoolWindowEndAtEpochMillis(targetLocalDate, timezoneId))
+        return minOf(fireExpiry, schoolWindowEndAtEpochMillis(targetLocalDate, timezoneId, schoolWindow))
     }
 
     fun deriveWindows(facts: LibraryBookingTripleScheduleFacts): LibraryBookingTripleScheduleWindows {
@@ -103,7 +128,8 @@ object LibraryBookingTripleSchedulePolicy {
         val expiresAt = expiresAtEpochMillis(
             targetLocalDate = facts.targetLocalDate,
             timezoneId = facts.timezoneId,
-            fireAtEpochMillis = fireAt
+            fireAtEpochMillis = fireAt,
+            schoolWindow = facts.schoolWindow
         )
         return LibraryBookingTripleScheduleWindows(
             precheck = LibraryBookingStageWindow(
@@ -136,7 +162,7 @@ object LibraryBookingTripleSchedulePolicy {
         val windows = deriveWindows(facts)
         val window = windows.windowFor(stage)
         val decision = when {
-            !isWithinSchoolTargetWindow(facts.targetLocalTime) ->
+            facts.targetLocalTime !in facts.schoolWindow ->
                 LibraryBookingStageGateDecision.TARGET_OUTSIDE_SCHOOL_WINDOW
             facts.executionMode == BookingExecutionMode.CLOUD_HOSTED ->
                 LibraryBookingStageGateDecision.CLOUD_HOSTED_NOT_LOCAL
