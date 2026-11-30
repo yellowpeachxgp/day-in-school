@@ -54,7 +54,8 @@ class FacilityTimerRecoveryWorkerTest {
     fun startScopedFixtures() = runBlocking {
         previousReminders = ReflectionHelpers.getStaticField(FacilityTimerReminders::class.java, "instance")
         previousSessions = ReflectionHelpers.getStaticField(AccountSessionCoordinator::class.java, "instance")
-        recreateRuntime()
+        recreateTimerRuntime()
+        ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
         manager = WorkManager.getInstance(app)
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -87,7 +88,8 @@ class FacilityTimerRecoveryWorkerTest {
         assertEquals(scheduled.id, pendingWork(wake).id)
         assertEquals(FacilityTimerReminder.PUBLISHING, saved().single().reminder)
 
-        recreateRuntime()
+        // 重建计时子系统及 Worker。合成档案保留其单一 DataStore 实例。
+        recreateTimerRuntime()
         assertEquals(scheduled.id, pendingWork(wake).id)
         assertEquals(ListenableWorker.Result.success(), completeWhileAdvancingMainLooper { worker(wake).doWork() })
         assertEquals(FacilityTimerReminder.PUBLISHED, saved().single().reminder)
@@ -174,9 +176,8 @@ class FacilityTimerRecoveryWorkerTest {
         }
     }
 
-    private fun recreateRuntime() {
+    private fun recreateTimerRuntime() {
         ReflectionHelpers.setStaticField(FacilityTimerReminders::class.java, "instance", null)
-        ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
     }
 
     private suspend fun pendingWork(wake: FacilityTimerAlarm): WorkInfo = withTimeout(10_000) {
