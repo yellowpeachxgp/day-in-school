@@ -96,6 +96,23 @@ class CourseSandboxPlannerTest {
     }
 
     @Test
+    fun missingCatalogTimeCanUseAnExplicitOverrideButNeverAnExportSnapshot() {
+        val entry = draftEntry("off-cs101", "cs101-a", "程序设计基础")
+        val base = input(draftEntries = listOf(entry))
+        val course = base.offerings.first()
+        val teachingClass = course.classes.first().copy(slots = emptyList())
+        val manual = base.copy(offerings = listOf(course.copy(classes = listOf(teachingClass))) + base.offerings.drop(1))
+        val exported = entry.copy(slotsAreSnapshot = true)
+        val snapshot = manual.copy(draft = manual.draft.copy(entries = listOf(exported)))
+
+        assertTrue(CourseSandboxPlanner.unresolvedDraftEntries(manual).isEmpty())
+        val explicit = CourseSandboxPlanner.buildProblem(manual).candidates.single { it.offeringId == course.id }
+        assertEquals(entry.slots, explicit.slots.map { it.time })
+        assertEquals(listOf(exported), CourseSandboxPlanner.unresolvedDraftEntries(snapshot))
+        assertTrue(CourseSandboxPlanner.buildProblem(snapshot).candidates.none { it.offeringId == course.id })
+    }
+
+    @Test
     fun degreeRequirementMatchingIsExactAndNotFuzzy() {
         val fuzzy = CourseOffering(
             id = "off-fuzzy",

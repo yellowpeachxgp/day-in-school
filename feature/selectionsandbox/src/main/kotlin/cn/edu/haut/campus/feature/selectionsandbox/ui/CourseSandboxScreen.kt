@@ -34,6 +34,7 @@ import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxStatus
 import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxUiAction
 import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxUiState
 import cn.edu.haut.campus.feature.selectionsandbox.state.GeneratedPlanUi
+import cn.edu.haut.campus.feature.selectionsandbox.state.LocalCandidatesUi
 import cn.edu.haut.campus.feature.selectionsandbox.state.SavedScenarioUi
 
 /** W3-03 选课沙盘骨架 UI：M3 默认组件、完整 11 态入口，不做视觉打磨。 */
@@ -90,7 +91,22 @@ private fun SandboxContent(state: CourseSandboxUiState, onAction: (CourseSandbox
         Card {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("暂无可求解的选课目录", style = MaterialTheme.typography.titleMedium)
-                Text("导入或同步候选教学班后才能求解；已保存的本地草稿不会被自动提交。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (state.localCandidates != null) "请录入你想比较的教学班。已有课表用于检测冲突。"
+                    else if (state.catalogAvailable) "导入或同步候选教学班后才能求解；已保存的本地草稿不会被自动提交。"
+                    else "当前账号暂无已接入的只读候选教学班目录。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+    state.localCandidates?.let { LocalCandidatesCard(it, state.working, onAction) }
+    if (state.candidateConflictMessages.isNotEmpty()) {
+        Card {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("候选与已有课表的冲突", style = MaterialTheme.typography.titleMedium)
+                state.candidateConflictMessages.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         }
     }
@@ -104,12 +120,55 @@ private fun SandboxContent(state: CourseSandboxUiState, onAction: (CourseSandbox
 }
 
 @Composable
+private fun LocalCandidatesCard(
+    editor: LocalCandidatesUi,
+    working: Boolean,
+    onAction: (CourseSandboxUiAction) -> Unit
+) {
+    Card {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("本地候选教学班", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "每行按下列顺序输入，用竖线分隔。同一教学班有多个上课时段时分行填写。",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                "课程名 | 教学班 | 学分 | 星期（1 到 7）| 起节 | 止节 | 周次 | 课程号（可空）| 教室（可空）",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text("周次可写 1-4,6。容量未知，候选只保存在当前档案和学期。", style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(
+                value = editor.text,
+                onValueChange = { onAction(CourseSandboxUiAction.LocalCandidatesChanged(it)) },
+                label = { Text("候选课次") },
+                minLines = 2,
+                maxLines = 6,
+                enabled = !working,
+                isError = editor.error != null,
+                modifier = Modifier.fillMaxWidth()
+            )
+            editor.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Text("已保存 ${editor.teachingClassCount} 个本地候选教学班", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(
+                onClick = { onAction(CourseSandboxUiAction.SaveLocalCandidatesClicked) },
+                enabled = editor.hasChanges && !working
+            ) {
+                Text("保存本地候选")
+            }
+        }
+    }
+}
+
+@Composable
 private fun SummaryCard(state: CourseSandboxUiState) {
     Card {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("本地选课沙盘", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            val degreeSummary = state.degreeGapCount?.let { count ->
+                "培养方案缺口 $count 个 · 可匹配缺口课程 ${state.requirementMatchCount} 门"
+            } ?: "培养方案缺口未知"
             Text(
-                "学期：" + state.termLabel + " · 草稿 " + state.draftEntryCount + " 门 · 培养方案缺口 " + state.degreeGapCount + " 个 · 可匹配缺口课程 " + state.requirementMatchCount + " 门",
+                "学期：" + state.termLabel + " · 草稿 " + state.draftEntryCount + " 门 · " + degreeSummary,
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
@@ -168,7 +227,10 @@ private fun ConstraintEditorCard(state: CourseSandboxUiState, onAction: (CourseS
                     )
                 }
             }
-            Button(onClick = { onAction(CourseSandboxUiAction.SolveClicked) }, enabled = !state.working) {
+            Button(
+                onClick = { onAction(CourseSandboxUiAction.SolveClicked) },
+                enabled = state.canSolve && !state.working && state.localCandidates?.hasChanges != true
+            ) {
                 Text(if (state.working) "求解中…" else "求解可行性并生成方案")
             }
         }

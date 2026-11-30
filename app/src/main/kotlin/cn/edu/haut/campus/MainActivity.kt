@@ -128,6 +128,7 @@ import cn.edu.haut.campus.feature.opportunities.OpportunitiesRoute
 import cn.edu.haut.campus.feature.procedures.ProceduresRoute
 import cn.edu.haut.campus.feature.search.GlobalSearchRoute
 import cn.edu.haut.campus.feature.search.state.GlobalSearchInputs
+import cn.edu.haut.campus.feature.selectionsandbox.CourseSandboxRoute
 import cn.edu.haut.campus.feature.settings.CampusCommunityScreen
 import cn.edu.haut.campus.feature.settings.CampusMomentsScreen
 import cn.edu.haut.campus.feature.settings.DormElectricityScreen
@@ -729,6 +730,13 @@ fun HautCampusRootApp(
                     onBack = { overlayScreen = null }
                 )
             }
+            "course_sandbox" -> {
+                CourseSandboxRoute(
+                    coordinator = sessions,
+                    session = activeSession,
+                    onBack = { overlayScreen = null }
+                )
+            }
             "xpeach_cloud" -> {
                 XPeachCloudAccountScreen(
                     repository = repository,
@@ -810,15 +818,25 @@ fun HautCampusRootApp(
                                 onNavigateToTimetable = { currentTab = PrimaryBottomTab.TIMETABLE },
                                 resetTrigger = if (currentTab == PrimaryBottomTab.TODAY) tabResetCounter else 0
                             )
-                            PrimaryBottomTab.TIMETABLE -> TimetableScreen(
-                                repository = repository,
-                                onNavigateToImporter = { overlayScreen = "importer" },
-                                onNavigateToMapWithRoom = { room ->
-                                    mapRoomQuery = room
-                                    currentTab = PrimaryBottomTab.CAMPUS
-                                },
-                                resetTrigger = if (currentTab == PrimaryBottomTab.TIMETABLE) tabResetCounter else 0
-                            )
+                            PrimaryBottomTab.TIMETABLE -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                                TextButton(
+                                    onClick = { overlayScreen = "course_sandbox" },
+                                    modifier = Modifier.align(Alignment.End).padding(end = 16.dp)
+                                ) {
+                                    Text("选课沙盘")
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    TimetableScreen(
+                                        repository = repository,
+                                        onNavigateToImporter = { overlayScreen = "importer" },
+                                        onNavigateToMapWithRoom = { room ->
+                                            mapRoomQuery = room
+                                            currentTab = PrimaryBottomTab.CAMPUS
+                                        },
+                                        resetTrigger = if (currentTab == PrimaryBottomTab.TIMETABLE) tabResetCounter else 0
+                                    )
+                                }
+                            }
                             PrimaryBottomTab.GRADES -> GradesScreen(
                                 gradesRepository = repository.gradesRepository,
                                 examRepository = repository.examRepository,
