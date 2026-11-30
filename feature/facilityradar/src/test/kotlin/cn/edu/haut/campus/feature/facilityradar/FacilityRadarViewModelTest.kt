@@ -116,6 +116,8 @@ class FacilityRadarViewModelTest {
         viewModel.dispatch(FacilityRadarUiAction.FavoriteToggled("haut/lianhuajie/facility/washer-a"))
         advanceUntilIdle()
         viewModel.dispatch(FacilityRadarUiAction.StartTimerClicked)
+        assertTrue(fake.timerList.isEmpty())
+        viewModel.dispatch(FacilityRadarUiAction.SaveTimerClicked)
         advanceUntilIdle()
 
         assertTrue(fake.favoriteSet.contains("haut/lianhuajie/facility/washer-a"))
@@ -299,8 +301,10 @@ class FacilityRadarViewModelTest {
         }
         override suspend fun favorites(): Set<String> = favoriteSet
         override suspend fun writeFavorites(favorites: Set<String>) { favoriteSet = favorites }
-        override suspend fun timers(): List<FacilityTimer> = timerList
-        override suspend fun writeTimers(timers: List<FacilityTimer>) { timerList = timers }
+        override suspend fun syncTimers(edit: ((List<FacilityTimer>) -> List<FacilityTimer>)?): FacilityTimerSnapshot {
+            timerList = edit?.invoke(timerList) ?: timerList
+            return FacilityTimerSnapshot(timerList, FacilityReminderAvailability.READY)
+        }
 
         private fun <T> success(value: T): CommunityResult.Success<T> = CommunityResult.Success(
             value = value,
