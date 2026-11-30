@@ -41,3 +41,25 @@ Cloud 实际 `npm test` 预加载回环守卫并强制真实 PostgreSQL。442 �
 - 030 的 Android 候选 `b32585258e2087d62874dddf0b738f7a2e87b623` 整仓首轮 322 秒退出 1。#222 记录 Sparse 冷态返回 `BEST_FOUND_BUDGET_EXHAUSTED`，原始日志和回执仍在 `campus://artifacts/train-cis-030/day-in-school/first/b32585258e2087d62874dddf0b738f7a2e87b623-android-full.log` 与同名 `.summary`。 [#222 来源](https://github.com/yellowpeachxgp/day-in-school/pull/222)
 - 列车前实际基线 `4d673bf32409f67986d3f1214d8812e0b0111569` 的无缓存 solver 首轮 511 秒退出 1，21 项中 1 项失败。原始带部分基准的记录在 `campus://artifacts/cis-r0-1-c12-solver-4d673bf32409f67986d3f1214d8812e0b0111569/`。
 - #222 修复分支 `563123448539ded1afa73a62447dafa8f663e09e` 的既有无缓存专项和整仓首轮均退出 0。原件 `campus://artifacts/cis-r0-1-c12-solver-563123448539ded1afa73a62447dafa8f663e09e/`。
+
+## Android 整仓与 C12 现场证据
+
+Android `android-full` 从 15:53:49 UTC 实际运行 340 秒，门禁与外层进程均退出 0。原件 `campus://artifacts/cis-stage-21/334196b1d4e2f000ee882679b5e25d8954038f62/android-full/`。共 2,465 项 JUnit，其中 19 个纯 JVM 模块 1,146 项实跑，31 个 Android Debug 模块 1,319 项缓存，5 个模块无测试源码。失败、错误、用例跳过均为 0。Debug 和 Release 各 36 个 Lint 任务实跑。双 APK 产出，12 个 Roborazzi 比对任务已最新。Room 两个迁移套件共 27 项来自本轮缓存。归档含 348 份原始 JUnit XML、两个构建变体的 Lint XML、原始 Roborazzi JSON 和 APK 摘要。
+
+`:core:solver:test` 在同一次 `android-full` 的无缓存纯 JVM 段实际执行。4 份 XML 共 21 项，0 失败、0 错误、0 跳过。原始 `benchmark-evidence.txt` 与 JUnit 标准输出的 11 条记录逐项匹配。原件 `campus://artifacts/cis-stage-21/334196b1d4e2f000ee882679b5e25d8954038f62/android-full/build/core/solver/build/reports/solver-benchmark/benchmark-evidence.txt` 与 `campus://artifacts/cis-stage-21/334196b1d4e2f000ee882679b5e25d8954038f62/android-full/build/core/solver/build/test-results/test/`。
+
+种子 20260301，S50 仍用原求解预算 1,900 ms，冷态与五次稳态最大值的原门槛为 2,000 ms。三个冷态结果均通过 `PROVEN_COST_TOP_K` 断言。
+
+| S50 家族 | 冷态 ms | 五次稳态 P95 / 最大 ms | 冷态节点 |
+|---|---:|---:|---:|
+| `medium-planted` | 89.622 | 31.857 / 31.857 | 114 |
+| `sparse-many-solutions` | 339.172 | 246.554 / 246.554 | 2199 |
+| `dense-conflict` | 19.950 | 10.088 / 10.088 | 82 |
+
+- 合成快速矩阵的可行解经 `ScheduleVerifier` 检查，覆盖 50、100、200 候选。S200 Medium 于 1900.468 ms 返回已找到且校验为可行的解，完成状态为 `BEST_FOUND_BUDGET_EXHAUSTED`。
+- S50 Near-infeasible 冷态求解加解释为 9.891 ms，6 次 oracle 调用。快速矩阵记录为 `INFEASIBLE_MINIMAL_VERIFIED`，原断言的冲突种类为 `REQUIRED_OFFERING`。另外两项 QuickXplain 用例覆盖最低学分不可满足和必修课程冲突。
+- 13 项 `TimetableSolverTest` 均通过，包含时间冲突、单双周、容量与学分、固定占用、跨校区、Top-K 和极小预算的状态区分。上述 solver 原件均来自本轮单次正常整仓门禁。
+
+## 阶段结论
+
+两仓实际常规门禁和托管首轮通过。C12 本轮覆盖求解、基准、无解解释和既有测试。#212 沙盘 App 未验收，C12 完整验收仍待后续。旧首败原件单列保留。报告待另一独立审阅者复核，本轮为 §12.8。
