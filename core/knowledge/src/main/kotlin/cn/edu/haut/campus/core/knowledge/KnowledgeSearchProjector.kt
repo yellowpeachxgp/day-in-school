@@ -28,10 +28,8 @@ internal class KnowledgeSearchProjector(
         }
     }
 
-    suspend fun readExtractionLines(blobId: String): List<KnowledgeTextLine> {
-        val blob = blobStore.get(blobId, scope) ?: return emptyList()
-        return decodeExtractionPayload(blob.content().toString(Charsets.UTF_8)).lines
-    }
+    suspend fun readExtractionLines(blobId: String): List<KnowledgeTextLine> =
+        blobStore.readKnowledgeLines(blobId, scope)
 
     private fun projectionDocuments(material: CourseMaterial, lines: List<KnowledgeTextLine>?): List<SearchDocument> {
         // 元数据与正文页证据严格分离：title/note/courseName 只属于材料级文档，
@@ -72,6 +70,7 @@ internal class KnowledgeSearchProjector(
             termId = material.course.termId,
             at = material.updatedAt,
             deeplink = "dis://knowledge/material/" + material.id + "/page/" + chunk.pageIndex,
+            metadataSearchable = false,
             facets = materialFacets(material) + mapOf(
                 "pageIndex" to chunk.pageIndex.toString(),
                 "partIndex" to chunk.partIndex.toString()

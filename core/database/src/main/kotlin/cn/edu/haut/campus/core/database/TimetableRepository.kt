@@ -13,6 +13,7 @@ import cn.edu.haut.campus.core.model.BuildingAlias
 import cn.edu.haut.campus.core.model.Course
 import cn.edu.haut.campus.core.model.CourseScheduleRule
 import cn.edu.haut.campus.core.model.CourseSource
+import cn.edu.haut.campus.core.model.DataProvenance
 import cn.edu.haut.campus.core.model.ImportAudit
 import cn.edu.haut.campus.core.model.ImportChangeType
 import cn.edu.haut.campus.core.model.ImportCourseCandidate
@@ -20,6 +21,8 @@ import cn.edu.haut.campus.core.model.ImportDiffPreview
 import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.OccurrenceOverride
 import cn.edu.haut.campus.core.model.OccurrenceRule
+import cn.edu.haut.campus.core.model.SourceRef
+import cn.edu.haut.campus.core.model.VerificationLevel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -386,6 +389,7 @@ class TimetableRepository internal constructor(
         val seedIds = ruleIds.distinct().filter { it.isNotBlank() }.toSet()
         if (seedIds.isEmpty()) return
         val contextDateIso = contextDate?.toString()
+        val writeGroupId = "course-rule-delete:" + UUID.randomUUID()
         writeCourseAggregates(
             courseIdsProvider = {
                 val overrides = dao.getOccurrenceOverridesSnapshot()
@@ -393,7 +397,8 @@ class TimetableRepository internal constructor(
                 courseIdsForRules(cleanIds)
             },
             actor = Actor.USER,
-            actorDetail = "course-rule-delete"
+            actorDetail = "course-rule-delete",
+            writeGroupId = writeGroupId
         ) {
             database.withTransaction {
             val allOverrides = dao.getOccurrenceOverridesSnapshot()
@@ -435,59 +440,80 @@ class TimetableRepository internal constructor(
             }
             val coursesById = dao.getCoursesSnapshot().associateBy { it.id }
             for (cId in affectedCourseIds) {
-                val remainingForCourse = rules.count { it.courseId == cId && it.id !in cleanIds }
-                if (remainingForCourse == 0) {
-                    val course = coursesById[cId]
-                    if (course != null && (
-                            course.source == CourseSource.MANUAL.name ||
-                                course.externalId?.startsWith("sjk:") == true
-                            )
-                    ) {
-                        val extId = course.externalId.orEmpty()
-                        if (extId.startsWith("sjk:")) {
-                            val rest = extId.removePrefix("sjk:")
-                            val colonIdx = rest.indexOf(':')
-                            if (colonIdx > 0 && colonIdx < rest.lastIndex) {
-                                val pracTermId = rest.substring(0, colonIdx)
-                                val pracSourceKey = rest.substring(colonIdx + 1)
-                                val lastRuleWeeks = targetRules
-                                    .firstOrNull { it.courseId == cId }
-                                    ?.toDomain()
-                                    ?.weeks
-                                    ?.takeIf { it.isNotEmpty() }
-                                    ?.let { wks ->
-                                        val sorted = wks.sorted()
-                                        if (sorted.last() - sorted.first() + 1 == sorted.size && sorted.size > 1) {
-                                            "${sorted.first()}-${sorted.last()}周"
-                                        } else {
-                                            "${sorted.joinToString(",")}周"
-                                        }
-                                    }
-                                    .orEmpty()
-                                dao.upsertUnscheduledCourses(
-                                    listOf(
-                                        UnscheduledAcademicCourseEntity(
-                                            termId = pracTermId,
-                                            sourceKey = pracSourceKey,
-                                            sourceId = null,
-                                            name = course.name,
-                                            teacher = course.teacher,
-                                            creditPlain = course.creditPlain,
-                                            rawWeeks = lastRuleWeeks,
-                                            category = "实践/集中课",
-                                            syncedAtEpochMilli = System.currentTimeMillis()
-                                        )
-                                    )
-                                )
-                            }
-                        }
-                        dao.deleteCourseById(course.id)
-                    }
+                if (rules.any { it.courseId == cId && it.id !in cleanIds }) continue
+                val course = coursesById[cId] ?: continue
+                if (course.source != CourseSource.MANUAL.name && course.externalId?.startsWith("sjk:") != true) continue
+
+                val key = PracticalCourseKey.fromExternalId(course.externalId)
+                val removedRules = targetRules.filter { it.courseId == cId }
+                if (key != null && key.matches(course) && removedRules.all { it.termId == key.termId } &&
+                    coursesById.values.none { it.id != course.id && key.matches(it) }
+                ) {
+                    returnPracticalCourseToPending(course, key, removedRules.first(), writeGroupId)
                 }
+                dao.deleteCourseById(course.id)
             }
             }
         }
         notifyScheduleOrPolicyChanged("COURSE_RULE_DELETED")
+    }
+
+    private suspend fun returnPracticalCourseToPending(
+        course: CourseEntity,
+        key: PracticalCourseKey,
+        rule: CourseScheduleRuleEntity,
+        writeGroupId: String
+    ) {
+        val weeks = rule.toDomain().weeks.sorted()
+        val rawWeeks = when {
+            weeks.isEmpty() -> ""
+            weeks.size > 1 && weeks.last() - weeks.first() + 1 == weeks.size ->
+                "${weeks.first()}-${weeks.last()}周"
+            else -> "${weeks.joinToString(",")}周"
+        }
+        val courseRef = environment.academicRef(EntityType.COURSE, course.id)
+        val source = SourceRef(
+            entity = courseRef,
+            provenance = DataProvenance(
+                providerId = "local",
+                schoolId = courseRef.scope.schoolId,
+                accountId = courseRef.scope.accountId,
+                sourceSystem = "timetable",
+                trust = VerificationLevel.UNVERIFIED
+            )
+        )
+        environment.academicEntityWritePort.write(
+            ref = environment.academicRef(EntityType.UNSCHEDULED_ACADEMIC_COURSE, key.externalId),
+            actor = Actor.USER,
+            actorDetail = "practical-course-return-to-pending",
+            source = source,
+            writeGroupId = writeGroupId
+        ) {
+            dao.upsertUnscheduledCourses(
+                listOf(
+                    UnscheduledAcademicCourseEntity(
+                        termId = key.termId,
+                        sourceKey = key.sourceKey,
+                        sourceId = null,
+                        name = course.name,
+                        teacher = course.teacher,
+                        creditPlain = course.creditPlain,
+                        rawWeeks = rawWeeks,
+                        category = "实践/集中课",
+                        syncedAtEpochMilli = System.currentTimeMillis()
+                    )
+                )
+            )
+        }
+    }
+
+    private suspend fun requireCurrentPendingCourse(
+        key: PracticalCourseKey,
+        expected: UnscheduledAcademicCourseEntity
+    ): UnscheduledAcademicCourseEntity {
+        val current = dao.getUnscheduledCoursesSnapshot().singleOrNull { key.matches(it) }
+        if (current == null || current != expected) throw PracticalCourseSchedulingConflictException()
+        return current
     }
 
     /**
@@ -515,7 +541,8 @@ class TimetableRepository internal constructor(
         val cleanRoom = rawRoom.trim().ifBlank { "实践场地" }
         val resolved = ClassroomBuildingResolver.resolve(cleanRoom, buildings, aliases)
         val now = Instant.now()
-        val stablePracticalExternalId = "sjk:${unscheduled.termId}:${unscheduled.sourceKey}"
+        val pendingKey = PracticalCourseKey(unscheduled.termId, unscheduled.sourceKey)
+        val stablePracticalExternalId = pendingKey.externalId
         val fallbackCourseId = "c_prac_${UUID.randomUUID().toString().take(8)}"
 
         writeCourseAggregates(
@@ -529,6 +556,7 @@ class TimetableRepository internal constructor(
             actorDetail = "practical-course-schedule"
         ) {
             database.withTransaction {
+            val currentPending = requireCurrentPendingCourse(pendingKey, unscheduled)
             val existingCourse = dao.getCoursesSnapshot()
                 .map { it.toDomain() }
                 .firstOrNull { c ->
@@ -536,17 +564,17 @@ class TimetableRepository internal constructor(
                 }
             val courseId = existingCourse?.id ?: fallbackCourseId
             val course = existingCourse?.copy(
-                teacher = unscheduled.teacher?.takeIf { it.isNotBlank() } ?: existingCourse.teacher,
-                credit = unscheduled.creditPlain?.toBigDecimalOrNull() ?: existingCourse.credit,
+                teacher = currentPending.teacher?.takeIf { it.isNotBlank() } ?: existingCourse.teacher,
+                credit = currentPending.creditPlain?.toBigDecimalOrNull() ?: existingCourse.credit,
                 userModified = true,
                 lastSyncAt = now
             ) ?: Course(
                 id = courseId,
                 externalId = stablePracticalExternalId,
-                name = unscheduled.name,
-                teacher = unscheduled.teacher?.takeIf { it.isNotBlank() },
+                name = currentPending.name,
+                teacher = currentPending.teacher?.takeIf { it.isNotBlank() },
                 colorArgb = colorArgb,
-                credit = unscheduled.creditPlain?.toBigDecimalOrNull(),
+                credit = currentPending.creditPlain?.toBigDecimalOrNull(),
                 source = CourseSource.OFFICIAL_JW,
                 userModified = true,
                 lastSyncAt = now
@@ -575,7 +603,7 @@ class TimetableRepository internal constructor(
             if (!identicalSlotExists) {
                 dao.upsertRule(rule.toEntity())
             }
-            dao.deleteUnscheduledCourseByKey(unscheduled.termId, unscheduled.sourceKey)
+            dao.deleteUnscheduledCourseByKey(pendingKey.termId, pendingKey.sourceKey)
             }
         }
         notifyScheduleOrPolicyChanged("PRACTICAL_COURSE_SCHEDULED")
@@ -598,7 +626,8 @@ class TimetableRepository internal constructor(
         val buildings = dao.getBuildingsSnapshot().map { it.toDomain() }
         val aliases = dao.getBuildingAliasesSnapshot().map { it.toDomain() }
         val now = Instant.now()
-        val stablePracticalExternalId = "sjk:${unscheduled.termId}:${unscheduled.sourceKey}"
+        val pendingKey = PracticalCourseKey(unscheduled.termId, unscheduled.sourceKey)
+        val stablePracticalExternalId = pendingKey.externalId
         val fallbackCourseId = "c_prac_${UUID.randomUUID().toString().take(8)}"
 
         fun fingerprint(
@@ -630,6 +659,7 @@ class TimetableRepository internal constructor(
             actorDetail = "practical-course-matrix-schedule"
         ) {
             database.withTransaction {
+            val currentPending = requireCurrentPendingCourse(pendingKey, unscheduled)
             val existingCourse = dao.getCoursesSnapshot()
                 .map { it.toDomain() }
                 .firstOrNull { c ->
@@ -637,17 +667,17 @@ class TimetableRepository internal constructor(
                 }
             val courseId = existingCourse?.id ?: fallbackCourseId
             val course = existingCourse?.copy(
-                teacher = unscheduled.teacher?.takeIf { it.isNotBlank() } ?: existingCourse.teacher,
-                credit = unscheduled.creditPlain?.toBigDecimalOrNull() ?: existingCourse.credit,
+                teacher = currentPending.teacher?.takeIf { it.isNotBlank() } ?: existingCourse.teacher,
+                credit = currentPending.creditPlain?.toBigDecimalOrNull() ?: existingCourse.credit,
                 userModified = true,
                 lastSyncAt = now
             ) ?: Course(
                 id = courseId,
                 externalId = stablePracticalExternalId,
-                name = unscheduled.name,
-                teacher = unscheduled.teacher?.takeIf { it.isNotBlank() },
+                name = currentPending.name,
+                teacher = currentPending.teacher?.takeIf { it.isNotBlank() },
                 colorArgb = colorArgb,
-                credit = unscheduled.creditPlain?.toBigDecimalOrNull(),
+                credit = currentPending.creditPlain?.toBigDecimalOrNull(),
                 source = CourseSource.OFFICIAL_JW,
                 userModified = true,
                 lastSyncAt = now
@@ -732,7 +762,7 @@ class TimetableRepository internal constructor(
             for ((_, rule) in desired) {
                 dao.upsertRule(rule.toEntity())
             }
-            dao.deleteUnscheduledCourseByKey(unscheduled.termId, unscheduled.sourceKey)
+            dao.deleteUnscheduledCourseByKey(pendingKey.termId, pendingKey.sourceKey)
             }
         }
         notifyScheduleOrPolicyChanged("PRACTICAL_COURSE_SCHEDULED")
