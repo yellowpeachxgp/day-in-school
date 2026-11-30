@@ -30,6 +30,7 @@ data class TermContext(
 enum class DateResolutionStatus {
     RESOLVED,
     OUT_OF_TERM,
+    MISSING_REFERENCE,
     UNRECOGNIZED
 }
 
@@ -100,6 +101,30 @@ object ChineseRelativeDateResolver : RelativeDateResolver {
         """(?<![本这上下每逢])(?:周|星期|礼拜)([一二三四五六日天1-7])"""
     )
 
+    private val fullDatePattern = Regex("""(?<!\d)(\d{4})(?:-|年)(\d{1,2})(?:-|月)(\d{1,2})(?:日)?(?!\d)""")
+    private val monthDayPattern = Regex("""(?<!\d)(\d{1,2})月(\d{1,2})日""")
+    private val messageDateLine = Regex(
+        """(?m)^[ \t\u3000]*(?:原消息日期|消息日期|发布日期|发布时间|发送日期|发送时间|发出日期)[ \t\u3000]*[:：][ \t\u3000]*(\d{4}(?:-|年)\d{1,2}(?:-|月)\d{1,2}(?:日)?)(?=[ \t\u3000]|$)"""
+    )
+
+    /** 只从明确标注的原消息日期取依据；正文中的事项日期不作为消息日期。 */
+    fun messageDate(text: String): LocalDate? =
+        messageDateLine.findAll(text).mapNotNull { label ->
+            fullDatePattern.matchEntire(label.groupValues[1])?.let(::fullDate)
+        }.distinct().toList().singleOrNull()
+
+    fun requiresReferenceDate(text: String): Boolean {
+        val absolute = (teachingWeekPattern.findAll(text) + fullDatePattern.findAll(text)).map { it.range }.toList()
+        return sequenceOf(explicitWeekPattern, fixedDayPattern, bareWeekdayPattern, monthDayPattern)
+            .flatMap { it.findAll(text) }
+            .any { match -> absolute.none { it.first <= match.range.first && it.last >= match.range.last } }
+    }
+
+    private fun fullDate(match: MatchResult): LocalDate? =
+        runCatching {
+            LocalDate.of(match.groupValues[1].toInt(), match.groupValues[2].toInt(), match.groupValues[3].toInt())
+        }.getOrNull()
+
     override fun resolve(span: String, reference: LocalDate, term: TermContext): DateResolution {
         if (span.isBlank()) return unresolved(span, "输入片段为空")
         return resolveAll(span, reference, term).firstOrNull()
@@ -107,9 +132,34 @@ object ChineseRelativeDateResolver : RelativeDateResolver {
     }
 
     /** 在完整通知文本中解析全部互不重叠的日期短语，供规则解析器定位 sourceSpan。 */
-    fun resolveAll(text: String, reference: LocalDate, term: TermContext): List<DateResolution> {
+    fun resolveAll(text: String, reference: LocalDate?, term: TermContext): List<DateResolution> {
         if (text.isBlank() || text.length > ExtractedText.MAX_TEXT_CHARS) return emptyList()
         val candidates = ArrayList<Candidate>()
+
+        val labeledDates = messageDateLine.findAll(text).mapNotNull { it.groups[1]?.range }.toList()
+        fullDatePattern.findAll(text).filterNot { it.range in labeledDates }.forEach { match ->
+            val date = fullDate(match)
+            candidates += Candidate(
+                match.range.first, match.range.last + 1, 110,
+                if (date == null) DateResolutionStatus.UNRECOGNIZED else DateResolutionStatus.RESOLVED,
+                date, DateTimeHint.NONE, Confidence.HIGH
+            )
+        }
+        monthDayPattern.findAll(text).filterNot { match ->
+            labeledDates.any { it.first <= match.range.first && it.last >= match.range.last }
+        }.forEach { match ->
+            val date = reference?.let {
+                runCatching { LocalDate.of(it.year, match.groupValues[1].toInt(), match.groupValues[2].toInt()) }.getOrNull()
+            }
+            val status = when {
+                reference == null -> DateResolutionStatus.MISSING_REFERENCE
+                date == null -> DateResolutionStatus.UNRECOGNIZED
+                else -> DateResolutionStatus.RESOLVED
+            }
+            candidates += Candidate(
+                match.range.first, match.range.last + 1, 105, status, date, DateTimeHint.NONE, Confidence.MEDIUM
+            )
+        }
 
         teachingWeekPattern.findAll(text).forEach { match ->
             val week = parseChineseOrArabicInt(match.groupValues[1])
@@ -149,13 +199,15 @@ object ChineseRelativeDateResolver : RelativeDateResolver {
                 else -> return@forEach
             }
             val weekday = parseDayOfWeek(match.groupValues[2]) ?: return@forEach
-            val weekStart = startOfWeek(reference, term.weekStartDay).plusWeeks(direction)
-            val date = weekStart.plusDays(dayOffset(term.weekStartDay, weekday).toLong())
+            val date = reference?.let {
+                startOfWeek(it, term.weekStartDay).plusWeeks(direction)
+                    .plusDays(dayOffset(term.weekStartDay, weekday).toLong())
+            }
             candidates += Candidate(
                 start = match.range.first,
                 end = match.range.last + 1,
                 priority = 90,
-                status = DateResolutionStatus.RESOLVED,
+                status = if (reference == null) DateResolutionStatus.MISSING_REFERENCE else DateResolutionStatus.RESOLVED,
                 date = date,
                 timeHint = DateTimeHint.NONE,
                 confidence = Confidence.HIGH
@@ -178,8 +230,8 @@ object ChineseRelativeDateResolver : RelativeDateResolver {
                 start = match.range.first,
                 end = match.range.last + 1,
                 priority = 80,
-                status = DateResolutionStatus.RESOLVED,
-                date = reference.plusDays(days),
+                status = if (reference == null) DateResolutionStatus.MISSING_REFERENCE else DateResolutionStatus.RESOLVED,
+                date = reference?.plusDays(days),
                 timeHint = timeHint,
                 confidence = Confidence.HIGH
             )
@@ -187,13 +239,16 @@ object ChineseRelativeDateResolver : RelativeDateResolver {
 
         bareWeekdayPattern.findAll(text).forEach { match ->
             val weekday = parseDayOfWeek(match.groupValues[1]) ?: return@forEach
-            val daysAhead = (weekday.value - reference.dayOfWeek.value + 7) % 7
+            val date = reference?.let {
+                val daysAhead = (weekday.value - it.dayOfWeek.value + 7) % 7
+                it.plusDays(daysAhead.toLong())
+            }
             candidates += Candidate(
                 start = match.range.first,
                 end = match.range.last + 1,
                 priority = 10,
-                status = DateResolutionStatus.RESOLVED,
-                date = reference.plusDays(daysAhead.toLong()),
+                status = if (reference == null) DateResolutionStatus.MISSING_REFERENCE else DateResolutionStatus.RESOLVED,
+                date = date,
                 timeHint = DateTimeHint.NONE,
                 confidence = Confidence.MEDIUM
             )

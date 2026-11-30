@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.campusservices.SchoolWebSessionManager
 import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.model.SchoolProfile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +31,7 @@ data class ActiveSession(
 sealed interface AccountSessionState {
     data object Loading : AccountSessionState
     data class Switching(val targetProfileId: String) : AccountSessionState
-    data class Ready(val active: ActiveSession) : AccountSessionState
+    data class Ready(val active: ActiveSession, val hasSavedProfile: Boolean = true) : AccountSessionState
     data class Failure(val message: String) : AccountSessionState
 }
 
@@ -42,6 +43,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
     private val factory = AccountDatabaseFactory(appContext)
     private val mutex = Mutex()
     private val mutableStates = MutableStateFlow<AccountSessionState>(AccountSessionState.Loading)
+    private val initialRestore = CompletableDeferred<AccountSessionState>()
     private data class Hook(
         val before: suspend (ActiveSession?) -> Unit,
         val after: suspend (ActiveSession) -> Unit
@@ -51,6 +53,9 @@ class AccountSessionCoordinator private constructor(context: Context) {
 
     val states: StateFlow<AccountSessionState> = mutableStates.asStateFlow()
     val profiles: Flow<List<AccountProfile>> = dao.observeProfiles().map { rows -> rows.map { it.toDomain() } }
+
+    /** 冷启动调用方等待本轮恢复结果。后续切换和重试不会改写首次恢复对象。 */
+    suspend fun awaitInitialRestore(): AccountSessionState = initialRestore.await()
 
     fun currentSnapshot(): ActiveSession? = (states.value as? AccountSessionState.Ready)
         ?.active
@@ -70,7 +75,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
             currentSnapshot()?.let { return@withLock it }
             var candidate: CampusRepository? = null
             try {
-                ensureLegacyAdopted()
+                val hasSavedProfile = ensureLegacyAdopted()
                 val active = checkNotNull(dao.active()) { "缺少当前账号记录" }
                 val profile = checkNotNull(dao.profile(active.profileId)) { "当前账号记录不可用" }
                 val repository = factory.open(profile).also { candidate = it }
@@ -79,13 +84,17 @@ class AccountSessionCoordinator private constructor(context: Context) {
                 val session = ActiveSession(profile.id, active.generation, repository, profile.school(), profile.label)
                 boundSession = session
                 for (hook in hooks.toSortedMap().values) hook.after(session)
-                mutableStates.value = AccountSessionState.Ready(session)
+                val restored = AccountSessionState.Ready(session, hasSavedProfile)
+                mutableStates.value = restored
+                initialRestore.complete(restored)
                 session
             } catch (error: Throwable) {
                 candidate?.deactivateSession()
                 boundSession?.repository?.deactivateSession()
                 boundSession = null
-                mutableStates.value = AccountSessionState.Failure("账号数据初始化失败，原有数据已保留，请重试")
+                val failure = AccountSessionState.Failure("账号数据初始化失败，原有数据已保留，请重试")
+                mutableStates.value = failure
+                initialRestore.complete(failure)
                 if (error is CancellationException || error is Error) throw error
                 throw IllegalStateException("账号数据初始化失败，原有数据已保留", error)
             }
@@ -163,8 +172,9 @@ class AccountSessionCoordinator private constructor(context: Context) {
         block(active)
     }
 
-    private suspend fun ensureLegacyAdopted() {
+    private suspend fun ensureLegacyAdopted(): Boolean {
         var profileToAdopt: AccountProfileEntity? = null
+        var createdProfile = false
         registry.withTransaction {
             val journal = dao.journal(LEGACY_ADOPTION_JOURNAL_ID)
             if (journal?.status == ADOPTION_COMPLETE) {
@@ -210,6 +220,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
             val active = dao.active()
             if (active == null) {
                 check(createLegacy) { "Profile registry 的当前账号记录缺失" }
+                createdProfile = true
                 dao.insertProfile(legacy)
                 dao.saveActive(ActiveProfileEntity(profileId = legacy.id, generation = 1))
                 dao.saveJournal(ProfileAdoptionJournalEntity(
@@ -229,7 +240,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
             }
             profileToAdopt = legacy
         }
-        val legacy = profileToAdopt ?: return
+        val legacy = profileToAdopt ?: return true
         val source = registry.withTransaction {
             val journal = checkNotNull(dao.journal(LEGACY_ADOPTION_JOURNAL_ID))
             check(journal.profileId == legacy.id && journal.sourceDatabase == legacy.databaseName) {
@@ -270,6 +281,8 @@ class AccountSessionCoordinator private constructor(context: Context) {
                 ))
             }
         }
+        // 没有注册记录的旧版本仍可按已验证的旧库恢复。首次空库建立的默认身份须由用户设置。
+        return !createdProfile || source.oldVersion > 0
     }
 
     companion object {

@@ -63,6 +63,7 @@ object NoticeFingerprintFactory {
         appendField(out, "action", "modify-course-occurrence")
         appendField(out, "course", entityRefToken(action.courseRef))
         appendField(out, "date", action.date.toString())
+        action.expectedOccurrenceId?.let { appendField(out, "occurrence", it) }
         when (val change = action.change) {
             is OccurrenceChange.Cancel -> {
                 appendField(out, "change", "cancel")
@@ -76,6 +77,7 @@ object NoticeFingerprintFactory {
                 appendField(out, "reschedule.startPeriod", change.startPeriod?.toString())
                 appendField(out, "reschedule.endPeriod", change.endPeriod?.toString())
                 appendField(out, "reschedule.room", change.room?.let(::normalizeToken))
+                if (change.clockRequiresSelection) appendField(out, "reschedule.clockRequiresSelection", "true")
             }
             is OccurrenceChange.ChangeRoom -> {
                 appendField(out, "change", "change-room")
