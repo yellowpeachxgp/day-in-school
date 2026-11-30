@@ -2,6 +2,7 @@ package cn.edu.haut.campus.feature.dorm
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -11,6 +12,7 @@ import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
 import cn.edu.haut.campus.feature.dorm.state.DormUiAction
 import cn.edu.haut.campus.feature.dorm.state.DormUiState
+import cn.edu.haut.campus.feature.dorm.ui.DormGroupControls
 import cn.edu.haut.campus.feature.dorm.ui.DormScreen
 
 /** 宿舍协作骨架 Route：组合作用域内装配 client/VM；身份世代变化时整棵树重建。 */
@@ -23,15 +25,17 @@ fun DormRoute(
     val context = LocalContext.current.applicationContext
     val repository = activeSession.repository
     val sessionKey = dormSessionKey(activeSession.profileId, activeSession.generation)
-    val viewModelStoreOwner = rememberDormViewModelStoreOwner(sessionKey)
     val prefs by repository.campusServicesRepository.preferencesFlow.collectAsStateWithLifecycle(initialValue = null)
     val cloudBaseKey = NetworkProxyConfig.normalizeCloudApiBaseUrl(prefs?.networkProxyConfig?.customCloudApiBaseUrl)
-    val runtimeResult by produceState<Result<DormCollaborationRuntime>?>(initialValue = null, sessionKey, cloudBaseKey) {
-        value = runCatching {
-            DormCollaborationAssembly.create(
-                repository = repository,
-                filesDir = context.filesDir,
-            )
+    val viewModelStoreOwner = key(activeSession, cloudBaseKey) { rememberDormViewModelStoreOwner(sessionKey) }
+    val runtimeResult by key(activeSession, cloudBaseKey) {
+        produceState<Result<DormCollaborationRuntime>?>(initialValue = null) {
+            value = runCatching {
+                DormCollaborationAssembly.create(
+                    repository = repository,
+                    filesDir = context.filesDir,
+                )
+            }
         }
     }
 
@@ -61,6 +65,18 @@ fun DormRoute(
                     DormUiAction.Back -> onBack()
                     DormUiAction.OpenElectricity -> onOpenElectricity()
                     else -> viewModel.dispatch(action)
+                }
+            },
+            groupControls = {
+                runtime.groupMembership?.let { port ->
+                    DormGroupControls(
+                        port = port,
+                        groupId = state.snapshot?.selectedGroupId,
+                        enabled = !state.loading && !state.actionInFlight,
+                        onJoined = viewModel::onGroupJoined,
+                        onLeft = viewModel::onGroupLeft,
+                        onRosterChanged = viewModel::onGroupRosterChanged,
+                    )
                 }
             },
         )

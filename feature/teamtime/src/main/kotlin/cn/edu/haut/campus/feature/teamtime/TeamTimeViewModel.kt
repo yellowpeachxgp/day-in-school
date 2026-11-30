@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import cn.edu.haut.campus.core.community.CommunityError
 import cn.edu.haut.campus.core.community.CommunityErrorKind
 import cn.edu.haut.campus.core.community.CommunityResult
+import cn.edu.haut.campus.core.community.GroupMemberRoster
+import cn.edu.haut.campus.core.community.GroupMembershipPort
 import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.core.timeline.BusyBlock
 import cn.edu.haut.campus.core.timeline.TimeWindow
@@ -114,10 +116,75 @@ class TeamTimeViewModel(
         }
     }
 
-    private fun refresh() {
+    internal suspend fun membershipPort(): GroupMembershipPort? = try {
+        repository().groupMembership
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    internal fun onGroupJoined(groupId: String) {
+        clearSelectedGroup(groupId)
+        refresh("已加入群组")
+    }
+
+    internal fun onGroupLeft(groupId: String) {
+        if (mutableState.value.selectedGroupId != groupId) return
+        groups = groups.filterNot { it.groupId == groupId }
+        clearSelectedGroup(null)
+        mutableState.update { it.copy(groups = groups.map(::toGroupUi)) }
+        refresh("已退出群组，云端已撤回本组忙闲共享")
+    }
+
+    internal fun onGroupRosterChanged(groupId: String, roster: GroupMemberRoster?) {
+        if (mutableState.value.selectedGroupId != groupId) return
+        val role = roster?.ownRole
+        if (roster == null || role == null) {
+            members = emptyList()
+            refresh("群组变更已确认，正在重新加载成员")
+            return
+        }
+        groups = groups.map {
+            if (it.groupId == groupId) it.copy(myRole = role.name, memberCount = roster.members.size) else it
+        }
+        val roles = roster.members.associate { it.memberId to it.role }
+        members = members.mapNotNull { member ->
+            roles[member.memberId]?.let { member.copy(role = it.name) }
+        }
+        publishContent(
+            status = mutableState.value.status,
+            selectedGroupId = groupId,
+            notice = "已更新群组成员",
+            clearCandidates = true,
+        )
+    }
+
+    private fun clearSelectedGroup(groupId: String?) {
+        actionJob?.cancel()
+        members = emptyList()
+        candidateDomain = emptyList()
+        pollDomain = null
+        shareSummary = null
+        selfAvailabilityStatus = null
+        mutableState.update {
+            it.copy(
+                selectedGroupId = groupId,
+                share = TeamTimeShareUi(),
+                activeMemberCount = 0,
+                sharingMemberCount = 0,
+                minAttendees = 1,
+                candidates = emptyList(),
+                poll = null,
+                pollTitleInput = "",
+            )
+        }
+    }
+
+    private fun refresh(groupNotice: String? = null) {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
-            mutableState.update { it.copy(status = TeamTimeStatus.LOADING, working = true, errorMessage = null, notice = null) }
+            mutableState.update { it.copy(status = TeamTimeStatus.LOADING, working = true, errorMessage = null, notice = groupNotice) }
             try {
                 val repository = repository()
                 cloudUserId = repository.currentCloudUserId()
@@ -162,7 +229,7 @@ class TeamTimeViewModel(
                             status = baseStatus,
                             selectedGroupId = selected,
                             errorMessage = degradedMessage,
-                            notice = if (groupsResult.staleness == Staleness.STALE) "群组列表来自本地快照，成员与忙闲仍需在线核验" else null,
+                            notice = groupNotice ?: if (groupsResult.staleness == Staleness.STALE) "群组列表来自本地快照，成员与忙闲仍需在线核验" else null,
                             clearCandidates = true,
                         )
                     }
@@ -521,6 +588,7 @@ class TeamTimeViewModel(
             else -> group.type
         },
         memberCount = group.memberCount,
+        type = group.type,
         roleLabel = when (group.myRole) {
             "OWNER" -> "群主"
             "ADMIN" -> "管理员"
