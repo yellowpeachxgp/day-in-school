@@ -25,6 +25,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.room.Room
 import androidx.work.Configuration
+import androidx.work.WorkManager
+import androidx.work.impl.WorkManagerImpl
 import cn.edu.haut.campus.core.automation.android.AutomationRuntime
 import cn.edu.haut.campus.core.database.AccountProfileEntity
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
@@ -72,6 +74,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeout
@@ -98,12 +101,14 @@ import java.time.DayOfWeek
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 
 /** 阻止清单中的 Application 在测试种入注册库之前启动。 */
 class InboxColdStartHostApplication : Application(), Configuration.Provider {
     // 装配真实调度接口，合成回归中的后台 Worker 保持停用。
+    val schedulingExecutor = Executors.newSingleThreadExecutor()
     override val workManagerConfiguration: Configuration =
-        Configuration.Builder().setExecutor { }.build()
+        Configuration.Builder().setExecutor { }.setTaskExecutor(schedulingExecutor).build()
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -117,6 +122,8 @@ class InboxShareColdStartTest {
     private var finishRestore = CompletableDeferred<Unit>()
     private var share: ActivityController<InboxShareReceiverActivity>? = null
     private var campusApplication: HautCampusApplication? = null
+    private var fixtureWorkManager: WorkManagerImpl? = null
+    private var previousWorkDelegate: WorkManagerImpl? = null
     private val savedProfile = "stored-inbox-profile-" + UUID.randomUUID()
     private val savedAccount = "stored-inbox-account-" + UUID.randomUUID()
 
@@ -132,7 +139,14 @@ class InboxShareColdStartTest {
         try {
             stopProcessFixture()
         } finally {
-            background.cancel()
+            try {
+                (app as InboxColdStartHostApplication).schedulingExecutor.let { executor ->
+                    executor.shutdown()
+                    waitUntil("合成调度执行器已退出") { executor.isTerminated }
+                }
+            } finally {
+                background.cancel()
+            }
         }
     }
 
@@ -918,14 +932,21 @@ class InboxShareColdStartTest {
             val testJobs = background.coroutineContext.job.children.toList()
             try {
                 await(background.async {
-                    testJobs.forEach { it.cancel() }
-                    previousApp?.let { closeScope(it, "applicationScope") }
-                    testJobs.joinAll()
-                    ReminderCoordinator.deactivateCurrent()
-                    FocusCoordinator.deactivateCurrent()
-                    AutomationRuntime.deactivateCurrent(app)
-                    InboxRuntime.deactivateCurrent()
-                    previousSessions?.let { closeSessionStorage(it) }
+                    try {
+                        testJobs.forEach { it.cancel() }
+                        previousApp?.let { closeScope(it, "applicationScope") }
+                        testJobs.joinAll()
+                        ReminderCoordinator.deactivateCurrent()
+                        FocusCoordinator.deactivateCurrent()
+                        AutomationRuntime.deactivateCurrent(app)
+                        InboxRuntime.deactivateCurrent()
+                    } finally {
+                        try {
+                            closeFixtureWorkManager()
+                        } finally {
+                            previousSessions?.let { closeSessionStorage(it) }
+                        }
+                    }
                 })
             } finally {
                 campusApplication = null
@@ -961,9 +982,50 @@ class InboxShareColdStartTest {
         ReflectionHelpers.getField<CoroutineScope>(owner, field).coroutineContext.job.cancelAndJoin()
     }
 
+    private suspend fun startFixtureWorkManager() {
+        check(fixtureWorkManager == null)
+        val host = app as InboxColdStartHostApplication
+        // 真实 Application 的调度必须使用本次合成进程，不能沿用 Robolectric 中别的应用实例。
+        val manager = ReflectionHelpers.callStaticMethod<WorkManagerImpl>(
+            workManagerFactory, "createWorkManager",
+            ClassParameter.from(Context::class.java, host),
+            ClassParameter.from(Configuration::class.java, host.workManagerConfiguration)
+        )
+        previousWorkDelegate = ReflectionHelpers.getStaticField(WorkManagerImpl::class.java, "sDelegatedInstance")
+        fixtureWorkManager = manager
+        WorkManagerImpl.setDelegate(manager)
+        assertSame(manager, WorkManager.getInstance(host))
+        awaitSchedulingQueue(manager)
+    }
+
+    private suspend fun closeFixtureWorkManager() {
+        val manager = fixtureWorkManager ?: return
+        try {
+            runInterruptible { manager.cancelAllWork().result.get() }
+            awaitSchedulingQueue(manager)
+        } finally {
+            try {
+                ReflectionHelpers.callStaticMethod<Unit>(
+                    workManagerFactory, "close", ClassParameter.from(WorkManagerImpl::class.java, manager)
+                )
+            } finally {
+                WorkManagerImpl.setDelegate(previousWorkDelegate)
+                previousWorkDelegate = null
+                fixtureWorkManager = null
+            }
+        }
+    }
+
+    private suspend fun awaitSchedulingQueue(manager: WorkManagerImpl) {
+        val queued = CompletableDeferred<Unit>()
+        manager.workTaskExecutor.serialTaskExecutor.execute { queued.complete(Unit) }
+        queued.await()
+    }
+
     private fun startAppAndPauseRestore(failRestore: Boolean = false): ActiveSession {
         val coordinator = sessions
         assertSame(AccountSessionState.Loading, coordinator.states.value)
+        await(background.async { startFixtureWorkManager() })
         coordinator.registerLifecycleHook("zz_inbox_test_restore", beforeSwitch = {}, afterSwitch = {
             reachedRestore.complete(it)
             finishRestore.await()
@@ -1064,6 +1126,7 @@ class InboxShareColdStartTest {
     }
 
     private companion object {
+        val workManagerFactory: Class<*> = Class.forName("androidx.work.impl.WorkManagerImplExtKt")
         const val CANCELED = "身份已切换或数据已清除，本次导入已取消"
         const val NOT_CONFIGURED = "请先打开应用设置身份，再重新分享"
         const val LEGACY_COURSE = "合成历史手动课"
