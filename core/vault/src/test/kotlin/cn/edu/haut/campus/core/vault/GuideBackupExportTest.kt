@@ -53,7 +53,7 @@ class GuideBackupExportTest {
                 val frozen = source.service.captureArchiveForSync()
 
                 // 复用返修前导出所用的冻结行、v1 编码和加密，复现旧恢复完成却读不出进度。
-                receiver.restore(encodeUnnormalizedBackup(frozen))
+                receiver.restore(encodeUnnormalizedBackup(frozen), expectedSchemaVersion = 14)
                 val unreadable = requireNotNull(receiver.database.vaultDao().getBlob(legacyId))
                 val failure = runCatching {
                     GuideProgressCodec.decodeProcedureRun(unreadable.content.toString(Charsets.UTF_8))
@@ -77,7 +77,7 @@ class GuideBackupExportTest {
                 assertArrayEquals(legacyRow.content, exported.blobs.getValue(legacyRow.sha256))
                 assertEquals(untouched.size + 2, exported.blobRows().size)
 
-                receiver.restore(first.bytes)
+                receiver.restore(first.bytes, expectedSchemaVersion = source.database.openHelper.readableDatabase.version)
                 val originalCompatible = receiver.database.vaultDao().getBlobsSnapshot().single {
                     it.mimeType == ProcedureMaterialProgressCodec.BASE_MIME_TYPE
                 }
@@ -241,14 +241,14 @@ class GuideBackupExportTest {
     private suspend fun Fixture.export(): Export {
         val out = ByteArrayOutputStream()
         val manifest = service.export(scope, BackupSelection.ALL, testPhrase(), out)
-        assertEquals(14, manifest.schemaVersion)
+        assertEquals(database.openHelper.readableDatabase.version, manifest.schemaVersion)
         return Export(out.toByteArray(), manifest)
     }
 
-    private suspend fun Fixture.restore(bytes: ByteArray) {
+    private suspend fun Fixture.restore(bytes: ByteArray, expectedSchemaVersion: Int) {
         val preview = service.inspect(bytes.inputStream(), testPhrase())
         try {
-            assertEquals(14, preview.manifest.schemaVersion)
+            assertEquals(expectedSchemaVersion, preview.manifest.schemaVersion)
             assertTrue(service.restore(preview, RestoreMode.REPLACE, emptyMap()).insertedRows > 0)
         } finally {
             preview.discardSensitiveMaterial()

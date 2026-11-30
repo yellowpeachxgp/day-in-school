@@ -1,0 +1,217 @@
+package cn.edu.haut.campus.feature.settings.contentpack
+
+import android.security.keystore.KeyGenParameterSpec
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.createContentPackCatalog
+import cn.edu.haut.campus.core.packages.datapack.catalog.CatalogFailure
+import cn.edu.haut.campus.feature.settings.root.data.SettingsDataRouteSection
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
+import java.security.Key
+import java.security.KeyStore
+import java.security.KeyStoreSpi
+import java.security.Provider
+import java.security.SecureRandom
+import java.security.Security
+import java.security.cert.Certificate
+import java.security.cert.CertificateFactory
+import java.security.spec.AlgorithmParameterSpec
+import java.util.Collections
+import java.util.Date
+import java.util.Enumeration
+import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.KeyGenerator
+import javax.crypto.KeyGeneratorSpi
+import javax.crypto.SecretKey
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w500dp-h1000dp")
+class ContentPackSettingsLoopbackTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun installsWithThePackagedPublisherAndRejectsAnotherValidCloudPublisher() {
+        val fixture = System.getenv("CIS_C19_LOOPBACK_RECEIPT")
+        assumeTrue("在具备独立 Cloud 回环供应端的开发机门禁运行", fixture != null)
+        val file = File(requireNotNull(fixture))
+        val receipt = JSONObject(file.readText())
+        val directory = checkNotNull(file.parentFile)
+        val trusted = receipt.getString("trustedPack")
+        val untrusted = receipt.getString("untrustedPack")
+        val version = receipt.getString("version")
+        withLocalCloud(directory, receipt.getInt("proxyPort")) {
+            val context = RuntimeEnvironment.getApplication()
+            val sessions = AccountSessionCoordinator.getInstance(context)
+            val active = runBlocking {
+                withTimeout(15_000) {
+                    sessions.initialize().also { session ->
+                        session.repository.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
+                            XpeachCloudAccountProfile(
+                                cloudUserId = receipt.getString("cloudUserId"),
+                                ssoIssuer = receipt.getString("issuer"),
+                                ssoSubject = receipt.getString("subject"),
+                                displayName = "合成目录读者",
+                                peachBalanceMicropeach = 0,
+                                linkedAtEpochMillis = 1,
+                                accessToken = receipt.getString("bearer")
+                            )
+                        )
+                    }
+                }
+            }
+            compose.setContent {
+                SettingsDataRouteSection(
+                    repository = active.repository,
+                    onBack = null,
+                    isHautCampus = true,
+                    onFeedback = {},
+                    onRefreshWidgets = {},
+                    viewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current)
+                )
+            }
+            compose.onNodeWithText("内容包").assertIsDisplayed().performClick()
+            val untrustedTag = "content-pack-install:" + untrusted
+            compose.waitUntil(15_000) { compose.onAllNodesWithTag(untrustedTag).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag(untrustedTag).assertIsEnabled().performClick()
+            val refusal = CatalogFailure.UNTRUSTED_PUBLISHER.messageZh
+            waitForText(refusal)
+            compose.onNodeWithText("暂无已安装内容包").assertIsDisplayed()
+
+            compose.onNodeWithTag("content-pack-install:" + trusted).assertIsEnabled().performClick()
+            waitForText("查看")
+            compose.onNodeWithText("查看").performClick()
+            waitForText("签名内容")
+            val title = receipt.getString("title")
+            waitForText(title)
+            compose.onNodeWithText("内容未核验").assertIsDisplayed()
+
+            val packaged = context.assets.open("content-packs/trusted-publishers.json").use {
+                checkNotNull(decodeHostContentPackTrust(it, active.school.id))
+            }
+            val local = runBlocking {
+                withTimeout(15_000) { sessions.createContentPackCatalog(active, packaged).refresh().installed }
+            }
+            assertEquals(listOf(trusted), local.map { it.packId })
+            assertEquals(version, local.single().version.value)
+            val events = directory.resolve("http-events.txt").readLines()
+            assertTrue(events.contains("200 /api/v1/content-packs"))
+            assertTrue(events.contains("200 /api/v1/content-packs/$untrusted/versions/$version"))
+            assertFalse(events.any { it.endsWith("/$untrusted/versions/$version/download") })
+            assertTrue(events.contains("200 /api/v1/content-packs/$trusted/versions/$version/download"))
+        }
+    }
+
+    private fun waitForText(text: String) {
+        compose.waitUntil(15_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(text).assertIsDisplayed()
+    }
+
+    /** 保留 JDK TLS 主机校验，用一次性证书信任与只连回环的代理隔离网络。 */
+    private fun withLocalCloud(directory: File, proxyPort: Int, block: () -> Unit) {
+        val previousProxy = ProxySelector.getDefault()
+        val previousTls = HttpsURLConnection.getDefaultSSLSocketFactory()
+        val certificate = directory.resolve("tls-cert.pem").inputStream().use {
+            CertificateFactory.getInstance("X.509").generateCertificate(it)
+        }
+        val roots = KeyStore.getInstance("PKCS12").apply {
+            load(null)
+            setCertificateEntry("合成供应端", certificate)
+        }
+        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(roots) }
+        val tls = SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }
+        val loopbackProxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", proxyPort))
+        ProxySelector.setDefault(object : ProxySelector() {
+            override fun select(uri: URI): List<Proxy> = listOf(loopbackProxy)
+            override fun connectFailed(uri: URI, address: SocketAddress, error: IOException) = Unit
+        })
+        HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
+        val provider = object : Provider("AndroidKeyStore", 1.0, "回环测试的内存密钥端口") {
+            init {
+                put("KeyStore.AndroidKeyStore", TestKeyStore::class.java.name)
+                put("KeyGenerator.AES", TestKeyGenerator::class.java.name)
+            }
+        }
+        try {
+            check(Security.addProvider(provider) > 0)
+            block()
+        } finally {
+            Security.removeProvider(provider.name)
+            keys.clear()
+            HttpsURLConnection.setDefaultSSLSocketFactory(previousTls)
+            ProxySelector.setDefault(previousProxy)
+        }
+    }
+
+    companion object {
+        private val keys = ConcurrentHashMap<String, Key>()
+    }
+
+    /** Robolectric 不提供硬件密钥，令牌仍由实际 AES-GCM 路径密封。 */
+    class TestKeyStore : KeyStoreSpi() {
+        override fun engineGetKey(alias: String, password: CharArray?) = keys[alias]
+        override fun engineGetCertificateChain(alias: String): Array<Certificate>? = null
+        override fun engineGetCertificate(alias: String): Certificate? = null
+        override fun engineGetCreationDate(alias: String) = Date(0)
+        override fun engineSetKeyEntry(alias: String, key: Key, password: CharArray?, chain: Array<out Certificate>?) {
+            keys[alias] = key
+        }
+        override fun engineSetKeyEntry(alias: String, key: ByteArray, chain: Array<out Certificate>?) {
+            error("不支持字节密钥")
+        }
+        override fun engineSetCertificateEntry(alias: String, cert: Certificate) { error("不支持证书写入") }
+        override fun engineDeleteEntry(alias: String) { keys.remove(alias) }
+        override fun engineAliases(): Enumeration<String> = Collections.enumeration(keys.keys)
+        override fun engineContainsAlias(alias: String) = keys.containsKey(alias)
+        override fun engineSize() = keys.size
+        override fun engineIsKeyEntry(alias: String) = keys.containsKey(alias)
+        override fun engineIsCertificateEntry(alias: String) = false
+        override fun engineGetCertificateAlias(cert: Certificate): String? = null
+        override fun engineStore(stream: OutputStream?, password: CharArray?) = Unit
+        override fun engineLoad(stream: InputStream?, password: CharArray?) = Unit
+    }
+
+    class TestKeyGenerator : KeyGeneratorSpi() {
+        private lateinit var alias: String
+        override fun engineInit(random: SecureRandom?) = Unit
+        override fun engineInit(size: Int, random: SecureRandom?) = Unit
+        override fun engineInit(params: AlgorithmParameterSpec, random: SecureRandom?) {
+            alias = (params as KeyGenParameterSpec).keystoreAlias
+        }
+        override fun engineGenerateKey(): SecretKey =
+            KeyGenerator.getInstance("AES", "SunJCE").apply { init(256) }.generateKey().also { keys[alias] = it }
+    }
+}
