@@ -115,6 +115,7 @@ dependencies {
 
     implementation(project(":feature:today"))
     implementation(project(":feature:timetable"))
+    implementation(project(":feature:selectionsandbox"))
     implementation(project(":feature:grades"))
     implementation(project(":feature:degree"))
     implementation(project(":feature:map"))
@@ -145,6 +146,7 @@ dependencies {
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui)
     testImplementation(libs.androidx.compose.material3)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi.core)
