@@ -38,6 +38,7 @@ object PluginManagementPreviewFixtures {
         activeVersion = "1.0.0",
         previousVersion = "0.9.0",
         pendingVersion = "1.1.0",
+        pendingManifestDigest = "0123456789abcdef".repeat(4),
         status = "PENDING_PERMISSION_REVIEW",
         declaredPermissions = listOf("ui.slot.render", "parcel.ai.invoke"),
         grantedPermissions = setOf("ui.slot.render", "parcel.ai.invoke"),
