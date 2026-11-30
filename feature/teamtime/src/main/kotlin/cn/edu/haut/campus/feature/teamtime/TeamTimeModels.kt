@@ -70,6 +70,18 @@ enum class TeamTimePollStatus {
     CONFIRMED,
 }
 
+data class TeamTimePollSummary(
+    val pollId: String,
+    val title: String,
+    val status: TeamTimePollStatus,
+    val lastConflictDetectedAt: Instant?,
+)
+
+data class TeamTimePollPage(
+    val polls: List<TeamTimePollSummary>,
+    val nextCursor: String?,
+)
+
 data class TeamTimePollOption(
     val optionId: String,
     val startAt: Instant,
@@ -93,7 +105,10 @@ data class TeamTimePoll(
     val confirmedOptionId: String?,
     val confirmedEventId: String?,
     val myVoteOptionId: String?,
+    val lastConflictDetectedAt: Instant? = null,
 )
+
+internal fun TeamTimePoll.summary() = TeamTimePollSummary(pollId, title, status, lastConflictDetectedAt)
 
 data class ConfirmedGroupEvent(
     val eventId: String,

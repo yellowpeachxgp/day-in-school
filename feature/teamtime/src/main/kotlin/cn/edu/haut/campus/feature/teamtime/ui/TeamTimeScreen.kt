@@ -28,6 +28,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.feature.teamtime.TeamTimePollStatus
@@ -314,12 +315,49 @@ private fun PollSection(
     state: TeamTimeUiState,
     onAction: (TeamTimeUiAction) -> Unit,
 ) {
-    val poll = state.poll ?: return
     Card {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("投票", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("群组投票", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                TextButton(
+                    enabled = !state.working,
+                    onClick = { onAction(TeamTimeUiAction.RefreshPollsClicked) },
+                ) { Text("刷新投票") }
+            }
+            state.pollReadError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (state.polls.isEmpty() && state.poll == null && state.pollReadError == null && !state.working) {
+                Text("暂无投票", style = MaterialTheme.typography.bodySmall)
+            }
+            state.polls.forEach { item ->
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clickable(enabled = !state.working) { onAction(TeamTimeUiAction.PollSelected(item.pollId)) }
+                        .padding(vertical = 6.dp),
+                ) {
+                    Text(item.title, fontWeight = FontWeight.Medium)
+                    Text(
+                        item.statusLabel + if (item.hasConflict) " · 曾检测到冲突" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            if (state.hasMorePolls) {
+                TextButton(
+                    enabled = !state.working,
+                    onClick = { onAction(TeamTimeUiAction.MorePollsClicked) },
+                ) { Text("加载更多投票") }
+            }
+        }
+    }
+    val poll = state.poll ?: return
+    Card(Modifier.testTag("teamtime-poll-detail")) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("投票详情", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(poll.title, fontWeight = FontWeight.Medium)
             Text(poll.statusLabel + " · " + poll.deadlineLabel, style = MaterialTheme.typography.bodySmall)
+            poll.lastConflictDetectedLabel?.let {
+                NoticeCard(text = "曾检测到时间冲突（" + it + "），请核对成员安排。", error = false)
+            }
             poll.options.forEach { option ->
                 HorizontalDivider()
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
