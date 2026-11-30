@@ -276,17 +276,17 @@ class CloudBrowserCallbackActivityTest {
         }.use { page ->
             page.requireText("登录账号", timeoutMs = 10_000)
             page.clickExact("登录账号")
-            page.requireText("登录云账号")
+            page.requireText("登录密码")
             page.clickExact("关闭")
             page.requireText("未能撤销浏览器授权，请重试关闭")
-            page.requireText("登录云账号")
+            page.requireText("登录密码")
             assertTrue(sealed.contentEquals(pendingFile.readBytes()))
             assertEquals(0, browser.transport.exchanges.get())
 
             deniedSlot.denyDelete = false
             CloudCallbackKeyStore.rejectBrowserDeletes = false
             page.clickExact("关闭")
-            page.requireNoText("登录云账号")
+            page.requireNoText("登录密码")
             assertFalse(pendingFile.exists())
         }
 
