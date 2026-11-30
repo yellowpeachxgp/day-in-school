@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.community.CommunityCacheIdentity
 import cn.edu.haut.campus.core.community.CommunityClientFactory
 import cn.edu.haut.campus.core.community.CommunityFeatureGate
 import cn.edu.haut.campus.core.community.CommunitySessionSnapshot
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.CloudIdentityRepository
@@ -13,6 +14,7 @@ import cn.edu.haut.campus.core.database.automationScope
 import cn.edu.haut.campus.core.facility.FacilityCatalogProjector
 import cn.edu.haut.campus.core.facility.FacilityLocalStores
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
+import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import java.time.Clock
 import kotlinx.coroutines.flow.first
 
@@ -76,12 +78,18 @@ internal suspend fun createCommunityFacilityRadarRepository(
     } else {
         emptyList()
     }
+    val owner = AccountBackgroundScope.from(activeSession)
+    val sessions = AccountSessionCoordinator.getInstance(context)
+    val reminders = FacilityTimerReminders.get(context)
     return CommunityFacilityRadarRepository(
         client = assembly.client,
         catalog = catalog,
         localStores = FacilityLocalStores.fileBacked(context.filesDir, activeSession.profileId),
         scope = scope,
         zone = repository.timeZone,
-        clock = clock,
+        timerSync = { edit ->
+            sessions.withActiveSession(owner.profileId, owner.epoch) { reminders.sync(owner, edit) }
+                ?: error("档案已切换，请在当前档案设置计时")
+        },
     )
 }
