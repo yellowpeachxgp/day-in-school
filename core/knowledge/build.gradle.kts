@@ -34,6 +34,7 @@ dependencies {
     api(project(":core:solver"))
     api(project(":core:textextract"))
     api(project(":core:vault"))
+    api(project(":core:ai"))
     implementation(project(":core:events"))
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

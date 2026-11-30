@@ -158,10 +158,14 @@ class ArchiveMaterialRequest(
 
     init {
         require(this.contentBytes.isNotEmpty()) { "资料内容不能为空" }
-        require(this.contentBytes.size <= 16 * 1024 * 1024) { "资料超过 16 MiB blob 上限" }
+        require(this.contentBytes.size <= MAX_CONTENT_BYTES) { "资料超过 16 MiB blob 上限" }
         if (assignmentDueAt != null) {
             require(kind == CourseMaterialKind.ASSIGNMENT) { "只有作业资料能携带截止时间" }
         }
+    }
+
+    companion object {
+        const val MAX_CONTENT_BYTES = 16 * 1024 * 1024
     }
 }
 

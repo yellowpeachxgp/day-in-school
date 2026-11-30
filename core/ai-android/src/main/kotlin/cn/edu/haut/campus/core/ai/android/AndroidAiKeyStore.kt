@@ -203,8 +203,27 @@ class AndroidAiKeyStore internal constructor(
     override suspend fun <T> withTransportKey(
         scope: SchoolAccountScope,
         block: suspend (endpoint: AiEndpoint, key: AiTransportKey, configurationGeneration: Long) -> T
+    ): T = withTransportKey(scope, submitInSession = null, block = block)
+
+    internal fun keyAccessForSession(
+        expectedScope: SchoolAccountScope,
+        submit: (AiTransportCall) -> DisposableHandle?
+    ): AiKeyMaterialAccess = object : AiKeyMaterialAccess by this {
+        override suspend fun <T> withTransportKey(
+            scope: SchoolAccountScope,
+            block: suspend (endpoint: AiEndpoint, key: AiTransportKey, configurationGeneration: Long) -> T
+        ): T {
+            if (scope != expectedScope) throw revokedSession()
+            return this@AndroidAiKeyStore.withTransportKey(scope, submit, block)
+        }
+    }
+
+    private suspend fun <T> withTransportKey(
+        scope: SchoolAccountScope,
+        submitInSession: ((AiTransportCall) -> DisposableHandle?)?,
+        block: suspend (endpoint: AiEndpoint, key: AiTransportKey, configurationGeneration: Long) -> T
     ): T = withStoredKey(scope) { material ->
-        val key = ProfileTransportKey(scope, material, currentCoroutineContext()[Job])
+        val key = ProfileTransportKey(scope, material, currentCoroutineContext()[Job], submitInSession)
         key.ensureCurrent()
         block(material.endpoint, key, material.configurationGeneration)
     }
@@ -247,7 +266,8 @@ class AndroidAiKeyStore internal constructor(
     private inner class ProfileTransportKey(
         private val scope: SchoolAccountScope,
         private val material: KeyMaterial,
-        private val owner: Job?
+        private val owner: Job?,
+        private val submitInSession: ((AiTransportCall) -> DisposableHandle?)?
     ) : AiTransportKey {
         override suspend fun execute(create: suspend (CharArray) -> AiTransportCall): AiTransportResponse {
             val chars = withCurrentConfiguration(scope, material.configurationGeneration) {
@@ -256,20 +276,26 @@ class AndroidAiKeyStore internal constructor(
             }
             // 准备阶段可以挂起，此时还没有提交客户端调用。
             val call = create(chars)
-            var revocation: DisposableHandle? = null
+            var configurationRevocation: DisposableHandle? = null
+            var sessionRevocation: DisposableHandle? = null
             try {
                 withCurrentConfiguration(scope, material.configurationGeneration) {
                     owner?.ensureActive()
-                    revocation = configurationFor(scope).revocation.invokeOnCompletion { call.cancel() }
-                    // 注册撤权与真实客户端的非阻塞提交同在配置锁内。
-                    call.enqueue()
+                    configurationRevocation = configurationFor(scope).revocation.invokeOnCompletion { call.cancel() }
+                    // 锁顺序为配置、会话提交、Call。切换关闭会话许可后在该锁外取消 Call。
+                    if (submitInSession == null) {
+                        call.enqueue()
+                    } else {
+                        sessionRevocation = submitInSession.invoke(call) ?: throw revokedSession()
+                    }
                 }
                 return call.awaitResponse()
             } catch (failure: Throwable) {
                 runCatching { call.cancel() }
                 throw failure
             } finally {
-                revocation?.dispose()
+                sessionRevocation?.dispose()
+                configurationRevocation?.dispose()
             }
         }
 
@@ -492,6 +518,9 @@ class AndroidAiKeyStore internal constructor(
 
         private fun revokedKey() =
             AiProviderException(AiError.CONSENT_MISMATCH, "AI 配置已变更，本次同意已失效")
+
+        private fun revokedSession() =
+            AiProviderException(AiError.CONSENT_MISMATCH, "账号会话已变化，本次同意已失效")
 
         private fun charsToUtf8(chars: CharArray): ByteArray {
             val encoded = StandardCharsets.UTF_8.newEncoder().encode(CharBuffer.wrap(chars))
