@@ -2,13 +2,21 @@ package cn.edu.haut.campus.feature.settings.root.data
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.feature.settings.contentpack.SettingsContentPackDestination
 import cn.edu.haut.campus.feature.settings.root.backup.BackupCenterRouteSection
 import cn.edu.haut.campus.feature.settings.root.data.ui.SettingsDataSectionContent
 
@@ -28,7 +36,10 @@ fun SettingsDataRouteSection(
         factory = SettingsDataViewModel.factory(repository)
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var showContentPacks by remember(repository, repository.sessionGeneration) { mutableStateOf(false) }
+    if (showContentPacks) SettingsContentPackDestination(repository) { showContentPacks = false }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        ContentPackSettingsEntry(onOpen = { showContentPacks = true })
         BackupCenterRouteSection(
             repository = repository,
             viewModelStoreOwner = viewModelStoreOwner
@@ -42,4 +53,9 @@ fun SettingsDataRouteSection(
             onRefreshWidgets = onRefreshWidgets
         )
     }
+}
+
+@Composable
+internal fun ContentPackSettingsEntry(onOpen: () -> Unit) {
+    OutlinedButton(onClick = onOpen, modifier = Modifier.fillMaxWidth()) { Text("内容包") }
 }

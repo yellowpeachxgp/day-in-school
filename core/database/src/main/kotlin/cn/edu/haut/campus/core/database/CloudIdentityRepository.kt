@@ -189,6 +189,15 @@ class CloudIdentityRepository internal constructor(
     suspend fun isCloudIdentitySnapshotCurrent(snapshot: CampusRepository.CloudIdentitySessionSnapshot): Boolean =
         cloudIdentityMutex.withLock { isCloudIdentitySnapshotCurrentLocked(snapshot) }
 
+    /** 云数据本地提交与登录、换址、擦除共用写屏障。block 只做本地读写。 */
+    internal suspend fun <T> withCloudIdentityCommit(
+        snapshot: CampusRepository.CloudIdentitySessionSnapshot,
+        block: suspend () -> T
+    ): T? = bookingPlanStateMutex.withLock {
+        if (!isCloudIdentitySnapshotCurrent(snapshot)) return@withLock null
+        block()
+    }
+
     /** W4-07 community client 的窄令牌读取口；令牌只交给当前 feature 装配的请求闭包，不进入日志/缓存/备份。 */
     suspend fun resolveCommunityAccessToken(snapshot: CampusRepository.CloudIdentitySessionSnapshot): String =
         resolveValidCloudAccessToken(forceRefresh = false, expectedIdentity = snapshot)

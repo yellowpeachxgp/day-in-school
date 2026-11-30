@@ -60,7 +60,10 @@ class UniversalDatabaseMigrationChainTest {
     fun upgradeFromV13() = verifyUpgrade(13)
 
     @Test
-    fun reopenCurrentV14() = verifyOpen(currentSchema, interruptUpgrade = false)
+    fun upgradeFromV14() = verifyUpgrade(14)
+
+    @Test
+    fun reopenCurrentV15() = verifyOpen(currentSchema, interruptUpgrade = false)
 
     private fun verifyUpgrade(start: Int) = verifyUpgrade(ExportedRoomSchema(start))
 
@@ -88,7 +91,11 @@ class UniversalDatabaseMigrationChainTest {
             }
 
             if (interruptUpgrade) {
-                driver.interruptAfter(name, label, MIGRATION_13_14, setOf("inbox_items", "inbox_proposals"))
+                if (schema.version == 14) {
+                    driver.interruptAfter(name, label, MIGRATION_14_15, setOf("installed_content_packs"))
+                } else {
+                    driver.interruptAfter(name, label, MIGRATION_13_14, setOf("inbox_items", "inbox_proposals"))
+                }
                 before.assertUnchanged("$label 中断后", driver.snapshotOriginal(name, schema))
             }
 
@@ -97,6 +104,7 @@ class UniversalDatabaseMigrationChainTest {
                 before.assertUnchanged(label, upgraded)
             } else {
                 assertRoomMigrationUpgrade(label, before, upgraded)
+                assertTrue("$label 新安装登记应为空", upgraded.tables.getValue("installed_content_packs").isEmpty())
             }
             repeat(2) { attempt ->
                 upgraded.assertUnchanged("$label 第 ${attempt + 1} 次重开", driver.snapshotCurrent(name))

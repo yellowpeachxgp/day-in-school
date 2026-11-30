@@ -36,7 +36,7 @@ class UniversalDatabaseMigrationTest {
         val before = createVersionFourDatabase()
         withRoom { database ->
             val sqlite = database.openHelper.writableDatabase
-            assertEquals(14, sqlite.version)
+            assertEquals(15, sqlite.version)
             assertEquals(before, snapshot(sqlite))
             for (tableName in listOf(
                 "unscheduled_academic_courses",
@@ -83,7 +83,7 @@ class UniversalDatabaseMigrationTest {
         }
         withRoom { database ->
             val sqlite = database.openHelper.writableDatabase
-            assertEquals(14, sqlite.version)
+            assertEquals(15, sqlite.version)
             val cols = mutableSetOf<String>()
             sqlite.query("PRAGMA table_info(`library_booking_plans`)").use { cursor ->
                 val idx = cursor.getColumnIndex("name")
@@ -141,7 +141,7 @@ class UniversalDatabaseMigrationTest {
 
         assertEquals(4, source.oldVersion)
         assertEquals(4, evidence.oldVersion)
-        assertEquals(14, evidence.newVersion)
+        assertEquals(15, evidence.newVersion)
         assertEquals(before.keys, source.tableCounts.keys)
         assertEquals(source.serializedTableCounts, evidence.serializedTableCounts)
         factory.open(profile).databaseForAdoption().close()
@@ -150,7 +150,7 @@ class UniversalDatabaseMigrationTest {
             null,
             SQLiteDatabase.OPEN_READONLY
         ).use { database ->
-            assertEquals(14, database.version)
+            assertEquals(15, database.version)
             assertEquals(before, snapshot(database))
         }
     }
@@ -162,7 +162,7 @@ class UniversalDatabaseMigrationTest {
 
     private fun openRoom(): HautDatabase =
         Room.databaseBuilder(context, HautDatabase::class.java, databaseName)
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
             .allowMainThreadQueries()
             .build()
 
@@ -216,7 +216,7 @@ class UniversalDatabaseMigrationTest {
                 )
             }
             val migratedProvable = Room.databaseBuilder(context, HautDatabase::class.java, dbProvable)
-                .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -243,7 +243,7 @@ class UniversalDatabaseMigrationTest {
                 )
             }
             val migratedUnprovable = Room.databaseBuilder(context, HautDatabase::class.java, dbUnprovable)
-                .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -294,12 +294,12 @@ class UniversalDatabaseMigrationTest {
                 )
             }
             val migrated = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .allowMainThreadQueries()
                 .build()
             try {
                 val sqlite = migrated.openHelper.writableDatabase
-                assertEquals(14, sqlite.version)
+                assertEquals(15, sqlite.version)
                 // 新列存在且旧行保持 NULL
                 val cols = mutableSetOf<String>()
                 sqlite.query("PRAGMA table_info(`occurrence_overrides`)").use { cursor ->
@@ -366,12 +366,12 @@ class UniversalDatabaseMigrationTest {
             }
 
             val migrated = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .allowMainThreadQueries()
                 .build()
             try {
                 val sqlite = migrated.openHelper.writableDatabase
-                assertEquals(14, sqlite.version)
+                assertEquals(15, sqlite.version)
                 val cols = mutableSetOf<String>()
                 sqlite.query("PRAGMA table_info(period_times)").use { cursor ->
                     val idx = cursor.getColumnIndex("name")
@@ -408,11 +408,11 @@ class UniversalDatabaseMigrationTest {
             }
 
             val reopened = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .allowMainThreadQueries()
                 .build()
             try {
-                assertEquals(14, reopened.openHelper.writableDatabase.version)
+                assertEquals(15, reopened.openHelper.writableDatabase.version)
             } finally {
                 reopened.close()
             }
@@ -440,7 +440,7 @@ class UniversalDatabaseMigrationTest {
                         MIGRATION_10_11.migrate(db)
                         error("合成 v11 迁移中断")
                     }
-                }, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                }, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -467,12 +467,12 @@ class UniversalDatabaseMigrationTest {
             }
 
             val retried = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .allowMainThreadQueries()
                 .build()
             try {
                 val sqlite = retried.openHelper.writableDatabase
-                assertEquals(14, sqlite.version)
+                assertEquals(15, sqlite.version)
                 sqlite.query("SELECT startLocalTimeIso, endLocalTimeIso, schemeId FROM period_times WHERE id='pt_keep'").use { cursor ->
                     assertTrue(cursor.moveToFirst())
                     assertEquals("08:00", cursor.getString(0))
@@ -532,12 +532,12 @@ class UniversalDatabaseMigrationTest {
             }
 
             val migrated = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .allowMainThreadQueries()
                 .build()
             try {
                 val sqlite = migrated.openHelper.writableDatabase
-                assertEquals(14, sqlite.version)
+                assertEquals(15, sqlite.version)
                 // 结构校验：mutationToken 非空列已建立
                 val cols = mutableSetOf<String>()
                 sqlite.query("PRAGMA table_info(occurrence_overrides)").use { cursor ->
@@ -599,12 +599,12 @@ class UniversalDatabaseMigrationTest {
             }
 
             val migrated = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .allowMainThreadQueries()
                 .build()
             try {
                 val sqlite = migrated.openHelper.writableDatabase
-                assertEquals(14, sqlite.version)
+                assertEquals(15, sqlite.version)
                 sqlite.query("SELECT startLocalTimeIso, endLocalTimeIso, userModified, updatedAtEpochMillis FROM period_times WHERE id='pt_v11_keep'").use { cursor ->
                     assertTrue(cursor.moveToFirst())
                     assertEquals("08:30", cursor.getString(0))
@@ -633,11 +633,11 @@ class UniversalDatabaseMigrationTest {
             }
 
             val reopened = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .allowMainThreadQueries()
                 .build()
             try {
-                assertEquals(14, reopened.openHelper.writableDatabase.version)
+                assertEquals(15, reopened.openHelper.writableDatabase.version)
             } finally {
                 reopened.close()
             }
@@ -671,12 +671,12 @@ class UniversalDatabaseMigrationTest {
             }
 
             val migrated = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .allowMainThreadQueries()
                 .build()
             try {
                 val sqlite = migrated.openHelper.writableDatabase
-                assertEquals(14, sqlite.version)
+                assertEquals(15, sqlite.version)
                 sqlite.query("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v12_keep'").use { cursor ->
                     assertTrue(cursor.moveToFirst())
                     assertEquals("08:30", cursor.getString(0))
@@ -727,12 +727,12 @@ class UniversalDatabaseMigrationTest {
             }
 
             val migrated = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_13_14)
+                .addMigrations(MIGRATION_13_14, MIGRATION_14_15)
                 .allowMainThreadQueries()
                 .build()
             try {
                 val sqlite = migrated.openHelper.writableDatabase
-                assertEquals(14, sqlite.version)
+                assertEquals(15, sqlite.version)
                 sqlite.query("SELECT startLocalTimeIso FROM period_times WHERE id='pt_v13_keep'").use { cursor ->
                     assertTrue(cursor.moveToFirst())
                     assertEquals("08:30", cursor.getString(0))
@@ -810,7 +810,7 @@ class UniversalDatabaseMigrationTest {
                         MIGRATION_13_14.migrate(db)
                         error("合成 v14 inbox 两段 DDL 后迁移中断")
                     }
-                })
+                }, MIGRATION_14_15)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -836,12 +836,12 @@ class UniversalDatabaseMigrationTest {
             }
 
             val retried = Room.databaseBuilder(context, HautDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_13_14)
+                .addMigrations(MIGRATION_13_14, MIGRATION_14_15)
                 .allowMainThreadQueries()
                 .build()
             try {
                 val sqlite = retried.openHelper.writableDatabase
-                assertEquals(14, sqlite.version)
+                assertEquals(15, sqlite.version)
                 for (tableName in listOf("inbox_items", "inbox_proposals")) {
                     sqlite.query("SELECT COUNT(*) FROM " + tableName).use { cursor ->
                         assertTrue(cursor.moveToFirst())
