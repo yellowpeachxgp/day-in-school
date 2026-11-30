@@ -147,6 +147,7 @@ import cn.edu.haut.campus.feature.settings.root.theme.SettingsThemeRouteSection
 import cn.edu.haut.campus.feature.settings.root.network.SettingsNetworkRouteSection
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
 import java.math.BigDecimal
 import java.time.DayOfWeek
 import java.time.Instant
@@ -167,6 +168,8 @@ internal fun SettingsDataSectionContent(
     val scope = rememberCoroutineScope()
     val prefs = state.prefs
     var showWipeConfirmDialog by remember { mutableStateOf(false) }
+    var isWiping by remember { mutableStateOf(false) }
+    var wipeError by remember { mutableStateOf<String?>(null) }
 
             // 8. 外观、隐私安全与数据管理
             var showHospitalDialogInSettings by remember { mutableStateOf(false) }
@@ -382,7 +385,10 @@ internal fun SettingsDataSectionContent(
                     }
 
                     Button(
-                        onClick = { showWipeConfirmDialog = true },
+                        onClick = {
+                            wipeError = null
+                            showWipeConfirmDialog = true
+                        },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.error
                         ),
@@ -398,21 +404,36 @@ internal fun SettingsDataSectionContent(
     // 弹窗 5：清除个人数据确认
     if (showWipeConfirmDialog) {
         XPeachAlertDialog(
-            onDismissRequest = { showWipeConfirmDialog = false },
+            onDismissRequest = { if (!isWiping) showWipeConfirmDialog = false },
             title = { Text("清除个人数据") },
             text = {
-                Text("将清空本地课表、成绩、个人信息、登录状态与小组件配置。")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("将清空本地课表、成绩、个人信息、登录状态与小组件配置。")
+                    wipeError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
             },
             confirmButton = {
                 Button(
+                    enabled = !isWiping,
                     onClick = {
-                        scope.launch {
-                            HautSessionManager.clearAuthorizedSessionCookies()
-                            actions.wipeAllPersonalData()
-                            actions.resetOnboardingForGuide()
-                            onRefreshWidgets()
-                            showWipeConfirmDialog = false
-                            onBack?.invoke()
+                        if (!isWiping) {
+                            isWiping = true
+                            scope.launch {
+                                try {
+                                    HautSessionManager.clearAuthorizedSessionCookies()
+                                    actions.wipeAllPersonalData()
+                                    actions.resetOnboardingForGuide()
+                                    onRefreshWidgets()
+                                    showWipeConfirmDialog = false
+                                    onBack?.invoke()
+                                } catch (_: IOException) {
+                                    val message = "未能清除个人数据，请重试"
+                                    wipeError = message
+                                    onFeedback(message)
+                                } finally {
+                                    isWiping = false
+                                }
+                            }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -420,11 +441,11 @@ internal fun SettingsDataSectionContent(
                     ),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("确认清除")
+                    Text(if (wipeError == null) "确认清除" else "重试清除")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showWipeConfirmDialog = false }) {
+                TextButton(enabled = !isWiping, onClick = { showWipeConfirmDialog = false }) {
                     Text("取消")
                 }
             }

@@ -8,10 +8,17 @@ import android.security.keystore.KeyGenParameterSpec
 import android.util.AtomicFile
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import cn.edu.haut.campus.core.campusservices.CloudTokenSecureVault
 import cn.edu.haut.campus.core.campusservices.MobileAuthTransactionStart
 import cn.edu.haut.campus.core.campusservices.PkcePair
@@ -28,6 +35,7 @@ import cn.edu.haut.campus.feature.settings.cloud.XPeachCloudRoute
 import cn.edu.haut.campus.feature.settings.cloud.ui.CloudBrowserLogin
 import cn.edu.haut.campus.feature.settings.cloud.ui.CloudBrowserLoginTransport
 import cn.edu.haut.campus.feature.settings.cloud.ui.OwnedBrowserLogin
+import cn.edu.haut.campus.feature.settings.root.data.SettingsDataRouteSection
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -83,6 +91,7 @@ class CloudBrowserCallbackActivityTest {
     private val app get() = RuntimeEnvironment.getApplication()
     private val sessions get() = AccountSessionCoordinator.getInstance(app)
     private val pendingFile get() = File(app.noBackupFilesDir, "cloud_browser_pending.v1")
+    private val revocationFile get() = File(app.noBackupFilesDir, "cloud_browser_pending.revoked.v1")
     private val syntheticKeystore = object : Provider("AndroidKeyStore", 1.0, "合成回跳密钥库") {
         init {
             put("KeyStore.AndroidKeyStore", CloudCallbackKeyStore::class.java.name)
@@ -260,18 +269,17 @@ class CloudBrowserCallbackActivityTest {
         val first = prepareActive()
         val browser = browserLogin(first, "cancel-failure")
         val sealed = pendingFile.readBytes()
-        val broker = ReflectionHelpers.getStaticField<Any>(CloudBrowserLogin::class.java, "process")
-        val store = ReflectionHelpers.getField<CloudBrowserPendingStore>(broker, "store")
+        val firstScope = sessionTask { first.repository.cloudIdentityRepository.captureCloudLoginScope() }
         val deniedSlot = object : AtomicFile(pendingFile) {
             var denyDelete = true
             override fun delete() {
                 if (!denyDelete) super.delete()
             }
         }
-        ReflectionHelpers.setField(store, "slot", deniedSlot)
+        installBrowserSlot(deniedSlot)
         CloudCallbackKeyStore.rejectBrowserDeletes = true
 
-        ComposeSemanticsHarness.launch {
+        val revoked = ComposeSemanticsHarness.launch {
             XPeachCloudRoute(first.repository, onBack = {})
         }.use { page ->
             page.requireText("登录账号", timeoutMs = 10_000)
@@ -282,21 +290,31 @@ class CloudBrowserCallbackActivityTest {
             page.requireText("登录密码")
             assertTrue(sealed.contentEquals(pendingFile.readBytes()))
             assertEquals(0, browser.transport.exchanges.get())
+            val recorded = revocationFile.readBytes()
 
             deniedSlot.denyDelete = false
             CloudCallbackKeyStore.rejectBrowserDeletes = false
             page.clickExact("关闭")
             page.requireNoText("登录密码")
             assertFalse(pendingFile.exists())
+            recorded
         }
+
+        // 模拟双重故障仍在、进程于重试前被系统回收。
+        pendingFile.writeBytes(sealed)
+        revocationFile.writeBytes(revoked)
+        deniedSlot.denyDelete = true
+        CloudCallbackKeyStore.rejectBrowserDeletes = true
+        assertEquals(firstScope, sessionTask { first.repository.cloudIdentityRepository.captureCloudLoginScope() })
+        assertRefusedOnColdStart(browser, deniedSlot)
+        assertTrue(sealed.contentEquals(pendingFile.readBytes()))
+        assertNull(sessionTask { first.repository.cloudIdentityRepository.snapshotCloudIdentitySession() })
 
         val second = sessionTask {
             val other = sessions.createOfflineProfile(first.school, "合成撤销档案乙")
             sessions.switchProfile(other.id).also { prepare(it) }
         }
-        // 模拟故障后、重试前被系统回收，恢复当时留存的同一份合成密文。
-        pendingFile.writeBytes(sealed)
-        assertRefusedOnColdStart(browser)
+        assertRefusedOnColdStart(browser, deniedSlot)
         assertTrue(sealed.contentEquals(pendingFile.readBytes()))
         assertNull(sessionTask { second.repository.cloudIdentityRepository.snapshotCloudIdentitySession() })
         assertEquals(0, browser.transport.exchanges.get())
@@ -306,6 +324,7 @@ class CloudBrowserCallbackActivityTest {
     fun profileWipeRemovesItsRegisteredBrowserCredentialsAndRetriesFailedKeyDeletion() {
         val first = prepareActive()
         browserLogin(first, "wipe-first")
+        val firstEnvelope = pendingFile.readBytes()
         val oldFirstKey = browserKeys().single()
         val second = sessionTask {
             val other = sessions.createOfflineProfile(first.school, "合成擦除档案乙")
@@ -315,18 +334,28 @@ class CloudBrowserCallbackActivityTest {
         val secondKey = (browserKeys() - oldFirstKey).single()
         val secondEnvelope = pendingFile.readBytes()
         val returned = sessionTask { sessions.switchProfile(first.profileId) }
+        val temporary = File(pendingFile.path + ".new").apply { writeBytes(secondEnvelope) }
+        val backup = File(pendingFile.path + ".bak").apply { writeBytes(firstEnvelope) }
 
         sessionTask { returned.repository.profileDataWiper.wipeAllPersonalData() }
         assertEquals(setOf(secondKey), browserKeys())
         assertTrue(secondEnvelope.contentEquals(pendingFile.readBytes()))
+        assertTrue(secondEnvelope.contentEquals(temporary.readBytes()))
+        assertFalse(backup.exists())
 
         val browser = browserLogin(returned, "wipe-current")
+        // 模拟首次 AtomicFile 写尚未提交，盘上只有当前档案截断的临时密文。
+        val staged = pendingFile.readBytes()
+        assertTrue(pendingFile.delete())
+        temporary.writeBytes(staged.copyOf(staged.size - 4))
+        assertFalse(backup.exists())
         val firstKey = (browserKeys() - secondKey).single()
         val previousScope = sessionTask { returned.repository.cloudIdentityRepository.captureCloudLoginScope() }
         CloudCallbackKeyStore.rejectBrowserDeletes = true
         val wipeError = sessionTask { runCatching { returned.repository.profileDataWiper.wipeAllPersonalData() }.exceptionOrNull() }
         assertTrue(wipeError is IOException)
         assertFalse(pendingFile.exists())
+        assertFalse(temporary.exists())
         assertTrue(firstKey in browserKeys())
 
         CloudCallbackKeyStore.rejectBrowserDeletes = false
@@ -338,6 +367,48 @@ class CloudBrowserCallbackActivityTest {
         sessionTask { returned.repository.profileDataWiper.wipeAllPersonalData() }
         assertFalse(pendingFile.exists())
         assertEquals(setOf(secondKey), browserKeys())
+    }
+
+    @Test
+    fun settingsDataRouteKeepsWipeConfirmationAndReportsRecoverableFailure() {
+        val owner = prepareActive()
+        browserLogin(owner, "settings-wipe-failure")
+        CloudCallbackKeyStore.rejectBrowserDeletes = true
+        val feedback = mutableListOf<String>()
+        val refreshes = AtomicInteger()
+        val returned = mutableStateOf(false)
+
+        ComposeSemanticsHarness.launch {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SettingsDataRouteSection(
+                    repository = owner.repository,
+                    onBack = { returned.value = true },
+                    isHautCampus = owner.repository.supportsHautServices,
+                    onFeedback = { feedback += it },
+                    onRefreshWidgets = { refreshes.incrementAndGet() },
+                    viewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current)
+                )
+                if (returned.value) Text("合成清除已返回")
+            }
+        }.use { page ->
+            page.scrollToText("清除个人数据")
+            page.clickExact("清除个人数据")
+            page.requireText("确认清除")
+            page.clickExact("确认清除")
+            page.requireText("未能清除个人数据，请重试")
+            page.requireText("重试清除")
+            assertEquals(listOf("未能清除个人数据，请重试"), feedback)
+            assertEquals(0, refreshes.get())
+            assertFalse(returned.value)
+            assertTrue(browserKeys().isNotEmpty())
+
+            CloudCallbackKeyStore.rejectBrowserDeletes = false
+            page.clickExact("重试清除")
+            page.requireText("合成清除已返回")
+            page.requireNoText("重试清除")
+            assertEquals(1, refreshes.get())
+            assertTrue(browserKeys().isEmpty())
+        }
     }
 
     private fun browserKeys() = CloudCallbackKeyStore.keys.keys.filter {
@@ -352,9 +423,17 @@ class CloudBrowserCallbackActivityTest {
         ReflectionHelpers.getStaticField<MutableStateFlow<OwnedBrowserLogin?>>(type, "received").value = null
     }
 
-    private fun assertRefusedOnColdStart(browser: BrowserLoginFixture) {
+    private fun installBrowserSlot(slot: AtomicFile) {
+        CloudBrowserLogin.attach(app)
+        val broker = ReflectionHelpers.getStaticField<Any>(CloudBrowserLogin::class.java, "process")
+        val store = ReflectionHelpers.getField<CloudBrowserPendingStore>(broker, "store")
+        ReflectionHelpers.setField(store, "slot", slot)
+    }
+
+    private fun assertRefusedOnColdStart(browser: BrowserLoginFixture, slot: AtomicFile? = null) {
         val resumed = browser.newTransport(pendingFile)
         forgetBrowserProcess(resumed)
+        slot?.let(::installBrowserSlot)
         withActivity(browser.intent()) {
             requireText(it.get(), "学业", forbidden = "云账号与扩展")
             requireNoCloudPage(it.get())

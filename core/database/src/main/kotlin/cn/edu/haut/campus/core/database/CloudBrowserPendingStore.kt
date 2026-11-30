@@ -7,6 +7,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 
 /** 单条短期授权待办。归属摘要用于定位档案密钥，完整归属和兑换数据只存在于密文。 */
 class CloudBrowserPendingStore(context: Context) {
@@ -19,9 +20,12 @@ class CloudBrowserPendingStore(context: Context) {
 
     private class Envelope(val scope: String?, val sealed: String)
 
+    private class Fragment(val file: File, val ownerScope: String, val legacy: Boolean = false)
+
     private val app = context.applicationContext
     private val directory = app.noBackupFilesDir
     private val slot = AtomicFile(File(directory, "cloud_browser_pending.v1"))
+    private val revocation = AtomicFile(File(directory, "cloud_browser_pending.revoked.v1"))
 
     private fun scope(profileId: String) = cloudUnlinkDigest("cloud_browser_pending", profileId)
 
@@ -50,15 +54,7 @@ class CloudBrowserPendingStore(context: Context) {
         register(registration(scope))
         val encoded = "$scope:${vault(scope).seal(payload.toString())}"
         check(encoded.length <= MAX_SIZE) { "浏览器登录待办过长" }
-        val output = slot.startWrite()
-        try {
-            output.write(encoded.toByteArray(Charsets.UTF_8))
-            slot.finishWrite(output)
-        } catch (failure: Exception) {
-            slot.failWrite(output)
-            throw failure
-        }
-        if (read() != encoded) throw IOException("未能保存浏览器登录待办")
+        writeAtomically(slot, encoded)
     }
 
     fun restore(nowEpochMillis: Long): Pending? = synchronized(storageLock) {
@@ -67,8 +63,14 @@ class CloudBrowserPendingStore(context: Context) {
         } catch (_: IOException) {
             return@synchronized null
         } ?: return@synchronized null
+        val cancelled = try {
+            revocationFingerprint() == fingerprint(envelope)
+        } catch (_: IOException) {
+            return@synchronized null
+        }
         val pending = decode(envelope)
-        if (pending != null && pending.expiresAtEpochMillis > nowEpochMillis) return@synchronized pending
+        if (!cancelled && pending != null && pending.expiresAtEpochMillis > nowEpochMillis) return@synchronized pending
+        // 已撤销待办在恢复时可补清理，失败也不会再开放兑换。
         remove(envelope, pending)
         null
     }
@@ -86,7 +88,22 @@ class CloudBrowserPendingStore(context: Context) {
         if (envelope.scope != null && envelope.scope != scope(expected.owner.profileId)) return@synchronized !claiming
         val current = decode(envelope) ?: return@synchronized false
         if (current.transactionId != expected.transactionId || current.owner != expected.owner) return@synchronized !claiming
-        remove(envelope, current)
+        val fingerprint = fingerprint(envelope)
+        val recorded = try {
+            val existing = revocationFingerprint()
+            if (claiming) {
+                if (existing == fingerprint) return@synchronized false
+            } else if (existing != fingerprint) {
+                // 先持久记录撤销意图，再尝试删除旧密文或撤销密钥。
+                writeAtomically(revocation, fingerprint)
+            }
+            true
+        } catch (_: IOException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+        recorded && remove(envelope, current)
     }
 
     /** 擦除须实际回收密文及密钥。登记留到两者都成功以后，失败可重试。 */
@@ -95,19 +112,19 @@ class CloudBrowserPendingStore(context: Context) {
             val scope = scope(profileId)
             val marker = registration(scope)
             val legacyMarker = registration("legacy.$scope")
-            val envelope = readEnvelope()
-            val legacyOwner = envelope?.takeIf { it.scope == null }?.let {
-                decode(it)?.owner?.profileId ?: throw IOException("无法确认旧浏览器登录待办归属")
-            }
-            val ownsLegacy = legacyOwner == profileId
-            if (ownsLegacy) register(legacyMarker)
-            if (envelope?.scope == scope && !marker.exists()) register(marker)
-            if ((envelope?.scope == scope || ownsLegacy) && !deleteFiles()) {
-                throw IOException("无法清理当前档案的浏览器登录待办")
+            // 原样核对所有片段。擦除不能用 AtomicFile.openRead 自动处置另一档的 .new 或备份。
+            val fragments = atomicFiles(slot).filter(File::exists).map(::readFragment)
+            val owned = fragments.filter { it.ownerScope == scope }
+            if (owned.any { it.legacy }) register(legacyMarker)
+            if (owned.any { !it.legacy } && !marker.exists()) register(marker)
+            if (owned.isNotEmpty()) {
+                val removed = if (owned.size == fragments.size) deleteFiles()
+                else owned.all { it.file.delete() || !it.file.exists() }
+                if (!removed) throw IOException("无法清理当前档案的浏览器登录待办")
             }
             if (marker.exists()) removeRegisteredKey(scope, marker)
             if (legacyMarker.exists()) {
-                if (envelope != null && envelope.scope == null && !ownsLegacy) {
+                if (fragments.any { it.legacy && it.ownerScope != scope }) {
                     throw IOException("当前档案的旧浏览器授权密钥尚未回收")
                 }
                 removeRegisteredKey(null, legacyMarker)
@@ -131,9 +148,27 @@ class CloudBrowserPendingStore(context: Context) {
 
     private fun deleteFiles(): Boolean = runCatching {
         slot.delete()
-        val base = slot.baseFile
-        !base.exists() && !File(base.path + ".bak").exists() && !File(base.path + ".new").exists()
+        val removed = atomicFiles(slot).none(File::exists)
+        if (removed) runCatching { revocation.delete() }
+        removed
     }.getOrDefault(false)
+
+    private fun atomicFiles(file: AtomicFile): List<File> {
+        val base = file.baseFile
+        return listOf(base, File(base.path + ".new"), File(base.path + ".bak"))
+    }
+
+    private fun readFragment(file: File): Fragment {
+        val raw = file.inputStream().use(::readContents)
+        val header = raw.substringBefore(':')
+        // 截断密文的完整归属头也能定位密钥及清理片段。
+        if (header.matches(SCOPE_FORMAT)) return Fragment(file, header)
+        if (raw.startsWith(CloudTokenSecureVault.SEALED_PREFIX)) {
+            val owner = decode(Envelope(null, raw))?.owner
+            if (owner != null) return Fragment(file, scope(owner.profileId), legacy = true)
+        }
+        throw IOException("无法确认浏览器登录待办片段归属")
+    }
 
     private fun decode(envelope: Envelope): Pending? = runCatching {
         val payload = JSONObject(vault(envelope.scope).unseal(envelope.sealed))
@@ -162,22 +197,44 @@ class CloudBrowserPendingStore(context: Context) {
         return Envelope(scope, sealed)
     }
 
-    private fun read(): String? = try {
-        slot.openRead().use { input ->
-            val bytes = ByteArray(MAX_SIZE + 1)
-            var used = 0
-            while (used < bytes.size) {
-                val count = input.read(bytes, used, bytes.size - used)
-                if (count < 0) break
-                used += count
-            }
-            if (used > MAX_SIZE) throw IOException("浏览器登录待办无效")
-            bytes.decodeToString(endIndex = used)
+    private fun fingerprint(envelope: Envelope) = cloudUnlinkDigest(
+        "cloud_browser_revocation", envelope.scope, envelope.sealed
+    )
+
+    private fun revocationFingerprint(): String? = read(revocation)?.also {
+        if (!it.matches(SCOPE_FORMAT)) throw IOException("浏览器撤销记录无效")
+    }
+
+    private fun writeAtomically(file: AtomicFile, value: String) {
+        val output = file.startWrite()
+        try {
+            output.write(value.toByteArray(Charsets.UTF_8))
+            file.finishWrite(output)
+        } catch (failure: Exception) {
+            file.failWrite(output)
+            throw failure
         }
+        if (read(file) != value) throw IOException("未能提交浏览器登录存储")
+    }
+
+    private fun read(file: AtomicFile = slot): String? = try {
+        file.openRead().use(::readContents)
     } catch (failure: FileNotFoundException) {
-        val base = slot.baseFile
+        val base = file.baseFile
         if (base.exists() || File(base.path + ".bak").exists()) throw failure
         null
+    }
+
+    private fun readContents(input: InputStream): String {
+        val bytes = ByteArray(MAX_SIZE + 1)
+        var used = 0
+        while (used < bytes.size) {
+            val count = input.read(bytes, used, bytes.size - used)
+            if (count < 0) break
+            used += count
+        }
+        if (used > MAX_SIZE) throw IOException("浏览器登录待办无效")
+        return bytes.decodeToString(endIndex = used)
     }
 
     private companion object {
