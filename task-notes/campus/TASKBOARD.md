@@ -22,7 +22,7 @@
 
 | 卡 | 内容 | 仓库 | 依赖 | 编号分配 | 能力 | 状态 | 子代理 | 分支 | PR | 结果 SHA | 合并 SHA | 阻断项 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| INF-00 | 开发机就绪：Android SDK、`cis-gate` / `cis-gradle` 脚本、裸库、缓存、内存守护、构建槽 | 两仓 `tools/devbox/` | — | — | C25 | 已合并 | s1b-inf00fix | feat/cis-inf-00-devbox-clean | Android PR#53；cloud PR#6 | Android 4dccda9；cloud 8493b2f | Android f18915f；cloud d4fb93c | stage-1 联调验收 PR#59 已合并（`d68ddca`） |
+| INF-00 | 开发机就绪：Android SDK、`cis-gate` / `cis-gradle` 脚本、裸库、缓存、内存守护、构建槽 | 两仓 `tools/devbox/` | — | — | C25 | 已合并 | s1b-inf00fix | feat/cis-inf-00-devbox-clean | Android PR#53；cloud PR#6 | Android 4dccda9；cloud 8493b2f | Android f18915f；cloud d4fb93c | 阶段 1 联调报告合入。12 月 1 日独立验证同批 6 个轻量请求，峰值 4 个获锁，2 个排队，6 个退出 0。 [回执](campus://artifacts/cis-inf00-six-requests.yo474b8h/) |
 | INF-01 | 治理：计划入库、两仓 `AGENTS.md`、任务板 / 决策记录 / DEVBOX、敏感信息扫描、基线记录（原 W0-01） | 两仓 | — | — | C25 | 已合并 | s2b-inf01fin | feat/cis-inf-01-governance-clean2 | Android PR#57；cloud PR#7 | Android 50201c8c；cloud d38c59e | Android 04d4424；cloud 5480f0d | — |
 | INF-02 | 契约收敛：统一两份 `contracts/`、同步脚本、两仓 CI 一致性检查（D15）；扩充插件契约事实源基础设施（I43 §4 阶段0） | 两仓 | INF-01 | — | C28 C22 | 已合并 | s-inf02 | feat/cis-inf-02-contract-convergence | Android PR#68；cloud PR#9 | — | Android 7503ce0；cloud 0ba12fc | — |
 | R01 | FTS4 ICU 中文分词在 API 31–36 的可用性；不可用时的二元切分方案 | — | INF-00 | — | — | 已合并 | s8d-w008prep | docs/cis-r01-fts-research | PR#60 | — | b3f15cf | — |
@@ -120,7 +120,7 @@
 | W6-05 后续 | 第二发布者实际镜像与 Android 停用 CI | 两仓 | W6-05 | — | C22 | 已成对合并 | Feynman、Zeno、Carson、Schrodinger | fix/cis-w6-ac35-plugin-artifact | Cloud PR#45 / Android PR#201 | 4b379fd9 / 6b1bf557 | Cloud 71431684／Android 880354ea | OCI 双产物一致，Android 安装器停用再启用无缓存通过，首轮共享缓存锁回执留存 |
 | W6-05 终验夹具 | AC-35 非 root 容器的合成输入装配 | Cloud | W6-05、037 | — | C22 | 已实际合入 | Volta、Epicurus、Carson、Rawls | fix/cis-ac35-fixture-permissions | [Cloud #55](https://github.com/yellowpeachxgp/cloud-in-school/pull/55) | 3f2f791a | 993c92c4 | 448＋10、实库 8/8，非 root 正反验证均达预期。候选及实际托管首轮通过，阶段 27 双人复核，AC-35 实际两轮均通过 |
 | W4-07 终验阻断 | Cloud 共同空闲投票分页 | Cloud | W4-07 | — | R0-3、C15 | 新冻结对 Cloud 首轮不通过，待定向修复 | 第一验收人已保全量原件 | — | — | `993c92c4` | — | 正常全量 447/448，1 失败、0 跳过。先前自动安全审查以潜在网络安全风险拦截定向返修。 [本轮原件](campus://artifacts/cis-final-s-round2-first.CB1uFhCS/cloud/) |
-| C19 终验阻断 | 内容包设置页合成 HTTPS 回环 | Android | W5-02 | — | R0-1、C19 | 第二轮首验退出 1 | 第一验收人保存原件 | — | — | `1caffe1f` | — | 等待未信任发布者安装入口超时，首验合成证书未通过默认目录主机名离线校验。既有成功配方在二验实跑 1/1。阶段 27 已补预检，首败保留。 [本轮原件](campus://artifacts/cis-final-s-round2-first.CB1uFhCS/android/) |
+| C19 终验阻断 | 内容包设置页合成 HTTPS 回环 | Android | W5-02 | — | R0-1、C19 | 首验退出 1，夹具修复进行中 | Feynman 接续 | fix/cis-c19-fixture-host | — | `1caffe1f` | — | 等待未信任发布者安装入口超时，首验合成证书未通过默认目录主机名离线校验。既有成功配方在二验实跑 1/1。阶段 27 已补预检，首败保留。 [本轮原件](campus://artifacts/cis-final-s-round2-first.CB1uFhCS/android/) |
 
 ## 终验准备
 
