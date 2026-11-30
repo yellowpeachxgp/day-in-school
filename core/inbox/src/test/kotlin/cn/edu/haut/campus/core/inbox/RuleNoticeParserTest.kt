@@ -88,6 +88,21 @@ class RuleNoticeParserTest {
     }
 
     @Test
+    fun rescheduleParsesClockRangeAndKeepsAmbiguousClocksForUserChoice() {
+        val range = parseReport("高等数学本周五调整到下周一 15:00–16:30，地点 A203").actions.single()
+            as ProposedAction.ModifyCourseOccurrence
+        val clocks = range.change as OccurrenceChange.Reschedule
+        assertEquals(LocalTime.of(15, 0), clocks.startTime)
+        assertEquals(LocalTime.of(16, 30), clocks.endTime)
+        assertFalse(clocks.clockRequiresSelection)
+
+        val ambiguous = parseReport("高等数学本周五调整到下周一 15:00 或 16:30").actions.single()
+        val decoded = InboxActionJsonCodec.decodeAction(InboxActionJsonCodec.encodeAction(ambiguous))
+            as ProposedAction.ModifyCourseOccurrence
+        assertTrue((decoded.change as OccurrenceChange.Reschedule).clockRequiresSelection)
+    }
+
+    @Test
     fun uniqueCourseBeforeCommaStillAppliesToRescheduleMarker() {
         val report = parseReport("高等数学本周五的课，调整到下周一晚上7点")
 

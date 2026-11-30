@@ -66,7 +66,7 @@ data class InboxCourseCandidate(
 /** 规则/AI 解析器共享上下文。provenance 描述用户提供的通知原件，不代表解析结果已被校方确认。 */
 data class ParseContext(
     val scope: SchoolAccountScope,
-    val referenceDate: LocalDate,
+    val referenceDate: LocalDate?,
     val term: TermContext,
     val zone: ZoneId,
     val provenance: DataProvenance,
@@ -98,7 +98,8 @@ sealed interface OccurrenceChange {
         val endTime: LocalTime? = null,
         val startPeriod: Int? = null,
         val endPeriod: Int? = null,
-        val room: String? = null
+        val room: String? = null,
+        val clockRequiresSelection: Boolean = false
     ) : OccurrenceChange {
         init {
             if (startTime != null && endTime != null) {
@@ -178,11 +179,13 @@ sealed interface ProposedAction {
         val change: OccurrenceChange,
         override val confidence: Map<String, Confidence>,
         override val sourceSpans: List<TextSpan>,
-        override val generation: ProposalGeneration = ProposalGeneration.RULE_BASED
+        override val generation: ProposalGeneration = ProposalGeneration.RULE_BASED,
+        val expectedOccurrenceId: String? = null
     ) : ProposedAction {
         init {
             requireProposalMetadata(confidence, sourceSpans)
             require(courseRef.type == EntityType.COURSE) { "ModifyCourseOccurrence 目标必须是 COURSE" }
+            expectedOccurrenceId?.let { requireStableToken(it, "课程实例") }
         }
     }
 
@@ -211,6 +214,9 @@ interface NoticeFingerprinter {
 }
 
 enum class ParseIssueKind {
+    MISSING_REFERENCE_DATE,
+    UPDATE_TARGET_UNRESOLVED,
+    UPDATE_ALREADY_CURRENT,
     MISSING_DATE,
     DATE_UNRESOLVED,
     COURSE_NOT_MATCHED,

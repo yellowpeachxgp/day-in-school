@@ -109,6 +109,15 @@ private fun sampleValues(table: String, columns: List<String>, version: Int, sam
         "runId" to "fixture-run-$sample", "dedupeKey" to "fixture-run-dedupe-$sample"
     )
     "inbox_proposals" -> mapOf("inboxItemId" to sampleText("inbox_items", "id", sample))
+    "installed_content_packs" -> {
+        val bytes = byteArrayOf(0, 9, -1, 24)
+        mapOf(
+            "artifact" to if (sample == 1) bytes else null,
+            "artifactSize" to bytes.size.toLong(),
+            "artifactSha256" to HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)),
+            "retired" to if (sample == 1) 0L else 1L
+        )
+    }
     else -> emptyMap()
 }
 

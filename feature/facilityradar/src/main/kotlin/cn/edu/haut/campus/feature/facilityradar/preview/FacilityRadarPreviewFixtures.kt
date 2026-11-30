@@ -1,8 +1,13 @@
 package cn.edu.haut.campus.feature.facilityradar.preview
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.feature.facilityradar.FacilityReminderAvailability
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityMetricStatusUi
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarDetailUi
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarItemUi
@@ -141,7 +146,11 @@ object FacilityRadarPreviewFixtures {
         FacilityRadarStatus.STALE to content.copy(status = FacilityRadarStatus.STALE, notice = "状态快照可能陈旧；TTL 过期仍显示未知（预览）"),
         FacilityRadarStatus.ERROR_RETRYABLE to content.copy(status = FacilityRadarStatus.ERROR_RETRYABLE, errorMessage = "校园云暂时不可用（预览）"),
         FacilityRadarStatus.ERROR_TERMINAL to content.copy(status = FacilityRadarStatus.ERROR_TERMINAL, errorMessage = "云端响应不符合设施雷达契约（预览）"),
-        FacilityRadarStatus.NEEDS_PERMISSION to content.copy(status = FacilityRadarStatus.NEEDS_PERMISSION, errorMessage = "当前账号没有设施状态权限（预览）"),
+        FacilityRadarStatus.NEEDS_PERMISSION to content.copy(
+            status = FacilityRadarStatus.NEEDS_PERMISSION,
+            errorMessage = "当前账号没有设施状态权限（预览）",
+            reminderAvailability = FacilityReminderAvailability.NOTIFICATIONS_DISABLED,
+        ),
         FacilityRadarStatus.NEEDS_LOGIN to content.copy(status = FacilityRadarStatus.NEEDS_LOGIN, errorMessage = "需要登录校园云账号（预览）"),
         FacilityRadarStatus.OFFLINE to content.copy(status = FacilityRadarStatus.OFFLINE, errorMessage = "网络不可用（预览）"),
         FacilityRadarStatus.UNSUPPORTED to content.copy(status = FacilityRadarStatus.UNSUPPORTED, errorMessage = "当前学校暂无 Campus Graph 设施目录（预览）"),
@@ -159,7 +168,9 @@ internal fun FacilityRadarPreviewHarness(state: FacilityRadarUiState) {
         dynamicColor = false,
         themePaletteKey = "HAUT_BLUE",
     ) {
-        FacilityRadarScreen(state = state, onAction = {})
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            FacilityRadarScreen(state = state, onAction = {})
+        }
     }
 }
 

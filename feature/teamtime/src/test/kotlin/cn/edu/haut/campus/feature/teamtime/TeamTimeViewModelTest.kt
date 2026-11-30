@@ -73,6 +73,27 @@ class TeamTimeViewModelTest {
     }
 
     @Test
+    fun leavingSelectedGroupClearsOnlyItsProjection() = runTest {
+        val fake = FakeTeamTimeRepository()
+        val other = fake.currentGroups.single().copy(groupId = "group-other", name = "另一个群组")
+        fake.currentGroups = fake.currentGroups + other
+        val viewModel = TeamTimeViewModel(repositoryFactory = { fake }, clock = clock)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.share.shared)
+
+        fake.currentGroups = listOf(other)
+        viewModel.onGroupLeft("group-a")
+        val cleared = viewModel.uiState.value
+        assertEquals(null, cleared.selectedGroupId)
+        assertEquals(listOf("group-other"), cleared.groups.map { it.id })
+        assertFalse(cleared.share.shared)
+        assertTrue(cleared.candidates.isEmpty())
+        assertEquals(2, cleared.localBusyBlockCount)
+        advanceUntilIdle()
+        assertEquals("group-other", viewModel.uiState.value.selectedGroupId)
+    }
+
+    @Test
     fun notEnabledRendersUnsupportedHonestState() = runTest {
         val fake = FakeTeamTimeRepository().apply { listGroupsNotEnabled = true }
         val viewModel = TeamTimeViewModel(repositoryFactory = { fake }, clock = clock)
@@ -213,11 +234,12 @@ class TeamTimeViewModelTest {
         var lastSharedBlocks: List<BusyBlock> = emptyList()
         var createdPollCandidates: Int = 0
         var listGroupsNotEnabled: Boolean = false
+        var currentGroups = listOf(group)
         private var createdPoll: TeamTimePoll? = null
 
         override suspend fun currentCloudUserId(): String? = "cloud-a"
         override suspend fun listGroups(): CommunityResult<List<TeamTimeGroup>> =
-            if (listGroupsNotEnabled) CommunityResult.NotEnabled else success(listOf(group))
+            if (listGroupsNotEnabled) CommunityResult.NotEnabled else success(currentGroups)
         override suspend fun createGroup(name: String, type: String): CommunityResult<TeamTimeGroup> = success(group.copy(name = name, type = type))
         override suspend fun listMembers(groupId: String): CommunityResult<List<TeamTimeMember>> = success(memberList)
         override suspend fun myBusyBlocks(window: TimeWindow): List<BusyBlock> = busy
@@ -246,6 +268,14 @@ class TeamTimeViewModelTest {
             durationMinutes: Int,
             minAttendees: Int,
         ): CommunityResult<List<TeamTimeCandidate>> = success(candidates)
+
+        override suspend fun listPolls(groupId: String, cursor: String?) = success(
+            TeamTimePollPage(listOfNotNull(createdPoll?.takeIf { it.groupId == groupId }?.summary()), null),
+        )
+
+        override suspend fun getPoll(groupId: String, pollId: String): CommunityResult<TeamTimePoll> =
+            createdPoll?.takeIf { it.groupId == groupId && it.pollId == pollId }?.let { success(it) }
+                ?: CommunityResult.NotEnabled
 
         override suspend fun createPoll(
             groupId: String,

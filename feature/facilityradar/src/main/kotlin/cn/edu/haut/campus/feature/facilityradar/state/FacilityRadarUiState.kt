@@ -1,6 +1,8 @@
 package cn.edu.haut.campus.feature.facilityradar.state
 
 import androidx.compose.runtime.Immutable
+import cn.edu.haut.campus.core.facility.FacilityTimerKind
+import cn.edu.haut.campus.feature.facilityradar.FacilityReminderAvailability
 
 /** 阶段 S 统一 11 态矩阵。 */
 enum class FacilityRadarStatus {
@@ -41,6 +43,17 @@ data class FacilityTimerUi(
     val dueLabel: String,
     val active: Boolean,
 )
+
+@Immutable
+data class FacilityTimerDraft(
+    val timerId: String?,
+    val placeRef: String,
+    val facilityName: String,
+    val kind: FacilityTimerKind,
+    val minutes: String,
+) {
+    val duration: Int? get() = minutes.toIntOrNull()?.takeIf { it in 1..720 }
+}
 
 @Immutable
 data class FacilityReportUi(
@@ -106,6 +119,8 @@ data class FacilityRadarUiState(
     val reportState: String = "WORKING",
     val reportNote: String = "",
     val timers: List<FacilityTimerUi> = emptyList(),
+    val timerDraft: FacilityTimerDraft? = null,
+    val reminderAvailability: FacilityReminderAvailability = FacilityReminderAvailability.READY,
     val working: Boolean = false,
     val errorMessage: String? = null,
     val notice: String? = null,

@@ -180,6 +180,7 @@ internal fun SettingsHomeSectionContent(
     onNavigateToAutomation: () -> Unit,
     onNavigateToAiService: () -> Unit,
     onNavigateToKnowledgeQa: () -> Unit,
+    onNavigateToInbox: () -> Unit,
     onNavigateToGlobalSearch: () -> Unit,
     onNavigateToDorm: () -> Unit,
     onNavigateToTeamTime: () -> Unit,
@@ -750,6 +751,41 @@ internal fun SettingsHomeSectionContent(
                         }
                         Text(
                             text = "搜索 Vault ›",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = XPeachTheme.readablePrimary
+                        )
+                    }
+
+                    XPeachInsetDivider(verticalPadding = 8.dp)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onNavigateToInbox)
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "通知收件箱",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "分享截图或文本导入，确认后改课、建日程与待办",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "待确认 ›",
                             style = MaterialTheme.typography.labelMedium,
                             color = XPeachTheme.readablePrimary
                         )

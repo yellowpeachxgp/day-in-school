@@ -188,6 +188,9 @@ interface VaultDao {
     @Query("SELECT * FROM personal_events WHERE id = :id LIMIT 1")
     suspend fun getPersonalEvent(id: String): PersonalEventEntity?
 
+    @Query("SELECT * FROM personal_events WHERE startAtEpochMs = :startAtEpochMs AND scopeProfileId = :profileId")
+    suspend fun getPersonalEventsStartingAt(startAtEpochMs: Long, profileId: String): List<PersonalEventEntity>
+
     @Query("SELECT * FROM personal_events ORDER BY startAtEpochMs ASC, id ASC")
     fun observePersonalEvents(): Flow<List<PersonalEventEntity>>
 

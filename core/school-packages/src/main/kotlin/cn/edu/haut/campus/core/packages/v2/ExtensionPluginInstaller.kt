@@ -36,6 +36,15 @@ class ExtensionPluginInstaller(
     ): ExtensionInstallResult {
         val verified = ExtensionPackageVerifier.verify(manifestBytes, artifactMap, keys, currentHostApi)
         val manifest = verified.manifest
+        val versionAlreadyPresent = store.versionExists(manifest.pluginId, manifest.version.value)
+        if (versionAlreadyPresent) {
+            val stored = loadVerifiedStoredPackage(manifest.pluginId, manifest.version.value)
+            val artifactsMatch = stored.artifactMap.size == verified.artifactMap.size &&
+                verified.artifactMap.all { (path, bytes) -> stored.artifactMap[path]?.contentEquals(bytes) == true }
+            if (stored.publisherId != verified.publisherId || stored.manifestDigest != verified.manifestDigest || !artifactsMatch) {
+                throw PackageException(PackageError.PACKAGE_ID_MISMATCH, "相同插件版本的签名内容与已保存版本不一致")
+            }
+        }
         val now = nowEpochMillis()
         val existing = store.loadInstallation(schoolId, manifest.pluginId)
         val targetPermissions = manifest.permissions.toList()
@@ -92,8 +101,7 @@ class ExtensionPluginInstaller(
             }
         }
 
-        val versionAlreadyPresent = store.versionExists(manifest.pluginId, manifest.version.value)
-        store.saveVersion(verified)
+        if (!versionAlreadyPresent) store.saveVersion(verified)
         try {
             store.saveInstallation(next)
         } catch (error: Exception) {
@@ -119,22 +127,41 @@ class ExtensionPluginInstaller(
     fun installation(schoolId: String, pluginId: String): ExtensionInstallation? =
         store.loadInstallation(schoolId, pluginId)
 
+    fun confirmPendingPermissions(schoolId: String, pluginId: String): ExtensionInstallation =
+        activatePendingPermissions(schoolId, pluginId, reviewedVersion = null, reviewedManifestDigest = null)
+
+    fun confirmPendingPermissions(
+        schoolId: String,
+        pluginId: String,
+        reviewedVersion: String,
+        reviewedManifestDigest: String
+    ): ExtensionInstallation =
+        activatePendingPermissions(schoolId, pluginId, reviewedVersion, reviewedManifestDigest)
+
     @Synchronized
-    fun confirmPendingPermissions(schoolId: String, pluginId: String): ExtensionInstallation {
+    private fun activatePendingPermissions(
+        schoolId: String,
+        pluginId: String,
+        reviewedVersion: String?,
+        reviewedManifestDigest: String?
+    ): ExtensionInstallation {
         val existing = requireInstallation(schoolId, pluginId)
         val pending = existing.pendingVersion
             ?: throw PackageException(PackageError.MANIFEST_INVALID, "插件没有待确认权限版本")
         if (existing.status != "PENDING_PERMISSION_REVIEW") {
             throw PackageException(PackageError.MANIFEST_INVALID, "插件不处于权限确认状态")
         }
-        val targetManifest = loadStoredManifest(pluginId, pending)
+        val target = loadVerifiedStoredPackage(pluginId, pending)
+        if (reviewedVersion != null && (pending != reviewedVersion || target.manifestDigest != reviewedManifestDigest)) {
+            throw PackageException(PackageError.PERMISSION_REAUTHORIZATION_REQUIRED, "待审插件包已变化，请重新核对")
+        }
         val next = existing.copy(
             previousVersion = if (existing.activeVersion != pending) existing.activeVersion else existing.previousVersion,
             activeVersion = pending,
             pendingVersion = null,
             pendingPermissions = emptyList(),
             status = "ENABLED",
-            grantedPermissions = targetManifest.permissions.toList(),
+            grantedPermissions = target.manifest.permissions.toList(),
             updatedAtEpochMillis = nowEpochMillis()
         )
         store.saveInstallation(next)
@@ -248,12 +275,16 @@ class ExtensionPluginInstaller(
     private fun loadVerifiedStoredPackage(pluginId: String, version: String): VerifiedExtensionPackage {
         val bytes = store.readVersionManifestBytes(pluginId, version)
             ?: throw PackageException(PackageError.ROLLBACK_UNAVAILABLE, "目标插件版本不存在或已损坏：" + version)
-        return ExtensionPackageVerifier.verify(
+        val verified = ExtensionPackageVerifier.verify(
             bytes,
             store.readVersionArtifactMap(pluginId, version),
             keys,
             currentHostApi
         )
+        if (verified.manifest.pluginId != pluginId || verified.manifest.version.value != version) {
+            throw PackageException(PackageError.PACKAGE_ID_MISMATCH, "已保存清单的插件标识或版本不一致")
+        }
+        return verified
     }
 
     private fun extractUiSlotsJson(manifestBytes: ByteArray): String {

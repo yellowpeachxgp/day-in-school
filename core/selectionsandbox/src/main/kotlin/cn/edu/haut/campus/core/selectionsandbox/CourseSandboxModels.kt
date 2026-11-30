@@ -72,7 +72,8 @@ data class CourseSandboxInput(
     val constraints: SandboxConstraints = SandboxConstraints(),
     val locationResolver: SandboxLocationResolver = SandboxLocationResolver.RAW_ROOM_ONLY,
     val fixedOccupancy: List<FixedOccupancy> = emptyList(),
-    val fixedEvents: List<TimelineEvent> = emptyList()
+    val fixedEvents: List<TimelineEvent> = emptyList(),
+    val catalogAvailable: Boolean = true
 ) {
     init {
         require(termId.isNotBlank()) { "选课沙盘必须绑定学期" }
@@ -188,7 +189,8 @@ data class CourseSandboxScenario(
                 courseName = selection.courseName,
                 teachingClassId = selection.teachingClassId,
                 action = SelectionAction.ENROLL,
-                slots = selection.slots
+                slots = selection.slots,
+                slotsAreSnapshot = true
             )
         }
         return SelectionDraft(

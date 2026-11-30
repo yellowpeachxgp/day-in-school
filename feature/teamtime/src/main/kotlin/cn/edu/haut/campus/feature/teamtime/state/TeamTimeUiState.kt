@@ -25,6 +25,7 @@ data class TeamTimeGroupUi(
     val typeLabel: String,
     val memberCount: Int,
     val roleLabel: String,
+    val type: String = "study",
 )
 
 @Immutable
@@ -65,6 +66,15 @@ data class TeamTimePollUi(
     val deadlineLabel: String,
     val options: List<TeamTimePollOptionUi>,
     val confirmedEventId: String?,
+    val lastConflictDetectedLabel: String? = null,
+)
+
+@Immutable
+data class TeamTimePollSummaryUi(
+    val pollId: String,
+    val title: String,
+    val statusLabel: String,
+    val hasConflict: Boolean,
 )
 
 /** 组队找时间不可变渲染快照；只包含聚合计数与个人本机对照，不包含他人原始忙闲块。 */
@@ -88,6 +98,9 @@ data class TeamTimeUiState(
     val working: Boolean = false,
     val errorMessage: String? = null,
     val notice: String? = null,
+    val polls: List<TeamTimePollSummaryUi> = emptyList(),
+    val hasMorePolls: Boolean = false,
+    val pollReadError: String? = null,
 ) {
     val selectedCandidateCount: Int get() = candidates.count { it.selected }
     val canCreatePoll: Boolean get() = selectedCandidateCount in 2..10 && pollTitleInput.isNotBlank() && !working

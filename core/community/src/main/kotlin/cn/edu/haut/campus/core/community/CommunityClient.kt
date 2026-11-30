@@ -27,6 +27,37 @@ class CommunityClient(
 ) {
     private val normalizedBaseUrl = validateAndNormalizeBaseUrl(baseUrl)
 
+    /** 群组管理固定登录身份，复用同一 Profile 的缓存、传输和权限开关。 */
+    fun groupMembership(
+        identity: CommunityCacheIdentity,
+        isCurrent: suspend () -> Boolean,
+    ): GroupMembershipPort = CommunityGroupMembership(
+        client = CommunityClient(
+            baseUrl = normalizedBaseUrl,
+            scope = scope,
+            sessionSnapshotProvider = {
+                if (isCurrent()) {
+                    sessionSnapshotProvider().takeIf { it.cacheIdentity == identity && isCurrent() }
+                        ?: CommunitySessionSnapshot(null, null)
+                } else {
+                    CommunitySessionSnapshot(null, null)
+                }
+            },
+            featureGate = featureGate,
+            cacheStore = cacheStore,
+            transport = object : CommunityTransport {
+                override suspend fun execute(request: CommunityHttpRequest): CommunityHttpResponse {
+                    if (!isCurrent()) throw kotlinx.coroutines.CancellationException("群组会话已结束")
+                    return transport.execute(request)
+                }
+            },
+            clock = clock,
+        ),
+        schoolId = scope.schoolId.value,
+        selfId = identity.cloudUserId,
+        isCurrent = isCurrent,
+    )
+
     /** 模块内部执行入口：外部调用方只能使用类型化 API 扩展，不能绕过请求类型校验注入任意 raw body。 */
     internal suspend fun execute(
         operation: CommunityOperation,

@@ -116,8 +116,8 @@ class AiNoticePromptFactory(
         return JsonValue.Obj(
             linkedMapOf(
                 "task" to JsonValue.Str("extract_notice_actions"),
-                "referenceDate" to JsonValue.Str(ctx.referenceDate.toString()),
-                "referenceWeekday" to JsonValue.Str(ctx.referenceDate.dayOfWeek.name),
+                "referenceDate" to (ctx.referenceDate?.let { JsonValue.Str(it.toString()) } ?: JsonValue.Null),
+                "referenceWeekday" to (ctx.referenceDate?.dayOfWeek?.let { JsonValue.Str(it.name) } ?: JsonValue.Null),
                 "timeZone" to JsonValue.Str(ctx.zone.id),
                 "term" to term,
                 "courses" to courses,

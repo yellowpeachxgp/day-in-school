@@ -44,6 +44,13 @@ class RuleNoticeParser(
 
     fun parseReport(input: ExtractedText, ctx: ParseContext): RuleParseReport {
         val dates = resolveDates(input, ctx)
+        val unanchored = dates.filter { it.status == DateResolutionStatus.MISSING_REFERENCE }
+        if (unanchored.isNotEmpty()) {
+            return RuleParseReport(emptyList(), listOf(ParseIssue(
+                ParseIssueKind.MISSING_REFERENCE_DATE, "原消息日期缺失，无法确定相对日期",
+                unanchored.mapNotNull { it.span }
+            )))
+        }
         val outcomes = rules.map { it.parse(input, ctx, dates) }
         val mergedActions = suppressCancellationCoveredByReschedule(outcomes.flatMap { it.actions })
         val validated = NoticeProposalValidator.validate(mergedActions, input, ctx)
@@ -55,7 +62,8 @@ class RuleNoticeParser(
         return if (dateResolver is ChineseRelativeDateResolver) {
             dateResolver.resolveAll(input.plainText, ctx.referenceDate, ctx.term)
         } else {
-            val single = dateResolver.resolve(input.plainText, ctx.referenceDate, ctx.term)
+            val reference = ctx.referenceDate ?: return emptyList()
+            val single = dateResolver.resolve(input.plainText, reference, ctx.term)
             if (single.span == null) emptyList() else listOf(single)
         }
     }
@@ -80,7 +88,8 @@ class RuleNoticeParser(
 /** 「原日期课程 调到/改到 目标日期」规则。目标时间、节次和教室只在同一目标句内明确出现时填入。 */
 object CourseRescheduleRule : InboxRule {
     override val id: String = "course-reschedule-v1"
-    private val markerPattern = Regex("""(调整到|调整至|改期至|延期至|改到|调到|移至)""")
+    private val markerPattern = Regex("""(调整到|调整至|改期至|延期至|改到|改至|调到|调至|移至)""")
+    private val timeRangeSeparator = Regex("""\s*(?:[-–—~～]|到|至)\s*(?:上午|中午|下午|晚上)?\s*""")
 
     override fun parse(input: ExtractedText, ctx: ParseContext, dates: List<DateResolution>): RuleOutcome {
         val issues = ArrayList<ParseIssue>()
@@ -168,8 +177,15 @@ object CourseRescheduleRule : InboxRule {
             val targetDate = target.date ?: return@forEach
             val sourceEvidence = source.span ?: return@forEach
             val targetEvidence = target.span ?: return@forEach
-            val targetAnchor = targetEvidence.startOffset
-            val time = NoticeTimeParser.findNearest(input, targetAnchor, targetStart, targetEnd)
+            val times = NoticeTimeParser.findAll(input, targetStart, targetEnd)
+            val time = times.firstOrNull()
+            val endTime = if (times.size == 2 && time != null) {
+                times[1].takeIf {
+                    it.time.isAfter(time.time) && timeRangeSeparator.matches(
+                        input.plainText.substring(time.span.endOffset, it.span.startOffset)
+                    )
+                }
+            } else null
             val period = NoticePeriodParser.find(input, targetStart, targetEnd)
             val room = roomInLookahead
             val sourceSpan = input.span(sourceEvidence.startOffset, sourceEvidence.endOffset)
@@ -179,6 +195,7 @@ object CourseRescheduleRule : InboxRule {
                 sourceSpan,
                 targetSpan,
                 time?.span,
+                endTime?.span,
                 period?.span,
                 room?.span
             ).distinct()
@@ -188,9 +205,11 @@ object CourseRescheduleRule : InboxRule {
                 change = OccurrenceChange.Reschedule(
                     targetDate = targetDate,
                     startTime = time?.time,
+                    endTime = endTime?.time,
                     startPeriod = period?.startPeriod,
                     endPeriod = period?.endPeriod,
-                    room = room?.room
+                    room = room?.room,
+                    clockRequiresSelection = times.size > 1 && endTime == null
                 ),
                 confidence = linkedMapOf(
                     "course" to mention.confidence,
@@ -424,7 +443,7 @@ object PersonalEventRule : InboxRule {
         )
         val room = NoticeRoomParser.find(input, sentenceBounds.first, sentenceBounds.second)
         val start = dateValue.atTime(time.time).atZone(ctx.zone).toInstant()
-        val title = titleNear(input, trigger.range.first, "活动安排")
+        val title = titleNear(input, trigger.range.first, dateResolution, "活动安排")
         val dateSpan = dateResolution.span?.let { input.span(it.startOffset, it.endOffset) }
         val triggerSpan = input.span(trigger.range.first, trigger.range.last + 1)
         val draft = PersonalEventDraft(
@@ -486,7 +505,7 @@ object TaskDeadlineRule : InboxRule {
         val time = selectTimeNear(input, trigger.range.first)
         val clock = time?.time ?: LocalTime.of(23, 59)
         val due = dateValue.atTime(clock).atZone(ctx.zone).toInstant()
-        val title = titleNear(input, trigger.range.first, "待提交事项")
+        val title = titleNear(input, trigger.range.first, dateResolution, "待提交事项")
         val triggerSpan = input.span(trigger.range.first, trigger.range.last + 1)
         val dateSpan = dateResolution.span?.let { input.span(it.startOffset, it.endOffset) }
         return RuleOutcome(
@@ -568,9 +587,14 @@ private fun distanceToAnchor(span: TextSpan, anchor: Int): Int = when {
     else -> 0
 }
 
-private fun titleNear(input: ExtractedText, offset: Int, fallback: String): String {
+private fun titleNear(input: ExtractedText, offset: Int, date: DateResolution, fallback: String): String {
     val row = input.lines.firstOrNull { offset >= it.startOffset && offset <= it.endOffset }
-    val raw = row?.text ?: input.plainText
+    val dateStart = date.span?.startOffset
+    val raw = if (row != null && dateStart != null && dateStart in (offset + 1)..row.endOffset) {
+        row.text.take(dateStart - row.startOffset)
+    } else {
+        row?.text ?: input.plainText
+    }
     var title = raw
         .replace(Regex("""^\s*(?:【[^】]{0,24}】)?\s*(?:紧急)?通知\s*[：:]?\s*"""), "")
         .replace(Regex("""^关于"""), "")

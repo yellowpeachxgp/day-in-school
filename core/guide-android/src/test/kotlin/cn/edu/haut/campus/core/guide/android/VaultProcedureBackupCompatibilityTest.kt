@@ -51,7 +51,7 @@ class VaultProcedureBackupCompatibilityTest {
     private val itemId = "medical-expense-reimbursement"
 
     @Test
-    fun newFullBackupRestoresOnV14WithLegacyReaderAndKeepsBranchMaterialsForNewReader() = runBlocking {
+    fun newFullBackupPreservesLegacyGuideReaderAndKeepsBranchMaterialsForNewReader() = runBlocking {
         withProcedureTestDatabase { source ->
             withProcedureTestDatabase { destination ->
                 val pack = EmbeddedHautProcedurePack.load(RuntimeEnvironment.getApplication(), LocalDate.of(2026, 11, 29))
@@ -94,7 +94,7 @@ class VaultProcedureBackupCompatibilityTest {
     }
 
     @Test
-    fun syntheticV14BackupRestoresIntoNewStoreAndRejectsOtherProfile() = runBlocking {
+    fun legacyGuideRowsRestoreIntoNewStoreAndRejectOtherProfile() = runBlocking {
         withProcedureTestDatabase { source ->
             withProcedureTestDatabase { destination ->
                 val legacy = snapshot()
@@ -220,7 +220,7 @@ class VaultProcedureBackupCompatibilityTest {
             val phrase = testPhrase()
             try {
                 val manifest = service.export(scope, BackupSelection.ALL, phrase, out)
-                assertEquals(14, manifest.schemaVersion)
+                assertEquals(database.openHelper.readableDatabase.version, manifest.schemaVersion)
                 assertEquals("dis-backup/v1", manifest.format)
                 assertEquals(expectedBlobRows, manifest.tables.single { it.table == "blob_store" }.rowCount)
                 out.toByteArray()
@@ -230,7 +230,7 @@ class VaultProcedureBackupCompatibilityTest {
         }
 
     private suspend fun restore(database: HautDatabase, archive: ByteArray, mode: RestoreMode = RestoreMode.REPLACE) {
-        // 旧端使用的恢复入口与 Room v14 表目录保持原样。
+        // 经正式恢复入口导入后，再以旧版 Guide v1 读法复核语义。冻结 v14 输入另由 Vault 测试覆盖。
         withBackupService(database) { service ->
             val phrase = testPhrase()
             val preview = try {
@@ -239,7 +239,7 @@ class VaultProcedureBackupCompatibilityTest {
                 phrase.fill('\u0000')
             }
             try {
-                assertEquals(14, preview.manifest.schemaVersion)
+                assertEquals(database.openHelper.readableDatabase.version, preview.manifest.schemaVersion)
                 assertTrue(service.restore(preview, mode, emptyMap()).insertedRows > 0)
             } finally {
                 preview.discardSensitiveMaterial()

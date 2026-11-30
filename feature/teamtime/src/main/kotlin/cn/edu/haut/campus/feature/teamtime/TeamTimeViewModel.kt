@@ -6,12 +6,15 @@ import androidx.lifecycle.viewModelScope
 import cn.edu.haut.campus.core.community.CommunityError
 import cn.edu.haut.campus.core.community.CommunityErrorKind
 import cn.edu.haut.campus.core.community.CommunityResult
+import cn.edu.haut.campus.core.community.GroupMemberRoster
+import cn.edu.haut.campus.core.community.GroupMembershipPort
 import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.core.timeline.BusyBlock
 import cn.edu.haut.campus.core.timeline.TimeWindow
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeCandidateUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeGroupUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimePollOptionUi
+import cn.edu.haut.campus.feature.teamtime.state.TeamTimePollSummaryUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimePollUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeShareUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeStatus
@@ -49,6 +52,9 @@ class TeamTimeViewModel(
     private var members: List<TeamTimeMember> = emptyList()
     private var candidateDomain: List<TeamTimeCandidate> = emptyList()
     private var pollDomain: TeamTimePoll? = null
+    private var pollSummaries: List<TeamTimePollSummary> = emptyList()
+    private var nextPollCursor: String? = null
+    private var pollReadError: String? = null
     private var personalBusyBlocks: List<BusyBlock> = emptyList()
     private var shareSummary: TeamTimeShareSummary? = null
     private var selfAvailabilityStatus: TeamTimeAvailabilityStatus? = null
@@ -109,24 +115,94 @@ class TeamTimeViewModel(
                 it.copy(pollTitleInput = action.value.take(120), errorMessage = null)
             }
             TeamTimeUiAction.CreatePollClicked -> createPoll()
+            TeamTimeUiAction.RefreshPollsClicked -> refreshPolls()
+            TeamTimeUiAction.MorePollsClicked -> nextPollCursor?.let { refreshPolls(it) }
+            is TeamTimeUiAction.PollSelected -> selectPoll(action.pollId)
             is TeamTimeUiAction.VoteClicked -> vote(action.optionId)
             is TeamTimeUiAction.ConfirmClicked -> confirm(action.optionId)
         }
     }
 
-    private fun refresh() {
+    internal suspend fun membershipPort(): GroupMembershipPort? = try {
+        repository().groupMembership
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    internal fun onGroupJoined(groupId: String) {
+        clearSelectedGroup(groupId)
+        refresh("已加入群组")
+    }
+
+    internal fun onGroupLeft(groupId: String) {
+        if (mutableState.value.selectedGroupId != groupId) return
+        groups = groups.filterNot { it.groupId == groupId }
+        clearSelectedGroup(null)
+        mutableState.update { it.copy(groups = groups.map(::toGroupUi)) }
+        refresh("已退出群组，云端已撤回本组忙闲共享")
+    }
+
+    internal fun onGroupRosterChanged(groupId: String, roster: GroupMemberRoster?) {
+        if (mutableState.value.selectedGroupId != groupId) return
+        val role = roster?.ownRole
+        if (roster == null || role == null) {
+            members = emptyList()
+            refresh("群组变更已确认，正在重新加载成员")
+            return
+        }
+        groups = groups.map {
+            if (it.groupId == groupId) it.copy(myRole = role.name, memberCount = roster.members.size) else it
+        }
+        val roles = roster.members.associate { it.memberId to it.role }
+        members = members.mapNotNull { member ->
+            roles[member.memberId]?.let { member.copy(role = it.name) }
+        }
+        publishContent(
+            status = mutableState.value.status,
+            selectedGroupId = groupId,
+            notice = "已更新群组成员",
+            clearCandidates = true,
+        )
+    }
+
+    private fun clearSelectedGroup(groupId: String?) {
+        actionJob?.cancel()
+        members = emptyList()
+        candidateDomain = emptyList()
+        clearPolls()
+        shareSummary = null
+        selfAvailabilityStatus = null
+        mutableState.update {
+            it.copy(
+                selectedGroupId = groupId,
+                share = TeamTimeShareUi(),
+                activeMemberCount = 0,
+                sharingMemberCount = 0,
+                minAttendees = 1,
+                candidates = emptyList(),
+                pollTitleInput = "",
+            )
+        }
+    }
+
+    private fun refresh(groupNotice: String? = null) {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
-            mutableState.update { it.copy(status = TeamTimeStatus.LOADING, working = true, errorMessage = null, notice = null) }
+            mutableState.update { it.copy(status = TeamTimeStatus.LOADING, working = true, errorMessage = null, notice = groupNotice) }
             try {
                 val repository = repository()
-                cloudUserId = repository.currentCloudUserId()
+                val activeCloudUserId = repository.currentCloudUserId()
+                if (cloudUserId != null && cloudUserId != activeCloudUserId) clearSelectedGroup(null)
+                cloudUserId = activeCloudUserId
                 when (val groupsResult = repository.listGroups()) {
                     is CommunityResult.Success -> {
                         groups = groupsResult.value.filter { it.status == "ACTIVE" }
                         val selected = mutableState.value.selectedGroupId
                             ?.takeIf { id -> groups.any { it.groupId == id } }
                             ?: groups.firstOrNull()?.groupId
+                        if (selected != mutableState.value.selectedGroupId) clearSelectedGroup(selected)
                         members = emptyList()
                         candidateDomain = emptyList()
                         shareSummary = null
@@ -135,8 +211,16 @@ class TeamTimeViewModel(
                         var degradedMessage: String? = null
                         if (selected != null) {
                             when (val membersResult = repository.listMembers(selected)) {
-                                is CommunityResult.Success -> members = membersResult.value
+                                is CommunityResult.Success -> {
+                                    members = membersResult.value
+                                    if (groupsResult.staleness == Staleness.FRESH) {
+                                        loadPolls(repository, selected)
+                                    } else {
+                                        clearPolls()
+                                    }
+                                }
                                 else -> {
+                                    clearPolls()
                                     degraded = true
                                     degradedMessage = resultMessage(membersResult, "成员状态不可用")
                                 }
@@ -162,11 +246,14 @@ class TeamTimeViewModel(
                             status = baseStatus,
                             selectedGroupId = selected,
                             errorMessage = degradedMessage,
-                            notice = if (groupsResult.staleness == Staleness.STALE) "群组列表来自本地快照，成员与忙闲仍需在线核验" else null,
+                            notice = groupNotice ?: if (groupsResult.staleness == Staleness.STALE) "群组列表来自本地快照，成员与忙闲仍需在线核验" else null,
                             clearCandidates = true,
                         )
                     }
-                    else -> applyCloudFailure(groupsResult, "群组列表加载失败")
+                    else -> {
+                        clearPolls()
+                        applyCloudFailure(groupsResult, "群组列表加载失败")
+                    }
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -183,35 +270,24 @@ class TeamTimeViewModel(
     }
 
     private fun selectGroup(groupId: String) {
-        if (groupId == mutableState.value.selectedGroupId) return
-        mutableState.update { it.copy(selectedGroupId = groupId, candidates = emptyList(), errorMessage = null) }
-        candidateDomain = emptyList()
-        pollDomain = null
-        shareSummary = null
-        selfAvailabilityStatus = null
-        actionJob?.cancel()
-        actionJob = viewModelScope.launch {
-            try {
-                val repository = repository()
-                when (val result = repository.listMembers(groupId)) {
-                    is CommunityResult.Success -> {
-                        members = result.value
-                        publishContent(status = if (groups.isEmpty()) TeamTimeStatus.EMPTY else TeamTimeStatus.CONTENT, selectedGroupId = groupId, clearCandidates = true)
-                    }
-                    else -> {
-                        members = emptyList()
-                        publishContent(
-                            status = TeamTimeStatus.PARTIAL,
-                            selectedGroupId = groupId,
-                            errorMessage = resultMessage(result, "成员状态加载失败"),
-                            clearCandidates = true,
-                        )
-                    }
+        if (mutableState.value.working || groupId == mutableState.value.selectedGroupId || groups.none { it.groupId == groupId }) return
+        clearSelectedGroup(groupId)
+        runCloudAction {
+            val repository = repository()
+            when (val result = repository.listMembers(groupId)) {
+                is CommunityResult.Success -> {
+                    members = result.value
+                    loadPolls(repository, groupId)
+                    publishContent(status = TeamTimeStatus.CONTENT, selectedGroupId = groupId, clearCandidates = true)
                 }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                mutableState.update { it.copy(status = TeamTimeStatus.ERROR_RETRYABLE, errorMessage = error.message, working = false) }
+                else -> {
+                    publishContent(
+                        status = TeamTimeStatus.PARTIAL,
+                        selectedGroupId = groupId,
+                        errorMessage = resultMessage(result, "成员状态加载失败"),
+                        clearCandidates = true,
+                    )
+                }
             }
         }
     }
@@ -227,6 +303,7 @@ class TeamTimeViewModel(
             val repository = repository()
             when (val result = repository.createGroup(name, type)) {
                 is CommunityResult.Success -> {
+                    clearPolls()
                     mutableState.update { it.copy(groupNameInput = "", selectedGroupId = result.value.groupId) }
                     refresh()
                 }
@@ -352,7 +429,7 @@ class TeamTimeViewModel(
             val deadline = votingDeadlineFor(selectedCandidates)
             when (val result = repository.createPoll(groupId, title, selectedCandidates, deadline)) {
                 is CommunityResult.Success -> {
-                    pollDomain = result.value
+                    updatePoll(result.value)
                     publishContent(
                         status = TeamTimeStatus.CONTENT,
                         selectedGroupId = groupId,
@@ -370,7 +447,7 @@ class TeamTimeViewModel(
             val repository = repository()
             when (val result = repository.vote(pollId, optionId)) {
                 is CommunityResult.Success -> {
-                    pollDomain = result.value
+                    updatePoll(result.value)
                     publishContent(status = TeamTimeStatus.CONTENT, notice = "投票已更新")
                 }
                 else -> applyCloudFailure(result, "投票失败")
@@ -384,7 +461,7 @@ class TeamTimeViewModel(
             val repository = repository()
             when (val result = repository.confirm(pollId, optionId)) {
                 is CommunityResult.Success -> {
-                    pollDomain = result.value.poll
+                    updatePoll(result.value.poll)
                     val timelineError = result.value.timelineWriteError
                     publishContent(
                         status = if (timelineError == null) TeamTimeStatus.CONTENT else TeamTimeStatus.PARTIAL,
@@ -399,6 +476,82 @@ class TeamTimeViewModel(
                 else -> applyCloudFailure(result, "确认投票失败")
             }
         }
+    }
+
+    private fun refreshPolls(cursor: String? = null) {
+        val groupId = mutableState.value.selectedGroupId ?: return
+        runCloudAction {
+            loadPolls(repository(), groupId, cursor)
+            publishContent(status = mutableState.value.status)
+        }
+    }
+
+    private fun selectPoll(pollId: String) {
+        val groupId = mutableState.value.selectedGroupId ?: return
+        if (pollSummaries.none { it.pollId == pollId }) return
+        runCloudAction {
+            loadPollDetail(repository(), groupId, pollId)
+            publishContent(status = mutableState.value.status)
+        }
+    }
+
+    private suspend fun loadPolls(repository: TeamTimeRepository, groupId: String, cursor: String? = null) {
+        when (val result = repository.listPolls(groupId, cursor)) {
+            is CommunityResult.Success -> {
+                val previous = if (cursor == null) emptyList() else pollSummaries
+                pollSummaries = (previous + result.value.polls).distinctBy { it.pollId }
+                nextPollCursor = result.value.nextCursor
+                pollReadError = null
+                if (cursor == null) {
+                    pollDomain = pollDomain?.takeIf { it.groupId == groupId }
+                    pollDomain?.let { loadPollDetail(repository, groupId, it.pollId) }
+                }
+            }
+            else -> {
+                clearPolls()
+                pollReadError = pollReadMessage(result)
+            }
+        }
+    }
+
+    private suspend fun loadPollDetail(repository: TeamTimeRepository, groupId: String, pollId: String) {
+        when (val result = repository.getPoll(groupId, pollId)) {
+            is CommunityResult.Success -> updatePoll(result.value)
+            else -> {
+                if (pollAccessLost(result)) clearPolls()
+                pollDomain = null
+                pollReadError = pollReadMessage(result)
+            }
+        }
+    }
+
+    private fun updatePoll(poll: TeamTimePoll) {
+        pollDomain = poll
+        val summary = poll.summary()
+        pollSummaries = if (pollSummaries.any { it.pollId == summary.pollId }) {
+            pollSummaries.map { if (it.pollId == summary.pollId) summary else it }
+        } else {
+            listOf(summary) + pollSummaries
+        }
+        pollReadError = null
+    }
+
+    private fun clearPolls() {
+        pollDomain = null
+        pollSummaries = emptyList()
+        nextPollCursor = null
+        pollReadError = null
+        mutableState.update { it.copy(poll = null, polls = emptyList(), hasMorePolls = false, pollReadError = null) }
+    }
+
+    private fun pollAccessLost(result: CommunityResult<*>): Boolean =
+        result == CommunityResult.AuthenticationRequired ||
+            (result is CommunityResult.Failure && result.error.statusCode in setOf(403, 404))
+
+    private fun pollReadMessage(result: CommunityResult<*>): String = when {
+        result == CommunityResult.AuthenticationRequired -> "请登录校园云后刷新投票"
+        pollAccessLost(result) -> "当前无法查看投票，请核对群组成员权限"
+        else -> "暂时无法读取投票，请重试"
     }
 
     private fun runCloudAction(block: suspend () -> Unit) {
@@ -488,11 +641,10 @@ class TeamTimeViewModel(
             expiresLabel = summary?.expiresAt?.let { formatInstant(it, repositoryZone) },
         )
         mutableState.update { state ->
-            val selected = selectedGroupId ?: state.selectedGroupId
             state.copy(
                 status = status,
                 groups = groups.map(::toGroupUi),
-                selectedGroupId = selected,
+                selectedGroupId = selectedGroupId,
                 minAttendees = state.minAttendees.coerceIn(1, (activeMembers.size.takeIf { it > 0 } ?: 1)),
                 activeMemberCount = activeMembers.size,
                 sharingMemberCount = sharingCount,
@@ -502,7 +654,12 @@ class TeamTimeViewModel(
                 candidates = candidateDomain.map { candidate ->
                     toCandidateUi(candidate, repositoryZone, state.candidates.firstOrNull { it.key == candidate.key }?.selected == true)
                 },
-                poll = pollDomain?.let { toPollUi(it, repositoryZone) },
+                poll = pollDomain?.takeIf { it.groupId == selectedGroupId }?.let { toPollUi(it, repositoryZone) },
+                polls = pollSummaries.map { poll ->
+                    TeamTimePollSummaryUi(poll.pollId, poll.title, poll.status.label(), poll.lastConflictDetectedAt != null)
+                },
+                hasMorePolls = nextPollCursor != null,
+                pollReadError = pollReadError,
                 working = false,
                 errorMessage = errorMessage,
                 notice = notice,
@@ -521,6 +678,7 @@ class TeamTimeViewModel(
             else -> group.type
         },
         memberCount = group.memberCount,
+        type = group.type,
         roleLabel = when (group.myRole) {
             "OWNER" -> "群主"
             "ADMIN" -> "管理员"
@@ -545,11 +703,7 @@ class TeamTimeViewModel(
         pollId = poll.pollId,
         title = poll.title,
         status = poll.status,
-        statusLabel = when (poll.status) {
-            TeamTimePollStatus.OPEN -> "投票中"
-            TeamTimePollStatus.CLOSED -> "已截止待确认"
-            TeamTimePollStatus.CONFIRMED -> "已确认"
-        },
+        statusLabel = poll.status.label(),
         deadlineLabel = "截止 " + formatInstant(poll.votingDeadlineAt, zone),
         options = poll.options.map { option ->
             TeamTimePollOptionUi(
@@ -561,9 +715,17 @@ class TeamTimeViewModel(
             )
         },
         confirmedEventId = poll.confirmedEventId,
+        lastConflictDetectedLabel = poll.lastConflictDetectedAt?.let { conflictTimeFormatter.withZone(zone).format(it) },
     )
 
+    private fun TeamTimePollStatus.label(): String = when (this) {
+        TeamTimePollStatus.OPEN -> "投票中"
+        TeamTimePollStatus.CLOSED -> "已截止待确认"
+        TeamTimePollStatus.CONFIRMED -> "已确认"
+    }
+
     private fun applyCloudFailure(result: CommunityResult<*>, prefix: String) {
+        if (pollAccessLost(result)) clearPolls()
         val status = when (result) {
             CommunityResult.AuthenticationRequired -> TeamTimeStatus.NEEDS_LOGIN
             CommunityResult.NotEnabled -> TeamTimeStatus.UNSUPPORTED
@@ -641,6 +803,7 @@ class TeamTimeViewModel(
     companion object {
         private val dateTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
         private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        private val conflictTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
         fun factory(
             repositoryFactory: suspend () -> TeamTimeRepository,
