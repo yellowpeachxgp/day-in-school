@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.facilityradar
 import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationManager
+import android.os.Looper
 import androidx.work.ListenableWorker
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -17,9 +18,13 @@ import cn.edu.haut.campus.core.facility.FacilityTimerReminder
 import cn.edu.haut.campus.core.facility.FacilityTimerStatus
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import java.time.Clock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -83,8 +88,10 @@ class FacilityTimerRecoveryWorkerTest {
         assertEquals(FacilityTimerReminder.PUBLISHING, saved().single().reminder)
 
         recreateRuntime()
-        checkNotNull(WorkManagerTestInitHelper.getTestDriver(app)).setInitialDelayMet(scheduled.id)
-        val completed = withTimeout(10_000) { manager.getWorkInfoByIdFlow(scheduled.id).first { it?.state?.isFinished == true } }
+        val completed = completeWhileAdvancingMainLooper {
+            checkNotNull(WorkManagerTestInitHelper.getTestDriver(app)).setInitialDelayMet(scheduled.id)
+            manager.getWorkInfoByIdFlow(scheduled.id).first { it?.state?.isFinished == true }
+        }
         assertEquals(WorkInfo.State.SUCCEEDED, completed?.state)
         assertEquals(FacilityTimerReminder.PUBLISHED, saved().single().reminder)
         val delivered = notices.activeNotifications.single()
@@ -125,7 +132,7 @@ class FacilityTimerRecoveryWorkerTest {
 
         val sessions = AccountSessionCoordinator.getInstance(app)
         val other = sessions.createOfflineProfile(SchoolDirectory.hautProfile(), "合成备用档案")
-        val active = sessions.switchProfile(other.id)
+        val active = completeWhileAdvancingMainLooper { sessions.switchProfile(other.id) }
         assertNotEquals(owner.profileId, active.profileId)
         assertEquals(WorkInfo.State.CANCELLED, finishedState(switchedWork))
         assertEquals(ListenableWorker.Result.success(), worker(switchedWake).doWork())
@@ -182,6 +189,17 @@ class FacilityTimerRecoveryWorkerTest {
 
     private suspend fun finishedState(work: WorkInfo): WorkInfo.State? = withTimeout(10_000) {
         manager.getWorkInfoByIdFlow(work.id).first { it?.state?.isFinished == true }?.state
+    }
+
+    private suspend fun <T> completeWhileAdvancingMainLooper(action: suspend () -> T): T = coroutineScope {
+        val result = async(Dispatchers.IO) { action() }
+        withTimeout(10_000) {
+            while (!result.isCompleted) {
+                shadowOf(Looper.getMainLooper()).idle()
+                yield()
+            }
+            result.await()
+        }
     }
 
     private fun worker(wake: FacilityTimerAlarm): FacilityTimerRecoveryWorker =
