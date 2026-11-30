@@ -25,6 +25,7 @@ data class TeamTimeGroupUi(
     val typeLabel: String,
     val memberCount: Int,
     val roleLabel: String,
+    val type: String = "study",
 )
 
 @Immutable

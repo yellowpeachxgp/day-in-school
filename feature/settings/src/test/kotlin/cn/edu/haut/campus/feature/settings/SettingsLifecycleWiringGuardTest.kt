@@ -109,7 +109,10 @@ class SettingsLifecycleWiringGuardTest {
     @Test
     fun everyRouteUsesCompositionScopedOwnerAndNeverBareViewModel() {
         val routes = routeFiles()
-        assertEquals("W0-06c+W1-04+W2-06 当前 18 组 Route 都必须纳入扫描", 18, routes.size)
+        assertEquals("含 W5-02 内容包在内的 19 组 Route 都必须纳入扫描", 19, routes.size)
+        val contentPackRoute = routes.single { it.name == "ContentPackCatalogRoute.kt" }.readText()
+        assertTrue("内容包路由必须按本地档案与云身份世代隔离组合状态",
+            contentPackRoute.contains("key(active.profileId, active.generation, epoch, trustedPublishers)"))
 
         for (file in routes) {
             val relative = file.relativeTo(repoRoot).invariantSeparatorsPath

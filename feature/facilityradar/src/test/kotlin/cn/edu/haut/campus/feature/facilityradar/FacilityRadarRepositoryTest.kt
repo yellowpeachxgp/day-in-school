@@ -90,7 +90,7 @@ class FacilityRadarRepositoryTest {
             localStores = memoryStores(),
             scope = scope,
             zone = ZoneOffset.UTC,
-            clock = Clock.fixed(Instant.parse("2026-11-28T12:00:00Z"), ZoneOffset.UTC),
+            timerSync = { edit -> FacilityTimerSnapshot(edit?.invoke(emptyList()).orEmpty(), FacilityReminderAvailability.READY) },
         )
     }
 

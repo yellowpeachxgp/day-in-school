@@ -5,11 +5,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.reminder.ReminderPermissions
+import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiAction
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiEffect
 import cn.edu.haut.campus.feature.facilityradar.ui.FacilityRadarScreen
+import java.time.Clock
 
 /** 设施雷达装配边界：组合 owner、当前 Profile runtime、ViewModel 与一次性 Effect。 */
 @Composable
@@ -20,17 +25,29 @@ fun FacilityRadarRoute(
 ) {
     val context = LocalContext.current.applicationContext
     val sessionKey = facilityRadarSessionKey(activeSession.profileId, activeSession.generation)
-    val viewModelStoreOwner = rememberFacilityRadarViewModelStoreOwner(sessionKey)
-    val factory = remember(context, activeSession.profileId, activeSession.generation) {
-        FacilityRadarViewModel.factory(
-            repositoryFactory = {
-                createCommunityFacilityRadarRepository(
-                    context = context,
-                    activeSession = activeSession,
-                )
-            },
-        )
+    val repositoryFactory = remember(context, sessionKey) {
+        suspend { createCommunityFacilityRadarRepository(context, activeSession) }
     }
+    FacilityRadarRoute(
+        sessionKey = sessionKey,
+        repositoryFactory = repositoryFactory,
+        onBack = onBack,
+        onNavigateToCloudLogin = onNavigateToCloudLogin,
+        onOpenNotificationSettings = { context.startActivity(ReminderPermissions.buildNotificationSettingsIntent(context)) },
+    )
+}
+
+@Composable
+internal fun FacilityRadarRoute(
+    sessionKey: String,
+    repositoryFactory: suspend () -> FacilityRadarRepository,
+    onBack: () -> Unit,
+    onNavigateToCloudLogin: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    clock: Clock = Clock.systemUTC(),
+) {
+    val viewModelStoreOwner = rememberFacilityRadarViewModelStoreOwner(sessionKey)
+    val factory = remember(repositoryFactory, clock) { FacilityRadarViewModel.factory(repositoryFactory, clock) }
     val viewModel: FacilityRadarViewModel = viewModel(
         viewModelStoreOwner = viewModelStoreOwner,
         key = sessionKey,
@@ -38,11 +55,15 @@ fun FacilityRadarRoute(
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.dispatch(FacilityRadarUiAction.TimersResumed)
+    }
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
             when (effect) {
                 FacilityRadarUiEffect.NavigateBack -> onBack()
                 FacilityRadarUiEffect.NavigateToCloudLogin -> onNavigateToCloudLogin()
+                FacilityRadarUiEffect.OpenTimerNotificationSettings -> onOpenNotificationSettings()
             }
         }
     }

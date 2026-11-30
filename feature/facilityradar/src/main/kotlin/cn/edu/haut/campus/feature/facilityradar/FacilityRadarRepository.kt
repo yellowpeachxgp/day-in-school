@@ -26,19 +26,15 @@ import cn.edu.haut.campus.core.facility.FacilityReportKind
 import cn.edu.haut.campus.core.facility.FacilityStatusMetric
 import cn.edu.haut.campus.core.facility.FacilityStatusSubscription
 import cn.edu.haut.campus.core.facility.FacilityTimer
-import cn.edu.haut.campus.core.facility.FacilityTimerKind
-import cn.edu.haut.campus.core.facility.FacilityTimerStatus
 import cn.edu.haut.campus.core.model.DataProvenance
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SnapshotCompleteness
 import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.model.json.Digests
-import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
-import java.util.UUID
 
 /** 状态查询结果显式区分「云端返回的未知」与「云端未返回/未登记导致客户端不可核验」。 */
 data class FacilityStatusQueryResult(
@@ -74,8 +70,7 @@ interface FacilityRadarRepository {
 
     suspend fun favorites(): Set<String>
     suspend fun writeFavorites(favorites: Set<String>)
-    suspend fun timers(): List<FacilityTimer>
-    suspend fun writeTimers(timers: List<FacilityTimer>)
+    suspend fun syncTimers(edit: ((List<FacilityTimer>) -> List<FacilityTimer>)? = null): FacilityTimerSnapshot
 }
 
 private data class FacilityContractPage<T>(
@@ -96,13 +91,13 @@ private data class FacilityCollectedPage<T>(
 )
 
 /** W4-05 contract client + W1-07 Campus Graph 投影 + Profile 私有文件存储的生产适配器。 */
-class CommunityFacilityRadarRepository(
+class CommunityFacilityRadarRepository internal constructor(
     private val client: CommunityClient,
     private val catalog: List<FacilityCatalogEntry>,
     private val localStores: FacilityLocalStores,
     override val scope: SchoolAccountScope,
     override val zone: ZoneId,
-    private val clock: Clock = Clock.systemUTC(),
+    private val timerSync: suspend (((List<FacilityTimer>) -> List<FacilityTimer>)?) -> FacilityTimerSnapshot,
     private val idempotencyKeyFactory: (String) -> String = { fingerprint -> "fr-" + Digests.sha256Hex(fingerprint).take(40) },
 ) : FacilityRadarRepository {
     override suspend fun catalogEntries(): List<FacilityCatalogEntry> = catalog
@@ -283,25 +278,8 @@ class CommunityFacilityRadarRepository(
 
     override suspend fun favorites(): Set<String> = localStores.favorites.read()
     override suspend fun writeFavorites(favorites: Set<String>) = localStores.favorites.write(favorites)
-    override suspend fun timers(): List<FacilityTimer> = localStores.timers.read()
-    override suspend fun writeTimers(timers: List<FacilityTimer>) = localStores.timers.write(timers)
-
-    suspend fun startTimer(placeRef: String, facilityName: String, kind: FacilityTimerKind, durationMinutes: Int): List<FacilityTimer> {
-        val now = clock.millis()
-        val timer = FacilityTimer(
-            timerId = UUID.randomUUID().toString(),
-            placeRef = placeRef,
-            facilityName = facilityName,
-            kind = kind,
-            durationMinutes = durationMinutes,
-            startedAtEpochMs = now,
-            dueAtEpochMs = now + durationMinutes * 60_000L,
-            status = FacilityTimerStatus.ACTIVE,
-        )
-        val updated = (timers().filter { it.status == FacilityTimerStatus.ACTIVE } + timer).takeLast(100)
-        writeTimers(updated)
-        return updated
-    }
+    override suspend fun syncTimers(edit: ((List<FacilityTimer>) -> List<FacilityTimer>)?): FacilityTimerSnapshot =
+        timerSync(edit)
 
     private suspend fun <T> collectPages(
         fetch: suspend (String?) -> CommunityResult<FacilityContractPage<T>>,

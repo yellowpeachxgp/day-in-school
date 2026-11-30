@@ -326,6 +326,9 @@ enum class FacilityTimerStatus(val wireName: String) {
     }
 }
 
+/** 投递前记为 PUBLISHING，系统接受或有系统回执后才记为 PUBLISHED。 */
+enum class FacilityTimerReminder { NONE, PENDING, PUBLISHING, PUBLISHED }
+
 /** 用户手动启动的设施使用计时；它绝不是设备剩余运行时间或排队预测。 */
 data class FacilityTimer(
     val timerId: String,
@@ -338,6 +341,7 @@ data class FacilityTimer(
     val status: FacilityTimerStatus,
     val completedAtEpochMs: Long? = null,
     val cancelledAtEpochMs: Long? = null,
+    val reminder: FacilityTimerReminder = FacilityTimerReminder.NONE,
 ) {
     init {
         require(timerId.isNotBlank()) { "timerId 不能为空" }

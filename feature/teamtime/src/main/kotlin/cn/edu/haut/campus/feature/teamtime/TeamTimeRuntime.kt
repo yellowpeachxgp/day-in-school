@@ -112,6 +112,13 @@ internal suspend fun createCommunityTeamTimeRepository(
         scope = scope,
         zone = repository.timeZone,
         clock = clock,
+        groupMembership = initialIdentity?.let { initial ->
+            communityAssembly.client.groupMembership(
+                CommunityCacheIdentity(initial.cloudUserId, initial.generation),
+            ) {
+                repository.sessionGeneration == activeSession.generation && identityPort.snapshot() == initial
+            }
+        },
     )
 }
 

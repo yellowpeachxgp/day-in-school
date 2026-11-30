@@ -337,9 +337,10 @@ interface CampusDao {
         AutomationDedupeEntity::class,
         AutomationActionCheckpointEntity::class,
         InboxItemEntity::class,
-        InboxProposalEntity::class
+        InboxProposalEntity::class,
+        InstalledContentPackEntity::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = true
 )
 abstract class HautDatabase : RoomDatabase() {
@@ -350,4 +351,5 @@ abstract class HautDatabase : RoomDatabase() {
     abstract fun vaultDao(): VaultDao
     abstract fun automationDao(): AutomationDao
     abstract fun inboxDao(): InboxDao
+    abstract fun installedContentPackDao(): InstalledContentPackDao
 }

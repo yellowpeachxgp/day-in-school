@@ -19,6 +19,7 @@ import cn.edu.haut.campus.core.community.ConfirmGroupPollRequest
 import cn.edu.haut.campus.core.community.CreateGroupPollRequest
 import cn.edu.haut.campus.core.community.CreateGroupRequest
 import cn.edu.haut.campus.core.community.GroupAvailabilityQueryRequest
+import cn.edu.haut.campus.core.community.GroupMembershipPort
 import cn.edu.haut.campus.core.community.GroupPollOptionInput
 import cn.edu.haut.campus.core.community.ReplaceGroupAvailabilityRequest
 import cn.edu.haut.campus.core.community.UpsertGroupPollVoteRequest
@@ -50,6 +51,7 @@ import kotlinx.coroutines.CancellationException
 interface TeamTimeRepository {
     val scope: SchoolAccountScope
     val zone: ZoneId
+    val groupMembership: GroupMembershipPort? get() = null
 
     suspend fun currentCloudUserId(): String?
     suspend fun listGroups(): CommunityResult<List<TeamTimeGroup>>
@@ -88,6 +90,7 @@ class CommunityTeamTimeRepository(
     private val idempotencyKeyFactory: (String) -> String = { fingerprint ->
         "tt-" + Digests.sha256Hex(fingerprint).take(40)
     },
+    override val groupMembership: GroupMembershipPort? = null,
 ) : TeamTimeRepository {
     override suspend fun currentCloudUserId(): String? = cloudUserIdProvider()
 
