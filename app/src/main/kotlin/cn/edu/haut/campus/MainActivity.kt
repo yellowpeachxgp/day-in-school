@@ -120,6 +120,7 @@ import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
 import cn.edu.haut.campus.core.reminder.focus.FocusDeliveryTracker
 import cn.edu.haut.campus.core.reminder.focus.FocusNotificationFactory
 import cn.edu.haut.campus.feature.automation.AutomationRoute
+import cn.edu.haut.campus.feature.inbox.InboxRoute
 import cn.edu.haut.campus.feature.dorm.DormRoute
 import cn.edu.haut.campus.feature.grades.GradesScreen
 import cn.edu.haut.campus.feature.importer.ImporterScreen
@@ -334,6 +335,7 @@ class MainActivity : ComponentActivity() {
                     "xpeach_cloud",
                     "school_center",
                     "automation",
+                    "inbox",
                     "opportunities",
                     "procedures",
                     "global_search"
@@ -663,6 +665,12 @@ fun HautCampusRootApp(
                     onBack = { overlayScreen = null }
                 )
             }
+            "inbox" -> {
+                InboxRoute(
+                    activeSession = activeSession,
+                    onBack = { overlayScreen = null }
+                )
+            }
             "dorm" -> {
                 DormRoute(
                     activeSession = activeSession,
@@ -920,6 +928,7 @@ fun HautCampusRootApp(
                                 onNavigateToXpeachCloud = { overlayScreen = "xpeach_cloud" },
                                 onNavigateToAutomation = { overlayScreen = "automation" },
                                 onNavigateToAiService = { overlayScreen = "ai_service" },
+                                onNavigateToInbox = { overlayScreen = "inbox" },
                                 onNavigateToGlobalSearch = {
                                     searchReturn = null
                                     overlayScreen = "global_search"
