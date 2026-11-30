@@ -101,14 +101,16 @@ import java.time.DayOfWeek
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 
 /** 阻止清单中的 Application 在测试种入注册库之前启动。 */
 class InboxColdStartHostApplication : Application(), Configuration.Provider {
     // 装配真实调度接口，合成回归中的后台 Worker 保持停用。
-    val schedulingExecutor = Executors.newSingleThreadExecutor()
     override val workManagerConfiguration: Configuration =
-        Configuration.Builder().setExecutor { }.setTaskExecutor(schedulingExecutor).build()
+        Configuration.Builder().setExecutor { }.build()
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -123,6 +125,7 @@ class InboxShareColdStartTest {
     private var share: ActivityController<InboxShareReceiverActivity>? = null
     private var campusApplication: HautCampusApplication? = null
     private var fixtureWorkManager: WorkManagerImpl? = null
+    private var fixtureWorkExecutor: ExecutorService? = null
     private var previousWorkDelegate: WorkManagerImpl? = null
     private val savedProfile = "stored-inbox-profile-" + UUID.randomUUID()
     private val savedAccount = "stored-inbox-account-" + UUID.randomUUID()
@@ -139,14 +142,7 @@ class InboxShareColdStartTest {
         try {
             stopProcessFixture()
         } finally {
-            try {
-                (app as InboxColdStartHostApplication).schedulingExecutor.let { executor ->
-                    executor.shutdown()
-                    waitUntil("合成调度执行器已退出") { executor.isTerminated }
-                }
-            } finally {
-                background.cancel()
-            }
+            background.cancel()
         }
     }
 
@@ -983,13 +979,24 @@ class InboxShareColdStartTest {
     }
 
     private suspend fun startFixtureWorkManager() {
-        check(fixtureWorkManager == null)
+        check(fixtureWorkManager == null && fixtureWorkExecutor == null)
         val host = app as InboxColdStartHostApplication
+        val executor = Executors.newSingleThreadExecutor().also { fixtureWorkExecutor = it }
+        val configuration = Configuration.Builder(host.workManagerConfiguration)
+            .setTaskExecutor { task ->
+                try {
+                    executor.execute(task)
+                } catch (closed: RejectedExecutionException) {
+                    // 合成进程结束后，排队晚到的重新调度回调不能重新打开已关闭的库。
+                    if (!executor.isShutdown) throw closed
+                }
+            }
+            .build()
         // 真实 Application 的调度必须使用本次合成进程，不能沿用 Robolectric 中别的应用实例。
         val manager = ReflectionHelpers.callStaticMethod<WorkManagerImpl>(
             workManagerFactory, "createWorkManager",
             ClassParameter.from(Context::class.java, host),
-            ClassParameter.from(Configuration::class.java, host.workManagerConfiguration)
+            ClassParameter.from(Configuration::class.java, configuration)
         )
         previousWorkDelegate = ReflectionHelpers.getStaticField(WorkManagerImpl::class.java, "sDelegatedInstance")
         fixtureWorkManager = manager
@@ -999,19 +1006,25 @@ class InboxShareColdStartTest {
     }
 
     private suspend fun closeFixtureWorkManager() {
-        val manager = fixtureWorkManager ?: return
+        val manager = fixtureWorkManager
         try {
-            runInterruptible { manager.cancelAllWork().result.get() }
-            awaitSchedulingQueue(manager)
+            manager?.let {
+                val managerScope = ReflectionHelpers.callInstanceMethod<CoroutineScope>(it, "getWorkManagerScope")
+                managerScope.coroutineContext.job.cancelAndJoin()
+                awaitSchedulingQueue(it)
+            }
         } finally {
             try {
-                ReflectionHelpers.callStaticMethod<Unit>(
-                    workManagerFactory, "close", ClassParameter.from(WorkManagerImpl::class.java, manager)
-                )
+                fixtureWorkExecutor?.let { executor ->
+                    executor.shutdown()
+                    runInterruptible { executor.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS) }
+                }
+                manager?.workDatabase?.close()
             } finally {
-                WorkManagerImpl.setDelegate(previousWorkDelegate)
+                if (manager != null) WorkManagerImpl.setDelegate(previousWorkDelegate)
                 previousWorkDelegate = null
                 fixtureWorkManager = null
+                fixtureWorkExecutor = null
             }
         }
     }
