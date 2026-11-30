@@ -2,45 +2,91 @@ package cn.edu.haut.campus.core.database
 
 import android.content.Context
 import androidx.room.withTransaction
-import cn.edu.haut.campus.core.campusservices.AutomatedSeatBookingResult
 import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.DualEngineReservationPlanner
-import cn.edu.haut.campus.core.campusservices.HautLibrarySeatAuthClient
-import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionExpiredException
-import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
+import cn.edu.haut.campus.core.campusservices.LibraryBookingStageGateDecision
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
-import cn.edu.haut.campus.core.model.NetworkProxyConfig
-import java.time.LocalDate
-import java.time.LocalTime
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+internal const val BOOKING_REMINDER_PENDING = "REMINDER_PENDING"
+
+internal fun LibraryBookingPlanEntity.isAwaitingBookingStage(): Boolean =
+    status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
+
+internal fun LibraryBookingPlanEntity.isBookingReminderPending(): Boolean =
+    fireStatus == BOOKING_REMINDER_PENDING && isAwaitingBookingStage()
+
+/** 调用者持有预约锁和 Room 事务，只在已观察到提醒投递后写入回执。 */
+internal suspend fun CloudAndParcelDao.recordBookingReminderDelivery(
+    pending: LibraryBookingPlanEntity,
+    now: Long
+): LibraryBookingPlanEntity {
+    val sent = pending.copy(
+        status = "REMINDER_SENT",
+        fireStatus = "REMINDER_SENT",
+        remainingDays = 0,
+        stateVersion = pending.stateVersion + 1,
+        lastDiagnosticMessage = "已发送到点提醒，请前往学校官方入口手动选座",
+        updatedAtEpochMillis = now
+    )
+    val facts = LibraryBookingTripleScheduleStrictSeam.factsOrNull(pending)
+    val nextDate = facts?.targetLocalDate?.plusDays(1)
+    val nextGeneration = pending.generation + 1
+    val schedule = if (pending.remainingDays > 1 && facts != null && nextDate != null) {
+        runCatching {
+            DualEngineReservationPlanner.computeSchedule(
+                planId = pending.id,
+                targetDate = nextDate,
+                targetTime = facts.targetLocalTime,
+                generation = nextGeneration,
+                nowEpochMillis = now,
+                schoolWindow = facts.schoolWindow
+            )
+        }.getOrNull()
+    } else null
+    if (schedule == null) {
+        upsertLibraryBookingPlan(sent)
+        return sent
+    }
+    upsertLibraryBookingPlan(
+        sent.copy(id = LibrarySeatAlarmSubsystem.reminderArchiveId(pending))
+    )
+    val next = pending.copy(
+        targetLocalDate = schedule.targetLocalDate.toString(),
+        precheckAtEpochMillis = schedule.precheckAtEpochMillis,
+        finalCheckAtEpochMillis = schedule.finalCheckAtEpochMillis,
+        fireAtEpochMillis = schedule.fireAtEpochMillis,
+        precheckStatus = "ARMED",
+        finalCheckStatus = "ARMED",
+        fireStatus = "ARMED",
+        status = "ARMED",
+        remainingDays = pending.remainingDays - 1,
+        generation = nextGeneration,
+        stateVersion = sent.stateVersion + 1,
+        lastDiagnosticMessage = "已发送本日手动提醒，次日提醒已就绪",
+        updatedAtEpochMillis = now
+    )
+    upsertLibraryBookingPlan(next)
+    return next
+}
+
 /**
- * 图书馆预约三阶段派发执行、停止委托与崩溃恢复重排。
- * 实现从 CampusRepository 兼容门面逐字迁入；bookingPlanStateMutex、attemptId 活跃表、
- * 唯一派发领取、学校写入前熔断、云端/本机回连与闹钟恢复时序保持不变。
+ * 本机预约三阶段、官方手动选座提醒和遗留委托的结果恢复。
  */
 class LibraryBookingExecutionEngine internal constructor(
     private val environment: CampusRepositoryEnvironment,
     private val appContext: Context,
     private val cloudIdentityRepository: CloudIdentityRepository,
-    private val librarySeatRepository: LibrarySeatRepository,
     private val bookingPlanStateMutex: Mutex,
     private val runtimePort: LibraryBookingRuntimePort
 ) {
     private val database = environment.database
     private val cloudAndParcelDao = database.cloudAndParcelDao()
-
-    private val preferencesFlow: Flow<AppPreferencesState>
-        get() = runtimePort.preferencesFlow
 
     private val cloudHttpTransportForTest: CloudHttpTransportForTest?
         get() = runtimePort.cloudHttpTransportForTest()
@@ -50,632 +96,230 @@ class LibraryBookingExecutionEngine internal constructor(
 
     private suspend fun syncWithCampusCloud() = runtimePort.syncWithCampusCloud()
 
-    private fun readCachedLibrarySeatSession() =
-        librarySeatRepository.readCachedLibrarySeatSession()
+    private val profileId = environment.accountProfile.id
 
-    private suspend fun ensureLibrarySeatSession(forceRefresh: Boolean = false) =
-        librarySeatRepository.ensureLibrarySeatSession(forceRefresh)
-
-    private val activeInProcessFireAttempts = ConcurrentHashMap<String, String>()
-    private val activeDispatchedFireAttempts = ConcurrentHashMap<String, Boolean>()
-
+    /** 前台给出的时刻只用于界面倒计时，实际调用取锁后使用系统时钟。 */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun advanceBookingPlanStage(
         planId: String,
         stage: TripleScheduleStage,
-        nowEpochMillis: Long = System.currentTimeMillis()
-    ): Result<LibraryBookingPlanEntity> =
-        advanceBookingPlanStageInternal(
-            planId = planId,
-            stage = stage,
-            allowCloudExecuteNow = false,
-            nowEpochMillis = nowEpochMillis
-        )
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        expectedCloud: LibrarySeatCloudScope? = null,
+        expectedPlanGeneration: Int? = null
+    ): Result<LibraryBookingPlanEntity> = runCatching {
+        val generation = checkNotNull(runtimePort.activeSessionGeneration) { "账号已切换" }
+        val result = AccountSessionCoordinator.getInstance(appContext)
+            .withActiveSession(profileId, generation) { session ->
+                check(session.repository.libraryBookingExecutionEngine === this)
+                advanceStage(
+                    planId, stage, generation, null, expectedCloud, expectedPlanGeneration, System::currentTimeMillis
+                )
+            }
+        checkNotNull(result) { "预约计划或当前身份已变化" }.updated
+    }
 
-    /**
-     * 用户显式"现在执行"入口（与定时 stage API 分离）：仅接受 CLOUD_HOSTED 计划，
-     * 由服务端窗口裁决是否可提前执行；客户端绝不替代云端定时引擎。
-     */
+    internal suspend fun advanceBookingPlanStageAt(
+        planId: String,
+        stage: TripleScheduleStage,
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        expectedCloud: LibrarySeatCloudScope? = null,
+        expectedPlanGeneration: Int? = null
+    ): Result<LibraryBookingPlanEntity> = runCatching {
+        val generation = checkNotNull(runtimePort.activeSessionGeneration) { "账号已切换" }
+        checkNotNull(advanceStage(planId, stage, generation, null, expectedCloud, expectedPlanGeneration) { nowEpochMillis }) {
+            "预约计划或当前身份已变化"
+        }.updated
+    }
+
+    internal suspend fun advanceScheduledBookingStage(
+        command: LibrarySeatAlarmSubsystem.StrictStageAlarmCommand,
+        clock: () -> Long
+    ): StrictStageAlarmExecution? {
+        if (command.profileId != profileId) return null
+        return advanceStage(command.planId, command.stage, command.sessionGeneration, command, null, null, clock)
+    }
+
+    /** 当前客户端没有可验证的校方自动写入许可。云端任务的在途结果仍可同步和核对。 */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun executeCloudBookingPlanNow(
         planId: String,
         nowEpochMillis: Long = System.currentTimeMillis()
-    ): Result<LibraryBookingPlanEntity> {
-        val plan = cloudAndParcelDao.getLibraryBookingPlanById(planId)
-            ?: return Result.failure(IllegalArgumentException("未找到预约计划 $planId"))
-        if (plan.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName) {
-            return Result.failure(IllegalStateException("立即执行入口仅适用于云端托管抢座计划"))
-        }
-        return advanceBookingPlanStageInternal(
-            planId = planId,
-            stage = TripleScheduleStage.FIRE,
-            allowCloudExecuteNow = true,
-            nowEpochMillis = nowEpochMillis
-        )
-    }
+    ): Result<LibraryBookingPlanEntity> =
+        Result.failure(IllegalStateException("当前客户端仅支持提醒，请前往学校官方入口手动选座"))
 
-    private suspend fun advanceBookingPlanStageInternal(
+    private suspend fun advanceStage(
         planId: String,
         stage: TripleScheduleStage,
-        allowCloudExecuteNow: Boolean,
-        nowEpochMillis: Long = System.currentTimeMillis()
-    ): Result<LibraryBookingPlanEntity> = runCatching {
-        val current = cloudAndParcelDao.getLibraryBookingPlanById(planId)
-            ?: throw IllegalArgumentException("未找到预约计划 $planId")
-        if (current.status in setOf(
-                "CONFIRMED",
-                "DELEGATION_STOPPED_SCHOOL_CONFIRMED",
-                "SCHOOL_CANCELLED",
-                "CANCEL_RESULT_UNKNOWN",
-                "FAILED",
-                "CANCELLED",
-                "EXPIRED",
-                "REMINDER_SENT",
-                "RESULT_UNKNOWN",
-                "DELEGATION_STOPPED_RESULT_UNKNOWN",
-                "NEEDS_RECONFIRMATION"
-            )
-        ) {
-            return@runCatching current
-        }
-        if (stage != TripleScheduleStage.FIRE &&
-            current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName
-        ) {
-            runCatching { syncWithCampusCloud() }
-            return@runCatching cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: current
-        }
-        // 定时入口（含旧版本排定的 pending intent、开机/时区/升级/账号切换恢复）命中云端托管
-        // 计划的 FIRE：校验 owner 与当前身份归属后仅做 GET 同步合并服务端权威状态——
-        // 严禁 execute-now、严禁本地续期、严禁改写服务端权威执行状态。
-        if (stage == TripleScheduleStage.FIRE &&
-            current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName &&
-            !allowCloudExecuteNow
-        ) {
-            val activeCloudId = cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId?.trim()
-            val liveStuForFire = (cloudIdentityRepository.buildDelegatedCredentialBundle().first
-                ?: preferencesFlow.first().savedStudentId.orEmpty()).trim()
-            val belongsToActiveIdentity = cloudIdentityRepository.isBookingPlanVisibleToIdentity(
-                plan = current,
-                activeCloudUserId = activeCloudId,
-                activeStudentId = liveStuForFire
-            )
-            if (belongsToActiveIdentity &&
-                current.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK", "EXECUTING")
-            ) {
-                runCatching { syncWithCampusCloud() }
-            }
-            return@runCatching cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: current
-        }
-        if (stage != TripleScheduleStage.FIRE &&
-            (current.status == "EXECUTING" || current.fireStatus.startsWith("DISPATCH_INTENT"))
-        ) {
-            return@runCatching current
-        }
-        val activeFireAttemptIdHolder = arrayOfNulls<String>(1)
-        try {
-        val updated = when (stage) {
-            TripleScheduleStage.PRECHECK -> {
-                val sessionState = ensureLibrarySeatSession(forceRefresh = false)
-                if (sessionState is LibrarySeatSessionState.Authenticated) {
-                    runCatching {
-                        HautLibrarySeatAuthClient.prewarmAutomatedSeatTargets(
-                            rawToken = sessionState.snapshot.rawToken,
-                            targetDate = current.targetLocalDate,
-                            preferredAreaName = current.preferredAreaName,
-                            preferredSeatLabel = current.preferredSeatLabel,
-                            planId = current.id,
-                            planVersion = current.generation
-                        )
-                    }
-                }
-                val diag = when (sessionState) {
-                    is LibrarySeatSessionState.Authenticated ->
-                        "已提前为您检查登录状态并预热候选座位（${sessionState.snapshot.userInfo.userName.ifBlank { sessionState.snapshot.userInfo.userNo }} 已在线）"
-                    else ->
-                        "已检查抢座时间配置（建议先保存学校账号密码以便自动登录）"
-                }
-                current.copy(
-                    precheckStatus = "PRECHECK_OK",
-                    status = "PRECHECK_OK",
-                    stateVersion = current.stateVersion + 1,
-                    lastDiagnosticMessage = diag,
-                    updatedAtEpochMillis = nowEpochMillis
-                )
-            }
-            TripleScheduleStage.FINAL_CHECK -> {
-                val sessionState = ensureLibrarySeatSession(forceRefresh = true)
-                if (sessionState is LibrarySeatSessionState.Authenticated) {
-                    runCatching {
-                        HautLibrarySeatAuthClient.prewarmAutomatedSeatTargets(
-                            rawToken = sessionState.snapshot.rawToken,
-                            targetDate = current.targetLocalDate,
-                            preferredAreaName = current.preferredAreaName,
-                            preferredSeatLabel = current.preferredSeatLabel,
-                            planId = current.id,
-                            planVersion = current.generation
-                        )
-                    }
-                }
-                val diag = when (sessionState) {
-                    is LibrarySeatSessionState.Authenticated ->
-                        "已为您刷新最新登录状态并锁定候选座位号，等待 ${current.targetLocalTime} 准点开抢"
-                    else ->
-                        "倒计时已就绪，等待 ${current.targetLocalTime} 准点开抢"
-                }
-                current.copy(
-                    precheckStatus = "PRECHECK_OK",
-                    finalCheckStatus = "FINAL_CHECK_OK",
-                    status = "FINAL_CHECK_OK",
-                    stateVersion = current.stateVersion + 1,
-                    lastDiagnosticMessage = diag,
-                    updatedAtEpochMillis = nowEpochMillis
-                )
-            }
-            TripleScheduleStage.FIRE -> {
-                if (current.executionMode == BookingExecutionMode.MANUAL_REMINDER.wireName) {
-                    current.copy(
-                        precheckStatus = "PRECHECK_OK",
-                        finalCheckStatus = "FINAL_CHECK_OK",
-                        fireStatus = "REMINDER_SENT",
-                        status = "REMINDER_SENT",
-                        stateVersion = current.stateVersion + 1,
-                        lastDiagnosticMessage = "已到点发送选座提醒：请点击上方选座面板一键预约 ${current.preferredAreaName} · ${current.preferredSeatLabel}",
-                        updatedAtEpochMillis = nowEpochMillis
-                    )
-                } else {
-                    // 原子唯一领取：页面手动触发与系统闹钟并发进入时，仅首个成功抢占唯一 attemptId 的调用者获得派发权；
-                    // 同时注册本进程活跃 attemptId，防止 ON_RESUME 崩溃恢复误中断正在执行的 07:00 实时抢座！
-                    val attemptId = UUID.randomUUID().toString().replace("-", "")
-                    val claimedExclusively = bookingPlanStateMutex.withLock {
-                        database.withTransaction {
-                            val rows = cloudAndParcelDao.claimBookingPlanForDispatch(
-                                planId = current.id,
-                                expectedExecutionMode = current.executionMode,
-                                expectedGeneration = current.generation,
-                                attemptId = attemptId,
-                                nowEpochMillis = nowEpochMillis
-                            )
-                            if (rows > 0) {
-                                activeInProcessFireAttempts[current.id] = attemptId
-                                activeFireAttemptIdHolder[0] = attemptId
-                            }
-                            rows
-                        }
-                    }
-                    if (claimedExclusively <= 0) {
-                        return@runCatching cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: current
-                    }
-
-                    val hadExternalWriteAttempt = java.util.concurrent.atomic.AtomicBoolean(false)
-                    val liveBooking: AutomatedSeatBookingResult? =
-                        if (current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) {
-                            // 云端托管计划严格校验归属当前云账号且只走云端执行与核验，严禁在云端返回失败、缺数据或未知状态时退回本机发起预约
-                            val activeCloudId = cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId?.trim().orEmpty()
-                            val planOwnerCloud = current.ownerCloudUserId?.trim().orEmpty()
-                            val validCloudJobId = current.cloudJobId?.takeIf { it.isNotBlank() && !it.startsWith("cjob_") }
-                            val cloudOwnerMatched = planOwnerCloud.isNotEmpty() && activeCloudId.isNotEmpty() && planOwnerCloud == activeCloudId
-                            val cloudToken = if (validCloudJobId != null && cloudOwnerMatched) cloudIdentityRepository.resolveValidCloudAccessToken() else ""
-                            if (!cloudOwnerMatched) {
-                                AutomatedSeatBookingResult(
-                                    confirmed = false,
-                                    bookingId = "",
-                                    seatTitle = "",
-                                    evidenceSha256 = "",
-                                    diagnosticMessage = "当前登录的云端账号与预约计划归属不一致或归属未知，已在发起请求前终止执行",
-                                    outcomeState = "FAILED",
-                                    externalExecutionState = "NOT_DISPATCHED"
-                                )
-                            } else if (validCloudJobId != null && cloudToken.isNotBlank()) {
-                                hadExternalWriteAttempt.set(true)
-                                activeDispatchedFireAttempts[current.id] = true
-                                withContext(Dispatchers.IO) {
-                                    CampusCloudOidcHelper.executeCloudHostedReservationJobNow(
-                                        accessToken = cloudToken,
-                                        jobId = validCloudJobId,
-                                        httpTransport = cloudHttpTransportForTest
-                                    )
-                                }
-                            } else {
-                                AutomatedSeatBookingResult(
-                                    confirmed = false,
-                                    bookingId = "",
-                                    seatTitle = "",
-                                    evidenceSha256 = "",
-                                    diagnosticMessage = "云端任务状态未知或凭证未就绪，已停止执行以避免本机重复写入",
-                                    outcomeState = "RESULT_UNKNOWN",
-                                    externalExecutionState = "RESULT_UNKNOWN"
-                                )
-                            }
-                        } else {
-                            // 本机抢座在发起实际外部写入前：1) 核验计划归属学号与当前活跃学号一致；2) 按实际学校身份与 owner 核对同日冲突（不同人隔离，同一学号跨云账号仍严格防重！）
-                            val activeCloudIdForFire = cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId?.trim()
-                            val liveStuForFire = (cloudIdentityRepository.buildDelegatedCredentialBundle().first ?: preferencesFlow.first().savedStudentId.orEmpty()).trim()
-                            val planOwnerStu = current.ownerStudentId?.trim().orEmpty()
-                            val effectiveStudentForConflict = planOwnerStu.ifEmpty { liveStuForFire }
-
-                            if (planOwnerStu.isNotEmpty() && liveStuForFire.isNotEmpty() && planOwnerStu != liveStuForFire) {
-                                AutomatedSeatBookingResult(
-                                    confirmed = false,
-                                    bookingId = "",
-                                    seatTitle = "",
-                                    evidenceSha256 = "",
-                                    diagnosticMessage = "当前登录的图书馆学号与本机预约计划归属学号不一致，已在发起学校请求前终止执行",
-                                    outcomeState = "FAILED",
-                                    externalExecutionState = "NOT_DISPATCHED"
-                                )
-                            } else {
-                                val conflictSameDay = cloudAndParcelDao.getLibraryBookingPlansSnapshot().firstOrNull { cand ->
-                                    cloudIdentityRepository.isSamePersonBookingConflictCandidate(
-                                        candidate = cand,
-                                        targetLocalDate = current.targetLocalDate,
-                                        activeCloudUserId = current.ownerCloudUserId?.takeIf { it.isNotBlank() } ?: activeCloudIdForFire,
-                                        activeStudentNo = effectiveStudentForConflict,
-                                        excludePlanId = current.id
-                                    )
-                                }
-                                if (conflictSameDay != null) {
-                                    AutomatedSeatBookingResult(
-                                        confirmed = false,
-                                        bookingId = "",
-                                        seatTitle = "",
-                                        evidenceSha256 = "",
-                                        diagnosticMessage = "检测到同一学号/账号在同日存在另一笔有效或待核对的预约任务（${conflictSameDay.executionMode} · ${conflictSameDay.status}），已停止本机发起重复写入",
-                                        outcomeState = "RESULT_UNKNOWN",
-                                        externalExecutionState = "RESULT_UNKNOWN"
-                                    )
-                                } else {
-                                val checkStillActive: () -> Boolean = {
-                                    kotlinx.coroutines.runBlocking {
-                                        cloudAndParcelDao.isBookingPlanOwnedByAttempt(
-                                            planId = current.id,
-                                            expectedExecutionMode = current.executionMode,
-                                            expectedGeneration = current.generation,
-                                            attemptId = attemptId
-                                        ) > 0
-                                    }
-                                }
-                                val beforeWriteGuard: () -> Unit = {
-                                    if (!checkStillActive()) {
-                                        throw java.util.concurrent.CancellationException("计划已取消、切换引擎或非当前有效执行轮次，已在学校写入前终止")
-                                    }
-                                }
-                                val onBeforeWriteIntent: () -> Unit = {
-                                    kotlinx.coroutines.runBlocking {
-                                        bookingPlanStateMutex.withLock {
-                                            database.withTransaction {
-                                                val owned = cloudAndParcelDao.retryBookingPlanDispatchForAttempt(
-                                                    planId = current.id,
-                                                    expectedExecutionMode = current.executionMode,
-                                                    expectedGeneration = current.generation,
-                                                    attemptId = attemptId,
-                                                    nowEpochMillis = System.currentTimeMillis()
-                                                )
-                                                if (owned <= 0) {
-                                                    throw java.util.concurrent.CancellationException(
-                                                        "未能校验唯一派发权：计划已取消、已切换引擎或不属于当前 attempt，已在发起学校写入前终止"
-                                                    )
-                                                }
-                                                hadExternalWriteAttempt.set(true)
-                                                activeDispatchedFireAttempts[current.id] = true
-                                            }
-                                        }
-                                    }
-                                }
-                                // 若 T-5m (FINAL_CHECK) 已在最近 15 分钟内刷新过 Token，直接使用缓存 Token 零延迟开抢，省去 07:00:00 的在线校验往返
-                                val recentCachedSnap = readCachedLibrarySeatSession()?.takeIf {
-                                    it.rawToken.isNotBlank() && (nowEpochMillis - it.updatedAtEpochMs) in 0L..(15 * 60 * 1000L)
-                                }
-                                val token0 = recentCachedSnap?.rawToken ?: run {
-                                    val sessionState = ensureLibrarySeatSession(forceRefresh = false)
-                                    (sessionState as? LibrarySeatSessionState.Authenticated)?.snapshot?.rawToken
-                                        ?: readCachedLibrarySeatSession()?.rawToken.orEmpty()
-                                }
-                                val firstAttemptResult = if (token0.isNotBlank()) {
-                                    HautLibrarySeatAuthClient.executeAutomatedSeatBooking(
-                                        rawToken = token0,
-                                        targetDate = current.targetLocalDate,
-                                        preferredAreaName = current.preferredAreaName,
-                                        preferredSeatLabel = current.preferredSeatLabel,
-                                        planId = current.id,
-                                        planVersion = current.generation,
-                                        beforeEachWriteCheck = beforeWriteGuard,
-                                        onBeforeExternalWrite = onBeforeWriteIntent,
-                                        isStillActiveForPlan = checkStillActive
-                                    )
-                                } else {
-                                    null
-                                }
-                                val firstAttempt = firstAttemptResult?.getOrNull()
-                                // 仅当未持有 Token 或首轮因 Token 401 过期抛出 LibrarySeatSessionExpiredException 时才在同一个 attemptId 下重登重试；
-                                // 若首轮已正常执行（含因未知写结果熔断停止），严禁二次调用 executeAutomatedSeatBooking 造成重复写入
-                                if (firstAttempt != null) {
-                                    firstAttempt
-                                } else if (firstAttemptResult?.exceptionOrNull() is java.util.concurrent.CancellationException) {
-                                    if (hadExternalWriteAttempt.get()) {
-                                        AutomatedSeatBookingResult(
-                                            confirmed = false,
-                                            bookingId = "",
-                                            seatTitle = "",
-                                            evidenceSha256 = "",
-                                            diagnosticMessage = "委托已停止，但此前在同一执行轮次中已发出学校预约请求，结果待核对",
-                                            outcomeState = "DELEGATION_STOPPED_RESULT_UNKNOWN",
-                                            userIntentState = "STOP_REQUESTED",
-                                            externalExecutionState = "RESULT_UNKNOWN",
-                                            billingState = "NOT_BILLED"
-                                        )
-                                    } else {
-                                        AutomatedSeatBookingResult(
-                                            confirmed = false,
-                                            bookingId = "",
-                                            seatTitle = "",
-                                            evidenceSha256 = "",
-                                            diagnosticMessage = "已在发起学校预约写入前安全停止本机任务",
-                                            outcomeState = "DELEGATION_STOPPED",
-                                            userIntentState = "STOP_REQUESTED",
-                                            externalExecutionState = "NOT_DISPATCHED",
-                                            billingState = "NOT_BILLED"
-                                        )
-                                    }
-                                } else if (token0.isBlank() || firstAttemptResult?.exceptionOrNull() is LibrarySeatSessionExpiredException) {
-                                    val refreshedState = ensureLibrarySeatSession(forceRefresh = true)
-                                    val token1 = (refreshedState as? LibrarySeatSessionState.Authenticated)?.snapshot?.rawToken.orEmpty()
-                                    if (token1.isNotBlank()) {
-                                        val retryRes = HautLibrarySeatAuthClient.executeAutomatedSeatBooking(
-                                            rawToken = token1,
-                                            targetDate = current.targetLocalDate,
-                                            preferredAreaName = current.preferredAreaName,
-                                            preferredSeatLabel = current.preferredSeatLabel,
-                                            planId = current.id,
-                                            planVersion = current.generation,
-                                            beforeEachWriteCheck = beforeWriteGuard,
-                                            onBeforeExternalWrite = onBeforeWriteIntent,
-                                            isStillActiveForPlan = checkStillActive
-                                        )
-                                        if (retryRes.exceptionOrNull() is java.util.concurrent.CancellationException) {
-                                            if (hadExternalWriteAttempt.get()) {
-                                                AutomatedSeatBookingResult(
-                                                    confirmed = false,
-                                                    bookingId = "",
-                                                    seatTitle = "",
-                                                    evidenceSha256 = "",
-                                                    diagnosticMessage = "委托已停止，但此前已发出学校预约请求，结果待核对",
-                                                    outcomeState = "DELEGATION_STOPPED_RESULT_UNKNOWN",
-                                                    userIntentState = "STOP_REQUESTED",
-                                                    externalExecutionState = "RESULT_UNKNOWN",
-                                                    billingState = "NOT_BILLED"
-                                                )
-                                            } else {
-                                                AutomatedSeatBookingResult(
-                                                    confirmed = false,
-                                                    bookingId = "",
-                                                    seatTitle = "",
-                                                    evidenceSha256 = "",
-                                                    diagnosticMessage = "已在发起学校预约写入前安全停止本机任务",
-                                                    outcomeState = "DELEGATION_STOPPED",
-                                                    userIntentState = "STOP_REQUESTED",
-                                                    externalExecutionState = "NOT_DISPATCHED",
-                                                    billingState = "NOT_BILLED"
-                                                )
-                                            }
-                                        } else {
-                                            retryRes.getOrNull()
-                                        }
-                                    } else {
-                                        null
-                                    }
-                                } else {
-                                    null
-                                }
-                                }
-                            }
-                        }
-
-                    // 统一归一化状态：严禁伪造预约编号或证据摘要！缺少完整预约凭据的确认结果一律降级为 RESULT_UNKNOWN / DELEGATION_STOPPED_RESULT_UNKNOWN
-                    val isSchoolConfirmed = liveBooking?.isSchoolConfirmed == true
-                    val isDelegationStopped = liveBooking?.isDelegationStopped == true
-                    val isActiveConfirmed = isSchoolConfirmed && !isDelegationStopped
-                    val verifiedExtId = liveBooking?.bookingId?.takeIf { isSchoolConfirmed && it.isNotBlank() }
-                    val verifiedEvidenceHash = liveBooking?.evidenceSha256?.takeIf { isSchoolConfirmed && it.isNotBlank() }
-                    val diagMsg = liveBooking?.diagnosticMessage ?: when {
-                        isSchoolConfirmed && isDelegationStopped ->
-                            "委托已停止，但学校预约已成功（座位：${current.preferredAreaName} ${current.preferredSeatLabel}，预约号：$verifiedExtId）。系统未自动扣费且已停止后续计划，请核对或按需退座"
-                        isActiveConfirmed ->
-                            "已为您抢到 ${current.preferredAreaName} ${current.preferredSeatLabel}，请按规定时间到馆刷脸签到"
-                        hadExternalWriteAttempt.get() ->
-                            "选座请求结果待核对，已停止重试以避免重复预约"
-                        else ->
-                            "未能锁定 ${current.preferredAreaName} ${current.preferredSeatLabel}：请先绑定/登录河工大统一身份认证账号"
-                    }
-
-                    val finalStatus = when {
-                        isSchoolConfirmed && isDelegationStopped -> "DELEGATION_STOPPED_SCHOOL_CONFIRMED"
-                        isActiveConfirmed -> "CONFIRMED"
-                        liveBooking != null && (liveBooking.outcomeState == "DELEGATION_STOPPED_RESULT_UNKNOWN" || (liveBooking.isResultUnknown && isDelegationStopped)) ->
-                            "DELEGATION_STOPPED_RESULT_UNKNOWN"
-                        liveBooking != null && liveBooking.isResultUnknown -> "RESULT_UNKNOWN"
-                        liveBooking == null && (current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName || hadExternalWriteAttempt.get()) ->
-                            "RESULT_UNKNOWN"
-                        isDelegationStopped -> "CANCELLED"
-                        else -> "FAILED"
-                    }
-                    val nextPaymentState = when {
-                        finalStatus in setOf("DELEGATION_STOPPED_SCHOOL_CONFIRMED", "RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN") &&
-                            current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName ->
-                            liveBooking?.billingState?.takeIf { it.isNotBlank() } ?: "HELD_PENDING_REVIEW"
-                        liveBooking != null && liveBooking.billingState.isNotBlank() && current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName ->
-                            liveBooking.billingState
-                        finalStatus == "CONFIRMED" && current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName && current.priceMicropeach > 0L ->
-                            "PAID"
-                        else -> current.paymentState
-                    }
-                    current.copy(
-                        precheckStatus = "PRECHECK_OK",
-                        finalCheckStatus = "FINAL_CHECK_OK",
-                        fireStatus = finalStatus,
-                        status = finalStatus,
-                        externalBookingId = verifiedExtId,
-                        evidenceSha256 = verifiedEvidenceHash,
-                        paymentState = nextPaymentState,
-                        stateVersion = current.stateVersion + 1,
-                        lastDiagnosticMessage = diagMsg,
-                        updatedAtEpochMillis = nowEpochMillis
-                    )
-                }
-            }
-        }
-        val finalEntity = bookingPlanStateMutex.withLock {
-            database.withTransaction {
-                val latestInDb = cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: return@withTransaction current
-                // 若在 PRECHECK / FINAL_CHECK 期间计划已被取消、切换引擎或代次更新，严禁回写覆盖最新状态
-                if (stage != TripleScheduleStage.FIRE) {
-                    if (latestInDb.generation != current.generation ||
-                        latestInDb.executionMode != current.executionMode ||
-                        latestInDb.status !in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
-                    ) {
-                        return@withTransaction latestInDb
-                    }
-                    val stageUpdated = updated.copy(
-                        generation = latestInDb.generation,
-                        stateVersion = latestInDb.stateVersion + 1
-                    )
-                    cloudAndParcelDao.upsertLibraryBookingPlan(stageUpdated)
-                    return@withTransaction stageUpdated
-                }
-
-                // FIRE 阶段完成回写：若未发起任何外部写入前计划已被取消，保持 CANCELLED 绝不回写覆盖
-                if (latestInDb.status == "CANCELLED" && updated.status == "CANCELLED") {
-                    return@withTransaction latestInDb
-                }
-                val stoppedMidFlight =
-                    latestInDb.generation != current.generation ||
-                        latestInDb.status in setOf(
-                            "CANCELLED",
-                            "DELEGATION_STOPPED_RESULT_UNKNOWN",
-                            "DELEGATION_STOPPED_SCHOOL_CONFIRMED"
-                        )
-                val reconciledUpdated = if (stoppedMidFlight) {
-                    when (updated.status) {
-                        "CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED" ->
-                            updated.copy(
-                                status = "DELEGATION_STOPPED_SCHOOL_CONFIRMED",
-                                fireStatus = "DELEGATION_STOPPED_SCHOOL_CONFIRMED",
-                                paymentState = "HELD_PENDING_REVIEW",
-                                remainingDays = 0,
-                                generation = latestInDb.generation,
-                                stateVersion = latestInDb.stateVersion + 1
-                            )
-                        "RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN" ->
-                            updated.copy(
-                                status = "DELEGATION_STOPPED_RESULT_UNKNOWN",
-                                fireStatus = "DELEGATION_STOPPED_RESULT_UNKNOWN",
-                                remainingDays = 0,
-                                generation = latestInDb.generation,
-                                stateVersion = latestInDb.stateVersion + 1
-                            )
-                        else ->
-                            latestInDb.copy(
-                                status = "CANCELLED",
-                                fireStatus = "CANCELLED",
-                                remainingDays = 0,
-                                stateVersion = latestInDb.stateVersion + 1,
-                                updatedAtEpochMillis = nowEpochMillis
-                            )
-                    }
-                } else {
-                    updated.copy(
-                        generation = latestInDb.generation,
-                        stateVersion = latestInDb.stateVersion + 1
-                    )
-                }
-
-                // 仅当委托处于有效状态且今日结果为明确的 CONFIRMED 或 FAILED 时才允许推进次日多日计划；
-                // 若为 DELEGATION_STOPPED_SCHOOL_CONFIRMED、RESULT_UNKNOWN、DELEGATION_STOPPED_RESULT_UNKNOWN 或 CANCELLED，一律禁止续期次日任务！
-                if (!stoppedMidFlight &&
-                    current.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName &&
-                    reconciledUpdated.status in setOf("CONFIRMED", "FAILED", "REMINDER_SENT") &&
-                    current.remainingDays > 1 &&
-                    latestInDb.status !in setOf("CANCELLED", "NEEDS_RECONFIRMATION")
+        sessionGeneration: Long,
+        command: LibrarySeatAlarmSubsystem.StrictStageAlarmCommand?,
+        expectedCloud: LibrarySeatCloudScope?,
+        expectedPlanGeneration: Int?,
+        clock: () -> Long
+    ): StrictStageAlarmExecution? =
+        cloudIdentityRepository.withBookingOperationOwner({ runtimePort.activeSessionGeneration }) { owner ->
+            if (owner == null || owner.sessionGeneration != sessionGeneration ||
+                (expectedCloud != null && expectedCloud != LibrarySeatCloudScope(owner.profileId, owner.cloudGeneration, owner.cloudSession))
+            ) return@withBookingOperationOwner null
+            val execution = database.withTransaction {
+                val current = cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: return@withTransaction null
+                if (!owner.owns(current, environment.accountProfile.schoolId) ||
+                    runtimePort.activeSessionGeneration != sessionGeneration ||
+                    (expectedPlanGeneration != null && current.generation != expectedPlanGeneration) ||
+                    (command != null && (current.generation != command.planGeneration ||
+                        current.fireAtEpochMillis != command.fireAtEpochMillis ||
+                        current.executionMode != command.executionMode))
                 ) {
-                    val nextDate = runCatching { LocalDate.parse(current.targetLocalDate).plusDays(1) }
-                        .getOrElse { LocalDate.now(DualEngineReservationPlanner.HAUT_ZONE).plusDays(1) }
-                    val parsedTime = runCatching { DualEngineReservationPlanner.parseTargetLocalTime(current.targetLocalTime) }
-                        .getOrDefault(LocalTime.of(7, 0))
-                    val nextGen = latestInDb.generation + 1
-                    val nextRem = (current.remainingDays - 1).coerceAtLeast(1)
-                    val nextSchedule = runCatching {
-                        DualEngineReservationPlanner.computeSchedule(
-                            planId = current.id,
-                            targetDate = nextDate,
-                            targetTime = parsedTime,
-                            generation = nextGen,
-                            nowEpochMillis = nowEpochMillis
-                        )
-                    }.getOrNull()
-                    if (nextSchedule != null) {
-                        val dayArchiveId = "${current.id}_d_${current.targetLocalDate.replace("-", "")}"
-                        cloudAndParcelDao.upsertLibraryBookingPlan(
-                            reconciledUpdated.copy(
-                                id = dayArchiveId,
-                                remainingDays = 0,
-                                updatedAtEpochMillis = nowEpochMillis
-                            )
-                        )
-                        val nextCloudJobId = if (current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) {
-                            "cjob_${current.id.takeLast(8)}_${nextDate.toString().replace("-", "")}"
-                        } else {
-                            null
-                        }
-                        val rolledOver = current.copy(
-                            targetLocalDate = nextDate.toString(),
-                            precheckAtEpochMillis = nextSchedule.precheckAtEpochMillis,
-                            finalCheckAtEpochMillis = nextSchedule.finalCheckAtEpochMillis,
-                            fireAtEpochMillis = nextSchedule.fireAtEpochMillis,
-                            precheckStatus = "ARMED",
-                            finalCheckStatus = "ARMED",
-                            fireStatus = "ARMED",
-                            status = "ARMED",
-                            cloudJobId = nextCloudJobId,
-                            externalBookingId = null,
-                            evidenceSha256 = null,
-                            paymentState = if (current.priceMicropeach == 0L) "NOT_REQUIRED" else "DEBIT_PENDING",
-                            remainingDays = nextRem,
-                            generation = nextGen,
-                            stateVersion = reconciledUpdated.stateVersion + 1,
-                            lastDiagnosticMessage = "${reconciledUpdated.lastDiagnosticMessage.orEmpty()} · 已自动续期次日 ($nextDate ${current.targetLocalTime}) 抢座（剩余 $nextRem/${current.repeatDays} 天）",
-                            updatedAtEpochMillis = nowEpochMillis
-                        )
-                        cloudAndParcelDao.upsertLibraryBookingPlan(rolledOver)
-                        LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, rolledOver)
-                        rolledOver
-                    } else {
-                        val halted = reconciledUpdated.copy(remainingDays = 0)
-                        cloudAndParcelDao.upsertLibraryBookingPlan(halted)
-                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, halted.id)
-                        halted
-                    }
+                    return@withTransaction null
+                }
+                if (current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) {
+                    return@withTransaction StrictStageAlarmExecution(current, current)
+                }
+                val updated = advanceLocalStage(current, stage, sessionGeneration, clock())
+                    ?: return@withTransaction null
+                StrictStageAlarmExecution(current, updated)
+            } ?: return@withBookingOperationOwner null
+
+            if (stage == TripleScheduleStage.FIRE && execution.updated.isBookingReminderPending()) {
+                val updated = deliverPendingReminder(execution.updated, owner, clock)
+                return@withBookingOperationOwner execution.copy(updated = updated)
+            }
+            if (command != null && stage != TripleScheduleStage.FIRE &&
+                execution.updated.hasCompletedBookingCheck(stage) &&
+                !execution.before.hasCompletedBookingCheck(stage) &&
+                sessionGeneration == runtimePort.activeSessionGeneration
+            ) {
+                val title = if (stage == TripleScheduleStage.PRECHECK) "图书馆预约初检完成" else "图书馆预约复检完成"
+                LibrarySeatAlarmSubsystem.postNotification(
+                    context = appContext,
+                    notificationId = LibrarySeatAlarmSubsystem.requestCodeFor(planId, stage.wireName, execution.updated.generation),
+                    title = title,
+                    body = execution.updated.lastDiagnosticMessage.orEmpty(),
+                    tag = LibrarySeatAlarmSubsystem.reminderNotificationTag(profileId, execution.updated)
+                )
+            }
+            execution
+        }
+
+    private suspend fun ownsLocalStage(
+        plan: LibraryBookingPlanEntity,
+        sessionGeneration: Long,
+        studentId: String?
+    ): Boolean {
+        if (plan.schoolId != environment.accountProfile.schoolId ||
+            studentId == null || plan.ownerStudentId?.trim().orEmpty() != studentId
+        ) return false
+        val ownerCloudId = plan.ownerCloudUserId?.trim().orEmpty()
+        if (ownerCloudId.isNotEmpty() || plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) {
+            val activeCloudId = cloudIdentityRepository.snapshotCloudIdentitySession()?.cloudUserId?.trim()
+            if (ownerCloudId.isEmpty() || ownerCloudId != activeCloudId) return false
+        }
+        return sessionGeneration == runtimePort.activeSessionGeneration
+    }
+
+    private suspend fun advanceLocalStage(
+        plan: LibraryBookingPlanEntity,
+        stage: TripleScheduleStage,
+        sessionGeneration: Long,
+        now: Long
+    ): LibraryBookingPlanEntity? {
+        if (!plan.isAwaitingBookingStage() || plan.isBookingReminderPending() || plan.hasCompletedBookingCheck(stage)) return plan
+
+        val gate = LibraryBookingTripleScheduleStrictSeam.evaluate(plan, stage, now) ?: return null
+        when (gate.decision) {
+            LibraryBookingStageGateDecision.NOT_DUE,
+            LibraryBookingStageGateDecision.STAGE_WINDOW_CLOSED,
+            LibraryBookingStageGateDecision.CLOUD_HOSTED_NOT_LOCAL -> return plan
+            LibraryBookingStageGateDecision.FIRE_WINDOW_CLOSED,
+            LibraryBookingStageGateDecision.TARGET_OUTSIDE_SCHOOL_WINDOW -> {
+                val message = if (gate.decision == LibraryBookingStageGateDecision.FIRE_WINDOW_CLOSED) {
+                    "已超过本日预约执行截止时刻，已停止迟到闹钟与后续自动续期"
                 } else {
-                    val halted = if (reconciledUpdated.status !in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")) {
-                        reconciledUpdated.copy(remainingDays = 0)
-                    } else {
-                        reconciledUpdated
-                    }
-                    cloudAndParcelDao.upsertLibraryBookingPlan(halted)
-                    if (halted.status !in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")) {
-                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, halted.id)
-                    }
-                    halted
+                    "预约目标时刻不在学校允许窗口内，已停止本地执行"
+                }
+                expireActivePlanIfStillCurrent(plan, now, message)
+            }
+            LibraryBookingStageGateDecision.DUE -> when (stage) {
+                TripleScheduleStage.PRECHECK -> cloudAndParcelDao.completeBookingPrecheckIfStillPending(
+                    plan.id, plan.executionMode, plan.generation, plan.fireAtEpochMillis,
+                    "已检查到点提醒的预约时间配置", now
+                )
+                TripleScheduleStage.FINAL_CHECK -> cloudAndParcelDao.completeBookingFinalCheckIfStillPending(
+                    plan.id, plan.executionMode, plan.generation, plan.fireAtEpochMillis,
+                    "已复核到点提醒的预约时间配置", now
+                )
+                TripleScheduleStage.FIRE -> {
+                    val pending = plan.copy(
+                        fireStatus = BOOKING_REMINDER_PENDING,
+                        stateVersion = plan.stateVersion + 1,
+                        lastDiagnosticMessage = "等待发送学校官方入口的手动选座提醒",
+                        updatedAtEpochMillis = now
+                    )
+                    // 先登记补偿唤醒。进程若在提交前退出，重投仍须重新通过截止门禁。
+                    LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, pending, profileId, sessionGeneration, now)
+                    cloudAndParcelDao.upsertLibraryBookingPlan(pending)
                 }
             }
         }
-        if (current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) {
-            repoScope.launch { runCatching { syncWithCampusCloud() } }
+        return cloudAndParcelDao.getLibraryBookingPlanById(plan.id) ?: plan
+    }
+
+    private suspend fun deliverPendingReminder(
+        pending: LibraryBookingPlanEntity,
+        owner: LibraryBookingOwner,
+        clock: () -> Long
+    ): LibraryBookingPlanEntity {
+        val sessionGeneration = owner.sessionGeneration
+        if (!owner.owns(pending, environment.accountProfile.schoolId) ||
+            runtimePort.activeSessionGeneration != sessionGeneration
+        ) return pending
+        if (!LibraryBookingTripleScheduleStrictSeam.isFireWindowDue(pending, pending.updatedAtEpochMillis)) return pending
+        val tag = LibrarySeatAlarmSubsystem.reminderNotificationTag(profileId, pending)
+        val posted = LibrarySeatAlarmSubsystem.postNotification(
+            context = appContext,
+            notificationId = LibrarySeatAlarmSubsystem.requestCodeFor(pending.id, TripleScheduleStage.FIRE.wireName, pending.generation),
+            title = "图书馆预约时间已到",
+            body = "请通过学校官方入口手动选座。目标座位：${pending.preferredAreaName} · ${pending.preferredSeatLabel}",
+            tag = tag
+        )
+        if (!posted) return pending
+
+        val acknowledged = database.withTransaction {
+            val latest = cloudAndParcelDao.getLibraryBookingPlanById(pending.id)
+            if (latest != pending || runtimePort.activeSessionGeneration != sessionGeneration) return@withTransaction null
+            cloudAndParcelDao.recordBookingReminderDelivery(pending, clock())
+        } ?: return pending
+
+        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, pending.id, knownGeneration = pending.generation)
+        if (acknowledged.generation != pending.generation) {
+            LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, acknowledged, profileId, sessionGeneration, clock())
         }
-        finalEntity
-        } finally {
-            val activeAttempt = activeFireAttemptIdHolder[0]
-            if (activeAttempt != null) {
-                activeInProcessFireAttempts.remove(current.id, activeAttempt)
-                activeDispatchedFireAttempts.remove(current.id)
-            }
-        }
+        return acknowledged
+    }
+
+    /**
+     * 将仍与门禁读取快照完全一致（代次、执行模式、FIRE 毫秒、活跃状态）的计划原子标记为 EXPIRED。
+     * 并发取消、派发或续期抢先完成时返回 false，由调用方决定是否读取最新行。
+     */
+    private suspend fun expireActivePlanIfStillCurrent(
+        snapshot: LibraryBookingPlanEntity,
+        nowEpochMillis: Long,
+        diagnosticMessage: String
+    ): Boolean {
+        val rows = cloudAndParcelDao.expireBookingPlanIfStillActiveForGeneration(
+            planId = snapshot.id,
+            expectedExecutionMode = snapshot.executionMode,
+            expectedGeneration = snapshot.generation,
+            expectedFireAtEpochMillis = snapshot.fireAtEpochMillis,
+            diagnosticMessage = diagnosticMessage,
+            nowEpochMillis = nowEpochMillis
+        )
+        if (rows <= 0) return false
+        LibrarySeatAlarmSubsystem.cancelPlanAlarms(
+            appContext,
+            snapshot.id,
+            knownGeneration = snapshot.generation
+        )
+        return true
     }
 
     /**
@@ -684,32 +328,40 @@ class LibraryBookingExecutionEngine internal constructor(
      * - 若外部请求已发出或处于云端执行/未知状态，转入 DELEGATION_STOPPED_RESULT_UNKNOWN 保留待核对证据。
      */
     suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity? {
-        val current = cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: return null
-        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, planId)
-        val nowMs = System.currentTimeMillis()
-        var cloudStopSent = false
-        if (current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) {
-            val token = cloudIdentityRepository.resolveValidCloudAccessToken(forceRefresh = false)
-            if (token.isNotBlank()) {
-                val cloudBaseUrl = runCatching {
-                    NetworkProxyConfig.normalizeCloudApiBaseUrl(
-                        preferencesFlow.first().networkProxyConfig.customCloudApiBaseUrl
-                    )
-                }.getOrDefault(CampusCloudOidcHelper.DEFAULT_CLOUD_BASE_URL)
-                cloudStopSent = withContext(Dispatchers.IO) {
-                    CampusCloudOidcHelper.stopCloudDelegationWithoutLiveSeatCancel(
-                        accessToken = token,
-                        cloudJobId = current.cloudJobId,
-                        planId = current.id,
-                        cloudBaseUrl = cloudBaseUrl,
-                        httpTransport = cloudHttpTransportForTest
-                    )
-                }
+        val start = cloudIdentityRepository.withBookingOperationOwner({ runtimePort.activeSessionGeneration }) { owner ->
+            val plan = cloudAndParcelDao.getLibraryBookingPlanById(planId)
+            if (owner == null || plan == null || !owner.owns(plan, environment.accountProfile.schoolId)) null else owner to plan
+        } ?: return null
+        val (owner, current) = start
+        val cloudSession = owner.cloudSession
+        val cloudStopSent = if (current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName && cloudSession != null) {
+            val token = cloudIdentityRepository.resolveValidCloudAccessToken(
+                expectedIdentity = cloudSession,
+                expectedStudentNo = owner.studentId
+            )
+            val stillCurrent = cloudIdentityRepository.withBookingOperationOwner({ runtimePort.activeSessionGeneration }) { live ->
+                live == owner && cloudAndParcelDao.getLibraryBookingPlanById(planId) == current
             }
-        }
+            if (!stillCurrent) return null
+            token.isNotBlank() && withContext(Dispatchers.IO) {
+                CampusCloudOidcHelper.stopCloudDelegationWithoutLiveSeatCancel(
+                    accessToken = token,
+                    cloudJobId = current.cloudJobId,
+                    planId = current.id,
+                    cloudBaseUrl = cloudSession.apiBaseUrl,
+                    httpTransport = cloudHttpTransportForTest
+                )
+            }
+        } else false
 
-        val updated = bookingPlanStateMutex.withLock {
+        val updated = cloudIdentityRepository.withBookingOperationOwner({ runtimePort.activeSessionGeneration }) { live ->
+            if (live != owner) return@withBookingOperationOwner null
             database.withTransaction {
+                val latest = cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: return@withTransaction null
+                if (latest != current) return@withTransaction null
+                val nowMs = System.currentTimeMillis()
+                LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, planId, knownGeneration = latest.generation)
+                LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, latest)
                 val cancelledQueued = cloudAndParcelDao.cancelQueuedBookingPlanAtomically(
                     planId = planId,
                     diagnosticMessage = "已停止委托并取消排队中的预约计划",
@@ -736,26 +388,7 @@ class LibraryBookingExecutionEngine internal constructor(
                     return@withTransaction latestAfterCancel
                 }
 
-                val latest = cloudAndParcelDao.getLibraryBookingPlanById(planId) ?: return@withTransaction null
-                val inProcessPreWriteLocal =
-                    latest.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName &&
-                        activeInProcessFireAttempts.containsKey(planId) &&
-                        activeDispatchedFireAttempts[planId] != true
-
                 when {
-                    inProcessPreWriteLocal && latest.status == "EXECUTING" -> {
-                        val stoppedPreWrite = latest.copy(
-                            status = "CANCELLED",
-                            fireStatus = "CANCELLED",
-                            generation = latest.generation + 1,
-                            stateVersion = latest.stateVersion + 1,
-                            remainingDays = 0,
-                            lastDiagnosticMessage = "已在发起学校预约写入前停止本机抢座委托（后续尝试与多日续期已终止）",
-                            updatedAtEpochMillis = nowMs
-                        )
-                        cloudAndParcelDao.upsertLibraryBookingPlan(stoppedPreWrite)
-                        stoppedPreWrite
-                    }
                     latest.status in setOf("CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED") -> {
                         // 点击「停止委托」与在途 FIRE 成功返回发生交错竞态：仅停止后续委托与多日续期，严禁越权代调学校退座接口！
                         val stoppedConfirmed = latest.copy(
@@ -811,63 +444,77 @@ class LibraryBookingExecutionEngine internal constructor(
                 }
             }
         }
-        repoScope.launch { runCatching { syncWithCampusCloud() } }
+        if (updated != null) repoScope.launch { runCatching { syncWithCampusCloud() } }
         return updated
     }
 
     /**
      * 仅执行「停止委托 / 取消排队计划」，绝不根据刷新后的最新状态暗中升级为真实学校退座！
-     * 如需释放学校端已锁定的座位，必须由用户在已确认状态下显式触发 [cancelActiveLibrarySeatBooking]。
+     * 学校座位由用户在学校官方入口手动释放。
      */
     suspend fun cancelDualEngineBookingPlan(planId: String) {
         stopInFlightOrQueuedDelegation(planId)
     }
 
-    suspend fun rescheduleActiveLocalBookingPlans() {
-        val now = System.currentTimeMillis()
-        val activeBinding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-        val activeStudentId = runCatching { preferencesFlow.first().savedStudentId }.getOrNull()
-        bookingPlanStateMutex.withLock {
-            val all = cloudAndParcelDao.getLibraryBookingPlansSnapshot()
-            for (plan in all) {
-                // 若该计划正由当前进程内的协程活跃执行（activeInProcessFireAttempts 匹配），绝不误判为崩溃中断！
-                val liveAttemptInThisProcess = activeInProcessFireAttempts[plan.id]
-                if (liveAttemptInThisProcess != null &&
-                    plan.fireStatus == "DISPATCH_INTENT:$liveAttemptInThisProcess"
-                ) {
-                    continue
-                }
-                // 崩溃恢复：若进程中断前计划遗留在 EXECUTING 或 DISPATCH_INTENT，立即恢复为 RESULT_UNKNOWN 并取消重复闹钟（完整保留原账号归属与证据）
-                if (plan.status == "EXECUTING" || plan.fireStatus.startsWith("DISPATCH_INTENT")) {
-                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id)
-                    cloudAndParcelDao.upsertLibraryBookingPlan(
-                        plan.copy(
-                            status = "RESULT_UNKNOWN",
-                            fireStatus = "RESULT_UNKNOWN",
-                            remainingDays = 0,
-                            stateVersion = plan.stateVersion + 1,
-                            lastDiagnosticMessage = "进程中断恢复：此前抢座请求可能已发出，已转入结果待核对状态（禁止重复提交）",
-                            updatedAtEpochMillis = now
-                        )
-                    )
-                    continue
-                }
-                val belongsToActiveAccount = cloudIdentityRepository.isBookingPlanVisibleToIdentity(
-                    plan = plan,
-                    activeCloudUserId = activeBinding?.cloudUserId,
-                    activeStudentId = activeStudentId
-                )
-                // 恢复入口与定时入口同规则：CLOUD_HOSTED 绝不本地重排闹钟（schedulePlanAlarms 入口
-                // 亦自带拦截），仅撤销旧 pending intent；本机三阶段闹钟仅限非云端计划
-                if (belongsToActiveAccount &&
-                    plan.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName &&
-                    plan.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
-                ) {
-                    LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, plan)
-                } else {
-                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id)
+    /** Profile 切走时仍使用预约提交锁，正在投递的提醒完成后由旧 Profile 精确撤回。 */
+    internal suspend fun revokeProfileBookingNotifications() {
+        cloudIdentityRepository.withBookingStudentId {
+            bookingPlanStateMutex.withLock {
+                cloudIdentityRepository.recoverCloudBookingRemindersUnderBookingLock()
+                for (plan in cloudAndParcelDao.getLibraryBookingPlansSnapshot()) {
+                    LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, profileId, plan)
                 }
             }
+        }
+    }
+
+    suspend fun rescheduleActiveLocalBookingPlans(nowEpochMillis: Long? = null) {
+        val sessionGeneration = checkNotNull(runtimePort.activeSessionGeneration) { "账号已切换" }
+        cloudIdentityRepository.withBookingStudentId { studentId ->
+            bookingPlanStateMutex.withLock {
+                val cloudChangePending = cloudIdentityRepository.recoverCloudBookingRemindersUnderBookingLock()
+                val now = nowEpochMillis ?: System.currentTimeMillis()
+                for (plan in cloudAndParcelDao.getLibraryBookingPlansSnapshot()) {
+                    if (cloudChangePending && !plan.ownerCloudUserId.isNullOrBlank()) continue
+                    if (plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName ||
+                        !ownsLocalStage(plan, sessionGeneration, studentId)
+                    ) {
+                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
+                        continue
+                    }
+                    when {
+                        plan.status == "EXECUTING" || plan.fireStatus.startsWith("DISPATCH_INTENT") -> {
+                            LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
+                            cloudAndParcelDao.upsertLibraryBookingPlan(
+                                plan.copy(
+                                    status = "RESULT_UNKNOWN",
+                                    fireStatus = "RESULT_UNKNOWN",
+                                    remainingDays = 0,
+                                    stateVersion = plan.stateVersion + 1,
+                                    lastDiagnosticMessage = "进程中断恢复：此前抢座请求可能已发出，已转入结果待核对状态（禁止重复提交）",
+                                    updatedAtEpochMillis = now
+                                )
+                            )
+                        }
+                        plan.isBookingReminderPending() ->
+                            LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, plan, profileId, sessionGeneration, now)
+                        plan.isAwaitingBookingStage() -> restoreUnclaimedReminder(plan, sessionGeneration, now)
+                        else -> LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun restoreUnclaimedReminder(plan: LibraryBookingPlanEntity, sessionGeneration: Long, now: Long) {
+        val gate = LibraryBookingTripleScheduleStrictSeam.evaluate(plan, TripleScheduleStage.FIRE, now)
+        when (gate?.decision) {
+            null -> expireActivePlanIfStillCurrent(plan, now, "预约计划时间或模式不可验证，已停止补排")
+            LibraryBookingStageGateDecision.FIRE_WINDOW_CLOSED ->
+                expireActivePlanIfStillCurrent(plan, now, "已超过本日预约提醒截止时刻")
+            LibraryBookingStageGateDecision.TARGET_OUTSIDE_SCHOOL_WINDOW ->
+                expireActivePlanIfStillCurrent(plan, now, "目标时刻不在学校允许窗口内")
+            else -> LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, plan, profileId, sessionGeneration, now)
         }
     }
 }

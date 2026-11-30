@@ -74,7 +74,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         val alarmClaim = dao.claimBookingPlanForDispatch(
             planId = planId,
             expectedExecutionMode = "LOCAL_ASSISTED",
-            expectedGeneration = 1,
+            expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
             attemptId = "att_alarm_001",
             nowEpochMillis = 3_001L
         )
@@ -84,7 +84,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         val uiDuplicateClaim = dao.claimBookingPlanForDispatch(
             planId = planId,
             expectedExecutionMode = "LOCAL_ASSISTED",
-            expectedGeneration = 1,
+            expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
             attemptId = "att_ui_002",
             nowEpochMillis = 3_002L
         )
@@ -94,7 +94,7 @@ class BookingDispatchExclusiveClaimDaoTest {
         val repeatInitialClaim = dao.claimBookingPlanForDispatch(
             planId = planId,
             expectedExecutionMode = "LOCAL_ASSISTED",
-            expectedGeneration = 1,
+            expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
             attemptId = "att_alarm_001",
             nowEpochMillis = 3_003L
         )
@@ -106,7 +106,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             dao.retryBookingPlanDispatchForAttempt(
                 planId = planId,
                 expectedExecutionMode = "LOCAL_ASSISTED",
-                expectedGeneration = 1,
+                expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
                 attemptId = "att_ui_002",
                 nowEpochMillis = 3_004L
             )
@@ -116,7 +116,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             dao.retryBookingPlanDispatchForAttempt(
                 planId = planId,
                 expectedExecutionMode = "LOCAL_ASSISTED",
-                expectedGeneration = 1,
+                expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
                 attemptId = "att_alarm_001",
                 nowEpochMillis = 3_005L
             )
@@ -126,7 +126,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             dao.isBookingPlanOwnedByAttempt(
                 planId = planId,
                 expectedExecutionMode = "LOCAL_ASSISTED",
-                expectedGeneration = 1,
+                expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
                 attemptId = "att_alarm_001"
             )
         )
@@ -135,7 +135,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             dao.isBookingPlanOwnedByAttempt(
                 planId = planId,
                 expectedExecutionMode = "LOCAL_ASSISTED",
-                expectedGeneration = 1,
+                expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
                 attemptId = "att_ui_002"
             )
         )
@@ -163,7 +163,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             dao.retryBookingPlanDispatchForAttempt(
                 planId = planId,
                 expectedExecutionMode = "LOCAL_ASSISTED",
-                expectedGeneration = 1,
+                expectedGeneration = 1, expectedFireAtEpochMillis = 3_000L,
                 attemptId = "att_alarm_001",
                 nowEpochMillis = 3_007L
             )
@@ -201,8 +201,8 @@ class BookingDispatchExclusiveClaimDaoTest {
             database = database,
             preferences = testDataStore,
             accountProfile = profileEntity
-        )
-
+        ).also { it.activateSession(1L) }
+        repo.cloudHttpTransportForTest = { _, _, _, _, _ -> """{"ok":false}""" }
         val unlockedSnapshotForAccountA = """
             {
               "updated_at": "2026-11-10T01:30:00Z",
@@ -259,7 +259,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 displayName = "User A",
                 peachBalanceMicropeach = 0L,
                 holdSupported = false,
-                accessToken = "ctseal1:token_user_A",
+                accessToken = syntheticCloudBearer("cloud_user_A"),
                 refreshToken = "ctseal1:refresh_user_A",
                 linkedAtEpochMillis = 2_000L
             )
@@ -279,8 +279,8 @@ class BookingDispatchExclusiveClaimDaoTest {
         org.junit.Assert.assertTrue(secretPostForA.canViewerReadRealContact)
         org.junit.Assert.assertTrue(secretPostForA.isOwner)
 
-        // 2. Account A logs out -> offline guest opens Moments: restricted contact & owner role MUST be scrubbed!
-        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        // 2. 解绑确认后离线读集市，受限联系方式和成员权限均应清除。
+        assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest())
         val guestStateOffline = repo.campusServicesRepository.preferencesFlow.first().campusMomentsSnapshot
         val secretPostForGuest = guestStateOffline.posts.first { it.id == "mp_on_request_secret" }
         val publicPostForGuest = guestStateOffline.posts.first { it.id == "mp_public_open" }
@@ -327,7 +327,7 @@ class BookingDispatchExclusiveClaimDaoTest {
                 displayName = "User B",
                 peachBalanceMicropeach = 0L,
                 holdSupported = false,
-                accessToken = "ctseal1:token_user_B",
+                accessToken = syntheticCloudBearer("cloud_user_B"),
                 refreshToken = "ctseal1:refresh_user_B",
                 linkedAtEpochMillis = 4_000L
             )
@@ -386,9 +386,9 @@ class BookingDispatchExclusiveClaimDaoTest {
                 targetLocalDate = "2026-11-16",
                 targetLocalTime = "07:00:00",
                 timezoneId = "Asia/Shanghai",
-                precheckAtEpochMillis = 1_000L,
-                finalCheckAtEpochMillis = 2_000L,
-                fireAtEpochMillis = 3_000L,
+                precheckAtEpochMillis = 1794781800000L,
+                finalCheckAtEpochMillis = 1794783300000L,
+                fireAtEpochMillis = 1794783600000L,
                 precheckStatus = "ARMED",
                 finalCheckStatus = "ARMED",
                 fireStatus = "ARMED",
@@ -409,7 +409,7 @@ class BookingDispatchExclusiveClaimDaoTest {
             )
         )
 
-        repo.cloudIdentityRepository.unlinkXpeachCloudAccountAndRevokeCloudPlans()
+        assertEquals(CloudUnlinkResult.COMPLETED, repo.confirmCloudUnlinkForTest())
         val stoppedAfterUnlink = dao.getLibraryBookingPlanById("plan_cloud_stopped_confirmed")!!
         assertEquals("DELEGATION_STOPPED_SCHOOL_CONFIRMED", stoppedAfterUnlink.status)
         assertEquals("88776655", stoppedAfterUnlink.externalBookingId)
@@ -425,9 +425,9 @@ class BookingDispatchExclusiveClaimDaoTest {
         org.junit.Assert.assertTrue(dupSameDay.isFailure)
 
         // MANUAL_REMINDER fires as REMINDER_SENT, NOT CONFIRMED!
-        val firedReminder = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
+        val firedReminder = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
             planId = "plan_manual_reminder_01",
-            stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE
+            stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE, nowEpochMillis = 1794783600000L
         ).getOrThrow()
         assertEquals("REMINDER_SENT", firedReminder.status)
 
@@ -1496,11 +1496,11 @@ class BookingDispatchExclusiveClaimDaoTest {
     @Test
     fun stopDelegationRaceWithFireNeverCallsLiveSeatCancel() = runBlocking {
         val repo = buildInMemoryTestRepo("stop_race_zero_cancel")
+        repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "合成夹具", "2026", "1")
         var liveSeatCancelCount = 0
         repo.liveSeatCancelObserverForTest = { _, _ ->
             liveSeatCancelCount += 1
         }
-
         // UI saw plan in EXECUTING and user clicked "停止委托", but right before click handler runs, FIRE succeeded -> CONFIRMED!
         dao.upsertLibraryBookingPlan(
             LibraryBookingPlanEntity(
@@ -1815,7 +1815,7 @@ class BookingDispatchExclusiveClaimDaoTest {
     }
 
     @Test
-    fun fireConflictIsolatesStudentsAndBlocksSameStudentAcrossCloud() = runBlocking {
+    fun legacyFireRemindsCurrentStudentAndRejectsForeignCloudOwner() = runBlocking {
         val repo = buildInMemoryTestRepo("fire_conflict_scope")
         val nowMs = java.time.ZonedDateTime.of(2026, 11, 29, 7, 0, 0, 0, java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli()
 
@@ -1853,9 +1853,9 @@ class BookingDispatchExclusiveClaimDaoTest {
             )
         )
 
-        // 8a: Independent Student B (20240002) runs LOCAL_DEVICE FIRE on 2026-11-29 (with no library token so it reaches token check AFTER conflictSameDay!)
-        // If A's record falsely blocked B, B would become RESULT_UNKNOWN with "检测到同一学号/账号在同日存在另一笔有效或待核对的预约任务"!
-        // Because B is isolated from A, B passes conflictSameDay and fails pre-dispatch as FAILED (no library session), NEVER RESULT_UNKNOWN!
+        // 学号 B 的遗留本机预约只发手动提醒，学号 A 的确认证据保留。
+        // 保存过的派发模式作为历史证据保留，通知成功只改变本机提醒阶段。
+        // B 的提醒结果不得包含任何学校预约编号或外部证据。
         repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240002", "pw_B", "2026", "3")
         dao.upsertLibraryBookingPlan(
             LibraryBookingPlanEntity(
@@ -1865,9 +1865,9 @@ class BookingDispatchExclusiveClaimDaoTest {
                 targetLocalDate = "2026-11-29",
                 targetLocalTime = "07:00:00",
                 timezoneId = "Asia/Shanghai",
-                precheckAtEpochMillis = 1_000L,
-                finalCheckAtEpochMillis = 2_000L,
-                fireAtEpochMillis = 3_000L,
+                precheckAtEpochMillis = nowMs - 1_800_000L,
+                finalCheckAtEpochMillis = nowMs - 300_000L,
+                fireAtEpochMillis = nowMs,
                 precheckStatus = "PRECHECK_OK",
                 finalCheckStatus = "FINAL_CHECK_OK",
                 fireStatus = "ARMED",
@@ -1889,21 +1889,21 @@ class BookingDispatchExclusiveClaimDaoTest {
                 ownerStudentId = "20240002"
             )
         )
-        val fireResB = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
+        val fireResB = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
             planId = "plan_fire_B_local",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE,
             nowEpochMillis = nowMs
         ).getOrThrow()
-        org.junit.Assert.assertNotEquals(
-            "Student B must NOT be blocked into RESULT_UNKNOWN by Student A's confirmed record",
-            "RESULT_UNKNOWN",
-            fireResB.status
-        )
-        org.junit.Assert.assertFalse(
-            fireResB.lastDiagnosticMessage.orEmpty().contains("检测到同一学号/账号在同日存在另一笔")
-        )
+        assertEquals("REMINDER_SENT", fireResB.status)
+        assertEquals("REMINDER_SENT", fireResB.fireStatus)
+        assertEquals("LOCAL_ASSISTED", fireResB.executionMode)
+        assertEquals("20240002", fireResB.ownerStudentId)
+        org.junit.Assert.assertNull(fireResB.externalBookingId)
+        org.junit.Assert.assertNull(fireResB.evidenceSha256)
+        assertEquals("CONFIRMED", dao.getLibraryBookingPlanById("plan_fire_A_confirmed")?.status)
+        assertEquals("bk_fire_A_1", dao.getLibraryBookingPlanById("plan_fire_A_confirmed")?.externalBookingId)
 
-        // 8b: SAME Student (20240001) under a different cloud account (cloud_user_B) runs LOCAL_DEVICE FIRE on 2026-11-29 -> MUST be blocked by conflictSameDay!
+        // 同一学号也必须匹配旧计划绑定的云端身份。
         repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
         dao.upsertLibraryBookingPlan(
             LibraryBookingPlanEntity(
@@ -1913,9 +1913,9 @@ class BookingDispatchExclusiveClaimDaoTest {
                 targetLocalDate = "2026-11-29",
                 targetLocalTime = "07:00:00",
                 timezoneId = "Asia/Shanghai",
-                precheckAtEpochMillis = 1_000L,
-                finalCheckAtEpochMillis = 2_000L,
-                fireAtEpochMillis = 3_000L,
+                precheckAtEpochMillis = nowMs - 1_800_000L,
+                finalCheckAtEpochMillis = nowMs - 300_000L,
+                fireAtEpochMillis = nowMs,
                 precheckStatus = "PRECHECK_OK",
                 finalCheckStatus = "FINAL_CHECK_OK",
                 fireStatus = "ARMED",
@@ -1937,15 +1937,15 @@ class BookingDispatchExclusiveClaimDaoTest {
                 ownerStudentId = "20240001"
             )
         )
-        val fireResSameStu = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
+        val fireResSameStu = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
             planId = "plan_fire_same_stu_cross_cloud",
             stage = cn.edu.haut.campus.core.campusservices.TripleScheduleStage.FIRE,
             nowEpochMillis = nowMs
-        ).getOrThrow()
-        assertEquals("RESULT_UNKNOWN", fireResSameStu.status)
-        org.junit.Assert.assertTrue(
-            fireResSameStu.lastDiagnosticMessage.orEmpty().contains("检测到同一学号/账号在同日存在另一笔")
         )
+        org.junit.Assert.assertTrue(fireResSameStu.isFailure)
+        assertEquals("FINAL_CHECK_OK", dao.getLibraryBookingPlanById("plan_fire_same_stu_cross_cloud")?.status)
+        assertEquals("ARMED", dao.getLibraryBookingPlanById("plan_fire_same_stu_cross_cloud")?.fireStatus)
+        assertEquals(1, dao.getLibraryBookingPlanById("plan_fire_same_stu_cross_cloud")?.generation)
     }
 
     @Test
@@ -2392,11 +2392,12 @@ class BookingDispatchExclusiveClaimDaoTest {
     fun sameStudentSameDayMultipleCloudJobsClaimOneToOneAndKeepHistory() = runBlocking {
         java.io.File(RuntimeEnvironment.getApplication().filesDir, "cloud_auth_provenance").deleteRecursively()
 
-        // Test BOTH orders: Order A = [CANCELLED, ARMED], Order B = [ARMED, CANCELLED], PLUS multiple unbound local rows on the same date + idempotent re-sync!
+        // 两种回包顺序使用独立的合成 Profile，计划和 Cloud 绑定都从空状态开始。
         for ((orderIdx, reverseOrder) in listOf(false, true).withIndex()) {
-            dao.getLibraryBookingPlansSnapshot().forEach { dao.deleteLibraryBookingPlan(it.id) }
+            dao.clearLibraryBookingPlans()
+            dao.clearCloudIdentityBinding()
             val repo = buildInMemoryTestRepo("multi_job_1to1_$orderIdx")
-            val jwt = testCloudJwt("cloud_user_same")
+            repo.cloudHttpTransportForTest = { _, _, _, _, _ -> """{"ok":false}""" }
             repo.syncOrchestrator.saveAuthorizedSyncCredentials("20240001", "pw_A", "2026", "3")
             repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
                 cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile(
@@ -2406,13 +2407,12 @@ class BookingDispatchExclusiveClaimDaoTest {
                     displayName = "Same Student User",
                     peachBalanceMicropeach = 50_000L,
                     holdSupported = false,
-                    accessToken = jwt,
-                    refreshToken = "ctseal1:ref_same",
+                    accessToken = testCloudJwt("cloud_user_same"),
+                    refreshToken = "",
                     linkedAtEpochMillis = 1_000L
                 )
             )
 
-            // 1) Seed single local_pending (cloudJobId = null, ARMED) on 2026-11-28 + two unbound local rows on 2026-11-29!
             dao.upsertLibraryBookingPlan(
                 LibraryBookingPlanEntity(
                     id = "local_pending_28",

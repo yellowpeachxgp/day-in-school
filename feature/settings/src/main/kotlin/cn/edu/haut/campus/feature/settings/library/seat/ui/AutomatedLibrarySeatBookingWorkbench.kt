@@ -9,7 +9,6 @@ package cn.edu.haut.campus.feature.settings.library.seat.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.webkit.SslErrorHandler
@@ -96,23 +95,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.DualEngineReservationPlanner
-import cn.edu.haut.campus.core.campusservices.HautLibrarySeatAuthClient
 import cn.edu.haut.campus.core.campusservices.LibraryRegionSeatsSnapshot
-import cn.edu.haut.campus.core.campusservices.LibrarySeatActionType
 import cn.edu.haut.campus.core.campusservices.LibrarySeatBookingRecord
 import cn.edu.haut.campus.core.campusservices.LibrarySeatBookingStatus
 import cn.edu.haut.campus.core.campusservices.LibrarySeatItem
 import cn.edu.haut.campus.core.campusservices.LibrarySeatOverviewSnapshot
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.campusservices.LibraryStudyRegionItem
-import cn.edu.haut.campus.core.campusservices.OfficialServiceRoutePolicy
-import cn.edu.haut.campus.core.campusservices.OfficialWebScripts
 import cn.edu.haut.campus.core.campusservices.SafeWebNavigationPolicy
 import cn.edu.haut.campus.core.campusservices.SchoolWebSessionManager
 import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
 import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
 import androidx.compose.foundation.verticalScroll
-import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import cn.edu.haut.campus.core.database.CloudIdentityBindingEntity
 import cn.edu.haut.campus.feature.settings.library.seat.state.BookingSubmissionIdentity
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiAction
@@ -126,7 +120,6 @@ import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachSegmentedTabs
 import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
-import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
 import cn.edu.haut.campus.core.designsystem.XPeachTopBar
 import cn.edu.haut.campus.core.designsystem.XPeachWell
 import cn.edu.haut.campus.feature.settings.library.state.BookingDraftParams
@@ -137,14 +130,11 @@ import cn.edu.haut.campus.feature.settings.library.state.BookingSubmitPhase
 import cn.edu.haut.campus.feature.settings.library.state.LibraryBookingDateState
 import cn.edu.haut.campus.feature.settings.library.state.LibraryBookingPlanSubmitter
 import cn.edu.haut.campus.feature.settings.library.state.LibraryBookingSubmitStateMachine
-import cn.edu.haut.campus.feature.settings.library.state.PendingPriceReconfirmation
 import cn.edu.haut.campus.feature.settings.library.state.parseLibrarySeatPreferences
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
@@ -157,8 +147,8 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
     seatOverview: LibrarySeatOverviewSnapshot?,
     bookingPlans: List<LibraryBookingPlanEntity>,
     cloudBinding: CloudIdentityBindingEntity?,
-    hasBoundCloudAccount: Boolean,
-    hasSavedSchoolCredentials: Boolean,
+    onOpenOfficialSelection: () -> Unit,
+    onOpenOfficialManagement: () -> Unit,
     onRequireLogin: () -> Unit,
     onNavigateToXpeachCloud: (() -> Unit)? = null,
     onRefreshSeatOverview: () -> Unit,
@@ -169,9 +159,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
     val recentRecord = remember(seatOverview) {
         seatOverview?.currentBooking ?: seatOverview?.recentHistory?.firstOrNull()
     }
-    var selectedMode by remember(hasBoundCloudAccount) {
-        mutableStateOf(BookingExecutionMode.CLOUD_HOSTED)
-    }
+    val selectedMode = BookingExecutionMode.MANUAL_REMINDER
     val submitMachine = remember { LibraryBookingSubmitStateMachine() }
     // 保存日期选择而非相对天数计算结果；恢复前台后立即依据时钟核验。
     var savedDateSelection by rememberSaveable { mutableStateOf<String?>(null) }
@@ -209,7 +197,6 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
     val seatsLoadError = dateState.seatsLoadError
     var selectedSeatPage by remember { mutableIntStateOf(0) }
     val selectedSeatNames = dateState.selectedSeatNames
-    var isRunningImmediateBooking by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -340,7 +327,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             title = { Text("指定已知座位") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("填写学校显示的自习室名称和座位名称，最多 3 个，按首选、备选排序。到点自动核验并尝试预约。")
+                    Text("填写学校显示的自习室和座位名称，最多 3 个，按首选、备选排序。收到提醒后到学校官方页面手动预约。")
                     OutlinedTextField(value = knownArea, onValueChange = { knownArea = it },
                         label = { Text("自习室名称") }, singleLine = true)
                     OutlinedTextField(value = knownSeats, onValueChange = { knownSeats = it },
@@ -427,145 +414,29 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 顶部核心卡片：抢座执行方式（默认云端抢座）与 XPeach 云端账号 / 学号状态
         XPeachCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "抢座引擎",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                XPeachStatusBadge(
-                    text = if (selectedMode == BookingExecutionMode.CLOUD_HOSTED) "手机关机断网照常开抢" else selectedMode.label,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = XPeachTheme.readablePrimary
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(
-                    BookingExecutionMode.CLOUD_HOSTED,
-                    BookingExecutionMode.LOCAL_DEVICE,
-                    BookingExecutionMode.MANUAL_REMINDER
-                ).forEach { mode ->
-                    XPeachFilterPill(
-                        label = mode.label,
-                        selected = selectedMode == mode,
-                        onClick = { selectedMode = mode }
-                    )
-                }
-            }
+            Text("到点提醒", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                text = selectedMode.subtitle,
+                "预约时间到达后，请在学校官方入口手动选座。",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-
-            if (selectedMode == BookingExecutionMode.CLOUD_HOSTED) {
-                XPeachInsetDivider(verticalPadding = 8.dp)
-                if (cloudBinding != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            XPeachStatusDotText(
-                                text = "已连接 XPeach：${cloudBinding.displayName}",
-                                dotColor = XPeachTheme.readablePrimary
-                            )
-                            Text(
-                                text = "当前余额 %.2f 🍑 · 仅学校确认成功后扣 1 🍑".format(
-                                    cloudBinding.peachBalanceMicropeach / 10_000.0
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+            if (cloudBinding != null) {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            actions.syncWithCampusCloud().fold(
+                                onSuccess = { onFeedback(true, "已同步已有云端预约记录") },
+                                onFailure = { onFeedback(false, it.message ?: "同步云端记录失败") }
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TextButton(
-                                onClick = {
-                                    scope.launch {
-                                        val snap = actions.syncWithCampusCloud().getOrNull()
-                                        val bal = snap?.peachBalance ?: actions.refreshXpeachWalletBalance()
-                                        if (bal != null) {
-                                            onFeedback(true, "已同步云端任务与最新余额：%.2f 🍑".format(bal))
-                                        } else {
-                                            onFeedback(true, "已触发云端同步")
-                                        }
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.height(28.dp)
-                            ) {
-                                Text("同步", style = MaterialTheme.typography.labelSmall)
-                            }
-                            TextButton(
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://campus.yellowpeachxgp.com/reservations")).apply {
-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            }
-                                        )
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.height(28.dp)
-                            ) {
-                                Text("网页端 ›", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
                     }
-                } else {
-                    Text(
-                        text = "尚未登录 XPeach 云账号：登录后即可在云端服务器每日 07:00 毫秒级自动抢座",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (onNavigateToXpeachCloud != null) {
-                            Button(
-                                onClick = onNavigateToXpeachCloud,
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("登录 XPeach 云账号")
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://campus.yellowpeachxgp.com/reservations")).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                    )
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("打开网页版云端抢座")
-                        }
-                    }
+                ) {
+                    Text("同步已有云端记录")
+                }
+            } else if (onNavigateToXpeachCloud != null) {
+                TextButton(onClick = onNavigateToXpeachCloud) {
+                    Text("连接 XPeach 查看已有云端记录")
                 }
             }
         }
@@ -584,7 +455,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "登录学号与统一认证密码后，即可读取实时空座并授权云端 07:00 自动抢座",
+                            text = "登录学校账号后可读取实时空座和预约记录",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -649,7 +520,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             Text("今天、明天会随日期更新并重新查询；指定日期保持固定。跨日后请核实座位并重新确认。", style = MaterialTheme.typography.labelSmall)
 
             Text(
-                text = "抢座时间（已选 $targetTimeText）",
+                text = "提醒时间（已选 $targetTimeText）",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp)
@@ -776,7 +647,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             }
             if (selectedRepeatDays > 1) {
                 Text(
-                    text = "已开启连续 $selectedRepeatDays 天抢座：$targetDate 至 ${targetDate.plusDays((selectedRepeatDays - 1).toLong())}，每天 $targetTimeText 自动执行。",
+                    text = "${targetDate} 至 ${targetDate.plusDays((selectedRepeatDays - 1).toLong())}，每天 $targetTimeText 提醒你到学校官方页面手动预约。",
                     style = MaterialTheme.typography.labelSmall,
                     color = XPeachTheme.readablePrimary,
                     modifier = Modifier.padding(top = 4.dp)
@@ -807,7 +678,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             }
 
             Text(
-                "先选座位，再到点自动预约。目录仅提供座位名称，不代表 $targetDate 的空闲情况。",
+                "选好座位后按时提醒。目录仅提供座位名称，不代表 $targetDate 的空闲情况。",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 8.dp)
             )
@@ -990,7 +861,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                     )
                     Text(
                         text = if (selectedRegion != null) {
-                            "${selectedRegion?.regionName} · 首选被占时自动顺延备选座位"
+                            "${selectedRegion?.regionName} · 官方页面可按此顺序检查备选座位"
                         } else {
                             "请先在上方选择自习室"
                         },
@@ -1201,141 +1072,79 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             }
         }
 
-        // 第四步：确认参数并一键开启抢座
         XPeachCard(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "4. 确认并开启抢座",
+                text = "确认到点提醒",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
+            XPeachInsetDivider(verticalPadding = 8.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (permissionSnapshot.allReady) {
+                        "本机预约提醒权限已就绪"
+                    } else {
+                        "本机预约提醒权限（待开启 ${permissionSnapshot.missingCount} 项）"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (permissionSnapshot.allReady) {
+                        XPeachTheme.readablePrimary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    }
+                )
+                TextButton(
+                    onClick = {
+                        val ok = LibrarySeatAlarmSubsystem.triggerTestWakeupNotification(context)
+                        permissionSnapshot = LibrarySeatAlarmSubsystem.inspectPermissions(context)
+                        if (ok) {
+                            onFeedback(true, "已发送测试通知，请查看状态栏")
+                        } else {
+                            requestNotificationPermissionOrSettings()
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.height(26.dp)
+                ) {
+                    Text("测试通知", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp)
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf(
-                    BookingExecutionMode.CLOUD_HOSTED,
-                    BookingExecutionMode.LOCAL_DEVICE,
-                    BookingExecutionMode.MANUAL_REMINDER
-                ).forEach { mode ->
-                    XPeachFilterPill(
-                        label = mode.label,
-                        selected = selectedMode == mode,
-                        onClick = { selectedMode = mode }
-                    )
-                }
+                XPeachFilterPill(
+                    label = if (permissionSnapshot.exactAlarmAllowed) "✓ 精准闹钟" else "开启精准闹钟 →",
+                    selected = permissionSnapshot.exactAlarmAllowed,
+                    compact = true,
+                    onClick = { requestExactAlarmPermission() }
+                )
+                XPeachFilterPill(
+                    label = if (permissionSnapshot.ignoringBatteryOptimizations) "✓ 后台白名单" else "加入后台白名单 →",
+                    selected = permissionSnapshot.ignoringBatteryOptimizations,
+                    compact = true,
+                    onClick = { requestIgnoreBatteryOptimizations() }
+                )
+                XPeachFilterPill(
+                    label = if (permissionSnapshot.notificationGranted) "✓ 结果通知" else "开启结果通知 →",
+                    selected = permissionSnapshot.notificationGranted,
+                    compact = true,
+                    onClick = { requestNotificationPermissionOrSettings() }
+                )
             }
-            Text(
-                text = if (selectedMode == BookingExecutionMode.CLOUD_HOSTED && !hasBoundCloudAccount) {
-                    "使用云端抢座需先登录 XPeach 云账号（支持手机关机断网准点自动抢座）"
-                } else {
-                    selectedMode.subtitle
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (selectedMode == BookingExecutionMode.CLOUD_HOSTED && !hasBoundCloudAccount) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.padding(top = 4.dp)
-            )
-            if (selectedMode == BookingExecutionMode.CLOUD_HOSTED && !hasBoundCloudAccount && onNavigateToXpeachCloud != null) {
-                FilledTonalButton(
-                    onClick = onNavigateToXpeachCloud,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .fillMaxWidth()
-                ) {
-                    Text("去登录 XPeach 云账号")
-                }
-            }
-
-            if (selectedMode != BookingExecutionMode.CLOUD_HOSTED) {
-                XPeachInsetDivider(verticalPadding = 8.dp)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (permissionSnapshot.allReady) {
-                            "本机定时抢座权限已就绪"
-                        } else {
-                            "本机抢座权限（待开启 ${permissionSnapshot.missingCount} 项）"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (permissionSnapshot.allReady) {
-                            XPeachTheme.readablePrimary
-                        } else {
-                            MaterialTheme.colorScheme.error
-                        }
-                    )
-                    TextButton(
-                        onClick = {
-                            val ok = LibrarySeatAlarmSubsystem.triggerTestWakeupNotification(context)
-                            permissionSnapshot = LibrarySeatAlarmSubsystem.inspectPermissions(context)
-                            if (ok) {
-                                onFeedback(true, "已发送测试通知，请查看状态栏")
-                            } else {
-                                requestNotificationPermissionOrSettings()
-                            }
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(26.dp)
-                    ) {
-                        Text("测试通知", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    XPeachFilterPill(
-                        label = if (permissionSnapshot.exactAlarmAllowed) "✓ 精准闹钟" else "开启精准闹钟 →",
-                        selected = permissionSnapshot.exactAlarmAllowed,
-                        compact = true,
-                        onClick = { requestExactAlarmPermission() }
-                    )
-                    XPeachFilterPill(
-                        label = if (permissionSnapshot.ignoringBatteryOptimizations) "✓ 后台白名单" else "加入后台白名单 →",
-                        selected = permissionSnapshot.ignoringBatteryOptimizations,
-                        compact = true,
-                        onClick = { requestIgnoreBatteryOptimizations() }
-                    )
-                    XPeachFilterPill(
-                        label = if (permissionSnapshot.notificationGranted) "✓ 结果通知" else "开启结果通知 →",
-                        selected = permissionSnapshot.notificationGranted,
-                        compact = true,
-                        onClick = { requestNotificationPermissionOrSettings() }
-                    )
-                }
-            }
-
             XPeachInsetDivider(verticalPadding = 8.dp)
-            Text(
-                if (selectedMode == BookingExecutionMode.MANUAL_REMINDER) {
-                    "此模式到点仅提醒，需您手动选座，不会自动提交预约。"
-                } else {
-                    "到点自动按所选顺序尝试首选和备选；不换到未选择的座位。所有候选都不可用时，本次预约失败，不扣费。"
-                },
-                style = MaterialTheme.typography.labelSmall
-            )
             if (isReferenceLayout) {
                 Text(
-                    if (selectedMode == BookingExecutionMode.MANUAL_REMINDER) {
-                        "已选的是座位偏好，目标日可用性未知；到点请查询后手动预约。"
-                    } else {
-                        "已选的是座位偏好，目标日可用性未知。开启计划后无需再次打开 App 确认；本机模式需保持手机联网和后台运行。"
-                    },
+                    "已选的是座位偏好，目标日可用性未知。到点请前往学校官方入口查询并预约。",
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(top = 6.dp)
                 )
@@ -1352,7 +1161,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                         color = XPeachTheme.readablePrimary
                     )
                     Text(
-                        text = "将于 ${DualEngineReservationPlanner.formatEpochToShanghaiHms(calc.finalCheckAtEpochMillis)} 预检登录状态，并在 ${DualEngineReservationPlanner.formatLocalTimeHms(calc.targetLocalTime)} 准时抢座${if (selectedRepeatDays > 1) "（连续 $selectedRepeatDays 天）" else ""}。",
+                        text = "将于 ${DualEngineReservationPlanner.formatEpochToShanghaiHms(calc.finalCheckAtEpochMillis)} 复核提醒时间，并在 ${DualEngineReservationPlanner.formatLocalTimeHms(calc.targetLocalTime)} 发送提醒${if (selectedRepeatDays > 1) "（连续 $selectedRepeatDays 天）" else ""}。",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1366,28 +1175,16 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                 }
             )
 
-            // 提交事件统一落反馈：Accepted → 成功 toast；PriceReconfirmationRequired →
-            // 弹窗由状态机 pending 驱动；Stale* 一律诚实吸收，绝不污染新上下文
             fun reportSubmitEvent(ev: BookingSubmitEvent) {
                 when (ev) {
                     is BookingSubmitEvent.Accepted -> {
                         val created = ev.snapshot
                         val repeatTag = if (created.repeatDays > 1) "（连续 ${created.repeatDays} 天）" else ""
-                        val modePrefix = if (created.engine == BookingExecutionMode.CLOUD_HOSTED) {
-                            "已开启云端抢座"
-                        } else {
-                            "已开启本机定时抢座"
-                        }
-                        onFeedback(true, "$modePrefix：${created.targetDate} ${created.targetTime}$repeatTag · ${created.areaName}")
+                        onFeedback(true, "已开启到点提醒：${created.targetDate} ${created.targetTime}$repeatTag · ${created.areaName}")
                     }
                     is BookingSubmitEvent.PriceReconfirmationRequired -> {
-                        val newPrice = ev.pending.effectiveProposedPriceMicropeach
-                        if (newPrice == null || newPrice == ev.pending.oldPriceMicropeach) {
-                            // 无有效新价可确认：不弹死框，直接反馈
-                            submitter.cancelPendingReconfirmation()
-                            onFeedback(false, "云端抢座价格已调整，请核实最新价格后重新创建计划")
-                        }
-                        // 有效新价：弹窗由 submitMachine.visiblePendingReconfirmation() 渲染
+                        submitter.cancelPendingReconfirmation()
+                        onFeedback(false, "请前往学校官方入口手动选座")
                     }
                     is BookingSubmitEvent.Failed -> onFeedback(false, ev.message)
                     is BookingSubmitEvent.StaleConfirmationRefused ->
@@ -1407,11 +1204,11 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             if (showPermissionActivationDialog) {
                 XPeachAlertDialog(
                     onDismissRequest = { showPermissionActivationDialog = false },
-                    title = { Text("开启本机定时抢座权限") },
+                    title = { Text("开启本机预约提醒权限") },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "为确保息屏状态下准时唤醒抢座，建议开启以下权限：",
+                                text = "开启以下权限可在息屏时收到预约提醒。",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             if (!permissionSnapshot.exactAlarmAllowed) {
@@ -1438,7 +1235,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text("3. 开启抢座结果通知")
+                                    Text("3. 开启预约提醒通知")
                                 }
                             }
                         }
@@ -1451,84 +1248,12 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                             },
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("继续开启定时抢座")
+                            Text("继续开启定时提醒")
                         }
                     },
                     dismissButton = {
                         TextButton(onClick = { showPermissionActivationDialog = false }) {
                             Text("稍后")
-                        }
-                    }
-                )
-            }
-
-            // 云端调价再确认弹窗（PRICE_CHANGED）：渲染复核（状态机仅当 pending 仍属
-            // 当前草稿才可见）。如实展示账户 + 计划摘要 + 旧价 vs 新价 + 按次计费规则。
-            // 「取消」仅关闭弹窗——前次 409 已被云端证明 pre-persist，本机排队计划已被恢复，绝不自动重发；
-            // 「接受新价」经确认按钮复核（同一不可变 draft）后才以新价发起全新业务键的重新创建。
-            submitMachine.visiblePendingReconfirmation()?.let { pending ->
-                val newPrice = pending.effectiveProposedPriceMicropeach
-                val oldPrice = pending.oldPriceMicropeach
-                    ?: pending.snapshot.acceptedPriceMicropeach
-                    ?: 0L
-                val accountLabel = cloudBinding?.displayName?.takeIf { it.isNotBlank() }
-                    ?: pending.snapshot.cloudUserId.takeIf { it.isNotBlank() }
-                    ?: "当前账号"
-                val planSummary = buildString {
-                    append(pending.snapshot.targetDate)
-                    append(" ")
-                    append(pending.snapshot.targetTime)
-                    append(" · ")
-                    append(pending.snapshot.areaName.ifBlank { "未选自习室" })
-                    append(" · ")
-                    append(pending.snapshot.seatLabel.ifBlank { "未选座位" })
-                    if (pending.snapshot.repeatDays > 1) {
-                        append(" · 连续 ")
-                        append(pending.snapshot.repeatDays)
-                        append(" 天")
-                    }
-                }
-                XPeachAlertDialog(
-                    onDismissRequest = { submitter.cancelPendingReconfirmation() },
-                    title = { Text("云端抢座价格已调整") },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "账户：$accountLabel",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                text = "计划：$planSummary",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                text = "您创建时看到的价格为 ${formatMicropeachPriceLabel(oldPrice)} 🍑，云端最新价格为 ${formatMicropeachPriceLabel(newPrice ?: oldPrice)} 🍑（每次抢座成功扣减一次，未抢中不扣费）。",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                text = "接受新价将以最新价格重新创建云端抢座计划；取消则保留原有排队安排，不会自动提交。",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    },
-                    confirmButton = {
-                        Button(
-                            enabled = newPrice != null && submitMachine.phase != BookingSubmitPhase.SUBMITTING,
-                            onClick = {
-                                scope.launch {
-                                    // 确认按钮复核：状态机验证 pending 仍属当前不可变 draft，
-                                    // 绑定该 draft 携带确认价 + 新 attemptId 发起新尝试
-                                    reportSubmitEvent(submitter.confirmPendingReconfirmation())
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("以 ${formatMicropeachPriceLabel(newPrice ?: 0L)} 🍑 重新创建")
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { submitter.cancelPendingReconfirmation() }) {
-                            Text("取消")
                         }
                     }
                 )
@@ -1543,18 +1268,8 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                 Button(
                     enabled = computedScheduleResult.isSuccess && dateState.canCreatePlan,
                     onClick = {
-                        if (selectedMode == BookingExecutionMode.CLOUD_HOSTED && !hasBoundCloudAccount) {
-                            onFeedback(false, "请先登录 XPeach 云账号后再开启云端抢座")
-                            onNavigateToXpeachCloud?.invoke()
-                            return@Button
-                        }
-                        if (selectedMode == BookingExecutionMode.CLOUD_HOSTED && !hasSavedSchoolCredentials) {
-                            onFeedback(false, "开启云端准点抢座需保存校园学号与统一认证密码，以便到点自动续签登录")
-                            onRequireLogin()
-                            return@Button
-                        }
                         permissionSnapshot = LibrarySeatAlarmSubsystem.inspectPermissions(context)
-                        if (selectedMode != BookingExecutionMode.CLOUD_HOSTED && !permissionSnapshot.allReady) {
+                        if (!permissionSnapshot.allReady) {
                             showPermissionActivationDialog = true
                         } else {
                             saveBookingPlanNow()
@@ -1563,75 +1278,15 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(
-                        when (selectedMode) {
-                            BookingExecutionMode.CLOUD_HOSTED -> "开启云端抢座"
-                            BookingExecutionMode.LOCAL_DEVICE -> "开启本机抢座"
-                            BookingExecutionMode.MANUAL_REMINDER -> "开启到点提醒"
-                        }
-                    )
+                    Text("开启到点提醒")
                 }
 
                 FilledTonalButton(
-                    enabled = !isRunningImmediateBooking && !isReferenceLayout && seatSnapshot != null && dateState.canCreatePlan,
-                    onClick = {
-                        if (!dateState.prepareImmediateBooking()) {
-                            onFeedback(false, "日期或座位结果已变化，请重新查询并确认")
-                            return@FilledTonalButton
-                        }
-                        val immediateDraft = dateState.draftParams(selectedMode, targetTimeText, roomLabel, selectedRepeatDays)
-                        val sameDayBlockingPlan = bookingPlans.firstOrNull {
-                            it.targetLocalDate == targetDate.toString() &&
-                                it.status !in setOf("CANCELLED", "FAILED", "EXPIRED", "SCHOOL_CANCELLED", "REMINDER_SENT")
-                        }
-                        if (sameDayBlockingPlan != null) {
-                            onFeedback(
-                                false,
-                                "该日期（$targetDate）已有生效、排队或待核对的预约任务（状态：${sameDayBlockingPlan.status}），为防止重复预约，请先在下方任务列表核实或停止现有任务"
-                            )
-                            return@FilledTonalButton
-                        }
-                        isRunningImmediateBooking = true
-                        scope.launch {
-                            val sessionRes = actions.ensureLibrarySeatSession(forceRefresh = false)
-                            if (sessionRes !is LibrarySeatSessionState.Authenticated) {
-                                isRunningImmediateBooking = false
-                                onFeedback(false, "请先登录学号后再选座")
-                                onRequireLogin()
-                                return@launch
-                            }
-                            if (!dateState.prepareImmediateBooking() || immediateDraft != dateState.draftParams(selectedMode, "%02d:%02d".format(selectedHour, selectedMinute), dateState.selectedRegion?.regionName.orEmpty(), selectedRepeatDays)) {
-                                isRunningImmediateBooking = false
-                                onFeedback(false, "预约上下文已变化，请核实日期和座位后重新确认")
-                                return@launch
-                            }
-                            val bookRes = withContext(Dispatchers.IO) {
-                                HautLibrarySeatAuthClient.executeAutomatedSeatBooking(
-                                    rawToken = sessionRes.snapshot.rawToken,
-                                    targetDate = immediateDraft.targetDate,
-                                    preferredAreaName = immediateDraft.areaName,
-                                    preferredSeatLabel = immediateDraft.seatLabel
-                                )
-                            }
-                            isRunningImmediateBooking = false
-                            bookRes.fold(
-                                onSuccess = { outcome ->
-                                    onFeedback(outcome.confirmed, outcome.diagnosticMessage)
-                                    if (outcome.confirmed) {
-                                        onRefreshSeatOverview()
-                                        selectedRegion?.let { reloadSeatsForRegion(it) }
-                                    }
-                                },
-                                onFailure = { err ->
-                                    onFeedback(false, "选座失败：${err.message}")
-                                }
-                            )
-                        }
-                    },
+                    onClick = onOpenOfficialSelection,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(if (isRunningImmediateBooking) "正在选座…" else "立即选座")
+                    Text("前往学校选座")
                 }
             }
         }
@@ -1661,10 +1316,10 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                             XPeachInsetDivider(verticalPadding = 8.dp)
                         }
                         val friendlyStatus = when (plan.status) {
-                            "ARMED" -> "等待开抢"
-                            "PRECHECK_OK", "FINAL_CHECK_OK" -> "就绪待抢"
+                            "ARMED", "PRECHECK_OK", "FINAL_CHECK_OK" ->
+                                if (plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) "云端排队" else "等待提醒"
                             "EXECUTING" -> "正在执行"
-                            "CONFIRMED" -> "抢座成功"
+                            "CONFIRMED" -> "预约已确认"
                             "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> "委托已停·预约已成"
                             "SCHOOL_CANCELLED" -> "已退座释放"
                             "CANCEL_RESULT_UNKNOWN" -> "退座待核对"
@@ -1678,13 +1333,13 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                             else -> "状态待核实"
                         }
                         val friendlyMode = when (plan.executionMode) {
-                            "CLOUD_HOSTED" -> "云端抢座"
+                            "CLOUD_HOSTED" -> "既有云端计划"
                             "NOTIFICATION_ONLY", "MANUAL_REMINDER" -> "到点提醒"
-                            else -> "本机抢座"
+                            else -> "本机预约提醒"
                         }
                         val cleanAreaName = plan.preferredAreaName.cleanNullLiteral("图书馆自习区")
-                        val cleanSeatLabel = plan.preferredSeatLabel.cleanNullLiteral("自动优选")
-                        val cleanDiag = plan.lastDiagnosticMessage.cleanNullableLiteral() ?: "等待到点自动抢座"
+                        val cleanSeatLabel = plan.preferredSeatLabel.cleanNullLiteral("未指定")
+                        val cleanDiag = plan.lastDiagnosticMessage.cleanNullableLiteral() ?: "等待预约时间"
                         val repeatBadge = if (plan.repeatDays > 1 && plan.remainingDays > 0) {
                             " · 连续${plan.repeatDays}天(剩${plan.remainingDays}天)"
                         } else {
@@ -1752,29 +1407,13 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     OutlinedButton(
-                                        onClick = {
-                                            scope.launch {
-                                                actions.cancelActiveLibrarySeatBooking(
-                                                    planId = plan.id,
-                                                    bookingId = plan.externalBookingId
-                                                ).fold(
-                                                    onSuccess = { msg ->
-                                                        onFeedback(true, msg)
-                                                        onRefreshSeatOverview()
-                                                        selectedRegion?.let { reloadSeatsForRegion(it) }
-                                                    },
-                                                    onFailure = { err ->
-                                                        onFeedback(false, err.message ?: "退座待核对")
-                                                    }
-                                                )
-                                            }
-                                        },
+                                        onClick = onOpenOfficialManagement,
                                         shape = RoundedCornerShape(10.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                         modifier = Modifier.height(30.dp)
                                     ) {
                                         Text(
-                                            text = actionPresentation.primaryButtonLabel,
+                                            text = "前往学校管理座位",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.error
                                         )
@@ -1813,25 +1452,6 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                                     modifier = Modifier.padding(top = 4.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    FilledTonalButton(
-                                        onClick = {
-                                            scope.launch {
-                                                actions.reconfirmAndRestoreCloudBookingPlans().fold(
-                                                    onSuccess = {
-                                                        onFeedback(true, "已重新确认云端授权并恢复同步")
-                                                    },
-                                                    onFailure = { err ->
-                                                        onFeedback(false, err.message ?: "重新确认授权失败")
-                                                    }
-                                                )
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                        modifier = Modifier.height(30.dp)
-                                    ) {
-                                        Text(actionPresentation.primaryButtonLabel, style = MaterialTheme.typography.labelSmall)
-                                    }
                                     TextButton(
                                         onClick = {
                                             scope.launch {
@@ -1855,41 +1475,11 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                                     modifier = Modifier.padding(top = 4.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    FilledTonalButton(
-                                        onClick = {
-                                            scope.launch {
-                                                // 云端托管计划走显式"现在执行"入口（服务端裁决窗口），
-                                                // 本机/提醒计划仍走定时 stage 推进
-                                                val updated = if (plan.executionMode.equals(BookingExecutionMode.CLOUD_HOSTED.wireName, ignoreCase = true)) {
-                                                    actions.executeCloudBookingPlanNow(plan.id).getOrNull()
-                                                } else {
-                                                    actions.advanceBookingPlanStage(
-                                                        plan.id,
-                                                        TripleScheduleStage.FIRE
-                                                    ).getOrNull()
-                                                }
-                                                if (updated != null) {
-                                                    onFeedback(
-                                                        updated.status in setOf("CONFIRMED", "REMINDER_SENT"),
-                                                        updated.lastDiagnosticMessage ?: "已尝试抢座"
-                                                    )
-                                                    if (updated.status == "CONFIRMED") {
-                                                        onRefreshSeatOverview()
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                        modifier = Modifier.height(30.dp)
-                                    ) {
-                                        Text(actionPresentation.primaryButtonLabel, style = MaterialTheme.typography.labelSmall)
-                                    }
                                     TextButton(
                                         onClick = {
                                             scope.launch {
                                                 actions.stopInFlightOrQueuedDelegation(plan.id)
-                                                onFeedback(true, "已停止该排队抢座委托")
+                                                onFeedback(true, "已停止该预约计划")
                                             }
                                         },
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),

@@ -116,31 +116,31 @@ class CampusRepositoryW005c6BookingEngineCharacterizationTest {
         assertEquals(0L, created.priceMicropeach)
         assertEquals("NOT_REQUIRED", created.paymentState)
 
-        val precheck = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
+        val precheck = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
             planId = created.id,
             stage = TripleScheduleStage.PRECHECK,
-            nowEpochMillis = 2_000L
+            nowEpochMillis = created.precheckAtEpochMillis
         ).getOrThrow()
         assertEquals("PRECHECK_OK", precheck.status)
-        assertEquals("已检查抢座时间配置（建议先保存学校账号密码以便自动登录）", precheck.lastDiagnosticMessage)
+        assertEquals("已检查到点提醒的预约时间配置", precheck.lastDiagnosticMessage)
 
-        val finalCheck = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
+        val finalCheck = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
             planId = created.id,
             stage = TripleScheduleStage.FINAL_CHECK,
-            nowEpochMillis = 3_000L
+            nowEpochMillis = created.finalCheckAtEpochMillis
         ).getOrThrow()
         assertEquals("FINAL_CHECK_OK", finalCheck.status)
-        assertEquals("倒计时已就绪，等待 08:30:00 准点开抢", finalCheck.lastDiagnosticMessage)
+        assertEquals("已复核到点提醒的预约时间配置", finalCheck.lastDiagnosticMessage)
 
-        val fired = repo.libraryBookingExecutionEngine.advanceBookingPlanStage(
+        val fired = repo.libraryBookingExecutionEngine.advanceBookingPlanStageAt(
             planId = created.id,
             stage = TripleScheduleStage.FIRE,
-            nowEpochMillis = 4_000L
+            nowEpochMillis = created.fireAtEpochMillis
         ).getOrThrow()
         assertEquals("REMINDER_SENT", fired.status)
         assertEquals("REMINDER_SENT", fired.fireStatus)
         assertEquals(
-            "已到点发送选座提醒：请点击上方选座面板一键预约 五层中区 · 05桌 A座",
+            "已发送到点提醒，请前往学校官方入口手动选座",
             fired.lastDiagnosticMessage
         )
         assertNull(fired.externalBookingId)

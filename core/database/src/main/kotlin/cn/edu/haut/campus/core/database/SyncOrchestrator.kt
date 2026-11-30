@@ -49,6 +49,8 @@ internal interface SyncOrchestratorRuntimePort {
     suspend fun notifyScheduleOrPolicyChanged(reason: String)
 
     fun requireActiveSession()
+
+    fun revokeLibrarySeatSessionLocked()
 }
 
 /**
@@ -111,6 +113,12 @@ class SyncOrchestrator internal constructor(
     private suspend fun notifyScheduleOrPolicyChanged(reason: String) =
         runtimePort.notifyScheduleOrPolicyChanged(reason)
 
+    /** 与同 Profile 换号统一按教务凭据、预约状态的顺序取锁。 */
+    private suspend fun <T> withBookingCommit(block: suspend (String?) -> T): T =
+        cloudIdentityRepository.withBookingStudentId { studentId ->
+            bookingPlanStateMutex.withLock { block(studentId) }
+        }
+
     /**
      * 与 https://campus.yellowpeachxgp.com 双向同步：
      * 1. 上推本机学号绑定、快递包裹、已取件状态与已取消的预约任务
@@ -136,8 +144,11 @@ class SyncOrchestrator internal constructor(
                     throw IllegalStateException("云端会话已过期，请重新登录 XPeach 通行证")
                 }
 
+                val syntheticCloudTransport = cloudHttpTransportForTest
                 val prefsBeforeSync = preferencesFlow.first()
-                val (bundleStudentNo, localDelegatedSecret) = cloudIdentityRepository.buildDelegatedCredentialBundle()
+                val (bundleStudentNo, localDelegatedSecret) = if (syntheticCloudTransport != null) {
+                    cloudIdentityRepository.buildDelegatedCredentialBundle()
+                } else null to null
                 val localStudentNo = bundleStudentNo?.trim()?.takeIf { it.isNotEmpty() }
                     ?: prefsBeforeSync.savedStudentId?.trim()?.takeIf { it.isNotEmpty() }
                 val expectedStudentNo = localStudentNo.orEmpty()
@@ -163,7 +174,8 @@ class SyncOrchestrator internal constructor(
                 val effectiveDelegatedSecret = if (hasActiveCloudBookingPlan) localDelegatedSecret else null
                 val cloudBaseUrl = identitySession.apiBaseUrl
 
-                val localPlanUpserts = activeCloudPlans.map { plan ->
+                // 正常同步可读取既有云端任务、同步停止委托和快递。创建及重绑预约仅用于合成传输。
+                val localPlanUpserts = activeCloudPlans.takeIf { syntheticCloudTransport != null }.orEmpty().map { plan ->
                     val seats = plan.preferredSeatLabel
                         .split(",", "，", "、", "/", "|", ";", "；")
                         .map { it.trim() }
@@ -207,14 +219,14 @@ class SyncOrchestrator internal constructor(
 
                 var snapshot = CampusCloudOidcHelper.syncCloudSnapshot(
                     accessToken = token,
-                    studentNo = localStudentNo,
+                    studentNo = localStudentNo.takeIf { syntheticCloudTransport != null },
                     delegatedSecret = effectiveDelegatedSecret,
                     localParcels = localParcels,
                     cancelledJobOrPlanIds = cancelledJobIds,
                     localActiveCloudPlans = localPlanUpserts,
                     cloudBaseUrl = cloudBaseUrl,
                     expectedCloudUserId = expectedCloudUserId,
-                    httpTransport = cloudHttpTransportForTest
+                    httpTransport = syntheticCloudTransport
                 )
                 if (snapshot == null) {
                     token = cloudIdentityRepository.resolveValidCloudAccessToken(
@@ -223,14 +235,14 @@ class SyncOrchestrator internal constructor(
                     if (token.isNotBlank()) {
                         snapshot = CampusCloudOidcHelper.syncCloudSnapshot(
                             accessToken = token,
-                            studentNo = localStudentNo,
+                            studentNo = localStudentNo.takeIf { syntheticCloudTransport != null },
                             delegatedSecret = effectiveDelegatedSecret,
                             localParcels = localParcels,
                             cancelledJobOrPlanIds = cancelledJobIds,
                             localActiveCloudPlans = localPlanUpserts,
                             cloudBaseUrl = cloudBaseUrl,
                             expectedCloudUserId = expectedCloudUserId,
-                            httpTransport = cloudHttpTransportForTest
+                            httpTransport = syntheticCloudTransport
                         )
                     }
                 }
@@ -261,9 +273,8 @@ class SyncOrchestrator internal constructor(
 
             // 3) 合并云端图书馆预约任务到本地 Room（严格隔离 ownerCloudUserId + 学号，严禁混并空 owner 旧记录或跨云账号记录）
             var parcelChanged = false
-            bookingPlanStateMutex.withLock {
+            withBookingCommit { liveStuLocked ->
                 val liveBindingLocked = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-                val liveStuLocked = (cloudIdentityRepository.buildDelegatedCredentialBundle().first ?: preferencesFlow.first().savedStudentId.orEmpty()).trim()
                 if (liveBindingLocked == null || liveBindingLocked.cloudUserId.trim() != expectedCloudUserId) {
                     throw IllegalStateException("同步落库前云端账号已切换或解绑，已放弃写入旧会话同步结果")
                 }
@@ -271,7 +282,7 @@ class SyncOrchestrator internal constructor(
                 if (!isCloudIdentitySnapshotCurrent(identitySession)) {
                     throw IllegalStateException("同步落库前云端身份世代已变更，已放弃写入旧会话同步结果")
                 }
-                if (expectedStudentNo.isNotEmpty() && liveStuLocked.isNotEmpty() && liveStuLocked != expectedStudentNo) {
+                if (liveStuLocked == null || liveStuLocked != expectedStudentNo) {
                     throw IllegalStateException("同步落库前学号已切换，已放弃写入旧学号会话同步结果")
                 }
                 // 测试闩锁（生产为 null）：确定性覆盖"复核→首写"窗口的身份变更交错
@@ -612,16 +623,7 @@ class SyncOrchestrator internal constructor(
                     )
                     cloudAndParcelDao.upsertLibraryBookingPlan(mergedPlan)
                     mutableExistingById[mergedPlan.id] = mergedPlan
-                    val belongsToCurrentStudentForAlarm =
-                        activeStuNo == null || (!resolvedJobStudentId.isNullOrBlank() && resolvedJobStudentId == activeStuNo)
-                    if (belongsToCurrentStudentForAlarm &&
-                        mergedPlan.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName &&
-                        mergedPlan.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
-                    ) {
-                        LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, mergedPlan)
-                    } else {
-                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, mergedPlan.id)
-                    }
+                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, mergedPlan.id, knownGeneration = mergedPlan.generation)
                 }
 
                 // 4) 对因新授权世代未确认而被安全阻断上推的当前账号本地计划，显式标记为 NEEDS_RECONFIRMATION 并取消闹钟（绝不改动其他账号保留记录！）
@@ -638,7 +640,7 @@ class SyncOrchestrator internal constructor(
                                 (verifiedSnapshot.needsReconfirmationBindingStudentNos.isNotEmpty() &&
                                     lp.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")))
                         ) {
-                            LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, lp.id)
+                            LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, lp.id, knownGeneration = lp.generation)
                             cloudAndParcelDao.upsertLibraryBookingPlan(
                                 lp.copy(
                                     status = "NEEDS_RECONFIRMATION",
@@ -673,6 +675,9 @@ class SyncOrchestrator internal constructor(
      */
     suspend fun reconfirmAndRestoreCloudBookingPlans(): Result<CloudSyncSnapshotResult> = withContext(Dispatchers.IO) {
         runCatching {
+            val transport = checkNotNull(cloudHttpTransportForTest) {
+                "请前往学校官方入口手动办理座位预约或管理座位"
+            }
             CampusCloudOidcHelper.configurePersistentAuthStorageDir(
                 java.io.File(appContext.filesDir, "cloud_auth_provenance")
             )
@@ -726,15 +731,14 @@ class SyncOrchestrator internal constructor(
                 delegatedSecret = localDelegatedSecret.orEmpty(),
                 plansToReconfirm = plansToReconfirm,
                 cloudBaseUrl = cloudBaseUrl,
-                httpTransport = cloudHttpTransportForTest
+                httpTransport = transport
             )
             if (!reconfirmed) {
                 throw IllegalStateException("重新确认学校授权失败，请检查网络连接后重试")
             }
             val now = System.currentTimeMillis()
-            bookingPlanStateMutex.withLock {
+            withBookingCommit { liveStu ->
                 val liveBinding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-                val liveStu = (cloudIdentityRepository.buildDelegatedCredentialBundle().first ?: preferencesFlow.first().savedStudentId.orEmpty()).trim()
                 if (liveBinding == null || liveBinding.cloudUserId.trim() != expectedCloudUserId || liveStu != studentNo) {
                     throw IllegalStateException("重新确认授权期间账号或学号已切换，已停止恢复旧会话计划")
                 }
@@ -853,14 +857,15 @@ class SyncOrchestrator internal constructor(
         requireActiveSession()
         check(supportsHautServices) { "当前学校教务登录尚未适配，可使用离线导入" }
         academicCredentialMutex.withLock {
-            val previousId = preferences.data.first()[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]
+            val previousPrefs = preferences.data.first()
+            val previousId = previousPrefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]
             val accountId = UUID.randomUUID().toString()
             val scope = academicCredentialScope(accountId)
             try {
                 val previousStudentId = previousId?.let { prevAccId ->
                     (academicCredentialVault.read(academicCredentialScope(prevAccId)) as? AcademicCredentialReadResult.Available)
                         ?.credentials?.use { it.studentId }
-                }?.trim().orEmpty()
+                }?.trim() ?: previousPrefs[CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID]?.trim().orEmpty()
                 academicCredentialVault.save(scope, studentId, passwordPlain)
                 preferences.edit { prefs ->
                     prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] = accountId
@@ -871,8 +876,9 @@ class SyncOrchestrator internal constructor(
                     prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] = xqm
                     prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] = System.currentTimeMillis()
                 }
+                runtimePort.revokeLibrarySeatSessionLocked()
                 val nextStudentId = studentId.trim()
-                if (previousStudentId.isNotEmpty() && previousStudentId != nextStudentId) {
+                if (previousStudentId != nextStudentId) {
                     cloudIdentityRepository.isolateBookingPlansForStudentSwitch(previousStudentId, System.currentTimeMillis())
                 }
             } catch (error: Exception) {

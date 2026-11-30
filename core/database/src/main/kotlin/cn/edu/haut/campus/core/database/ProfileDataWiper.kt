@@ -51,7 +51,8 @@ class ProfileDataWiper internal constructor(
     private val cloudTokenMutex: Mutex,
     private val bookingPlanStateMutex: Mutex,
     private val cloudIdentityRepository: CloudIdentityRepository,
-    private val syncOrchestrator: SyncOrchestrator
+    private val syncOrchestrator: SyncOrchestrator,
+    private val librarySeatRepository: LibrarySeatRepository
 ) {
     private val vaultDao = database.vaultDao()
     private val automationDao = database.automationDao()
@@ -238,94 +239,94 @@ class ProfileDataWiper internal constructor(
     }
 
     private suspend fun erasePersonalData() {
-        academicCredentialMutex.withLock {
-            val prefs = preferences.data.first()
-            prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]?.let { accountId ->
-                withContext(Dispatchers.IO) { academicCredentialVault.delete(syncOrchestrator.academicCredentialScopeForFacade(accountId)) }
-            }
-            preferences.edit {
-                it.remove(CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID)
-                it.remove(CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED)
-                it.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID)
-                it.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_PASSWORD_BASE64)
-                it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = false
-            }
-        }
         // community 文件缓存属于个人云快照：删除失败必须向外传播，绝不能在 runCatching 后宣称完成伪擦除。
         CommunityCacheWipeRegistration.wipeProfile(appContext.filesDir, accountProfileId)
         for (hook in beforeWipeHooks.values) {
             runCatching { hook.invoke() }
         }
         runCatching {
-            cloudAndParcelDao.getLibraryBookingPlansSnapshot().forEach { plan ->
-                LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id)
-            }
-        }
-        runCatching {
             java.io.File(appContext.filesDir, "cloud_auth_provenance").deleteRecursively()
         }
-        // 全量清除同样推进世代并留存 tombstone，阻断清除前发出的在途响应写回。
-        // 身份变更必须先过提交屏障（全局锁序 booking→identity）：
-        // 世代推进先于 Room 事务执行（避免在事务内嵌套身份锁），
-        // 整个擦除事务与同步的"复核→写入"临界区互斥——在途同步要么整体先落库、要么在复核处失败。
-        bookingPlanStateMutex.withLock {
-            cloudIdentityMutex.withLock {
-                cloudIdentityRepository.bumpCloudIdentityGenerationLocked(
-                    cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId,
-                    markUnlinkTombstone = true
-                )
-            }
-            database.withTransaction {
-                dao.clearStudentProfile()
-                dao.clearCourses()
-                dao.clearRules()
-                dao.clearOccurrenceOverrides()
-                dao.clearGradeAttempts()
-                dao.clearExamSchedules()
-                dao.clearExamTermRepairAudits()
-                dao.clearUnscheduledCourses()
-                dao.clearImportAudits()
-                dao.clearWidgetConfigs()
-                // W0-04：period_times 历来存在用户可写路径，无法把 v10 旧行可靠分成
-                // “纯 reference”与“用户覆盖”。擦除按更保守口径重置全部默认作息行；
-                // 对可识别的公开/离线参考表，在同一事务内恢复为干净的 reference 模板。
-                // 自定义 timeTableId 不伪造模板，用户后续重新导入/配置。
-                val basePeriodTables = dao.getPeriodTimesSnapshot()
-                    .filter { it.schemeId == null }
-                    .map { it.timeTableId }
-                    .toSet()
-                dao.clearPeriodTimeSchemes()
-                dao.clearSchemePeriodTimes()
-                dao.clearBasePeriodTimes()
-                for (timeTableId in basePeriodTables) {
-                    val referenceRows = ReferencePeriodTimes.forTimeTableId(timeTableId)
-                    if (referenceRows.isNotEmpty()) {
-                        dao.upsertPeriodTimes(referenceRows.map { it.toEntity() })
+        // 先取教务凭据锁，再取预约锁。清凭据、撤通知及删计划之间，离线计划也不能补投。
+        academicCredentialMutex.withLock {
+            bookingPlanStateMutex.withLock {
+                val prefs = preferences.data.first()
+                prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]?.let { accountId ->
+                    withContext(Dispatchers.IO) { academicCredentialVault.delete(syncOrchestrator.academicCredentialScopeForFacade(accountId)) }
+                }
+                preferences.edit {
+                    it.remove(CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID)
+                    it.remove(CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED)
+                    it.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID)
+                    it.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_PASSWORD_BASE64)
+                    it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = false
+                }
+                librarySeatRepository.revokeLibrarySeatSessionLocked()
+                cloudAndParcelDao.getLibraryBookingPlansSnapshot().forEach { plan ->
+                    LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
+                    LibrarySeatAlarmSubsystem.cancelPlanNotifications(appContext, accountProfileId, plan)
+                }
+                cloudIdentityMutex.withLock {
+                    cloudIdentityRepository.bumpCloudIdentityGenerationLocked(
+                        cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId,
+                        markUnlinkTombstone = true
+                    )
+                    withContext(Dispatchers.IO) {
+                        CloudBrowserPendingStore(appContext, accountProfileId).wipe()
                     }
                 }
-                reminderDao.clearAllTasks()
-                reminderDao.clearAllEventPrefs()
-                utilityAndFocusDao.clearAllDailySamples()
-                utilityAndFocusDao.clearAllOnlineRooms()
-                utilityAndFocusDao.clearAllReadings()
-                utilityAndFocusDao.clearAllMeters()
-                utilityAndFocusDao.clearAllFocusSessions()
-                cloudAndParcelDao.clearCloudIdentityBinding()
-                cloudAndParcelDao.clearLibraryBookingPlans()
-                cloudAndParcelDao.clearParcelItems()
-                vaultDao.clearPersonalEvents()
-                vaultDao.clearEntityJournal()
-                vaultDao.clearDomainOutbox()
-                vaultDao.clearSearchDocs()
-                vaultDao.clearSearchFts()
-                vaultDao.clearBlobStore()
-                automationDao.clearCheckpoints()
-                automationDao.clearDedupe()
-                automationDao.clearRuns()
-                automationDao.clearRules()
-                inboxDao.clearProposals()
-                inboxDao.clearItems()
-                database.installedContentPackDao().clearProfile(accountProfileId)
+                database.withTransaction {
+                    dao.clearStudentProfile()
+                    dao.clearCourses()
+                    dao.clearRules()
+                    dao.clearOccurrenceOverrides()
+                    dao.clearGradeAttempts()
+                    dao.clearExamSchedules()
+                    dao.clearExamTermRepairAudits()
+                    dao.clearUnscheduledCourses()
+                    dao.clearImportAudits()
+                    dao.clearWidgetConfigs()
+                    // W0-04：period_times 历来存在用户可写路径，无法把 v10 旧行可靠分成
+                    // “纯 reference”与“用户覆盖”。擦除按更保守口径重置全部默认作息行；
+                    // 对可识别的公开/离线参考表，在同一事务内恢复为干净的 reference 模板。
+                    // 自定义 timeTableId 不伪造模板，用户后续重新导入/配置。
+                    val basePeriodTables = dao.getPeriodTimesSnapshot()
+                        .filter { it.schemeId == null }
+                        .map { it.timeTableId }
+                        .toSet()
+                    dao.clearPeriodTimeSchemes()
+                    dao.clearSchemePeriodTimes()
+                    dao.clearBasePeriodTimes()
+                    for (timeTableId in basePeriodTables) {
+                        val referenceRows = ReferencePeriodTimes.forTimeTableId(timeTableId)
+                        if (referenceRows.isNotEmpty()) {
+                            dao.upsertPeriodTimes(referenceRows.map { it.toEntity() })
+                        }
+                    }
+                    reminderDao.clearAllTasks()
+                    reminderDao.clearAllEventPrefs()
+                    utilityAndFocusDao.clearAllDailySamples()
+                    utilityAndFocusDao.clearAllOnlineRooms()
+                    utilityAndFocusDao.clearAllReadings()
+                    utilityAndFocusDao.clearAllMeters()
+                    utilityAndFocusDao.clearAllFocusSessions()
+                    cloudAndParcelDao.clearCloudIdentityBinding()
+                    cloudAndParcelDao.clearLibraryBookingPlans()
+                    cloudAndParcelDao.clearParcelItems()
+                    vaultDao.clearPersonalEvents()
+                    vaultDao.clearEntityJournal()
+                    vaultDao.clearDomainOutbox()
+                    vaultDao.clearSearchDocs()
+                    vaultDao.clearSearchFts()
+                    vaultDao.clearBlobStore()
+                    automationDao.clearCheckpoints()
+                    automationDao.clearDedupe()
+                    automationDao.clearRuns()
+                    automationDao.clearRules()
+                    inboxDao.clearProposals()
+                    inboxDao.clearItems()
+                    database.installedContentPackDao().clearProfile(accountProfileId)
+                }
             }
         }
         cloudTokenMutex.withLock {

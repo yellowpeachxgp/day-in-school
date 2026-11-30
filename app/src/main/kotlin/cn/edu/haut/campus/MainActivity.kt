@@ -141,6 +141,7 @@ import cn.edu.haut.campus.feature.settings.SettingsScreen
 import cn.edu.haut.campus.feature.settings.SchoolCenterScreen
 import cn.edu.haut.campus.feature.settings.StudyFocusScreen
 import cn.edu.haut.campus.feature.settings.XPeachCloudAccountScreen
+import cn.edu.haut.campus.feature.settings.cloud.ui.CloudBrowserLogin
 import cn.edu.haut.campus.feature.settings.ai.AiServiceRoute
 import cn.edu.haut.campus.feature.facilityradar.FacilityRadarRoute
 import cn.edu.haut.campus.feature.teamtime.TeamTimeRoute
@@ -168,12 +169,15 @@ class MainActivity : ComponentActivity() {
     private var deepLinkTab by mutableStateOf<String?>(null)
     private var deepLinkRoomQuery by mutableStateOf<String?>(null)
     private var deepLinkOverlayRoute by mutableStateOf<String?>(null)
+    private var cloudBrowserCallback by mutableStateOf<CloudBrowserLogin.Callback?>(null)
     private var pendingAccountIntent by mutableStateOf<Intent?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        pendingAccountIntent = intent?.let(::Intent)
+        CloudBrowserLogin.attach(applicationContext)
+        lifecycleScope.launch { CloudBrowserLogin.restorePending() }
+        pendingAccountIntent = intent?.let(::Intent)?.takeUnless(::consumeCloudCallbackIntent)
         val sessions = AccountSessionCoordinator.getInstance(applicationContext)
 
         setContent {
@@ -220,11 +224,16 @@ class MainActivity : ComponentActivity() {
                                     deepLinkTab = null
                                     deepLinkRoomQuery = null
                                     deepLinkOverlayRoute = null
+                                    cloudBrowserCallback = null
                                     lifecycleScope.launch { runCatching { sessions.switchProfile(profileId) } }
                                 },
                                 externalTabRequest = deepLinkTab,
                                 externalRoomQuery = deepLinkRoomQuery,
                                 externalOverlayRequest = deepLinkOverlayRoute,
+                                externalCloudBrowserCallback = cloudBrowserCallback,
+                                onConsumeCloudBrowserCallback = { callback ->
+                                    if (cloudBrowserCallback === callback) cloudBrowserCallback = null
+                                },
                                 onConsumeExternalRequest = {
                                     deepLinkTab = null
                                     deepLinkRoomQuery = null
@@ -241,6 +250,7 @@ class MainActivity : ComponentActivity() {
                             deepLinkTab = null
                             deepLinkRoomQuery = null
                             deepLinkOverlayRoute = null
+                            cloudBrowserCallback = null
                         }
                     }
                     HautCampusTheme {
@@ -276,21 +286,26 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (consumeCloudCallbackIntent(intent)) return
         val active = AccountSessionCoordinator.getInstance(applicationContext).currentSnapshot()
         if (active == null) pendingAccountIntent = Intent(intent) else extractWidgetIntent(intent, active)
     }
 
-    private fun extractWidgetIntent(intent: Intent?, active: ActiveSession) {
-        if (intent == null) return
-        val dataUriString = intent.dataString
-        if (!dataUriString.isNullOrBlank()) {
-            intent.data = null
-            if (cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper.notifyDeepLinkCallback(dataUriString) != null) {
-                deepLinkOverlayRoute = "xpeach_cloud"
+    private fun consumeCloudCallbackIntent(intent: Intent): Boolean {
+        val callback = CloudBrowserLogin.parseCallback(intent.dataString) ?: return false
+        intent.data = null
+        lifecycleScope.launch {
+            CloudBrowserLogin.stageCallback(callback) {
+                cloudBrowserCallback = it
                 pendingAccountIntent = null
-                return
             }
         }
+        return true
+    }
+
+    private fun extractWidgetIntent(intent: Intent?, active: ActiveSession) {
+        if (intent == null) return
+        if (!intent.dataString.isNullOrBlank()) intent.data = null
         val hasWidgetNavExtras = intent.hasExtra(WidgetRefreshCoordinator.EXTRA_NAVIGATE_TAB) ||
             intent.hasExtra(WidgetRefreshCoordinator.EXTRA_RAW_ROOM)
         val hasAccountScopedAction = intent.hasExtra(WidgetRefreshCoordinator.EXTRA_PROFILE_ID) ||
@@ -413,6 +428,8 @@ fun HautCampusRootApp(
     externalTabRequest: String?,
     externalRoomQuery: String?,
     externalOverlayRequest: String? = null,
+    externalCloudBrowserCallback: CloudBrowserLogin.Callback? = null,
+    onConsumeCloudBrowserCallback: (CloudBrowserLogin.Callback) -> Unit = {},
     onConsumeExternalRequest: () -> Unit
 ) {
     val activeSession = readySession.active
@@ -520,6 +537,17 @@ fun HautCampusRootApp(
                 mapRoomQuery = externalRoomQuery
             }
             onConsumeExternalRequest()
+        }
+    }
+
+    LaunchedEffect(externalCloudBrowserCallback, activeSession) {
+        val callback = externalCloudBrowserCallback ?: return@LaunchedEffect
+        try {
+            CloudBrowserLogin.navigateCallback(callback, sessions, activeSession) {
+                overlayScreen = "xpeach_cloud"
+            }
+        } finally {
+            onConsumeCloudBrowserCallback(callback)
         }
     }
 

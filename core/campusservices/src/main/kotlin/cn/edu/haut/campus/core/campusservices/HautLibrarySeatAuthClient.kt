@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.webkit.CookieManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -43,16 +42,28 @@ data class LibrarySeatUserInfo(
     val breakNum: String
 )
 
+/** 与已验证学号一并密封的会话归属。凭据换绑和 Profile 切换都会使旧快照失效。 */
+data class LibrarySeatSessionOwner(
+    val profileId: String,
+    val schoolId: String,
+    val credentialAccountId: String,
+    val studentNo: String,
+    val sessionGeneration: Long
+) {
+    override fun toString(): String = "LibrarySeatSessionOwner(generation=$sessionGeneration)"
+}
+
 data class LibrarySeatSessionSnapshot(
     val rawToken: String,
     val casTgcCookie: String?,
     val casJsessionId: String?,
     val userInfo: LibrarySeatUserInfo,
     val updatedAtEpochMs: Long,
-    val refreshSource: LibrarySeatRefreshSource
+    val refreshSource: LibrarySeatRefreshSource,
+    val owner: LibrarySeatSessionOwner? = null
 ) {
     override fun toString(): String =
-        "LibrarySeatSessionSnapshot(userNo=${userInfo.userNo}, source=${refreshSource.name}, updatedAt=$updatedAtEpochMs)"
+        "LibrarySeatSessionSnapshot(source=${refreshSource.name}, updatedAt=$updatedAtEpochMs)"
 }
 
 sealed interface LibrarySeatSessionState {
@@ -466,7 +477,16 @@ class LibrarySeatSessionVault(
                     breakNum = obj.optCleanString("breakNum", "0")
                 ),
                 updatedAtEpochMs = obj.optLong("updatedAtEpochMs", System.currentTimeMillis()),
-                refreshSource = source
+                refreshSource = source,
+                owner = obj.optJSONObject("owner")?.let { owner ->
+                    LibrarySeatSessionOwner(
+                        profileId = owner.optCleanString("profileId"),
+                        schoolId = owner.optCleanString("schoolId"),
+                        credentialAccountId = owner.optCleanString("credentialAccountId"),
+                        studentNo = owner.optCleanString("studentNo"),
+                        sessionGeneration = owner.optLong("sessionGeneration", -1L)
+                    )
+                }
             )
         } catch (_: Exception) {
             resetCorruptedStorage()
@@ -490,6 +510,14 @@ class LibrarySeatSessionVault(
             .put("breakNum", snapshot.userInfo.breakNum.cleanNullLiteral("0"))
             .put("updatedAtEpochMs", snapshot.updatedAtEpochMs)
             .put("refreshSource", snapshot.refreshSource.name)
+            .put("owner", snapshot.owner?.let { owner ->
+                JSONObject()
+                    .put("profileId", owner.profileId)
+                    .put("schoolId", owner.schoolId)
+                    .put("credentialAccountId", owner.credentialAccountId)
+                    .put("studentNo", owner.studentNo)
+                    .put("sessionGeneration", owner.sessionGeneration)
+            })
             .toString()
             .toByteArray(StandardCharsets.UTF_8)
 
@@ -528,6 +556,7 @@ class LibrarySeatSessionVault(
  *    读取用户的学号与统一认证密码，在后台完成 CAS 登录并同步刷新持久化 Cookie 与 `wslib` Token。
  */
 object HautLibrarySeatAuthClient {
+    const val OFFICIAL_MANUAL_ACTION_MESSAGE = "请前往学校官方入口手动办理座位预约或管理座位"
 
     const val CAS_TICKET_LOGIN_SERVICE_URL = "https://wslib.haut.edu.cn/stage-api/api/caslogin/ticketlogin"
     const val CAS_LOGIN_ENTRY_URL =
@@ -806,107 +835,14 @@ object HautLibrarySeatAuthClient {
         }
     }
 
-    /**
-     * 执行座位控制动作（取消预约、签到、快速签到、短暂离、长暂离、暂离返回、续座、签退释放）。
-     *
-     * 当执行 [LibrarySeatActionType.CANCEL_BOOKING] 且遇到「当前预约已开始，不能取消预约」时，
-     * 自动降级尝试「签退释放 (`signoff`)」及「签到+签退」链路：
-     * - 若用户已在馆内闸机刷脸自动签到，将直接通过 `signoff` 完成座位释放；
-     * - 若仍处于待刷脸签到状态，返回明确的整 5 分钟同步时刻与闸机刷脸签退指引。
-     */
+    /** 保留原生动作接口。现有登录态仅用于读取学校预约。 */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun performSeatAction(
         rawToken: String,
         action: LibrarySeatActionType,
         bookingId: Long? = null
-    ): Result<LibrarySeatActionOutcome> = withContext(Dispatchers.IO) {
-        runCatching {
-            val cleanToken = normalizeRawToken(rawToken)
-            if (cleanToken.isBlank()) throw LibrarySeatSessionExpiredException()
-            if (action.requiresBookingId && (bookingId == null || bookingId <= 0L)) {
-                return@runCatching LibrarySeatActionOutcome(
-                    success = false,
-                    message = "当前没有可操作的有效座位预约",
-                    rawCode = -1
-                )
-            }
-            val targetUrl = when (action) {
-                LibrarySeatActionType.SIGN_IN ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/signin?bookingid=$bookingId&channelType=1003&positionType=1"
-                LibrarySeatActionType.QUICK_SIGN_IN ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/quickSignIn?channelType=1003&positionType=1&status=1"
-                LibrarySeatActionType.CANCEL_BOOKING ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/cancel?bookingid=$bookingId&channelType=1003"
-                LibrarySeatActionType.SHORT_LEAVE ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/leave4short?bookingid=$bookingId&channelType=1003"
-                LibrarySeatActionType.LONG_LEAVE ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/leave4long?bookingid=$bookingId&channelType=1003"
-                LibrarySeatActionType.LEAVE_BACK ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/leaveBack?bookingid=$bookingId"
-                LibrarySeatActionType.RENEW_SEAT ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/keepon?bookingid=$bookingId"
-                LibrarySeatActionType.SIGN_OUT ->
-                    "$WSLIB_API_BASE_URL/seatbook/user/signoff?bookingid=$bookingId"
-            }
-            val body = executeAuthenticatedApiGet(url = targetUrl, cleanToken = cleanToken)
-            val initialOutcome = parseActionOutcome(body, action)
-
-            if (action == LibrarySeatActionType.CANCEL_BOOKING &&
-                isCancelBlockedByStartedWindow(initialOutcome) &&
-                bookingId != null &&
-                bookingId > 0L
-            ) {
-                // 1) 先尝试直接签退释放（若后台整 5 分钟闸机任务已自动签到，此调用将直接成功释放座位）
-                val signOffUrl = "$WSLIB_API_BASE_URL/seatbook/user/signoff?bookingid=$bookingId"
-                val firstSignOffBody = runCatching {
-                    executeAuthenticatedApiGet(url = signOffUrl, cleanToken = cleanToken)
-                }.getOrDefault("")
-                val firstSignOffOutcome = parseActionOutcome(firstSignOffBody, LibrarySeatActionType.SIGN_OUT)
-                if (firstSignOffOutcome.success) {
-                    return@runCatching resolveStartedBookingCancelFallback(
-                        cancelOutcome = initialOutcome,
-                        signOffOutcome = firstSignOffOutcome
-                    )
-                }
-
-                // 2) 若尚未签到，尝试触发在线签到 + 快速签到后再尝试签退释放
-                val signInUrl = "$WSLIB_API_BASE_URL/seatbook/user/signin?bookingid=$bookingId&channelType=1003&positionType=1"
-                val signInOutcome = runCatching {
-                    parseActionOutcome(
-                        executeAuthenticatedApiGet(url = signInUrl, cleanToken = cleanToken),
-                        LibrarySeatActionType.SIGN_IN
-                    )
-                }.getOrNull()
-                val quickSignInUrl = "$WSLIB_API_BASE_URL/seatbook/user/quickSignIn?channelType=1003&positionType=1&status=1"
-                val quickSignInOutcome = if (signInOutcome?.success != true) {
-                    runCatching {
-                        parseActionOutcome(
-                            executeAuthenticatedApiGet(url = quickSignInUrl, cleanToken = cleanToken),
-                            LibrarySeatActionType.QUICK_SIGN_IN
-                        )
-                    }.getOrNull()
-                } else {
-                    null
-                }
-                if (signInOutcome?.success == true || quickSignInOutcome?.success == true) {
-                    val secondSignOffBody = runCatching {
-                        executeAuthenticatedApiGet(url = signOffUrl, cleanToken = cleanToken)
-                    }.getOrDefault("")
-                    val secondSignOffOutcome = parseActionOutcome(secondSignOffBody, LibrarySeatActionType.SIGN_OUT)
-                    return@runCatching resolveStartedBookingCancelFallback(
-                        cancelOutcome = initialOutcome,
-                        signOffOutcome = secondSignOffOutcome
-                    )
-                }
-
-                return@runCatching resolveStartedBookingCancelFallback(
-                    cancelOutcome = initialOutcome,
-                    signOffOutcome = firstSignOffOutcome
-                )
-            }
-
-            initialOutcome
-        }
-    }
+    ): Result<LibrarySeatActionOutcome> =
+        Result.failure(IllegalStateException(OFFICIAL_MANUAL_ACTION_MESSAGE))
 
     private fun inferLayerNameFromRegion(regionName: String, rawLayerName: String): String {
         val cleaned = rawLayerName.cleanNullLiteral()
@@ -1150,63 +1086,13 @@ object HautLibrarySeatAuthClient {
         }
     }
 
-    /**
-     * 取消/释放当前已生效的图书馆座位预约（自动尝试 `/seatbook/user/cancel`、`/seatbook/user/cancelbooking` 与 `/seatbook/user/signoff`）。
-     */
+    /** 退座由用户在学校官方入口办理。 */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun cancelActiveSeatBooking(
         rawToken: String,
         bookingId: String? = null
-    ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val cleanToken = normalizeRawToken(rawToken)
-            if (cleanToken.isBlank()) throw LibrarySeatSessionExpiredException()
-
-            val resolvedId = bookingId?.takeIf { it.isNotBlank() && it.all(Char::isDigit) }
-                ?: fetchSeatBookingOverview(cleanToken).getOrNull()?.currentBooking?.takeIf { it.isActive }?.bookingId?.toString()
-                ?: throw IllegalStateException("当前没有正在生效的图书馆预约座位")
-
-            val endpoints = listOf(
-                "/seatbook/user/cancel?bookingid=$resolvedId",
-                "/seatbook/user/cancel?id=$resolvedId",
-                "/seatbook/user/cancelbooking?bookingid=$resolvedId",
-                "/seatbook/user/signoff?bookingid=$resolvedId"
-            )
-            var lastMsg = "已发送退座释放请求"
-            for (ep in endpoints) {
-                val raw = runCatching {
-                    executeAuthenticatedApiGet(url = "$WSLIB_API_BASE_URL$ep", cleanToken = cleanToken)
-                }.getOrDefault("")
-                val obj = runCatching { JSONObject(raw) }.getOrNull() ?: continue
-                val msg = obj.optString("msg").ifBlank { obj.optString("message") }
-                if (msg.isNotBlank()) lastMsg = msg
-                if (obj.optInt("code", -1) == 200) {
-                    break
-                }
-            }
-
-            // 严格凭学校端明确退座终态白名单（5=已取消、6=已签退）及精确预约号核验：
-            // 1) 完整校验 crrentbooking 与 mybookingInProgress；
-            // 2) 对历史记录 mybookinghis 执行有界分页回查（拒绝把第一页未找到当成功，亦不因历史总条数 > 单页大小而误杀已命中的明确终态记录）。
-            val curBody = executeAuthenticatedApiGet(url = WSLIB_CURRENT_BOOKING_URL, cleanToken = cleanToken)
-            val inProgBody = executeAuthenticatedApiGet(
-                url = "$WSLIB_IN_PROGRESS_BOOKINGS_URL?bookingstatus=0&pageSize=50&pageNum=1",
-                cleanToken = cleanToken
-            )
-            verifyAuthoritativeSeatCancellationReadbackPaginated(
-                resolvedId = resolvedId,
-                curBody = curBody,
-                inProgBody = inProgBody,
-                pageSize = DEFAULT_HISTORY_VERIFY_PAGE_SIZE,
-                maxPages = MAX_HISTORY_VERIFY_PAGES,
-                lastMsg = lastMsg
-            ) { pageNum, pageSize ->
-                executeAuthenticatedApiGet(
-                    url = "$WSLIB_HISTORY_BOOKINGS_URL?bookingstatus=0&pageSize=$pageSize&pageNum=$pageNum",
-                    cleanToken = cleanToken
-                )
-            }
-        }
-    }
+    ): Result<String> =
+        Result.failure(IllegalStateException(OFFICIAL_MANUAL_ACTION_MESSAGE))
 
     internal const val DEFAULT_HISTORY_VERIFY_PAGE_SIZE = 20
     internal const val MAX_HISTORY_VERIFY_PAGES = 5
@@ -1431,154 +1317,8 @@ object HautLibrarySeatAuthClient {
         return "已成功取消并释放座位（编号 $exactId）"
     }
 
-    /**
-     * 执行自动选座并核实结果。
-     *
-     * 流程：
-     * 1. 先检查是否已有生效座位；
-     * 2. 自动根据所选自习室 (`preferredAreaName`) 与座位号 (`preferredSeatLabel`) 查询真实 `regionId`、开放时段及下属空闲 `seatId`；
-     * 3. 按首选、备选顺序依次向 `/seatbook/user/addbooking?channel=1003&seatid=...&starttime=...&endtime=...` 提交选座；
-     * 4. 再次调用 `/seatbook/user/my/crrentbooking` 确认选座结果。
-     */
-    data class PrewarmedSeatTargetCacheEntry(
-        val accountScope: String,
-        val planId: String,
-        val planVersion: Int,
-        val regionId: Long,
-        val regionName: String,
-        val startFull: String,
-        val endFull: String,
-        val candidateSeats: List<LibrarySeatItem>,
-        val prewarmedAtEpochMs: Long
-    )
-
-    private const val MAX_PREWARM_TTL_MS = 35 * 60 * 1000L
-
-    private val prewarmedTargetsCache =
-        java.util.concurrent.ConcurrentHashMap<String, PrewarmedSeatTargetCacheEntry>()
-
-    private fun computeTokenScopeDigest(cleanToken: String): String {
-        val bytes = MessageDigest.getInstance("SHA-256")
-            .digest(cleanToken.trim().toByteArray(StandardCharsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }.take(16)
-    }
-
-    internal fun buildPrewarmCacheKey(
-        rawToken: String,
-        targetDate: String,
-        preferredAreaName: String,
-        preferredSeatLabel: String,
-        preferredSlotWindow: String? = null,
-        planId: String = "",
-        planVersion: Int = 1
-    ): String {
-        val cleanToken = normalizeRawToken(rawToken)
-        val accountScope = if (cleanToken.isBlank()) "anon" else computeTokenScopeDigest(cleanToken)
-        val normSeats = preferredSeatLabel
-            .split(",", "，", "、", "/", "|", ";", "；")
-            .map { it.trim().removeSuffix("号座").removeSuffix("号") }
-            .filter { it.isNotEmpty() }
-            .joinToString(",")
-        val normSlot = preferredSlotWindow?.trim().orEmpty()
-        return "$accountScope|${planId.trim()}|v$planVersion|${targetDate.trim()}|${preferredAreaName.trim()}|$normSeats|$normSlot"
-    }
-
-    internal fun clearPrewarmedTargetsCacheForTest() {
-        prewarmedTargetsCache.clear()
-    }
-
-    /**
-     * 在 T-30m (PRECHECK)、T-5m (FINAL_CHECK) 或创建预约计划时提前解析并缓存目标自习室 `regionId` 与候选座位 `seatId`，
-     * 按账号、计划版本、日期、区域、时段严格隔离，并在刷新失败或候选为空时自动失效旧缓存。
-     */
-    suspend fun prewarmAutomatedSeatTargets(
-        rawToken: String,
-        targetDate: String,
-        preferredAreaName: String,
-        preferredSeatLabel: String,
-        preferredSlotWindow: String? = null,
-        planId: String = "",
-        planVersion: Int = 1
-    ): PrewarmedSeatTargetCacheEntry? = withContext(Dispatchers.IO) {
-        val cacheKey = buildPrewarmCacheKey(
-            rawToken = rawToken,
-            targetDate = targetDate,
-            preferredAreaName = preferredAreaName,
-            preferredSeatLabel = preferredSeatLabel,
-            preferredSlotWindow = preferredSlotWindow,
-            planId = planId,
-            planVersion = planVersion
-        )
-        val entry = runCatching {
-            val cleanToken = normalizeRawToken(rawToken)
-            if (cleanToken.isBlank() || targetDate.isBlank()) return@runCatching null
-            val candidateSeatNames = preferredSeatLabel
-                .split(",", "，", "、", "/", "|", ";", "；")
-                .map { it.trim().removeSuffix("号座").removeSuffix("号") }
-                .filter { it.isNotEmpty() }
-            val regions = fetchLibraryStudyRegions(cleanToken, targetDate).getOrNull().orEmpty()
-            val matchedRegion = regions.firstOrNull {
-                it.regionName.equals(preferredAreaName.trim(), ignoreCase = true) ||
-                    it.regionName.contains(preferredAreaName.trim()) ||
-                    preferredAreaName.trim().contains(it.regionName)
-            } ?: return@runCatching null
-
-            val openTime = matchedRegion.openTime.cleanNullLiteral("07:30").let {
-                if (it.count { c -> c == ':' } == 1) "$it:00" else it
-            }
-            val closeTime = matchedRegion.closeTime.cleanNullLiteral("22:00").let {
-                if (it.count { c -> c == ':' } == 1) "$it:00" else it
-            }
-            val (expectedStartFull, expectedEndFull) = resolveTargetSlotWindowBounds(
-                targetDate = targetDate,
-                slotWindow = preferredSlotWindow,
-                fallbackStartFull = "$targetDate $openTime",
-                fallbackEndFull = "$targetDate $closeTime"
-            )
-            val roomSnapshot = fetchLibraryRegionSeats(
-                rawToken = cleanToken,
-                regionId = matchedRegion.id,
-                bookingDate = targetDate
-            ).getOrNull() ?: return@runCatching null
-
-            val orderedCandidates = mutableListOf<LibrarySeatItem>()
-            for (wanted in candidateSeatNames) {
-                val normWanted = normalizeSeatComparisonToken(wanted, matchedRegion.regionName)
-                roomSnapshot.seats.firstOrNull { s ->
-                    val normSeat = normalizeSeatComparisonToken(s.seatName, matchedRegion.regionName)
-                    s.seatName.equals(wanted, ignoreCase = true) ||
-                        normSeat == normWanted ||
-                        s.id.toString() == wanted.trim()
-                }?.let { orderedCandidates.add(it) }
-            }
-            val distinctCandidates = orderedCandidates.distinctBy { it.id }.take(5)
-            if (distinctCandidates.isEmpty()) return@runCatching null
-
-            PrewarmedSeatTargetCacheEntry(
-                accountScope = computeTokenScopeDigest(cleanToken),
-                planId = planId.trim(),
-                planVersion = planVersion,
-                regionId = matchedRegion.id,
-                regionName = matchedRegion.regionName,
-                startFull = expectedStartFull,
-                endFull = expectedEndFull,
-                candidateSeats = distinctCandidates,
-                prewarmedAtEpochMs = System.currentTimeMillis()
-            )
-        }.getOrNull()
-
-        if (entry != null) {
-            prewarmedTargetsCache[cacheKey] = entry
-        } else {
-            // 刷新失败或候选为空时立即使旧缓存失效
-            prewarmedTargetsCache.remove(cacheKey)
-        }
-        entry
-    }
-
-    /**
-     * 执行自动选座并核实结果。
-     */
+    /** 客户端缺少可信的校方写入许可。保留调用入口以提示用户走学校官方流程。 */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun executeAutomatedSeatBooking(
         rawToken: String,
         targetDate: String,
@@ -1591,492 +1331,8 @@ object HautLibrarySeatAuthClient {
         onBeforeExternalWrite: (() -> Unit)? = null,
         onAfterExternalWrite: ((Boolean, Long?) -> Unit)? = null,
         isStillActiveForPlan: (() -> Boolean)? = null
-    ): Result<AutomatedSeatBookingResult> = withContext(Dispatchers.IO) {
-        runCatching {
-            val cleanToken = normalizeRawToken(rawToken)
-            if (cleanToken.isBlank()) throw LibrarySeatSessionExpiredException()
-
-            val candidateSeatNames = preferredSeatLabel
-                .split(",", "，", "、", "/", "|", ";", "；")
-                .map { it.trim().removeSuffix("号座").removeSuffix("号") }
-                .filter { it.isNotEmpty() }
-
-            val nowEpochMs = System.currentTimeMillis()
-            val nowShTime = java.time.ZonedDateTime.now(ZoneId.of("Asia/Shanghai")).toLocalTime()
-            val isMorningOpeningWindow = nowShTime.hour == 7 && nowShTime.minute < 20
-            val cacheKey = buildPrewarmCacheKey(
-                rawToken = cleanToken,
-                targetDate = targetDate,
-                preferredAreaName = preferredAreaName,
-                preferredSeatLabel = preferredSeatLabel,
-                preferredSlotWindow = preferredSlotWindow,
-                planId = planId,
-                planVersion = planVersion
-            )
-            val cachedPrewarm = prewarmedTargetsCache[cacheKey]?.takeIf { entry ->
-                entry.candidateSeats.isNotEmpty() &&
-                    entry.accountScope == computeTokenScopeDigest(cleanToken) &&
-                    entry.planId == planId.trim() &&
-                    entry.planVersion == planVersion &&
-                    (nowEpochMs - entry.prewarmedAtEpochMs) in 0L..MAX_PREWARM_TTL_MS
-            }
-
-            val matchedRegion: LibraryStudyRegionItem?
-            val expectedStartFull: String
-            val expectedEndFull: String
-            val preOverview: LibrarySeatOverviewSnapshot?
-
-            if (cachedPrewarm != null && isMorningOpeningWindow) {
-                matchedRegion = LibraryStudyRegionItem(
-                    id = cachedPrewarm.regionId,
-                    regionName = cachedPrewarm.regionName
-                )
-                val (s, e) = resolveTargetSlotWindowBounds(
-                    targetDate = targetDate,
-                    slotWindow = preferredSlotWindow,
-                    fallbackStartFull = cachedPrewarm.startFull,
-                    fallbackEndFull = cachedPrewarm.endFull
-                )
-                expectedStartFull = s
-                expectedEndFull = e
-                preOverview = fetchSeatBookingOverview(cleanToken).getOrNull()
-            } else {
-                // 1. 先解析实时区域列表与期望预约起止时段（用户显式指定时段优先于学校默认开放时段），供预检、写后核验与历史回退统一约束
-                val regions = fetchLibraryStudyRegions(cleanToken, targetDate).getOrNull().orEmpty()
-                matchedRegion = regions.firstOrNull {
-                    it.regionName.equals(preferredAreaName.trim(), ignoreCase = true) ||
-                        it.regionName.contains(preferredAreaName.trim()) ||
-                        preferredAreaName.trim().contains(it.regionName)
-                } ?: if (candidateSeatNames.isEmpty()) regions.firstOrNull { it.isOpen && it.availableSeats > 0 } else null
-
-                val defaultWindowPair = if (matchedRegion != null) {
-                    val (s, e, _) = resolveDefaultTimeWindow(cleanToken, matchedRegion.id, targetDate)
-                    s to e
-                } else {
-                    "$targetDate 07:30:00" to "$targetDate 22:00:00"
-                }
-                val (s, e) = resolveTargetSlotWindowBounds(
-                    targetDate = targetDate,
-                    slotWindow = preferredSlotWindow,
-                    fallbackStartFull = defaultWindowPair.first,
-                    fallbackEndFull = defaultWindowPair.second
-                )
-                expectedStartFull = s
-                expectedEndFull = e
-                preOverview = fetchSeatBookingOverview(cleanToken).getOrNull()
-            }
-
-            val preActiveList = (listOfNotNull(preOverview?.currentBooking) + preOverview?.inProgressBookings.orEmpty())
-                .filter { it.isActive }
-                .distinctBy { it.bookingId }
-            val matchingPreActive = preActiveList.firstOrNull {
-                isBookingRecordMatchingTarget(
-                    record = it,
-                    targetDate = targetDate,
-                    preferredAreaName = matchedRegion?.regionName?.ifBlank { preferredAreaName } ?: preferredAreaName,
-                    candidateSeatNames = candidateSeatNames,
-                    expectedStartFull = expectedStartFull,
-                    expectedEndFull = expectedEndFull,
-                    expectedRegionId = matchedRegion?.id
-                )
-            }
-            if (matchingPreActive != null) {
-                val digest = MessageDigest.getInstance("SHA-256")
-                    .digest("haut_active_${matchingPreActive.bookingId}_${matchingPreActive.seatName}".toByteArray(StandardCharsets.UTF_8))
-                    .joinToString("") { "%02x".format(it) }
-                return@runCatching AutomatedSeatBookingResult(
-                    confirmed = true,
-                    bookingId = matchingPreActive.bookingId.toString(),
-                    seatTitle = matchingPreActive.displaySeatTitle,
-                    evidenceSha256 = digest,
-                    diagnosticMessage = "您已有生效中的目标座位：${matchingPreActive.displaySeatTitle}（时段 ${matchingPreActive.timeWindowText}）",
-                    outcomeState = "CONFIRMED"
-                )
-            }
-            val sameDayUnrelatedPreActive = preActiveList.firstOrNull {
-                targetDate.isNotBlank() && it.startDate.trim().startsWith(targetDate.trim())
-            }
-            if (sameDayUnrelatedPreActive != null) {
-                val digest = MessageDigest.getInstance("SHA-256")
-                    .digest("haut_unrelated_${sameDayUnrelatedPreActive.bookingId}_${sameDayUnrelatedPreActive.seatName}".toByteArray(StandardCharsets.UTF_8))
-                    .joinToString("") { "%02x".format(it) }
-                return@runCatching AutomatedSeatBookingResult(
-                    confirmed = false,
-                    bookingId = sameDayUnrelatedPreActive.bookingId.toString(),
-                    seatTitle = sameDayUnrelatedPreActive.displaySeatTitle,
-                    evidenceSha256 = digest,
-                    diagnosticMessage = "当前账号在该日期已有其他非目标座位预约（${sameDayUnrelatedPreActive.displaySeatTitle}），已停止抢座",
-                    outcomeState = "FAILED"
-                )
-            }
-
-            var apiRawMessage = ""
-            var bookedIdFromApi: Long? = null
-            var matchedConfirmedRecord: LibrarySeatBookingRecord? = null
-            var attemptedLiveCandidatePool = false
-            var unknownWriteStopped = false
-            var resultIsUnknown = false
-
-            if (matchedRegion != null) {
-                val startFull = expectedStartFull
-                val endFull = expectedEndFull
-                val candidatePool: List<LibrarySeatItem> = if (cachedPrewarm != null && isMorningOpeningWindow) {
-                    cachedPrewarm.candidateSeats
-                } else {
-                    val roomSnapshot = fetchLibraryRegionSeats(
-                        rawToken = cleanToken,
-                        regionId = matchedRegion.id,
-                        bookingDate = targetDate
-                    ).getOrNull()
-                    if (roomSnapshot != null && roomSnapshot.seats.isNotEmpty()) {
-                        val orderedCandidates = mutableListOf<LibrarySeatItem>()
-                        for (wanted in candidateSeatNames) {
-                            val normWanted = normalizeSeatComparisonToken(wanted, matchedRegion.regionName)
-                            roomSnapshot.seats.firstOrNull { s ->
-                                val normSeat = normalizeSeatComparisonToken(s.seatName, matchedRegion.regionName)
-                                s.seatName.equals(wanted, ignoreCase = true) ||
-                                    normSeat == normWanted ||
-                                    s.id.toString() == wanted.trim()
-                            }?.let { orderedCandidates.add(it) }
-                        }
-                        if (orderedCandidates.isEmpty() && candidateSeatNames.isEmpty()) {
-                            roomSnapshot.seats.filter { it.isAvailable }.take(3).forEach { avail ->
-                                orderedCandidates.add(avail)
-                            }
-                        }
-                        orderedCandidates.distinctBy { it.id }.take(5)
-                    } else {
-                        emptyList()
-                    }
-                }
-
-                if (candidatePool.isNotEmpty()) {
-                    val candidatePoolIds = candidatePool.map { it.id }.toSet()
-                    attemptedLiveCandidatePool = true
-                    val encodedStart = URLEncoder.encode(startFull, "UTF-8")
-                    val encodedEnd = URLEncoder.encode(endFull, "UTF-8")
-
-                    val seatLockedUntilMs = mutableMapOf<Long, Long>()
-                    val permanentlyOccupiedIds = mutableSetOf<Long>()
-                    val waveDelaysMs = listOf(0L, 180L, 220L, 260L, 320L, 380L, 460L, 550L, 680L, 800L, 950L, 1000L)
-                    for ((attemptIdx, delayMs) in waveDelaysMs.withIndex()) {
-                        if (attemptIdx > 0) {
-                            val nowMs = System.currentTimeMillis()
-                            val unlockedRemaining = candidatePool.filter { s ->
-                                s.id !in permanentlyOccupiedIds && (seatLockedUntilMs[s.id] ?: 0L) <= nowMs
-                            }
-                            var waitMs = delayMs
-                            if (unlockedRemaining.isEmpty()) {
-                                val earliestUnlock = candidatePool
-                                    .filter { it.id !in permanentlyOccupiedIds }
-                                    .mapNotNull { seatLockedUntilMs[it.id] }
-                                    .filter { it > nowMs }
-                                    .minOrNull()
-                                if (earliestUnlock != null) {
-                                    waitMs = (earliestUnlock - nowMs + 40L).coerceIn(150L, 1200L)
-                                }
-                            }
-                            if (waitMs > 0L) {
-                                kotlinx.coroutines.delay(waitMs)
-                            }
-                        }
-                        var needWaitOpening = false
-                        var hasLockedCandidate = false
-                        for (seat in candidatePool) {
-                            if (seat.id in permanentlyOccupiedIds) continue
-                            if ((seatLockedUntilMs[seat.id] ?: 0L) > System.currentTimeMillis()) {
-                                // 严格保护首选座位优先级：当最高优先级候选座位处于临时锁定时，等待解锁重试而非跳过改约次选
-                                hasLockedCandidate = true
-                                break
-                            }
-                            beforeEachWriteCheck?.invoke()
-                            onBeforeExternalWrite?.invoke()
-                            val bookingUrl = "$WSLIB_API_BASE_URL/seatbook/user/addbooking?channel=1003&seatid=${seat.id}&starttime=$encodedStart&endtime=$encodedEnd"
-                            val respText = try {
-                                executeAuthenticatedApiGet(url = bookingUrl, cleanToken = cleanToken)
-                            } catch (authEx: LibrarySeatSessionExpiredException) {
-                                onAfterExternalWrite?.invoke(false, null)
-                                throw authEx
-                            } catch (_: Exception) {
-                                ""
-                            }
-                            val respObj = runCatching { JSONObject(respText) }.getOrNull()
-                            val returnedIdImmediate = respObj?.optLong("bookingid", -1L)?.takeIf { it > 0L }
-                            onAfterExternalWrite?.invoke(true, returnedIdImmediate)
-
-                            // 若写请求发出后，用户在在途期间取消了计划或停止了委托，不得丢弃学校已返回的预约 ID 或未知状态
-                            val stillActiveAfterWrite = isStillActiveForPlan?.invoke() ?: true
-                            if (!stillActiveAfterWrite) {
-                                val codeAfterStop = respObj?.optInt("code", -1) ?: -1
-                                if (codeAfterStop == 200 && returnedIdImmediate != null) {
-                                    val digest = MessageDigest.getInstance("SHA-256")
-                                        .digest("haut_stopped_confirmed_${returnedIdImmediate}_${seat.seatName}".toByteArray(StandardCharsets.UTF_8))
-                                        .joinToString("") { "%02x".format(it) }
-                                    return@runCatching AutomatedSeatBookingResult(
-                                        confirmed = false,
-                                        bookingId = returnedIdImmediate.toString(),
-                                        seatTitle = "${matchedRegion.regionName} ${seat.seatName}",
-                                        evidenceSha256 = digest,
-                                        diagnosticMessage = "委托已停止，但学校预约已成功（座位：${matchedRegion.regionName} ${seat.seatName}，预约号：$returnedIdImmediate）",
-                                        outcomeState = "DELEGATION_STOPPED_SCHOOL_CONFIRMED",
-                                        userIntentState = "STOP_REQUESTED",
-                                        externalExecutionState = "SCHOOL_CONFIRMED",
-                                        schoolCancellationState = "MANUAL_ACTION_REQUIRED",
-                                        billingState = "NOT_BILLED"
-                                    )
-                                }
-                                unknownWriteStopped = true
-                                resultIsUnknown = true
-                                apiRawMessage = "委托已停止，但此前已发出的学校预约请求结果待核对"
-                                break
-                            }
-
-                            if (respObj == null || !respObj.has("code")) {
-                                // 写请求结果未知：执行一次严格按目标座位与日期的只读回查，若未确认或回查失败则立即停止所有后续写入与重试
-                                unknownWriteStopped = true
-                                val rbOverview = fetchSeatBookingOverview(cleanToken).getOrNull()
-                                val rbActiveList = (listOfNotNull(rbOverview?.currentBooking) + rbOverview?.inProgressBookings.orEmpty())
-                                    .filter { it.isActive }
-                                    .distinctBy { it.bookingId }
-                                val matched = rbActiveList.firstOrNull {
-                                    isBookingRecordMatchingTarget(
-                                        record = it,
-                                        targetDate = targetDate,
-                                        preferredAreaName = matchedRegion.regionName.ifBlank { preferredAreaName },
-                                        candidateSeatNames = candidateSeatNames,
-                                        candidatePoolIds = candidatePoolIds,
-                                        specificSeat = seat,
-                                        expectedStartFull = startFull,
-                                        expectedEndFull = endFull,
-                                        expectedRegionId = matchedRegion.id
-                                    )
-                                }
-                                if (matched != null) {
-                                    matchedConfirmedRecord = matched
-                                    bookedIdFromApi = matched.bookingId
-                                } else {
-                                    resultIsUnknown = true
-                                    apiRawMessage = "选座请求状态未知且回查未能确认目标座位，已停止重试以避免重复预约"
-                                }
-                                break
-                            }
-                            val code = respObj.optInt("code", -1)
-                            if (code == 401) {
-                                throw LibrarySeatSessionExpiredException()
-                            }
-                            val rawMsg = respObj.optString("msg")
-                            apiRawMessage = translateWslibDiagnosticMessage(rawMsg)
-                            if (code == 200) {
-                                unknownWriteStopped = true
-                                val returnedId = returnedIdImmediate
-                                bookedIdFromApi = returnedId
-                                val rbOverview = fetchSeatBookingOverview(cleanToken).getOrNull()
-                                val rbActiveList = (listOfNotNull(rbOverview?.currentBooking) + rbOverview?.inProgressBookings.orEmpty())
-                                    .filter { it.isActive }
-                                    .distinctBy { it.bookingId }
-                                val matched = rbActiveList.firstOrNull {
-                                    isBookingRecordMatchingTarget(
-                                        record = it,
-                                        targetDate = targetDate,
-                                        preferredAreaName = matchedRegion.regionName.ifBlank { preferredAreaName },
-                                        candidateSeatNames = candidateSeatNames,
-                                        candidatePoolIds = candidatePoolIds,
-                                        specificSeat = seat,
-                                        expectedBookingId = returnedId,
-                                        expectedStartFull = startFull,
-                                        expectedEndFull = endFull,
-                                        expectedRegionId = matchedRegion.id
-                                    )
-                                }
-                                if (matched != null) {
-                                    matchedConfirmedRecord = matched
-                                    bookedIdFromApi = matched.bookingId
-                                } else if (rbActiveList.isNotEmpty()) {
-                                    apiRawMessage = "回查到的预约（${rbActiveList.first().displaySeatTitle}）与目标候选座位或日期不符，已停止重试"
-                                } else {
-                                    resultIsUnknown = true
-                                    apiRawMessage = "选座已提交但回查未能核实目标座位与日期，已停止重试"
-                                }
-                                break
-                            }
-                            if (isWslibSeatOccupiedByOthersMessage(rawMsg, code) || isWslibSeatOccupiedByOthersMessage(apiRawMessage, code)) {
-                                permanentlyOccupiedIds.add(seat.id)
-                                continue
-                            }
-                            if (isWslibNotYetOpenMessage(rawMsg) || isWslibNotYetOpenMessage(apiRawMessage)) {
-                                // 07:00 未开闸时触发了该座位的 3 秒 Redis 锁，记录锁定截止时间并立即跳出内层循环，避免连环锁死备选座位
-                                seatLockedUntilMs[seat.id] = System.currentTimeMillis() + 3_050L
-                                needWaitOpening = true
-                                break
-                            }
-                            if (isWslibSeatLockedMessage(rawMsg, code) || isWslibSeatLockedMessage(apiRawMessage, code)) {
-                                if ((seatLockedUntilMs[seat.id] ?: 0L) <= System.currentTimeMillis()) {
-                                    seatLockedUntilMs[seat.id] = System.currentTimeMillis() + 1_050L
-                                }
-                                hasLockedCandidate = true
-                                break
-                            }
-                            if (isWslibAlreadyBookedMessage(rawMsg) || isWslibAlreadyBookedMessage(apiRawMessage)) {
-                                unknownWriteStopped = true
-                                val rbOverview = fetchSeatBookingOverview(cleanToken).getOrNull()
-                                val rbActiveList = (listOfNotNull(rbOverview?.currentBooking) + rbOverview?.inProgressBookings.orEmpty())
-                                    .filter { it.isActive }
-                                    .distinctBy { it.bookingId }
-                                val matched = rbActiveList.firstOrNull {
-                                    isBookingRecordMatchingTarget(
-                                        record = it,
-                                        targetDate = targetDate,
-                                        preferredAreaName = matchedRegion.regionName.ifBlank { preferredAreaName },
-                                        candidateSeatNames = candidateSeatNames,
-                                        candidatePoolIds = candidatePoolIds,
-                                        expectedStartFull = startFull,
-                                        expectedEndFull = endFull,
-                                        expectedRegionId = matchedRegion.id
-                                    )
-                                }
-                                if (matched != null) {
-                                    matchedConfirmedRecord = matched
-                                    bookedIdFromApi = matched.bookingId
-                                } else if (rbActiveList.isNotEmpty()) {
-                                    apiRawMessage = "当前账号已有其他非目标预约（${rbActiveList.first().displaySeatTitle}），已停止抢座"
-                                } else {
-                                    resultIsUnknown = true
-                                    apiRawMessage = "学校提示已有预约但回查未能核实目标座位与日期，已停止重试"
-                                }
-                                break
-                            }
-                            // 其他未识别的写响应码：执行一次回查并立即停止所有后续写入与重试
-                            unknownWriteStopped = true
-                            val rbOverview = fetchSeatBookingOverview(cleanToken).getOrNull()
-                            val rbActiveList = (listOfNotNull(rbOverview?.currentBooking) + rbOverview?.inProgressBookings.orEmpty())
-                                .filter { it.isActive }
-                                .distinctBy { it.bookingId }
-                            val matched = rbActiveList.firstOrNull {
-                                isBookingRecordMatchingTarget(
-                                    record = it,
-                                    targetDate = targetDate,
-                                    preferredAreaName = matchedRegion.regionName.ifBlank { preferredAreaName },
-                                    candidateSeatNames = candidateSeatNames,
-                                    candidatePoolIds = candidatePoolIds,
-                                    specificSeat = seat,
-                                    expectedStartFull = startFull,
-                                    expectedEndFull = endFull,
-                                    expectedRegionId = matchedRegion.id
-                                )
-                            }
-                            if (matched != null) {
-                                matchedConfirmedRecord = matched
-                                bookedIdFromApi = matched.bookingId
-                            } else {
-                                resultIsUnknown = true
-                            }
-                            break
-                        }
-                        if (matchedConfirmedRecord != null ||
-                            unknownWriteStopped ||
-                            permanentlyOccupiedIds.size >= candidatePool.size ||
-                            (!needWaitOpening && !hasLockedCandidate)
-                        ) {
-                            break
-                        }
-                    }
-                }
-            }
-
-            // 2. 若实时列表未能拉取且未发生未知写状态，才回退匹配用户所选候选座位的历史真实 seatId（必须先严格约束目标区域）
-            if (matchedConfirmedRecord == null && !attemptedLiveCandidatePool && !unknownWriteStopped) {
-                val matchedHistorical = preOverview?.recentHistory?.firstOrNull { rec ->
-                    isHistoricalRecordMatchingCandidate(
-                        record = rec,
-                        preferredAreaName = matchedRegion?.regionName?.ifBlank { preferredAreaName } ?: preferredAreaName,
-                        candidateSeatNames = candidateSeatNames,
-                        expectedRegionId = matchedRegion?.id
-                    )
-                }
-
-                val targetSeatId = matchedHistorical?.seatId
-                if (targetSeatId != null && targetSeatId > 0L) {
-                    beforeEachWriteCheck?.invoke()
-                    onBeforeExternalWrite?.invoke()
-                    val fallbackStartFull = expectedStartFull
-                    val fallbackEndFull = expectedEndFull
-                    val bookingUrl = "$WSLIB_API_BASE_URL/seatbook/user/addbooking?channel=1003&seatid=$targetSeatId&starttime=${URLEncoder.encode(fallbackStartFull, "UTF-8")}&endtime=${URLEncoder.encode(fallbackEndFull, "UTF-8")}"
-                    val respText = try {
-                        executeAuthenticatedApiGet(url = bookingUrl, cleanToken = cleanToken)
-                    } catch (authEx: LibrarySeatSessionExpiredException) {
-                        onAfterExternalWrite?.invoke(false, null)
-                        throw authEx
-                    } catch (_: Exception) {
-                        ""
-                    }
-                    val respObj = runCatching { JSONObject(respText) }.getOrNull()
-                    if (respObj?.optInt("code", -1) == 401) {
-                        onAfterExternalWrite?.invoke(false, null)
-                        throw LibrarySeatSessionExpiredException()
-                    }
-                    val returnedId = respObj?.optLong("bookingid", -1L)?.takeIf { it > 0L }
-                    onAfterExternalWrite?.invoke(true, returnedId)
-                    if (apiRawMessage.isBlank()) {
-                        apiRawMessage = translateWslibDiagnosticMessage(respObj?.optString("msg").orEmpty())
-                    }
-                    val postOverview = fetchSeatBookingOverview(cleanToken).getOrNull()
-                    val postActiveList = (listOfNotNull(postOverview?.currentBooking) + postOverview?.inProgressBookings.orEmpty())
-                        .filter { it.isActive }
-                        .distinctBy { it.bookingId }
-                    matchedConfirmedRecord = postActiveList.firstOrNull {
-                        isBookingRecordMatchingTarget(
-                            record = it,
-                            targetDate = targetDate,
-                            preferredAreaName = matchedRegion?.regionName?.ifBlank { preferredAreaName } ?: preferredAreaName,
-                            candidateSeatNames = candidateSeatNames,
-                            candidatePoolIds = setOf(targetSeatId),
-                            expectedBookingId = returnedId,
-                            expectedStartFull = fallbackStartFull,
-                            expectedEndFull = fallbackEndFull,
-                            expectedRegionId = matchedRegion?.id
-                        )
-                    }
-                    if (matchedConfirmedRecord == null && (respObj == null || !respObj.has("code") || respObj.optInt("code", -1) == 200)) {
-                        resultIsUnknown = true
-                    }
-                }
-            }
-
-            // 3. 仅当回查严格核实了目标日期、目标时段、目标区域与目标候选座位时，才确认为抢座成功
-            val confirmedRecord = matchedConfirmedRecord
-            if (confirmedRecord != null) {
-                val digest = MessageDigest.getInstance("SHA-256")
-                    .digest("haut_confirmed_${confirmedRecord.bookingId}_${confirmedRecord.seatName}".toByteArray(StandardCharsets.UTF_8))
-                    .joinToString("") { "%02x".format(it) }
-                return@runCatching AutomatedSeatBookingResult(
-                    confirmed = true,
-                    bookingId = confirmedRecord.bookingId.toString(),
-                    seatTitle = confirmedRecord.displaySeatTitle,
-                    evidenceSha256 = digest,
-                    diagnosticMessage = "抢座成功！已为您预约 ${confirmedRecord.displaySeatTitle}，请按规定时间刷脸入馆签到",
-                    outcomeState = "CONFIRMED"
-                )
-            }
-
-            val fallbackId = "haut_${targetDate}_${candidateSeatNames.firstOrNull() ?: preferredSeatLabel}"
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest("$fallbackId|$cleanToken".toByteArray(StandardCharsets.UTF_8))
-                .joinToString("") { "%02x".format(it) }
-            val detailHint = if (apiRawMessage.isNotBlank()) {
-                "图书馆系统提示：$apiRawMessage"
-            } else {
-                "未能在目标候选座位完成预约确认（$preferredAreaName ${candidateSeatNames.joinToString("/")}）"
-            }
-            AutomatedSeatBookingResult(
-                confirmed = false,
-                bookingId = bookedIdFromApi?.toString() ?: fallbackId,
-                seatTitle = "$preferredAreaName · ${candidateSeatNames.firstOrNull() ?: preferredSeatLabel}",
-                evidenceSha256 = digest,
-                diagnosticMessage = detailHint,
-                outcomeState = if (resultIsUnknown) "RESULT_UNKNOWN" else "FAILED"
-            )
-        }
-    }
+    ): Result<AutomatedSeatBookingResult> =
+        Result.failure(IllegalStateException("当前仅支持通过学校官方入口手动选座"))
 
     internal fun normalizeSeatComparisonToken(rawSeat: String, regionName: String = ""): String {
         var text = rawSeat.trim()
@@ -2336,48 +1592,6 @@ object HautLibrarySeatAuthClient {
     }
 
     /**
-     * 将持久化统一身份认证 Cookie (`CASTGC` / `JSESSIONID`) 同步写入系统 [CookieManager]，
-     * 使得内嵌 WebView 与后台 HTTP 客户端共享同一登录态。
-     */
-    fun syncCasCookiesToWebView(casTgcCookie: String?, casJsessionId: String? = null) {
-        runCatching {
-            val cm = CookieManager.getInstance()
-            cm.setAcceptCookie(true)
-            if (!casTgcCookie.isNullOrBlank()) {
-                cm.setCookie(
-                    "https://mapp.haut.edu.cn/cas/",
-                    "CASTGC=${casTgcCookie.trim()}; Path=/cas/; Secure; HttpOnly"
-                )
-            }
-            if (!casJsessionId.isNullOrBlank()) {
-                cm.setCookie(
-                    "https://mapp.haut.edu.cn/cas",
-                    "JSESSIONID=${casJsessionId.trim()}; Path=/cas; Secure; HttpOnly"
-                )
-            }
-            SchoolWebSessionManager.persistCookiesAsync()
-        }
-    }
-
-    /**
-     * 从系统 [CookieManager] 中提取当前 `mapp.haut.edu.cn` 的 `CASTGC` Cookie（若存在）。
-     */
-    fun extractCastgcFromWebView(): String? = runCatching {
-        val cm = CookieManager.getInstance()
-        val cookieHeader = listOfNotNull(
-            cm.getCookie("https://mapp.haut.edu.cn/cas/"),
-            cm.getCookie("https://mapp.haut.edu.cn/cas/login"),
-            cm.getCookie("https://mapp.haut.edu.cn")
-        ).joinToString("; ")
-        Regex("""(?:^|;\s*)CASTGC=([^;\s]+)""")
-            .find(cookieHeader)
-            ?.groupValues
-            ?.getOrNull(1)
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-    }.getOrNull()
-
-    /**
      * 使用持久化的 `CASTGC` Cookie 尝试静默换取新的 `wslib` Token（无需再次提交密码）。
      */
     suspend fun tryExchangeTokenWithPersistedCookie(
@@ -2420,7 +1634,6 @@ object HautLibrarySeatAuthClient {
             val userInfo = validateTokenOnline(token) ?: return@runCatching null
             val latestTgc = cookieJar.findCookieValue(OfficialServiceRoutePolicy.MAPP_CAS_HOST, "CASTGC") ?: cleanTgc
             val latestSession = cookieJar.findCookieValue(OfficialServiceRoutePolicy.MAPP_CAS_HOST, "JSESSIONID") ?: casJsessionId
-            syncCasCookiesToWebView(latestTgc, latestSession)
             LibrarySeatSessionSnapshot(
                 rawToken = token,
                 casTgcCookie = latestTgc,
@@ -2504,7 +1717,7 @@ object HautLibrarySeatAuthClient {
                     val needsCaptcha = hop2.body.contains("验证码") || hop2.body.contains("captcha", ignoreCase = true)
                     if (needsCaptcha) {
                         throw LibrarySeatAuthException(
-                            message = "统一身份认证要求输入图形验证码，请在下方网页中手动完成一次验证，系统将自动持久化新 Cookie",
+                            message = "统一身份认证要求图形验证码，可前往学校官方页面手动办理",
                             requiresManualVerification = true
                         )
                     }
@@ -2522,16 +1735,13 @@ object HautLibrarySeatAuthClient {
 
             val rawToken = extractTokenFromUrl(finalRedirectUrl)
                 ?: throw LibrarySeatAuthException("未从图书馆空间预约回调中获取登录 Token，请稍后重试")
-            val userInfo = validateTokenOnline(rawToken) ?: LibrarySeatUserInfo(
-                userNo = cleanStudentId,
-                userName = cleanStudentId,
-                department = "",
-                cardNo = "",
-                breakNum = "0"
-            )
+            val userInfo = validateTokenOnline(rawToken)
+                ?: throw LibrarySeatAuthException("无法核验图书馆账号，请重新登录")
+            if (userInfo.userNo.trim() != cleanStudentId) {
+                throw LibrarySeatAuthException("图书馆返回的学号与当前绑定不一致")
+            }
             val casTgc = cookieJar.findCookieValue(OfficialServiceRoutePolicy.MAPP_CAS_HOST, "CASTGC")
             val casJsessionId = cookieJar.findCookieValue(OfficialServiceRoutePolicy.MAPP_CAS_HOST, "JSESSIONID")
-            syncCasCookiesToWebView(casTgc, casJsessionId)
 
             LibrarySeatSessionSnapshot(
                 rawToken = rawToken,
