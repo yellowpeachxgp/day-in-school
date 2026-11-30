@@ -159,7 +159,7 @@ class ContentPackSettingsLoopbackTest {
             override fun connectFailed(uri: URI, address: SocketAddress, error: IOException) = Unit
         })
         HttpsURLConnection.setDefaultSSLSocketFactory(tls.socketFactory)
-        val provider = object : Provider("AndroidKeyStore", "1", "回环测试的内存密钥端口") {
+        val provider = object : Provider("AndroidKeyStore", 1.0, "回环测试的内存密钥端口") {
             init {
                 put("KeyStore.AndroidKeyStore", TestKeyStore::class.java.name)
                 put("KeyGenerator.AES", TestKeyGenerator::class.java.name)
