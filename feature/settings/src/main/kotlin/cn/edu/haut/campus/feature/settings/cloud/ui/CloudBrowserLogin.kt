@@ -42,6 +42,7 @@ class OwnedBrowserLogin internal constructor(
     internal val owner get() = persisted.owner
     internal val consumeLock = Mutex()
     internal var callbackTicket: String? = null
+    internal var revoking = false
 }
 
 /** 深链可以重新打开云账号页，待办和回跳仍使用同一个发起归属。 */
@@ -52,7 +53,7 @@ object CloudBrowserLogin {
         internal val login: OwnedBrowserLogin? = null
     )
 
-    private class ProcessState(val store: CloudBrowserPendingStore) {
+    private class ProcessState(val store: CloudBrowserPendingStore, val sessions: AccountSessionCoordinator) {
         var loaded = false
         var pending: OwnedBrowserLogin? = null
     }
@@ -65,7 +66,9 @@ object CloudBrowserLogin {
 
     fun attach(context: Context) {
         synchronized(lock) {
-            if (process == null) process = ProcessState(CloudBrowserPendingStore(context.applicationContext))
+            if (process == null) {
+                process = ProcessState(CloudBrowserPendingStore(context), AccountSessionCoordinator.getInstance(context))
+            }
         }
     }
 
@@ -89,19 +92,27 @@ object CloudBrowserLogin {
         owner: CloudLoginScope,
         transport: CloudBrowserLoginTransport = CampusCloudBrowserTransport
     ): OwnedBrowserLogin = withContext(Dispatchers.IO) {
-        synchronized(lock) {
-            val state = checkNotNull(process) { "浏览器登录存储尚未就绪" }
-            check(transaction.expiresAtEpochMillis > System.currentTimeMillis()) { "浏览器登录待办已过期" }
-            val persisted = CloudBrowserPendingStore.Pending(
-                transaction.loginTxn, transaction.pkce.codeVerifier, transaction.expiresAtEpochMillis, owner
-            )
-            // 先持久提交，再允许调用方启动浏览器。
-            state.store.save(persisted)
-            state.pending?.callbackTicket = null
-            received.value = null
-            state.loaded = true
-            OwnedBrowserLogin(persisted, transport).also { state.pending = it }
-        }
+        val state = synchronized(lock) { checkNotNull(process) { "浏览器登录存储尚未就绪" } }
+        val persisted = CloudBrowserPendingStore.Pending(
+            transaction.loginTxn, transaction.pkce.codeVerifier, transaction.expiresAtEpochMillis, owner
+        )
+        // 登记凭据与擦除共享世代锁，过期的发起动作不能在擦除结束后写回。
+        state.sessions.withActiveSession(owner.profileId, owner.profileGeneration) { session ->
+            var login: OwnedBrowserLogin? = null
+            session.repository.cloudIdentityRepository.withCurrentCloudLoginScope(owner) {
+                synchronized(lock) {
+                    if (process !== state) throw CloudLoginSupersededException()
+                    check(transaction.expiresAtEpochMillis > System.currentTimeMillis()) { "浏览器登录待办已过期" }
+                    // 先持久提交，再允许调用方启动浏览器。
+                    state.store.save(persisted)
+                    state.pending?.callbackTicket = null
+                    received.value = null
+                    state.loaded = true
+                    login = OwnedBrowserLogin(persisted, transport).also { state.pending = it }
+                }
+            }
+            login
+        } ?: throw CloudLoginSupersededException()
     }
 
     fun parseCallback(uri: String?): Callback? =
@@ -150,17 +161,20 @@ object CloudBrowserLogin {
 
     fun discard(login: OwnedBrowserLogin): Boolean = synchronized(lock) { discardLocked(login) }
 
-    private fun discardLocked(login: OwnedBrowserLogin): Boolean {
+    private fun discardLocked(login: OwnedBrowserLogin, claiming: Boolean = false): Boolean {
         val state = process ?: return false
-        if (state.pending !== login) return false
-        state.pending = null
+        if (state.pending !== login) return !claiming
+        // 清理未确认时保留原句柄用于重试，同时停止本进程的回跳和轮询。
+        login.revoking = true
         login.callbackTicket = null
         received.value = null
-        return state.store.clear()
+        val removed = if (claiming) state.store.claim(login.persisted) else state.store.discard(login.persisted)
+        if (removed) state.pending = null
+        return removed
     }
 
     private fun isPendingLocked(login: OwnedBrowserLogin): Boolean {
-        if (process?.pending !== login) return false
+        if (process?.pending !== login || login.revoking) return false
         if (System.currentTimeMillis() < login.persisted.expiresAtEpochMillis) return true
         discardLocked(login)
         return false
@@ -177,7 +191,7 @@ object CloudBrowserLogin {
                 synchronized(lock) {
                     if (!isPendingLocked(login)) return@synchronized null
                     val accepted = login.callbackTicket ?: polled
-                    if (!accepted.isNullOrBlank() && !discardLocked(login)) throw IOException("无法领取浏览器登录待办")
+                    if (!accepted.isNullOrBlank() && !discardLocked(login, claiming = true)) throw IOException("无法领取浏览器登录待办")
                     accepted
                 }
             }

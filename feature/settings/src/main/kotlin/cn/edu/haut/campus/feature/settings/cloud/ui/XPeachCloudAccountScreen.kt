@@ -675,6 +675,7 @@ internal fun XPeachCloudAccountScreenContent(
     if (showBindDialog) {
         XpeachNativeOidcLoginDialog(
             actions = actions,
+            profileGeneration = profileGeneration,
             login = login,
             onDismiss = { showBindDialog = false }
         )
@@ -707,6 +708,7 @@ internal val nativeCloudLogin = NativeCloudLogin { identifier, password, totp, i
 @Composable
 private fun XpeachNativeOidcLoginDialog(
     actions: XPeachCloudUiAction,
+    profileGeneration: Long,
     login: NativeCloudLogin,
     onDismiss: () -> Unit
 ) {
@@ -724,7 +726,10 @@ private fun XpeachNativeOidcLoginDialog(
     var isSubmitting by remember { mutableStateOf(false) }
     var statusHint by remember { mutableStateOf("登录 XPeach 后可同步余额和云端预约记录") }
     var errorHint by remember { mutableStateOf<String?>(null) }
-    var activeBrowserLogin by remember { mutableStateOf<OwnedBrowserLogin?>(null) }
+    var activeBrowserLogin by remember(actions, profileGeneration) {
+        mutableStateOf(CloudBrowserLogin.current(actions.profileId, profileGeneration))
+    }
+    var browserRevocationFailed by remember(actions, profileGeneration) { mutableStateOf(false) }
     val receivedBrowserLogin by CloudBrowserLogin.receivedCallbacks.collectAsStateWithLifecycle()
 
     fun runLogin(hint: String, work: suspend () -> Unit) {
@@ -750,9 +755,21 @@ private fun XpeachNativeOidcLoginDialog(
         }
     }
 
+    fun revokePendingBrowserLogin(): Boolean {
+        val pending = activeBrowserLogin ?: return true
+        if (!CloudBrowserLogin.discard(pending)) {
+            browserRevocationFailed = true
+            statusHint = "浏览器授权尚未撤销"
+            errorHint = "未能撤销浏览器授权，请重试关闭"
+            return false
+        }
+        activeBrowserLogin = null
+        browserRevocationFailed = false
+        return true
+    }
+
     fun dismissLogin() {
-        activeBrowserLogin?.let { CloudBrowserLogin.discard(it) }
-        onDismiss()
+        if (revokePendingBrowserLogin()) onDismiss()
     }
 
     suspend fun saveBinding(profile: XpeachCloudAccountProfile, owner: CloudLoginScope) {
@@ -762,6 +779,7 @@ private fun XpeachNativeOidcLoginDialog(
     }
 
     fun resumeBrowserLogin() {
+        if (browserRevocationFailed) return
         val pending = activeBrowserLogin ?: return
         runLogin("正在读取浏览器授权结果…") {
             val profile = CloudBrowserLogin.consume(pending, actions)
@@ -796,8 +814,7 @@ private fun XpeachNativeOidcLoginDialog(
             errorHint = "请输入 6 位两步验证码（或 2FA 恢复码）"
             return
         }
-        activeBrowserLogin?.let { CloudBrowserLogin.discard(it) }
-        activeBrowserLogin = null
+        if (!revokePendingBrowserLogin()) return
         runLogin("正在验证云账号…") {
             val owner = actions.captureCloudLoginScope()
             val result = login.authenticate(
@@ -952,7 +969,7 @@ private fun XpeachNativeOidcLoginDialog(
                 }
 
                 Button(
-                    enabled = !isSubmitting && identifierInput.isNotBlank() && passwordInput.isNotBlank(),
+                    enabled = !isSubmitting && !browserRevocationFailed && identifierInput.isNotBlank() && passwordInput.isNotBlank(),
                     onClick = { submitNativeLogin() },
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
@@ -964,9 +981,9 @@ private fun XpeachNativeOidcLoginDialog(
                 XPeachInsetDivider(verticalPadding = 4.dp)
 
                 OutlinedButton(
-                    enabled = !isSubmitting,
+                    enabled = !isSubmitting && !browserRevocationFailed,
                     onClick = {
-                        runLogin("正在打开浏览器授权…") {
+                        if (revokePendingBrowserLogin()) runLogin("正在打开浏览器授权…") {
                             val owner = actions.captureCloudLoginScope()
                             val txn = withContext(Dispatchers.IO) {
                                 CampusCloudOidcHelper.startRemoteMobileAuthTransaction(installEphemeralId = installEphemeralId)

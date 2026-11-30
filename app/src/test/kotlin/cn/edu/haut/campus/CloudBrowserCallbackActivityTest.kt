@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
+import android.security.keystore.KeyGenParameterSpec
+import android.util.AtomicFile
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -18,26 +20,35 @@ import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CloudBrowserPendingStore
+import cn.edu.haut.campus.core.database.CloudLoginSupersededException
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
+import cn.edu.haut.campus.feature.settings.cloud.XPeachCloudRoute
 import cn.edu.haut.campus.feature.settings.cloud.ui.CloudBrowserLogin
 import cn.edu.haut.campus.feature.settings.cloud.ui.CloudBrowserLoginTransport
 import cn.edu.haut.campus.feature.settings.cloud.ui.OwnedBrowserLogin
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.Key
+import java.security.KeyStoreException
 import java.security.KeyStoreSpi
 import java.security.Provider
+import java.security.SecureRandom
 import java.security.Security
 import java.security.cert.Certificate
+import java.security.spec.AlgorithmParameterSpec
 import java.time.Duration
 import java.util.Collections
 import java.util.Date
 import java.util.Enumeration
-import javax.crypto.spec.SecretKeySpec
+import javax.crypto.KeyGenerator
+import javax.crypto.KeyGeneratorSpi
+import javax.crypto.SecretKey
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,6 +86,7 @@ class CloudBrowserCallbackActivityTest {
     private val syntheticKeystore = object : Provider("AndroidKeyStore", 1.0, "合成回跳密钥库") {
         init {
             put("KeyStore.AndroidKeyStore", CloudCallbackKeyStore::class.java.name)
+            put("KeyGenerator.AES", CloudCallbackKeyGenerator::class.java.name)
         }
     }
     private var previousKeystore: Provider? = null
@@ -84,6 +96,8 @@ class CloudBrowserCallbackActivityTest {
         previousKeystore = Security.getProvider(syntheticKeystore.name)
         Security.removeProvider(syntheticKeystore.name)
         Security.addProvider(syntheticKeystore)
+        CloudCallbackKeyStore.keys.clear()
+        CloudCallbackKeyStore.rejectBrowserDeletes = false
         forgetBrowserProcess()
     }
 
@@ -97,6 +111,8 @@ class CloudBrowserCallbackActivityTest {
         } finally {
             forgetBrowserProcess()
             Security.removeProvider(syntheticKeystore.name)
+            CloudCallbackKeyStore.keys.clear()
+            CloudCallbackKeyStore.rejectBrowserDeletes = false
             previousKeystore?.let(Security::addProvider)
         }
     }
@@ -199,7 +215,7 @@ class CloudBrowserCallbackActivityTest {
         val owner = prepareActive()
         val browser = browserLogin(owner, "cold")
         val sealed = pendingFile.readText()
-        assertTrue(sealed.startsWith(CloudTokenSecureVault.SEALED_PREFIX))
+        assertTrue(sealed.substringAfter(':').startsWith(CloudTokenSecureVault.SEALED_PREFIX))
         assertFalse(sealed.contains(browser.transaction.pkce.codeVerifier))
         assertFalse(sealed.contains(browser.transaction.loginTxn))
         assertFalse(sealed.contains(owner.profileId))
@@ -238,6 +254,95 @@ class CloudBrowserCallbackActivityTest {
         assertFalse(pendingFile.exists())
         assertNull(sessionTask { owner.repository.cloudIdentityRepository.snapshotCloudIdentitySession() })
     }
+
+    @Test
+    fun failedBrowserCancellationKeepsDialogRetryableAndRestoredCallbackCannotCrossProfiles() {
+        val first = prepareActive()
+        val browser = browserLogin(first, "cancel-failure")
+        val sealed = pendingFile.readBytes()
+        val broker = ReflectionHelpers.getStaticField<Any>(CloudBrowserLogin::class.java, "process")
+        val store = ReflectionHelpers.getField<CloudBrowserPendingStore>(broker, "store")
+        val deniedSlot = object : AtomicFile(pendingFile) {
+            var denyDelete = true
+            override fun delete() {
+                if (!denyDelete) super.delete()
+            }
+        }
+        ReflectionHelpers.setField(store, "slot", deniedSlot)
+        CloudCallbackKeyStore.rejectBrowserDeletes = true
+
+        ComposeSemanticsHarness.launch {
+            XPeachCloudRoute(first.repository, onBack = {})
+        }.use { page ->
+            page.requireText("登录账号", timeoutMs = 10_000)
+            page.clickExact("登录账号")
+            page.requireText("登录云账号")
+            page.clickExact("关闭")
+            page.requireText("未能撤销浏览器授权，请重试关闭")
+            page.requireText("登录云账号")
+            assertTrue(sealed.contentEquals(pendingFile.readBytes()))
+            assertEquals(0, browser.transport.exchanges.get())
+
+            deniedSlot.denyDelete = false
+            CloudCallbackKeyStore.rejectBrowserDeletes = false
+            page.clickExact("关闭")
+            page.requireNoText("登录云账号")
+            assertFalse(pendingFile.exists())
+        }
+
+        val second = sessionTask {
+            val other = sessions.createOfflineProfile(first.school, "合成撤销档案乙")
+            sessions.switchProfile(other.id).also { prepare(it) }
+        }
+        // 模拟故障后、重试前被系统回收，恢复当时留存的同一份合成密文。
+        pendingFile.writeBytes(sealed)
+        assertRefusedOnColdStart(browser)
+        assertTrue(sealed.contentEquals(pendingFile.readBytes()))
+        assertNull(sessionTask { second.repository.cloudIdentityRepository.snapshotCloudIdentitySession() })
+        assertEquals(0, browser.transport.exchanges.get())
+    }
+
+    @Test
+    fun profileWipeRemovesItsRegisteredBrowserCredentialsAndRetriesFailedKeyDeletion() {
+        val first = prepareActive()
+        browserLogin(first, "wipe-first")
+        val oldFirstKey = browserKeys().single()
+        val second = sessionTask {
+            val other = sessions.createOfflineProfile(first.school, "合成擦除档案乙")
+            sessions.switchProfile(other.id).also { prepare(it) }
+        }
+        browserLogin(second, "wipe-other")
+        val secondKey = (browserKeys() - oldFirstKey).single()
+        val secondEnvelope = pendingFile.readBytes()
+        val returned = sessionTask { sessions.switchProfile(first.profileId) }
+
+        sessionTask { returned.repository.profileDataWiper.wipeAllPersonalData() }
+        assertEquals(setOf(secondKey), browserKeys())
+        assertTrue(secondEnvelope.contentEquals(pendingFile.readBytes()))
+
+        val browser = browserLogin(returned, "wipe-current")
+        val firstKey = (browserKeys() - secondKey).single()
+        val previousScope = sessionTask { returned.repository.cloudIdentityRepository.captureCloudLoginScope() }
+        CloudCallbackKeyStore.rejectBrowserDeletes = true
+        val wipeError = sessionTask { runCatching { returned.repository.profileDataWiper.wipeAllPersonalData() }.exceptionOrNull() }
+        assertTrue(wipeError is IOException)
+        assertFalse(pendingFile.exists())
+        assertTrue(firstKey in browserKeys())
+
+        CloudCallbackKeyStore.rejectBrowserDeletes = false
+        val staleSave = sessionTask {
+            runCatching { CloudBrowserLogin.register(browser.transaction, previousScope, browser.transport) }.exceptionOrNull()
+        }
+        assertTrue(staleSave is CloudLoginSupersededException)
+        assertFalse(pendingFile.exists())
+        sessionTask { returned.repository.profileDataWiper.wipeAllPersonalData() }
+        assertFalse(pendingFile.exists())
+        assertEquals(setOf(secondKey), browserKeys())
+    }
+
+    private fun browserKeys() = CloudCallbackKeyStore.keys.keys.filter {
+        it.startsWith(CloudCallbackKeyStore.browserAlias)
+    }.toSet()
 
     /** 持久文件和合成系统密钥保持原样，交易、票据流及存储对象都从新进程状态开始。 */
     private fun forgetBrowserProcess(transport: CloudBrowserLoginTransport = unexpectedTransport) {
@@ -433,17 +538,14 @@ class CloudCallbackTestApplication : Application() {
     }
 }
 
-/** 以合成 JCE 密钥模拟独立于 App 进程的系统密钥库；实际使用生产 AES-GCM 与无备份状态文件。 */
+/** 合成密钥库保留别名及删除结果，实际加密继续走生产 AES-GCM。 */
 class CloudCallbackKeyStore : KeyStoreSpi() {
-    private val alias = "cn.edu.haut.campus.cloud.browser.pending.v1"
-    private var key: Key? = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES")
-
-    override fun engineGetKey(name: String, password: CharArray?): Key? = key.takeIf { name == alias }
+    override fun engineGetKey(name: String, password: CharArray?): Key? = keys[name]
     override fun engineGetCertificateChain(name: String): Array<Certificate>? = null
     override fun engineGetCertificate(name: String): Certificate? = null
     override fun engineGetCreationDate(name: String): Date? = null
     override fun engineSetKeyEntry(name: String, value: Key, password: CharArray?, chain: Array<out Certificate>?) {
-        error("测试密钥库仅提供合成密钥")
+        keys[name] = value
     }
     override fun engineSetKeyEntry(name: String, value: ByteArray, chain: Array<out Certificate>?) {
         error("测试密钥库不支持字节密钥")
@@ -452,14 +554,34 @@ class CloudCallbackKeyStore : KeyStoreSpi() {
         error("测试密钥库不保存证书")
     }
     override fun engineDeleteEntry(name: String) {
-        if (name == alias) key = null
+        if (rejectBrowserDeletes && name.startsWith(browserAlias)) throw KeyStoreException("合成密钥删除失败")
+        keys.remove(name)
     }
-    override fun engineAliases(): Enumeration<String> = Collections.enumeration(listOf(alias).filter(::engineContainsAlias))
-    override fun engineContainsAlias(name: String) = name == alias && key != null
-    override fun engineSize() = if (key == null) 0 else 1
+    override fun engineAliases(): Enumeration<String> = Collections.enumeration(keys.keys)
+    override fun engineContainsAlias(name: String) = keys.containsKey(name)
+    override fun engineSize() = keys.size
     override fun engineIsKeyEntry(name: String) = engineContainsAlias(name)
     override fun engineIsCertificateEntry(name: String) = false
     override fun engineGetCertificateAlias(cert: Certificate): String? = null
     override fun engineStore(stream: OutputStream?, password: CharArray?) = Unit
     override fun engineLoad(stream: InputStream?, password: CharArray?) = Unit
+
+    companion object {
+        const val browserAlias = "cn.edu.haut.campus.cloud.browser.pending.v1"
+        val keys = ConcurrentHashMap<String, Key>()
+        @Volatile var rejectBrowserDeletes = false
+    }
+}
+
+class CloudCallbackKeyGenerator : KeyGeneratorSpi() {
+    private lateinit var alias: String
+
+    override fun engineInit(params: AlgorithmParameterSpec, random: SecureRandom?) {
+        alias = (params as KeyGenParameterSpec).keystoreAlias
+    }
+    override fun engineInit(random: SecureRandom?) = Unit
+    override fun engineInit(size: Int, random: SecureRandom?) = Unit
+    override fun engineGenerateKey(): SecretKey = KeyGenerator.getInstance("AES", "SunJCE").apply {
+        init(256)
+    }.generateKey().also { CloudCallbackKeyStore.keys[alias] = it }
 }

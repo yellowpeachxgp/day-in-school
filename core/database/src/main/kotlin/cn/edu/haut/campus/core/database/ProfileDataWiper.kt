@@ -188,6 +188,9 @@ class ProfileDataWiper internal constructor(
                         cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId,
                         markUnlinkTombstone = true
                     )
+                    withContext(Dispatchers.IO) {
+                        CloudBrowserPendingStore(appContext).wipeProfile(accountProfileId)
+                    }
                 }
                 database.withTransaction {
                     dao.clearStudentProfile()
