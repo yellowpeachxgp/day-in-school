@@ -173,6 +173,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        CloudBrowserLogin.attach(applicationContext)
+        lifecycleScope.launch { CloudBrowserLogin.restorePending() }
         pendingAccountIntent = intent?.let(::Intent)?.takeUnless(::consumeCloudCallbackIntent)
         val sessions = AccountSessionCoordinator.getInstance(applicationContext)
 
@@ -290,9 +292,11 @@ class MainActivity : ComponentActivity() {
     private fun consumeCloudCallbackIntent(intent: Intent): Boolean {
         val callback = CloudBrowserLogin.parseCallback(intent.dataString) ?: return false
         intent.data = null
-        if (callback.isForPendingLogin) {
-            cloudBrowserCallback = callback
-            pendingAccountIntent = null
+        lifecycleScope.launch {
+            CloudBrowserLogin.stageCallback(callback) {
+                cloudBrowserCallback = it
+                pendingAccountIntent = null
+            }
         }
         return true
     }

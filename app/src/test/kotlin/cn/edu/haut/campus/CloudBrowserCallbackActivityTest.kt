@@ -10,24 +10,40 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
+import cn.edu.haut.campus.core.campusservices.CloudTokenSecureVault
 import cn.edu.haut.campus.core.campusservices.MobileAuthTransactionStart
 import cn.edu.haut.campus.core.campusservices.PkcePair
 import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.CloudBrowserPendingStore
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
 import cn.edu.haut.campus.feature.settings.cloud.ui.CloudBrowserLogin
 import cn.edu.haut.campus.feature.settings.cloud.ui.CloudBrowserLoginTransport
 import cn.edu.haut.campus.feature.settings.cloud.ui.OwnedBrowserLogin
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.Key
+import java.security.KeyStoreSpi
+import java.security.Provider
+import java.security.Security
+import java.security.cert.Certificate
 import java.time.Duration
+import java.util.Collections
+import java.util.Date
+import java.util.Enumeration
+import javax.crypto.spec.SecretKeySpec
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -52,12 +68,36 @@ import org.robolectric.util.ReflectionHelpers
     instrumentedPackages = ["cn.edu.haut.campus.feature.settings.cloud"]
 )
 class CloudBrowserCallbackActivityTest {
-    private val sessions get() = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val sessions get() = AccountSessionCoordinator.getInstance(app)
+    private val pendingFile get() = File(app.noBackupFilesDir, "cloud_browser_pending.v1")
+    private val syntheticKeystore = object : Provider("AndroidKeyStore", "1.0", "合成回跳密钥库") {
+        init {
+            put("KeyStore.AndroidKeyStore", CloudCallbackKeyStore::class.java.name)
+        }
+    }
+    private var previousKeystore: Provider? = null
+
+    @Before
+    fun createFixture() {
+        previousKeystore = Security.getProvider(syntheticKeystore.name)
+        Security.removeProvider(syntheticKeystore.name)
+        Security.addProvider(syntheticKeystore)
+        forgetBrowserProcess()
+    }
 
     @After
-    fun closeFixture() = sessionTask {
-        FocusCoordinator.deactivateCurrent()
-        ReminderCoordinator.deactivateCurrent()
+    fun closeFixture() {
+        try {
+            sessionTask {
+                FocusCoordinator.deactivateCurrent()
+                ReminderCoordinator.deactivateCurrent()
+            }
+        } finally {
+            forgetBrowserProcess()
+            Security.removeProvider(syntheticKeystore.name)
+            previousKeystore?.let(Security::addProvider)
+        }
     }
 
     @Test
@@ -70,10 +110,8 @@ class CloudBrowserCallbackActivityTest {
             assertTrue(CloudBrowserLogin.discard(browser.login))
             requireNoCloudPage(it.get())
         }
-        withActivity(browser.intent()) {
-            requireText(it.get(), "学业")
-            requireNoCloudPage(it.get())
-        }
+        assertFalse(pendingFile.exists())
+        assertRefusedOnColdStart(browser)
         assertEquals(0, browser.transport.exchanges.get())
         assertNull(sessionTask { owner.repository.cloudIdentityRepository.snapshotCloudIdentitySession() })
     }
@@ -100,6 +138,9 @@ class CloudBrowserCallbackActivityTest {
                 requireNoCloudPage(it.get())
                 assertNull(sessionTask { returned.repository.cloudIdentityRepository.snapshotCloudIdentitySession() })
             }
+            assertTrue(pendingFile.exists())
+            assertRefusedOnColdStart(browser)
+            assertNull(sessionTask { first.repository.cloudIdentityRepository.snapshotCloudIdentitySession() })
             assertEquals(0, browser.transport.exchanges.get())
         } finally {
             CloudBrowserLogin.discard(browser.login)
@@ -119,6 +160,8 @@ class CloudBrowserCallbackActivityTest {
                 it.newIntent(browser.intent())
                 requireNoCloudPage(it.get())
             }
+            assertTrue(pendingFile.exists())
+            assertRefusedOnColdStart(browser)
             val actual = sessionTask { owner.repository.cloudIdentityRepository.snapshotCloudIdentitySession() }
             assertEquals(profile("current").cloudUserId, actual?.cloudUserId)
             assertEquals(0, browser.transport.exchanges.get())
@@ -143,7 +186,7 @@ class CloudBrowserCallbackActivityTest {
                 it.newIntent(browser.intent())
                 requireNoCloudPage(it.get())
             }
-            assertBound(owner, browser)
+            assertBound(owner, browser.transport)
             assertEquals(0, superseded.transport.exchanges.get())
         } finally {
             CloudBrowserLogin.discard(browser.login)
@@ -151,21 +194,70 @@ class CloudBrowserCallbackActivityTest {
     }
 
     @Test
-    fun currentColdActivityCallbackSurvivesDeferredNavigation() {
+    fun browserCallbackReopensEncryptedPendingFromFreshProcessStateAndClaimsItOnce() {
         val owner = prepareActive()
         val browser = browserLogin(owner, "cold")
-        try {
-            withActivity(browser.intent()) {
-                requireText(it.get(), "云账号与扩展")
-                requireText(it.get(), browser.transport.profile.displayName)
-            }
-            assertBound(owner, browser)
-        } finally {
-            CloudBrowserLogin.discard(browser.login)
+        val sealed = pendingFile.readText()
+        assertTrue(sealed.startsWith(CloudTokenSecureVault.SEALED_PREFIX))
+        assertFalse(sealed.contains(browser.transaction.pkce.codeVerifier))
+        assertFalse(sealed.contains(browser.transaction.loginTxn))
+        assertFalse(sealed.contains(owner.profileId))
+
+        val resumed = browser.newTransport(pendingFile)
+        forgetBrowserProcess(resumed)
+        assertEquals(sealed, pendingFile.readText())
+        withActivity(browser.intent()) {
+            requireText(it.get(), "云账号与扩展")
+            requireText(it.get(), resumed.profile.displayName)
         }
+        assertBound(owner, resumed)
+        assertEquals(0, browser.transport.exchanges.get())
+        assertFalse(pendingFile.exists())
+        assertRefusedOnColdStart(browser)
     }
 
-    private fun prepareActive(): ActiveSession = sessionTask { sessions.initialize().also { prepare(it) } }
+    @Test
+    fun expiredEncryptedPendingIsRemovedAndDoesNotNavigateAfterProcessRestart() {
+        val owner = prepareActive()
+        val browser = browserLogin(owner, "expired")
+        val scope = sessionTask { owner.repository.cloudIdentityRepository.captureCloudLoginScope() }
+        CloudBrowserPendingStore(app).save(
+            CloudBrowserPendingStore.Pending(
+                browser.transaction.loginTxn,
+                browser.transaction.pkce.codeVerifier,
+                System.currentTimeMillis() - 1L,
+                scope
+            )
+        )
+        assertTrue(pendingFile.exists())
+        assertRefusedOnColdStart(browser)
+        assertFalse(pendingFile.exists())
+        assertNull(sessionTask { owner.repository.cloudIdentityRepository.snapshotCloudIdentitySession() })
+    }
+
+    /** 持久文件和合成系统密钥保持原样，交易、票据流及存储对象都从新进程状态开始。 */
+    private fun forgetBrowserProcess(transport: CloudBrowserLoginTransport = unexpectedTransport) {
+        val type = CloudBrowserLogin::class.java
+        ReflectionHelpers.setStaticField(type, "process", null)
+        ReflectionHelpers.setStaticField(type, "resumedTransport", transport)
+        ReflectionHelpers.getStaticField<MutableStateFlow<OwnedBrowserLogin?>>(type, "received").value = null
+    }
+
+    private fun assertRefusedOnColdStart(browser: BrowserLoginFixture) {
+        val resumed = browser.newTransport(pendingFile)
+        forgetBrowserProcess(resumed)
+        withActivity(browser.intent()) {
+            requireText(it.get(), "学业")
+            requireNoCloudPage(it.get())
+        }
+        assertEquals(0, resumed.polls.get())
+        assertEquals(0, resumed.exchanges.get())
+    }
+
+    private fun prepareActive(): ActiveSession {
+        CloudBrowserLogin.attach(app)
+        return sessionTask { sessions.initialize().also { prepare(it) } }
+    }
 
     private suspend fun prepare(active: ActiveSession) {
         active.repository.campusServicesRepository.updateNetworkProxyConfig(
@@ -183,15 +275,15 @@ class CloudBrowserCallbackActivityTest {
             pkce = PkcePair("合成验证器", "合成挑战"),
             expiresAtEpochMillis = System.currentTimeMillis() + 60_000L
         )
-        val transport = SyntheticBrowserTransport(transaction, profile(fixture))
-        val login = CloudBrowserLogin.register(transaction, scope, transport)
+        val transport = SyntheticBrowserTransport(transaction, profile(fixture), pendingFile)
+        val login = sessionTask { CloudBrowserLogin.register(transaction, scope, transport) }
         return BrowserLoginFixture(transaction, transport, login)
     }
 
-    private fun assertBound(owner: ActiveSession, browser: BrowserLoginFixture) {
+    private fun assertBound(owner: ActiveSession, transport: SyntheticBrowserTransport) {
         val actual = sessionTask { owner.repository.cloudIdentityRepository.snapshotCloudIdentitySession() }
-        assertEquals(browser.transport.profile.cloudUserId, actual?.cloudUserId)
-        assertEquals(1, browser.transport.exchanges.get())
+        assertEquals(transport.profile.cloudUserId, actual?.cloudUserId)
+        assertEquals(1, transport.exchanges.get())
     }
 
     private fun profile(fixture: String) = XpeachCloudAccountProfile(
@@ -204,26 +296,36 @@ class CloudBrowserCallbackActivityTest {
     )
 
     private class BrowserLoginFixture(
-        private val transaction: MobileAuthTransactionStart,
+        val transaction: MobileAuthTransactionStart,
         val transport: SyntheticBrowserTransport,
         val login: OwnedBrowserLogin
     ) {
+        fun newTransport(pendingFile: File) = SyntheticBrowserTransport(transaction, transport.profile, pendingFile)
+
         fun intent(): Intent = Intent(
             Intent.ACTION_VIEW, Uri.parse("dayinschool://auth/callback?ticket=$syntheticTicket&txn=${transaction.loginTxn}")
         )
     }
 
     private class SyntheticBrowserTransport(
-        private val expected: MobileAuthTransactionStart, val profile: XpeachCloudAccountProfile
+        private val expected: MobileAuthTransactionStart,
+        val profile: XpeachCloudAccountProfile,
+        private val pendingFile: File
     ) : CloudBrowserLoginTransport {
+        val polls = AtomicInteger()
         val exchanges = AtomicInteger()
-        override suspend fun poll(transaction: MobileAuthTransactionStart): String? {
-            assertEquals(expected, transaction)
+
+        override suspend fun poll(transactionId: String): String? {
+            assertEquals(expected.loginTxn, transactionId)
+            polls.incrementAndGet()
             return null
         }
-        override suspend fun exchange(transaction: MobileAuthTransactionStart, appTicket: String): XpeachCloudAccountProfile {
-            assertEquals(expected, transaction)
+
+        override suspend fun exchange(transactionId: String, appTicket: String, verifier: String): XpeachCloudAccountProfile {
+            assertEquals(expected.loginTxn, transactionId)
             assertTrue(appTicket == syntheticTicket)
+            assertTrue(verifier == expected.pkce.codeVerifier)
+            assertFalse("领取完成后才可调用交换", pendingFile.exists())
             exchanges.incrementAndGet()
             return profile
         }
@@ -297,6 +399,12 @@ class CloudBrowserCallbackActivityTest {
 
     private companion object {
         const val syntheticTicket = "tkt_callback_fixture"
+        val unexpectedTransport = object : CloudBrowserLoginTransport {
+            override suspend fun poll(transactionId: String): String? = error("测试拒绝外部轮询")
+            override suspend fun exchange(
+                transactionId: String, appTicket: String, verifier: String
+            ): XpeachCloudAccountProfile = error("测试拒绝外部兑换")
+        }
     }
 }
 
@@ -317,4 +425,35 @@ class CloudCallbackTestApplication : Application() {
             }
         )
     }
+}
+
+/** 以合成 JCE 密钥模拟独立于 App 进程的系统密钥库；实际使用生产 AES-GCM 与无备份状态文件。 */
+class CloudCallbackKeyStore : KeyStoreSpi() {
+    private val alias = "cn.edu.haut.campus.cloud.browser.pending.v1"
+    private var key: Key? = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES")
+
+    override fun engineGetKey(name: String, password: CharArray?): Key? = key.takeIf { name == alias }
+    override fun engineGetCertificateChain(name: String): Array<Certificate>? = null
+    override fun engineGetCertificate(name: String): Certificate? = null
+    override fun engineGetCreationDate(name: String): Date? = null
+    override fun engineSetKeyEntry(name: String, value: Key, password: CharArray?, chain: Array<out Certificate>?) {
+        error("测试密钥库仅提供合成密钥")
+    }
+    override fun engineSetKeyEntry(name: String, value: ByteArray, chain: Array<out Certificate>?) {
+        error("测试密钥库不支持字节密钥")
+    }
+    override fun engineSetCertificateEntry(name: String, cert: Certificate) {
+        error("测试密钥库不保存证书")
+    }
+    override fun engineDeleteEntry(name: String) {
+        if (name == alias) key = null
+    }
+    override fun engineAliases(): Enumeration<String> = Collections.enumeration(listOf(alias).filter(::engineContainsAlias))
+    override fun engineContainsAlias(name: String) = name == alias && key != null
+    override fun engineSize() = if (key == null) 0 else 1
+    override fun engineIsKeyEntry(name: String) = engineContainsAlias(name)
+    override fun engineIsCertificateEntry(name: String) = false
+    override fun engineGetCertificateAlias(cert: Certificate): String? = null
+    override fun engineStore(stream: OutputStream?, password: CharArray?) = Unit
+    override fun engineLoad(stream: InputStream?, password: CharArray?) = Unit
 }

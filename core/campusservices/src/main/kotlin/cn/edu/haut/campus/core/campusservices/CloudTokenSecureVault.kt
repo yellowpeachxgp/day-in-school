@@ -67,11 +67,15 @@ class CloudTokenSecureVault(
         return keyGenerator.generateKey()
     }
 
+    /** 撤销当前密封密钥，同时保留调用方对自身存储的控制。 */
+    fun deleteSealingKey(): Boolean = runCatching {
+        val store = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
+        if (store.containsAlias(keyAlias)) store.deleteEntry(keyAlias)
+        !store.containsAlias(keyAlias)
+    }.getOrDefault(false)
+
     private fun healCorruptedKeyAndStorage() {
-        runCatching {
-            val store = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
-            if (store.containsAlias(keyAlias)) store.deleteEntry(keyAlias)
-        }
+        deleteSealingKey()
         prefs.edit().clear().commit()
     }
 
