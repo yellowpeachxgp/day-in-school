@@ -15,6 +15,7 @@ import cn.edu.haut.campus.core.campusservices.MobileAuthTransactionStart
 import cn.edu.haut.campus.core.campusservices.PkcePair
 import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CloudBrowserPendingStore
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
@@ -71,7 +72,7 @@ class CloudBrowserCallbackActivityTest {
     private val app get() = RuntimeEnvironment.getApplication()
     private val sessions get() = AccountSessionCoordinator.getInstance(app)
     private val pendingFile get() = File(app.noBackupFilesDir, "cloud_browser_pending.v1")
-    private val syntheticKeystore = object : Provider("AndroidKeyStore", "1.0", "合成回跳密钥库") {
+    private val syntheticKeystore = object : Provider("AndroidKeyStore", 1.0, "合成回跳密钥库") {
         init {
             put("KeyStore.AndroidKeyStore", CloudCallbackKeyStore::class.java.name)
         }
@@ -206,6 +207,9 @@ class CloudBrowserCallbackActivityTest {
         val resumed = browser.newTransport(pendingFile)
         forgetBrowserProcess(resumed)
         assertEquals(sealed, pendingFile.readText())
+        val startup = ReflectionHelpers.getField<MutableStateFlow<AccountSessionState>>(sessions, "mutableStates")
+        startup.value = AccountSessionState.Loading
+        assertNull(sessions.currentSnapshot())
         withActivity(browser.intent()) {
             requireText(it.get(), "云账号与扩展")
             requireText(it.get(), resumed.profile.displayName)
