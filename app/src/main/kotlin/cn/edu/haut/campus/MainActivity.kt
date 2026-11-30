@@ -127,6 +127,8 @@ import cn.edu.haut.campus.feature.importer.ImporterScreen
 import cn.edu.haut.campus.feature.map.CampusMapScreen
 import cn.edu.haut.campus.feature.opportunities.OpportunitiesRoute
 import cn.edu.haut.campus.feature.procedures.ProceduresRoute
+import cn.edu.haut.campus.feature.search.GlobalSearchRoute
+import cn.edu.haut.campus.feature.search.state.GlobalSearchInputs
 import cn.edu.haut.campus.feature.settings.CampusCommunityScreen
 import cn.edu.haut.campus.feature.settings.CampusMomentsScreen
 import cn.edu.haut.campus.feature.settings.DormElectricityScreen
@@ -334,7 +336,8 @@ class MainActivity : ComponentActivity() {
                     "automation",
                     "inbox",
                     "opportunities",
-                    "procedures"
+                    "procedures",
+                    "global_search"
                 )
             ) {
                 deepLinkOverlayRoute = tab
@@ -412,6 +415,14 @@ fun HautCampusRootApp(
 ) {
     var currentTab by rememberSaveable { mutableStateOf(PrimaryBottomTab.TODAY) }
     var overlayScreen by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchReturn by remember(activeSession.profileId, activeSession.generation) {
+        mutableStateOf<Pair<PrimaryBottomTab, GlobalSearchInputs>?>(null)
+    }
+    fun closeGlobalSearch() {
+        searchReturn?.let { currentTab = it.first }
+        searchReturn = null
+        overlayScreen = null
+    }
     var communityInitialTab by rememberSaveable { mutableIntStateOf(0) }
     var librarySeatsInitialViewMode by rememberSaveable { mutableIntStateOf(1) }
     var mapRoomQuery by rememberSaveable { mutableStateOf<String?>(null) }
@@ -481,15 +492,17 @@ fun HautCampusRootApp(
         }
     }
 
-    BackHandler(enabled = overlayScreen != null || currentTab != PrimaryBottomTab.TODAY) {
-        if (overlayScreen != null) {
-            overlayScreen = null
-        } else {
-            currentTab = PrimaryBottomTab.TODAY
+    BackHandler(enabled = overlayScreen != null || searchReturn != null || currentTab != PrimaryBottomTab.TODAY) {
+        when {
+            overlayScreen == "global_search" -> closeGlobalSearch()
+            overlayScreen != null -> overlayScreen = null
+            searchReturn != null -> overlayScreen = "global_search"
+            else -> currentTab = PrimaryBottomTab.TODAY
         }
     }
 
     LaunchedEffect(externalTabRequest, externalRoomQuery, externalOverlayRequest) {
+        if (!externalOverlayRequest.isNullOrBlank() || externalTabRequest != null) searchReturn = null
         if (!externalOverlayRequest.isNullOrBlank()) {
             if (externalOverlayRequest == "library_seats") {
                 librarySeatsInitialViewMode = 1
@@ -664,6 +677,28 @@ fun HautCampusRootApp(
                     onOpenElectricity = { overlayScreen = "electricity" }
                 )
             }
+            "global_search" -> {
+                GlobalSearchRoute(
+                    activeSession = activeSession,
+                    onBack = ::closeGlobalSearch,
+                    initialInputs = searchReturn?.second ?: GlobalSearchInputs(),
+                    hideGradeScores = prefs.gpaPrivacyShieldEnabled,
+                    onLeaveForHost = { inputs -> searchReturn = (searchReturn?.first ?: currentTab) to inputs },
+                    onNavigateToTimetable = { _ ->
+                        // 课表尚无公开行级高亮接缝；先做宿主级定位，不把稳定 courseId 假装成已高亮。
+                        overlayScreen = null
+                        currentTab = PrimaryBottomTab.TIMETABLE
+                    },
+                    onNavigateToGrades = {
+                        overlayScreen = null
+                        currentTab = PrimaryBottomTab.GRADES
+                    },
+                    onNavigateToToday = {
+                        overlayScreen = null
+                        currentTab = PrimaryBottomTab.TODAY
+                    }
+                )
+            }
             "teamtime" -> {
                 TeamTimeRoute(
                     activeSession = activeSession,
@@ -693,6 +728,13 @@ fun HautCampusRootApp(
                     activeSession = activeSession,
                     onBack = { overlayScreen = null },
                     onNavigateToCloudLogin = { overlayScreen = "xpeach_cloud" }
+                )
+            }
+            "degree" -> {
+                AccountDegreeRoute(
+                    activeSession = activeSession,
+                    sessions = sessions,
+                    onBack = { overlayScreen = null }
                 )
             }
             "xpeach_cloud" -> {
@@ -809,7 +851,8 @@ fun HautCampusRootApp(
                                     communityInitialTab = 1
                                     overlayScreen = "community"
                                 },
-                                resetTrigger = if (currentTab == PrimaryBottomTab.GRADES) tabResetCounter else 0
+                                resetTrigger = if (currentTab == PrimaryBottomTab.GRADES) tabResetCounter else 0,
+                                onNavigateToDegree = { overlayScreen = "degree" }
                             )
                             PrimaryBottomTab.CAMPUS -> CampusMapScreen(
                                 repository = repository,
@@ -868,6 +911,10 @@ fun HautCampusRootApp(
                                 onNavigateToAutomation = { overlayScreen = "automation" },
                                 onNavigateToAiService = { overlayScreen = "ai_service" },
                                 onNavigateToInbox = { overlayScreen = "inbox" },
+                                onNavigateToGlobalSearch = {
+                                    searchReturn = null
+                                    overlayScreen = "global_search"
+                                },
                                 onNavigateToDorm = { overlayScreen = "dorm" },
                                 onNavigateToTeamTime = { overlayScreen = "teamtime" },
                                 onNavigateToOpportunities = { overlayScreen = "opportunities" },
@@ -890,6 +937,7 @@ fun HautCampusRootApp(
                         XPeachBottomDock(
                             currentTab = currentTab,
                             onSelectTab = { clicked ->
+                                searchReturn = null
                                 if (currentTab == clicked) {
                                     tabResetCounter++
                                 } else {
