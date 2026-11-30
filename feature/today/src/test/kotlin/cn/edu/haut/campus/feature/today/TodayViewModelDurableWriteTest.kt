@@ -29,8 +29,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -52,10 +53,15 @@ private class DurableWriteViewModelFixture(
     val profile: AccountProfileEntity
 ) {
     val dao get() = database.campusDao()
+    private val viewModels = mutableListOf<TodayViewModel>()
 
-    fun close() {
+    fun startViewModel(reminderCoordinator: ReminderCoordinator, writeExecutor: TodayWriteExecutor): TodayViewModel =
+        TodayViewModel(repository, reminderCoordinator, writeExecutor).also { viewModels += it }
+
+    suspend fun close() {
+        viewModels.forEach { clearViewModelForNavigationRace(it) }
+        dataStoreScope.coroutineContext.job.cancelAndJoin()
         database.close()
-        dataStoreScope.cancel()
         storeFile.delete()
     }
 
@@ -108,10 +114,15 @@ private class DurableWriteViewModelFixture(
     }
 }
 
-private fun clearViewModelForNavigationRace(viewModel: ViewModel) {
+private suspend fun clearViewModelForNavigationRace(viewModel: TodayViewModel) {
     val method = ViewModel::class.java.getDeclaredMethod("onCleared")
     method.isAccessible = true
     method.invoke(viewModel)
+    // 关闭测试数据库前等待读侧协程退出。耐用写入仍由单独的 writeScope 执行。
+    val field = TodayViewModel::class.java.getDeclaredField("scope")
+    field.isAccessible = true
+    val readScope = field.get(viewModel) as CoroutineScope
+    readScope.coroutineContext.job.join()
 }
 
 
@@ -189,8 +200,7 @@ class TodayViewModelDurableWriteTest {
                 },
                 afterSuccessfulWrite = { writeFinished.complete(Unit) }
             )
-            val viewModel = TodayViewModel(
-                repository = fixture.repository,
+            val viewModel = fixture.startViewModel(
                 reminderCoordinator = createReminderCoordinator(fixture),
                 writeExecutor = executor
             )
@@ -209,7 +219,7 @@ class TodayViewModelDurableWriteTest {
             )
         } finally {
             releaseWrite.complete(Unit)
-            writeScope.cancel()
+            writeScope.coroutineContext.job.cancelAndJoin()
             fixture.close()
         }
     }
@@ -298,8 +308,7 @@ class TodayViewModelDurableWriteTest {
                 },
                 afterSuccessfulWrite = { writeFinished.complete(Unit) }
             )
-            val firstViewModel = TodayViewModel(
-                repository = fixture.repository,
+            val firstViewModel = fixture.startViewModel(
                 reminderCoordinator = createReminderCoordinator(fixture),
                 writeExecutor = gatedExecutor
             )
@@ -349,8 +358,7 @@ class TodayViewModelDurableWriteTest {
                     ): T? = write()
                 }
             )
-            val restoredViewModel = TodayViewModel(
-                repository = fixture.repository,
+            val restoredViewModel = fixture.startViewModel(
                 reminderCoordinator = createReminderCoordinator(fixture),
                 writeExecutor = passthroughExecutor
             )
@@ -397,7 +405,7 @@ class TodayViewModelDurableWriteTest {
             }
         } finally {
             releaseWrite.complete(Unit)
-            writeScope.cancel()
+            writeScope.coroutineContext.job.cancelAndJoin()
             fixture.close()
             otherProfileFixture.close()
         }
@@ -448,8 +456,7 @@ class TodayViewModelDurableWriteTest {
                     }
                 }
             )
-            val viewModel = TodayViewModel(
-                repository = fixture.repository,
+            val viewModel = fixture.startViewModel(
                 reminderCoordinator = createReminderCoordinator(fixture),
                 writeExecutor = executor
             )
@@ -486,7 +493,7 @@ class TodayViewModelDurableWriteTest {
         } finally {
             firstGate.complete(Unit)
             secondGate.complete(Unit)
-            writeScope.cancel()
+            writeScope.coroutineContext.job.cancelAndJoin()
             fixture.close()
         }
     }

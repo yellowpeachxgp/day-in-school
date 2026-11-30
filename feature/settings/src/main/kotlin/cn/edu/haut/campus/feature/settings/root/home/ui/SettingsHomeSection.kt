@@ -180,9 +180,11 @@ internal fun SettingsHomeSectionContent(
     onNavigateToAutomation: () -> Unit,
     onNavigateToAiService: () -> Unit,
     onNavigateToKnowledgeQa: () -> Unit,
+    onNavigateToGlobalSearch: () -> Unit,
     onNavigateToDorm: () -> Unit,
     onNavigateToTeamTime: () -> Unit,
     onNavigateToOpportunities: () -> Unit,
+    onNavigateToProcedures: () -> Unit,
     onNavigateToFacilityRadar: () -> Unit,
     onShowImportHistory: () -> Unit,
     settingsEntriesContent: @Composable () -> Unit = {}
@@ -724,6 +726,41 @@ internal fun SettingsHomeSectionContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onNavigateToGlobalSearch)
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "全局搜索",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "本机课程、考试、资料与日程全文搜索，查看变更历史",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "搜索 Vault ›",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = XPeachTheme.readablePrimary
+                        )
+                    }
+
+                    XPeachInsetDivider(verticalPadding = 8.dp)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable(onClick = onNavigateToTeamTime)
                             .padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -818,6 +855,41 @@ internal fun SettingsHomeSectionContent(
                         }
                         Text(
                             text = "查看机会 ›",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = XPeachTheme.readablePrimary
+                        )
+                    }
+
+                    XPeachInsetDivider(verticalPadding = 8.dp)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onNavigateToProcedures)
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "办事导航",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "高频事项、条件分支、材料清单、地图与提醒",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "查看事项 ›",
                             style = MaterialTheme.typography.labelMedium,
                             color = XPeachTheme.readablePrimary
                         )

@@ -189,8 +189,7 @@ class VaultKnowledgeRepository internal constructor(
 
     override suspend fun getMaterial(scope: SchoolAccountScope, materialId: String): CourseMaterial? {
         requireScope(scope)
-        val document = materialDocuments.readDocument(materialId) ?: return null
-        return decodeCourseMaterialDocument(document)?.takeIf { it.id == materialId && it.scope == scope }
+        return materialDocuments.readScopedMaterial(materialId, scope)
     }
 
     override suspend fun readMaterialContent(scope: SchoolAccountScope, materialId: String): ByteArray? {

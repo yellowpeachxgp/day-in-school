@@ -87,7 +87,7 @@ internal fun examScheduleSearchDocument(row: ExamScheduleEntity, scope: SchoolAc
     code = row.courseCode,
     aliases = CourseAliasRules.aliasesFor(row.courseName),
     termId = row.termId,
-    at = Instant.ofEpochMilli(row.syncedAtEpochMilli),
+    // 考试时间由查询时的实际排期解析，与索引更新和同步时间分开。
     deeplink = "dayinschool://exam/" + row.id,
     facets = mapOf("termId" to row.termId, "campusName" to row.campusName)
 )

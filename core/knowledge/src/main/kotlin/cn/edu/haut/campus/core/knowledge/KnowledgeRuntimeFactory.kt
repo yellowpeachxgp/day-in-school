@@ -14,6 +14,30 @@ import java.time.Instant
 
 /** core:knowledge 的显式组合入口；Application/集成列车只注入账号库、scope 与 W2-04 抽取端口。 */
 object KnowledgeRuntimeFactory {
+    fun createMaterialReader(database: HautDatabase, scope: SchoolAccountScope): KnowledgeMaterialReader {
+        val blobStore = VaultBlobStore(database)
+        return KnowledgeMaterialReader(
+            database,
+            scope,
+            materialDocumentStore(database, scope, blobStore, Instant::now),
+            blobStore,
+        )
+    }
+
+    private fun materialDocumentStore(
+        database: HautDatabase,
+        scope: SchoolAccountScope,
+        blobStore: VaultBlobStore,
+        clock: () -> Instant,
+    ): VersionedBlobDocumentStore = VersionedBlobDocumentStore(
+        database = database,
+        blobStore = blobStore,
+        scope = scope,
+        ownerType = EntityType.COURSE_MATERIAL,
+        mimeType = VersionedBlobDocumentStore.MATERIAL_MIME,
+        clock = clock,
+    )
+
     fun create(
         database: HautDatabase,
         scope: SchoolAccountScope,
@@ -22,14 +46,7 @@ object KnowledgeRuntimeFactory {
     ): KnowledgeRepository {
         val blobStore = VaultBlobStore(database = database, clock = clock)
         val searchIndex = RoomSearchIndex(database = database, clock = clock)
-        val materialDocuments = VersionedBlobDocumentStore(
-            database = database,
-            blobStore = blobStore,
-            scope = scope,
-            ownerType = EntityType.COURSE_MATERIAL,
-            mimeType = VersionedBlobDocumentStore.MATERIAL_MIME,
-            clock = clock
-        )
+        val materialDocuments = materialDocumentStore(database, scope, blobStore, clock)
         val reviewDocuments = VersionedBlobDocumentStore(
             database = database,
             blobStore = blobStore,

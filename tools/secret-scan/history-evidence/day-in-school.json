@@ -1,0 +1,861 @@
+{
+  "version": 1,
+  "baseline": "61b29b6142ca0718d44777d4033957726aad98ac",
+  "proofs": [
+    {"id":"characterization-fixture","kind":"local-fixture","description":"座位图书馆测试由 fixture 构造会话，快递测试在装配假依赖后把固定值传给本地状态写入并读取断言。"},
+    {"id":"datapack-static","kind":"local-fixture","description":"临时目录自测向本地地址分类函数传入固定测试值并断言结果，或用保留示例域作为本地生成的测试输入。"},
+    {"id":"identity-copy","kind":"local-fixture","description":"历史身份特征测试与冻结的 CloudIdentityPrivacyRegressionTest.kt 登记行以及前后各两条非空源码行一致，两条记录均是本地隐私回归测试。 冻结锚点为 core/database/src/test/kotlin/cn/edu/haut/campus/core/database/CloudIdentityPrivacyRegressionTest.kt 的对象 536cb8d03482af09abc3b6370235e1afd341c40b 第 126 行。"},
+    {"id":"image-data","kind":"png-idat","description":"PNG 签名、分块和 CRC 校验后，命中字节落在 IDAT 压缩图像数据区。"},
+    {"id":"model-data","kind":"onnx-raw-data","description":"依据 ONNX onnx.proto，命中字节落在 ModelProto.graph 的 GraphProto.initializer 中非字符串 TensorProto 的 raw_data。"},
+    {"id":"pdfbox-version","kind":"dependency-version","description":"Gradle Maven 坐标和许可证使用同一 PdfBox 依赖版本，README 和解析器对应行也显式将该字符串标为 PdfBox 版本。"},
+    {"id":"published-topology","kind":"public-topology","description":"冻结白名单将这些精确行登记为公开生产拓扑待用户复核。历史旧坐标与冻结源码行完全相同，保持待复核。"},
+    {"id":"shift","kind":"registered-line","description":"同值、同路径且完整检测行与冻结登记行相同。每条记录附冻结行号，重跑重新核对。"},
+    {"id":"uri-example","kind":"local-fixture","description":"保留的示例域和占位账号口令出现在 AI 脱敏测试或数据包 userinfo 测试向量。同一行解析出的 user-at-host 属于同一示例。"},
+    {"id":"vault-fixture","kind":"local-fixture","description":"测试固定字面值用于内存 Room 中的学位或 Vault 备份与日志用例，写入、加解密或断言均在本地完成。"},
+    {"id":"vectors-negative","kind":"local-fixture","description":"跨端数据包向量把此字面值作为显式预期拒绝的结构化输入。"},
+    {"id":"viewmodel-fixture","kind":"local-fixture","description":"测试 fixture 注入假仓和内存持久层，字面值供课表或首页持久写回、替换和隔离断言。"}
+  ],
+  "paths": [
+    {
+      "path": "core/ai/src/test/kotlin/cn/edu/haut/campus/core/ai/AiModelsAndRedactorTest.kt",
+      "events": [
+        ["87885957e99a465c0ef930eb6c4a2c4132981723",14,"uri-with-credentials",1,"uri-example"],
+        ["87885957e99a465c0ef930eb6c4a2c4132981723",14,"user-at-host",1,"uri-example"],
+        ["c6536b7a360edf3105d9ea562913bef2bb52a4c7",14,"uri-with-credentials",1,"uri-example"],
+        ["c6536b7a360edf3105d9ea562913bef2bb52a4c7",14,"user-at-host",1,"uri-example"]
+      ]
+    },
+    {
+      "path": "core/campusservices/src/main/kotlin/cn/edu/haut/campus/core/campusservices/HautLibraryOpacClient.kt",
+      "events": [
+        ["30884d277c3b842d557b2fc6a9f91082442fb460",72,"ip-literal-v6",1,"published-topology",72],
+        ["30884d277c3b842d557b2fc6a9f91082442fb460",698,"ip-literal-v6",1,"published-topology",698]
+      ]
+    },
+    {
+      "path": "core/campusservices/src/test/kotlin/cn/edu/haut/campus/core/campusservices/CampusServicesUnitTest.kt",
+      "events": [
+        ["03ffee1a5a9ecf03a590c26fdbce891a5bc5bbea",1787,"sensitive-assignment",1,"shift",1798],
+        ["03ffee1a5a9ecf03a590c26fdbce891a5bc5bbea",1825,"sensitive-assignment",1,"shift",1798],
+        ["03ffee1a5a9ecf03a590c26fdbce891a5bc5bbea",1859,"sensitive-assignment",1,"shift",1798],
+        ["03ffee1a5a9ecf03a590c26fdbce891a5bc5bbea",1921,"sensitive-assignment",1,"shift",1932],
+        ["03ffee1a5a9ecf03a590c26fdbce891a5bc5bbea",1940,"sensitive-assignment",1,"shift",1951],
+        ["03ffee1a5a9ecf03a590c26fdbce891a5bc5bbea",1969,"sensitive-assignment",1,"shift",1951],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",1787,"sensitive-assignment",1,"shift",1798],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",1825,"sensitive-assignment",1,"shift",1798],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",1859,"sensitive-assignment",1,"shift",1798],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",1921,"sensitive-assignment",1,"shift",1932],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",1940,"sensitive-assignment",1,"shift",1951],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",1969,"sensitive-assignment",1,"shift",1951],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",2019,"sensitive-assignment",1,"shift",2030],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",2056,"sensitive-assignment",1,"shift",2030],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",2088,"sensitive-assignment",1,"shift",2099],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",2090,"sensitive-assignment",1,"shift",2101],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",2101,"sensitive-assignment",1,"shift",2112],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",2103,"sensitive-assignment",1,"shift",2114],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",2197,"sensitive-assignment",1,"shift",2210],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",2199,"sensitive-assignment",1,"shift",2212],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",2456,"sensitive-assignment",1,"shift",2489],
+        ["3597a1bb3a7d5f1eb8edf08acad30b1f95e1c2eb",2458,"sensitive-assignment",1,"shift",2212],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",1787,"sensitive-assignment",1,"shift",1798],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",1825,"sensitive-assignment",1,"shift",1798],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",1859,"sensitive-assignment",1,"shift",1798],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",1921,"sensitive-assignment",1,"shift",1932],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",1940,"sensitive-assignment",1,"shift",1951],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",1969,"sensitive-assignment",1,"shift",1951],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",2019,"sensitive-assignment",1,"shift",2030],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",2056,"sensitive-assignment",1,"shift",2030],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",2088,"sensitive-assignment",1,"shift",2099],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",2090,"sensitive-assignment",1,"shift",2101],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",2101,"sensitive-assignment",1,"shift",2112],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",2103,"sensitive-assignment",1,"shift",2114],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",2199,"sensitive-assignment",1,"shift",2210],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",2201,"sensitive-assignment",1,"shift",2212],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",2478,"sensitive-assignment",1,"shift",2489],
+        ["371f7b9fd76d7a524eede2abd3e84a40af9860ce",2480,"sensitive-assignment",1,"shift",2212],
+        ["4c0759bc8d0d74a7168d432bf35ebc34cb98aac4",1787,"sensitive-assignment",1,"shift",1798],
+        ["4c0759bc8d0d74a7168d432bf35ebc34cb98aac4",1825,"sensitive-assignment",1,"shift",1798],
+        ["4c0759bc8d0d74a7168d432bf35ebc34cb98aac4",1859,"sensitive-assignment",1,"shift",1798],
+        ["4c0759bc8d0d74a7168d432bf35ebc34cb98aac4",1921,"sensitive-assignment",1,"shift",1932],
+        ["4c0759bc8d0d74a7168d432bf35ebc34cb98aac4",1940,"sensitive-assignment",1,"shift",1951],
+        ["4c0759bc8d0d74a7168d432bf35ebc34cb98aac4",1969,"sensitive-assignment",1,"shift",1951],
+        ["4c0759bc8d0d74a7168d432bf35ebc34cb98aac4",2019,"sensitive-assignment",1,"shift",2030],
+        ["4c0759bc8d0d74a7168d432bf35ebc34cb98aac4",2056,"sensitive-assignment",1,"shift",2030],
+        ["4c0759bc8d0d74a7168d432bf35ebc34cb98aac4",2088,"sensitive-assignment",1,"shift",2099],
+        ["4c0759bc8d0d74a7168d432bf35ebc34cb98aac4",2090,"sensitive-assignment",1,"shift",2101],
+        ["4c0759bc8d0d74a7168d432bf35ebc34cb98aac4",2101,"sensitive-assignment",1,"shift",2112],
+        ["4c0759bc8d0d74a7168d432bf35ebc34cb98aac4",2103,"sensitive-assignment",1,"shift",2114],
+        ["791f05946a4bab0d4e0839f949fd63f3982c0aee",1787,"sensitive-assignment",1,"shift",1798],
+        ["791f05946a4bab0d4e0839f949fd63f3982c0aee",1825,"sensitive-assignment",1,"shift",1798],
+        ["791f05946a4bab0d4e0839f949fd63f3982c0aee",1859,"sensitive-assignment",1,"shift",1798],
+        ["791f05946a4bab0d4e0839f949fd63f3982c0aee",1921,"sensitive-assignment",1,"shift",1932],
+        ["791f05946a4bab0d4e0839f949fd63f3982c0aee",1940,"sensitive-assignment",1,"shift",1951],
+        ["791f05946a4bab0d4e0839f949fd63f3982c0aee",1969,"sensitive-assignment",1,"shift",1951],
+        ["791f05946a4bab0d4e0839f949fd63f3982c0aee",2019,"sensitive-assignment",1,"shift",2030],
+        ["791f05946a4bab0d4e0839f949fd63f3982c0aee",2056,"sensitive-assignment",1,"shift",2030],
+        ["791f05946a4bab0d4e0839f949fd63f3982c0aee",2088,"sensitive-assignment",1,"shift",2099],
+        ["791f05946a4bab0d4e0839f949fd63f3982c0aee",2090,"sensitive-assignment",1,"shift",2101],
+        ["791f05946a4bab0d4e0839f949fd63f3982c0aee",2101,"sensitive-assignment",1,"shift",2112],
+        ["791f05946a4bab0d4e0839f949fd63f3982c0aee",2103,"sensitive-assignment",1,"shift",2114],
+        ["791f05946a4bab0d4e0839f949fd63f3982c0aee",2197,"sensitive-assignment",1,"shift",2210],
+        ["791f05946a4bab0d4e0839f949fd63f3982c0aee",2199,"sensitive-assignment",1,"shift",2212],
+        ["b64badf7a977d22d544d0fd0f563c90fcbce4677",1787,"sensitive-assignment",1,"shift",1798],
+        ["b64badf7a977d22d544d0fd0f563c90fcbce4677",1825,"sensitive-assignment",1,"shift",1798],
+        ["b64badf7a977d22d544d0fd0f563c90fcbce4677",1859,"sensitive-assignment",1,"shift",1798],
+        ["b64badf7a977d22d544d0fd0f563c90fcbce4677",1921,"sensitive-assignment",1,"shift",1932],
+        ["b64badf7a977d22d544d0fd0f563c90fcbce4677",1940,"sensitive-assignment",1,"shift",1951],
+        ["b64badf7a977d22d544d0fd0f563c90fcbce4677",1969,"sensitive-assignment",1,"shift",1951],
+        ["b64badf7a977d22d544d0fd0f563c90fcbce4677",2019,"sensitive-assignment",1,"shift",2030],
+        ["b64badf7a977d22d544d0fd0f563c90fcbce4677",2056,"sensitive-assignment",1,"shift",2030],
+        ["c2acd872cce95fa893e6845b3b82d4a27a9a9505",1787,"sensitive-assignment",1,"shift",1798],
+        ["c2acd872cce95fa893e6845b3b82d4a27a9a9505",1825,"sensitive-assignment",1,"shift",1798],
+        ["c2acd872cce95fa893e6845b3b82d4a27a9a9505",1859,"sensitive-assignment",1,"shift",1798],
+        ["cb419c2a02bc5e2bc2604e6b640ebbdd31ddcdb3",1787,"sensitive-assignment",1,"shift",1798],
+        ["cb419c2a02bc5e2bc2604e6b640ebbdd31ddcdb3",1825,"sensitive-assignment",1,"shift",1798],
+        ["cb419c2a02bc5e2bc2604e6b640ebbdd31ddcdb3",1859,"sensitive-assignment",1,"shift",1798],
+        ["cb419c2a02bc5e2bc2604e6b640ebbdd31ddcdb3",1921,"sensitive-assignment",1,"shift",1932],
+        ["cb419c2a02bc5e2bc2604e6b640ebbdd31ddcdb3",1940,"sensitive-assignment",1,"shift",1951],
+        ["cb419c2a02bc5e2bc2604e6b640ebbdd31ddcdb3",1969,"sensitive-assignment",1,"shift",1951],
+        ["cb419c2a02bc5e2bc2604e6b640ebbdd31ddcdb3",2019,"sensitive-assignment",1,"shift",2030],
+        ["cb419c2a02bc5e2bc2604e6b640ebbdd31ddcdb3",2056,"sensitive-assignment",1,"shift",2030],
+        ["cb419c2a02bc5e2bc2604e6b640ebbdd31ddcdb3",2088,"sensitive-assignment",1,"shift",2099],
+        ["cb419c2a02bc5e2bc2604e6b640ebbdd31ddcdb3",2090,"sensitive-assignment",1,"shift",2101],
+        ["cb419c2a02bc5e2bc2604e6b640ebbdd31ddcdb3",2101,"sensitive-assignment",1,"shift",2112],
+        ["cb419c2a02bc5e2bc2604e6b640ebbdd31ddcdb3",2103,"sensitive-assignment",1,"shift",2114],
+        ["cb419c2a02bc5e2bc2604e6b640ebbdd31ddcdb3",2197,"sensitive-assignment",1,"shift",2210],
+        ["cb419c2a02bc5e2bc2604e6b640ebbdd31ddcdb3",2199,"sensitive-assignment",1,"shift",2212]
+      ]
+    },
+    {
+      "path": "core/database/src/test/kotlin/cn/edu/haut/campus/core/database/BookingDispatchExclusiveClaimDaoTest.kt",
+      "events": [
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",261,"sensitive-assignment",1,"shift",262],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",262,"sensitive-assignment",1,"shift",263],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",308,"sensitive-assignment",1,"shift",262],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",309,"sensitive-assignment",1,"shift",263],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",329,"sensitive-assignment",1,"shift",330],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",330,"sensitive-assignment",1,"shift",331],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",653,"sensitive-assignment",1,"shift",654],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",738,"sensitive-assignment",1,"shift",739],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",1219,"sensitive-assignment",1,"shift",654],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",1331,"sensitive-assignment",1,"shift",739],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",1472,"sensitive-assignment",1,"shift",1473],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",1564,"sensitive-assignment",1,"shift",654],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",1703,"sensitive-assignment",1,"shift",654],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",1789,"sensitive-assignment",1,"shift",1790],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",1998,"sensitive-assignment",1,"shift",1999],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",2409,"sensitive-assignment",1,"shift",2410],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",3008,"sensitive-assignment",1,"shift",3009],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",3049,"sensitive-assignment",1,"shift",654],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",3334,"sensitive-assignment",1,"shift",3366],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",3354,"sensitive-assignment",1,"shift",3386],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",3562,"sensitive-assignment",1,"shift",3366],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",3582,"sensitive-assignment",1,"shift",3386],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",3593,"sensitive-assignment",1,"shift",739],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",3619,"sensitive-assignment",1,"shift",3366],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",3648,"sensitive-assignment",1,"shift",3687],
+        ["03995d05374d82d3ea10feebf4ab92b60ff7a47c",3650,"sensitive-assignment",1,"shift",3689],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",260,"sensitive-assignment",1,"shift",262],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",261,"sensitive-assignment",1,"shift",263],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",307,"sensitive-assignment",1,"shift",262],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",308,"sensitive-assignment",1,"shift",263],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",328,"sensitive-assignment",1,"shift",330],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",329,"sensitive-assignment",1,"shift",331],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",652,"sensitive-assignment",1,"shift",654],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",737,"sensitive-assignment",1,"shift",739],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",1211,"sensitive-assignment",1,"shift",654],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",1323,"sensitive-assignment",1,"shift",739],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",1464,"sensitive-assignment",1,"shift",1473],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",1556,"sensitive-assignment",1,"shift",654],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",1695,"sensitive-assignment",1,"shift",654],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",1775,"sensitive-assignment",1,"shift",1790],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",1984,"sensitive-assignment",1,"shift",1999],
+        ["160cc8778a3781df6ce298a087b3c256f00e48f0",2395,"sensitive-assignment",1,"shift",2410],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",261,"sensitive-assignment",1,"shift",262],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",262,"sensitive-assignment",1,"shift",263],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",308,"sensitive-assignment",1,"shift",262],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",309,"sensitive-assignment",1,"shift",263],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",329,"sensitive-assignment",1,"shift",330],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",330,"sensitive-assignment",1,"shift",331],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",653,"sensitive-assignment",1,"shift",654],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",738,"sensitive-assignment",1,"shift",739],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",1219,"sensitive-assignment",1,"shift",654],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",1331,"sensitive-assignment",1,"shift",739],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",1472,"sensitive-assignment",1,"shift",1473],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",1564,"sensitive-assignment",1,"shift",654],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",1703,"sensitive-assignment",1,"shift",654],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",1789,"sensitive-assignment",1,"shift",1790],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",1998,"sensitive-assignment",1,"shift",1999],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",2409,"sensitive-assignment",1,"shift",2410],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",3008,"sensitive-assignment",1,"shift",3009],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",3049,"sensitive-assignment",1,"shift",654],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",3335,"sensitive-assignment",1,"shift",3366],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",3355,"sensitive-assignment",1,"shift",3386],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",3563,"sensitive-assignment",1,"shift",3366],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",3583,"sensitive-assignment",1,"shift",3386],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",3594,"sensitive-assignment",1,"shift",739],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",3620,"sensitive-assignment",1,"shift",3366],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",3649,"sensitive-assignment",1,"shift",3687],
+        ["27768ef39845ddef6862cdf6b75c457a7f7ef9c2",3651,"sensitive-assignment",1,"shift",3689],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",260,"sensitive-assignment",1,"shift",262],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",261,"sensitive-assignment",1,"shift",263],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",307,"sensitive-assignment",1,"shift",262],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",308,"sensitive-assignment",1,"shift",263],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",328,"sensitive-assignment",1,"shift",330],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",329,"sensitive-assignment",1,"shift",331],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",652,"sensitive-assignment",1,"shift",654],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",737,"sensitive-assignment",1,"shift",739],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",1211,"sensitive-assignment",1,"shift",654],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",1323,"sensitive-assignment",1,"shift",739],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",1464,"sensitive-assignment",1,"shift",1473],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",1556,"sensitive-assignment",1,"shift",654],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",1695,"sensitive-assignment",1,"shift",654],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",1775,"sensitive-assignment",1,"shift",1790],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",1984,"sensitive-assignment",1,"shift",1999],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",2395,"sensitive-assignment",1,"shift",2410],
+        ["2df44a30c96e34b05fefdcf8351bfd7ca90c8dd4",2991,"sensitive-assignment",1,"shift",3009],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",260,"sensitive-assignment",1,"shift",262],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",261,"sensitive-assignment",1,"shift",263],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",307,"sensitive-assignment",1,"shift",262],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",308,"sensitive-assignment",1,"shift",263],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",328,"sensitive-assignment",1,"shift",330],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",329,"sensitive-assignment",1,"shift",331],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",652,"sensitive-assignment",1,"shift",654],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",737,"sensitive-assignment",1,"shift",739],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",1211,"sensitive-assignment",1,"shift",654],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",1323,"sensitive-assignment",1,"shift",739],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",1464,"sensitive-assignment",1,"shift",1473],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",1556,"sensitive-assignment",1,"shift",654],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",1695,"sensitive-assignment",1,"shift",654],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",1775,"sensitive-assignment",1,"shift",1790],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",1984,"sensitive-assignment",1,"shift",1999],
+        ["39ff812d0ca7d06c43caa5f039abc3f557bfe55f",2395,"sensitive-assignment",1,"shift",2410],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",261,"sensitive-assignment",1,"shift",262],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",262,"sensitive-assignment",1,"shift",263],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",308,"sensitive-assignment",1,"shift",262],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",309,"sensitive-assignment",1,"shift",263],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",329,"sensitive-assignment",1,"shift",330],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",330,"sensitive-assignment",1,"shift",331],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",653,"sensitive-assignment",1,"shift",654],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",738,"sensitive-assignment",1,"shift",739],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",1219,"sensitive-assignment",1,"shift",654],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",1331,"sensitive-assignment",1,"shift",739],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",1472,"sensitive-assignment",1,"shift",1473],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",1564,"sensitive-assignment",1,"shift",654],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",1703,"sensitive-assignment",1,"shift",654],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",1789,"sensitive-assignment",1,"shift",1790],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",1998,"sensitive-assignment",1,"shift",1999],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",2409,"sensitive-assignment",1,"shift",2410],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",3008,"sensitive-assignment",1,"shift",3009],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",3049,"sensitive-assignment",1,"shift",654],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",3365,"sensitive-assignment",1,"shift",3366],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",3385,"sensitive-assignment",1,"shift",3386],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",3593,"sensitive-assignment",1,"shift",3366],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",3613,"sensitive-assignment",1,"shift",3386],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",3624,"sensitive-assignment",1,"shift",739],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",3650,"sensitive-assignment",1,"shift",3366],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",3679,"sensitive-assignment",1,"shift",3687],
+        ["4ba57a81185673420902fd793ac7a64c3cd702f2",3681,"sensitive-assignment",1,"shift",3689],
+        ["54d768f826c8cd2abc914f70c0c4bb705352f2f0",260,"sensitive-assignment",1,"shift",262],
+        ["54d768f826c8cd2abc914f70c0c4bb705352f2f0",261,"sensitive-assignment",1,"shift",263],
+        ["54d768f826c8cd2abc914f70c0c4bb705352f2f0",307,"sensitive-assignment",1,"shift",262],
+        ["54d768f826c8cd2abc914f70c0c4bb705352f2f0",308,"sensitive-assignment",1,"shift",263],
+        ["54d768f826c8cd2abc914f70c0c4bb705352f2f0",328,"sensitive-assignment",1,"shift",330],
+        ["54d768f826c8cd2abc914f70c0c4bb705352f2f0",329,"sensitive-assignment",1,"shift",331],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",260,"sensitive-assignment",1,"shift",262],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",261,"sensitive-assignment",1,"shift",263],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",307,"sensitive-assignment",1,"shift",262],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",308,"sensitive-assignment",1,"shift",263],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",328,"sensitive-assignment",1,"shift",330],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",329,"sensitive-assignment",1,"shift",331],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",652,"sensitive-assignment",1,"shift",654],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",737,"sensitive-assignment",1,"shift",739],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",1211,"sensitive-assignment",1,"shift",654],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",1323,"sensitive-assignment",1,"shift",739],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",1464,"sensitive-assignment",1,"shift",1473],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",1556,"sensitive-assignment",1,"shift",654],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",1695,"sensitive-assignment",1,"shift",654],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",1775,"sensitive-assignment",1,"shift",1790],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",1984,"sensitive-assignment",1,"shift",1999],
+        ["6402cfb60d3c46824dcca031dc7df4bde69a0d01",2395,"sensitive-assignment",1,"shift",2410],
+        ["71444e5f28edc685af669a686874ad583afdf4d0",260,"sensitive-assignment",1,"shift",262],
+        ["71444e5f28edc685af669a686874ad583afdf4d0",261,"sensitive-assignment",1,"shift",263],
+        ["71444e5f28edc685af669a686874ad583afdf4d0",307,"sensitive-assignment",1,"shift",262],
+        ["71444e5f28edc685af669a686874ad583afdf4d0",308,"sensitive-assignment",1,"shift",263],
+        ["71444e5f28edc685af669a686874ad583afdf4d0",328,"sensitive-assignment",1,"shift",330],
+        ["71444e5f28edc685af669a686874ad583afdf4d0",329,"sensitive-assignment",1,"shift",331],
+        ["71444e5f28edc685af669a686874ad583afdf4d0",652,"sensitive-assignment",1,"shift",654],
+        ["71444e5f28edc685af669a686874ad583afdf4d0",737,"sensitive-assignment",1,"shift",739],
+        ["7fd8de2d86f4a5e1282b75c687728c175cb7cedd",260,"sensitive-assignment",1,"shift",262],
+        ["7fd8de2d86f4a5e1282b75c687728c175cb7cedd",261,"sensitive-assignment",1,"shift",263],
+        ["7fd8de2d86f4a5e1282b75c687728c175cb7cedd",307,"sensitive-assignment",1,"shift",262],
+        ["7fd8de2d86f4a5e1282b75c687728c175cb7cedd",308,"sensitive-assignment",1,"shift",263],
+        ["7fd8de2d86f4a5e1282b75c687728c175cb7cedd",328,"sensitive-assignment",1,"shift",330],
+        ["7fd8de2d86f4a5e1282b75c687728c175cb7cedd",329,"sensitive-assignment",1,"shift",331],
+        ["7fd8de2d86f4a5e1282b75c687728c175cb7cedd",652,"sensitive-assignment",1,"shift",654],
+        ["7fd8de2d86f4a5e1282b75c687728c175cb7cedd",737,"sensitive-assignment",1,"shift",739],
+        ["7fd8de2d86f4a5e1282b75c687728c175cb7cedd",1211,"sensitive-assignment",1,"shift",654],
+        ["7fd8de2d86f4a5e1282b75c687728c175cb7cedd",1323,"sensitive-assignment",1,"shift",739],
+        ["7fd8de2d86f4a5e1282b75c687728c175cb7cedd",1464,"sensitive-assignment",1,"shift",1473],
+        ["7fd8de2d86f4a5e1282b75c687728c175cb7cedd",1556,"sensitive-assignment",1,"shift",654],
+        ["7fd8de2d86f4a5e1282b75c687728c175cb7cedd",1695,"sensitive-assignment",1,"shift",654],
+        ["7fd8de2d86f4a5e1282b75c687728c175cb7cedd",1775,"sensitive-assignment",1,"shift",1790],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",261,"sensitive-assignment",1,"shift",262],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",262,"sensitive-assignment",1,"shift",263],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",308,"sensitive-assignment",1,"shift",262],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",309,"sensitive-assignment",1,"shift",263],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",329,"sensitive-assignment",1,"shift",330],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",330,"sensitive-assignment",1,"shift",331],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",653,"sensitive-assignment",1,"shift",654],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",738,"sensitive-assignment",1,"shift",739],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",1219,"sensitive-assignment",1,"shift",654],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",1331,"sensitive-assignment",1,"shift",739],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",1472,"sensitive-assignment",1,"shift",1473],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",1564,"sensitive-assignment",1,"shift",654],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",1703,"sensitive-assignment",1,"shift",654],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",1789,"sensitive-assignment",1,"shift",1790],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",1998,"sensitive-assignment",1,"shift",1999],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",2409,"sensitive-assignment",1,"shift",2410],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",3008,"sensitive-assignment",1,"shift",3009],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",3049,"sensitive-assignment",1,"shift",654],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",3334,"sensitive-assignment",1,"shift",3366],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",3354,"sensitive-assignment",1,"shift",3386],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",3562,"sensitive-assignment",1,"shift",3366],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",3582,"sensitive-assignment",1,"shift",3386],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",3593,"sensitive-assignment",1,"shift",739],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",3619,"sensitive-assignment",1,"shift",3366],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",3648,"sensitive-assignment",1,"shift",3687],
+        ["9287e3727fa048bb2c785d52023f7801347c13a2",3650,"sensitive-assignment",1,"shift",3689],
+        ["aabcc9a3b9bc70fdec26bafd87aef4741f82037d",260,"sensitive-assignment",1,"shift",262],
+        ["aabcc9a3b9bc70fdec26bafd87aef4741f82037d",261,"sensitive-assignment",1,"shift",263],
+        ["aabcc9a3b9bc70fdec26bafd87aef4741f82037d",307,"sensitive-assignment",1,"shift",262],
+        ["aabcc9a3b9bc70fdec26bafd87aef4741f82037d",308,"sensitive-assignment",1,"shift",263],
+        ["aabcc9a3b9bc70fdec26bafd87aef4741f82037d",328,"sensitive-assignment",1,"shift",330],
+        ["aabcc9a3b9bc70fdec26bafd87aef4741f82037d",329,"sensitive-assignment",1,"shift",331],
+        ["aabcc9a3b9bc70fdec26bafd87aef4741f82037d",652,"sensitive-assignment",1,"shift",654],
+        ["aabcc9a3b9bc70fdec26bafd87aef4741f82037d",737,"sensitive-assignment",1,"shift",739],
+        ["aabcc9a3b9bc70fdec26bafd87aef4741f82037d",1211,"sensitive-assignment",1,"shift",654],
+        ["aabcc9a3b9bc70fdec26bafd87aef4741f82037d",1323,"sensitive-assignment",1,"shift",739],
+        ["aabcc9a3b9bc70fdec26bafd87aef4741f82037d",1464,"sensitive-assignment",1,"shift",1473],
+        ["aabcc9a3b9bc70fdec26bafd87aef4741f82037d",1556,"sensitive-assignment",1,"shift",654],
+        ["aabcc9a3b9bc70fdec26bafd87aef4741f82037d",1695,"sensitive-assignment",1,"shift",654],
+        ["aabcc9a3b9bc70fdec26bafd87aef4741f82037d",1775,"sensitive-assignment",1,"shift",1790],
+        ["c1f076178ecd2690dfb13e40c47e76d730caeaba",260,"sensitive-assignment",1,"shift",262],
+        ["c1f076178ecd2690dfb13e40c47e76d730caeaba",261,"sensitive-assignment",1,"shift",263],
+        ["c1f076178ecd2690dfb13e40c47e76d730caeaba",307,"sensitive-assignment",1,"shift",262],
+        ["c1f076178ecd2690dfb13e40c47e76d730caeaba",308,"sensitive-assignment",1,"shift",263],
+        ["c1f076178ecd2690dfb13e40c47e76d730caeaba",328,"sensitive-assignment",1,"shift",330],
+        ["c1f076178ecd2690dfb13e40c47e76d730caeaba",329,"sensitive-assignment",1,"shift",331],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",260,"sensitive-assignment",1,"shift",262],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",261,"sensitive-assignment",1,"shift",263],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",307,"sensitive-assignment",1,"shift",262],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",308,"sensitive-assignment",1,"shift",263],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",328,"sensitive-assignment",1,"shift",330],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",329,"sensitive-assignment",1,"shift",331],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",652,"sensitive-assignment",1,"shift",654],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",737,"sensitive-assignment",1,"shift",739],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",1211,"sensitive-assignment",1,"shift",654],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",1323,"sensitive-assignment",1,"shift",739],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",1464,"sensitive-assignment",1,"shift",1473],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",1556,"sensitive-assignment",1,"shift",654],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",1695,"sensitive-assignment",1,"shift",654],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",1775,"sensitive-assignment",1,"shift",1790],
+        ["d47520ace8fb132334687fbfce16bdd30d35f8d0",1984,"sensitive-assignment",1,"shift",1999],
+        ["d71ee8423c36d787a07949541d68d1af121576e3",260,"sensitive-assignment",1,"shift",262],
+        ["d71ee8423c36d787a07949541d68d1af121576e3",261,"sensitive-assignment",1,"shift",263],
+        ["d71ee8423c36d787a07949541d68d1af121576e3",307,"sensitive-assignment",1,"shift",262],
+        ["d71ee8423c36d787a07949541d68d1af121576e3",308,"sensitive-assignment",1,"shift",263],
+        ["d71ee8423c36d787a07949541d68d1af121576e3",328,"sensitive-assignment",1,"shift",330],
+        ["d71ee8423c36d787a07949541d68d1af121576e3",329,"sensitive-assignment",1,"shift",331],
+        ["dd8a4fae3572197afdcdcae8c4f413866829af0e",260,"sensitive-assignment",1,"shift",262],
+        ["dd8a4fae3572197afdcdcae8c4f413866829af0e",261,"sensitive-assignment",1,"shift",263],
+        ["dd8a4fae3572197afdcdcae8c4f413866829af0e",307,"sensitive-assignment",1,"shift",262],
+        ["dd8a4fae3572197afdcdcae8c4f413866829af0e",308,"sensitive-assignment",1,"shift",263],
+        ["dd8a4fae3572197afdcdcae8c4f413866829af0e",328,"sensitive-assignment",1,"shift",330],
+        ["dd8a4fae3572197afdcdcae8c4f413866829af0e",329,"sensitive-assignment",1,"shift",331],
+        ["dd8a4fae3572197afdcdcae8c4f413866829af0e",652,"sensitive-assignment",1,"shift",654],
+        ["dd8a4fae3572197afdcdcae8c4f413866829af0e",737,"sensitive-assignment",1,"shift",739],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",260,"sensitive-assignment",1,"shift",262],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",261,"sensitive-assignment",1,"shift",263],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",307,"sensitive-assignment",1,"shift",262],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",308,"sensitive-assignment",1,"shift",263],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",328,"sensitive-assignment",1,"shift",330],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",329,"sensitive-assignment",1,"shift",331],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",652,"sensitive-assignment",1,"shift",654],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",737,"sensitive-assignment",1,"shift",739],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",1211,"sensitive-assignment",1,"shift",654],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",1323,"sensitive-assignment",1,"shift",739],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",1464,"sensitive-assignment",1,"shift",1473],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",1556,"sensitive-assignment",1,"shift",654],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",1695,"sensitive-assignment",1,"shift",654],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",1775,"sensitive-assignment",1,"shift",1790],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",1984,"sensitive-assignment",1,"shift",1999],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",2395,"sensitive-assignment",1,"shift",2410],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",2991,"sensitive-assignment",1,"shift",3009],
+        ["e4757b0313f0763f155b1f84b3e37c8c207e956a",3032,"sensitive-assignment",1,"shift",654],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",260,"sensitive-assignment",1,"shift",262],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",261,"sensitive-assignment",1,"shift",263],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",307,"sensitive-assignment",1,"shift",262],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",308,"sensitive-assignment",1,"shift",263],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",328,"sensitive-assignment",1,"shift",330],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",329,"sensitive-assignment",1,"shift",331],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",652,"sensitive-assignment",1,"shift",654],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",737,"sensitive-assignment",1,"shift",739],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",1211,"sensitive-assignment",1,"shift",654],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",1323,"sensitive-assignment",1,"shift",739],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",1464,"sensitive-assignment",1,"shift",1473],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",1556,"sensitive-assignment",1,"shift",654],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",1695,"sensitive-assignment",1,"shift",654],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",1775,"sensitive-assignment",1,"shift",1790],
+        ["f044de114dd6ab867da48d168018d003eb86bb12",1984,"sensitive-assignment",1,"shift",1999],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",260,"sensitive-assignment",1,"shift",262],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",261,"sensitive-assignment",1,"shift",263],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",307,"sensitive-assignment",1,"shift",262],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",308,"sensitive-assignment",1,"shift",263],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",328,"sensitive-assignment",1,"shift",330],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",329,"sensitive-assignment",1,"shift",331],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",652,"sensitive-assignment",1,"shift",654],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",737,"sensitive-assignment",1,"shift",739],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",1211,"sensitive-assignment",1,"shift",654],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",1323,"sensitive-assignment",1,"shift",739],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",1464,"sensitive-assignment",1,"shift",1473],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",1556,"sensitive-assignment",1,"shift",654],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",1695,"sensitive-assignment",1,"shift",654],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",1775,"sensitive-assignment",1,"shift",1790],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",1984,"sensitive-assignment",1,"shift",1999],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",2395,"sensitive-assignment",1,"shift",2410],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",2991,"sensitive-assignment",1,"shift",3009],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",3032,"sensitive-assignment",1,"shift",654],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",3317,"sensitive-assignment",1,"shift",3366],
+        ["f0f7f26e70654985d62bcf4fb228659afee5bb3b",3337,"sensitive-assignment",1,"shift",3386]
+      ]
+    },
+    {
+      "path": "core/database/src/test/kotlin/cn/edu/haut/campus/core/database/CampusRepositoryW005c3LibrarySeatCharacterizationTest.kt",
+      "events": [
+        ["451f395b9346fc36cbc99703a2684b0f8a3cdaa8",57,"sensitive-assignment",1,"characterization-fixture"],
+        ["64800c73bf327af6c828a6bf9e910cc6e064512b",119,"sensitive-assignment",1,"characterization-fixture"]
+      ]
+    },
+    {
+      "path": "core/database/src/test/kotlin/cn/edu/haut/campus/core/database/CampusRepositoryW005c4CloudIdentityCharacterizationTest.kt",
+      "events": [
+        ["37572c3c4c1de4e988316bf796e3da74095c0e60",123,"sensitive-assignment",1,"identity-copy"],
+        ["3a7b093a879a49ffc63fa580ea44f63c2bd45159",123,"sensitive-assignment",1,"identity-copy"]
+      ]
+    },
+    {
+      "path": "core/database/src/test/kotlin/cn/edu/haut/campus/core/database/CloudIdentityPrivacyRegressionTest.kt",
+      "events": [
+        ["552635c0d4ecf934721b94de06419a66cbf2a684",124,"sensitive-assignment",1,"shift",126],
+        ["64757ad5e96586f2194246ff01212ea233f53498",131,"sensitive-assignment",1,"shift",126],
+        ["64757ad5e96586f2194246ff01212ea233f53498",830,"ip-literal",1,"shift",762]
+      ]
+    },
+    {
+      "path": "core/database/src/test/kotlin/cn/edu/haut/campus/core/database/CloudSessionUpgradeTest.kt",
+      "events": [
+        ["325fc6e28361b98cbaa07651ad1c4fb7dd5e9e91",93,"sensitive-assignment",1,"shift",95]
+      ]
+    },
+    {
+      "path": "core/database/src/test/kotlin/cn/edu/haut/campus/core/database/ParcelHubW005c2CharacterizationTest.kt",
+      "events": [
+        ["2f8f8761c82c6f7f91790d3639abaf6688863891",156,"sensitive-assignment",1,"characterization-fixture"],
+        ["77f7260f3d15fd114557c9584ef37f9c87c01433",218,"sensitive-assignment",1,"characterization-fixture"]
+      ]
+    },
+    {
+      "path": "core/degree/src/test/kotlin/cn/edu/haut/campus/core/degree/VaultDegreeRepositoryTest.kt",
+      "events": [
+        ["3452cdb7441bcf8d11b5bbd73bb6cb44f6c269ee",336,"sensitive-assignment",1,"vault-fixture"],
+        ["93ccb556d16ccaa22528b70004ffa391b1646e20",337,"sensitive-assignment",1,"vault-fixture"],
+        ["9807aef350db1602624a6a3a083cbf99c4464cb3",336,"sensitive-assignment",1,"vault-fixture"],
+        ["e5431738d8069d93f85a3be64d789b3c40f2939b",337,"sensitive-assignment",1,"vault-fixture"]
+      ]
+    },
+    {
+      "path": "core/school-packages/src/test/resources/datapack-fixtures/cross-end-vectors.json",
+      "events": [
+        ["3e142cddad443235c8652c075bad09b15adbedb8",160,"uri-with-credentials",1,"uri-example"],
+        ["3e142cddad443235c8652c075bad09b15adbedb8",160,"user-at-host",1,"uri-example"],
+        ["3e142cddad443235c8652c075bad09b15adbedb8",166,"user-at-host",1,"vectors-negative"]
+      ]
+    },
+    {
+      "path": "core/textextract/build.gradle.kts",
+      "events": [
+        ["cd96478716503eea7fc890b55b5c694134de7eb0",34,"ip-literal",1,"pdfbox-version"]
+      ]
+    },
+    {
+      "path": "core/textextract/licenses/THIRD_PARTY.md",
+      "events": [
+        ["8759ba3fe4218d087c462b100ed7a3712e368969",11,"ip-literal",1,"pdfbox-version"],
+        ["b1b0de7de16d0b4cb91d671801ee08f542b4136e",11,"ip-literal",1,"pdfbox-version"],
+        ["cbc539db417a1e10706567c2491af32eab74f583",11,"ip-literal",1,"pdfbox-version"]
+      ]
+    },
+    {
+      "path": "core/textextract/README.md",
+      "events": [
+        ["60a0b3ddef47ca20e05d221013c1c603712c7bd6",9,"ip-literal",1,"pdfbox-version"],
+        ["7466e3652e385c39297852ceb31b75178a0f114f",9,"ip-literal",1,"pdfbox-version"],
+        ["fdd0c5c7c7e5606ebe9c19d5e945683eeb16796f",9,"ip-literal",1,"pdfbox-version"]
+      ]
+    },
+    {
+      "path": "core/textextract/src/main/assets/textextract/models/ppocrv6_tiny_det.onnx",
+      "events": [
+        ["0089a4e181d8b121837777f6063d0ba4871cac08",4088,"ip-literal-v6",1,"model-data",[[907769,3,906318,1111118]]]
+      ]
+    },
+    {
+      "path": "core/textextract/src/main/assets/textextract/models/ppocrv6_tiny_rec.onnx",
+      "events": [
+        ["8b1a391b5eb2e21361863172dd8fd0f93dceaf58",970,"ip-literal-v6",1,"model-data",[[60205,3,21484,62956]]],
+        ["8b1a391b5eb2e21361863172dd8fd0f93dceaf58",1918,"ip-literal-v6",1,"model-data",[[355197,4,304097,377825]]],
+        ["8b1a391b5eb2e21361863172dd8fd0f93dceaf58",7212,"user-at-host",1,"model-data",[[1980833,6,1834548,2039348]]],
+        ["8b1a391b5eb2e21361863172dd8fd0f93dceaf58",10971,"ip-literal-v6",1,"model-data",[[3101498,3,2202688,4412608]]],
+        ["8b1a391b5eb2e21361863172dd8fd0f93dceaf58",11538,"ip-literal-v6",1,"model-data",[[3273438,3,2202688,4412608]]],
+        ["8b1a391b5eb2e21361863172dd8fd0f93dceaf58",13780,"ip-literal-v6",1,"model-data",[[3963228,3,2202688,4412608]]]
+      ]
+    },
+    {
+      "path": "core/textextract/src/main/kotlin/cn/edu/haut/campus/core/textextract/pdf/PdfBoxTextExtractor.kt",
+      "events": [
+        ["3830195252d205ee149b1612d67fcd19309d1ba3",80,"ip-literal",1,"pdfbox-version"],
+        ["56f05bed08f47f6ce1f8a2041d96d79ace207f37",88,"ip-literal",1,"pdfbox-version"]
+      ]
+    },
+    {
+      "path": "core/textextract/src/test/resources/fixtures/synthetic_notice.png",
+      "events": [
+        ["84c66cedfd9a2b1987d053931cd6aa3f0c5277eb",187,"ip-literal-v6",1,"image-data",[[43111,3,41,61825]]]
+      ]
+    },
+    {
+      "path": "core/ui-runtime/src/test/roborazzi/debug/cn.edu.haut.campus.core.uiruntime.FeatureUiRendererRoborazziTest.actionButtonLight.png",
+      "events": [
+        ["75524fbc7ba0b29db316e528b6fd534fcf71e01d",5,"ip-literal-v6",1,"image-data",[[703,4,41,10576]]]
+      ]
+    },
+    {
+      "path": "core/vault/src/test/kotlin/cn/edu/haut/campus/core/vault/RoomVaultJournalTest.kt",
+      "events": [
+        ["061f1a4051fcd77b57e6f1fc1f2187e75e1c079b",238,"sensitive-assignment",1,"vault-fixture"],
+        ["2eadadfae6b11f2335aabd986841a41c3913c7a8",241,"sensitive-assignment",1,"vault-fixture"],
+        ["3b558fa88f4c242c5f7383e8d70c9906a39d8dc7",186,"sensitive-assignment",1,"vault-fixture"],
+        ["4f4746c3aff990e8c563a6919d2fcd72d8bd72de",247,"sensitive-assignment",1,"vault-fixture"],
+        ["e45dcb78ce4b8779ae02c53c68edfb8f864896a6",269,"sensitive-assignment",1,"vault-fixture"],
+        ["f27dbeeb29a8e297aa06ec31fe963c5076d04ead",186,"sensitive-assignment",1,"vault-fixture"]
+      ]
+    },
+    {
+      "path": "core/vault/src/test/kotlin/cn/edu/haut/campus/core/vault/VaultBackupServiceTest.kt",
+      "events": [
+        ["1b7c93afd63f3f7d4ed5a213134f40ac22345c02",49,"sensitive-assignment",1,"vault-fixture"],
+        ["bcfaabafce3a70a31733754c2c84dc5bd1364797",49,"sensitive-assignment",1,"vault-fixture"],
+        ["fc4d0e0ab1e0fe02648ed43c00cd59a923567821",49,"sensitive-assignment",1,"vault-fixture"]
+      ]
+    },
+    {
+      "path": "docs/acceptance/ACCEPTANCE_EVIDENCE.md",
+      "events": [
+        ["e9385447ea723550ac78070962345050b791ec65",9,"ip-literal",1,"published-topology",9],
+        ["e9385447ea723550ac78070962345050b791ec65",10,"ip-literal",1,"published-topology",10]
+      ]
+    },
+    {
+      "path": "docs/acceptance/evidence-20261116/地图-2_5D切换.png",
+      "events": [
+        ["2db8027cf7def0b4503615cc69bab0f7596309a3",919,"ip-literal-v6",1,"image-data",[[263007,3,262598,270790]]]
+      ]
+    },
+    {
+      "path": "docs/acceptance/evidence-20261116/地图-室内楼层切换.png",
+      "events": [
+        ["111d622a9506c8c61534fbb27c1a2f2b66c2e1b8",54,"ip-literal-v6",1,"image-data",[[15481,3,8274,16466]]]
+      ]
+    },
+    {
+      "path": "docs/acceptance/evidence-20261116/小组件-操作状态.png",
+      "events": [
+        ["a759c0448347a3f3466f61c211d4c7d98a4b6412",501,"ip-literal-v6",1,"image-data",[[126833,3,123130,131322]]],
+        ["a759c0448347a3f3466f61c211d4c7d98a4b6412",501,"ip-literal-v6",2,"image-data",[[127265,3,123130,131322]]],
+        ["a759c0448347a3f3466f61c211d4c7d98a4b6412",659,"ip-literal-v6",1,"image-data",[[160795,3,155946,164138]]],
+        ["a759c0448347a3f3466f61c211d4c7d98a4b6412",1149,"ip-literal-v6",1,"image-data",[[302015,3,295414,303606]]],
+        ["a759c0448347a3f3466f61c211d4c7d98a4b6412",3344,"ip-literal-v6",1,"image-data",[[999307,3,992754,1000946]]]
+      ]
+    },
+    {
+      "path": "docs/acceptance/evidence-20261116/课表-恢复后.png",
+      "events": [
+        ["fe30b9227983972e1ba495fb0705e6f60c2a5743",11,"ip-literal-v6",1,"image-data",[[1369,3,70,8262]]],
+        ["fe30b9227983972e1ba495fb0705e6f60c2a5743",26,"ip-literal-v6",1,"image-data",[[5453,3,70,8262]]],
+        ["fe30b9227983972e1ba495fb0705e6f60c2a5743",33,"ip-literal-v6",1,"image-data",[[7437,3,70,8262]]],
+        ["fe30b9227983972e1ba495fb0705e6f60c2a5743",119,"ip-literal-v6",1,"image-data",[[32304,4,24682,32874]]],
+        ["fe30b9227983972e1ba495fb0705e6f60c2a5743",352,"ip-literal-v6",1,"image-data",[[91718,3,90314,98506]]]
+      ]
+    },
+    {
+      "path": "docs/acceptance/evidence-20261116/课表-跨日调课.png",
+      "events": [
+        ["681caca4998b0eec19c0aed162c72cd74da55c38",28,"ip-literal-v6",1,"image-data",[[10435,3,8274,16466]]]
+      ]
+    },
+    {
+      "path": "docs/acceptance/evidence-20261116/预约-参考布局可用性未知.png",
+      "events": [
+        ["283e8e31f6a1fd7c65eacbaac525b33a7b82599f",14,"ip-literal-v6",1,"image-data",[[2639,3,70,8262]]],
+        ["283e8e31f6a1fd7c65eacbaac525b33a7b82599f",74,"ip-literal-v6",1,"image-data",[[20177,3,16478,24670]]],
+        ["283e8e31f6a1fd7c65eacbaac525b33a7b82599f",118,"ip-literal-v6",1,"image-data",[[28487,3,24682,32874]]],
+        ["283e8e31f6a1fd7c65eacbaac525b33a7b82599f",364,"ip-literal-v6",1,"image-data",[[93466,3,90314,98506]]]
+      ]
+    },
+    {
+      "path": "docs/acceptance/evidence-20261116/预约-指定日期跨日保持.png",
+      "events": [
+        ["761960203b0bd82989e7b496e5ba993612e725fe",8,"ip-literal-v6",1,"image-data",[[909,3,70,8262]]],
+        ["761960203b0bd82989e7b496e5ba993612e725fe",25,"ip-literal-v6",1,"image-data",[[7895,3,70,8262]]]
+      ]
+    },
+    {
+      "path": "docs/acceptance/evidence-20261116/预约-提前设置入口.png",
+      "events": [
+        ["b57f981324654ea8c7e641c41948d9374342e39b",63,"ip-literal-v6",1,"image-data",[[14992,3,8274,16466]]],
+        ["b57f981324654ea8c7e641c41948d9374342e39b",177,"ip-literal-v6",1,"image-data",[[41114,4,41090,49282]]],
+        ["b57f981324654ea8c7e641c41948d9374342e39b",930,"ip-literal-v6",1,"image-data",[[235353,4,229782,237974]]]
+      ]
+    },
+    {
+      "path": "docs/acceptance/evidence-20261116/预约-本机恢复前台.png",
+      "events": [
+        ["6072cd36e9967898419eae6ffb473516b623e89d",14,"ip-literal-v6",1,"image-data",[[1892,4,70,8262]]],
+        ["6072cd36e9967898419eae6ffb473516b623e89d",16,"ip-literal-v6",1,"image-data",[[2530,4,70,8262]]],
+        ["6072cd36e9967898419eae6ffb473516b623e89d",20,"ip-literal-v6",1,"image-data",[[3860,3,70,8262]]],
+        ["6072cd36e9967898419eae6ffb473516b623e89d",43,"ip-literal-v6",1,"image-data",[[13617,3,8274,16466]]],
+        ["6072cd36e9967898419eae6ffb473516b623e89d",50,"ip-literal-v6",1,"image-data",[[16085,3,8274,16466]]],
+        ["6072cd36e9967898419eae6ffb473516b623e89d",55,"ip-literal-v6",1,"image-data",[[17397,3,16478,24670]]]
+      ]
+    },
+    {
+      "path": "docs/acceptance/evidence-20261116/预约-跨午夜前.png",
+      "events": [
+        ["65b3fcdaa3ad74f85edafe85d53617741c1cec8a",88,"ip-literal-v6",1,"image-data",[[20207,3,16478,24670]]],
+        ["65b3fcdaa3ad74f85edafe85d53617741c1cec8a",1045,"ip-literal-v6",1,"image-data",[[263438,3,262598,270790]]],
+        ["65b3fcdaa3ad74f85edafe85d53617741c1cec8a",1204,"ip-literal-v6",1,"image-data",[[307190,3,303618,310663]]]
+      ]
+    },
+    {
+      "path": "docs/acceptance/evidence-20261116/预约-跨午夜后.png",
+      "events": [
+        ["665ad1f6dd12f367d011431231f81ae234b6d0ee",64,"ip-literal-v6",1,"image-data",[[14532,3,8274,16466]]],
+        ["665ad1f6dd12f367d011431231f81ae234b6d0ee",1103,"ip-literal-v6",1,"image-data",[[276680,3,270802,278994]]]
+      ]
+    },
+    {
+      "path": "docs/security/SECURITY_AUDIT_AND_REDTEAM_REPORT.md",
+      "events": [
+        ["7607fced3c0733cf616456da374f7641c897293b",6,"ip-literal",1,"published-topology",6],
+        ["7607fced3c0733cf616456da374f7641c897293b",7,"ip-literal",1,"published-topology",7],
+        ["7607fced3c0733cf616456da374f7641c897293b",19,"ip-literal",1,"published-topology",19],
+        ["7607fced3c0733cf616456da374f7641c897293b",23,"ip-literal",1,"published-topology",23],
+        ["7607fced3c0733cf616456da374f7641c897293b",30,"ip-literal",1,"published-topology",30],
+        ["7607fced3c0733cf616456da374f7641c897293b",31,"ip-literal",1,"published-topology",31]
+      ]
+    },
+    {
+      "path": "feature/dorm/src/test/roborazzi/debug/cn.edu.haut.campus.feature.dorm.DormScreenRoborazziTest.errorNonRetryableGolden.png",
+      "events": [
+        ["358c528715343687aa4ade766c0513ddb2101f68",137,"user-at-host",1,"image-data",[[33838,6,32821,50691]]]
+      ]
+    },
+    {
+      "path": "feature/dorm/src/test/roborazzi/debug/cn.edu.haut.campus.feature.dorm.DormScreenRoborazziTest.staleGolden.png",
+      "events": [
+        ["6372dc182943d3d9a49c7747083eba2227ef08ff",604,"ip-literal-v6",1,"image-data",[[177776,3,163941,196709]]],
+        ["b6dfb085ee4f4cb4ede70a157e173cfb17bdc26e",544,"user-at-host",1,"image-data",[[162649,5,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesScreenRoborazziTest.contentGolden.png",
+      "events": [
+        ["102c2e50e49fa89ae79c0d22db4aaaac94e611e7",316,"ip-literal-v6",1,"image-data",[[99594,3,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesScreenRoborazziTest.emptyGolden.png",
+      "events": [
+        ["c89a506a6648172b22c88d8d1ee66f39f84b0a42",167,"ip-literal-v6",1,"image-data",[[55833,3,32821,65589]]],
+        ["c89a506a6648172b22c88d8d1ee66f39f84b0a42",367,"user-at-host",1,"image-data",[[126192,6,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesScreenRoborazziTest.offlineGolden.png",
+      "events": [
+        ["95eeb2cd82cda894cc3c14449f3deedc5c7385fe",144,"ip-literal-v6",1,"image-data",[[52375,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesScreenRoborazziTest.partialGolden.png",
+      "events": [
+        ["05b850237d71ecbfae63ef07cf21aa798f7ce982",174,"ip-literal-v6",1,"image-data",[[69615,3,65601,98369]]],
+        ["05b850237d71ecbfae63ef07cf21aa798f7ce982",480,"ip-literal-v6",1,"image-data",[[173073,4,163941,196709]]]
+      ]
+    },
+    {
+      "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesScreenRoborazziTest.termMismatchGolden.png",
+      "events": [
+        ["433ffaaaeb285b1f04db3626795db0e28a1a5370",197,"ip-literal-v6",1,"image-data",[[81504,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.CampusMapScreenshotTest.customZone.png",
+      "events": [
+        ["a16c23af7f00184dbc49725ddb4efa9b42804959",214,"ip-literal-v6",1,"image-data",[[62639,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.CampusMapScreenshotTest.indoorLoading.png",
+      "events": [
+        ["27532a25304af6d52d51afb822e02f51a2385330",286,"ip-literal-v6",1,"image-data",[[68669,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.CampusMapScreenshotTest.indoorMap.png",
+      "events": [
+        ["aabd76511c97f7132bbb9a768c78e1c79aa4ec75",64,"user-at-host",1,"image-data",[[17091,6,41,32809]]],
+        ["aabd76511c97f7132bbb9a768c78e1c79aa4ec75",440,"ip-literal-v6",1,"image-data",[[116909,3,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.CampusMapScreenshotTest.needsLocationPermission.png",
+      "events": [
+        ["9e00362d438647eddf9e2dce4801745d80ade6b4",220,"ip-literal-v6",1,"image-data",[[73168,3,65601,98369],[73553,3,65601,98369]]],
+        ["9e00362d438647eddf9e2dce4801745d80ade6b4",1090,"ip-literal-v6",1,"image-data",[[229271,4,196721,229489]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.CampusMapScreenshotTest.officialGis.png",
+      "events": [
+        ["f36f2b458663e35f69a5dc8aa6a1864a197ce5c4",18,"ip-literal-v6",1,"image-data",[[5504,4,41,32809]]],
+        ["f36f2b458663e35f69a5dc8aa6a1864a197ce5c4",243,"ip-literal-v6",1,"image-data",[[54800,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.CampusMapScreenshotTest.searchEmpty.png",
+      "events": [
+        ["853ed3e83429bb14f6b90aa8994ab85159db01f6",436,"ip-literal-v6",1,"image-data",[[107358,4,98381,131149]]],
+        ["e6776c6397d88c3a135200e015fecb3a6e56459d",436,"ip-literal-v6",1,"image-data",[[107358,4,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.CampusMapScreenshotTest.unresolvedBuilding.png",
+      "events": [
+        ["47c59fa40a4924db6c89c1fa071c31a6132bae82",389,"ip-literal-v6",1,"image-data",[[107875,3,98381,131149]]],
+        ["47c59fa40a4924db6c89c1fa071c31a6132bae82",1223,"ip-literal-v6",1,"image-data",[[268054,3,262281,291300]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.CampusMapScreenshotTest.unsupportedSchool.png",
+      "events": [
+        ["e412dda61664679ee1f1eadca72b823e22a6ed7e",283,"ip-literal-v6",1,"image-data",[[83276,4,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.DayReplayScreenshotTest.content.png",
+      "events": [
+        ["702b97b7013688d65dac9c1b6282a09d8cacf703",211,"ip-literal-v6",1,"image-data",[[32964,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.DayReplayScreenshotTest.emptyDay.png",
+      "events": [
+        ["4dbb65acc2813bf8ae6b1bd98fedb9176d0137f0",359,"ip-literal-v6",1,"image-data",[[55669,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.DayReplayScreenshotTest.walking.png",
+      "events": [
+        ["600330bafa30e1c6fdec87cbd8ad953134248772",393,"ip-literal-v6",1,"image-data",[[67820,3,65601,98369]]],
+        ["81b1f94e71ca1afdb049da5fc9abcf8ff25eb940",432,"ip-literal-v6",1,"image-data",[[72487,3,65601,88521]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.plugin.PluginManagementRoborazziTest.pluginManagementPermissionDiff.png",
+      "events": [
+        ["2504f572527a9d87c3e4bee07ec38f77bdb0e487",388,"ip-literal-v6",1,"image-data",[[107155,3,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/timetable/src/test/kotlin/cn/edu/haut/campus/feature/timetable/TimetableViewModelDurableWriteTest.kt",
+      "events": [
+        ["1ea941dc284db7e153a210e7ac85b6f946a3bd7b",220,"sensitive-assignment",1,"viewmodel-fixture"],
+        ["1ea941dc284db7e153a210e7ac85b6f946a3bd7b",234,"sensitive-assignment",1,"viewmodel-fixture"],
+        ["1ea941dc284db7e153a210e7ac85b6f946a3bd7b",327,"sensitive-assignment",1,"viewmodel-fixture"],
+        ["57b7adfe7c68b174211774e50581230fbc24156a",215,"sensitive-assignment",1,"viewmodel-fixture"],
+        ["57b7adfe7c68b174211774e50581230fbc24156a",229,"sensitive-assignment",1,"viewmodel-fixture"],
+        ["64e94bf987f952632c1d6c8aa1ec8368e44c0ee4",215,"sensitive-assignment",1,"viewmodel-fixture"],
+        ["64e94bf987f952632c1d6c8aa1ec8368e44c0ee4",229,"sensitive-assignment",1,"viewmodel-fixture"]
+      ]
+    },
+    {
+      "path": "feature/timetable/src/test/roborazzi/debug/cn.edu.haut.campus.feature.timetable.TimetableScreenRoborazziTest.partialGolden.png",
+      "events": [
+        ["baeafb56e1cea2c13984acd9406d21bbf5de6f25",291,"ip-literal-v6",1,"image-data",[[67645,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/today/src/test/kotlin/cn/edu/haut/campus/feature/today/TodayViewModelDurableWriteTest.kt",
+      "events": [
+        ["40fe5bd22800c619eef9b6fb80bd9060cf61e81f",315,"sensitive-assignment",1,"viewmodel-fixture"],
+        ["40fe5bd22800c619eef9b6fb80bd9060cf61e81f",363,"sensitive-assignment",1,"viewmodel-fixture"],
+        ["760d8105f2723068058c7ff879748ed8782b21c6",265,"sensitive-assignment",1,"viewmodel-fixture"],
+        ["760d8105f2723068058c7ff879748ed8782b21c6",266,"sensitive-assignment",1,"viewmodel-fixture"],
+        ["a351bc25cfe39573eace907ff826df72b6bb6fce",265,"sensitive-assignment",1,"viewmodel-fixture"],
+        ["a351bc25cfe39573eace907ff826df72b6bb6fce",266,"sensitive-assignment",1,"viewmodel-fixture"]
+      ]
+    },
+    {
+      "path": "feature/today/src/test/roborazzi/debug/cn.edu.haut.campus.feature.today.TodayScreenRoborazziTest.contentGolden.png",
+      "events": [
+        ["515da06532c547d841d213504b6a44c8ed5c9c29",332,"ip-literal-v6",1,"image-data",[[85433,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/today/src/test/roborazzi/debug/cn.edu.haut.campus.feature.today.TodayScreenRoborazziTest.emptyGolden.png",
+      "events": [
+        ["510ce3df8f7ba6a8d64db37e1ecc9c665c91f5a4",572,"ip-literal-v6",1,"image-data",[[153591,3,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/today/src/test/roborazzi/debug/cn.edu.haut.campus.feature.today.TodayScreenRoborazziTest.offlineGolden.png",
+      "events": [
+        ["3fc6b20335f24f5af468a159273682c59f6de629",334,"ip-literal-v6",1,"image-data",[[89287,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/today/src/test/roborazzi/debug/cn.edu.haut.campus.feature.today.TodayScreenRoborazziTest.staleGolden.png",
+      "events": [
+        ["d2c69957e0ab3c29e7b6af8342d0a75a1a74ecb0",170,"ip-literal-v6",1,"image-data",[[47787,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "tools/datapack-contrib/selftest.mjs",
+      "events": [
+        ["ce376ed2cbc9c332ffc07ed597ae82f15f34c586",30,"ip-literal",1,"datapack-static"],
+        ["ce376ed2cbc9c332ffc07ed597ae82f15f34c586",31,"ip-literal",1,"datapack-static"],
+        ["ce376ed2cbc9c332ffc07ed597ae82f15f34c586",32,"ip-literal",1,"datapack-static"],
+        ["ce376ed2cbc9c332ffc07ed597ae82f15f34c586",65,"user-at-host",1,"datapack-static"],
+        ["ce376ed2cbc9c332ffc07ed597ae82f15f34c586",69,"user-at-host",1,"datapack-static"]
+      ]
+    },
+    {
+      "scope": "commit-message",
+      "events": [
+        ["c7710edb8d98bd01a6dc3060f4adfcd2a26bed9b",5,"ip-literal",1,"pdfbox-version"]
+      ]
+    }
+  ]
+}

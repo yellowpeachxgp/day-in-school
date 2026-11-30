@@ -39,7 +39,7 @@ fun OpportunitiesRoute(
     val sessionKey = opportunitiesSessionKey(activeSession.profileId, activeSession.generation)
     val viewModelStoreOwner = rememberOpportunitiesViewModelStoreOwner(sessionKey)
     val guideRuntime = remember(context, activeSession.profileId, activeSession.generation) {
-        GuideAndroidRuntimeRegistry.hautOpportunities(
+        GuideAndroidRuntimeRegistry.hautGuide(
             context = context,
             database = repository.currentAccountDatabase,
             zone = repository.timeZone

@@ -4,6 +4,7 @@ import androidx.room.Room
 import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.DataProvenance
+import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
@@ -21,6 +22,9 @@ import cn.edu.haut.campus.core.textextract.PdfExtractionRequest
 import cn.edu.haut.campus.core.textextract.TextBoundingBox
 import cn.edu.haut.campus.core.textextract.TextCoordinateSpace
 import cn.edu.haut.campus.core.textextract.TextExtractPort
+import cn.edu.haut.campus.core.vault.RoomSearchIndex
+import cn.edu.haut.campus.core.vault.SearchHitChannel
+import cn.edu.haut.campus.core.vault.SearchQuery
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.time.Instant
@@ -492,6 +496,65 @@ class VaultKnowledgeRepositoryEdgeTest {
         assertTrue(
             database.vaultDao().getSearchDocsSnapshot().none { it.facetsJson.contains("\"pageIndex\"") }
         )
+    }
+
+    @Test
+    fun archivedPdfSearchSeparatesMaterialMetadataFromMatchingPages() = runBlocking {
+        extractor.pdfLines = listOf(
+            extractedLine(0, 0, "本节复习向量空间"),
+            extractedLine(1, 2, "矩阵可以对角化"),
+            extractedLine(2, 4, "对角化需要线性无关向量"),
+        )
+        val material = repository.archiveMaterial(pdfRequest("第七周讲义", byteArrayOf(91, 92)))
+        val index = RoomSearchIndex(database)
+        val types = setOf(EntityType.COURSE_MATERIAL, EntityType.COURSE_MATERIAL_PAGE)
+
+        for (text in listOf(material.title, requireNotNull(course.courseCode), course.courseName)) {
+            val metadata = index.query(scope, SearchQuery(scope, text, types))
+            assertEquals(text, 1, metadata.totalCount)
+            val document = metadata.hits.single().document
+            assertEquals(EntityType.COURSE_MATERIAL, document.type)
+            assertEquals(material.id, document.ref.id)
+            assertNull(document.facets["pageIndex"])
+            assertNull(repository.searchMaterials(scope, text).single().pageIndex)
+        }
+
+        val pageHits = index.query(scope, SearchQuery(scope, "对角化", types))
+        assertEquals(2, pageHits.totalCount)
+        assertEquals(setOf("2", "4"), pageHits.hits.map { it.document.facets["pageIndex"] }.toSet())
+        for (hit in pageHits.hits) {
+            assertEquals(EntityType.COURSE_MATERIAL_PAGE, hit.document.type)
+            assertEquals(setOf(SearchHitChannel.BODY), hit.matchedChannels)
+            assertTrue(hit.document.body.contains("对角化"))
+        }
+        assertEquals(setOf(2, 4), repository.searchMaterials(scope, "对角化").map { it.pageIndex }.toSet())
+    }
+
+    @Test
+    fun materialViewerReadsOnlyTheRequestedPageAndCurrentProfile() = runBlocking {
+        extractor.pdfLines = listOf(
+            extractedLine(0, 0, "不在第三页的目录"),
+            extractedLine(1, 2, "第三页正文第一行"),
+            extractedLine(2, 2, "第三页正文第二行"),
+            extractedLine(3, 4, "不在第三页的附录"),
+        )
+        val material = repository.archiveMaterial(pdfRequest("合成课程讲义", byteArrayOf(71, 72)))
+        val reader = KnowledgeRuntimeFactory.createMaterialReader(database, scope)
+
+        val metadata = checkNotNull(reader.preview(material.id, null))
+        assertEquals(material.id, metadata.material.id)
+        assertEquals(course, metadata.material.course)
+        assertEquals("fixture.pdf", metadata.material.fileName)
+        assertNull(metadata.pageIndex)
+        assertTrue(metadata.pageLines.isEmpty())
+
+        val page = checkNotNull(reader.preview(material.id, 2))
+        assertEquals(2, page.pageIndex)
+        assertEquals(listOf("第三页正文第一行", "第三页正文第二行"), page.pageLines)
+        assertTrue(checkNotNull(reader.preview(material.id, 1)).pageLines.isEmpty())
+
+        val other = scope.copy(profileId = ProfileId("prof_other"))
+        assertNull(KnowledgeRuntimeFactory.createMaterialReader(database, other).preview(material.id, 2))
     }
 
     @Test

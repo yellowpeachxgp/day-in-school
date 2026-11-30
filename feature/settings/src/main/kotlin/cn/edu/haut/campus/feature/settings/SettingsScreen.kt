@@ -195,10 +195,12 @@ fun SettingsScreen(
     onNavigateToDorm: () -> Unit = {},
     onNavigateToTeamTime: () -> Unit = {},
     onNavigateToOpportunities: () -> Unit = {},
+    onNavigateToProcedures: () -> Unit = {},
     onNavigateToFacilityRadar: () -> Unit = {},
     activeSchool: SchoolProfile = SchoolDirectory.hautProfile(),
     activeProfileLabel: String = "默认账号",
-    resetTrigger: Int = 0
+    resetTrigger: Int = 0,
+    onNavigateToGlobalSearch: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -404,9 +406,11 @@ fun SettingsScreen(
                     onNavigateToAutomation = onNavigateToAutomation,
                     onNavigateToAiService = onNavigateToAiService,
                     onNavigateToKnowledgeQa = onNavigateToKnowledgeQa,
+                    onNavigateToGlobalSearch = onNavigateToGlobalSearch,
                     onNavigateToDorm = onNavigateToDorm,
                     onNavigateToTeamTime = onNavigateToTeamTime,
                     onNavigateToOpportunities = onNavigateToOpportunities,
+                    onNavigateToProcedures = onNavigateToProcedures,
                     onNavigateToFacilityRadar = onNavigateToFacilityRadar,
                     onFeedback = { feedbackText = it },
                     onRefreshWidgets = { WidgetRefreshCoordinator.requestImmediateRefreshAll(context) },

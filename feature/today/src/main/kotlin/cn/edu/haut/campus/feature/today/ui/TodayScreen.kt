@@ -368,6 +368,8 @@ private fun TodayLegacyContent(
                 onNextWeek = { selectedDate = selectedDate.plusWeeks(1) }
             )
 
+            TodayProcedureReminders(date = selectedDate, timelineEvents = timelineEvents)
+
             AnimatedVisibility(
                 visible = !snapshot.calendarNotice.isNullOrBlank(),
                 enter = expandVertically(tween(200)) + fadeIn(tween(160)),
