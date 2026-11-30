@@ -36,6 +36,11 @@ class FacilityTimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val alarm = FacilityTimerAlarm.read(intent)
         val dismissed = intent.action == FacilityTimerAlarm.ACTION_DISMISSED
+        val trigger = if (intent.getBooleanExtra(FacilityTimerAlarm.EXTRA_RETRY, false)) {
+            FacilityTimerTrigger.ALARM_RETRY
+        } else {
+            FacilityTimerTrigger.ALARM
+        }
         if (alarm == null && intent.action != Intent.ACTION_BOOT_COMPLETED &&
             intent.action != Intent.ACTION_MY_PACKAGE_REPLACED
         ) return
@@ -44,21 +49,12 @@ class FacilityTimerReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         receiverScope.launch {
             try {
-                // 冷启动可能重排闹钟，先到达的清除回执须先于随后到达的重试。
-                broadcasts.withLock {
-                    withContext(Dispatchers.IO) {
-                        runFacilityReminderWork {
-                            val reminders = FacilityTimerReminders.get(app)
-                            val sessions = AccountSessionCoordinator.getInstance(app)
-                            val active = sessions.initialize()
-                            val owner = alarm?.owner ?: AccountBackgroundScope.from(active)
-                            sessions.withActiveSession(owner.profileId, owner.epoch) {
-                                when {
-                                    alarm == null -> reminders.sync(owner)
-                                    dismissed -> reminders.dismissed(alarm)
-                                    else -> reminders.fire(alarm)
-                                }
-                            }
+                runFacilityReminderWork {
+                    withFacilityTimerSession(app, alarm?.owner) { reminders, owner ->
+                        when {
+                            alarm == null -> reminders.sync(owner)
+                            dismissed -> reminders.dismissed(alarm)
+                            else -> reminders.fire(alarm, trigger)
                         }
                     }
                 }
@@ -70,6 +66,22 @@ class FacilityTimerReceiver : BroadcastReceiver() {
 
     companion object {
         private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        private val broadcasts = Mutex()
+    }
+}
+
+private val timerCallbacks = Mutex()
+
+/** 冷启动可能重排闹钟，先到达的清除回执须先于随后到达的重试。 */
+internal suspend fun <T> withFacilityTimerSession(
+    context: Context,
+    owner: AccountBackgroundScope?,
+    action: suspend (FacilityTimerReminders, AccountBackgroundScope) -> T,
+): T? = timerCallbacks.withLock {
+    withContext(Dispatchers.IO) {
+        val reminders = FacilityTimerReminders.get(context)
+        val sessions = AccountSessionCoordinator.getInstance(context)
+        val active = sessions.initialize()
+        val scope = owner ?: AccountBackgroundScope.from(active)
+        sessions.withActiveSession(scope.profileId, scope.epoch) { action(reminders, scope) }
     }
 }

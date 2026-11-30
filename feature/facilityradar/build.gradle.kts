@@ -56,6 +56,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(platform(libs.androidx.compose.bom))
@@ -65,4 +66,5 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi.core)
     testImplementation(libs.roborazzi.compose)
+    testImplementation("androidx.work:work-testing:${libs.versions.work.get()}")
 }

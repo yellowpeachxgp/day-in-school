@@ -32,6 +32,9 @@ import kotlinx.coroutines.withContext
 
 enum class FacilityReminderAvailability { READY, NOTIFICATIONS_DISABLED, SCHEDULING_FAILED }
 
+internal enum class FacilityTimerTrigger { ALARM, ALARM_RETRY, WORK }
+internal enum class FacilityTimerWakeOutcome { HANDLED, RETRY_WORK, SCHEDULING_FAILED }
+
 data class FacilityTimerSnapshot(
     val timers: List<FacilityTimer>,
     val reminderAvailability: FacilityReminderAvailability,
@@ -47,7 +50,7 @@ internal data class FacilityTimerAlarm(
         timerId == timer.timerId && dueAt == timer.dueAtEpochMs &&
             (startedAt == null || startedAt == timer.startedAtEpochMs)
 
-    fun intent(context: Context, dismissal: Boolean = false): Intent = owner.attach(
+    fun intent(context: Context, dismissal: Boolean = false, recovery: Boolean = false): Intent = owner.attach(
         Intent(context, FacilityTimerReceiver::class.java).apply {
             action = if (dismissal) ACTION_DISMISSED else ACTION
             data = Uri.Builder().scheme("dayinschool").authority("facility-timer")
@@ -59,6 +62,7 @@ internal data class FacilityTimerAlarm(
                 }.build()
             putExtra(EXTRA_TIMER, timerId)
             putExtra(EXTRA_DUE, dueAt)
+            putExtra(EXTRA_RETRY, recovery)
             startedAt?.let { putExtra(EXTRA_STARTED, it) }
         },
     )
@@ -66,9 +70,10 @@ internal data class FacilityTimerAlarm(
     companion object {
         private const val ACTION = "cn.edu.haut.campus.action.FACILITY_TIMER_DUE"
         const val ACTION_DISMISSED = "cn.edu.haut.campus.action.FACILITY_TIMER_DISMISSED"
-        private const val EXTRA_TIMER = "facility_timer_id"
+        const val EXTRA_TIMER = "facility_timer_id"
         const val EXTRA_DUE = "facility_timer_due_at"
         const val EXTRA_STARTED = "facility_timer_started_at"
+        const val EXTRA_RETRY = "facility_timer_recovery"
 
         fun from(owner: AccountBackgroundScope, timer: FacilityTimer) =
             FacilityTimerAlarm(owner, timer.timerId, timer.dueAtEpochMs, timer.startedAtEpochMs)
@@ -93,6 +98,10 @@ private val FacilityTimer.needsReminder: Boolean
 internal class FacilityTimerReminders(
     private val context: Context,
     private val clock: Clock = Clock.systemUTC(),
+    private val recoveryWork: FacilityTimerRecoveryWork = FacilityTimerRecoveryWork(context),
+    private val setInexactAlarm: (AlarmManager, Long, PendingIntent) -> Unit = { manager, at, token ->
+        manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, token)
+    },
     private val publishNotification: ((NotificationManager, String, Int, Notification) -> Unit)? = null,
 ) {
     private val mutex = Mutex()
@@ -125,6 +134,7 @@ internal class FacilityTimerReminders(
     }
 
     suspend fun deactivate(owner: AccountBackgroundScope, wiping: Boolean = false) = mutex.withLock {
+        recoveryWork.cancel(owner)
         for (alarm in scheduled.filter { it.owner == owner }) cancelAlarm(alarm)
         val active = notifications.activeNotifications
         var timers = emptyList<FacilityTimer>()
@@ -139,45 +149,74 @@ internal class FacilityTimerReminders(
             }
         } finally {
             // 按已知标识撤销，覆盖系统刚接受但尚未出现在通知列表中的投递。
-            for (timer in timers) cancelReminder(owner, timer)
+            for (timer in timers) cancelReminder(owner, timer, cancelWork = false)
             clearNotifications(owner, active)
         }
     }
 
-    suspend fun fire(alarm: FacilityTimerAlarm): Unit = mutex.withLock {
+    suspend fun fire(
+        alarm: FacilityTimerAlarm,
+        trigger: FacilityTimerTrigger = FacilityTimerTrigger.ALARM,
+    ): FacilityTimerWakeOutcome = mutex.withLock {
         val store = store(alarm.owner)
         val timers = store.read()
-        val timer = timers.firstOrNull(alarm::matches) ?: return@withLock
+        val timer = timers.firstOrNull(alarm::matches) ?: return@withLock FacilityTimerWakeOutcome.HANDLED
         val currentAlarm = FacilityTimerAlarm.from(alarm.owner, timer)
+        val inWorker = trigger == FacilityTimerTrigger.WORK
+        if (!inWorker) scheduled.remove(currentAlarm)
         withContext(NonCancellable + Dispatchers.IO) {
             if (!timer.needsReminder) {
-                cancelAlarm(currentAlarm)
-                return@withContext
+                cancelDelivery(currentAlarm, cancelWork = !inWorker)
+                return@withContext FacilityTimerWakeOutcome.HANDLED
             }
-            if (timer.reminder == FacilityTimerReminder.PUBLISHING && notifications.activeNotifications.any {
+            if (notifications.activeNotifications.any {
                 matchesPublishedPost(alarm.owner, timer, it)
             }) {
                 store.write(timers.withReminder(timer, FacilityTimerReminder.PUBLISHED))
-                cancelAlarm(currentAlarm)
-                return@withContext
+                cancelDelivery(currentAlarm, cancelWork = !inWorker)
+                return@withContext FacilityTimerWakeOutcome.HANDLED
             }
             if (!canNotify()) {
-                cancelAlarm(currentAlarm)
-                return@withContext
+                cancelDelivery(currentAlarm, cancelWork = !inWorker)
+                return@withContext FacilityTimerWakeOutcome.HANDLED
             }
             if (!timer.isDue(clock.millis())) {
-                schedule(currentAlarm)
-                return@withContext
+                return@withContext if (inWorker) {
+                    if (scheduleAlarm(currentAlarm, alarmAt(currentAlarm), recovery = true)) {
+                        FacilityTimerWakeOutcome.HANDLED
+                    } else {
+                        FacilityTimerWakeOutcome.RETRY_WORK
+                    }
+                } else {
+                    scheduleOutcome(schedule(currentAlarm, recovery = trigger == FacilityTimerTrigger.ALARM_RETRY))
+                }
             }
-            // 同一闹钟先接续恢复，进程终止或系统明确拒绝时仍有后续触发。
-            schedule(currentAlarm, clock.millis() + RETRY_INTERVAL_MS)
+            // 保留一次闹钟续排。续排拒绝或已用完时，交由同轮持久工作接续。
+            // 正在执行的 Worker 由 WorkManager 恢复，返回重试即可，不能用 KEEP 假装另有一条任务。
+            val next = if (inWorker) {
+                FacilityTimerWakeOutcome.RETRY_WORK
+            } else {
+                scheduleOutcome(
+                    schedule(
+                        currentAlarm,
+                        clock.millis() + RETRY_INTERVAL_MS,
+                        recovery = true,
+                        preferAlarm = trigger == FacilityTimerTrigger.ALARM,
+                    ),
+                )
+            }
             if (timer.reminder == FacilityTimerReminder.PENDING) {
                 store.write(timers.withReminder(timer, FacilityTimerReminder.PUBLISHING))
             }
             val posted = post(currentAlarm, timer)
-            val state = if (posted) FacilityTimerReminder.PUBLISHED else FacilityTimerReminder.PENDING
+            val state = if (posted) FacilityTimerReminder.PUBLISHED else timer.reminder
             store.write(timers.withReminder(timer, state))
-            if (posted) cancelAlarm(currentAlarm)
+            if (posted) {
+                cancelDelivery(currentAlarm, cancelWork = !inWorker)
+                FacilityTimerWakeOutcome.HANDLED
+            } else {
+                next
+            }
         }
     }
 
@@ -187,7 +226,7 @@ internal class FacilityTimerReminders(
         val timer = timers.firstOrNull { alarm.matches(it) && it.needsReminder } ?: return@withLock
         withContext(NonCancellable + Dispatchers.IO) {
             store.write(timers.withReminder(timer, FacilityTimerReminder.PUBLISHED))
-            cancelAlarm(FacilityTimerAlarm.from(alarm.owner, timer))
+            cancelDelivery(FacilityTimerAlarm.from(alarm.owner, timer))
         }
     }
 
@@ -200,9 +239,11 @@ internal class FacilityTimerReminders(
         active: Array<StatusBarNotification>,
     ): List<FacilityTimer> {
         val observed = timers.map { timer ->
-            if (timer.needsReminder && timer.reminder == FacilityTimerReminder.PUBLISHING &&
-                active.any { matchesPublishedPost(owner, timer, it) }
-            ) timer.copy(reminder = FacilityTimerReminder.PUBLISHED) else timer
+            if (timer.needsReminder && active.any { matchesPublishedPost(owner, timer, it) }) {
+                timer.copy(reminder = FacilityTimerReminder.PUBLISHED)
+            } else {
+                timer
+            }
         }
         if (observed != timers) write(observed)
         return observed
@@ -219,7 +260,7 @@ internal class FacilityTimerReminders(
             extras.getLong(FacilityTimerAlarm.EXTRA_DUE, Long.MIN_VALUE) == timer.dueAtEpochMs
     }
 
-    private fun reconcile(
+    private suspend fun reconcile(
         owner: AccountBackgroundScope,
         timers: List<FacilityTimer>,
         active: Array<StatusBarNotification>,
@@ -233,7 +274,7 @@ internal class FacilityTimerReminders(
         for (alarm in scheduled.filter { it.owner == owner && it !in desired }) cancelAlarm(alarm)
         for (timer in timers) {
             val alarm = FacilityTimerAlarm.from(owner, timer)
-            if (alarm !in desired) cancelAlarm(alarm)
+            if (alarm !in desired) cancelDelivery(alarm)
         }
         val delivered = timers.filter {
             it.status == FacilityTimerStatus.ACTIVE && it.reminder == FacilityTimerReminder.PUBLISHED
@@ -247,34 +288,58 @@ internal class FacilityTimerReminders(
         return if (complete) FacilityReminderAvailability.READY else FacilityReminderAvailability.SCHEDULING_FAILED
     }
 
-    private fun schedule(alarm: FacilityTimerAlarm, triggerAt: Long = maxOf(clock.millis(), alarm.dueAt)): Boolean {
-        val token = pendingIntent(alarm, PendingIntent.FLAG_UPDATE_CURRENT) ?: return false
+    private fun alarmAt(alarm: FacilityTimerAlarm): Long = maxOf(clock.millis(), alarm.dueAt)
+
+    private fun scheduleOutcome(accepted: Boolean): FacilityTimerWakeOutcome =
+        if (accepted) FacilityTimerWakeOutcome.HANDLED else FacilityTimerWakeOutcome.SCHEDULING_FAILED
+
+    private suspend fun schedule(
+        alarm: FacilityTimerAlarm,
+        triggerAt: Long = alarmAt(alarm),
+        recovery: Boolean = false,
+        preferAlarm: Boolean = true,
+    ): Boolean = (preferAlarm && scheduleAlarm(alarm, triggerAt, recovery)) ||
+        recoveryWork.enqueue(alarm, (triggerAt - clock.millis()).coerceAtLeast(0))
+
+    private fun scheduleAlarm(alarm: FacilityTimerAlarm, triggerAt: Long, recovery: Boolean): Boolean {
         return try {
-            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, token)
+            val token = pendingIntent(alarm, PendingIntent.FLAG_UPDATE_CURRENT, recovery) ?: return false
+            setInexactAlarm(alarms, triggerAt, token)
             scheduled.add(alarm)
             true
-        } catch (_: SecurityException) {
+        } catch (error: RuntimeException) {
+            if (error is CancellationException) throw error
+            // 更新被拒时，旧令牌可能仍承载有效调度，仅丢弃本进程的已确认标记。
             scheduled.remove(alarm)
-            token.cancel()
             false
         }
     }
 
-    private fun cancelReminder(owner: AccountBackgroundScope, timer: FacilityTimer) {
-        cancelAlarm(FacilityTimerAlarm.from(owner, timer))
+    private fun cancelReminder(owner: AccountBackgroundScope, timer: FacilityTimer, cancelWork: Boolean = true) {
+        cancelDelivery(FacilityTimerAlarm.from(owner, timer), cancelWork)
         notifications.cancel(notificationTag(owner, timer), NOTIFICATION_ID)
     }
 
-    private fun cancelAlarm(alarm: FacilityTimerAlarm) {
-        pendingIntent(alarm, PendingIntent.FLAG_NO_CREATE)?.let { token ->
-            alarms.cancel(token)
-            token.cancel()
-        }
-        scheduled.remove(alarm)
+    private fun cancelDelivery(alarm: FacilityTimerAlarm, cancelWork: Boolean = true) {
+        cancelAlarm(alarm)
+        if (cancelWork) recoveryWork.cancel(alarm)
     }
 
-    private fun pendingIntent(alarm: FacilityTimerAlarm, flag: Int): PendingIntent? =
-        PendingIntent.getBroadcast(context, 0, alarm.intent(context), flag or PendingIntent.FLAG_IMMUTABLE)
+    private fun cancelAlarm(alarm: FacilityTimerAlarm) {
+        try {
+            pendingIntent(alarm, PendingIntent.FLAG_NO_CREATE)?.let { token ->
+                alarms.cancel(token)
+                token.cancel()
+            }
+        } catch (error: RuntimeException) {
+            if (error is CancellationException) throw error
+        } finally {
+            scheduled.remove(alarm)
+        }
+    }
+
+    private fun pendingIntent(alarm: FacilityTimerAlarm, flag: Int, recovery: Boolean = false): PendingIntent? =
+        PendingIntent.getBroadcast(context, 0, alarm.intent(context, recovery = recovery), flag or PendingIntent.FLAG_IMMUTABLE)
 
     private fun canNotify(): Boolean =
         (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
