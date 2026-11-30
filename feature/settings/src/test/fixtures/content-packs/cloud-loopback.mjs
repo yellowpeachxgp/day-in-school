@@ -136,7 +136,8 @@ await once(proxy, "listening");
 const trusted = packs[0];
 fs.writeFileSync(path.join(runDir, "publisher-keys.json"), JSON.stringify({ [school]: [trusted.publicDer] }), { mode: 0o600 });
 fs.writeFileSync(path.join(runDir, "receipt.json"), JSON.stringify({
-  cloudApiBaseUrl: "https://" + testTlsHost, proxyAddress: proxy.address().address, proxyPort: proxy.address().port,
+  cloudApiBaseUrl: "https://" + testTlsHost, serverAddress: server.address().address,
+  proxyAddress: proxy.address().address, proxyPort: proxy.address().port,
   schoolId: school, issuer, cloudUserId: viewer.user.id, subject: "synthetic-c19-viewer",
   bearer: viewer.authorization.slice("Bearer ".length),
   trustedPack: trusted.model.packId, untrustedPack: packs[1].model.packId, version: trusted.model.version,
