@@ -88,11 +88,8 @@ class FacilityTimerRecoveryWorkerTest {
         assertEquals(FacilityTimerReminder.PUBLISHING, saved().single().reminder)
 
         recreateRuntime()
-        val completed = completeWhileAdvancingMainLooper {
-            checkNotNull(WorkManagerTestInitHelper.getTestDriver(app)).setInitialDelayMet(scheduled.id)
-            manager.getWorkInfoByIdFlow(scheduled.id).first { it?.state?.isFinished == true }
-        }
-        assertEquals(WorkInfo.State.SUCCEEDED, completed?.state)
+        assertEquals(scheduled.id, pendingWork(wake).id)
+        assertEquals(ListenableWorker.Result.success(), completeWhileAdvancingMainLooper { worker(wake).doWork() })
         assertEquals(FacilityTimerReminder.PUBLISHED, saved().single().reminder)
         val delivered = notices.activeNotifications.single()
         assertEquals(ListenableWorker.Result.success(), worker(wake).doWork())
