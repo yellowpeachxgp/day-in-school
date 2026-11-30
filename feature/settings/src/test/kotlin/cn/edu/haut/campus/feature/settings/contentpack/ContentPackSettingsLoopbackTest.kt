@@ -70,20 +70,37 @@ class ContentPackSettingsLoopbackTest {
         val file = File(requireNotNull(fixture))
         val receipt = JSONObject(file.readText())
         val directory = checkNotNull(file.parentFile)
+        val baseUrl = receipt.getString("cloudApiBaseUrl")
+        check(baseUrl == CLOUD_API_BASE_URL && receipt.getString("proxyAddress") == LOOPBACK_ADDRESS) {
+            "内容包夹具必须使用固定的合成 HTTPS 地址和回环代理"
+        }
+        val proxyPort = receipt.getInt("proxyPort")
+        check(proxyPort in 1..65_535) { "内容包夹具的代理端口无效" }
+        val issuer = receipt.getString("issuer")
+        val subject = receipt.getString("subject")
+        check(issuer == "https://identity.example.invalid" && subject == "synthetic-c19-viewer") {
+            "内容包夹具必须使用合成账号"
+        }
         val trusted = receipt.getString("trustedPack")
         val untrusted = receipt.getString("untrustedPack")
         val version = receipt.getString("version")
-        withLocalCloud(directory, receipt.getInt("proxyPort")) {
+        withLocalCloud(directory, proxyPort) {
             val context = RuntimeEnvironment.getApplication()
             val sessions = AccountSessionCoordinator.getInstance(context)
             val active = runBlocking {
                 withTimeout(15_000) {
-                    sessions.initialize().also { session ->
+                    val initial = sessions.initialize()
+                    val profile = sessions.createOfflineProfile(initial.school, "C19 合成回环")
+                    sessions.switchProfile(profile.id).also { session ->
+                        check(session.school.id.value == receipt.getString("schoolId")) { "内容包夹具学校范围不匹配" }
+                        val services = session.repository.campusServicesRepository
+                        val network = services.getNetworkProxyConfigSnapshot()
+                        services.updateNetworkProxyConfig(network.copy(customCloudApiBaseUrl = baseUrl))
                         session.repository.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
                             XpeachCloudAccountProfile(
                                 cloudUserId = receipt.getString("cloudUserId"),
-                                ssoIssuer = receipt.getString("issuer"),
-                                ssoSubject = receipt.getString("subject"),
+                                ssoIssuer = issuer,
+                                ssoSubject = subject,
                                 displayName = "合成目录读者",
                                 peachBalanceMicropeach = 0,
                                 linkedAtEpochMillis = 1,
@@ -153,7 +170,7 @@ class ContentPackSettingsLoopbackTest {
         }
         val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(roots) }
         val tls = SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }
-        val loopbackProxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", proxyPort))
+        val loopbackProxy = Proxy(Proxy.Type.HTTP, InetSocketAddress(LOOPBACK_ADDRESS, proxyPort))
         ProxySelector.setDefault(object : ProxySelector() {
             override fun select(uri: URI): List<Proxy> = listOf(loopbackProxy)
             override fun connectFailed(uri: URI, address: SocketAddress, error: IOException) = Unit
@@ -177,6 +194,8 @@ class ContentPackSettingsLoopbackTest {
     }
 
     companion object {
+        private const val CLOUD_API_BASE_URL = "https://c19-content-pack.invalid"
+        private const val LOOPBACK_ADDRESS = "127.0.0.1"
         private val keys = ConcurrentHashMap<String, Key>()
     }
 

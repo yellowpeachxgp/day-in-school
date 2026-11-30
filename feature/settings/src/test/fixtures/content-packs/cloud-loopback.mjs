@@ -10,8 +10,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 // 只启动隔离的合成供应端，Node 进程应在无部署变量的环境中启动。
-const [cloudRoot, runDir, testTlsHost] = process.argv.slice(2);
-assert.match(testTlsHost, /^[a-z0-9.-]+$/);
+assert.equal(process.argv.length, 4, "用法：cloud-loopback.mjs <Cloud 源码目录> <受限运行目录>");
+const [cloudRoot, runDir] = process.argv.slice(2);
+const testTlsHost = "c19-content-pack.invalid";
 function fromCloud(...parts) {
   return pathToFileURL(path.join(cloudRoot, ...parts)).href;
 }
@@ -135,7 +136,8 @@ await once(proxy, "listening");
 const trusted = packs[0];
 fs.writeFileSync(path.join(runDir, "publisher-keys.json"), JSON.stringify({ [school]: [trusted.publicDer] }), { mode: 0o600 });
 fs.writeFileSync(path.join(runDir, "receipt.json"), JSON.stringify({
-  proxyPort: proxy.address().port, issuer, cloudUserId: viewer.user.id, subject: "synthetic-c19-viewer",
+  cloudApiBaseUrl: "https://" + testTlsHost, proxyAddress: proxy.address().address, proxyPort: proxy.address().port,
+  schoolId: school, issuer, cloudUserId: viewer.user.id, subject: "synthetic-c19-viewer",
   bearer: viewer.authorization.slice("Bearer ".length),
   trustedPack: trusted.model.packId, untrustedPack: packs[1].model.packId, version: trusted.model.version,
   title: trusted.model.items[0].title
