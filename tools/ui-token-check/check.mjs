@@ -68,6 +68,12 @@ const DECORATIVE_SLOT_PARAMS = new Set([
   "leadingIcon", "trailingIcon", "icon", "navigationIcon", "leadingContent", "trailingContent", "badge"
 ]);
 
+const LOCAL_LAYOUT_CONTAINERS = new Set([
+  "Row", "Column", "Box", "Surface", "Card", "ElevatedCard", "OutlinedCard",
+  "FlowRow", "FlowColumn", "BoxWithConstraints", "ListItem",
+  "XPeachCard", "XPeachGlassCard", "XPeachSectionCard", "XPeachSurfaceCard"
+]);
+
 const INTERACTIVE_MODIFIER_RE = /\.(clickable|combinedClickable|toggleable|triStateToggleable|selectable)\s*(?:\(|\{)/g;
 const MIN_TOUCH_TARGET_DP = 48;
 
@@ -460,7 +466,12 @@ function hasNullContentDescription(argText) {
 }
 
 function hasSemanticsDescription(text) {
-  return /\b(?:semantics\s*\(\s*mergeDescendants\s*=\s*true|clearAndSetSemantics\b|contentDescription\s*=\s*(?!null\b))/.test(text);
+  return /\b(?:semantics\s*\(\s*mergeDescendants\s*=\s*true|clearAndSetSemantics\b|contentDescription\s*=\s*(?=\S)(?!null(?![A-Za-z0-9_])))/.test(text);
+}
+
+function isFunctionBodyBlock(code, blockOpen) {
+  const lookback = code.slice(Math.max(0, blockOpen - 200), blockOpen);
+  return /\bfun\s+[A-Za-z_][A-Za-z0-9_<>,\s?.]*\([^)]*\)\s*(?::\s*[^{=]+)?\s*$/.test(lookback);
 }
 
 function hasTextSiblingInBlock(blockContent, excludeStart, excludeEnd) {
@@ -528,7 +539,8 @@ function scanAccessibility(lex, options, emit) {
     if (!block) continue;
     const owner = findBlockOwnerCall(code, block.open);
     const blockBody = code.slice(block.open + 1, block.close);
-    const hasTextSibling = hasTextSiblingInBlock(blockBody, callStart - (block.open + 1), closeParen + 1 - (block.open + 1));
+    const blockIsFn = isFunctionBodyBlock(code, block.open);
+    const hasTextSibling = !blockIsFn && hasTextSiblingInBlock(blockBody, callStart - (block.open + 1), closeParen + 1 - (block.open + 1));
 
     if (owner.callName && ICON_BUTTON_CONTAINERS.has(owner.callName)) {
       if (!hasTextSibling && !hasSemanticsDescription(owner.callArgs) && !selfSemantics) {
@@ -550,10 +562,12 @@ function scanAccessibility(lex, options, emit) {
     if (owner.paramName && DECORATIVE_SLOT_PARAMS.has(owner.paramName)) continue;
 
     const parentBlock = findEnclosingBlock(code, block.open);
-    if (parentBlock) {
+    if (parentBlock && !isFunctionBodyBlock(code, parentBlock.open)) {
       const parentOwner = findBlockOwnerCall(code, parentBlock.open);
       const parentBody = code.slice(parentBlock.open + 1, parentBlock.close);
-      if (hasTextSiblingInBlock(parentBody, block.open - (parentBlock.open + 1), block.close + 1 - (parentBlock.open + 1))) continue;
+      if (parentOwner.callName && LOCAL_LAYOUT_CONTAINERS.has(parentOwner.callName)) {
+        if (hasTextSiblingInBlock(parentBody, block.open - (parentBlock.open + 1), block.close + 1 - (parentBlock.open + 1))) continue;
+      }
       if (parentOwner.callArgs && hasSemanticsDescription(parentOwner.callArgs)) continue;
       if (parentOwner.callName && LABELED_OR_DECORATIVE_CONTAINERS.has(parentOwner.callName)) continue;
       if (parentOwner.paramName && DECORATIVE_SLOT_PARAMS.has(parentOwner.paramName)) continue;
