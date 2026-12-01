@@ -1,6 +1,9 @@
 package cn.edu.haut.campus.feature.inbox
 
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.inbox.preview.InboxPreviewFixtures
@@ -216,7 +219,6 @@ class InboxScreenRoborazziTest {
             relatedSegment = segments.firstOrNull { it.matchedFieldKey == roomField.key },
             fallbackSourceExcerpt = detail.extractedText
         )
-        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             CampusPreviewHarness(
                 darkTheme = darkTheme,
@@ -230,8 +232,9 @@ class InboxScreenRoborazziTest {
                 )
             }
         }
-        composeRule.mainClock.advanceTimeByFrame()
-        composeRule.onRoot().captureRoboImage()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("inbox_field_editor_dialog").assertIsDisplayed()
+        composeRule.onNode(isDialog()).captureRoboImage()
     }
 
     private companion object {
