@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.DialogProperties
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
@@ -63,6 +65,10 @@ internal fun E2eeSyncConsentDialog(
 
     XPeachAlertDialog(
         onDismissRequest = { if (!dialog.running) actions.closeSyncConsent() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = SpacingTokens.PageHorizontal),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         title = {
             Text(
                 text = stringResource(R.string.settings_backup_consent_title),

@@ -4,7 +4,7 @@
     <string name="settings_backup_title">备份与恢复</string>
     <string name="settings_backup_subtitle">dis-backup/v1 · 端侧口令派生加密</string>
     <string name="settings_backup_badge_encrypted">端侧加密</string>
-    <string name="settings_backup_security_boundary">本地备份不含 AI Key 与敏感凭据，恢复前可预览摘要。凭据、Cookie 与设备授权状态不会进入备份。</string>
+    <string name="settings_backup_security_boundary">本地备份不含 AI Key 与敏感凭据，恢复前可预览摘要。</string>
     <string name="settings_backup_action_export">导出备份</string>
     <string name="settings_backup_action_restore">恢复备份</string>
     <string name="settings_backup_action_export_cd">打开加密备份导出向导</string>

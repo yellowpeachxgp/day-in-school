@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.settings.root.backup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
@@ -20,6 +21,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
@@ -232,7 +234,11 @@ private fun E2eeSyncPanel(
             stringResource(R.string.settings_backup_sync_status_disabled)
         }
 
-        XPeachWell(modifier = Modifier.fillMaxWidth(), containerColor = XPeachTheme.elevatedWellColor) {
+        XPeachWell(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = XPeachTheme.elevatedWellColor,
+            contentPadding = PaddingValues(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Md),
+        ) {
             Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
                 Text(
                     text = statusSummary,
@@ -241,12 +247,16 @@ private fun E2eeSyncPanel(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.testTag("sync-status-text"),
                 )
-                sync.lastRunSummary?.let { summary ->
-                    Text(
-                        text = stringResource(R.string.settings_backup_sync_last_run, summary),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                if (sync.enabled) {
+                    sync.lastRunSummary?.let { summary ->
+                        Text(
+                            text = stringResource(R.string.settings_backup_sync_last_run, summary),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 if (sync.pendingWriteCount > 0) {
                     Text(

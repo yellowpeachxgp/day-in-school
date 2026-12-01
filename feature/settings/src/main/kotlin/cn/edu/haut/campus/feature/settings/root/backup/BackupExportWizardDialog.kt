@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.DialogProperties
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
@@ -72,21 +75,22 @@ internal fun BackupSecurityNoticeWell(modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth().testTag("backup-security-boundary"),
         containerColor = XPeachTheme.elevatedWellColor,
         borderColor = MaterialTheme.colorScheme.outlineVariant,
+        contentPadding = PaddingValues(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Md),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = Icons.Rounded.VerifiedUser,
                 contentDescription = null,
                 tint = XPeachTheme.readablePrimary,
-                modifier = Modifier.size(SizeTokens.IconLg),
+                modifier = Modifier.size(SizeTokens.IconMd),
             )
             Text(
                 text = stringResource(R.string.settings_backup_security_boundary),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
@@ -193,6 +197,10 @@ internal fun ExportWizardDialog(
 
     XPeachAlertDialog(
         onDismissRequest = { if (!wizard.running) actions.closeExportWizard() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = SpacingTokens.PageHorizontal),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         title = {
             Text(
                 text = stringResource(R.string.settings_backup_export_dialog_title),

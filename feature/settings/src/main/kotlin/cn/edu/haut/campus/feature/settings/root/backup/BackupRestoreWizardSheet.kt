@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.DialogProperties
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
@@ -112,6 +113,10 @@ internal fun RestoreWizardDialog(
 
     XPeachAlertDialog(
         onDismissRequest = { if (!wizard.running) actions.closeRestoreWizard() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = SpacingTokens.PageHorizontal),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         title = {
             Text(
                 text = stringResource(R.string.settings_backup_restore_dialog_title),
