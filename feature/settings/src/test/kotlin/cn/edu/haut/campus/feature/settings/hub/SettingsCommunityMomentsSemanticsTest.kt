@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
@@ -39,10 +40,9 @@ import org.robolectric.annotation.Config
 
 /**
  * N-02d 无障碍语义、48dp 触控区、10 态 CampusStateContainer 与 D2 边界测试。
- * 使用整数倍密度 xhdpi（w412dp-h892dp）避免 Robolectric 440dpi（2.75x）下原生 Dialog 1px 取整抖动。
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w412dp-h892dp-xhdpi")
+@Config(sdk = [36])
 class SettingsCommunityMomentsSemanticsTest {
 
     @get:Rule
@@ -131,7 +131,7 @@ class SettingsCommunityMomentsSemanticsTest {
         }
 
         composeRule.onNodeWithText("校医院药品价格公示目录").assertIsDisplayed()
-        composeRule.onNodeWithText("未核验").assertIsDisplayed()
+        composeRule.onNodeWithText("未核验").performScrollTo().assertIsDisplayed()
         val closeButton = composeRule.onNodeWithText("关闭")
         closeButton.assertHeightIsAtLeast(48.dp)
         closeButton.performClick()
