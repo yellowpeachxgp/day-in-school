@@ -146,18 +146,27 @@ class WeekAppWidgetProvider : AppWidgetProvider() {
                     R.id.layout_wk_rows, RemoteViews.MARGIN_TOP,
                     8f, TypedValue.COMPLEX_UNIT_DIP
                 )
-                views.setTextViewTextSize(R.id.tv_wk_header, TypedValue.COMPLEX_UNIT_SP, 13f)
-                views.setTextViewTextSize(R.id.tv_wk_sub, TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                val rowLabelPx = WidgetDisplayStyle.xmlTextSizePx(context, 11f)
+                val rowBadgePx = WidgetDisplayStyle.xmlTextSizePx(context, 10f)
+                val rowMarginTopPx = WidgetDisplayStyle.xmlDimensionPx(context, 3.5f)
+                views.setTextViewTextSize(
+                    R.id.tv_wk_header, TypedValue.COMPLEX_UNIT_PX,
+                    WidgetDisplayStyle.xmlTextSizePx(context, 13f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_wk_sub, TypedValue.COMPLEX_UNIT_PX,
+                    WidgetDisplayStyle.xmlTextSizePx(context, 10.5f)
+                )
                 for ((idx, spec) in rowSpecs.withIndex()) {
                     views.setViewPadding(spec.rowContainerId, rowH, 0, rowH, 0)
                     views.setViewLayoutWidth(spec.labelViewId, 40f, TypedValue.COMPLEX_UNIT_DIP)
-                    views.setTextViewTextSize(spec.labelViewId, TypedValue.COMPLEX_UNIT_SP, 11f)
-                    views.setTextViewTextSize(spec.summaryViewId, TypedValue.COMPLEX_UNIT_SP, 11f)
-                    views.setTextViewTextSize(spec.badgeViewId, TypedValue.COMPLEX_UNIT_SP, 10f)
+                    views.setTextViewTextSize(spec.labelViewId, TypedValue.COMPLEX_UNIT_PX, rowLabelPx)
+                    views.setTextViewTextSize(spec.summaryViewId, TypedValue.COMPLEX_UNIT_PX, rowLabelPx)
+                    views.setTextViewTextSize(spec.badgeViewId, TypedValue.COMPLEX_UNIT_PX, rowBadgePx)
                     if (idx > 0) {
                         views.setViewLayoutMargin(
                             spec.rowContainerId, RemoteViews.MARGIN_TOP,
-                            (3.5f * density).roundToInt().toFloat(), TypedValue.COMPLEX_UNIT_PX
+                            rowMarginTopPx, TypedValue.COMPLEX_UNIT_PX
                         )
                     }
                 }

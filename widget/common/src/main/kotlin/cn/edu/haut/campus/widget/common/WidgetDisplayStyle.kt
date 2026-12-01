@@ -2,9 +2,11 @@ package cn.edu.haut.campus.widget.common
 
 import android.content.Context
 import android.content.res.Configuration
+import android.util.TypedValue
 import androidx.annotation.ColorRes
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import kotlin.math.roundToInt
 
 /**
  * 桌面小组件纯展示辅助：深色模式对比度保护、大字号判定与无障碍朗读文本清洗。
@@ -33,6 +35,30 @@ object WidgetDisplayStyle {
         if (baseSp * fontScale <= maxRenderedDp) return baseSp
         return maxRenderedDp / fontScale
     }
+
+    /**
+     * 按 XML `TypedArray.getDimensionPixelSize` 的整像素四舍五入语义换算 `sp` 字号，
+     * 供常规态 `RemoteViews.setTextViewTextSize(..., COMPLEX_UNIT_PX, ...)` 对称恢复时
+     * 与 XML 首次膨胀像素 100% 一致（避免 `.5sp` 在 mdpi 等密度下产生 0.5px 偏差）。
+     */
+    fun xmlTextSizePx(context: Context, baseSp: Float): Float =
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            baseSp,
+            context.resources.displayMetrics
+        ).roundToInt().toFloat()
+
+    /**
+     * 按 XML `TypedArray.getDimensionPixelSize` 的整像素四舍五入语义换算 `dp` 尺寸，
+     * 供 `RemoteViews.setViewLayoutMargin(..., COMPLEX_UNIT_PX)` 恢复小数 `dp` 边距时
+     * 与 XML `MarginLayoutParams` 首次膨胀像素一致（避免 `COMPLEX_UNIT_DIP` 截断少 1px）。
+     */
+    fun xmlDimensionPx(context: Context, dp: Float): Float =
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            dp,
+            context.resources.displayMetrics
+        ).roundToInt().toFloat()
 
     /**
      * 浅色模式保持原有主题强调色；深色模式下避免深蓝主题色直接叠加在深色卡片/胶囊背景上

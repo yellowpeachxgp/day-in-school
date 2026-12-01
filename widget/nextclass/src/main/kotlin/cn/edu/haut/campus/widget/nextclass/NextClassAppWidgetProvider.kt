@@ -168,13 +168,28 @@ class NextClassAppWidgetProvider : AppWidgetProvider() {
                 )
                 views.setViewLayoutMargin(
                     R.id.tv_time_range, RemoteViews.MARGIN_TOP,
-                    (3.5f * density).roundToInt().toFloat(), TypedValue.COMPLEX_UNIT_PX
+                    WidgetDisplayStyle.xmlDimensionPx(context, 3.5f), TypedValue.COMPLEX_UNIT_PX
                 )
-                views.setTextViewTextSize(R.id.tv_status_badge, TypedValue.COMPLEX_UNIT_SP, 11f)
-                views.setTextViewTextSize(R.id.chronometer_countdown, TypedValue.COMPLEX_UNIT_SP, 11f)
-                views.setTextViewTextSize(R.id.tv_course_name, TypedValue.COMPLEX_UNIT_SP, 15f)
-                views.setTextViewTextSize(R.id.tv_time_range, TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                views.setTextViewTextSize(R.id.tv_room_and_teacher, TypedValue.COMPLEX_UNIT_SP, 12f)
+                views.setTextViewTextSize(
+                    R.id.tv_status_badge, TypedValue.COMPLEX_UNIT_PX,
+                    WidgetDisplayStyle.xmlTextSizePx(context, 11f)
+                )
+                views.setTextViewTextSize(
+                    R.id.chronometer_countdown, TypedValue.COMPLEX_UNIT_PX,
+                    WidgetDisplayStyle.xmlTextSizePx(context, 11f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_course_name, TypedValue.COMPLEX_UNIT_PX,
+                    WidgetDisplayStyle.xmlTextSizePx(context, 15f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_time_range, TypedValue.COMPLEX_UNIT_PX,
+                    WidgetDisplayStyle.xmlTextSizePx(context, 11.5f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_room_and_teacher, TypedValue.COMPLEX_UNIT_PX,
+                    WidgetDisplayStyle.xmlTextSizePx(context, 12f)
+                )
                 views.setInt(R.id.tv_course_name, "setMaxLines", 2)
                 views.setViewVisibility(R.id.tv_week_tag, View.VISIBLE)
                 views.setViewVisibility(R.id.tv_teacher_tag, View.VISIBLE)

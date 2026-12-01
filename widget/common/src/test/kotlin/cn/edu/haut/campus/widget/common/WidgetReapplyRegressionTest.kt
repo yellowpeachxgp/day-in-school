@@ -7,8 +7,10 @@ import android.os.Bundle
 import android.os.Looper
 import android.util.SizeF
 import android.util.TypedValue
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.TextView
 import cn.edu.haut.campus.widget.nextclass.NextClassAppWidgetProvider
 import cn.edu.haut.campus.widget.nextclass.R as NextClassR
@@ -90,11 +92,11 @@ class WidgetReapplyRegressionTest {
         assertPaddingDp(root.findViewById(NextClassR.id.layout_course_well), 11, 8, 11, 8)
         assertTopMarginDp(root.findViewById(NextClassR.id.layout_course_well), 8f)
         assertTopMarginDp(root.findViewById(NextClassR.id.tv_time_range), 3.5f)
-        assertTextSizeSp(root.findViewById(NextClassR.id.tv_status_badge), 11f)
-        assertTextSizeSp(root.findViewById(NextClassR.id.chronometer_countdown), 11f)
-        assertTextSizeSp(root.findViewById(NextClassR.id.tv_course_name), 15f)
-        assertTextSizeSp(root.findViewById(NextClassR.id.tv_time_range), 11.5f)
-        assertTextSizeSp(root.findViewById(NextClassR.id.tv_room_and_teacher), 12f)
+        assertXmlTextSizeSp(root.findViewById(NextClassR.id.tv_status_badge), 11f)
+        assertXmlTextSizeSp(root.findViewById(NextClassR.id.chronometer_countdown), 11f)
+        assertXmlTextSizeSp(root.findViewById(NextClassR.id.tv_course_name), 15f)
+        assertXmlTextSizeSp(root.findViewById(NextClassR.id.tv_time_range), 11.5f)
+        assertXmlTextSizeSp(root.findViewById(NextClassR.id.tv_room_and_teacher), 12f)
         assertEquals(2, root.findViewById<TextView>(NextClassR.id.tv_course_name).maxLines)
         assertEquals(View.VISIBLE, root.findViewById<View>(NextClassR.id.tv_week_tag).visibility)
         assertEquals(View.VISIBLE, root.findViewById<View>(NextClassR.id.tv_teacher_tag).visibility)
@@ -179,12 +181,12 @@ class WidgetReapplyRegressionTest {
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 4.5f, context.resources.displayMetrics).toInt()
         )
         assertTopMarginDp(root.findViewById(TodayR.id.layout_today_body), 8f)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_today_header), 12.5f)
-        assertTextSizeSp(root.findViewById(TodayR.id.chronometer_today), 11f)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_status), 10f)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_time), 10.5f)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_title), 14.5f)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_meta), 11.5f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_today_header), 12.5f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.chronometer_today), 11f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_focus_status), 10f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_focus_time), 10.5f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_focus_title), 14.5f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_focus_meta), 11.5f)
     }
 
     @Test
@@ -201,12 +203,12 @@ class WidgetReapplyRegressionTest {
         assertPaddingDp(root, 8, 4, 8, 4)
         assertPaddingDp(root.findViewById(TodayR.id.layout_focus_card), 8, 8, 8, 0)
         assertPaddingPx(root.findViewById(TodayR.id.tv_focus_meta), 0, dpToPx(3.5f), 0, 0)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_today_header), 12.5f)
-        assertTextSizeSp(root.findViewById(TodayR.id.chronometer_today), 11f)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_status), 10f)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_time), 10.5f)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_title), 14.5f)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_meta), 11.5f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_today_header), 12.5f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.chronometer_today), 11f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_focus_status), 10f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_focus_time), 10.5f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_focus_title), 14.5f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_focus_meta), 11.5f)
     }
 
     @Test
@@ -236,11 +238,11 @@ class WidgetReapplyRegressionTest {
         assertTopMarginDp(root.findViewById(TodayR.id.layout_parcel_body), 8f)
         assertTopMarginDp(root.findViewById(TodayR.id.tv_parcel_code_main), 3f)
         assertTopMarginDp(root.findViewById(TodayR.id.tv_parcel_meta_main), 3f)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_parcel_header), 12.5f)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_parcel_count_badge), 11f)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_parcel_station), 10.5f)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_parcel_code_main), 19f)
-        assertTextSizeSp(root.findViewById(TodayR.id.tv_parcel_meta_main), 11f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_parcel_header), 12.5f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_parcel_count_badge), 11f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_parcel_station), 10.5f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_parcel_code_main), 19f)
+        assertXmlTextSizeSp(root.findViewById(TodayR.id.tv_parcel_meta_main), 11f)
     }
 
     @Test
@@ -271,15 +273,15 @@ class WidgetReapplyRegressionTest {
         assertPaddingDp(root, 13, 13, 13, 13)
         assertTopMarginDp(root.findViewById(TimelineR.id.layout_tl_slots), 8f)
         assertTopMarginDp(root.findViewById(TimelineR.id.tv_tl_footer), 6.5f)
-        assertTextSizeSp(root.findViewById(TimelineR.id.tv_tl_title), 13f)
-        assertTextSizeSp(root.findViewById(TimelineR.id.tv_tl_now_indicator), 10.5f)
-        assertTextSizeSp(root.findViewById(TimelineR.id.tv_tl_footer), 11f)
+        assertXmlTextSizeSp(root.findViewById(TimelineR.id.tv_tl_title), 13f)
+        assertXmlTextSizeSp(root.findViewById(TimelineR.id.tv_tl_now_indicator), 10.5f)
+        assertXmlTextSizeSp(root.findViewById(TimelineR.id.tv_tl_footer), 11f)
         for ((containerId, timeId, titleAndRoom) in slots) {
             assertPaddingDp(root.findViewById(containerId), 11, 0, 11, 0)
             assertEquals(dpToPx(76f), root.findViewById<View>(timeId).layoutParams.width)
-            assertTextSizeSp(root.findViewById(timeId), 11f)
-            assertTextSizeSp(root.findViewById(titleAndRoom.first), 13f)
-            assertTextSizeSp(root.findViewById(titleAndRoom.second), 11f)
+            assertXmlTextSizeSp(root.findViewById(timeId), 11f)
+            assertXmlTextSizeSp(root.findViewById(titleAndRoom.first), 13f)
+            assertXmlTextSizeSp(root.findViewById(titleAndRoom.second), 11f)
         }
     }
 
@@ -324,15 +326,15 @@ class WidgetReapplyRegressionTest {
 
         assertPaddingDp(root, 13, 13, 13, 13)
         assertTopMarginDp(root.findViewById(WeekR.id.layout_wk_rows), 8f)
-        assertTextSizeSp(root.findViewById(WeekR.id.tv_wk_header), 13f)
-        assertTextSizeSp(root.findViewById(WeekR.id.tv_wk_sub), 10.5f)
+        assertXmlTextSizeSp(root.findViewById(WeekR.id.tv_wk_header), 13f)
+        assertXmlTextSizeSp(root.findViewById(WeekR.id.tv_wk_sub), 10.5f)
         for ((idx, row) in rows.withIndex()) {
             val (containerId, labelId, dayAndBadge) = row
             assertPaddingDp(root.findViewById(containerId), 10, 0, 10, 0)
             assertEquals(dpToPx(40f), root.findViewById<View>(labelId).layoutParams.width)
-            assertTextSizeSp(root.findViewById(labelId), 11f)
-            assertTextSizeSp(root.findViewById(dayAndBadge.first), 11f)
-            assertTextSizeSp(root.findViewById(dayAndBadge.second), 10f)
+            assertXmlTextSizeSp(root.findViewById(labelId), 11f)
+            assertXmlTextSizeSp(root.findViewById(dayAndBadge.first), 11f)
+            assertXmlTextSizeSp(root.findViewById(dayAndBadge.second), 10f)
             if (idx > 0) {
                 assertTopMarginDp(root.findViewById(containerId), 3.5f)
             }
@@ -356,7 +358,57 @@ class WidgetReapplyRegressionTest {
         }
 
         assertPaddingDp(root, 14, 14, 14, 14)
-        assertTextSizeSp(root.findViewById(R.id.tv_widget_switching_message), 15f)
+        assertXmlTextSizeSp(root.findViewById(R.id.tv_widget_switching_message), 15f)
+    }
+
+    @Test
+    fun xmlTextSizePxAndDimensionPx_matchNativeXmlInflation() {
+        host.applyFontScale(1.0f)
+        val inflater = LayoutInflater.from(context)
+        val parent = FrameLayout(context)
+
+        val todayXml = inflater.inflate(TodayR.layout.widget_today_4x2, parent, false)
+        assertEquals(
+            todayXml.findViewById<TextView>(TodayR.id.tv_today_header).textSize,
+            WidgetDisplayStyle.xmlTextSizePx(context, 12.5f),
+            0.01f
+        )
+        assertEquals(
+            todayXml.findViewById<TextView>(TodayR.id.tv_focus_title).textSize,
+            WidgetDisplayStyle.xmlTextSizePx(context, 14.5f),
+            0.01f
+        )
+        assertEquals(
+            todayXml.findViewById<TextView>(TodayR.id.tv_focus_meta).textSize,
+            WidgetDisplayStyle.xmlTextSizePx(context, 11.5f),
+            0.01f
+        )
+
+        val nextClassXml = inflater.inflate(NextClassR.layout.widget_next_class_2x2, parent, false)
+        val nextClassTimeRange = nextClassXml.findViewById<TextView>(NextClassR.id.tv_time_range)
+        assertEquals(
+            nextClassTimeRange.textSize,
+            WidgetDisplayStyle.xmlTextSizePx(context, 11.5f),
+            0.01f
+        )
+        assertEquals(
+            (nextClassTimeRange.layoutParams as ViewGroup.MarginLayoutParams).topMargin,
+            WidgetDisplayStyle.xmlDimensionPx(context, 3.5f).toInt()
+        )
+
+        val timelineXml = inflater.inflate(TimelineR.layout.widget_timeline_4x4, parent, false)
+        val timelineFooter = timelineXml.findViewById<TextView>(TimelineR.id.tv_tl_footer)
+        assertEquals(
+            (timelineFooter.layoutParams as ViewGroup.MarginLayoutParams).topMargin,
+            WidgetDisplayStyle.xmlDimensionPx(context, 6.5f).toInt()
+        )
+
+        val weekXml = inflater.inflate(WeekR.layout.widget_week_4x4, parent, false)
+        val weekRow2 = weekXml.findViewById<View>(WeekR.id.layout_wk_row_2)
+        assertEquals(
+            (weekRow2.layoutParams as ViewGroup.MarginLayoutParams).topMargin,
+            WidgetDisplayStyle.xmlDimensionPx(context, 3.5f).toInt()
+        )
     }
 
     private fun reapplyWidget(
@@ -438,5 +490,10 @@ class WidgetReapplyRegressionTest {
             context.resources.displayMetrics
         )
         assertEquals("textSize(px) 不匹配", expectedPx, view.textSize, 0.01f)
+    }
+
+    private fun assertXmlTextSizeSp(view: TextView, expectedSp: Float) {
+        val expectedPx = WidgetDisplayStyle.xmlTextSizePx(context, expectedSp)
+        assertEquals("常规态 textSize(px) 应与 XML 默认像素一致", expectedPx, view.textSize, 0.01f)
     }
 }

@@ -295,8 +295,8 @@ object WidgetRefreshCoordinator {
             views.setViewPadding(R.id.widget_switching_root, padPx, padPx, padPx, padPx)
             views.setTextViewTextSize(
                 R.id.tv_widget_switching_message,
-                TypedValue.COMPLEX_UNIT_SP,
-                15f
+                TypedValue.COMPLEX_UNIT_PX,
+                WidgetDisplayStyle.xmlTextSizePx(context, 15f)
             )
         }
         val launchIntent = createMainActivityLaunchIntent(context)

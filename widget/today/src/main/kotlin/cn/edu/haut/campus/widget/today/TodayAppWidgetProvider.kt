@@ -176,12 +176,30 @@ class TodayAppWidgetProvider : AppWidgetProvider() {
             }
             if (!largeFont) {
                 views.setViewPadding(R.id.tv_focus_meta, 0, (3.5f * density).roundToInt(), 0, 0)
-                views.setTextViewTextSize(R.id.tv_today_header, TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                views.setTextViewTextSize(R.id.chronometer_today, TypedValue.COMPLEX_UNIT_SP, 11f)
-                views.setTextViewTextSize(R.id.tv_focus_status, TypedValue.COMPLEX_UNIT_SP, 10f)
-                views.setTextViewTextSize(R.id.tv_focus_time, TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                views.setTextViewTextSize(R.id.tv_focus_title, TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                views.setTextViewTextSize(R.id.tv_focus_meta, TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                views.setTextViewTextSize(
+                    R.id.tv_today_header, TypedValue.COMPLEX_UNIT_PX,
+                    WidgetDisplayStyle.xmlTextSizePx(context, 12.5f)
+                )
+                views.setTextViewTextSize(
+                    R.id.chronometer_today, TypedValue.COMPLEX_UNIT_PX,
+                    WidgetDisplayStyle.xmlTextSizePx(context, 11f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_focus_status, TypedValue.COMPLEX_UNIT_PX,
+                    WidgetDisplayStyle.xmlTextSizePx(context, 10f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_focus_time, TypedValue.COMPLEX_UNIT_PX,
+                    WidgetDisplayStyle.xmlTextSizePx(context, 10.5f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_focus_title, TypedValue.COMPLEX_UNIT_PX,
+                    WidgetDisplayStyle.xmlTextSizePx(context, 14.5f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_focus_meta, TypedValue.COMPLEX_UNIT_PX,
+                    WidgetDisplayStyle.xmlTextSizePx(context, 11.5f)
+                )
             }
             views.setInt(R.id.tv_focus_title, "setMaxLines", if (short || largeFont) 1 else 2)
             views.setViewLayoutMargin(

@@ -146,17 +146,23 @@ class TimelineAppWidgetProvider : AppWidgetProvider() {
                 )
                 views.setViewLayoutMargin(
                     R.id.tv_tl_footer, RemoteViews.MARGIN_TOP,
-                    (6.5f * density).roundToInt().toFloat(), TypedValue.COMPLEX_UNIT_PX
+                    WidgetDisplayStyle.xmlDimensionPx(context, 6.5f), TypedValue.COMPLEX_UNIT_PX
                 )
-                views.setTextViewTextSize(R.id.tv_tl_title, TypedValue.COMPLEX_UNIT_SP, 13f)
-                views.setTextViewTextSize(R.id.tv_tl_now_indicator, TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                views.setTextViewTextSize(R.id.tv_tl_footer, TypedValue.COMPLEX_UNIT_SP, 11f)
+                val timePx = WidgetDisplayStyle.xmlTextSizePx(context, 11f)
+                val titlePx = WidgetDisplayStyle.xmlTextSizePx(context, 13f)
+                val roomPx = WidgetDisplayStyle.xmlTextSizePx(context, 11f)
+                views.setTextViewTextSize(R.id.tv_tl_title, TypedValue.COMPLEX_UNIT_PX, titlePx)
+                views.setTextViewTextSize(
+                    R.id.tv_tl_now_indicator, TypedValue.COMPLEX_UNIT_PX,
+                    WidgetDisplayStyle.xmlTextSizePx(context, 10.5f)
+                )
+                views.setTextViewTextSize(R.id.tv_tl_footer, TypedValue.COMPLEX_UNIT_PX, timePx)
                 for (grp in slotGroups) {
                     views.setViewPadding(grp.containerId, slotH, 0, slotH, 0)
                     views.setViewLayoutWidth(grp.timeId, 76f, TypedValue.COMPLEX_UNIT_DIP)
-                    views.setTextViewTextSize(grp.timeId, TypedValue.COMPLEX_UNIT_SP, 11f)
-                    views.setTextViewTextSize(grp.titleId, TypedValue.COMPLEX_UNIT_SP, 13f)
-                    views.setTextViewTextSize(grp.roomId, TypedValue.COMPLEX_UNIT_SP, 11f)
+                    views.setTextViewTextSize(grp.timeId, TypedValue.COMPLEX_UNIT_PX, timePx)
+                    views.setTextViewTextSize(grp.titleId, TypedValue.COMPLEX_UNIT_PX, titlePx)
+                    views.setTextViewTextSize(grp.roomId, TypedValue.COMPLEX_UNIT_PX, roomPx)
                 }
             }
 
