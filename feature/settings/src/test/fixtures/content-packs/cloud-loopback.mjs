@@ -10,8 +10,12 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 // 只启动隔离的合成供应端，Node 进程应在无部署变量的环境中启动。
-const [cloudRoot, runDir, testTlsHost] = process.argv.slice(2);
-assert.match(testTlsHost, /^[a-z0-9.-]+$/);
+assert.equal(process.argv.length, 4, "用法：cloud-loopback.mjs <Cloud 源码目录> <受限运行目录>");
+const [cloudRoot, runDir] = process.argv.slice(2);
+const cloudApiBaseUrl = fs.readFileSync(path.join(runDir, "android-cloud-origin"), "utf8").trim();
+const originMatch = /^https:\/\/([a-z0-9][a-z0-9.-]+)\/?$/.exec(cloudApiBaseUrl);
+assert(originMatch !== null, "私有运行目录缺少有效的默认 Cloud HTTPS 地址");
+const testTlsHost = originMatch[1];
 function fromCloud(...parts) {
   return pathToFileURL(path.join(cloudRoot, ...parts)).href;
 }
@@ -90,9 +94,13 @@ for (const { label, bytes, model, signature } of packs) {
 
 const certificate = path.join(runDir, "tls-cert.pem");
 const privateFile = path.join(runDir, "tls-local.pem");
-execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1",
-  "-subj", "/CN=" + testTlsHost, "-addext", "subjectAltName=DNS:" + testTlsHost, "-keyout", privateFile, "-out", certificate],
-{ stdio: "ignore" });
+try {
+  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1",
+    "-subj", "/CN=" + testTlsHost, "-addext", "subjectAltName=DNS:" + testTlsHost, "-keyout", privateFile, "-out", certificate],
+  { stdio: "ignore" });
+} catch {
+  throw new Error("合成供应端生成临时证书失败");
+}
 const serve = app.createHttpServer().listeners("request")[0];
 const loopback = "127.0.0.1";
 const root = "/api/v1/content-packs";
@@ -135,7 +143,9 @@ await once(proxy, "listening");
 const trusted = packs[0];
 fs.writeFileSync(path.join(runDir, "publisher-keys.json"), JSON.stringify({ [school]: [trusted.publicDer] }), { mode: 0o600 });
 fs.writeFileSync(path.join(runDir, "receipt.json"), JSON.stringify({
-  proxyPort: proxy.address().port, issuer, cloudUserId: viewer.user.id, subject: "synthetic-c19-viewer",
+  cloudApiBaseUrl, serverAddress: server.address().address,
+  proxyAddress: proxy.address().address, proxyPort: proxy.address().port,
+  schoolId: school, issuer, cloudUserId: viewer.user.id, subject: "synthetic-c19-viewer",
   bearer: viewer.authorization.slice("Bearer ".length),
   trustedPack: trusted.model.packId, untrustedPack: packs[1].model.packId, version: trusted.model.version,
   title: trusted.model.items[0].title
