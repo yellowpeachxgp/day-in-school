@@ -87,13 +87,13 @@ class GradesAccessibilitySemanticsTest {
         listOf(1f, 2f).forEach { scale ->
             fontScale = scale
             composeRule.waitForIdle()
-            val badgeBounds = composeRule.onNodeWithTag("grades_gpa_provenance_badge")
+            composeRule.onNodeWithTag("grades_gpa_primary_value")
                 .performScrollTo()
                 .assertIsDisplayed()
+            // 同一滚动帧下读取两个兄弟节点坐标，避免两次 performScrollTo 导致坐标系偏移
+            val badgeBounds = composeRule.onNodeWithTag("grades_gpa_provenance_badge")
                 .getUnclippedBoundsInRoot()
             val primaryBounds = composeRule.onNodeWithTag("grades_gpa_primary_value")
-                .performScrollTo()
-                .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
 
             val overlaps = badgeBounds.left < primaryBounds.right &&
@@ -103,6 +103,10 @@ class GradesAccessibilitySemanticsTest {
             assertTrue(
                 "ProvenanceBadge must not overlap primary GPA value at fontScale=$scale: badge=$badgeBounds primary=$primaryBounds",
                 !overlaps
+            )
+            assertTrue(
+                "ProvenanceBadge should sit strictly above primary GPA value at fontScale=$scale: badge=$badgeBounds primary=$primaryBounds",
+                badgeBounds.bottom <= primaryBounds.top
             )
         }
     }
@@ -162,11 +166,13 @@ class GradesAccessibilitySemanticsTest {
 
         fontScale = 2f
         composeRule.waitForIdle()
-        val seat200 = composeRule.onNodeWithTag("grades_bento_library_seats")
+        composeRule.onNodeWithTag("grades_bento_library_catalog")
             .performScrollTo()
+            .assertIsDisplayed()
+        // 同一滚动帧下比较两个 Bento 卡片坐标
+        val seat200 = composeRule.onNodeWithTag("grades_bento_library_seats")
             .getUnclippedBoundsInRoot()
         val catalog200 = composeRule.onNodeWithTag("grades_bento_library_catalog")
-            .performScrollTo()
             .getUnclippedBoundsInRoot()
         assertTrue(
             "At 200% fontScale, Bento grid must degrade to single column vertical stack: seat=$seat200 catalog=$catalog200",

@@ -179,11 +179,13 @@ class MapOutdoorAccessibilitySemanticsTest {
         }
 
         composeRule.waitForIdle()
-        val elec100 = composeRule.onNodeWithTag("map_bento_electricity")
+        composeRule.onNodeWithTag("map_bento_electricity")
             .performScrollTo()
+            .assertIsDisplayed()
+        // 同一滚动帧下比较双列 Bento 坐标
+        val elec100 = composeRule.onNodeWithTag("map_bento_electricity")
             .getUnclippedBoundsInRoot()
         val empty100 = composeRule.onNodeWithTag("map_bento_empty_classrooms")
-            .performScrollTo()
             .getUnclippedBoundsInRoot()
         assertTrue(
             "At 100% fontScale, map Bento cards should sit side-by-side",
@@ -197,11 +199,13 @@ class MapOutdoorAccessibilitySemanticsTest {
 
         fontScale = 2f
         composeRule.waitForIdle()
-        val elec200 = composeRule.onNodeWithTag("map_bento_electricity")
+        composeRule.onNodeWithTag("map_bento_empty_classrooms")
             .performScrollTo()
+            .assertIsDisplayed()
+        // 同一滚动帧下比较单列降级后的 Bento 坐标
+        val elec200 = composeRule.onNodeWithTag("map_bento_electricity")
             .getUnclippedBoundsInRoot()
         val empty200 = composeRule.onNodeWithTag("map_bento_empty_classrooms")
-            .performScrollTo()
             .getUnclippedBoundsInRoot()
         assertTrue(
             "At 200% fontScale, map Bento cards must stack vertically: elec=$elec200 empty=$empty200",
