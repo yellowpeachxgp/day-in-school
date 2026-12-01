@@ -1,6 +1,6 @@
 package cn.edu.haut.campus.feature.teamtime
 
-import androidx.compose.material3.MaterialTheme
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -71,7 +71,7 @@ class TeamTimeConfirmedConflictTest {
         val cloud = PollFixture()
         val selected = mutableStateOf(cloud.organizer)
         compose.setContent {
-            MaterialTheme {
+            CampusPreviewHarness(reduceMotion = true) {
                 val person = selected.value
                 val sessionKey = teamTimeSessionKey(person.scope.profileId.value, 1L)
                 key(sessionKey) {

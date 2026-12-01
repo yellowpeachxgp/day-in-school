@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.facility.FacilityTimerKind
 import cn.edu.haut.campus.feature.facilityradar.FacilityReminderAvailability
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityMetricStatusUi
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarDetailUi
@@ -15,6 +17,7 @@ import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarStatus
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiState
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarViewMode
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityReportUi
+import cn.edu.haut.campus.feature.facilityradar.state.FacilityTimerDraft
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityTimerUi
 import cn.edu.haut.campus.feature.facilityradar.ui.FacilityRadarScreen
 
@@ -157,6 +160,59 @@ object FacilityRadarPreviewFixtures {
     )
 
     fun stateFor(status: FacilityRadarStatus): FacilityRadarUiState = states.getValue(status)
+
+    /** 阶段 N 增量夹具：MAP 示意雷达图视图（选中分歧态自习空间以同屏展示雷达点与分歧详情）。 */
+    val mapModeContent: FacilityRadarUiState = content.copy(
+        viewMode = FacilityRadarViewMode.MAP,
+        selectedPlaceRef = studyRoom.placeRef,
+        detail = FacilityRadarDetailUi(
+            placeRef = studyRoom.placeRef,
+            subscriptionId = null,
+            subscriptionLabel = "未订阅",
+            reports = sampleReports,
+        ),
+    )
+
+    /** 阶段 N 增量夹具：分歧态并列展示详情（突出 ProvenanceBadge 与多方观测分歧）。 */
+    val contestedDetailContent: FacilityRadarUiState = content.copy(
+        viewMode = FacilityRadarViewMode.LIST,
+        selectedPlaceRef = studyRoom.placeRef,
+        detail = FacilityRadarDetailUi(
+            placeRef = studyRoom.placeRef,
+            subscriptionId = null,
+            subscriptionLabel = "未订阅",
+            reports = sampleReports,
+        ),
+    )
+
+    /** 阶段 N 增量夹具：手动计时设置弹窗态。 */
+    val timerDraftState: FacilityRadarUiState = content.copy(
+        timerDraft = FacilityTimerDraft(
+            timerId = null,
+            placeRef = washer.placeRef,
+            facilityName = washer.name,
+            kind = FacilityTimerKind.WASHING,
+            minutes = "45",
+        ),
+    )
+
+    /** UCR-003 旧版云端 404 Route-not-found / 501 优雅降级整屏态（纯中文诚实提示）。 */
+    val cloudUnsupportedState: FacilityRadarUiState = content.copy(
+        status = FacilityRadarStatus.UNSUPPORTED,
+        availableTypes = emptyList(),
+        availableCapabilities = emptyList(),
+        entries = emptyList(),
+        selectedPlaceRef = null,
+        detail = null,
+        timers = emptyList(),
+        errorMessage = "设施状态能力未开启",
+    )
+
+    /** UCR-003 旧版云端降级但本地目录可用的兼容态（顶部 Unsupported 横幅 + 本地目录与手动计时可用）。 */
+    val cloudUnsupportedCatalogOnlyState: FacilityRadarUiState = content.copy(
+        status = FacilityRadarStatus.UNSUPPORTED,
+        errorMessage = "设施状态能力未开启；本地目录与本机手动计时仍可使用",
+    )
 }
 
 @Composable
@@ -190,4 +246,50 @@ private fun FacilityRadarEmptyPreview() {
 @Composable
 private fun FacilityRadarNeedsLoginPreview() {
     FacilityRadarPreviewHarness(FacilityRadarPreviewFixtures.stateFor(FacilityRadarStatus.NEEDS_LOGIN))
+}
+
+@Composable
+internal fun FacilityRadarStageNPreviewHarness(
+    state: FacilityRadarUiState,
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f,
+    reduceMotion: Boolean = true,
+) {
+    CampusPreviewHarness(
+        darkTheme = darkTheme,
+        fontScale = fontScale,
+        reduceMotion = reduceMotion,
+    ) {
+        FacilityRadarScreen(state = state, onAction = {})
+    }
+}
+
+@Preview(name = "设施雷达 Content 深色", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun FacilityRadarContentDarkPreview() {
+    FacilityRadarStageNPreviewHarness(FacilityRadarPreviewFixtures.stateFor(FacilityRadarStatus.CONTENT), darkTheme = true)
+}
+
+@Preview(name = "设施雷达 Content 200% 字号", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun FacilityRadarContentFontScale200Preview() {
+    FacilityRadarStageNPreviewHarness(FacilityRadarPreviewFixtures.stateFor(FacilityRadarStatus.CONTENT), fontScale = 2f)
+}
+
+@Preview(name = "设施雷达 MAP 视图", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun FacilityRadarMapPreview() {
+    FacilityRadarStageNPreviewHarness(FacilityRadarPreviewFixtures.mapModeContent)
+}
+
+@Preview(name = "设施雷达 计时弹窗", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun FacilityRadarTimerDialogPreview() {
+    FacilityRadarStageNPreviewHarness(FacilityRadarPreviewFixtures.timerDraftState)
+}
+
+@Preview(name = "设施雷达 UCR-003 旧版云端降级", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun FacilityRadarCloudUnsupportedPreview() {
+    FacilityRadarStageNPreviewHarness(FacilityRadarPreviewFixtures.cloudUnsupportedState)
 }

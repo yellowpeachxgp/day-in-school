@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.teamtime.preview
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.teamtime.TeamTimePollStatus
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeCandidateUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeGroupUi
@@ -128,6 +129,16 @@ object TeamTimePreviewFixtures {
     )
 
     fun stateFor(status: TeamTimeStatus): TeamTimeUiState = states.getValue(status)
+
+    /** UCR-003 旧版云端 404 Route-not-found / 501 优雅降级预览夹具（纯中文诚实提示）。 */
+    val cloudGracefulDegradeUnsupported: TeamTimeUiState = content.copy(
+        status = TeamTimeStatus.UNSUPPORTED,
+        groups = emptyList(),
+        selectedGroupId = null,
+        candidates = emptyList(),
+        poll = null,
+        errorMessage = "社区协作能力尚未启用；组队找时间不可用",
+    )
 }
 
 @Composable
@@ -165,4 +176,39 @@ private fun TeamTimeEmptyPreview() {
 @Composable
 private fun TeamTimeNeedsLoginPreview() {
     TeamTimePreviewHarness(TeamTimePreviewFixtures.stateFor(TeamTimeStatus.NEEDS_LOGIN))
+}
+
+@Composable
+internal fun TeamTimeStageNPreviewHarness(
+    state: TeamTimeUiState,
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f,
+    reduceMotion: Boolean = true,
+    groupControls: @Composable () -> Unit = {},
+) {
+    CampusPreviewHarness(
+        darkTheme = darkTheme,
+        fontScale = fontScale,
+        reduceMotion = reduceMotion,
+    ) {
+        TeamTimeScreen(state = state, onAction = {}, groupControls = groupControls)
+    }
+}
+
+@Preview(name = "组队找时间 Content 深色", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TeamTimeContentDarkPreview() {
+    TeamTimeStageNPreviewHarness(TeamTimePreviewFixtures.stateFor(TeamTimeStatus.CONTENT), darkTheme = true)
+}
+
+@Preview(name = "组队找时间 Content 200% 字号", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TeamTimeContentFontScale200Preview() {
+    TeamTimeStageNPreviewHarness(TeamTimePreviewFixtures.stateFor(TeamTimeStatus.CONTENT), fontScale = 2f)
+}
+
+@Preview(name = "组队找时间 UCR-003 旧版云端降级", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TeamTimeCloudUnsupportedPreview() {
+    TeamTimeStageNPreviewHarness(TeamTimePreviewFixtures.cloudGracefulDegradeUnsupported)
 }

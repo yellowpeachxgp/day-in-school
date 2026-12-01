@@ -3,18 +3,15 @@ package cn.edu.haut.campus.feature.teamtime.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,7 +22,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import cn.edu.haut.campus.core.community.CommunityResult
 import cn.edu.haut.campus.core.community.GroupInviteReceipt
 import cn.edu.haut.campus.core.community.GroupMemberInfo
@@ -33,6 +31,18 @@ import cn.edu.haut.campus.core.community.GroupMemberRole
 import cn.edu.haut.campus.core.community.GroupMemberRoster
 import cn.edu.haut.campus.core.community.GroupMembershipPort
 import cn.edu.haut.campus.core.community.groupMembershipMessage
+import cn.edu.haut.campus.core.designsystem.XPeachCard
+import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
+import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
+import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
+import cn.edu.haut.campus.core.designsystem.XPeachSectionHeader
+import cn.edu.haut.campus.core.designsystem.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
+import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.feature.teamtime.R
 import cn.edu.haut.campus.feature.teamtime.teamTimeGroupTypes
 import java.time.Instant
 import java.time.ZoneId
@@ -56,6 +66,7 @@ internal fun TeamTimeGroupControls(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GroupControlContent(
     port: GroupMembershipPort,
@@ -78,6 +89,9 @@ private fun GroupControlContent(
     var uses by remember { mutableStateOf("1") }
     var pendingInvite by remember { mutableStateOf<PendingInvite?>(null) }
 
+    val errorUnconfirmed = stringResource(R.string.cis_teamtime_group_error_unconfirmed)
+    val joinedUnverifiedType = stringResource(R.string.cis_teamtime_group_joined_unverified_type)
+
     fun close() {
         panel = null
         roster = null
@@ -98,7 +112,7 @@ private fun GroupControlContent(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                message = "群组操作未能确认，请重试"
+                message = errorUnconfirmed
             } finally {
                 working = false
             }
@@ -128,22 +142,39 @@ private fun GroupControlContent(
 
     when (panel) {
         null -> {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(enabled = enabled && !working, onClick = {
-                    message = null
-                    panel = GroupPanel.JOIN
-                }) { Text("邀请码加入") }
-                if (groupId != null) {
-                    TextButton(enabled = enabled && !working, onClick = {
-                        panel = GroupPanel.MEMBERS
-                        submit { loadMembers(groupId) }
-                    }) { Text("成员与邀请") }
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                ) {
+                    CampusOutlinedButton(
+                        label = stringResource(R.string.cis_teamtime_group_action_join_by_code),
+                        enabled = enabled && !working,
+                        onClick = {
+                            message = null
+                            panel = GroupPanel.JOIN
+                        },
+                    )
+                    if (groupId != null) {
+                        CampusOutlinedButton(
+                            label = stringResource(R.string.cis_teamtime_group_action_members_and_invite),
+                            enabled = enabled && !working,
+                            onClick = {
+                                panel = GroupPanel.MEMBERS
+                                submit { loadMembers(groupId) }
+                            },
+                        )
+                    }
                 }
+                XPeachFeedbackBanner(message = message, tone = XPeachFeedbackTone.INFO)
             }
-            message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
-        GroupPanel.JOIN -> GroupControlCard("邀请码加入") {
-            Text("加入当前校园身份所属学校的群组。加入后按群组类型查看。")
+        GroupPanel.JOIN -> GroupControlCard(stringResource(R.string.cis_teamtime_group_action_join_by_code)) {
+            Text(
+                text = stringResource(R.string.cis_teamtime_group_join_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             OutlinedTextField(
                 value = code,
                 onValueChange = {
@@ -151,59 +182,98 @@ private fun GroupControlContent(
                     joinKey = newGroupRequestKey()
                     message = null
                 },
-                label = { Text("邀请码") },
+                label = { Text(stringResource(R.string.cis_teamtime_group_invite_code_label)) },
                 enabled = !working,
                 singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
             )
-            message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(enabled = !working, onClick = ::close) { Text("取消") }
-                TextButton(enabled = enabled && !working && code.isNotBlank(), onClick = {
-                    submit {
-                        when (val joined = port.join(code.trim(), joinKey)) {
-                            is CommunityResult.Success -> {
-                                close()
-                                when (val group = port.joinedGroup(joined.value)) {
-                                    is CommunityResult.Success -> {
-                                        if (group.value.type in teamTimeGroupTypes) {
-                                            onJoined(group.value.id)
-                                        } else {
-                                            message = "已加入「" + group.value.name + "」，请到宿舍协作查看"
+            XPeachFeedbackBanner(message = message, tone = XPeachFeedbackTone.DANGER)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+            ) {
+                CampusTextButton(
+                    label = stringResource(R.string.cis_teamtime_group_action_cancel),
+                    enabled = !working,
+                    onClick = ::close,
+                )
+                CampusPrimaryButton(
+                    label = stringResource(
+                        if (working) R.string.cis_teamtime_group_action_joining else R.string.cis_teamtime_group_action_join,
+                    ),
+                    enabled = enabled && !working && code.isNotBlank(),
+                    onClick = {
+                        submit {
+                            when (val joined = port.join(code.trim(), joinKey)) {
+                                is CommunityResult.Success -> {
+                                    close()
+                                    when (val group = port.joinedGroup(joined.value)) {
+                                        is CommunityResult.Success -> {
+                                            if (group.value.type in teamTimeGroupTypes) {
+                                                onJoined(group.value.id)
+                                            } else {
+                                                message = "已加入「" + group.value.name + "」，请到宿舍协作查看"
+                                            }
                                         }
+                                        CommunityResult.AuthenticationRequired -> message = groupMembershipMessage(group)
+                                        else -> message = joinedUnverifiedType
                                     }
-                                    CommunityResult.AuthenticationRequired -> message = groupMembershipMessage(group)
-                                    else -> message = "已加入群组，暂未核实群组类型，请刷新查看"
                                 }
+                                else -> showFailure(joined)
                             }
-                            else -> showFailure(joined)
                         }
-                    }
-                }) { Text(if (working) "正在加入…" else "加入") }
+                    },
+                )
             }
         }
         GroupPanel.MEMBERS -> if (groupId != null) {
             val pending = change
-            GroupControlCard("成员与邀请", bringIntoViewKey = pending) {
+            GroupControlCard(
+                title = stringResource(R.string.cis_teamtime_group_action_members_and_invite),
+                bringIntoViewKey = pending,
+            ) {
                 val members = roster
                 if (pending != null) {
-                    Text(pending.label)
+                    XPeachWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = XPeachTheme.warnContainer,
+                        borderColor = XPeachTheme.onWarnContainer,
+                    ) {
+                        Text(
+                            text = pending.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = XPeachTheme.onWarnContainer,
+                        )
+                    }
                 } else if (members != null) {
                     MemberRoster(members, receipt, !working && enabled) { member, role ->
                         change = MemberChange(member, role, newGroupRequestKey())
                         message = null
                     }
                     if (members.canInvite) {
-                        Text("有效期")
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(R.string.cis_teamtime_group_validity_label),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                        ) {
                             listOf(1L, 24L, 168L).forEach { duration ->
-                                FilterChip(
-                                    selected = hours == duration,
-                                    onClick = {
-                                        hours = duration
-                                        pendingInvite = null
+                                XPeachFilterPill(
+                                    label = if (duration == 168L) {
+                                        stringResource(R.string.cis_teamtime_group_validity_7d)
+                                    } else {
+                                        stringResource(R.string.cis_teamtime_group_validity_hours, duration.toInt())
                                     },
-                                    label = { Text(if (duration == 168L) "7 天" else "${duration} 小时") },
-                                    enabled = !working,
+                                    selected = hours == duration,
+                                    compact = true,
+                                    onClick = {
+                                        if (!working) {
+                                            hours = duration
+                                            pendingInvite = null
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -213,64 +283,94 @@ private fun GroupControlContent(
                                 uses = it
                                 pendingInvite = null
                             },
-                            label = { Text("可使用次数（1–1000）") },
+                            label = { Text(stringResource(R.string.cis_teamtime_group_max_uses_label)) },
                             enabled = !working,
                             singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                         val maxUses = uses.trim().toIntOrNull()?.takeIf { it in 1..1000 }
-                        TextButton(enabled = enabled && !working && maxUses != null, onClick = {
-                            val count = maxUses ?: return@TextButton
-                            submit {
-                                val request = pendingInvite ?: PendingInvite(
-                                    Instant.now().plus(hours, ChronoUnit.HOURS), count, newGroupRequestKey(),
-                                ).also { pendingInvite = it }
-                                when (val result = port.invite(groupId, request.expiresAt, request.maxUses, request.key)) {
-                                    is CommunityResult.Success -> {
-                                        pendingInvite = null
-                                        receipt = result.value
+                        CampusPrimaryButton(
+                            label = stringResource(R.string.cis_teamtime_group_action_generate_invite),
+                            enabled = enabled && !working && maxUses != null,
+                            onClick = {
+                                val count = maxUses ?: return@CampusPrimaryButton
+                                submit {
+                                    val request = pendingInvite ?: PendingInvite(
+                                        Instant.now().plus(hours, ChronoUnit.HOURS), count, newGroupRequestKey(),
+                                    ).also { pendingInvite = it }
+                                    when (val result = port.invite(groupId, request.expiresAt, request.maxUses, request.key)) {
+                                        is CommunityResult.Success -> {
+                                            pendingInvite = null
+                                            receipt = result.value
+                                        }
+                                        else -> showFailure(result)
                                     }
-                                    else -> showFailure(result)
                                 }
-                            }
-                        }) { Text("生成邀请码") }
+                            },
+                        )
                     }
                 } else if (!working) {
-                    TextButton(enabled = enabled, onClick = { submit { loadMembers(groupId) } }) { Text("重新加载成员") }
+                    CampusOutlinedButton(
+                        label = stringResource(R.string.cis_teamtime_group_action_reload_members),
+                        enabled = enabled,
+                        onClick = { submit { loadMembers(groupId) } },
+                    )
                 }
-                if (working) Text("正在处理…")
-                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (working) {
+                    Text(
+                        text = stringResource(R.string.cis_teamtime_group_working),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                XPeachFeedbackBanner(message = message, tone = XPeachFeedbackTone.DANGER)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                ) {
                     if (pending == null) {
-                        TextButton(enabled = !working, onClick = ::close) { Text("完成") }
+                        CampusTextButton(
+                            label = stringResource(R.string.cis_teamtime_group_action_done),
+                            enabled = !working,
+                            onClick = ::close,
+                        )
                     } else {
-                        TextButton(enabled = !working, onClick = {
-                            change = null
-                            message = null
-                        }) { Text("取消") }
-                        TextButton(enabled = enabled && !working, onClick = {
-                            submit {
-                                val role = pending.role
-                                val result = if (role == null) {
-                                    port.remove(groupId, pending.member.memberId, pending.key)
-                                } else {
-                                    port.changeRole(groupId, pending.member.memberId, role, pending.key)
-                                }
-                                if (result is CommunityResult.Success) {
-                                    if (pending.member.isSelf) {
-                                        close()
-                                        onLeft(groupId)
+                        CampusTextButton(
+                            label = stringResource(R.string.cis_teamtime_group_action_cancel),
+                            enabled = !working,
+                            onClick = {
+                                change = null
+                                message = null
+                            },
+                        )
+                        CampusPrimaryButton(
+                            label = stringResource(R.string.cis_teamtime_group_action_confirm),
+                            enabled = enabled && !working,
+                            onClick = {
+                                submit {
+                                    val role = pending.role
+                                    val result = if (role == null) {
+                                        port.remove(groupId, pending.member.memberId, pending.key)
                                     } else {
-                                        change = null
-                                        roster = null
-                                        receipt = null
-                                        loadMembers(groupId)
-                                        onRosterChanged(groupId, roster)
+                                        port.changeRole(groupId, pending.member.memberId, role, pending.key)
                                     }
-                                } else {
-                                    showFailure(result)
+                                    if (result is CommunityResult.Success) {
+                                        if (pending.member.isSelf) {
+                                            close()
+                                            onLeft(groupId)
+                                        } else {
+                                            change = null
+                                            roster = null
+                                            receipt = null
+                                            loadMembers(groupId)
+                                            onRosterChanged(groupId, roster)
+                                        }
+                                    } else {
+                                        showFailure(result)
+                                    }
                                 }
-                            }
-                        }) { Text("确认") }
+                            },
+                        )
                     }
                 }
             }
@@ -289,14 +389,23 @@ private fun GroupControlCard(
     LaunchedEffect(bringIntoViewKey) {
         if (bringIntoViewKey != null) requester.bringIntoView()
     }
-    Card(Modifier.fillMaxWidth().bringIntoViewRequester(requester).testTag("group-panel")) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+    XPeachCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(requester)
+            .testTag("group-panel"),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+        ) {
+            XPeachSectionHeader(title = title)
             content()
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MemberRoster(
     roster: GroupMemberRoster,
@@ -304,23 +413,77 @@ private fun MemberRoster(
     enabled: Boolean,
     onChange: (GroupMemberInfo, GroupMemberRole?) -> Unit,
 ) {
-    Text("成员资料仅在线可用", style = MaterialTheme.typography.bodySmall)
+    Text(
+        text = stringResource(R.string.cis_teamtime_group_roster_online_only),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     receipt?.let { invite ->
         val expires = DateTimeFormatter.ofPattern("MM-dd HH:mm z").withZone(ZoneId.systemDefault()).format(invite.expiresAt)
-        Text("邀请码")
-        SelectionContainer { Text(invite.code) }
-        Text("有效期至 " + expires + "，最多使用 " + invite.maxUses + " 次")
-    }
-    roster.members.forEach { member ->
-        Text(member.label + " · " + member.role.label + if (member.isSelf) "（我）" else "")
-        roster.rolesFor(member).forEach { role ->
-            TextButton(enabled = enabled, onClick = { onChange(member, role) }) {
-                Text(if (role == GroupMemberRole.OWNER) "转让群主" else "设为" + role.label)
+        XPeachWell(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
+                Text(
+                    text = stringResource(R.string.cis_teamtime_group_invite_code_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = XPeachTheme.readablePrimary,
+                )
+                SelectionContainer {
+                    Text(
+                        text = invite.code,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.cis_teamtime_group_invite_expiry, expires, invite.maxUses),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
             }
         }
-        if (member.isSelf || roster.canRemove(member)) {
-            TextButton(enabled = enabled, onClick = { onChange(member, null) }) {
-                Text(if (member.isSelf) "退出群组" else "移除成员")
+    }
+    roster.members.forEach { member ->
+        XPeachWell(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = XPeachTheme.elevatedWellColor,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
+                Text(
+                    text = member.label + " · " + member.role.label +
+                        if (member.isSelf) stringResource(R.string.cis_teamtime_group_self_suffix) else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
+                ) {
+                    roster.rolesFor(member).forEach { role ->
+                        CampusTextButton(
+                            label = if (role == GroupMemberRole.OWNER) {
+                                stringResource(R.string.cis_teamtime_group_action_transfer_owner)
+                            } else {
+                                stringResource(R.string.cis_teamtime_group_action_set_role, role.label)
+                            },
+                            enabled = enabled,
+                            onClick = { onChange(member, role) },
+                        )
+                    }
+                    if (member.isSelf || roster.canRemove(member)) {
+                        CampusTextButton(
+                            label = stringResource(
+                                if (member.isSelf) R.string.cis_teamtime_group_action_leave
+                                else R.string.cis_teamtime_group_action_remove_member,
+                            ),
+                            enabled = enabled,
+                            onClick = { onChange(member, null) },
+                        )
+                    }
+                }
             }
         }
     }

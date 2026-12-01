@@ -1,6 +1,6 @@
 package cn.edu.haut.campus.feature.teamtime
 
-import androidx.compose.material3.MaterialTheme
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -105,7 +105,7 @@ class TeamTimeGroupControlsTest {
     private fun launch(port: SyntheticMembership, selected: Boolean) {
         val status = if (selected) TeamTimeStatus.CONTENT else TeamTimeStatus.EMPTY
         compose.setContent {
-            MaterialTheme {
+            CampusPreviewHarness(reduceMotion = true) {
                 TeamTimeScreen(
                     TeamTimePreviewFixtures.stateFor(status).copy(candidates = emptyList(), poll = null),
                     onAction = {},
