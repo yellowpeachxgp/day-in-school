@@ -220,6 +220,7 @@ function findNamedArgBefore(code, openParen, pos) {
 }
 
 export function findEnclosingCallContext(code, pos, maxDepth = 4) {
+  const frames = [];
   const calls = [];
   const params = [];
   let cursor = pos;
@@ -227,7 +228,7 @@ export function findEnclosingCallContext(code, pos, maxDepth = 4) {
   let brace = 0;
   let bracket = 0;
 
-  for (let i = pos - 1; i >= 0 && calls.length < maxDepth; i -= 1) {
+  for (let i = pos - 1; i >= 0 && frames.length < maxDepth; i -= 1) {
     const ch = code[i];
     if (ch === ")") paren += 1;
     else if (ch === "(") {
@@ -236,10 +237,14 @@ export function findEnclosingCallContext(code, pos, maxDepth = 4) {
       } else {
         const ident = readIdentifierBefore(code, i);
         const paramName = findNamedArgBefore(code, i, cursor);
-        if (ident.simple && !["if", "when", "for", "while", "catch"].includes(ident.simple)) {
-          calls.push(ident.simple);
+        const callName = ident.simple && !["if", "when", "for", "while", "catch"].includes(ident.simple)
+          ? ident.simple
+          : null;
+        if (callName || paramName) {
+          frames.push({ call: callName, param: paramName });
+          if (callName) calls.push(callName);
+          if (paramName) params.push(paramName);
         }
-        if (paramName) params.push(paramName);
         cursor = i;
       }
     } else if (ch === "}") {
@@ -254,7 +259,7 @@ export function findEnclosingCallContext(code, pos, maxDepth = 4) {
     }
   }
 
-  return { calls, params };
+  return { frames, calls, params };
 }
 
 export function findEnclosingBlock(code, pos) {

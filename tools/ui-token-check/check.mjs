@@ -292,39 +292,44 @@ function hasDecorativeComment(lex, line) {
 }
 
 function classifyDpContext(code, offset) {
-  const { calls, params } = findEnclosingCallContext(code, offset, 4);
-  const directCall = calls[0] || null;
-  const directParam = params[0] || null;
+  const { frames, calls, params } = findEnclosingCallContext(code, offset, 4);
 
-  if (calls.some(c => BORDER_CALLS.has(c)) || params.some(p => BORDER_PARAMS.has(p))) {
-    return {
-      rule: "hardcoded-dp-border",
-      inKnownLayoutContext: true,
-      hint: "边框/描边宽度请使用 BorderTokens（如 hairline / thin / medium）"
-    };
-  }
-
-  if (calls.some(c => SHAPE_CALLS.has(c)) || params.some(p => SHAPE_PARAMS.has(p))) {
-    return {
-      rule: "hardcoded-dp-shape",
-      inKnownLayoutContext: true,
-      hint: "圆角尺寸请使用 MaterialTheme.shapes / ShapeTokens"
-    };
-  }
-
-  if (calls.some(c => ELEVATION_CALLS.has(c)) || params.some(p => /elevation/i.test(p))) {
-    return {
-      rule: "hardcoded-dp-elevation",
-      inKnownLayoutContext: true,
-      hint: "阴影高度请使用 ElevationTokens"
-    };
+  // Innermost call/parameter frame takes precedence (e.g. .border(1.dp, color, RoundedCornerShape(8.dp))
+  // classifies 1.dp as hardcoded-dp-border and 8.dp as hardcoded-dp-shape).
+  for (const frame of frames) {
+    if ((frame.call && SHAPE_CALLS.has(frame.call)) || (frame.param && SHAPE_PARAMS.has(frame.param))) {
+      return {
+        rule: "hardcoded-dp-shape",
+        inKnownLayoutContext: true,
+        hint: "圆角尺寸请使用 MaterialTheme.shapes / ShapeTokens"
+      };
+    }
+    if ((frame.call && BORDER_CALLS.has(frame.call)) || (frame.param && BORDER_PARAMS.has(frame.param))) {
+      return {
+        rule: "hardcoded-dp-border",
+        inKnownLayoutContext: true,
+        hint: "边框/描边宽度请使用 BorderTokens（如 hairline / thin / medium）"
+      };
+    }
+    if ((frame.call && ELEVATION_CALLS.has(frame.call)) || (frame.param && /elevation/i.test(frame.param))) {
+      return {
+        rule: "hardcoded-dp-elevation",
+        inKnownLayoutContext: true,
+        hint: "阴影高度请使用 ElevationTokens"
+      };
+    }
+    if (frame.call && LAYOUT_DP_CALLS.has(frame.call)) {
+      return {
+        rule: "hardcoded-dp",
+        inKnownLayoutContext: true,
+        hint: "布局/尺寸字面量请使用 SpacingTokens / SizeTokens（特殊情况可加 // token-exempt: <原因>）"
+      };
+    }
   }
 
   const inKnownLayoutContext =
     calls.some(c => LAYOUT_DP_CALLS.has(c)) ||
-    params.some(p => LAYOUT_DP_PARAM_RE.test(p)) ||
-    (directCall !== null && LAYOUT_DP_PARAM_RE.test(directCall)) ||
-    (directParam !== null && LAYOUT_DP_PARAM_RE.test(directParam));
+    params.some(p => LAYOUT_DP_PARAM_RE.test(p));
 
   return {
     rule: "hardcoded-dp",

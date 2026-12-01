@@ -122,7 +122,7 @@ fun DimensionCases(selected: Boolean) {
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         modifier = Modifier
             .padding(horizontal = 16.dp, vertical = 8.dp)
-            .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.medium)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
             .offset(x = (-4).dp, y = 2.dp)
             .widthIn(max = 280.dp)
     ) {
@@ -136,7 +136,7 @@ fun DimensionCases(selected: Boolean) {
   for (const f of allResult.findings) byRule.set(f.rule, (byRule.get(f.rule) || 0) + 1);
 
   assert.equal(byRule.get("hardcoded-dp-border"), 5, "expected 5 border dp findings (1.dp, 1.5.dp, 0.8.dp, 1.dp divider, 1.dp .border)");
-  assert.equal(byRule.get("hardcoded-dp-shape"), 2, "expected 2 shape dp findings");
+  assert.equal(byRule.get("hardcoded-dp-shape"), 3, "expected 3 shape dp findings including RoundedCornerShape inside .border()");
   assert.equal(byRule.get("hardcoded-dp-elevation"), 1, "expected 1 elevation dp finding");
   assert.equal(byRule.get("hardcoded-dp"), 7, "expected 7 layout/general dp findings (16, 8, -4, 2, 280, 10, 6f)");
 
