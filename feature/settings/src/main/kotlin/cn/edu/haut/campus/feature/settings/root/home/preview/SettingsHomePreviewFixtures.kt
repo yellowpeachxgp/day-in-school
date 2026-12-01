@@ -284,7 +284,7 @@ object SettingsHomePreviewFixtures {
         libraryBookingPlans = listOf(
             LibraryBookingPlanEntity(
                 id = "plan_preview_1",
-                schoolId = SchoolDirectory.HAUT_SCHOOL_ID,
+                schoolId = SchoolDirectory.HAUT_SCHOOL_ID.value,
                 executionMode = "LOCAL_DEVICE",
                 targetLocalDate = "2026-03-26",
                 targetLocalTime = "07:05:00",
