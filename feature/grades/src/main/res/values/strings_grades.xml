@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cis_grades_title">学业</string>
+    <string name="cis_grades_subtitle_viewing_term">查看学期 %1$s</string>
+    <string name="cis_grades_subtitle_current_term">当前学期 %1$s</string>
+    <string name="cis_grades_badge_privacy_masked">已隐藏</string>
+
+    <string name="cis_grades_a11y_toggle_privacy">切换成绩可见性</string>
+    <string name="cis_grades_a11y_export_csv">导出CSV</string>
+    <string name="cis_grades_a11y_sync_grades">同步成绩</string>
+    <string name="cis_grades_a11y_term_mismatch_banner">学期不一致提示：%1$s，自然学期 %2$s，点按切换到自然学期</string>
+    <string name="cis_grades_a11y_trend_chart">学期学业趋势折线图，共 %1$d 个学期，当前指标 %2$s</string>
+    <string name="cis_grades_a11y_bento_item">%1$s，%2$s，%3$s</string>
+
+    <string name="cis_grades_action_degree_progress">毕业进度</string>
+    <string name="cis_grades_action_sync">同步</string>
+    <string name="cis_grades_action_sync_grades">同步成绩</string>
+    <string name="cis_grades_action_go_sync">去同步</string>
+    <string name="cis_grades_action_go_login">去登录</string>
+    <string name="cis_grades_action_complete_sync">补齐同步</string>
+    <string name="cis_grades_action_refresh_now">立即刷新</string>
+    <string name="cis_grades_action_view">查看</string>
+    <string name="cis_grades_action_go_exam_room">去考场</string>
+    <string name="cis_grades_action_tap_to_switch">点按切换</string>
+    <string name="cis_grades_action_add_draft">加入草稿</string>
+    <string name="cis_grades_action_clear">清空</string>
+    <string name="cis_grades_action_remove">移除</string>
+
+    <string name="cis_grades_term_mismatch_natural_prefix">自然学期：%1$s</string>
+    <string name="cis_grades_term_mismatch_locked_suffix">；已按你的选择保留</string>
+
+    <string name="cis_grades_empty_title">暂无成绩</string>
+    <string name="cis_grades_empty_desc">同步后可查看成绩与绩点</string>
+    <string name="cis_grades_filtered_empty_title">无匹配成绩</string>
+    <string name="cis_grades_filtered_empty_desc">可切换筛选条件或同步成绩</string>
+
+    <string name="cis_grades_bento_library_seat_title">图书馆选座</string>
+    <string name="cis_grades_bento_library_seat_badge">预约</string>
+    <string name="cis_grades_bento_library_seat_sub">余位查询与选座</string>
+    <string name="cis_grades_bento_library_catalog_title">馆藏检索</string>
+    <string name="cis_grades_bento_library_catalog_badge">馆藏</string>
+    <string name="cis_grades_bento_library_catalog_sub">书目与索书号查询</string>
+    <string name="cis_grades_bento_focus_title">自习专注</string>
+    <string name="cis_grades_bento_focus_badge_active">专注中</string>
+    <string name="cis_grades_bento_focus_badge_idle">番茄钟</string>
+    <string name="cis_grades_bento_focus_sub_remaining">剩余 %1$d 分钟</string>
+    <string name="cis_grades_bento_focus_sub_done">今日已专注 %1$d 分钟</string>
+    <string name="cis_grades_bento_focus_sub_idle">番茄钟倒计时</string>
+    <string name="cis_grades_bento_empty_classroom_title">空闲教室</string>
+    <string name="cis_grades_bento_empty_classroom_badge">教学楼</string>
+    <string name="cis_grades_bento_empty_classroom_sub">按教学楼与节次查询</string>
+    <string name="cis_grades_bento_competitions_title">学科竞赛</string>
+    <string name="cis_grades_bento_competitions_badge">%1$d 项赛事</string>
+    <string name="cis_grades_bento_competitions_sub">竞赛日程、官网与组队信息</string>
+
+    <string name="cis_grades_gpa_label">平均学分绩点</string>
+    <string name="cis_grades_gpa_official_note_default">教务汇总</string>
+    <string name="cis_grades_gpa_action_simulator_open">绩点测算</string>
+    <string name="cis_grades_gpa_action_simulator_close">收起测算</string>
+    <string name="cis_grades_gpa_action_trend_open">学期趋势</string>
+    <string name="cis_grades_gpa_action_trend_close">收起趋势</string>
+    <string name="cis_grades_gpa_stat_term">本学期</string>
+    <string name="cis_grades_gpa_stat_year">本学年</string>
+    <string name="cis_grades_gpa_stat_credits">已修学分</string>
+    <string name="cis_grades_gpa_current_term_pending">当前学期 (%1$s) 暂未出分，下方展示历史已出分成绩</string>
+    <string name="cis_grades_gpa_projected_label">预计总绩点</string>
+    <string name="cis_grades_gpa_sim_credits">新增学分：%1$d</string>
+    <string name="cis_grades_gpa_sim_gpa">预期绩点：%1$s</string>
+    <string name="cis_grades_gpa_trend_title">学期走势</string>
+    <string name="cis_grades_metric_gpa">GPA</string>
+    <string name="cis_grades_metric_avg">均分</string>
+    <string name="cis_grades_metric_credits">学分</string>
+
+    <string name="cis_grades_tab_scores">成绩(%1$d)</string>
+    <string name="cis_grades_tab_exams">考试(%1$d)</string>
+    <string name="cis_grades_tab_plan">培养进度</string>
+    <string name="cis_grades_tab_selection">选课草稿</string>
+    <string name="cis_grades_filter_all_terms">全部学期</string>
+    <string name="cis_grades_filter_all_categories">全部性质</string>
+    <string name="cis_grades_exam_audit_warning">有 %1$d 条考试记录所属学期无法自动确认（可能来自旧版本错标），已保留待核对——请到同步入口选择正确学期重新同步核对。</string>
+    <string name="cis_grades_exam_current_term_header">当前学期考试安排 (%1$s)</string>
+    <string name="cis_grades_exam_target_term_header">%1$s 考试安排</string>
+    <string name="cis_grades_exam_count_badge">%1$d 场</string>
+    <string name="cis_grades_exam_archive_header">历史学期考试归档</string>
+    <string name="cis_grades_exam_archive_count">共 %1$d 场</string>
+
+    <string name="cis_grades_plan_credits_summary_title">学分汇总</string>
+    <string name="cis_grades_plan_retake_note">重修或补考课程已按最高成绩计入</string>
+    <string name="cis_grades_plan_progress_title">学分进度</string>
+    <string name="cis_grades_plan_progress_sub">按课程性质统计</string>
+    <string name="cis_grades_plan_reference_disclaimer">仅供参考，以本专业培养方案为准</string>
+    <string name="cis_grades_plan_competitions_title">推荐赛事</string>
+    <string name="cis_grades_plan_competitions_sub">可申请创新学分与综测加分</string>
+    <string name="cis_grades_plan_competitions_general">通用</string>
+
+    <string name="cis_grades_draft_title">选课预排</string>
+    <string name="cis_grades_draft_desc">检测候选课程与现有课表的时间冲突</string>
+    <string name="cis_grades_draft_course_name_label">课程名称</string>
+    <string name="cis_grades_draft_class_id_label">教学班号</string>
+    <string name="cis_grades_draft_added_notice">已加入草稿</string>
+    <string name="cis_grades_draft_selected_header">已选草稿 (%1$d 门)</string>
+
+    <string name="cis_grades_state_loading_title">正在加载学业数据</string>
+    <string name="cis_grades_state_loading_desc">正在读取本地成绩、考试与学习计划。</string>
+    <string name="cis_grades_state_error_retryable_title">学业数据暂时不可用</string>
+    <string name="cis_grades_state_error_retryable_desc">本地读取或同步失败；可前往同步入口重试。</string>
+    <string name="cis_grades_state_error_terminal_title">学业数据不可用</string>
+    <string name="cis_grades_state_error_terminal_desc">当前数据无法恢复展示；请稍后重新进入或重新同步。</string>
+    <string name="cis_grades_state_needs_permission_title">需要授权后查看</string>
+    <string name="cis_grades_state_needs_permission_desc">学业数据仅在用户本人授权的本机账号范围内展示。</string>
+    <string name="cis_grades_state_needs_permission_summary">仅在本机当前学校账号范围内读取成绩与考试记录</string>
+    <string name="cis_grades_state_needs_login_title">需要登录后查看</string>
+    <string name="cis_grades_state_needs_login_desc">请先通过同步入口登录本人教务账号。</string>
+    <string name="cis_grades_state_unsupported_title">本校暂不支持学业数据</string>
+    <string name="cis_grades_state_unsupported_desc">当前学校数据包未声明可用的成绩与考试能力。</string>
+    <string name="cis_grades_state_partial_title">部分学业数据可用</string>
+    <string name="cis_grades_state_partial_desc">考试、档案或计划数据尚未完整同步，当前内容可能不完整。</string>
+    <string name="cis_grades_state_stale_title">学业数据可能过期</string>
+    <string name="cis_grades_state_stale_desc">当前展示本地缓存；重新同步后会自动更新。</string>
+    <string name="cis_grades_state_offline_title">当前处于离线状态</string>
+    <string name="cis_grades_state_offline_desc">正在展示本地缓存；网络恢复后可重新同步。</string>
+</resources>

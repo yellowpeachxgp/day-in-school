@@ -4,6 +4,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.theme.PresetThemePalette
+import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.model.CapabilityState
 import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.location.CampusDetectionSource
 import cn.edu.haut.campus.core.location.DetectedCampusResult
@@ -369,12 +377,102 @@ internal object MapPreviewFixtures {
         "hospital_pharmacy" to hospitalPharmacy,
         "unsupported_school" to unsupportedSchool
     )
+
+    /** 阶段 N 增量追加的完整 10+1 态预览字典（不改动阶段 S 的 matrix 与具名 fixture）。 */
+    val stageNViewStates: Map<String, CampusViewState> = linkedMapOf(
+        "loading" to CampusViewState.Loading(
+            title = "正在读取校园地图与地标…",
+            description = "正在加载本地矢量轮廓与楼宇目录。",
+            progress = MotionTokens.ReducedMotionStaticLoadingProgress
+        ),
+        "empty" to CampusViewState.Empty(
+            title = "当前校区暂无地标记录",
+            description = "可切换校区或通过自定义校区绘制边界与建筑。",
+            primaryAction = CampusStateAction("自定义校区", onClick = {})
+        ),
+        "content" to CampusViewState.Content,
+        "partial" to CampusViewState.Partial(
+            title = "部分官方建筑轮廓未就绪",
+            description = "室外步行路线已按校园参考路网估算，实测楼体轮廓仍在补全。",
+            provenanceKind = ProvenanceBadgeKind.ESTIMATED,
+            primaryAction = CampusStateAction("刷新图层", onClick = {})
+        ),
+        "stale" to CampusViewState.Stale(
+            title = "地图数据包缓存较旧",
+            description = "当前展示离线缓存的校园楼宇坐标，建议联网检查更新。",
+            lastUpdatedText = "2026-01-15",
+            primaryAction = CampusStateAction("立即刷新", onClick = {})
+        ),
+        "error_retryable" to CampusViewState.Error(
+            title = "地图瓦片暂时无法加载",
+            description = "网络波动导致底图获取超时，可点击重试或继续浏览离线地标。",
+            retryable = true,
+            primaryAction = CampusStateAction("重试", onClick = {}),
+            secondaryAction = CampusStateAction("浏览离线地标", onClick = {})
+        ),
+        "error_terminal" to CampusViewState.Error(
+            title = "校园矢量数据包校验失败",
+            description = "本地离线数据包已损坏，请前往学校中心重新下载或切换学校。",
+            retryable = false,
+            secondaryAction = CampusStateAction("前往学校中心", onClick = {})
+        ),
+        "needs_permission" to CampusViewState.NeedsPermission(
+            title = "需要定位权限以显示当前位置",
+            description = "定位用于校园当前位置与朝向展示；使用莲花街在线算路且未手动指定起点时，会向学校官方 GIS 发送当前起止坐标，不上传保存历史轨迹。",
+            permissionSummary = "不上传历史轨迹；离线仅本机估算，手动指定起点时不发送实时定位",
+            primaryAction = CampusStateAction("前往授权", onClick = {}),
+            secondaryAction = CampusStateAction("手动选择起点", onClick = {})
+        ),
+        "needs_login" to CampusViewState.NeedsLogin(
+            title = "登录后可同步个人课表考场地点",
+            description = "无需登录亦可浏览校园地图；登录后可从课表与考试一键导航至教室。",
+            primaryAction = CampusStateAction("去登录", onClick = {}),
+            secondaryAction = CampusStateAction("继续浏览地图", onClick = {})
+        ),
+        "offline" to CampusViewState.Offline(
+            title = "当前离线，正展示本地校园地标",
+            description = "离线状态下仍可检索本地楼宇并估算步行路线。",
+            hasCachedContent = true,
+            primaryAction = CampusStateAction("重试连接", onClick = {})
+        ),
+        "unsupported" to CampusViewState.Unsupported(
+            title = "当前学校暂未提供官方地图包",
+            description = "诚实提示：当前学校尚未收录官方矢量数据，可通过自定义校区手动维护。",
+            capabilityState = CapabilityState.UNSUPPORTED,
+            primaryAction = CampusStateAction("切换学校", onClick = {})
+        )
+    )
 }
 
 @Composable
 internal fun MapPreviewScenario(state: MapUiState) {
     HautCampusTheme {
         CampusMapScreenContent(state = state, onAction = {})
+    }
+}
+
+@Composable
+internal fun MapStageNPreviewHarness(
+    state: MapUiState,
+    stateOverride: CampusViewState? = null,
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f,
+    reduceMotion: Boolean = true,
+    uiDesignStyleKey: String = UiDesignStyle.FLUTTER_M3.key,
+    themePaletteKey: String = PresetThemePalette.HAUT_BLUE.key
+) {
+    CampusPreviewHarness(
+        darkTheme = darkTheme,
+        fontScale = fontScale,
+        reduceMotion = reduceMotion,
+        uiDesignStyleKey = uiDesignStyleKey,
+        themePaletteKey = themePaletteKey
+    ) {
+        CampusMapScreenContent(
+            state = state,
+            onAction = {},
+            stateOverride = stateOverride
+        )
     }
 }
 
@@ -401,3 +499,48 @@ internal fun MapPreviewCustomZone() = MapPreviewScenario(MapPreviewFixtures.cust
 @Preview(name = "map-unsupported-school", widthDp = 412, heightDp = 892, showBackground = true)
 @Composable
 internal fun MapPreviewUnsupportedSchool() = MapPreviewScenario(MapPreviewFixtures.unsupportedSchool)
+
+@Preview(name = "map-overview-dark", widthDp = 412, heightDp = 892, showBackground = true)
+@Composable
+internal fun MapPreviewOverviewDark() = MapStageNPreviewHarness(
+    state = MapPreviewFixtures.content,
+    darkTheme = true
+)
+
+@Preview(name = "map-overview-font200", widthDp = 412, heightDp = 1400, showBackground = true)
+@Composable
+internal fun MapPreviewOverviewFont200() = MapStageNPreviewHarness(
+    state = MapPreviewFixtures.content,
+    fontScale = 2f
+)
+
+@Preview(name = "map-route-dark", widthDp = 412, heightDp = 892, showBackground = true)
+@Composable
+internal fun MapPreviewRouteDark() = MapStageNPreviewHarness(
+    state = MapPreviewFixtures.route,
+    darkTheme = true
+)
+
+@Preview(name = "map-route-liquid-glass-dark", widthDp = 412, heightDp = 892, showBackground = true)
+@Composable
+internal fun MapPreviewRouteLiquidGlassDark() = MapStageNPreviewHarness(
+    state = MapPreviewFixtures.route,
+    darkTheme = true,
+    uiDesignStyleKey = UiDesignStyle.LIQUID_GLASS.key,
+    themePaletteKey = PresetThemePalette.LIQUID_GLASS.key
+)
+
+@Preview(name = "map-state-stale-dark", widthDp = 412, heightDp = 892, showBackground = true)
+@Composable
+internal fun MapPreviewStateStaleDark() = MapStageNPreviewHarness(
+    state = MapPreviewFixtures.content,
+    stateOverride = MapPreviewFixtures.stageNViewStates.getValue("stale"),
+    darkTheme = true
+)
+
+@Preview(name = "map-state-loading-light", widthDp = 412, heightDp = 892, showBackground = true)
+@Composable
+internal fun MapPreviewStateLoadingLight() = MapStageNPreviewHarness(
+    state = MapPreviewFixtures.content,
+    stateOverride = MapPreviewFixtures.stageNViewStates.getValue("loading")
+)

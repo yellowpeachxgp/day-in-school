@@ -1,139 +1,188 @@
 package cn.edu.haut.campus.feature.grades.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import cn.edu.haut.campus.core.designsystem.XPeachEmptyState
+import androidx.compose.ui.res.stringResource
+import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachTopBar
-import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
+import cn.edu.haut.campus.core.designsystem.components.CampusStateBanner
+import cn.edu.haut.campus.core.designsystem.components.CampusStateView
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.model.CapabilityState
+import cn.edu.haut.campus.feature.grades.R
 import cn.edu.haut.campus.feature.grades.state.GradesScreenStatus
 import cn.edu.haut.campus.feature.grades.state.GradesUiAction
 
-private data class GradesStatusCopy(
-    val title: String,
-    val subtitle: String,
-    val actionLabel: String? = null
-)
-
-private fun gradesStatusCopy(status: GradesScreenStatus): GradesStatusCopy = when (status) {
-    GradesScreenStatus.LOADING -> GradesStatusCopy(
-        title = "正在加载学业数据",
-        subtitle = "正在读取本地成绩、考试与学习计划。"
-    )
-    GradesScreenStatus.ERROR_RETRYABLE -> GradesStatusCopy(
-        title = "学业数据暂时不可用",
-        subtitle = "本地读取或同步失败；可前往同步入口重试。",
-        actionLabel = "去同步"
-    )
-    GradesScreenStatus.ERROR_TERMINAL -> GradesStatusCopy(
-        title = "学业数据不可用",
-        subtitle = "当前数据无法恢复展示；请稍后重新进入或重新同步。"
-    )
-    GradesScreenStatus.NEEDS_PERMISSION -> GradesStatusCopy(
-        title = "需要授权后查看",
-        subtitle = "学业数据仅在用户本人授权的本机账号范围内展示。"
-    )
-    GradesScreenStatus.NEEDS_LOGIN -> GradesStatusCopy(
-        title = "需要登录后查看",
-        subtitle = "请先通过同步入口登录本人教务账号。",
-        actionLabel = "去登录"
-    )
-    GradesScreenStatus.UNSUPPORTED -> GradesStatusCopy(
-        title = "本校暂不支持学业数据",
-        subtitle = "当前学校数据包未声明可用的成绩与考试能力。"
-    )
-    else -> GradesStatusCopy(
-        title = "学业状态未知",
-        subtitle = "该状态只用于预览矩阵占位，不影响现有内容页。"
-    )
+@Composable
+private fun toFullScreenViewState(
+    status: GradesScreenStatus,
+    onAction: (GradesUiAction) -> Unit
+): Pair<String, CampusViewState> = when (status) {
+    GradesScreenStatus.LOADING -> {
+        val title = stringResource(R.string.cis_grades_state_loading_title)
+        title to CampusViewState.Loading(
+            title = title,
+            description = stringResource(R.string.cis_grades_state_loading_desc),
+            progress = MotionTokens.ReducedMotionStaticLoadingProgress
+        )
+    }
+    GradesScreenStatus.ERROR_RETRYABLE -> {
+        val title = stringResource(R.string.cis_grades_state_error_retryable_title)
+        title to CampusViewState.Error(
+            title = title,
+            description = stringResource(R.string.cis_grades_state_error_retryable_desc),
+            retryable = true,
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_grades_action_go_sync),
+                onClick = { onAction(GradesUiAction.OpenImporter) }
+            )
+        )
+    }
+    GradesScreenStatus.ERROR_TERMINAL -> {
+        val title = stringResource(R.string.cis_grades_state_error_terminal_title)
+        title to CampusViewState.Error(
+            title = title,
+            description = stringResource(R.string.cis_grades_state_error_terminal_desc),
+            retryable = false
+        )
+    }
+    GradesScreenStatus.NEEDS_PERMISSION -> {
+        val title = stringResource(R.string.cis_grades_state_needs_permission_title)
+        title to CampusViewState.NeedsPermission(
+            title = title,
+            description = stringResource(R.string.cis_grades_state_needs_permission_desc),
+            permissionSummary = stringResource(R.string.cis_grades_state_needs_permission_summary)
+        )
+    }
+    GradesScreenStatus.NEEDS_LOGIN -> {
+        val title = stringResource(R.string.cis_grades_state_needs_login_title)
+        title to CampusViewState.NeedsLogin(
+            title = title,
+            description = stringResource(R.string.cis_grades_state_needs_login_desc),
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_grades_action_go_login),
+                onClick = { onAction(GradesUiAction.OpenImporter) }
+            )
+        )
+    }
+    GradesScreenStatus.UNSUPPORTED -> {
+        val title = stringResource(R.string.cis_grades_state_unsupported_title)
+        title to CampusViewState.Unsupported(
+            title = title,
+            description = stringResource(R.string.cis_grades_state_unsupported_desc),
+            capabilityState = CapabilityState.UNSUPPORTED
+        )
+    }
+    else -> {
+        val title = stringResource(R.string.cis_grades_empty_title)
+        title to CampusViewState.Empty(
+            title = title,
+            description = stringResource(R.string.cis_grades_empty_desc)
+        )
+    }
 }
 
-/** 非内容态的最小骨架页；运行期默认 CONTENT，不改变既有用户路径。 */
+/**
+ * 非内容态的统一状态骨架页（接入 N-01 [CampusStateView]）。
+ *
+ * - 根背景透传 [XPeachTheme.pageContainerBackground]，避免遮挡柔雾/液态底幕；
+ * - Loading 使用静态确定进度 [MotionTokens.ReducedMotionStaticLoadingProgress]，杜绝默认无限旋转动画；
+ * - 底部统一预留 `navigationBarsPadding() + FloatingDockClearance`。
+ */
 @Composable
 internal fun GradesStatusScaffold(
     status: GradesScreenStatus,
     onAction: (GradesUiAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val copy = gradesStatusCopy(status)
+    val (subtitle, viewState) = toFullScreenViewState(status = status, onAction = onAction)
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(XPeachTheme.pageContainerBackground)
     ) {
-        XPeachTopBar(title = "学业", subtitle = copy.title)
+        XPeachTopBar(
+            title = stringResource(R.string.cis_grades_title),
+            subtitle = subtitle
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 24.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    horizontal = SpacingTokens.PageHorizontal,
+                    vertical = SpacingTokens.Xxxl
+                ),
             contentAlignment = Alignment.Center
         ) {
             Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (status == GradesScreenStatus.LOADING) {
-                    CircularProgressIndicator()
-                }
-                XPeachEmptyState(
-                    title = copy.title,
-                    subtitle = copy.subtitle,
-                    actionLabel = copy.actionLabel,
-                    onActionClick = copy.actionLabel?.let {
-                        { onAction(GradesUiAction.OpenImporter) }
-                    }
+                CampusStateView(state = viewState)
+                Spacer(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .height(SpacingTokens.FloatingDockClearance)
                 )
             }
         }
     }
 }
 
-/** PARTIAL / STALE / OFFLINE 的轻量提示条；CONTENT 与 EMPTY 不输出任何节点。 */
+/**
+ * PARTIAL / STALE / OFFLINE 的统一状态横幅（接入 N-01 [CampusStateBanner]）；
+ * CONTENT 与 EMPTY 不输出任何节点。
+ */
 @Composable
 internal fun GradesStatusBanner(
     status: GradesScreenStatus,
+    onAction: (GradesUiAction) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val copy = when (status) {
-        GradesScreenStatus.PARTIAL -> GradesStatusCopy(
-            title = "部分学业数据可用",
-            subtitle = "考试、档案或计划数据尚未完整同步，当前内容可能不完整。"
+    val viewState: CampusViewState = when (status) {
+        GradesScreenStatus.PARTIAL -> CampusViewState.Partial(
+            title = stringResource(R.string.cis_grades_state_partial_title),
+            description = stringResource(R.string.cis_grades_state_partial_desc),
+            provenanceKind = ProvenanceBadgeKind.ESTIMATED,
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_grades_action_complete_sync),
+                onClick = { onAction(GradesUiAction.OpenImporter) }
+            )
         )
-        GradesScreenStatus.STALE -> GradesStatusCopy(
-            title = "学业数据可能过期",
-            subtitle = "当前展示本地缓存；重新同步后会自动更新。"
+        GradesScreenStatus.STALE -> CampusViewState.Stale(
+            title = stringResource(R.string.cis_grades_state_stale_title),
+            description = stringResource(R.string.cis_grades_state_stale_desc),
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_grades_action_refresh_now),
+                onClick = { onAction(GradesUiAction.OpenImporter) }
+            )
         )
-        GradesScreenStatus.OFFLINE -> GradesStatusCopy(
-            title = "当前处于离线状态",
-            subtitle = "正在展示本地缓存；网络恢复后可重新同步。"
+        GradesScreenStatus.OFFLINE -> CampusViewState.Offline(
+            title = stringResource(R.string.cis_grades_state_offline_title),
+            description = stringResource(R.string.cis_grades_state_offline_desc),
+            hasCachedContent = true
         )
         else -> return
     }
-    XPeachWell(modifier = modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                text = copy.title,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = copy.subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+    CampusStateBanner(
+        state = viewState,
+        modifier = modifier.fillMaxWidth()
+    )
 }

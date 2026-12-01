@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cis_map_overview_title">校园</string>
+    <string name="cis_map_title_default">校园地图</string>
+    <string name="cis_map_action_web_map">网页地图</string>
+    <string name="cis_map_action_fullscreen">全屏地图</string>
+    <string name="cis_map_action_expand_fullscreen">展开全屏地图</string>
+    <string name="cis_map_action_collapse">收起</string>
+    <string name="cis_map_action_back_to_overview">返回校园页</string>
+    <string name="cis_map_action_back">返回</string>
+    <string name="cis_map_action_open_browser">浏览器打开</string>
+    <string name="cis_map_action_indoor_plan">室内平面</string>
+    <string name="cis_map_action_indoor_map_short">室内图</string>
+    <string name="cis_map_action_outdoor_route">室外路线</string>
+    <string name="cis_map_action_view_location">查看位置</string>
+    <string name="cis_map_action_go_here">去这里</string>
+    <string name="cis_map_action_clear">清空</string>
+    <string name="cis_map_action_close">关闭</string>
+    <string name="cis_map_action_cancel">取消</string>
+    <string name="cis_map_action_add">添加</string>
+    <string name="cis_map_action_import">导入</string>
+    <string name="cis_map_action_copy_config">复制配置</string>
+    <string name="cis_map_action_switch_school">切换学校</string>
+    <string name="cis_map_action_details">详情</string>
+    <string name="cis_map_action_hide_route">隐藏路线</string>
+    <string name="cis_map_action_show_route">显示路线</string>
+    <string name="cis_map_action_amap_walk">高德步行</string>
+    <string name="cis_map_action_zoom_in">放大地图</string>
+    <string name="cis_map_action_zoom_out">缩小地图</string>
+    <string name="cis_map_action_overview_route">全览路线</string>
+    <string name="cis_map_action_locate_user">定位当前位置</string>
+    <string name="cis_map_action_grant_location">开启定位</string>
+    <string name="cis_map_action_heading">朝向</string>
+    <string name="cis_map_action_add_building">添加建筑</string>
+    <string name="cis_map_action_undo">撤销</string>
+    <string name="cis_map_action_save">保存</string>
+    <string name="cis_map_action_exit_edit">退出编辑</string>
+    <string name="cis_map_action_custom_zone">自定义校区</string>
+    <string name="cis_map_action_add_custom_zone">+ 自定义校区</string>
+    <string name="cis_map_action_import_share">导入/分享</string>
+    <string name="cis_map_action_auto_detect">自动识别</string>
+    <string name="cis_map_campus_lianhuajie_full">莲花街校区</string>
+    <string name="cis_map_campus_songshanlu_full">嵩山路校区</string>
+    <string name="cis_map_campus_lianhuajie_short">莲花街</string>
+    <string name="cis_map_campus_songshanlu_short">嵩山路</string>
+    <string name="cis_map_filter_all">全部</string>
+    <string name="cis_map_filter_all_buildings">全部建筑</string>
+
+    <string name="cis_map_search_placeholder_overview">搜索教室、楼宇或服务设施</string>
+    <string name="cis_map_search_placeholder_fullscreen">搜索教室或地点</string>
+    <string name="cis_map_search_results_title">搜索结果</string>
+    <string name="cis_map_search_results_count">%1$d 项</string>
+    <string name="cis_map_search_empty_title">未找到匹配的校园地点</string>
+    <string name="cis_map_search_empty_desc">可更换关键词、清空筛选或点击全屏地图浏览全部建筑。</string>
+
+    <string name="cis_map_low_gps_notice">当前定位精度较低 (±%1$dm)，电子围栏自动识别存在不确定性，可在下方手动切换校区。</string>
+    <string name="cis_map_popular_places_prefix">常用地点：</string>
+    <string name="cis_map_origin_prefix">起点：</string>
+    <string name="cis_map_origin_my_location">我的位置</string>
+    <string name="cis_map_origin_south_gate">南门</string>
+    <string name="cis_map_confirm_building_prefix">确认楼宇：</string>
+
+    <string name="cis_map_bento_electricity_title">宿舍电费</string>
+    <string name="cis_map_bento_empty_classroom_title">空闲教室</string>
+    <string name="cis_map_bento_empty_classroom_badge">教学楼</string>
+    <string name="cis_map_bento_empty_classroom_sub">按教学楼与节次查询</string>
+    <string name="cis_map_bento_clubs_title">合作社团</string>
+    <string name="cis_map_bento_clubs_badge">%1$d 社团</string>
+    <string name="cis_map_bento_clubs_sub">校园社团与交流群</string>
+    <string name="cis_map_bento_competitions_title">竞赛指南</string>
+    <string name="cis_map_bento_competitions_badge">%1$d 赛事</string>
+    <string name="cis_map_bento_competitions_sub">学科竞赛日程与报名信息</string>
+    <string name="cis_map_entry_day_replay_title">一日回放</string>
+    <string name="cis_map_entry_day_replay_sub">在 2.5D 底图上回放全天路线 · 两套课表通勤对比</string>
+    <string name="cis_map_entry_day_replay_badge">回放 ›</string>
+    <string name="cis_map_entry_hospital_title">校医院药品价格公示与医保说明</string>
+    <string name="cis_map_entry_hospital_sub">收录 %1$d 项西药/中成药公示单价 · 致谢 @%2$s</string>
+    <string name="cis_map_entry_hospital_badge">检索 ›</string>
+    <string name="cis_map_directory_title">校园地点</string>
+    <string name="cis_map_directory_count">共 %1$d 处</string>
+
+    <string name="cis_map_zone_import_title">导入或分享校区</string>
+    <string name="cis_map_zone_import_desc">粘贴他人分享的配置，或复制当前配置：</string>
+    <string name="cis_map_zone_import_field_label">校区配置</string>
+    <string name="cis_map_pin_dialog_title">添加校区建筑</string>
+    <string name="cis_map_pin_dialog_field_label">建筑或地标名称</string>
+    <string name="cis_map_zone_draw_title">绘制校区边界（%1$d 个点，%2$d 处建筑）</string>
+    <string name="cis_map_zone_draw_hint">点击地图添加至少 3 个边界点</string>
+    <string name="cis_map_zone_name_placeholder">校区名称</string>
+    <string name="cis_map_unresolved_with_target">片区近似/待确认：推荐「%1$s」，也可从下方当前校区全部楼宇中手动纠正</string>
+    <string name="cis_map_unresolved_no_target">位置待人工确认：已列出推荐项与当前校区全部可选教学/实验楼宇</string>
+
+    <string name="cis_map_route_indoor_selected">已选 %1$s %2$s · 查看室内平面图</string>
+    <string name="cis_map_route_indoor_available">查看 %1$s 室内平面图（1F–%2$dF）</string>
+    <string name="cis_map_route_view_chevron">查看 ›</string>
+    <string name="cis_map_route_hospital_shortcut">校医院药品价格公示目录与大学生医保说明</string>
+    <string name="cis_map_route_hospital_chevron">查看目录 ›</string>
+
+    <string name="cis_map_pharmacy_title">校医院药品价格公示</string>
+    <string name="cis_map_pharmacy_subtitle">共 %1$d 项公示单价 · 致谢 @%2$s</string>
+    <string name="cis_map_pharmacy_disclaimer">本表忠实转录自校医院现场价格公示册原图（医保报销前基准单价），部分文号或规格与政府目录存在来源差异，已原样保留并标注待核实，不代表已核验现行医保政策。</string>
+    <string name="cis_map_pharmacy_search_placeholder">搜索药名、规格、厂家或准字号</string>
+    <string name="cis_map_pharmacy_all_category">全部 (%1$d)</string>
+    <string name="cis_map_pharmacy_match_count">匹配结果：共 %1$d 项</string>
+    <string name="cis_map_pharmacy_a11y_contributor">打开贡献者主页 @%1$s</string>
+
+    <string name="cis_map_web_gis_title">网页版校园地图</string>
+    <string name="cis_map_web_gis_subtitle">gis.haut.edu.cn</string>
+
+    <string name="cis_map_unsupported_title">暂未收录该校地图数据</string>
+    <string name="cis_map_unsupported_desc">暂未收录该校地图，可通过「+ 自定义校区」添加，或切换到已收录学校。</string>
+    <string name="cis_map_needs_permission_title">未开启定位权限</string>
+    <string name="cis_map_needs_permission_desc">开启定位后可在室外地图显示当前位置与朝向；未授权时仍可手动选择起点导航。</string>
+    <string name="cis_map_needs_permission_summary">不上传历史轨迹；莲花街在线算路未设手动起点时，会向校方 GIS 发送当前起止坐标，离线仅本机估算。</string>
+
+    <string name="cis_map_a11y_canvas_base">校园室外交互地图，当前显示 %1$d 处地标</string>
+    <string name="cis_map_a11y_canvas_selected">，已选中 %1$s</string>
+    <string name="cis_map_a11y_canvas_route">，步行约 %1$d 分钟，距离 %2$d 米</string>
+    <string name="cis_map_a11y_canvas_drawing">，正在绘制自定义校区边界，已标记 %1$d 个顶点</string>
+    <string name="cis_map_a11y_canvas_state">缩放级别 %1$s，图层 %2$s</string>
+    <string name="cis_map_a11y_compass_action">朝向指示：%1$s，点按跟随当前位置</string>
+    <string name="cis_map_a11y_bento_item">%1$s，%2$s，%3$s</string>
+</resources>

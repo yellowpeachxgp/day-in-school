@@ -5,6 +5,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.TermContext
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.theme.PresetThemePalette
+import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
 import cn.edu.haut.campus.core.model.AttemptType
 import cn.edu.haut.campus.core.model.CourseCategory
 import cn.edu.haut.campus.core.model.ExamScheduleItem
@@ -223,4 +226,87 @@ private fun GradesTermMismatchPreview() {
 @Composable
 private fun GradesErrorPreview() {
     GradesPreviewHarness(GradesPreviewFixtures.stateFor(GradesScreenStatus.ERROR_RETRYABLE))
+}
+
+@Composable
+internal fun GradesStageNPreviewHarness(
+    state: GradesUiState,
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f,
+    reduceMotion: Boolean = true,
+    uiDesignStyleKey: String = UiDesignStyle.FLUTTER_M3.key,
+    themePaletteKey: String = PresetThemePalette.HAUT_BLUE.key
+) {
+    CampusPreviewHarness(
+        darkTheme = darkTheme,
+        fontScale = fontScale,
+        reduceMotion = reduceMotion,
+        uiDesignStyleKey = uiDesignStyleKey,
+        themePaletteKey = themePaletteKey
+    ) {
+        GradesScreen(state = state, onAction = {})
+    }
+}
+
+@Preview(name = "Grades Content Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun GradesContentDarkPreview() {
+    GradesStageNPreviewHarness(
+        state = GradesPreviewFixtures.stateFor(GradesScreenStatus.CONTENT),
+        darkTheme = true
+    )
+}
+
+@Preview(name = "Grades Content 200% Font", showBackground = true, widthDp = 393, heightDp = 1400)
+@Composable
+private fun GradesContentFont200Preview() {
+    GradesStageNPreviewHarness(
+        state = GradesPreviewFixtures.stateFor(GradesScreenStatus.CONTENT),
+        fontScale = 2f
+    )
+}
+
+@Preview(name = "Grades Content Liquid Glass", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun GradesContentLiquidGlassPreview() {
+    GradesStageNPreviewHarness(
+        state = GradesPreviewFixtures.stateFor(GradesScreenStatus.CONTENT),
+        uiDesignStyleKey = UiDesignStyle.LIQUID_GLASS.key,
+        themePaletteKey = PresetThemePalette.LIQUID_GLASS.key
+    )
+}
+
+@Preview(name = "Grades Term Mismatch Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun GradesTermMismatchDarkPreview() {
+    GradesStageNPreviewHarness(
+        state = GradesPreviewFixtures.termMismatchContentState,
+        darkTheme = true
+    )
+}
+
+@Preview(name = "Grades Loading Static", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun GradesLoadingStaticPreview() {
+    GradesStageNPreviewHarness(
+        state = GradesPreviewFixtures.stateFor(GradesScreenStatus.LOADING)
+    )
+}
+
+@Preview(name = "Grades Stale Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun GradesStaleDarkPreview() {
+    GradesStageNPreviewHarness(
+        state = GradesPreviewFixtures.stateFor(GradesScreenStatus.STALE),
+        darkTheme = true
+    )
+}
+
+@Preview(name = "Grades Offline 200% Font", showBackground = true, widthDp = 393, heightDp = 1400)
+@Composable
+private fun GradesOfflineFont200Preview() {
+    GradesStageNPreviewHarness(
+        state = GradesPreviewFixtures.stateFor(GradesScreenStatus.OFFLINE),
+        fontScale = 2f
+    )
 }
