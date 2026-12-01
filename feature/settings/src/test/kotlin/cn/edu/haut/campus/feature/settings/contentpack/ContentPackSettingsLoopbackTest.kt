@@ -89,14 +89,15 @@ class ContentPackSettingsLoopbackTest {
             val sessions = AccountSessionCoordinator.getInstance(context)
             val active = runBlocking {
                 withTimeout(15_000) {
-                    val initial = sessions.initialize()
-                    val profile = sessions.createOfflineProfile(initial.school, "C19 合成回环")
-                    sessions.switchProfile(profile.id).also { session ->
+                    // Robolectric 沙箱已有独立档案。保留它，避免将切档的 WebView 清理带入目录用例。
+                    sessions.initialize().also { session ->
                         check(session.school.id.value == receipt.getString("schoolId")) { "内容包夹具学校范围不匹配" }
+                        val identity = session.repository.cloudIdentityRepository
+                        check(identity.snapshotCloudIdentitySession() == null) { "内容包夹具需要未绑定 Cloud 的测试档案" }
                         val services = session.repository.campusServicesRepository
                         val network = services.getNetworkProxyConfigSnapshot()
                         services.updateNetworkProxyConfig(network.copy(customCloudApiBaseUrl = baseUrl))
-                        session.repository.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
+                        identity.saveVerifiedXpeachCloudAccount(
                             XpeachCloudAccountProfile(
                                 cloudUserId = receipt.getString("cloudUserId"),
                                 ssoIssuer = issuer,
