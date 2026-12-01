@@ -628,8 +628,9 @@ class AiServiceAccessibilitySemanticsTest {
         modelNode.performTextClearance()
         modelNode.performTextInput("gpt 4o")
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("ai-model-error").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("AI model 不能包含空白或控制字符").assertIsDisplayed()
+        assertNotNull(modelNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Error))
+        composeRule.onNodeWithTag("ai-model-error", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("AI model 不能包含空白或控制字符", useUnmergedTree = true).assertIsDisplayed()
         saveNode.assertIsNotEnabled()
 
         // 2. 控制字符
@@ -637,7 +638,8 @@ class AiServiceAccessibilitySemanticsTest {
         modelNode.performTextClearance()
         modelNode.performTextInput("gpt\u00074o")
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("ai-model-error").performScrollTo().assertIsDisplayed()
+        assertNotNull(modelNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Error))
+        composeRule.onNodeWithTag("ai-model-error", useUnmergedTree = true).assertIsDisplayed()
         saveNode.assertIsNotEnabled()
 
         // 3. 仅空白字符
@@ -645,7 +647,8 @@ class AiServiceAccessibilitySemanticsTest {
         modelNode.performTextClearance()
         modelNode.performTextInput("   ")
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("ai-model-error").performScrollTo().assertIsDisplayed()
+        assertNotNull(modelNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Error))
+        composeRule.onNodeWithTag("ai-model-error", useUnmergedTree = true).assertIsDisplayed()
         saveNode.assertIsNotEnabled()
 
         // 4. 超过 256 字符上限
@@ -653,7 +656,8 @@ class AiServiceAccessibilitySemanticsTest {
         modelNode.performTextClearance()
         modelNode.performTextInput("m".repeat(257))
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("ai-model-error").performScrollTo().assertIsDisplayed()
+        assertNotNull(modelNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Error))
+        composeRule.onNodeWithTag("ai-model-error", useUnmergedTree = true).assertIsDisplayed()
         saveNode.assertIsNotEnabled()
 
         // 5. 更正为合法模型名后错误消失并恢复保存
@@ -661,7 +665,8 @@ class AiServiceAccessibilitySemanticsTest {
         modelNode.performTextClearance()
         modelNode.performTextInput("gpt-4o-mini")
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("ai-model-error").assertDoesNotExist()
+        assertNull(modelNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Error))
+        composeRule.onNodeWithTag("ai-model-error", useUnmergedTree = true).assertDoesNotExist()
         saveNode.assertIsEnabled()
     }
 
