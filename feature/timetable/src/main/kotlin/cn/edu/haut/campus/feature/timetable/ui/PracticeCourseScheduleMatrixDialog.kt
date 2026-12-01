@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.timetable.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -569,10 +570,11 @@ private fun PracticeRuleGroupCard(
             }
 
             Text(stringResource(R.string.cis_timetable_n03_practice_period_label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
             ) {
                 for ((sp, ep) in PERIOD_PRESETS) {
                     XPeachFilterPill(
@@ -654,10 +656,11 @@ private fun PracticeRuleGroupCard(
                 stringResource(R.string.cis_timetable_n03_practice_weeks_first8) to "1-8周",
                 stringResource(R.string.cis_timetable_n03_practice_weeks_last8) to "9-16周"
             )
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
             ) {
                 for ((label, expr) in weekPresets) {
                     XPeachFilterPill(

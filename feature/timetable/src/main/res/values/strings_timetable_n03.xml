@@ -100,8 +100,8 @@
     <string name="cis_timetable_n03_practice_field_end_period">结束节</string>
     <string name="cis_timetable_n03_practice_field_weeks">周次范围（如 14-16周 或 10周）</string>
     <string name="cis_timetable_n03_practice_field_room">上课教室 / 实践场地</string>
-    <string name="cis_timetable_n03_practice_field_custom_start">精确开始（可空）</string>
-    <string name="cis_timetable_n03_practice_field_custom_end">精确结束（可空）</string>
+    <string name="cis_timetable_n03_practice_field_custom_start">精确开始</string>
+    <string name="cis_timetable_n03_practice_field_custom_end">精确结束</string>
     <string name="cis_timetable_n03_practice_action_add_group">+ 增加时段组</string>
     <string name="cis_timetable_n03_practice_conflict_title">排课冲突提醒</string>
     <string name="cis_timetable_n03_practice_snapshot_conflict_title">课表快照已变更</string>
