@@ -18,12 +18,11 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
@@ -407,12 +406,8 @@ class AiServiceAccessibilitySemanticsTest {
     }
 
     private fun assertSemanticsTreeContainsNoSecret(vararg fragments: String) {
-        val roots = listOf(
-            composeRule.onRoot(useUnmergedTree = false).fetchSemanticsNode(),
-            composeRule.onRoot(useUnmergedTree = true).fetchSemanticsNode(),
-            composeRule.onNode(isDialog(), useUnmergedTree = false).fetchSemanticsNode(),
-            composeRule.onNode(isDialog(), useUnmergedTree = true).fetchSemanticsNode()
-        )
+        val roots = composeRule.onAllNodes(isRoot(), useUnmergedTree = false).fetchSemanticsNodes() +
+            composeRule.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes()
         val allStrings = mutableListOf<String>()
         fun walk(node: SemanticsNode) {
             node.config.getOrNull(SemanticsProperties.Text)?.forEach { allStrings += it.text }

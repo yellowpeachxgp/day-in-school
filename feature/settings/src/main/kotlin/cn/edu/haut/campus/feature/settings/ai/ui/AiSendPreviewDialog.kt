@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -11,9 +12,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -22,6 +25,8 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import android.content.res.Configuration
 import cn.edu.haut.campus.core.ai.AiMessage
 import cn.edu.haut.campus.core.ai.AiMessageRole
 import cn.edu.haut.campus.core.ai.AiPurpose
@@ -58,6 +63,25 @@ internal fun resolveAiDialogSurfaceColor(): Color {
 }
 
 /**
+ * 弹窗窗口密度/字号透传包装：
+ * Android `Dialog` 会创建独立 `AndroidComposeView` 并重设 `LocalDensity`/`LocalConfiguration`；
+ * 将宿主环境的 `hostDensity`/`hostConfiguration` 透传进弹窗槽位，确保真实系统大字号与
+ * 预览/测试环境（200% fontScale）在弹窗内部完全一致。
+ */
+@Composable
+internal fun AiDialogScaleScope(
+    hostDensity: Density,
+    hostConfiguration: Configuration,
+    content: @Composable () -> Unit
+) {
+    CompositionLocalProvider(
+        LocalDensity provides hostDensity,
+        LocalConfiguration provides hostConfiguration,
+        content = content
+    )
+}
+
+/**
  * 发送前预览对话框（D3 强制）：展示脱敏后的完整出站消息、目标 host、模型、
  * 用量上限与脱敏类别计数；「确认发送」按钮触发单次 consent 的签发与原子消费。
  * 对话框从不展示 Key、Authorization 或被脱敏的原始 PII。
@@ -74,15 +98,19 @@ fun AiSendPreviewDialog(
     onSend: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val hostDensity = LocalDensity.current
+    val hostConfiguration = LocalConfiguration.current
+    val compactWellPadding = PaddingValues(
+        horizontal = SpacingTokens.Lg,
+        vertical = SpacingTokens.Md
+    )
+
     XPeachAlertDialog(
         onDismissRequest = { if (!sending) onCancel() },
         modifier = modifier,
         containerColor = resolveAiDialogSurfaceColor(),
         title = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
-            ) {
+            AiDialogScaleScope(hostDensity, hostConfiguration) {
                 Text(
                     text = stringResource(R.string.settings_ai_preview_title),
                     style = MaterialTheme.typography.titleLarge,
@@ -90,172 +118,178 @@ fun AiSendPreviewDialog(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { heading() }
                 )
-                Text(
-                    text = stringResource(R.string.settings_ai_preview_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         },
         text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .semantics { isTraversalGroup = true },
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
-            ) {
-                XPeachWell(
+            AiDialogScaleScope(hostDensity, hostConfiguration) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics { traversalIndex = 0f }
+                        .verticalScroll(rememberScrollState())
+                        .semantics { isTraversalGroup = true },
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                    XPeachWell(
+                        contentPadding = compactWellPadding,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { traversalIndex = 0f }
                     ) {
-                        Text(
-                            text = stringResource(
-                                R.string.settings_ai_preview_target_model,
-                                preview.endpointHost,
-                                preview.model
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.settings_ai_preview_purpose_line,
-                                purposeLabel(preview.purpose)
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.settings_ai_preview_metrics,
-                                preview.textChars,
-                                preview.attachmentCount,
-                                preview.maxTokens,
-                                preview.estimatedRequestBytes
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (preview.attachmentSha256.isNotEmpty()) {
-                            val digestSummary = preview.attachmentSha256.joinToString("、") { it.take(12) }
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
+                        ) {
                             Text(
                                 text = stringResource(
-                                    R.string.settings_ai_preview_attachment_digest,
-                                    preview.attachmentSha256.size,
-                                    digestSummary
+                                    R.string.settings_ai_preview_target_model,
+                                    preview.endpointHost,
+                                    preview.model
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.settings_ai_preview_metrics,
+                                    preview.textChars,
+                                    preview.attachmentCount,
+                                    preview.maxTokens,
+                                    preview.estimatedRequestBytes
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
-                        ) {
-                            ProvenanceBadge(
-                                kind = ProvenanceBadgeKind.ESTIMATED,
-                                compact = true,
-                                detailHint = stringResource(R.string.settings_ai_preview_estimated_detail)
-                            )
-                            ProvenanceBadge(
-                                kind = ProvenanceBadgeKind.UNVERIFIED,
-                                compact = true,
-                                detailHint = stringResource(R.string.settings_ai_provenance_byok_detail)
-                            )
-                        }
-                    }
-                }
-
-                XPeachWell(
-                    containerColor = if (preview.redactions.isNotEmpty()) {
-                        XPeachTheme.successContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { traversalIndex = 1f }
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
-                    ) {
-                        if (preview.redactions.isEmpty()) {
                             Text(
-                                text = stringResource(R.string.settings_ai_preview_redaction_none),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = stringResource(
+                                    R.string.settings_ai_preview_purpose_line,
+                                    purposeLabel(preview.purpose)
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        } else {
-                            Text(
-                                text = stringResource(R.string.settings_ai_preview_redaction_hit_header),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = XPeachTheme.onSuccessContainer
-                            )
-                            preview.redactions.forEach { redaction ->
+                            if (preview.attachmentSha256.isNotEmpty()) {
+                                val digestSummary = preview.attachmentSha256.joinToString("、") { it.take(12) }
                                 Text(
                                     text = stringResource(
-                                        R.string.settings_ai_preview_redaction_item,
-                                        redactionLabel(redaction.kind),
-                                        redaction.count
+                                        R.string.settings_ai_preview_attachment_digest,
+                                        preview.attachmentSha256.size,
+                                        digestSummary
                                     ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = XPeachTheme.onSuccessContainer
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                            ) {
+                                ProvenanceBadge(
+                                    kind = ProvenanceBadgeKind.ESTIMATED,
+                                    compact = true,
+                                    detailHint = stringResource(R.string.settings_ai_preview_estimated_detail)
+                                )
+                                ProvenanceBadge(
+                                    kind = ProvenanceBadgeKind.UNVERIFIED,
+                                    compact = true,
+                                    detailHint = stringResource(R.string.settings_ai_provenance_byok_detail)
                                 )
                             }
                         }
                     }
-                }
 
-                XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { traversalIndex = 2f },
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_ai_preview_outbound_heading),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                    preview.outboundMessages.forEachIndexed { index, message ->
-                        OutboundMessageCard(index = index, message = message)
+                    XPeachWell(
+                        containerColor = if (preview.redactions.isNotEmpty()) {
+                            XPeachTheme.successContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        contentPadding = compactWellPadding,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { traversalIndex = 1f }
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
+                        ) {
+                            if (preview.redactions.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.settings_ai_preview_redaction_none),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.settings_ai_preview_redaction_hit_header),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = XPeachTheme.onSuccessContainer
+                                )
+                                preview.redactions.forEach { redaction ->
+                                    Text(
+                                        text = stringResource(
+                                            R.string.settings_ai_preview_redaction_item,
+                                            redactionLabel(redaction.kind),
+                                            redaction.count
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = XPeachTheme.onSuccessContainer
+                                    )
+                                }
+                            }
+                        }
                     }
-                }
 
-                Text(
-                    text = stringResource(R.string.settings_ai_preview_one_time_notice),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { traversalIndex = 3f }
-                )
+                    XPeachInsetDivider(verticalPadding = SpacingTokens.Xxs)
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { traversalIndex = 2f },
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_ai_preview_outbound_heading),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        preview.outboundMessages.forEachIndexed { index, message ->
+                            OutboundMessageCard(
+                                index = index,
+                                message = message,
+                                contentPadding = compactWellPadding
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = stringResource(R.string.settings_ai_preview_one_time_notice),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { traversalIndex = 3f }
+                    )
+                }
             }
         },
         confirmButton = {
-            AiAdaptiveDialogActions(
-                confirmLabel = stringResource(
-                    if (sending) R.string.settings_ai_preview_sending else R.string.settings_ai_preview_send
-                ),
-                cancelLabel = stringResource(R.string.settings_ai_preview_cancel),
-                confirmEnabled = !sending,
-                cancelEnabled = !sending,
-                onConfirm = onSend,
-                onCancel = onCancel,
-                confirmTag = "ai-preview-send",
-                cancelTag = "ai-preview-cancel"
-            )
+            AiDialogScaleScope(hostDensity, hostConfiguration) {
+                AiAdaptiveDialogActions(
+                    confirmLabel = stringResource(
+                        if (sending) R.string.settings_ai_preview_sending else R.string.settings_ai_preview_send
+                    ),
+                    cancelLabel = stringResource(R.string.settings_ai_preview_cancel),
+                    confirmEnabled = !sending,
+                    cancelEnabled = !sending,
+                    onConfirm = onSend,
+                    onCancel = onCancel,
+                    confirmTag = "ai-preview-send",
+                    cancelTag = "ai-preview-cancel",
+                    fontScale = hostDensity.fontScale
+                )
+            }
         }
     )
 }
@@ -275,9 +309,10 @@ internal fun AiAdaptiveDialogActions(
     onCancel: () -> Unit,
     confirmTag: String,
     cancelTag: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fontScale: Float = LocalDensity.current.fontScale
 ) {
-    val stackVertically = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
+    val stackVertically = fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     if (stackVertically) {
         Column(
             modifier = modifier
@@ -333,15 +368,20 @@ internal fun AiAdaptiveDialogActions(
 }
 
 @Composable
-private fun OutboundMessageCard(index: Int, message: AiMessage) {
+private fun OutboundMessageCard(
+    index: Int,
+    message: AiMessage,
+    contentPadding: PaddingValues
+) {
     XPeachWell(
+        contentPadding = contentPadding,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("ai-preview-message-$index")
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
         ) {
             Text(
                 text = when (message.role) {

@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -625,6 +626,8 @@ private fun resolveAiCampusViewState(
 
 @Composable
 private fun AiConfigurationDialog(state: AiServiceUiState, actions: AiServiceUiAction) {
+    val hostDensity = LocalDensity.current
+    val hostConfiguration = LocalConfiguration.current
     var baseUrl by remember(state.editorVisible) { mutableStateOf(state.endpointBaseUrl.orEmpty()) }
     var model by remember(state.editorVisible) { mutableStateOf(state.model.orEmpty()) }
     var supportsVision by remember(state.editorVisible) { mutableStateOf(state.supportsVision) }
@@ -648,177 +651,194 @@ private fun AiConfigurationDialog(state: AiServiceUiState, actions: AiServiceUiA
         onDismissRequest = actions::closeEditor,
         containerColor = resolveAiDialogSurfaceColor(),
         title = {
-            Text(
-                text = stringResource(R.string.settings_ai_editor_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() }
-            )
+            AiDialogScaleScope(hostDensity, hostConfiguration) {
+                Text(
+                    text = stringResource(R.string.settings_ai_editor_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() }
+                )
+            }
         },
         text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_ai_editor_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = baseUrl,
-                    onValueChange = { baseUrl = it },
-                    label = { Text(stringResource(R.string.settings_ai_editor_baseurl_label)) },
-                    isError = urlValidationError != null,
-                    singleLine = true,
-                    shape = RoundedCornerShape(RadiusTokens.Control),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            AiDialogScaleScope(hostDensity, hostConfiguration) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("ai-input-baseurl")
-                )
-                if (urlValidationError != null) {
-                    XPeachWell(
-                        containerColor = XPeachTheme.dangerContainer,
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_ai_editor_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = baseUrl,
+                        onValueChange = { baseUrl = it },
+                        label = { Text(stringResource(R.string.settings_ai_editor_baseurl_label)) },
+                        isError = urlValidationError != null,
+                        singleLine = true,
+                        shape = RoundedCornerShape(RadiusTokens.Control),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .semantics { liveRegion = LiveRegionMode.Polite }
-                            .testTag("ai-https-error")
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                            verticalAlignment = Alignment.Top
+                            .testTag("ai-input-baseurl")
+                    )
+                    if (urlValidationError != null) {
+                        XPeachWell(
+                            containerColor = XPeachTheme.dangerContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { liveRegion = LiveRegionMode.Polite }
+                                .testTag("ai-https-error")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GppBad,
-                                contentDescription = null,
-                                tint = XPeachTheme.onDangerContainer,
-                                modifier = Modifier.size(TouchTargetTokens.IconLg)
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                                verticalAlignment = Alignment.Top
                             ) {
-                                Text(
-                                    text = stringResource(R.string.settings_ai_editor_http_blocked_title),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = XPeachTheme.onDangerContainer
+                                Icon(
+                                    imageVector = Icons.Rounded.GppBad,
+                                    contentDescription = null,
+                                    tint = XPeachTheme.onDangerContainer,
+                                    modifier = Modifier.size(TouchTargetTokens.IconLg)
                                 )
-                                Text(
-                                    text = urlValidationError,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = XPeachTheme.onDangerContainer
-                                )
-                                Text(
-                                    text = stringResource(R.string.settings_ai_editor_http_blocked_hint),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = XPeachTheme.onDangerContainer
-                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_ai_editor_http_blocked_title),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = XPeachTheme.onDangerContainer
+                                    )
+                                    Text(
+                                        text = urlValidationError,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = XPeachTheme.onDangerContainer
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_ai_editor_http_blocked_hint),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = XPeachTheme.onDangerContainer
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it },
-                    label = { Text(stringResource(R.string.settings_ai_editor_model_label)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(RadiusTokens.Control),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("ai-input-model")
-                )
-                SecureKeyInputField(holder = keyHolder)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
-                        .clip(RoundedCornerShape(RadiusTokens.Control))
-                        .toggleable(
-                            value = supportsVision,
-                            role = Role.Checkbox,
-                            onValueChange = { supportsVision = it }
-                        )
-                        .semantics(mergeDescendants = true) {
-                            stateDescription = visionStateDesc
-                        }
-                        .padding(horizontal = SpacingTokens.Xs, vertical = SpacingTokens.Sm)
-                        .testTag("ai-input-vision-row")
-                ) {
-                    Checkbox(
-                        checked = supportsVision,
-                        onCheckedChange = null,
+                    OutlinedTextField(
+                        value = model,
+                        onValueChange = { model = it },
+                        label = { Text(stringResource(R.string.settings_ai_editor_model_label)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(RadiusTokens.Control),
                         modifier = Modifier
-                            .clearAndSetSemantics {}
-                            .testTag("ai-input-vision")
+                            .fillMaxWidth()
+                            .testTag("ai-input-model")
                     )
-                    Text(
-                        text = stringResource(R.string.settings_ai_editor_supports_vision),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    SecureKeyInputField(holder = keyHolder)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+                            .clip(RoundedCornerShape(RadiusTokens.Control))
+                            .toggleable(
+                                value = supportsVision,
+                                role = Role.Checkbox,
+                                onValueChange = { supportsVision = it }
+                            )
+                            .semantics(mergeDescendants = true) {
+                                stateDescription = visionStateDesc
+                            }
+                            .padding(horizontal = SpacingTokens.Xs, vertical = SpacingTokens.Sm)
+                            .testTag("ai-input-vision-row")
+                    ) {
+                        Checkbox(
+                            checked = supportsVision,
+                            onCheckedChange = null,
+                            modifier = Modifier
+                                .clearAndSetSemantics {}
+                                .testTag("ai-input-vision")
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_ai_editor_supports_vision),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
         },
         confirmButton = {
-            AiAdaptiveDialogActions(
-                confirmLabel = stringResource(R.string.settings_ai_editor_save),
-                cancelLabel = stringResource(R.string.settings_ai_editor_cancel),
-                confirmEnabled = canSave,
-                cancelEnabled = true,
-                onConfirm = {
-                    // 取出唯一可清零副本后立即清空持有器；ViewModel 会再复制并清零入参。
-                    val key = keyHolder.copySecret()
-                    keyHolder.clear()
-                    actions.saveConfiguration(baseUrl, model, supportsVision, key)
-                },
-                onCancel = actions::closeEditor,
-                confirmTag = "ai-save-config",
-                cancelTag = "ai-cancel-editor"
-            )
+            AiDialogScaleScope(hostDensity, hostConfiguration) {
+                AiAdaptiveDialogActions(
+                    confirmLabel = stringResource(R.string.settings_ai_editor_save),
+                    cancelLabel = stringResource(R.string.settings_ai_editor_cancel),
+                    confirmEnabled = canSave,
+                    cancelEnabled = true,
+                    onConfirm = {
+                        // 取出唯一可清零副本后立即清空持有器；ViewModel 会再复制并清零入参。
+                        val key = keyHolder.copySecret()
+                        keyHolder.clear()
+                        actions.saveConfiguration(baseUrl, model, supportsVision, key)
+                    },
+                    onCancel = actions::closeEditor,
+                    confirmTag = "ai-save-config",
+                    cancelTag = "ai-cancel-editor",
+                    fontScale = hostDensity.fontScale
+                )
+            }
         }
     )
 }
 
 @Composable
 private fun AiClearConfirmationDialog(actions: AiServiceUiAction) {
+    val hostDensity = LocalDensity.current
+    val hostConfiguration = LocalConfiguration.current
+
     XPeachAlertDialog(
         onDismissRequest = actions::closeClearConfirmation,
         containerColor = resolveAiDialogSurfaceColor(),
         title = {
-            Text(
-                text = stringResource(R.string.settings_ai_clear_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() }
-            )
+            AiDialogScaleScope(hostDensity, hostConfiguration) {
+                Text(
+                    text = stringResource(R.string.settings_ai_clear_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() }
+                )
+            }
         },
         text = {
-            Text(
-                text = stringResource(R.string.settings_ai_clear_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            AiDialogScaleScope(hostDensity, hostConfiguration) {
+                Text(
+                    text = stringResource(R.string.settings_ai_clear_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         },
         confirmButton = {
-            AiAdaptiveDialogActions(
-                confirmLabel = stringResource(R.string.settings_ai_clear_confirm),
-                cancelLabel = stringResource(R.string.settings_ai_clear_cancel),
-                confirmEnabled = true,
-                cancelEnabled = true,
-                onConfirm = actions::clearConfiguration,
-                onCancel = actions::closeClearConfirmation,
-                confirmTag = "ai-confirm-clear",
-                cancelTag = "ai-cancel-clear"
-            )
+            AiDialogScaleScope(hostDensity, hostConfiguration) {
+                AiAdaptiveDialogActions(
+                    confirmLabel = stringResource(R.string.settings_ai_clear_confirm),
+                    cancelLabel = stringResource(R.string.settings_ai_clear_cancel),
+                    confirmEnabled = true,
+                    cancelEnabled = true,
+                    onConfirm = actions::clearConfiguration,
+                    onCancel = actions::closeClearConfirmation,
+                    confirmTag = "ai-confirm-clear",
+                    cancelTag = "ai-cancel-clear",
+                    fontScale = hostDensity.fontScale
+                )
+            }
         }
     )
 }

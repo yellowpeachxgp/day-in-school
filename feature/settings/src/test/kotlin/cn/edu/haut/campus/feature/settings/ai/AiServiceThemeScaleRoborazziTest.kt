@@ -168,6 +168,7 @@ class AiServiceThemeScaleRoborazziTest {
         themePaletteKey: String = PresetThemePalette.HAUT_BLUE.key,
         verify: () -> Unit
     ) {
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             CampusPreviewHarness(
                 darkTheme = darkTheme,
@@ -183,7 +184,9 @@ class AiServiceThemeScaleRoborazziTest {
                 )
             }
         }
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(160L)
+        composeRule.mainClock.advanceTimeByFrame()
         verify()
         composeRule.onRoot().captureRoboImage()
     }
@@ -194,6 +197,7 @@ class AiServiceThemeScaleRoborazziTest {
         fontScale: Float,
         verify: () -> Unit
     ) {
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             CampusPreviewHarness(
                 darkTheme = darkTheme,
@@ -207,7 +211,9 @@ class AiServiceThemeScaleRoborazziTest {
                 )
             }
         }
-        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(160L)
+        composeRule.mainClock.advanceTimeByFrame()
         verify()
         composeRule.onNode(isDialog()).captureRoboImage()
     }
