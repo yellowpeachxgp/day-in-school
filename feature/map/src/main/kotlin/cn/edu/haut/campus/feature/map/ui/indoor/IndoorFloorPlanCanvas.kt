@@ -7,9 +7,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -18,21 +15,30 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.tokens.ColorTokens
+import cn.edu.haut.campus.core.designsystem.tokens.MapSurfaceTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TypographyTokens
 import cn.edu.haut.campus.core.location.GisBuildingFootprint
 import cn.edu.haut.campus.core.location.GisIndoorFloorPlan
 import cn.edu.haut.campus.core.location.GisIndoorRoom
 import cn.edu.haut.campus.core.location.GisIndoorRoomCategory
+import cn.edu.haut.campus.feature.map.R
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -42,6 +48,9 @@ import kotlin.math.sin
 
 /**
  * 独立建筑平面正交米制投影画布（无街景底图干扰、高对比度建筑制图风格、严格防重叠文字标注）。
+ *
+ * 全部底色、网格、墙体、房间分类色与引导路径色均走 [MapSurfaceTokens] 与 [ColorTokens]，
+ * 标注字号走 [TypographyTokens]，并对外暴露完整中文 TalkBack 语义描述。
  */
 @Composable
 internal fun IndoorFloorPlanCanvas(
@@ -53,7 +62,10 @@ internal fun IndoorFloorPlanCanvas(
     zoom: Float,
     panOffset: Offset,
     onTransform: (Float, Offset) -> Unit,
-    onSelectRoom: (GisIndoorRoom) -> Unit
+    onSelectRoom: (GisIndoorRoom) -> Unit,
+    buildingName: String = footprint.name,
+    floorLabel: String = floorPlan?.floorLabel ?: "${footprint.minLevelIndex + 1}F",
+    modifier: Modifier = Modifier
 ) {
     val isDarkPlan = XPeachTheme.isDark
     val currentZoom by rememberUpdatedState(zoom)
@@ -61,6 +73,28 @@ internal fun IndoorFloorPlanCanvas(
     val currentFloorPlan by rememberUpdatedState(floorPlan)
     val currentOnTransform by rememberUpdatedState(onTransform)
     val currentOnSelectRoom by rememberUpdatedState(onSelectRoom)
+
+    val visibleRoomCount = remember(floorPlan) {
+        floorPlan?.rooms?.count { it.name.isNotBlank() } ?: 0
+    }
+    val canvasBaseDesc = stringResource(
+        R.string.cis_indoor_a11y_canvas_base,
+        buildingName,
+        floorLabel,
+        visibleRoomCount
+    )
+    val selectedRoomDesc = selectedRoom?.let {
+        stringResource(R.string.cis_indoor_a11y_canvas_selected, it.name, it.category.label)
+    }.orEmpty()
+    val stairGuideDesc = if (selectedRoom != null && nearestStairOrElevator != null && selectedRoom.id != nearestStairOrElevator.id) {
+        stringResource(R.string.cis_indoor_a11y_canvas_stair_guide)
+    } else {
+        ""
+    }
+    val canvasDescription = canvasBaseDesc + selectedRoomDesc + stairGuideDesc
+    val filterLabel = highlightCategory?.label ?: stringResource(R.string.cis_indoor_a11y_filter_all)
+    val zoomText = String.format(Locale.US, "%.1f", zoom)
+    val canvasStateDesc = stringResource(R.string.cis_indoor_a11y_canvas_state, zoomText, filterLabel)
 
     // 计算当前楼宇平面图的地理包围盒与中心点，保证单栋楼宇在 1.0x 下自动饱满居中显示
     val boundsInfo = remember(footprint, floorPlan) {
@@ -120,24 +154,20 @@ internal fun IndoorFloorPlanCanvas(
         Paint().apply {
             isAntiAlias = true
             typeface = boldSansTypeface
-            color = if (isDarkPlan) {
-                android.graphics.Color.rgb(226, 232, 240)
-            } else {
-                android.graphics.Color.rgb(30, 41, 59)
-            }
+            color = if (isDarkPlan) ColorTokens.TextDark.toArgb() else ColorTokens.Text2Light.toArgb()
         }
     }
     val calloutTextPaint = remember(boldSansTypeface) {
         Paint().apply {
             isAntiAlias = true
             typeface = boldSansTypeface
-            color = android.graphics.Color.WHITE
+            color = ColorTokens.CardLight.toArgb()
         }
     }
     val calloutBgPaint = remember {
         Paint().apply {
             isAntiAlias = true
-            color = android.graphics.Color.rgb(234, 88, 12)
+            color = MapSurfaceTokens.CurrentLocationCore.toArgb()
             style = Paint.Style.FILL
         }
     }
@@ -145,17 +175,21 @@ internal fun IndoorFloorPlanCanvas(
         Paint().apply {
             isAntiAlias = true
             typeface = boldSansTypeface
-            color = if (isDarkPlan) {
-                android.graphics.Color.rgb(148, 163, 184)
-            } else {
-                android.graphics.Color.rgb(71, 85, 105)
-            }
+            color = MapSurfaceTokens.scaleBar(isDarkPlan).toArgb()
         }
     }
+    val scaleLabel5m = stringResource(R.string.cis_indoor_scale_bar_label, 5)
+    val scaleLabel10m = stringResource(R.string.cis_indoor_scale_bar_label, 10)
+    val scaleLabel20m = stringResource(R.string.cis_indoor_scale_bar_label, 20)
 
     Canvas(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
+            .testTag("indoor_floor_plan_canvas")
+            .semantics {
+                contentDescription = canvasDescription
+                stateDescription = canvasStateDesc
+            }
             .pointerInput(Unit) {
                 detectTapGestures { tapOffset ->
                     val plan = currentFloorPlan ?: return@detectTapGestures
@@ -202,8 +236,8 @@ internal fun IndoorFloorPlanCanvas(
         }
 
         // 1. 绘制建筑工程制图深浅色自适应网格背景（无杂乱街景瓦片干扰）
-        drawRect(color = if (isDarkPlan) Color(0xFF0C121B) else Color(0xFFF8FAFC))
-        val gridLineColor = if (isDarkPlan) Color(0xFF182232) else Color(0xFFE2E8F0)
+        drawRect(color = MapSurfaceTokens.indoorFloorBg(isDarkPlan))
+        val gridLineColor = MapSurfaceTokens.indoorGridLine(isDarkPlan)
         val gridStepMeters = when {
             effectiveScale >= 18f -> 5f
             effectiveScale >= 9f -> 10f
@@ -257,11 +291,11 @@ internal fun IndoorFloorPlanCanvas(
                 }
                 close()
             }
-            drawPath(path = shadowPath, color = if (isDarkPlan) Color(0x55000000) else Color(0x180F172A))
-            drawPath(path = shellPath, color = if (isDarkPlan) Color(0xFF151E2B) else Color(0xFFF1F5F9))
+            drawPath(path = shadowPath, color = MapSurfaceTokens.indoorShadow(isDarkPlan))
+            drawPath(path = shellPath, color = MapSurfaceTokens.indoorShellFill(isDarkPlan))
             drawPath(
                 path = shellPath,
-                color = if (isDarkPlan) Color(0xFF64748B) else Color(0xFF475569),
+                color = MapSurfaceTokens.indoorWallStroke(isDarkPlan),
                 style = Stroke(width = 4.5f, join = StrokeJoin.Round)
             )
         }
@@ -282,50 +316,8 @@ internal fun IndoorFloorPlanCanvas(
                 close()
             }
 
-            val baseFill = if (isDarkPlan) {
-                when {
-                    isSelected -> Color(0xFFEA580C)
-                    room.category == GisIndoorRoomCategory.CLASSROOM -> Color(0xFF16325B)
-                    room.category == GisIndoorRoomCategory.LABORATORY -> Color(0xFF11382C)
-                    room.category == GisIndoorRoomCategory.OFFICE -> Color(0xFF382813)
-                    room.category == GisIndoorRoomCategory.STAIRS_ELEVATOR -> Color(0xFF2B1C4E)
-                    room.category == GisIndoorRoomCategory.RESTROOM -> Color(0xFF103344)
-                    room.category == GisIndoorRoomCategory.CORRIDOR -> Color(0xFF121A26)
-                    else -> Color(0xFF1D2736)
-                }
-            } else {
-                when {
-                    isSelected -> Color(0xFFF97316)
-                    room.category == GisIndoorRoomCategory.CLASSROOM -> Color(0xFFDBEAFE)
-                    room.category == GisIndoorRoomCategory.LABORATORY -> Color(0xFFD1FAE5)
-                    room.category == GisIndoorRoomCategory.OFFICE -> Color(0xFFFEF3C7)
-                    room.category == GisIndoorRoomCategory.STAIRS_ELEVATOR -> Color(0xFFEDE9FE)
-                    room.category == GisIndoorRoomCategory.RESTROOM -> Color(0xFFCFFAFE)
-                    room.category == GisIndoorRoomCategory.CORRIDOR -> Color(0xFFF8FAFC)
-                    else -> Color(0xFFE2E8F0)
-                }
-            }
-            val baseBorder = if (isDarkPlan) {
-                when {
-                    isSelected -> Color(0xFFFB923C)
-                    room.category == GisIndoorRoomCategory.CLASSROOM -> Color(0xFF60A5FA)
-                    room.category == GisIndoorRoomCategory.LABORATORY -> Color(0xFF34D399)
-                    room.category == GisIndoorRoomCategory.OFFICE -> Color(0xFFFBBF24)
-                    room.category == GisIndoorRoomCategory.STAIRS_ELEVATOR -> Color(0xFFA78BFA)
-                    room.category == GisIndoorRoomCategory.RESTROOM -> Color(0xFF22D3EE)
-                    else -> Color(0xFF475569)
-                }
-            } else {
-                when {
-                    isSelected -> Color(0xFFC2410C)
-                    room.category == GisIndoorRoomCategory.CLASSROOM -> Color(0xFF3B82F6)
-                    room.category == GisIndoorRoomCategory.LABORATORY -> Color(0xFF10B981)
-                    room.category == GisIndoorRoomCategory.OFFICE -> Color(0xFFF59E0B)
-                    room.category == GisIndoorRoomCategory.STAIRS_ELEVATOR -> Color(0xFF7C3AED)
-                    room.category == GisIndoorRoomCategory.RESTROOM -> Color(0xFF0891B2)
-                    else -> Color(0xFF94A3B8)
-                }
-            }
+            val baseFill = indoorRoomFillColor(room.category, isDarkPlan, isSelected)
+            val baseBorder = indoorRoomStrokeColor(room.category, isDarkPlan, isSelected)
 
             drawPath(
                 path = roomPath,
@@ -345,15 +337,16 @@ internal fun IndoorFloorPlanCanvas(
         if (selectedRoom != null && nearestStairOrElevator != null && selectedRoom.id != nearestStairOrElevator.id) {
             val startPt = wgsToScreen(nearestStairOrElevator.centerLat, nearestStairOrElevator.centerLon)
             val endPt = wgsToScreen(selectedRoom.centerLat, selectedRoom.centerLon)
+            val pathColor = MapSurfaceTokens.indoorPath(isDarkPlan)
             drawLine(
-                color = if (isDarkPlan) Color(0xFF0C121B) else Color.White,
+                color = MapSurfaceTokens.indoorPathCasing(isDarkPlan),
                 start = startPt,
                 end = endPt,
                 strokeWidth = 9f,
                 cap = StrokeCap.Round
             )
             drawLine(
-                color = if (isDarkPlan) Color(0xFF38BDF8) else Color(0xFF0284C7),
+                color = pathColor,
                 start = startPt,
                 end = endPt,
                 strokeWidth = 5f,
@@ -366,9 +359,8 @@ internal fun IndoorFloorPlanCanvas(
                 val midX = (startPt.x + endPt.x) / 2f
                 val midY = (startPt.y + endPt.y) / 2f
                 val wing = 9f
-                val arrowColor = if (isDarkPlan) Color(0xFF38BDF8) else Color(0xFF0284C7)
                 drawLine(
-                    color = arrowColor,
+                    color = pathColor,
                     start = Offset(
                         midX - (wing * cos(angle - PI / 4)).toFloat(),
                         midY - (wing * sin(angle - PI / 4)).toFloat()
@@ -378,7 +370,7 @@ internal fun IndoorFloorPlanCanvas(
                     cap = StrokeCap.Round
                 )
                 drawLine(
-                    color = arrowColor,
+                    color = pathColor,
                     start = Offset(
                         midX - (wing * cos(angle + PI / 4)).toFloat(),
                         midY - (wing * sin(angle + PI / 4)).toFloat()
@@ -388,16 +380,16 @@ internal fun IndoorFloorPlanCanvas(
                     cap = StrokeCap.Round
                 )
             }
-            drawCircle(color = Color.White, radius = 9f, center = startPt)
-            drawCircle(color = Color(0xFF7C3AED), radius = 6f, center = startPt)
+            drawCircle(color = ColorTokens.CardLight, radius = 9f, center = startPt)
+            drawCircle(color = MapSurfaceTokens.RouteStart, radius = 6f, center = startPt)
         }
 
         // 5. 严格防碰撞的房间门牌号标注（仅当文字能放入房间多边形内部且不与已有标签重叠时才绘制）
         val placedRects = mutableListOf<RectF>()
         roomLabelPaint.textSize = when {
-            zoom >= 2.2f -> 12.sp.toPx()
-            zoom >= 1.4f -> 10.5.sp.toPx()
-            else -> 9.5.sp.toPx()
+            zoom >= 2.2f -> TypographyTokens.LabelMediumSize.toPx()
+            zoom >= 1.4f -> TypographyTokens.CompactLabelSize.toPx()
+            else -> TypographyTokens.MicroSize.toPx()
         }
 
         for (room in rooms) {
@@ -416,7 +408,6 @@ internal fun IndoorFloorPlanCanvas(
 
             val tw = roomLabelPaint.measureText(room.name)
             val th = roomLabelPaint.textSize
-            // 如果房间在当前缩放级别下太窄放不下文字，则自动隐藏文字，放大后再显现，绝不糊成一团
             if (polyW < tw * 0.88f || polyH < th * 1.15f) continue
 
             val center = wgsToScreen(room.centerLat, room.centerLon)
@@ -437,54 +428,61 @@ internal fun IndoorFloorPlanCanvas(
             )
         }
 
-        // 6. 最高优先级：绘制当前选中房间的醒目悬浮气泡与定位锚点
+        // 6. 最高优先级：绘制当前选中房间的醒目悬浮气泡与定位锚点（随字号动态包裹，200% 不裁切）
         if (selectedRoom != null) {
             val center = wgsToScreen(selectedRoom.centerLat, selectedRoom.centerLon)
             drawCircle(
-                color = Color(0x44F97316),
+                color = MapSurfaceTokens.CurrentLocationHalo,
                 radius = 28f,
                 center = center
             )
             drawCircle(
-                color = Color.White,
+                color = ColorTokens.CardLight,
                 radius = 9f,
                 center = center
             )
             drawCircle(
-                color = Color(0xFFEA580C),
+                color = MapSurfaceTokens.CurrentLocationCore,
                 radius = 6f,
                 center = center
             )
 
             val calloutText = "★ ${selectedRoom.name} (${selectedRoom.floorLabel})"
-            calloutTextPaint.textSize = 11.5.sp.toPx()
+            calloutTextPaint.textSize = TypographyTokens.LabelSmallSize.toPx()
             val tw = calloutTextPaint.measureText(calloutText)
-            val rectLeft = center.x - tw / 2f - 12f
-            val rectTop = center.y - 44f
-            val rectRight = center.x + tw / 2f + 12f
-            val rectBottom = center.y - 14f
+            val fm = calloutTextPaint.fontMetrics
+            val textHeight = fm.descent - fm.ascent
+            val padH = SpacingTokens.Lg.toPx()
+            val padV = SpacingTokens.Xs.toPx()
+            val rectBottom = center.y - SpacingTokens.LgPlus.toPx()
+            val rectTop = rectBottom - textHeight - padV * 2f
+            val rectLeft = (center.x - tw / 2f - padH).coerceAtLeast(SpacingTokens.Md.toPx())
+            val rectRight = (rectLeft + tw + padH * 2f).coerceAtMost(size.width - SpacingTokens.Md.toPx())
+            val corner = (rectBottom - rectTop) / 2f
             drawContext.canvas.nativeCanvas.drawRoundRect(
                 rectLeft,
                 rectTop,
                 rectRight,
                 rectBottom,
-                14f,
-                14f,
+                corner,
+                corner,
                 calloutBgPaint
             )
+            val textBaseline = rectTop + padV - fm.ascent
             drawContext.canvas.nativeCanvas.drawText(
                 calloutText,
-                center.x - tw / 2f,
-                center.y - 24f,
+                (rectLeft + rectRight - tw) / 2f,
+                textBaseline,
                 calloutTextPaint
             )
         }
 
         // 7. 左下角绘制真实米制比例尺与指北标识
-        val scaleBarColor = if (isDarkPlan) Color(0xFF94A3B8) else Color(0xFF475569)
-        scaleBarTextPaint.textSize = 10.sp.toPx()
-        val barLeft = 20.dp.toPx()
-        val barY = size.height - 196.dp.toPx()
+        val scaleBarColor = MapSurfaceTokens.scaleBar(isDarkPlan)
+        scaleBarTextPaint.textSize = TypographyTokens.MicroSize.toPx()
+        val barLeft = SpacingTokens.PageHorizontal.toPx()
+        val barY = (size.height - (SpacingTokens.FloatingDockClearance * 2f).toPx())
+            .coerceAtLeast(SpacingTokens.FloatingDockClearance.toPx())
         drawLine(
             color = scaleBarColor,
             start = Offset(barLeft, barY),
@@ -503,11 +501,70 @@ internal fun IndoorFloorPlanCanvas(
             end = Offset(barLeft + gridStepPx, barY + 6f),
             strokeWidth = 3f
         )
+        val scaleLabel = when (gridStepMeters.roundToInt()) {
+            5 -> scaleLabel5m
+            10 -> scaleLabel10m
+            else -> scaleLabel20m
+        }
         drawContext.canvas.nativeCanvas.drawText(
-            "${gridStepMeters.roundToInt()}米 · 上北下南",
+            scaleLabel,
             barLeft,
-            barY - 10f,
+            barY - SpacingTokens.Regular.toPx(),
             scaleBarTextPaint
         )
+    }
+}
+
+private fun indoorRoomFillColor(
+    category: GisIndoorRoomCategory,
+    isDarkPlan: Boolean,
+    isSelected: Boolean
+) = if (isDarkPlan) {
+    when {
+        isSelected -> MapSurfaceTokens.IndoorRoomSelectedFillDark
+        category == GisIndoorRoomCategory.CLASSROOM -> MapSurfaceTokens.IndoorClassroomFillDark
+        category == GisIndoorRoomCategory.LABORATORY -> MapSurfaceTokens.IndoorLabFillDark
+        category == GisIndoorRoomCategory.OFFICE -> MapSurfaceTokens.IndoorOfficeFillDark
+        category == GisIndoorRoomCategory.STAIRS_ELEVATOR -> MapSurfaceTokens.IndoorStairsFillDark
+        category == GisIndoorRoomCategory.RESTROOM -> MapSurfaceTokens.IndoorRestroomFillDark
+        category == GisIndoorRoomCategory.CORRIDOR -> MapSurfaceTokens.IndoorCorridorDark
+        else -> MapSurfaceTokens.IndoorRoomDefaultFillDark
+    }
+} else {
+    when {
+        isSelected -> MapSurfaceTokens.IndoorRoomSelectedFillLight
+        category == GisIndoorRoomCategory.CLASSROOM -> MapSurfaceTokens.IndoorClassroomFillLight
+        category == GisIndoorRoomCategory.LABORATORY -> MapSurfaceTokens.IndoorLabFillLight
+        category == GisIndoorRoomCategory.OFFICE -> MapSurfaceTokens.IndoorOfficeFillLight
+        category == GisIndoorRoomCategory.STAIRS_ELEVATOR -> MapSurfaceTokens.IndoorStairsFillLight
+        category == GisIndoorRoomCategory.RESTROOM -> MapSurfaceTokens.IndoorRestroomFillLight
+        category == GisIndoorRoomCategory.CORRIDOR -> MapSurfaceTokens.IndoorCorridorLight
+        else -> MapSurfaceTokens.IndoorRoomDefaultFillLight
+    }
+}
+
+private fun indoorRoomStrokeColor(
+    category: GisIndoorRoomCategory,
+    isDarkPlan: Boolean,
+    isSelected: Boolean
+) = if (isDarkPlan) {
+    when {
+        isSelected -> MapSurfaceTokens.IndoorRoomSelectedStrokeDark
+        category == GisIndoorRoomCategory.CLASSROOM -> MapSurfaceTokens.IndoorClassroomStrokeDark
+        category == GisIndoorRoomCategory.LABORATORY -> MapSurfaceTokens.IndoorLabStrokeDark
+        category == GisIndoorRoomCategory.OFFICE -> MapSurfaceTokens.IndoorOfficeStrokeDark
+        category == GisIndoorRoomCategory.STAIRS_ELEVATOR -> MapSurfaceTokens.IndoorStairsStrokeDark
+        category == GisIndoorRoomCategory.RESTROOM -> MapSurfaceTokens.IndoorRestroomStrokeDark
+        else -> MapSurfaceTokens.IndoorRoomDefaultStrokeDark
+    }
+} else {
+    when {
+        isSelected -> MapSurfaceTokens.IndoorRoomSelectedStrokeLight
+        category == GisIndoorRoomCategory.CLASSROOM -> MapSurfaceTokens.IndoorClassroomStrokeLight
+        category == GisIndoorRoomCategory.LABORATORY -> MapSurfaceTokens.IndoorLabStrokeLight
+        category == GisIndoorRoomCategory.OFFICE -> MapSurfaceTokens.IndoorOfficeStrokeLight
+        category == GisIndoorRoomCategory.STAIRS_ELEVATOR -> MapSurfaceTokens.IndoorStairsStrokeLight
+        category == GisIndoorRoomCategory.RESTROOM -> MapSurfaceTokens.IndoorRestroomStrokeLight
+        else -> MapSurfaceTokens.IndoorRoomDefaultStrokeLight
     }
 }

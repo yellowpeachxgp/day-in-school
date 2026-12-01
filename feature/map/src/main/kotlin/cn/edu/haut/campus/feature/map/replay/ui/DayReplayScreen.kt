@@ -4,22 +4,35 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -28,16 +41,46 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
+import cn.edu.haut.campus.core.designsystem.XPeachGlassSurface
 import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
 import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachTopBar
+import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
+import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
+import cn.edu.haut.campus.core.designsystem.components.CampusStateBanner
+import cn.edu.haut.campus.core.designsystem.components.CampusStateContainer
+import cn.edu.haut.campus.core.designsystem.components.CampusStateView
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.ElevationTokens
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedContent
+import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedVisibility
+import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.location.CampusMapNavigator
+import cn.edu.haut.campus.core.timeline.TimelineKind
+import cn.edu.haut.campus.feature.map.R
 import cn.edu.haut.campus.feature.map.replay.DayReplayAlternateQuick
 import cn.edu.haut.campus.feature.map.replay.DayReplayLeg
 import cn.edu.haut.campus.feature.map.replay.DayReplayLegStatus
@@ -47,6 +90,7 @@ import cn.edu.haut.campus.feature.map.replay.DayReplayPlaybackPosition
 import cn.edu.haut.campus.feature.map.replay.DayReplayStop
 import cn.edu.haut.campus.feature.map.replay.DayReplayUiAction
 import cn.edu.haut.campus.feature.map.replay.DayReplayUiState
+import cn.edu.haut.campus.feature.map.ui.components.MapHudControlButton
 import cn.edu.haut.campus.feature.map.ui.map.RealCampusTileMap
 import kotlin.math.max
 
@@ -103,63 +147,113 @@ internal fun playbackStatusText(playback: DayReplayPlaybackPosition, plan: DayRe
 }
 
 /**
- * 一日回放骨架屏：现有 2.5D 底图 + 路线覆盖层 + 播放控制 + 两套课表通勤对比。
- *
- * 骨架阶段不追求完美动画：游标按固定速度步进、可暂停/步进/拖动；
- * 状态矩阵（加载/空/未解析/跨校区/对比）由 PreviewFixtures 与截图基线覆盖。
+ * 一日回放页面（2.5D 底图 + 路线覆盖层 + 播放控制 + 两套课表通勤对比）：
+ * - 根容器使用 [XPeachTheme.pageContainerBackground] 透传柔光与 Liquid Glass 底幕；
+ * - 加载态采用确定性静态进度（遵守 ReducedMotion，零无限循环动画）；
+ * - 全部交互按钮满足 >= 48dp 无障碍触控热区，支持 200% 字号无重叠折行与堆叠；
+ * - 经可选 [stateOverride] 完整支持阶段 N 10 态矩阵展示而不改动 [DayReplayUiState]。
  */
 @Composable
 internal fun DayReplayScreen(
     state: DayReplayUiState,
     onAction: (DayReplayUiAction) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    stateOverride: CampusViewState? = null
 ) {
+    val resolvedState: CampusViewState = stateOverride ?: if (state.loading) {
+        CampusViewState.Loading(
+            title = stringResource(R.string.cis_replay_loading_title),
+            description = stringResource(R.string.cis_replay_loading_desc),
+            progress = MotionTokens.ReducedMotionStaticLoadingProgress
+        )
+    } else {
+        CampusViewState.Content
+    }
+    val fontScale = LocalDensity.current.fontScale
+    val isLargeFont = fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
+    val hasBannerOverlay = resolvedState is CampusViewState.Partial ||
+        resolvedState is CampusViewState.Stale ||
+        (resolvedState is CampusViewState.Offline && resolvedState.hasCachedContent)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(XPeachTheme.pageContainerBackground)
+            .testTag("day_replay_root")
     ) {
         XPeachTopBar(
-            title = "一日回放",
-            subtitle = state.primaryDate.toString() + " · 2.5D 底图时间流",
+            title = stringResource(R.string.cis_replay_title),
+            subtitle = stringResource(R.string.cis_replay_subtitle, state.primaryDate.toString()),
             navigationIcon = {
-                TextButton(onClick = onClose) {
-                    Text("‹ 返回", color = XPeachTheme.readablePrimary, fontWeight = FontWeight.SemiBold)
-                }
+                MapHudControlButton(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.cis_replay_a11y_back),
+                    onClick = onClose,
+                    modifier = Modifier.testTag("day_replay_back_btn")
+                )
             }
         )
-        if (state.loading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text("正在读取时间流…", style = MaterialTheme.typography.bodySmall)
-                }
+
+        if (hasBannerOverlay) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = SpacingTokens.CardInnerHorizontal, vertical = SpacingTokens.Sm)
+            ) {
+                CampusStateBanner(state = resolvedState)
             }
-            return@Column
         }
 
-        // 1. 地图区：现有 2.5D 底图 + 透明回放覆盖层
-        DayReplayMapArea(state = state, modifier = Modifier.fillMaxWidth().weight(1f))
-
-        // 2. 控制与信息面板（可滚动）
-        Column(
+        val containerState = if (hasBannerOverlay) CampusViewState.Content else resolvedState
+        CampusStateContainer(
+            state = containerState,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 380.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .weight(1f)
+                .then(
+                    if (containerState !is CampusViewState.Content) {
+                        Modifier
+                            .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Xl)
+                            .navigationBarsPadding()
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
-            DayReplayPlaybackControls(state = state, onAction = onAction)
-            DayReplayStatsSection(state = state)
-            DayReplayDateSection(state = state, onAction = onAction)
-            DayReplayStopsSection(state = state)
-            Spacer(modifier = Modifier.height(6.dp))
+            Column(modifier = Modifier.fillMaxSize()) {
+                // 1. 地图区：现有 2.5D 底图 + 透明回放覆盖层
+                DayReplayMapArea(
+                    state = state,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(if (isLargeFont) 0.34f else 0.44f)
+                )
+
+                // 2. 控制与信息面板（可滚动，含底部导航栏安全区避让）
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(if (isLargeFont) 0.66f else 0.56f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            horizontal = SpacingTokens.CardInnerHorizontal,
+                            vertical = SpacingTokens.Md
+                        )
+                        .navigationBarsPadding(),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
+                ) {
+                    DayReplayPlaybackControls(state = state, onAction = onAction)
+                    DayReplayStatsSection(state = state, isLargeFont = isLargeFont)
+                    DayReplayDateSection(state = state, onAction = onAction)
+                    DayReplayStopsSection(state = state)
+                    Spacer(modifier = Modifier.height(SpacingTokens.Xl))
+                }
+            }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DayReplayMapArea(state: DayReplayUiState, modifier: Modifier = Modifier) {
     val initialWgs = remember(state.primaryDate) { initialReplayViewportWgs(state.primaryPlan) }
@@ -168,7 +262,29 @@ private fun DayReplayMapArea(state: DayReplayUiState, modifier: Modifier = Modif
     var centerLonGcj by remember(state.primaryDate) { mutableStateOf(initialGcj.second) }
     var zoom by remember(state.primaryDate) { mutableFloatStateOf(16.25f) }
 
-    Box(modifier = modifier) {
+    val statusText = playbackStatusText(state.playback, state.primaryPlan)
+    val cursorText = formatReplayMinute(state.cursorMinute)
+    val stopCount = state.primaryPlan?.stops?.size ?: 0
+    val mapA11yDesc = stringResource(
+        R.string.cis_replay_a11y_map_canvas,
+        state.primaryDate.toString(),
+        stopCount,
+        statusText
+    )
+    val mapA11yState = if (state.alternateEnabled) {
+        stringResource(R.string.cis_replay_a11y_map_state_compare, state.alternateDate.toString(), cursorText)
+    } else {
+        stringResource(R.string.cis_replay_a11y_map_state_single, cursorText)
+    }
+
+    Box(
+        modifier = modifier
+            .testTag("day_replay_map_canvas")
+            .semantics {
+                contentDescription = mapA11yDesc
+                stateDescription = mapA11yState
+            }
+    ) {
         RealCampusTileMap(
             buildings = state.mapBuildings,
             selectedBuilding = null,
@@ -196,172 +312,460 @@ private fun DayReplayMapArea(state: DayReplayUiState, modifier: Modifier = Modif
             centerLonGcj = centerLonGcj,
             zoom = zoom
         )
-        // 顶部状态条：不遮挡手势，只读
-        XPeachCard(
+        // 顶部状态 HUD：走 hudSurfaceColor 锁定不透明度 >= 0.62f，200% 字号自动折行
+        XPeachGlassSurface(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Md)
                 .fillMaxWidth()
+                .testTag("day_replay_status_hud"),
+            shape = RoundedCornerShape(RadiusTokens.Card),
+            containerColor = XPeachTheme.hudSurfaceColor,
+            shadowElevation = ElevationTokens.HudSurface,
+            contentPadding = PaddingValues(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Md)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = playbackStatusText(state.playback, state.primaryPlan),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                XPeachStatusBadge(text = formatReplayMinute(state.cursorMinute))
+                ReducedAnimatedContent(
+                    targetState = statusText,
+                    label = "dayReplayStatusText"
+                ) { currentStatus ->
+                    Text(
+                        text = currentStatus,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                XPeachStatusBadge(text = cursorText)
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DayReplayPlaybackControls(state: DayReplayUiState, onAction: (DayReplayUiAction) -> Unit) {
-    XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Row(
+    val playLabel = stringResource(if (state.playing) R.string.cis_replay_action_pause else R.string.cis_replay_action_play)
+    val playStateDesc = stringResource(
+        if (state.playing) R.string.cis_replay_a11y_play_state_playing else R.string.cis_replay_a11y_play_state_paused
+    )
+    val speedInt = state.speedMinutesPerSecond.toInt()
+    val speedLabel = stringResource(R.string.cis_replay_speed_label, speedInt)
+    val speedA11y = stringResource(R.string.cis_replay_a11y_speed, speedInt)
+
+    val start = state.timelineStartMinute.toFloat()
+    val end = max(state.timelineEndMinute.toFloat(), start + 1f)
+    val startLabel = formatReplayMinute(start.toInt())
+    val endLabel = formatReplayMinute(end.toInt())
+    val cursorLabel = formatReplayMinute(state.cursorMinute)
+    val sliderA11y = stringResource(R.string.cis_replay_a11y_slider, cursorLabel, startLabel, endLabel)
+
+    XPeachCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { isTraversalGroup = true },
+        contentPadding = PaddingValues(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Regular)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+        ) {
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(onClick = { onAction(DayReplayUiAction.StepBackward) }) {
-                    Text("‹ 上一站")
-                }
-                XPeachFilterPill(
-                    label = if (state.playing) "暂停" else "播放",
-                    selected = state.playing,
-                    onClick = { onAction(DayReplayUiAction.TogglePlay) }
+                CampusOutlinedButton(
+                    label = stringResource(R.string.cis_replay_action_prev_stop),
+                    leadingIcon = Icons.Default.SkipPrevious,
+                    onClick = { onAction(DayReplayUiAction.StepBackward) },
+                    modifier = Modifier.testTag("day_replay_step_back")
                 )
-                OutlinedButton(onClick = { onAction(DayReplayUiAction.StepForward) }) {
-                    Text("下一站 ›")
+                if (state.playing) {
+                    CampusPrimaryButton(
+                        label = playLabel,
+                        leadingIcon = Icons.Default.Pause,
+                        onClick = { onAction(DayReplayUiAction.TogglePlay) },
+                        modifier = Modifier
+                            .testTag("day_replay_play_toggle")
+                            .semantics { stateDescription = playStateDesc }
+                    )
+                } else {
+                    CampusTonalButton(
+                        label = playLabel,
+                        leadingIcon = Icons.Default.PlayArrow,
+                        onClick = { onAction(DayReplayUiAction.TogglePlay) },
+                        modifier = Modifier
+                            .testTag("day_replay_play_toggle")
+                            .semantics { stateDescription = playStateDesc }
+                    )
                 }
-                TextButton(onClick = { onAction(DayReplayUiAction.CycleSpeed) }) {
-                    Text("×" + state.speedMinutesPerSecond.toInt())
-                }
+                CampusOutlinedButton(
+                    label = stringResource(R.string.cis_replay_action_next_stop),
+                    leadingIcon = Icons.Default.SkipNext,
+                    onClick = { onAction(DayReplayUiAction.StepForward) },
+                    modifier = Modifier.testTag("day_replay_step_forward")
+                )
+                CampusTextButton(
+                    label = speedLabel,
+                    contentDescription = speedA11y,
+                    onClick = { onAction(DayReplayUiAction.CycleSpeed) },
+                    modifier = Modifier.testTag("day_replay_speed_btn")
+                )
             }
-            val start = state.timelineStartMinute.toFloat()
-            val end = max(state.timelineEndMinute.toFloat(), start + 1f)
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
             ) {
-                Text(formatReplayMinute(start.toInt()), style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = startLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
                 Slider(
                     value = state.cursorMinute.coerceIn(start, end),
                     onValueChange = { onAction(DayReplayUiAction.SeekTo(it)) },
                     valueRange = start..end,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("day_replay_timeline_slider")
+                        .semantics { contentDescription = sliderA11y }
                 )
-                Text(formatReplayMinute(end.toInt()), style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = endLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DayReplayDateSection(state: DayReplayUiState, onAction: (DayReplayUiAction) -> Unit) {
-    XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
+    XPeachCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { isTraversalGroup = true },
+        contentPadding = PaddingValues(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Regular)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+        ) {
+            Text(
+                text = stringResource(R.string.cis_replay_section_date_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() }
+            )
+
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                Text("回放日期", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { onAction(DayReplayUiAction.ShiftPrimaryDay(-1)) }) { Text("‹") }
-                    Text(state.primaryDate.toString(), style = MaterialTheme.typography.labelLarge)
-                    TextButton(onClick = { onAction(DayReplayUiAction.ShiftPrimaryDay(1)) }) { Text("›") }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("课表对比", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                XPeachFilterPill(
-                    label = if (state.alternateEnabled) "已开启" else "已关闭",
-                    selected = state.alternateEnabled,
-                    onClick = { onAction(DayReplayUiAction.ToggleAlternate) },
-                    compact = true
+                Text(
+                    text = stringResource(R.string.cis_replay_date_primary_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-            if (state.alternateEnabled) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                 ) {
-                    Text("对比日期", style = MaterialTheme.typography.labelMedium)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { onAction(DayReplayUiAction.ShiftAlternateDay(-1)) }) { Text("‹") }
-                        Text(state.alternateDate.toString(), style = MaterialTheme.typography.labelLarge)
-                        TextButton(onClick = { onAction(DayReplayUiAction.ShiftAlternateDay(1)) }) { Text("›") }
+                    IconButton(
+                        onClick = { onAction(DayReplayUiAction.ShiftPrimaryDay(-1)) },
+                        modifier = Modifier
+                            .defaultMinSize(
+                                minWidth = TouchTargetTokens.MinInteractive,
+                                minHeight = TouchTargetTokens.MinInteractive
+                            )
+                            .testTag("day_replay_prev_day_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = stringResource(R.string.cis_replay_a11y_prev_primary_day),
+                            tint = XPeachTheme.readablePrimary
+                        )
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DayReplayAlternateQuick.entries.forEach { quick ->
-                        XPeachFilterPill(
-                            label = quick.label,
-                            selected = state.alternateDate == state.primaryDate.plusDays(quick.dayOffset),
-                            onClick = { onAction(DayReplayUiAction.ApplyAlternateQuick(quick)) },
-                            compact = true
+                    Text(
+                        text = state.primaryDate.toString(),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    IconButton(
+                        onClick = { onAction(DayReplayUiAction.ShiftPrimaryDay(1)) },
+                        modifier = Modifier
+                            .defaultMinSize(
+                                minWidth = TouchTargetTokens.MinInteractive,
+                                minHeight = TouchTargetTokens.MinInteractive
+                            )
+                            .testTag("day_replay_next_day_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = stringResource(R.string.cis_replay_a11y_next_primary_day),
+                            tint = XPeachTheme.readablePrimary
                         )
                     }
                 }
             }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.cis_replay_compare_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                XPeachFilterPill(
+                    label = stringResource(
+                        if (state.alternateEnabled) R.string.cis_replay_compare_on else R.string.cis_replay_compare_off
+                    ),
+                    selected = state.alternateEnabled,
+                    onClick = { onAction(DayReplayUiAction.ToggleAlternate) },
+                    modifier = Modifier
+                        .defaultMinSize(
+                            minWidth = TouchTargetTokens.MinInteractive,
+                            minHeight = TouchTargetTokens.MinInteractive
+                        )
+                        .testTag("day_replay_compare_toggle")
+                )
+            }
+
+            ReducedAnimatedVisibility(
+                visible = state.alternateEnabled,
+                label = "dayReplayAlternateDatePanel"
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                ) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
+                        itemVerticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.cis_replay_date_alternate_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                        ) {
+                            IconButton(
+                                onClick = { onAction(DayReplayUiAction.ShiftAlternateDay(-1)) },
+                                modifier = Modifier
+                                    .defaultMinSize(
+                                        minWidth = TouchTargetTokens.MinInteractive,
+                                        minHeight = TouchTargetTokens.MinInteractive
+                                    )
+                                    .testTag("day_replay_prev_alt_day_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = stringResource(R.string.cis_replay_a11y_prev_alternate_day),
+                                    tint = XPeachTheme.readablePrimary
+                                )
+                            }
+                            Text(
+                                text = state.alternateDate.toString(),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            IconButton(
+                                onClick = { onAction(DayReplayUiAction.ShiftAlternateDay(1)) },
+                                modifier = Modifier
+                                    .defaultMinSize(
+                                        minWidth = TouchTargetTokens.MinInteractive,
+                                        minHeight = TouchTargetTokens.MinInteractive
+                                    )
+                                    .testTag("day_replay_next_alt_day_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = stringResource(R.string.cis_replay_a11y_next_alternate_day),
+                                    tint = XPeachTheme.readablePrimary
+                                )
+                            }
+                        }
+                    }
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                    ) {
+                        DayReplayAlternateQuick.entries.forEach { quick ->
+                            XPeachFilterPill(
+                                label = quick.label,
+                                selected = state.alternateDate == state.primaryDate.plusDays(quick.dayOffset),
+                                onClick = { onAction(DayReplayUiAction.ApplyAlternateQuick(quick)) },
+                                modifier = Modifier
+                                    .defaultMinSize(
+                                        minWidth = TouchTargetTokens.MinInteractive,
+                                        minHeight = TouchTargetTokens.MinInteractive
+                                    )
+                                    .testTag("day_replay_quick_${quick.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DayReplayStatsSection(state: DayReplayUiState) {
+private fun DayReplayStatsSection(state: DayReplayUiState, isLargeFont: Boolean) {
     val primary = state.primaryPlan ?: return
     val alternate = state.alternatePlan
-    XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("通勤统计（估算）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            DayReplayStatsRow(label = "", primary = "当前", alternate = if (alternate != null) "对比" else null)
-            DayReplayStatsRow(
-                label = "步行距离",
-                primary = formatMeters(primary.stats.walkMeters),
-                alternate = alternate?.let { formatMeters(it.stats.walkMeters) },
-                delta = state.comparison?.let { formatSignedMeters(it.deltaMeters) }
-            )
-            DayReplayStatsRow(
-                label = "通勤时间",
-                primary = primary.stats.walkMinutes.toString() + " 分钟",
-                alternate = alternate?.let { it.stats.walkMinutes.toString() + " 分钟" },
-                delta = state.comparison?.let { formatSignedMinutes(it.deltaMinutes) }
-            )
-            DayReplayStatsRow(
-                label = "跨楼次数",
-                primary = primary.stats.buildingCrossings.toString() + " 次",
-                alternate = alternate?.let { it.stats.buildingCrossings.toString() + " 次" },
-                delta = state.comparison?.let { formatSignedCount(it.deltaCrossings) }
-            )
+    val primaryCol = stringResource(R.string.cis_replay_stats_col_primary)
+    val alternateCol = stringResource(R.string.cis_replay_stats_col_alternate)
+    val deltaCol = stringResource(R.string.cis_replay_stats_col_delta)
+
+    XPeachCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { isTraversalGroup = true },
+        contentPadding = PaddingValues(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Regular)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+        ) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.cis_replay_stats_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .testTag("day_replay_stats_title")
+                        .semantics { heading() }
+                )
+                ProvenanceBadge(
+                    kind = ProvenanceBadgeKind.ESTIMATED,
+                    compact = true,
+                    detailHint = stringResource(R.string.cis_replay_stats_provenance_detail),
+                    modifier = Modifier.testTag("day_replay_stats_provenance_badge")
+                )
+            }
+
+            XPeachWell(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(SpacingTokens.WellPadding)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                ) {
+                    if (!isLargeFont) {
+                        DayReplayStatsTableRow(
+                            label = stringResource(R.string.cis_replay_stats_col_metric),
+                            primary = primaryCol,
+                            alternate = if (alternate != null) alternateCol else null,
+                            delta = if (state.comparison != null) deltaCol else null,
+                            deltaSign = 0,
+                            isHeader = true
+                        )
+                    }
+
+                    DayReplayStatsMetric(
+                        label = stringResource(R.string.cis_replay_stats_walk_distance),
+                        primary = formatMeters(primary.stats.walkMeters),
+                        alternate = alternate?.let { formatMeters(it.stats.walkMeters) },
+                        delta = state.comparison?.let { formatSignedMeters(it.deltaMeters) },
+                        deltaSign = state.comparison?.deltaMeters ?: 0,
+                        primaryColLabel = primaryCol,
+                        alternateColLabel = alternateCol,
+                        deltaColLabel = deltaCol,
+                        stacked = isLargeFont
+                    )
+                    DayReplayStatsMetric(
+                        label = stringResource(R.string.cis_replay_stats_walk_time),
+                        primary = stringResource(R.string.cis_replay_stats_minutes_value, primary.stats.walkMinutes),
+                        alternate = alternate?.let {
+                            stringResource(R.string.cis_replay_stats_minutes_value, it.stats.walkMinutes)
+                        },
+                        delta = state.comparison?.let { formatSignedMinutes(it.deltaMinutes) },
+                        deltaSign = state.comparison?.deltaMinutes ?: 0,
+                        primaryColLabel = primaryCol,
+                        alternateColLabel = alternateCol,
+                        deltaColLabel = deltaCol,
+                        stacked = isLargeFont
+                    )
+                    DayReplayStatsMetric(
+                        label = stringResource(R.string.cis_replay_stats_crossings),
+                        primary = stringResource(R.string.cis_replay_stats_crossings_value, primary.stats.buildingCrossings),
+                        alternate = alternate?.let {
+                            stringResource(R.string.cis_replay_stats_crossings_value, it.stats.buildingCrossings)
+                        },
+                        delta = state.comparison?.let { formatSignedCount(it.deltaCrossings) },
+                        deltaSign = state.comparison?.deltaCrossings ?: 0,
+                        primaryColLabel = primaryCol,
+                        alternateColLabel = alternateCol,
+                        deltaColLabel = deltaCol,
+                        stacked = isLargeFont
+                    )
+                }
+            }
+
             val caveats = buildList {
-                if (primary.stats.crossCampusLegs > 0) add("含 " + primary.stats.crossCampusLegs + " 段跨校区衔接（不计入步行估计）")
-                if (primary.stats.unresolvedLegs > 0) add(primary.stats.unresolvedLegs.toString() + " 段地点未解析")
-                if (primary.unresolvedStopCount > 0) add(primary.unresolvedStopCount.toString() + " 个事件地点未解析")
+                if (primary.stats.crossCampusLegs > 0) {
+                    add(stringResource(R.string.cis_replay_stats_caveat_cross_campus, primary.stats.crossCampusLegs))
+                }
+                if (primary.stats.unresolvedLegs > 0) {
+                    add(stringResource(R.string.cis_replay_stats_caveat_unresolved_legs, primary.stats.unresolvedLegs))
+                }
+                if (primary.unresolvedStopCount > 0) {
+                    add(stringResource(R.string.cis_replay_stats_caveat_unresolved_stops, primary.unresolvedStopCount))
+                }
             }
             caveats.forEach { hint ->
-                Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = XPeachTheme.onWarnContainer
+                )
             }
             if (alternate == null) {
                 Text(
-                    "开启「课表对比」后展示两套课表的步行距离、跨楼次数与通勤时间差异",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = stringResource(R.string.cis_replay_stats_compare_hint),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -369,20 +773,130 @@ private fun DayReplayStatsSection(state: DayReplayUiState) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DayReplayStatsRow(label: String, primary: String, alternate: String?, delta: String? = null) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1.2f))
-        Text(primary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+private fun DayReplayStatsMetric(
+    label: String,
+    primary: String,
+    alternate: String?,
+    delta: String?,
+    deltaSign: Int,
+    primaryColLabel: String,
+    alternateColLabel: String,
+    deltaColLabel: String,
+    stacked: Boolean
+) {
+    val deltaColor = when {
+        deltaSign < 0 -> XPeachTheme.onSuccessContainer
+        deltaSign > 0 -> XPeachTheme.onWarnContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    if (stacked) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Lg),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+            ) {
+                Text(
+                    text = "$primaryColLabel：$primary",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (alternate != null) {
+                    Text(
+                        text = "$alternateColLabel：$alternate",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (delta != null) {
+                    Text(
+                        text = "$deltaColLabel：$delta",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = deltaColor
+                    )
+                }
+            }
+        }
+    } else {
+        DayReplayStatsTableRow(
+            label = label,
+            primary = primary,
+            alternate = alternate,
+            delta = delta,
+            deltaSign = deltaSign,
+            isHeader = false
+        )
+    }
+}
+
+@Composable
+private fun DayReplayStatsTableRow(
+    label: String,
+    primary: String,
+    alternate: String?,
+    delta: String?,
+    deltaSign: Int,
+    isHeader: Boolean
+) {
+    val textColor = if (isHeader) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+    val fontWeight = if (isHeader) FontWeight.Medium else FontWeight.SemiBold
+    val deltaColor = when {
+        isHeader -> MaterialTheme.colorScheme.onSurfaceVariant
+        deltaSign < 0 -> XPeachTheme.onSuccessContainer
+        deltaSign > 0 -> XPeachTheme.onWarnContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (isHeader) FontWeight.Medium else FontWeight.Normal,
+            color = textColor,
+            modifier = Modifier.weight(1.2f)
+        )
+        Text(
+            text = primary,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = fontWeight,
+            color = textColor,
+            modifier = Modifier.weight(1f)
+        )
         if (alternate != null) {
-            Text(alternate, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+            Text(
+                text = alternate,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (isHeader) FontWeight.Medium else FontWeight.Normal,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
         }
         if (delta != null) {
             Text(
-                delta,
+                text = delta,
                 style = MaterialTheme.typography.labelSmall,
-                color = XPeachTheme.readablePrimary,
-                modifier = Modifier.weight(0.8f)
+                fontWeight = FontWeight.SemiBold,
+                color = deltaColor,
+                modifier = Modifier.weight(0.9f)
             )
         }
     }
@@ -391,63 +905,133 @@ private fun DayReplayStatsRow(label: String, primary: String, alternate: String?
 @Composable
 private fun DayReplayStopsSection(state: DayReplayUiState) {
     val plan = state.primaryPlan ?: return
-    XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("当日时间流", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    XPeachCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { isTraversalGroup = true },
+        contentPadding = PaddingValues(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Regular)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+        ) {
+            Text(
+                text = stringResource(R.string.cis_replay_stops_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() }
+            )
             if (plan.stops.isEmpty()) {
-                Text(
-                    "这一天没有课程、考试或日程事件",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                CampusStateView(
+                    state = CampusViewState.Empty(
+                        title = stringResource(R.string.cis_replay_stops_empty_title),
+                        description = stringResource(R.string.cis_replay_stops_empty_desc)
+                    ),
+                    compact = true
                 )
-            }
-            plan.stops.forEachIndexed { index, stop ->
-                DayReplayStopRow(stop = stop)
-                plan.legs.firstOrNull { it.fromStopIndex == index }?.let { leg ->
-                    DayReplayLegRow(leg = leg)
+            } else {
+                plan.stops.forEachIndexed { index, stop ->
+                    DayReplayStopRow(index = index + 1, stop = stop)
+                    plan.legs.firstOrNull { it.fromStopIndex == index }?.let { leg ->
+                        DayReplayLegRow(leg = leg)
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DayReplayStopRow(stop: DayReplayStop) {
+private fun DayReplayStopRow(index: Int, stop: DayReplayStop) {
+    val timeRange = if (stop.endMinute != null) {
+        formatReplayMinute(stop.startMinute) + "–" + formatReplayMinute(stop.endMinute)
+    } else {
+        formatReplayMinute(stop.startMinute)
+    }
+    val kindLabel = localizedTimelineKindLabel(stop.kind)
+    val placeText = stop.building?.let { building ->
+        building.shortName + (stop.rawRoom?.let { room -> " · $room" } ?: "")
+    } ?: stop.rawRoom?.let { room ->
+        stringResource(R.string.cis_replay_place_unresolved_with_room, room)
+    } ?: stringResource(R.string.cis_replay_place_unresolved)
+
+    val stopA11y = stringResource(
+        R.string.cis_replay_a11y_stop_item,
+        index,
+        timeRange,
+        stop.title,
+        placeText,
+        kindLabel
+    )
+
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = SpacingTokens.Xs)
+            .semantics(mergeDescendants = true) {
+                contentDescription = stopA11y
+            },
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
     ) {
-        val timeRange = if (stop.endMinute != null) {
-            formatReplayMinute(stop.startMinute) + "–" + formatReplayMinute(stop.endMinute)
-        } else {
-            formatReplayMinute(stop.startMinute)
-        }
-        Text(
-            timeRange,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(86.dp)
-        )
-        Column(modifier = Modifier.weight(1f)) {
+        Box(
+            modifier = Modifier
+                .padding(top = SpacingTokens.Xxs)
+                .size(SizeTokens.Size24)
+                .clip(CircleShape)
+                .background(
+                    if (stop.building != null) MaterialTheme.colorScheme.primaryContainer
+                    else XPeachTheme.dangerContainer
+                ),
+            contentAlignment = Alignment.Center
+        ) {
             Text(
-                stop.title,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            val place = stop.building?.let { it.shortName + (stop.rawRoom?.let { room -> " · $room" } ?: "") }
-            Text(
-                place ?: (stop.rawRoom?.let { "地点未解析 · $it" } ?: "地点未解析"),
+                text = index.toString(),
                 style = MaterialTheme.typography.labelSmall,
-                color = if (stop.building == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Bold,
+                color = if (stop.building != null) XPeachTheme.readablePrimary else XPeachTheme.onDangerContainer,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = false
             )
         }
-        if (stop.building != null) {
-            XPeachStatusDotText(text = stop.kind.name, dotColor = XPeachTheme.readablePrimary)
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = timeRange,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                XPeachStatusDotText(
+                    text = kindLabel,
+                    dotColor = if (stop.building != null) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.error
+                )
+            }
+            Text(
+                text = stop.title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = placeText,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (stop.building == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -455,17 +1039,58 @@ private fun DayReplayStopRow(stop: DayReplayStop) {
 @Composable
 private fun DayReplayLegRow(leg: DayReplayLeg) {
     val text = when (leg.status) {
-        DayReplayLegStatus.WALK -> "↓ 步行约 " + (leg.minutes ?: 0) + " 分钟 · " + formatMeters(leg.distanceMeters ?: 0)
-        DayReplayLegStatus.SAME_BUILDING -> "↓ 同楼换乘"
-        DayReplayLegStatus.CROSS_CAMPUS -> "↓ 跨校区衔接（步行不可达，未计入估计）"
-        DayReplayLegStatus.UNRESOLVED -> "↓ 地点未解析，无法估计通勤"
+        DayReplayLegStatus.WALK -> stringResource(
+            R.string.cis_replay_leg_walk,
+            leg.minutes ?: 0,
+            formatMeters(leg.distanceMeters ?: 0)
+        )
+        DayReplayLegStatus.SAME_BUILDING -> stringResource(R.string.cis_replay_leg_same_building)
+        DayReplayLegStatus.CROSS_CAMPUS -> stringResource(R.string.cis_replay_leg_cross_campus)
+        DayReplayLegStatus.UNRESOLVED -> stringResource(R.string.cis_replay_leg_unresolved)
     }
-    Text(
-        text,
-        style = MaterialTheme.typography.labelSmall,
-        color = if (leg.status == DayReplayLegStatus.WALK) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 86.dp, top = 1.dp, bottom = 3.dp)
-    )
+    val tint = when (leg.status) {
+        DayReplayLegStatus.WALK -> XPeachTheme.readablePrimary
+        DayReplayLegStatus.CROSS_CAMPUS -> XPeachTheme.onWarnContainer
+        DayReplayLegStatus.UNRESOLVED -> MaterialTheme.colorScheme.error
+        DayReplayLegStatus.SAME_BUILDING -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val container = when (leg.status) {
+        DayReplayLegStatus.WALK -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        DayReplayLegStatus.CROSS_CAMPUS -> XPeachTheme.warnContainer.copy(alpha = 0.65f)
+        DayReplayLegStatus.UNRESOLVED -> XPeachTheme.dangerContainer.copy(alpha = 0.65f)
+        DayReplayLegStatus.SAME_BUILDING -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = SpacingTokens.Xxxl)
+            .clip(RoundedCornerShape(RadiusTokens.Sm))
+            .background(container)
+            .padding(horizontal = SpacingTokens.Regular, vertical = SpacingTokens.Xs)
+            .semantics(mergeDescendants = true) {}
+    ) {
+        Text(
+            text = "↓ $text",
+            style = MaterialTheme.typography.labelSmall,
+            color = tint
+        )
+    }
+}
+
+@Composable
+private fun localizedTimelineKindLabel(kind: TimelineKind): String = when (kind) {
+    TimelineKind.COURSE -> stringResource(R.string.cis_replay_kind_course)
+    TimelineKind.EXAM -> stringResource(R.string.cis_replay_kind_exam)
+    TimelineKind.PRACTICE -> stringResource(R.string.cis_replay_kind_practice)
+    TimelineKind.PERSONAL -> stringResource(R.string.cis_replay_kind_personal)
+    TimelineKind.TASK_DUE -> stringResource(R.string.cis_replay_kind_task_due)
+    TimelineKind.GROUP_MEETING -> stringResource(R.string.cis_replay_kind_group_meeting)
+    TimelineKind.REVIEW_BLOCK -> stringResource(R.string.cis_replay_kind_review_block)
+    TimelineKind.FOCUS -> stringResource(R.string.cis_replay_kind_focus)
+    TimelineKind.RESERVATION -> stringResource(R.string.cis_replay_kind_reservation)
+    TimelineKind.PROCEDURE_STEP -> stringResource(R.string.cis_replay_kind_procedure_step)
+    TimelineKind.OPPORTUNITY_MILESTONE -> stringResource(R.string.cis_replay_kind_opportunity_milestone)
+    TimelineKind.DORM_DUTY -> stringResource(R.string.cis_replay_kind_dorm_duty)
 }
 
 internal fun formatMeters(meters: Int): String = when {

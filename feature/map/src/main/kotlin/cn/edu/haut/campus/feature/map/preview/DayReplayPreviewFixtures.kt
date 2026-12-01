@@ -3,8 +3,16 @@ package cn.edu.haut.campus.feature.map.preview
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.theme.PresetThemePalette
+import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.model.Building
 import cn.edu.haut.campus.core.model.CampusCategory
+import cn.edu.haut.campus.core.model.CapabilityState
 import cn.edu.haut.campus.core.solver.PrecomputedTravelTimeMatrix
 import cn.edu.haut.campus.core.solver.SolverLocation
 import cn.edu.haut.campus.core.solver.TravelPair
@@ -231,12 +239,103 @@ internal object DayReplayPreviewFixtures {
         "unresolved" to unresolved,
         "loading" to loading
     )
+
+    /** 阶段 N 增量追加的完整 10+1 态预览字典（不改动阶段 S 的 matrix 与 6 项具名 fixture）。 */
+    val stageNViewStates: Map<String, CampusViewState> = linkedMapOf(
+        "loading" to CampusViewState.Loading(
+            title = "正在读取当日时间流…",
+            description = "正在整理课程、考场与日程地点并估算校园步行路径。",
+            progress = MotionTokens.ReducedMotionStaticLoadingProgress
+        ),
+        "empty" to CampusViewState.Empty(
+            title = "当日暂无可回放事件",
+            description = "这一天没有课程、考试或日程，可切换到其他教学日查看校园动线。",
+            primaryAction = CampusStateAction("切换前一天", onClick = {})
+        ),
+        "content" to CampusViewState.Content,
+        "partial" to CampusViewState.Partial(
+            title = "部分日程地点暂未解析",
+            description = "已解析课程已绘制路线；未解析教室与跨校区衔接段已单独标示，未并入步行估算。",
+            provenanceKind = ProvenanceBadgeKind.ESTIMATED,
+            primaryAction = CampusStateAction("去校对地点", onClick = {})
+        ),
+        "stale" to CampusViewState.Stale(
+            title = "课表与校园路网缓存较旧",
+            description = "当前回放基于离线缓存时间流生成，调课变动建议刷新课表后再比对。",
+            lastUpdatedText = "2026-11-20",
+            primaryAction = CampusStateAction("立即刷新", onClick = {})
+        ),
+        "error_retryable" to CampusViewState.Error(
+            title = "时间流读取暂时失败",
+            description = "本地时间流索引正在重建，可稍后重试重新生成当日路线。",
+            retryable = true,
+            primaryAction = CampusStateAction("重试", onClick = {}),
+            secondaryAction = CampusStateAction("返回地图", onClick = {})
+        ),
+        "error_terminal" to CampusViewState.Error(
+            title = "回放路网数据格式异常",
+            description = "当前校园路网快照校验失败，请前往学校中心重新拉取或切回默认校区。",
+            retryable = false,
+            secondaryAction = CampusStateAction("前往学校中心", onClick = {})
+        ),
+        "needs_permission" to CampusViewState.NeedsPermission(
+            title = "如需叠加当前位置请开启定位",
+            description = "一日回放默认仅在本机基于课表推演，不依赖实时定位；授权后可叠加当前所在位置。",
+            permissionSummary = "仅本机渲染，不上传历史轨迹",
+            primaryAction = CampusStateAction("前往授权", onClick = {}),
+            secondaryAction = CampusStateAction("继续离线回放", onClick = {})
+        ),
+        "needs_login" to CampusViewState.NeedsLogin(
+            title = "登录并同步课表后可回放全天动线",
+            description = "当前账号尚未同步课表数据；登录后仅在本机只读构建每日时间流与通勤对比。",
+            primaryAction = CampusStateAction("去登录", onClick = {}),
+            secondaryAction = CampusStateAction("返回校园页", onClick = {})
+        ),
+        "offline" to CampusViewState.Offline(
+            title = "当前离线，正基于本机缓存回放",
+            description = "离线状态下仍可使用本机课表与参考路网回放动线并对比通勤。",
+            hasCachedContent = true,
+            primaryAction = CampusStateAction("重试连接", onClick = {})
+        ),
+        "unsupported" to CampusViewState.Unsupported(
+            title = "当前学校暂未提供校园路网包",
+            description = "诚实提示：当前学校尚未收录楼宇坐标数据包，暂不支持地图一日回放。",
+            capabilityState = CapabilityState.UNSUPPORTED,
+            primaryAction = CampusStateAction("切换学校", onClick = {})
+        )
+    )
 }
 
 @Composable
 internal fun DayReplayPreviewScenario(state: DayReplayUiState) {
     HautCampusTheme {
         DayReplayScreen(state = state, onAction = {}, onClose = {})
+    }
+}
+
+@Composable
+internal fun DayReplayStageNPreviewHarness(
+    state: DayReplayUiState,
+    stateOverride: CampusViewState? = null,
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f,
+    reduceMotion: Boolean = true,
+    uiDesignStyleKey: String = UiDesignStyle.FLUTTER_M3.key,
+    themePaletteKey: String = PresetThemePalette.HAUT_BLUE.key
+) {
+    CampusPreviewHarness(
+        darkTheme = darkTheme,
+        fontScale = fontScale,
+        reduceMotion = reduceMotion,
+        uiDesignStyleKey = uiDesignStyleKey,
+        themePaletteKey = themePaletteKey
+    ) {
+        DayReplayScreen(
+            state = state,
+            onAction = {},
+            onClose = {},
+            stateOverride = stateOverride
+        )
     }
 }
 
@@ -255,3 +354,33 @@ internal fun DayReplayPreviewUnresolved() = DayReplayPreviewScenario(DayReplayPr
 @Preview(name = "day-replay-empty", widthDp = 412, heightDp = 892, showBackground = true)
 @Composable
 internal fun DayReplayPreviewEmpty() = DayReplayPreviewScenario(DayReplayPreviewFixtures.emptyDay)
+
+@Preview(name = "day-replay-content-dark", widthDp = 412, heightDp = 892, showBackground = true)
+@Composable
+internal fun DayReplayPreviewContentDark() = DayReplayStageNPreviewHarness(
+    state = DayReplayPreviewFixtures.content,
+    darkTheme = true
+)
+
+@Preview(name = "day-replay-comparison-font200", widthDp = 412, heightDp = 1400, showBackground = true)
+@Composable
+internal fun DayReplayPreviewComparisonFont200() = DayReplayStageNPreviewHarness(
+    state = DayReplayPreviewFixtures.comparison,
+    fontScale = 2f
+)
+
+@Preview(name = "day-replay-content-liquid-glass-dark", widthDp = 412, heightDp = 892, showBackground = true)
+@Composable
+internal fun DayReplayPreviewLiquidGlassDark() = DayReplayStageNPreviewHarness(
+    state = DayReplayPreviewFixtures.content,
+    darkTheme = true,
+    uiDesignStyleKey = UiDesignStyle.LIQUID_GLASS.key,
+    themePaletteKey = PresetThemePalette.LIQUID_GLASS.key
+)
+
+@Preview(name = "day-replay-state-stale-light", widthDp = 412, heightDp = 892, showBackground = true)
+@Composable
+internal fun DayReplayPreviewStateStaleLight() = DayReplayStageNPreviewHarness(
+    state = DayReplayPreviewFixtures.content,
+    stateOverride = DayReplayPreviewFixtures.stageNViewStates.getValue("stale")
+)
