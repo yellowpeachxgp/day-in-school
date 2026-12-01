@@ -17,6 +17,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -147,15 +148,31 @@ fun SecureKeyInputField(
     testTag: String = "ai-input-key"
 ) {
     // 文本框内容永远只是占位符；真实字符只存在于 holder 的 CharArray 中。
+    val currentLength = holder.length
+    val expectedMask = SecureKeyInput.mask(currentLength)
     var fieldValue by remember(holder) {
         mutableStateOf(
             TextFieldValue(
-                text = SecureKeyInput.mask(holder.length),
-                selection = TextRange(holder.length)
+                text = expectedMask,
+                selection = TextRange(currentLength)
             )
         )
     }
+    val syncedFieldValue = if (fieldValue.text == expectedMask) {
+        fieldValue
+    } else {
+        TextFieldValue(text = expectedMask, selection = TextRange(expectedMask.length))
+    }
     var hideLengthMask by remember(holder) { mutableStateOf(false) }
+
+    LaunchedEffect(holder, currentLength) {
+        if (fieldValue.text != expectedMask) {
+            fieldValue = TextFieldValue(
+                text = expectedMask,
+                selection = TextRange(expectedMask.length)
+            )
+        }
+    }
 
     DisposableEffect(holder) {
         onDispose {
@@ -180,17 +197,22 @@ fun SecureKeyInputField(
     val clearCd = stringResource(R.string.settings_ai_key_clear_cd)
 
     OutlinedTextField(
-        value = fieldValue,
+        value = syncedFieldValue,
         onValueChange = { incoming ->
             val maskLength = holder.length
             val newText = incoming.text.replace("\n", "").replace("\r", "")
+            // 绝不把占位符圆点 '•' 写入真实密钥缓冲区，防止外部 clear() 后残留圆点或输入法缓存污染 Key。
+            val addedFragment = newText.filter { it != SecureKeyInput.MASK_CHAR }
+            val maskCharCount = newText.length - addedFragment.length
             when {
-                newText.length > maskLength -> {
-                    // 末尾追加：占位符之外的尾部即新片段（粘贴或逐键输入都走这里）。
-                    holder.appendFragment(newText.substring(maskLength))
+                addedFragment.isNotEmpty() -> {
+                    if (maskCharCount < maskLength) {
+                        holder.deleteLast(maskLength - maskCharCount)
+                    }
+                    holder.appendFragment(addedFragment)
                 }
-                newText.length < maskLength -> {
-                    holder.deleteLast(maskLength - newText.length)
+                maskCharCount < maskLength -> {
+                    holder.deleteLast(maskLength - maskCharCount)
                 }
                 else -> Unit
             }

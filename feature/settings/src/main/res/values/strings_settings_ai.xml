@@ -49,6 +49,8 @@
     <string name="settings_ai_state_loading_desc">仅访问本机 Keystore 与当前 Profile 配置，不连接云端。</string>
     <string name="settings_ai_state_empty_title">AI 服务未配置，默认关闭</string>
     <string name="settings_ai_state_empty_desc">可使用任意 OpenAI 兼容 HTTPS endpoint；Key 只在本机 Android Keystore AES-GCM 加密保存，不进入备份、日志或云端。</string>
+    <string name="settings_ai_state_invalid_key_title">配置损坏，无法解密本地 Key</string>
+    <string name="settings_ai_state_invalid_key_desc">当前 Profile 的本机 Android Keystore 密钥材料已失效或密文损坏，AI 服务已强制关闭。请重新配置并保存新 Key，或直接清除损坏配置。</string>
     <string name="settings_ai_state_partial_title">AI 配置部分可用</string>
     <string name="settings_ai_state_partial_desc">当前保留本机已保存配置，但部分状态尚未核对完成，建议检查配置。</string>
     <string name="settings_ai_state_stale_title">AI 配置状态可能已过期</string>
@@ -74,6 +76,9 @@
     <string name="settings_ai_editor_desc">baseUrl 必须是 HTTPS，例如 https://provider.example/v1。更新配置时需重新输入 Key；Key 只写入本机安全存储，不回显、不可中途编辑。</string>
     <string name="settings_ai_editor_baseurl_label">baseUrl（仅 HTTPS）</string>
     <string name="settings_ai_editor_model_label">model</string>
+    <string name="settings_ai_editor_model_blank">AI model 不能为空或仅包含空白字符</string>
+    <string name="settings_ai_editor_model_too_long">AI model 长度不能超过 256 个字符</string>
+    <string name="settings_ai_editor_model_invalid_chars">AI model 不能包含空白或控制字符</string>
     <string name="settings_ai_editor_supports_vision">该模型支持图片理解（vision）</string>
     <string name="settings_ai_editor_http_blocked_title">已拦截非 HTTPS 地址</string>
     <string name="settings_ai_editor_http_blocked_fallback">只允许 HTTPS baseUrl</string>
@@ -101,7 +106,6 @@
 
     <!-- 发送前预览弹窗 -->
     <string name="settings_ai_preview_title">发送前预览</string>
-    <string name="settings_ai_preview_subtitle">仅本次直连外发 · 仅 HTTPS · 绝不包含 API Key</string>
     <string name="settings_ai_preview_target_model">目标：%1$s · 模型：%2$s</string>
     <string name="settings_ai_preview_purpose_line">用途：%1$s · 传输：HTTPS 直连（无云端代理）</string>
     <string name="settings_ai_preview_metrics">文本 %1$d 字 · 附件 %2$d · maxTokens %3$d · 约 %4$d 字节</string>

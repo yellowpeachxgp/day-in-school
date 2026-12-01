@@ -277,9 +277,7 @@ private fun AiProviderConfigCard(
                         role = Role.Switch,
                         onValueChange = actions::setEnabled
                     )
-                    .semantics(mergeDescendants = true) {
-                        stateDescription = switchStateDesc
-                    }
+                    .semantics(mergeDescendants = true) {}
                     .padding(vertical = SpacingTokens.Xs)
                     .testTag("ai-enabled-switch"),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -295,8 +293,7 @@ private fun AiProviderConfigCard(
                         text = stringResource(R.string.settings_ai_byok_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.semantics { heading() }
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = switchStateDesc,
@@ -535,14 +532,30 @@ private fun resolveAiCampusViewState(
         title = stringResource(R.string.settings_ai_state_loading_title),
         description = stringResource(R.string.settings_ai_state_loading_desc)
     )
-    SettingsUiMatrix.Status.EMPTY -> CampusViewState.Empty(
-        title = stringResource(R.string.settings_ai_state_empty_title),
-        description = stringResource(R.string.settings_ai_state_empty_desc),
-        primaryAction = CampusStateAction(
-            label = stringResource(R.string.settings_ai_action_configure_provider),
-            onClick = actions::openEditor
+    SettingsUiMatrix.Status.EMPTY -> if (state.keyStatus == AiKeyStatus.INVALID) {
+        CampusViewState.Error(
+            title = stringResource(R.string.settings_ai_state_invalid_key_title),
+            description = stringResource(R.string.settings_ai_state_invalid_key_desc),
+            retryable = true,
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.settings_ai_state_action_retry_config),
+                onClick = actions::openEditor
+            ),
+            secondaryAction = CampusStateAction(
+                label = stringResource(R.string.settings_ai_action_clear_key),
+                onClick = actions::openClearConfirmation
+            )
         )
-    )
+    } else {
+        CampusViewState.Empty(
+            title = stringResource(R.string.settings_ai_state_empty_title),
+            description = stringResource(R.string.settings_ai_state_empty_desc),
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.settings_ai_action_configure_provider),
+                onClick = actions::openEditor
+            )
+        )
+    }
     SettingsUiMatrix.Status.CONTENT -> CampusViewState.Content
     SettingsUiMatrix.Status.PARTIAL -> CampusViewState.Partial(
         title = stringResource(R.string.settings_ai_state_partial_title),
@@ -604,12 +617,29 @@ private fun resolveAiCampusViewState(
     )
     SettingsUiMatrix.Status.OFFLINE -> CampusViewState.Offline(
         title = stringResource(R.string.settings_ai_state_offline_title),
-        description = stringResource(R.string.settings_ai_state_offline_desc),
+        description = stringResource(
+            if (state.endpointHost == null && state.keyStatus == AiKeyStatus.INVALID) {
+                R.string.settings_ai_state_invalid_key_desc
+            } else {
+                R.string.settings_ai_state_offline_desc
+            }
+        ),
         hasCachedContent = state.endpointHost != null,
         primaryAction = if (state.endpointHost == null) {
             CampusStateAction(
-                label = stringResource(R.string.settings_ai_action_configure_provider),
+                label = stringResource(
+                    if (state.keyStatus == AiKeyStatus.INVALID) R.string.settings_ai_state_action_retry_config
+                    else R.string.settings_ai_action_configure_provider
+                ),
                 onClick = actions::openEditor
+            )
+        } else {
+            null
+        },
+        secondaryAction = if (state.endpointHost == null && state.keyStatus == AiKeyStatus.INVALID) {
+            CampusStateAction(
+                label = stringResource(R.string.settings_ai_action_clear_key),
+                onClick = actions::openClearConfirmation
             )
         } else {
             null
@@ -626,20 +656,54 @@ private fun resolveAiCampusViewState(
     )
 }
 
+private const val MAX_AI_MODEL_LENGTH = 256
+
+private data class AiEditorValidation(
+    val urlError: String?,
+    val modelError: String?
+)
+
+@Composable
+private fun rememberAiEditorValidation(baseUrl: String, model: String): AiEditorValidation {
+    val invalidHttpsFallback = stringResource(R.string.settings_ai_editor_http_blocked_fallback)
+    val modelBlankError = stringResource(R.string.settings_ai_editor_model_blank)
+    val modelTooLongError = stringResource(R.string.settings_ai_editor_model_too_long)
+    val modelInvalidCharsError = stringResource(R.string.settings_ai_editor_model_invalid_chars)
+    val urlError = remember(baseUrl, invalidHttpsFallback) {
+        validateHttpsBaseUrl(baseUrl, invalidHttpsFallback)
+    }
+    val modelError = remember(model, modelBlankError, modelTooLongError, modelInvalidCharsError) {
+        validateModelName(
+            model = model,
+            blankError = modelBlankError,
+            tooLongError = modelTooLongError,
+            invalidCharError = modelInvalidCharsError
+        )
+    }
+    return AiEditorValidation(urlError = urlError, modelError = modelError)
+}
+
 @Composable
 private fun AiConfigurationDialog(state: AiServiceUiState, actions: AiServiceUiAction) {
     val hostDensity = LocalDensity.current
     val hostConfiguration = LocalConfiguration.current
-    var baseUrl by remember(state.editorVisible) { mutableStateOf(state.endpointBaseUrl.orEmpty()) }
-    var model by remember(state.editorVisible) { mutableStateOf(state.model.orEmpty()) }
-    var supportsVision by remember(state.editorVisible) { mutableStateOf(state.supportsVision) }
+    var baseUrl by remember(state.editorVisible, state.endpointBaseUrl) {
+        mutableStateOf(state.endpointBaseUrl.orEmpty())
+    }
+    var model by remember(state.editorVisible, state.model) {
+        mutableStateOf(state.model.orEmpty())
+    }
+    var supportsVision by remember(state.editorVisible, state.supportsVision) {
+        mutableStateOf(state.supportsVision)
+    }
     // Key 的安全持有器随对话框组合存亡：完整 Key 从不以 String 驻留，关闭即清零。
     val keyHolder = remember(state.editorVisible) { SecureKeyInput() }
-    val invalidHttpsFallback = stringResource(R.string.settings_ai_editor_http_blocked_fallback)
-    val urlValidationError = remember(baseUrl, invalidHttpsFallback) {
-        validateHttpsBaseUrl(baseUrl, invalidHttpsFallback)
-    }
-    val canSave = baseUrl.isNotBlank() && urlValidationError == null && model.isNotBlank() && !keyHolder.isEmpty
+    val validation = rememberAiEditorValidation(baseUrl = baseUrl, model = model)
+    val canSave = baseUrl.isNotBlank() &&
+        validation.urlError == null &&
+        model.isNotBlank() &&
+        validation.modelError == null &&
+        !keyHolder.isEmpty
 
     XPeachAlertDialog(
         onDismissRequest = actions::closeEditor,
@@ -661,9 +725,10 @@ private fun AiConfigurationDialog(state: AiServiceUiState, actions: AiServiceUiA
                 AiConfigurationFormFields(
                     baseUrl = baseUrl,
                     onBaseUrlChange = { baseUrl = it.replace("\n", "").replace("\r", "") },
-                    urlValidationError = urlValidationError,
+                    urlValidationError = validation.urlError,
                     model = model,
                     onModelChange = { model = it.replace("\n", "").replace("\r", "") },
+                    modelValidationError = validation.modelError,
                     keyHolder = keyHolder,
                     supportsVision = supportsVision,
                     onSupportsVisionChange = { supportsVision = it }
@@ -715,11 +780,12 @@ internal fun AiConfigurationDialogCard(
         mutableStateOf(state.supportsVision)
     }
     val keyHolder = remember(state.editorVisible) { SecureKeyInput() }
-    val invalidHttpsFallback = stringResource(R.string.settings_ai_editor_http_blocked_fallback)
-    val urlValidationError = remember(baseUrl, invalidHttpsFallback) {
-        validateHttpsBaseUrl(baseUrl, invalidHttpsFallback)
-    }
-    val canSave = baseUrl.isNotBlank() && urlValidationError == null && model.isNotBlank() && !keyHolder.isEmpty
+    val validation = rememberAiEditorValidation(baseUrl = baseUrl, model = model)
+    val canSave = baseUrl.isNotBlank() &&
+        validation.urlError == null &&
+        model.isNotBlank() &&
+        validation.modelError == null &&
+        !keyHolder.isEmpty
 
     XPeachCard(
         modifier = modifier
@@ -749,9 +815,10 @@ internal fun AiConfigurationDialogCard(
                 AiConfigurationFormFields(
                     baseUrl = baseUrl,
                     onBaseUrlChange = { baseUrl = it.replace("\n", "").replace("\r", "") },
-                    urlValidationError = urlValidationError,
+                    urlValidationError = validation.urlError,
                     model = model,
                     onModelChange = { model = it.replace("\n", "").replace("\r", "") },
+                    modelValidationError = validation.modelError,
                     keyHolder = keyHolder,
                     supportsVision = supportsVision,
                     onSupportsVisionChange = { supportsVision = it },
@@ -784,6 +851,7 @@ private fun AiConfigurationFormFields(
     urlValidationError: String?,
     model: String,
     onModelChange: (String) -> Unit,
+    modelValidationError: String?,
     keyHolder: SecureKeyInput,
     supportsVision: Boolean,
     onSupportsVisionChange: (Boolean) -> Unit,
@@ -862,6 +930,19 @@ private fun AiConfigurationFormFields(
             value = model,
             onValueChange = onModelChange,
             label = { Text(stringResource(R.string.settings_ai_editor_model_label)) },
+            isError = modelValidationError != null,
+            supportingText = modelValidationError?.let { errorText ->
+                {
+                    Text(
+                        text = errorText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                            .testTag("ai-model-error")
+                    )
+                }
+            },
             maxLines = 2,
             shape = RoundedCornerShape(RadiusTokens.Control),
             modifier = Modifier
@@ -890,9 +971,7 @@ private fun AiConfigurationFormFields(
             Checkbox(
                 checked = supportsVision,
                 onCheckedChange = null,
-                modifier = Modifier
-                    .clearAndSetSemantics {}
-                    .testTag("ai-input-vision")
+                modifier = Modifier.clearAndSetSemantics {}
             )
             Text(
                 text = stringResource(R.string.settings_ai_editor_supports_vision),
@@ -907,6 +986,22 @@ private fun validateHttpsBaseUrl(baseUrl: String, fallback: String): String? {
     val trimmed = baseUrl.trim()
     if (trimmed.isEmpty()) return null
     return runCatching { HttpsUrl(trimmed); null }.getOrElse { it.message ?: fallback }
+}
+
+private fun validateModelName(
+    model: String,
+    blankError: String,
+    tooLongError: String,
+    invalidCharError: String
+): String? {
+    if (model.isEmpty()) return null
+    val trimmed = model.trim()
+    return when {
+        trimmed.isEmpty() -> blankError
+        trimmed.length > MAX_AI_MODEL_LENGTH -> tooLongError
+        trimmed.any { it.isISOControl() || it.isWhitespace() } -> invalidCharError
+        else -> null
+    }
 }
 
 @Composable
@@ -931,11 +1026,18 @@ private fun AiClearConfirmationDialog(actions: AiServiceUiAction) {
         },
         text = {
             AiDialogScaleScope(hostDensity, hostConfiguration) {
-                Text(
-                    text = stringResource(R.string.settings_ai_clear_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .testTag("ai-clear-body-scroll")
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_ai_clear_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         },
         confirmButton = {
@@ -956,8 +1058,11 @@ private fun AiClearConfirmationDialog(actions: AiServiceUiAction) {
     )
 }
 
-private fun resolveStatusBannerTone(message: String): XPeachFeedbackTone = when {
-    message.contains("失败") || message.contains("损坏") || message.contains("拒绝") -> XPeachFeedbackTone.DANGER
+internal fun resolveStatusBannerTone(message: String): XPeachFeedbackTone = when {
+    listOf(
+        "失败", "损坏", "拒绝", "只允许", "不能包含", "非法", "为空",
+        "过长", "缺少", "不得", "不是合法", "不可用"
+    ).any { message.contains(it) } -> XPeachFeedbackTone.DANGER
     message.contains("成功") || message.contains("已在本机安全保存") -> XPeachFeedbackTone.SUCCESS
     else -> XPeachFeedbackTone.INFO
 }

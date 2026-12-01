@@ -27,8 +27,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import cn.edu.haut.campus.core.ai.AiKeyStatus
 import cn.edu.haut.campus.core.ai.AiSendPreview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.designsystem.theme.PresetThemePalette
 import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
@@ -37,9 +39,16 @@ import cn.edu.haut.campus.feature.settings.ai.preview.AiServicePreviewFixtures
 import cn.edu.haut.campus.feature.settings.ai.state.AiServiceUiAction
 import cn.edu.haut.campus.feature.settings.ai.state.AiServiceUiState
 import cn.edu.haut.campus.feature.settings.ai.ui.AiServiceScreenContent
+import cn.edu.haut.campus.feature.settings.ai.ui.SecureKeyInput
+import cn.edu.haut.campus.feature.settings.ai.ui.SecureKeyInputField
 import cn.edu.haut.campus.feature.settings.ai.ui.resolveAiDialogSurfaceColor
+import cn.edu.haut.campus.feature.settings.ai.ui.resolveStatusBannerTone
+import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -207,12 +216,24 @@ class AiServiceAccessibilitySemanticsTest {
             useUnmergedTree = true
         ).assertCountEquals(1)
 
-        composeRule.onNodeWithTag("ai-enabled-switch")
+        val switchNode = composeRule.onNodeWithTag("ai-enabled-switch")
+        switchNode
             .performScrollTo()
             .assertIsDisplayed()
             .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
-            .performClick()
+
+        val switchConfig = switchNode.fetchSemanticsNode().config
+        assertNull(
+            "BYOK switch row should not absorb Heading semantics into Role.Switch",
+            switchConfig.getOrNull(SemanticsProperties.Heading)
+        )
+        assertNull(
+            "BYOK switch row should not duplicate subtitle text in StateDescription",
+            switchConfig.getOrNull(SemanticsProperties.StateDescription)
+        )
+
+        switchNode.performClick()
 
         assertEquals(listOf("enabled:false"), actions.events)
     }
@@ -405,6 +426,309 @@ class AiServiceAccessibilitySemanticsTest {
         }
     }
 
+    @Test
+    fun invalidKeyInEmptyMatrixDisplaysCorruptionAndAllowsClearing() {
+        var currentState by mutableStateOf(
+            AiServiceUiState(
+                matrix = SettingsUiMatrix.Empty,
+                keyStatus = AiKeyStatus.INVALID,
+                enabled = false,
+                endpointHost = null
+            )
+        )
+        val events = mutableListOf<String>()
+        val actions = object : AiServiceUiAction {
+            override fun openEditor() { events += "open-editor" }
+            override fun closeEditor() { events += "close-editor" }
+            override fun saveConfiguration(baseUrl: String, model: String, supportsVision: Boolean, key: CharArray) {
+                key.fill('\u0000')
+                events += "save"
+            }
+            override fun setEnabled(enabled: Boolean) { events += "enabled:$enabled" }
+            override fun openClearConfirmation() {
+                events += "open-clear"
+                currentState = currentState.copy(confirmClearVisible = true)
+            }
+            override fun closeClearConfirmation() {
+                events += "close-clear"
+                currentState = currentState.copy(confirmClearVisible = false)
+            }
+            override fun clearConfiguration() { events += "clear" }
+            override fun startConnectivityTest() { events += "start-test" }
+            override fun cancelConnectivityTest() { events += "cancel-test" }
+            override fun confirmConnectivitySend(preview: AiSendPreview) { events += "confirm-send" }
+        }
+
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                AiServiceScreenContent(
+                    state = currentState,
+                    onBack = {},
+                    actions = actions
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 损坏凭据态绝不误报未配置，必须展示损坏说明并提供「重新配置」与「清除 Key」双操作
+        composeRule.onNodeWithTag("campus_state_error").assertIsDisplayed()
+        composeRule.onNodeWithTag("campus_state_empty").assertDoesNotExist()
+        composeRule.onNodeWithText("AI 服务未配置，默认关闭").assertDoesNotExist()
+        composeRule.onNodeWithText("配置损坏，无法解密本地 Key").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("campus_state_primary_action_error")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+            .performClick()
+        assertEquals(listOf("open-editor"), events)
+
+        composeRule.onNodeWithTag("campus_state_secondary_action_error")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+            .performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("open-editor", "open-clear"), events)
+        composeRule.onNodeWithText("清除 AI Key 与配置？").assertIsDisplayed()
+        composeRule.onNodeWithTag("ai-confirm-clear").assertIsDisplayed()
+    }
+
+    @Test
+    fun externalHolderClearResetsFieldAndPreventsBulletPollutionOnRetype() {
+        val holder = SecureKeyInput()
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                SecureKeyInputField(holder = holder)
+            }
+        }
+        composeRule.waitForIdle()
+
+        val keyNode = composeRule.onNodeWithTag("ai-input-key")
+        val clearNode = composeRule.onNodeWithTag("ai-input-key-clear")
+
+        keyNode.performTextInput("first-secret")
+        composeRule.waitForIdle()
+        assertEquals(12, holder.length)
+        assertEquals(
+            SecureKeyInput.mask(12),
+            keyNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text
+        )
+        clearNode.assertIsEnabled()
+
+        // 模拟保存失败时外部直接调用 holder.clear()：输入框 UI 必须立即同步归零，不得残留 '•'
+        composeRule.runOnIdle { holder.clear() }
+        composeRule.waitForIdle()
+        assertTrue(holder.isEmpty)
+        assertEquals(
+            "",
+            keyNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text
+        )
+        clearNode.assertIsNotEnabled()
+
+        // 续输新密钥与含圆点注入片段时，绝不把占位符 '•' 写入真实 CharArray 缓冲区
+        keyNode.performTextInput("fresh-key-42")
+        composeRule.waitForIdle()
+        val firstRetype = holder.copySecret()
+        try {
+            assertArrayEquals("fresh-key-42".toCharArray(), firstRetype)
+            assertFalse(firstRetype.contains(SecureKeyInput.MASK_CHAR))
+        } finally {
+            firstRetype.fill('\u0000')
+        }
+
+        keyNode.performTextInput("${SecureKeyInput.MASK_CHAR}${SecureKeyInput.MASK_CHAR}X${SecureKeyInput.MASK_CHAR}Y")
+        composeRule.waitForIdle()
+        val afterBulletInput = holder.copySecret()
+        try {
+            assertArrayEquals("fresh-key-42XY".toCharArray(), afterBulletInput)
+            assertFalse(afterBulletInput.contains(SecureKeyInput.MASK_CHAR))
+        } finally {
+            afterBulletInput.fill('\u0000')
+        }
+    }
+
+    @Test
+    fun editorSaveFailureClearsKeyFieldCleanlyWithoutBulletPollutionOnRetry() {
+        val capturedKeys = mutableListOf<String>()
+        val actions = object : AiServiceUiAction {
+            override fun openEditor() = Unit
+            override fun closeEditor() = Unit
+            override fun saveConfiguration(baseUrl: String, model: String, supportsVision: Boolean, key: CharArray) {
+                // 模拟保存失败弹窗保持打开的场景，记录收到的 Key 后立即清零
+                capturedKeys += String(key)
+                key.fill('\u0000')
+            }
+            override fun setEnabled(enabled: Boolean) = Unit
+            override fun openClearConfirmation() = Unit
+            override fun closeClearConfirmation() = Unit
+            override fun clearConfiguration() = Unit
+            override fun startConnectivityTest() = Unit
+            override fun cancelConnectivityTest() = Unit
+            override fun confirmConnectivitySend(preview: AiSendPreview) = Unit
+        }
+
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                AiServiceScreenContent(
+                    state = AiServicePreviewFixtures.editor,
+                    onBack = {},
+                    actions = actions
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val keyNode = composeRule.onNodeWithTag("ai-input-key")
+        val saveNode = composeRule.onNodeWithTag("ai-save-config")
+
+        keyNode.performScrollTo().performTextInput("first-secret")
+        composeRule.waitForIdle()
+        saveNode.assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+
+        // 弹窗仍打开，但 keyHolder.clear() 已立即把文本框归零并禁用保存与清空键
+        assertEquals(listOf("first-secret"), capturedKeys)
+        assertEquals(
+            "",
+            keyNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text
+        )
+        saveNode.assertIsNotEnabled()
+        composeRule.onNodeWithTag("ai-input-key-clear").assertIsNotEnabled()
+
+        // 重输新密钥再次提交，绝不携带任何残留圆点
+        keyNode.performTextInput("second-secret")
+        composeRule.waitForIdle()
+        saveNode.assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("first-secret", "second-secret"), capturedKeys)
+    }
+
+    @Test
+    fun invalidModelShowsRealtimeErrorAndDisablesSaving() {
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                AiServiceScreenContent(
+                    state = AiServicePreviewFixtures.editor,
+                    onBack = {},
+                    actions = RecordingAiActions()
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val modelNode = composeRule.onNodeWithTag("ai-input-model")
+        val saveNode = composeRule.onNodeWithTag("ai-save-config")
+        composeRule.onNodeWithTag("ai-input-key").performScrollTo().performTextInput("valid-key-input")
+        composeRule.waitForIdle()
+        saveNode.assertIsEnabled()
+
+        // 1. 中间空格
+        modelNode.performScrollTo()
+        modelNode.performTextClearance()
+        modelNode.performTextInput("gpt 4o")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ai-model-error").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("AI model 不能包含空白或控制字符").assertIsDisplayed()
+        saveNode.assertIsNotEnabled()
+
+        // 2. 控制字符
+        modelNode.performScrollTo()
+        modelNode.performTextClearance()
+        modelNode.performTextInput("gpt\u00074o")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ai-model-error").performScrollTo().assertIsDisplayed()
+        saveNode.assertIsNotEnabled()
+
+        // 3. 仅空白字符
+        modelNode.performScrollTo()
+        modelNode.performTextClearance()
+        modelNode.performTextInput("   ")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ai-model-error").performScrollTo().assertIsDisplayed()
+        saveNode.assertIsNotEnabled()
+
+        // 4. 超过 256 字符上限
+        modelNode.performScrollTo()
+        modelNode.performTextClearance()
+        modelNode.performTextInput("m".repeat(257))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ai-model-error").performScrollTo().assertIsDisplayed()
+        saveNode.assertIsNotEnabled()
+
+        // 5. 更正为合法模型名后错误消失并恢复保存
+        modelNode.performScrollTo()
+        modelNode.performTextClearance()
+        modelNode.performTextInput("gpt-4o-mini")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ai-model-error").assertDoesNotExist()
+        saveNode.assertIsEnabled()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = SHORT_200_QUALIFIERS)
+    fun clearConfirmationDialogScrollsBodyAndStacksButtonsAt200PercentShortViewport() {
+        val actions = RecordingAiActions()
+        composeRule.setContent {
+            CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+                AiServiceScreenContent(
+                    state = AiServicePreviewFixtures.confirmClear,
+                    onBack = {},
+                    actions = actions
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 正文容器具备垂直滚动保护，确保 200% 字号与矮视口下完整可读无截断
+        val bodyScrollNode = composeRule.onNodeWithTag("ai-clear-body-scroll").fetchSemanticsNode()
+        assertNotNull(
+            "AiClearConfirmationDialog body must be vertically scrollable",
+            bodyScrollNode.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+        )
+        composeRule.onNodeWithText("将删除当前 Profile", substring = true).assertIsDisplayed()
+
+        // 按钮保留在滚动区外，200% 字号下纵向堆叠且均满足 >= 48dp 触控热区
+        val confirmNode = composeRule.onNodeWithTag("ai-confirm-clear")
+        val cancelNode = composeRule.onNodeWithTag("ai-cancel-clear")
+        confirmNode
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+        cancelNode
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+
+        val confirmBounds = confirmNode.getUnclippedBoundsInRoot()
+        val cancelBounds = cancelNode.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected confirm button stacked above cancel button at 200% fontScale, confirm=$confirmBounds cancel=$cancelBounds",
+            confirmBounds.bottom <= cancelBounds.top
+        )
+
+        confirmNode.performClick()
+        assertEquals(listOf("clear"), actions.events)
+    }
+
+    @Test
+    fun statusBannerToneMapsValidationErrorsToDanger() {
+        listOf(
+            "AI baseUrl 只允许 HTTPS",
+            "AI model 不能包含空白或控制字符",
+            "AI baseUrl 长度非法",
+            "AI model 为空或过长",
+            "保存 AI 配置失败"
+        ).forEach { message ->
+            assertEquals("Expected DANGER for $message", XPeachFeedbackTone.DANGER, resolveStatusBannerTone(message))
+        }
+        assertEquals(
+            XPeachFeedbackTone.SUCCESS,
+            resolveStatusBannerTone("已在本机安全保存 AI 配置；默认开关仍需手动开启。")
+        )
+        assertEquals(XPeachFeedbackTone.INFO, resolveStatusBannerTone("BYOK AI 已关闭。"))
+    }
+
     private fun assertSemanticsTreeContainsNoSecret(vararg fragments: String) {
         val roots = composeRule.onAllNodes(isRoot(), useUnmergedTree = false).fetchSemanticsNodes() +
             composeRule.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes()
@@ -446,5 +770,6 @@ class AiServiceAccessibilitySemanticsTest {
 
     private companion object {
         const val FONT_200_QUALIFIERS = "w393dp-h1600dp-440dpi"
+        const val SHORT_200_QUALIFIERS = "w393dp-h480dp-440dpi"
     }
 }
