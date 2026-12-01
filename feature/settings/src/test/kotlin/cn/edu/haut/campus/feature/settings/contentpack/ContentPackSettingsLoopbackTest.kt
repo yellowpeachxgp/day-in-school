@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.createContentPackCatalog
+import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.core.packages.datapack.catalog.CatalogFailure
 import cn.edu.haut.campus.feature.settings.root.data.SettingsDataRouteSection
 import java.io.File
@@ -71,8 +72,12 @@ class ContentPackSettingsLoopbackTest {
         val receipt = JSONObject(file.readText())
         val directory = checkNotNull(file.parentFile)
         val baseUrl = receipt.getString("cloudApiBaseUrl")
-        check(baseUrl == CLOUD_API_BASE_URL && receipt.getString("proxyAddress") == LOOPBACK_ADDRESS) {
-            "内容包夹具必须使用固定的合成 HTTPS 地址和回环代理"
+        check(
+            baseUrl == NetworkProxyConfig.DEFAULT_CLOUD_API_BASE_URL &&
+                receipt.getString("proxyAddress") == LOOPBACK_ADDRESS &&
+                receipt.getString("serverAddress") == LOOPBACK_ADDRESS
+        ) {
+            "内容包夹具的默认 Cloud 地址或回环监听不匹配"
         }
         val proxyPort = receipt.getInt("proxyPort")
         check(proxyPort in 1..65_535) { "内容包夹具的代理端口无效" }
@@ -94,9 +99,8 @@ class ContentPackSettingsLoopbackTest {
                         check(session.school.id.value == receipt.getString("schoolId")) { "内容包夹具学校范围不匹配" }
                         val identity = session.repository.cloudIdentityRepository
                         check(identity.snapshotCloudIdentitySession() == null) { "内容包夹具需要未绑定 Cloud 的测试档案" }
-                        val services = session.repository.campusServicesRepository
-                        val network = services.getNetworkProxyConfigSnapshot()
-                        services.updateNetworkProxyConfig(network.copy(customCloudApiBaseUrl = baseUrl))
+                        val network = session.repository.campusServicesRepository.getNetworkProxyConfigSnapshot()
+                        check(network.customCloudApiBaseUrl == baseUrl) { "测试档案应使用默认 Cloud 地址" }
                         identity.saveVerifiedXpeachCloudAccount(
                             XpeachCloudAccountProfile(
                                 cloudUserId = receipt.getString("cloudUserId"),
@@ -195,7 +199,6 @@ class ContentPackSettingsLoopbackTest {
     }
 
     companion object {
-        private const val CLOUD_API_BASE_URL = "https://c19-content-pack.invalid"
         private const val LOOPBACK_ADDRESS = "127.0.0.1"
         private val keys = ConcurrentHashMap<String, Key>()
     }
