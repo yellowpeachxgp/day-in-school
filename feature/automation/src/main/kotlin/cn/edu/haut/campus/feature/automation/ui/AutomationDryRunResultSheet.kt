@@ -113,9 +113,7 @@ internal fun AutomationDryRunResultSheet(
         )
     ) {
         Column(
-            modifier = modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.scrim.copy(alpha = AlphaTokens.ContainerSoft))
+            modifier = modifier.fillMaxSize()
         ) {
             Box(
                 modifier = Modifier
