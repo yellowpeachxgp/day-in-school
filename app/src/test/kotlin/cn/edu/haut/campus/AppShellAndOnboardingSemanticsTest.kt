@@ -419,10 +419,11 @@ class AppShellAndOnboardingSemanticsTest {
                 )
             }
         }.use {
-            // D1 诚实标注：公开资料学校包展示“未核验”徽章
-            compose.onNodeWithText("未核验")
+            // D1 诚实标注：公开资料学校包展示“未经核验”徽章
+            compose.onNodeWithText("未经核验")
                 .performScrollTo()
                 .assertIsDisplayed()
+                .assert(hasContentDescription("数据状态：未经核验", substring = true))
             compose.onNodeWithText("未经校方官方核验", substring = true)
                 .performScrollTo()
                 .assertIsDisplayed()
