@@ -105,13 +105,27 @@ internal data class InboxHighlightSegment(
         proposalLinks.any { it.proposalId == targetProposalId && it.matchedFieldKey == fieldKey }
 }
 
-private val periodSnippetRegex = Regex("第?\\d+(?:\\s*[-–—~～到至]\\s*\\d+)?节")
-private val timeSnippetRegex = Regex("\\d{1,2}[:：]\\d{2}|(?:上午|中午|下午|晚上|明早|明晚)?\\d{1,2}点(?:半|\\d{1,2}分?)?")
-private val dateSnippetRegex = Regex(
-    "(?:本|这|下|上)?(?:周|星期|礼拜)[一二三四五六日天末]|今天|明天|后天|大后天|今晚|明晚|" +
-        "\\d{4}[-/.年]\\d{1,2}[-/.月]\\d{1,2}日?|\\d{1,2}月\\d{1,2}[日号]"
+private val whitespaceRegex = Regex("""\s+""")
+private val periodSnippetRegex = Regex(
+    """第?\s*\d{1,2}\s*(?:[-–—~～到至]\s*\d{1,2})?\s*节"""
 )
-private val roomSnippetRegex = Regex("[A-Za-z]\\d{2,4}|\\d{3,4}\\s*教室")
+private val timeSnippetRegex = Regex(
+    """(?<!\d)(?:[01]?\d|2[0-3])\s*[:：]\s*[0-5]\d|""" +
+        """(?:上午|中午|下午|晚上|晚间|傍晚|夜里|早上|早晨|清晨|凌晨|明早|明晚)?\s*(?<!\d)(?:[01]?\d|2[0-3])\s*点(?:\s*(?:半|[0-5]?\d\s*分?))?"""
+)
+private val dateSnippetRegex = Regex(
+    """第\s*(?:\d{1,2}|[零〇一二三四五六七八九十两]{1,4})\s*周\s*(?:(?:周|星期|礼拜)\s*)?[一二三四五六日天末1-7]|""" +
+        """(?:(?:本|这|[上下]+)\s*(?:个)?\s*)?(?:周|星期|礼拜)\s*(?:(?:周|星期|礼拜)\s*)?[一二三四五六日天末1-7]|""" +
+        """今天晚上|大后天|后天|明天|明晚|今晚|今天|""" +
+        """(?<!\d)\d{4}\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}(?:\s*[日号])?(?!\d)|""" +
+        """(?<!\d)\d{1,2}\s*月\s*\d{1,2}\s*[日号]"""
+)
+private val roomSnippetRegex = Regex(
+    """(?<![A-Za-z0-9])[A-Za-z]{1,3}\d{2,4}[A-Za-z]?(?![A-Za-z0-9])|""" +
+        """\d{3,4}\s*教室|""" +
+        """(?:\d{1,3}号楼|[\u4E00-\u9FFFA-Za-z0-9]{0,6}(?:楼|栋|馆|区|(?<!讲)座|中心|机房|实验室))\s*\d{2,5}[A-Za-z]?(?![A-Za-z0-9])|""" +
+        """(?:[\u4E00-\u9FFFA-Za-z0-9]{1,6}(?:楼|栋|馆|区|中心)|[A-Za-z0-9东南西北主副前后中]座|机房|实验室)$"""
+)
 
 /**
  * 复用 `:core:designsystem` WCAG AA（>= 4.5:1）成对语义色板为原文高亮片段分配颜色。
@@ -217,15 +231,22 @@ private fun matchFieldForSnippet(
 ): ApplyPreviewField? {
     val clean = snippet.trim()
     if (clean.isEmpty() || fields.isEmpty()) return null
+    val compactClean = clean.replace(whitespaceRegex, "").replace('：', ':')
+
+    fun matchesFieldValue(value: String?): Boolean {
+        val raw = value.orEmpty()
+        if (raw.isBlank()) return false
+        if (raw.contains(clean) || clean.contains(raw)) return true
+        val compactRaw = raw.replace(whitespaceRegex, "").replace('：', ':')
+        return compactRaw.isNotEmpty() &&
+            (compactRaw.contains(compactClean) || compactClean.contains(compactRaw))
+    }
 
     fun selectStructuredField(predicate: (ApplyPreviewField) -> Boolean): ApplyPreviewField? {
         val candidates = fields.filter(predicate)
         if (candidates.isEmpty()) return null
         return candidates.firstOrNull { field ->
-            val after = field.after.orEmpty()
-            val before = field.before.orEmpty()
-            (after.isNotBlank() && (after.contains(clean) || clean.contains(after))) ||
-                (before.isNotBlank() && (before.contains(clean) || clean.contains(before)))
+            matchesFieldValue(field.after) || matchesFieldValue(field.before)
         } ?: candidates.first()
     }
 
@@ -234,7 +255,8 @@ private fun matchFieldForSnippet(
     }
     if (timeSnippetRegex.containsMatchIn(clean)) {
         selectStructuredField {
-            it.key.contains("time") || it.key.contains("start") || it.key.contains("due") || it.label.contains("时间")
+            it.key.contains("time") || it.key.contains("start") || it.key.contains("end") ||
+                it.key.contains("due") || it.label.contains("时间")
         }?.let { return it }
     }
     if (dateSnippetRegex.containsMatchIn(clean)) {
@@ -257,10 +279,7 @@ private fun matchFieldForSnippet(
     }?.let { return it }
 
     return fields.firstOrNull { field ->
-        val after = field.after.orEmpty()
-        val before = field.before.orEmpty()
-        (after.isNotBlank() && (after.contains(clean) || clean.contains(after))) ||
-            (before.isNotBlank() && (before.contains(clean) || clean.contains(before)))
+        matchesFieldValue(field.after) || matchesFieldValue(field.before)
     }
 }
 

@@ -39,6 +39,7 @@ import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.DataProvenance
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
+import cn.edu.haut.campus.core.model.PeriodTime
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
@@ -869,5 +870,320 @@ class InboxAccessibilitySemanticsTest {
             focusedProposalId = "p-deleted-stale"
         )
         assertEquals(segments.size, fallbackSegments.size)
+    }
+
+    @Test
+    fun numericWeekdaysAndOcrSpacedTimeAndPeriodAlignWithRuleNoticeParser() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val scope = SchoolAccountScope(
+            schoolId = SchoolId("haut"),
+            accountId = AccountId("acct-test"),
+            profileId = ProfileId("prof-test")
+        )
+        val courseRef = EntityRef(EntityType.COURSE, "course-math-1", scope)
+        val context = ParseContext(
+            scope = scope,
+            referenceDate = LocalDate.of(2026, 11, 25),
+            term = TermContext(termId = "2026-fall", startDate = LocalDate.of(2026, 9, 7)),
+            zone = zone,
+            provenance = DataProvenance(
+                providerId = "inbox-local",
+                schoolId = scope.schoolId,
+                accountId = scope.accountId,
+                sourceSystem = "inbox"
+            ),
+            courses = listOf(InboxCourseCandidate(ref = courseRef, name = "高等数学"))
+        )
+        val targetPeriods = mapOf(
+            3 to PeriodTime("p3", "tt", 3, LocalTime.of(10, 0), LocalTime.of(10, 45)),
+            4 to PeriodTime("p4", "tt", 4, LocalTime.of(10, 55), LocalTime.of(11, 40)),
+            7 to PeriodTime("p7", "tt", 7, LocalTime.of(15, 0), LocalTime.of(15, 45)),
+            8 to PeriodTime("p8", "tt", 8, LocalTime.of(15, 55), LocalTime.of(16, 40))
+        )
+        val occurrence = InboxOccurrenceSnapshot(
+            occurrenceId = "occ-math-1",
+            courseId = courseRef.id,
+            courseName = "高等数学",
+            teacher = "张老师",
+            termId = "2026-fall",
+            date = LocalDate.of(2026, 11, 27),
+            teachingWeek = 12,
+            startPeriod = 3,
+            endPeriod = 4,
+            startTime = LocalTime.of(10, 0),
+            endTime = LocalTime.of(11, 40),
+            room = "A101"
+        )
+        val parser = RuleNoticeParser()
+
+        fun buildRescheduleProposal(
+            id: String,
+            notice: String,
+            sourceOccurrence: InboxOccurrenceSnapshot = occurrence
+        ): Pair<InboxProposalUiModel, List<cn.edu.haut.campus.feature.inbox.ui.InboxHighlightSegment>> {
+            val action = parser.parseReport(ExtractedText.fromPlainText(notice), context).actions.single()
+            val preview = InboxApplyPlanner.buildItem(
+                key = id,
+                action = action,
+                occurrence = sourceOccurrence,
+                targetPeriods = targetPeriods
+            )
+            val proposal = InboxProposalUiModel(
+                proposalId = id,
+                kindLabel = preview.kindLabel,
+                title = preview.title,
+                statusName = "PENDING",
+                fields = preview.fields,
+                warnings = preview.warnings,
+                blockingIssues = preview.blockingIssues,
+                duplicateNotice = false,
+                editValues = emptyMap(),
+                sourceSpans = action.sourceSpans
+            )
+            return proposal to buildInboxHighlightSegments(notice, listOf(proposal))
+        }
+
+        // 1. 真实解析：双日期数字星期「本周五调至下周1」不丢「下周1」，且 OCR 空格节次「第 7 - 8 节」与「计算中心405」准确落位
+        val numericNotice = "高等数学本周五调至下周1，第 7 - 8 节，在计算中心405上课。"
+        val (numericProposal, numericSegments) = buildRescheduleProposal("p-numeric-weekday", numericNotice)
+        val dateField = numericProposal.fields.first { it.key == "date" }
+        val periodField = numericProposal.fields.first { it.key == "period" }
+        val roomField = numericProposal.fields.first { it.key == "room" }
+        val numericDateSegments = resolveLinkedSegmentsForField(dateField, numericProposal.proposalId, numericSegments)
+        assertEquals(listOf("本周五", "下周1"), numericDateSegments.map { it.snippet })
+        assertEquals(
+            listOf("第 7 - 8 节"),
+            resolveLinkedSegmentsForField(periodField, numericProposal.proposalId, numericSegments).map { it.snippet }
+        )
+        assertEquals(
+            listOf("计算中心405"),
+            resolveLinkedSegmentsForField(roomField, numericProposal.proposalId, numericSegments).map { it.snippet }
+        )
+
+        // 2. 真实解析：教学周数字星期与带空格可选前缀「第12周 星期5」「下个周 1」「第12周1」「周5」均不丢链
+        val weekPrefixNotice = "高等数学第12周 星期5调至下个周 1，教室北栋204。"
+        val (weekPrefixProposal, weekPrefixSegments) = buildRescheduleProposal("p-week-prefix", weekPrefixNotice)
+        assertEquals(
+            listOf("第12周 星期5", "下个周 1"),
+            resolveLinkedSegmentsForField(
+                weekPrefixProposal.fields.first { it.key == "date" },
+                weekPrefixProposal.proposalId,
+                weekPrefixSegments
+            ).map { it.snippet }
+        )
+        assertEquals(
+            listOf("北栋204"),
+            resolveLinkedSegmentsForField(
+                weekPrefixProposal.fields.first { it.key == "room" },
+                weekPrefixProposal.proposalId,
+                weekPrefixSegments
+            ).map { it.snippet }
+        )
+
+        val teachingWeekNotice = "高等数学第12周1调至周5，在机房202上课。"
+        val (teachingWeekProposal, teachingWeekSegments) = buildRescheduleProposal(
+            id = "p-teaching-week",
+            notice = teachingWeekNotice,
+            sourceOccurrence = occurrence.copy(date = LocalDate.of(2026, 11, 23))
+        )
+        assertEquals(
+            listOf("第12周1", "周5"),
+            resolveLinkedSegmentsForField(
+                teachingWeekProposal.fields.first { it.key == "date" },
+                teachingWeekProposal.proposalId,
+                teachingWeekSegments
+            ).map { it.snippet }
+        )
+        assertEquals(
+            listOf("机房202"),
+            resolveLinkedSegmentsForField(
+                teachingWeekProposal.fields.first { it.key == "room" },
+                teachingWeekProposal.proposalId,
+                teachingWeekSegments
+            ).map { it.snippet }
+        )
+
+        // 3. 真实解析：OCR 空格时刻「15 : 00」「9 ： 30」「下午 3 点 30 分」正确关联时间字段，且「讲座」不被座后缀误伤
+        listOf(
+            Triple("就业讲座 2026-12-04 15 : 00 在物理实验室301举行。", "15 : 00", "物理实验室301"),
+            Triple("学术报告会 2026-12-04 9 ： 30 在体育馆101举行。", "9 ： 30", "体育馆101"),
+            Triple("学院会议 2026-12-04 下午 3 点 30 分 在西区201举行。", "3 点 30 分", "西区201")
+        ).forEachIndexed { idx, (eventNotice, expectedTimeSnippet, expectedPlaceSnippet) ->
+            val eventAction = parser.parseReport(ExtractedText.fromPlainText(eventNotice), context).actions.single()
+            val eventPreview = InboxApplyPlanner.buildItem(key = "p-ocr-time-$idx", action = eventAction)
+            val eventProposal = InboxProposalUiModel(
+                proposalId = "p-ocr-time-$idx",
+                kindLabel = eventPreview.kindLabel,
+                title = eventPreview.title,
+                statusName = "PENDING",
+                fields = eventPreview.fields,
+                warnings = eventPreview.warnings,
+                blockingIssues = eventPreview.blockingIssues,
+                duplicateNotice = false,
+                editValues = emptyMap(),
+                sourceSpans = eventAction.sourceSpans
+            )
+            val eventSegments = buildInboxHighlightSegments(eventNotice, listOf(eventProposal))
+            val startField = eventProposal.fields.first { it.key == "start" }
+            val placeField = eventProposal.fields.first { it.key == "place" }
+            assertEquals(
+                listOf("2026-12-04", expectedTimeSnippet),
+                resolveLinkedSegmentsForField(startField, eventProposal.proposalId, eventSegments).map { it.snippet }
+            )
+            assertEquals(
+                listOf(expectedPlaceSnippet),
+                resolveLinkedSegmentsForField(placeField, eventProposal.proposalId, eventSegments).map { it.snippet }
+            )
+            if (idx == 0) {
+                val titleField = eventProposal.fields.first { it.key == "title" }
+                assertEquals(
+                    listOf("讲座"),
+                    resolveLinkedSegmentsForField(titleField, eventProposal.proposalId, eventSegments).map { it.snippet }
+                )
+            }
+        }
+
+        // 4. UI 端回归：打开「高等数学本周五调至下周1」日期修正弹窗同时展示「本周五」与「下周1」
+        val uiState = InboxUiState(
+            loading = false,
+            status = InboxScreenStatus.CONTENT,
+            detail = InboxDetailUiModel(
+                itemId = "item-numeric-weekday-ui",
+                extractedText = numericNotice,
+                originals = emptyList(),
+                referenceDateIso = "2026-11-25",
+                referenceDateEdit = "2026-11-25",
+                parseIssueKinds = emptyList(),
+                proposals = listOf(numericProposal)
+            )
+        )
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                InboxScreen(state = uiState, onAction = {})
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("inbox_field_sheet_btn_${numericProposal.proposalId}_date")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("inbox_field_editor_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("inbox_field_editor_source_item_${numericDateSegments[0].number}")
+            .assertIsDisplayed()
+            .assert(hasText("本周五", substring = true))
+        composeRule.onNodeWithTag("inbox_field_editor_source_item_${numericDateSegments[1].number}")
+            .assertIsDisplayed()
+            .assert(hasText("下周1", substring = true))
+    }
+
+    @Test
+    fun endTimeOcrVariantsAndExtendedRoomSuffixesMatchExpectedFields() {
+        // 1. CreateEvent 含结束时刻：开始与结束时刻（含普通与 OCR 空格格式）分别优先命中 start 与 end
+        val eventText = "学术讲座 2026-12-04 15 : 00 至 17 : 00（备选 17:00）在主座302举行"
+        fun spanIn(text: String, token: String): TextSpan {
+            val start = text.indexOf(token)
+            assertTrue("测试原文缺少片段: $token", start >= 0)
+            return TextSpan(start, start + token.length)
+        }
+        val eventProposal = InboxProposalUiModel(
+            proposalId = "p-event-end",
+            kindLabel = "新建日程",
+            title = "学术讲座",
+            statusName = "PENDING",
+            fields = listOf(
+                ApplyPreviewField("title", "标题", null, "学术讲座", Confidence.MEDIUM, editable = true),
+                ApplyPreviewField("start", "开始", null, "2026-12-04 15:00", Confidence.HIGH, editable = true),
+                ApplyPreviewField("end", "结束", null, "2026-12-04 17:00", Confidence.HIGH, editable = true),
+                ApplyPreviewField("place", "地点", null, "主座302", Confidence.HIGH, editable = true)
+            ),
+            warnings = emptyList(),
+            blockingIssues = emptyList(),
+            duplicateNotice = false,
+            editValues = emptyMap(),
+            sourceSpans = listOf(
+                spanIn(eventText, "讲座"),
+                spanIn(eventText, "2026-12-04"),
+                spanIn(eventText, "15 : 00"),
+                spanIn(eventText, "17 : 00"),
+                spanIn(eventText, "17:00"),
+                spanIn(eventText, "主座302")
+            )
+        )
+        val eventSegments = buildInboxHighlightSegments(eventText, listOf(eventProposal))
+        assertEquals(
+            listOf("2026-12-04", "15 : 00"),
+            resolveLinkedSegmentsForField(eventProposal.fields[1], eventProposal.proposalId, eventSegments).map { it.snippet }
+        )
+        assertEquals(
+            listOf("17 : 00", "17:00"),
+            resolveLinkedSegmentsForField(eventProposal.fields[2], eventProposal.proposalId, eventSegments).map { it.snippet }
+        )
+        assertEquals(
+            listOf("主座302"),
+            resolveLinkedSegmentsForField(eventProposal.fields[3], eventProposal.proposalId, eventSegments).map { it.snippet }
+        )
+        assertEquals(
+            listOf("讲座"),
+            resolveLinkedSegmentsForField(eventProposal.fields[0], eventProposal.proposalId, eventSegments).map { it.snippet }
+        )
+
+        // 2. OCR 空格变体：「星期 3」「3 ~ 4 节」「下午 3 点 30 分」正确命中日期、节次、时间字段
+        val ocrVariantText = "高等数学调至星期 3，3 ~ 4 节，下午 3 点 30 分。"
+        val ocrProposal = InboxProposalUiModel(
+            proposalId = "p-ocr-variants",
+            kindLabel = "单次调课",
+            title = "高等数学调课",
+            statusName = "PENDING",
+            fields = listOf(
+                ApplyPreviewField("date", "日期", "2026-11-27", "2026-12-02", Confidence.HIGH, editable = true),
+                ApplyPreviewField("period", "节次", "第1-2节", "第3-4节", Confidence.HIGH, editable = true),
+                ApplyPreviewField("time", "时间", "08:00–09:40", "15:30–17:10", Confidence.MEDIUM),
+                ApplyPreviewField("room", "教室", "A101", "A101", Confidence.HIGH, editable = true)
+            ),
+            warnings = emptyList(),
+            blockingIssues = emptyList(),
+            duplicateNotice = false,
+            editValues = emptyMap(),
+            sourceSpans = listOf(
+                spanIn(ocrVariantText, "星期 3"),
+                spanIn(ocrVariantText, "3 ~ 4 节"),
+                spanIn(ocrVariantText, "下午 3 点 30 分")
+            )
+        )
+        val ocrSegments = buildInboxHighlightSegments(ocrVariantText, listOf(ocrProposal))
+        assertEquals(listOf("星期 3"), resolveLinkedSegmentsForField(ocrProposal.fields[0], ocrProposal.proposalId, ocrSegments).map { it.snippet })
+        assertEquals(listOf("3 ~ 4 节"), resolveLinkedSegmentsForField(ocrProposal.fields[1], ocrProposal.proposalId, ocrSegments).map { it.snippet })
+        assertEquals(listOf("下午 3 点 30 分"), resolveLinkedSegmentsForField(ocrProposal.fields[2], ocrProposal.proposalId, ocrSegments).map { it.snippet })
+
+        // 3. roomSnippetRegex 覆盖全部 栋/馆/区/座/中心/机房/实验室 后缀（即便标题含同词也必须优先命中 place 而非字面回落 title）
+        val extendedRooms = listOf(
+            "北栋204", "3栋",
+            "体育馆101", "图书馆",
+            "西区201", "东区",
+            "主座302", "A座",
+            "计算中心405", "计算中心",
+            "机房202", "一号机房",
+            "物理实验室301", "物理实验室"
+        )
+        extendedRooms.forEachIndexed { idx, roomToken ->
+            val notice = "关于在${roomToken}开展的活动"
+            val proposal = InboxProposalUiModel(
+                proposalId = "p-room-suffix-$idx",
+                kindLabel = "新建日程",
+                title = notice,
+                statusName = "PENDING",
+                fields = listOf(
+                    ApplyPreviewField("title", "标题", null, notice, Confidence.MEDIUM, editable = true),
+                    ApplyPreviewField("place", "地点", null, "待确认", Confidence.LOW, editable = true)
+                ),
+                warnings = emptyList(),
+                blockingIssues = emptyList(),
+                duplicateNotice = false,
+                editValues = emptyMap(),
+                sourceSpans = listOf(spanIn(notice, roomToken))
+            )
+            val segments = buildInboxHighlightSegments(notice, listOf(proposal))
+            assertEquals("房间后缀 $roomToken 应匹配地点字段", "place", segments.single().matchedFieldKey)
+        }
     }
 }
