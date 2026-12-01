@@ -26,6 +26,7 @@ import org.robolectric.annotation.SQLiteMode
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31])
+@Suppress("DEPRECATION")
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class V02023UpgradeToV15MigrationTest {
     private val context get() = RuntimeEnvironment.getApplication()
@@ -508,6 +509,9 @@ class V02023UpgradeToV15MigrationTest {
                         seedV02023FullFidelityDatabase(db, startSchema)
                     } else {
                         seedRoomMigrationSamples(db, startSchema)
+                        // CampusRepository 启动清洗会规范化这两列的 NULL，预置为明确非空值以隔离迁移验证。
+                        db.execSQL("UPDATE parcel_items SET stationName = '合成测试驿站' WHERE stationName IS NULL")
+                        db.execSQL("UPDATE library_booking_plans SET lastDiagnosticMessage = '合成诊断信息' WHERE lastDiagnosticMessage IS NULL")
                     }
                     readRoomMigrationSnapshot(startSchema) { db.rawQuery(it, null) }
                 }

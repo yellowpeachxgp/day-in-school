@@ -1352,6 +1352,7 @@ internal fun assertSqliteIntegrityOk(db: SQLiteDatabase, label: String) {
 }
 
 /** 排空 CampusRepository 构造期投递的 repoScope 启动协程，避免与 database.close() 并发竞态。 */
+@Suppress("DEPRECATION")
 internal fun closeRepositorySafely(repository: CampusRepository) {
     runCatching {
         val field = CampusRepository::class.java.getDeclaredField("repoScope")
