@@ -124,6 +124,5 @@
     <string name="cis_dorm_group_action_leave">退出群组</string>
     <string name="cis_dorm_group_action_remove_member">移除成员</string>
     <string name="cis_dorm_group_error_unconfirmed">群组操作未能确认，请重试</string>
-    <string name="cis_dorm_group_joined_teamtime_redirect">已加入「%1$s」，请到组队找时间查看</string>
     <string name="cis_dorm_group_joined_unverified_type">已加入群组，暂未核实群组类型，请刷新查看</string>
 </resources>

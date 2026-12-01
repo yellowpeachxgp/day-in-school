@@ -96,7 +96,7 @@ class TeamTimeThemeScaleAndSemanticsTest {
     }
 
     @Test
-    fun ucr003CloudUnsupportedLightAndDarkGolden() {
+    fun ucr003CloudUnsupportedLightGolden() {
         compose.setContent {
             TeamTimeStageNPreviewHarness(
                 state = TeamTimePreviewFixtures.cloudGracefulDegradeUnsupported,

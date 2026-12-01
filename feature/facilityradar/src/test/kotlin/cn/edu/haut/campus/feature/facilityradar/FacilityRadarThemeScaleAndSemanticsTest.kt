@@ -8,14 +8,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -27,6 +35,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -39,11 +51,14 @@ import cn.edu.haut.campus.feature.facilityradar.preview.FacilityRadarPreviewFixt
 import cn.edu.haut.campus.feature.facilityradar.preview.FacilityRadarStageNPreviewHarness
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarStatus
 import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiAction
+import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarUiState
+import cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarViewMode
 import cn.edu.haut.campus.feature.facilityradar.ui.FacilityRadarScreen
 import cn.edu.haut.campus.feature.facilityradar.ui.FacilityTimerDialogSlots
 import cn.edu.haut.campus.feature.facilityradar.ui.LocalFacilityTimerDialogHost
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -289,5 +304,227 @@ class FacilityRadarThemeScaleAndSemanticsTest {
         }
         compose.onNodeWithTag("campus_state_loading").assertIsDisplayed()
         compose.onNodeWithTag("campus_state_loading_determinate").assertIsDisplayed()
+    }
+
+    @Test
+    fun offlineZeroMatchKeepsFilterSectionAndClearsViaButton() {
+        val initial = FacilityRadarPreviewFixtures.stateFor(FacilityRadarStatus.OFFLINE)
+        lateinit var currentState: FacilityRadarUiState
+        compose.setContent {
+            var state by remember { mutableStateOf(initial) }
+            currentState = state
+            CampusPreviewHarness(reduceMotion = true) {
+                FacilityRadarScreen(
+                    state = state,
+                    onAction = { action -> state = reduceFilterAction(initial, state, action) },
+                )
+            }
+        }
+
+        compose.onNodeWithText("洗衣机").performScrollTo().performClick()
+        compose.onNodeWithTag("facility-radar-search-input").performScrollTo().performTextInput("不存在的设施")
+        compose.waitForIdle()
+
+        assertTrue(currentState.entries.isEmpty())
+        assertEquals(FacilityRadarStatus.OFFLINE, currentState.status)
+        compose.onNodeWithTag("campus_state_offline").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("facility-radar-search-input").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("全部").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("facility-radar-filtered-empty").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("当前筛选下没有设施").performScrollTo().assertIsDisplayed()
+
+        val clearBtn = compose.onNode(hasText("清除筛选条件") and hasClickAction())
+            .performScrollTo()
+            .assertIsDisplayed()
+        assertTrue("清除筛选条件按钮高度不足 48dp", clearBtn.getUnclippedBoundsInRoot().height >= 48.dp)
+        clearBtn.performClick()
+        compose.waitForIdle()
+
+        assertEquals("", currentState.query)
+        assertEquals(null, currentState.selectedType)
+        assertEquals(initial.entries.size, currentState.entries.size)
+        compose.onNodeWithTag("campus_state_offline").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("洗衣房 1 号机").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("facility-radar-filtered-empty").assertDoesNotExist()
+    }
+
+    @Test
+    fun ucr003UnsupportedWithLocalCatalogKeepsFilterSectionAndRecoversByClearingQuery() {
+        val initial = FacilityRadarPreviewFixtures.cloudUnsupportedCatalogOnlyState
+        lateinit var currentState: FacilityRadarUiState
+        compose.setContent {
+            var state by remember { mutableStateOf(initial) }
+            currentState = state
+            CampusPreviewHarness(reduceMotion = true) {
+                FacilityRadarScreen(
+                    state = state,
+                    onAction = { action -> state = reduceFilterAction(initial, state, action) },
+                )
+            }
+        }
+
+        compose.onNodeWithTag("facility-radar-search-input").performScrollTo().performTextInput("不存在")
+        compose.waitForIdle()
+
+        assertTrue(currentState.entries.isEmpty())
+        assertEquals(FacilityRadarStatus.UNSUPPORTED, currentState.status)
+        compose.onNodeWithTag("campus_state_unsupported").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("facility-radar-search-input").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("全部").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("facility-radar-filtered-empty").performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithTag("facility-radar-search-input").performScrollTo().performTextReplacement("")
+        compose.waitForIdle()
+
+        assertEquals("", currentState.query)
+        assertEquals(initial.entries.size, currentState.entries.size)
+        compose.onNodeWithText("洗衣房 1 号机").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("facility-radar-filtered-empty").assertDoesNotExist()
+    }
+
+    @Test
+    fun needsLoginZeroMatchKeepsFilterSectionAndRecovers() {
+        val initial = FacilityRadarPreviewFixtures.stateFor(FacilityRadarStatus.NEEDS_LOGIN)
+        lateinit var currentState: FacilityRadarUiState
+        compose.setContent {
+            var state by remember { mutableStateOf(initial) }
+            currentState = state
+            CampusPreviewHarness(reduceMotion = true) {
+                FacilityRadarScreen(
+                    state = state,
+                    onAction = { action -> state = reduceFilterAction(initial, state, action) },
+                )
+            }
+        }
+
+        compose.onNodeWithTag("facility-radar-search-input").performScrollTo().performTextInput("zzzz")
+        compose.waitForIdle()
+
+        assertTrue(currentState.entries.isEmpty())
+        assertEquals(FacilityRadarStatus.NEEDS_LOGIN, currentState.status)
+        compose.onNodeWithTag("campus_state_needs_login").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("facility-radar-search-input").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("facility-radar-filtered-empty").performScrollTo().assertIsDisplayed()
+
+        compose.onNode(hasText("清除筛选条件") and hasClickAction()).performScrollTo().performClick()
+        compose.waitForIdle()
+
+        assertEquals(initial.entries.size, currentState.entries.size)
+        compose.onNodeWithText("洗衣房 1 号机").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun nearbyMapMarkersResolveTapToNearestDotOnNarrow320dpScreen() {
+        val base = FacilityRadarPreviewFixtures.mapModeContent
+        val firstDot = base.entries[0].copy(
+            placeRef = "haut/lianhuajie/facility/fourth-canteen",
+            name = "四餐厅",
+            mapX = 0.50f,
+            mapY = 0.50f,
+        )
+        val secondDot = base.entries[1].copy(
+            placeRef = "haut/lianhuajie/facility/small-canteen",
+            name = "小餐厅",
+            mapX = 0.54f,
+            mapY = 0.50f,
+        )
+        val actions = mutableListOf<FacilityRadarUiAction>()
+        compose.setContent {
+            var selectedRef by remember { mutableStateOf<String?>(null) }
+            CampusPreviewHarness(reduceMotion = true) {
+                Box(modifier = Modifier.width(320.dp)) {
+                    FacilityRadarScreen(
+                        state = base.copy(
+                            viewMode = FacilityRadarViewMode.MAP,
+                            entries = listOf(firstDot, secondDot),
+                            selectedPlaceRef = selectedRef,
+                            detail = null,
+                        ),
+                        onAction = { action ->
+                            actions += action
+                            if (action is FacilityRadarUiAction.FacilitySelected) {
+                                selectedRef = action.placeRef
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        val canvas = compose.onNodeWithTag("facility-radar-map-canvas").performScrollTo().assertIsDisplayed()
+        val firstMarker = compose.onNodeWithTag("facility-radar-marker-${firstDot.placeRef}").assertIsDisplayed()
+        val secondMarker = compose.onNodeWithTag("facility-radar-marker-${secondDot.placeRef}").assertIsDisplayed()
+
+        val canvasBounds = canvas.getUnclippedBoundsInRoot()
+        val firstBounds = firstMarker.getUnclippedBoundsInRoot()
+        val secondBounds = secondMarker.getUnclippedBoundsInRoot()
+        assertTrue("近邻雷达点宽度不足 48dp", firstBounds.width >= 48.dp && secondBounds.width >= 48.dp)
+        assertTrue("近邻雷达点高度不足 48dp", firstBounds.height >= 48.dp && secondBounds.height >= 48.dp)
+        val firstCenterX = firstBounds.left + firstBounds.width / 2
+        val firstCenterY = firstBounds.top + firstBounds.height / 2
+        val secondCenterX = secondBounds.left + secondBounds.width / 2
+        val secondCenterY = secondBounds.top + secondBounds.height / 2
+        assertTrue(
+            "测试用例前提：两点在 320dp 屏上热区应有重叠（中心距 < 24dp），实际=${abs((secondCenterX - firstCenterX).value)}dp",
+            abs((secondCenterX - firstCenterX).value) < 24f,
+        )
+
+        val firstLocalPx = with(compose.density) {
+            Offset((firstCenterX - canvasBounds.left).toPx(), (firstCenterY - canvasBounds.top).toPx())
+        }
+        val secondLocalPx = with(compose.density) {
+            Offset((secondCenterX - canvasBounds.left).toPx(), (secondCenterY - canvasBounds.top).toPx())
+        }
+
+        canvas.performTouchInput { click(firstLocalPx) }
+        compose.waitForIdle()
+        firstMarker.assertIsSelected()
+
+        canvas.performTouchInput { click(secondLocalPx) }
+        compose.waitForIdle()
+        secondMarker.assertIsSelected()
+
+        firstMarker.performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        firstMarker.assertIsSelected()
+
+        assertEquals(
+            listOf(
+                FacilityRadarUiAction.FacilitySelected(firstDot.placeRef),
+                FacilityRadarUiAction.FacilitySelected(secondDot.placeRef),
+                FacilityRadarUiAction.FacilitySelected(firstDot.placeRef),
+            ),
+            actions,
+        )
+    }
+
+    private fun reduceFilterAction(
+        catalogState: FacilityRadarUiState,
+        current: FacilityRadarUiState,
+        action: FacilityRadarUiAction,
+    ): FacilityRadarUiState {
+        val nextQuery = if (action is FacilityRadarUiAction.QueryChanged) action.value else current.query
+        val nextType = if (action is FacilityRadarUiAction.TypeFilterSelected) action.typeKey else current.selectedType
+        val nextCap = if (action is FacilityRadarUiAction.CapabilityFilterSelected) action.capability else current.selectedCapability
+        val trimmed = nextQuery.trim()
+        val typeLabel = nextType?.let { key -> catalogState.availableTypes.firstOrNull { it.first == key }?.second }
+        val capLabel = nextCap?.let { key -> catalogState.availableCapabilities.firstOrNull { it.first == key }?.second }
+        val filtered = catalogState.entries.filter { entry ->
+            val queryMatches = trimmed.isEmpty() ||
+                entry.name.contains(trimmed, ignoreCase = true) ||
+                entry.locationLabel.contains(trimmed, ignoreCase = true) ||
+                entry.typeLabel.contains(trimmed, ignoreCase = true)
+            val typeMatches = typeLabel == null || entry.typeLabel == typeLabel
+            val capMatches = capLabel == null || capLabel in entry.capabilityLabels
+            queryMatches && typeMatches && capMatches
+        }
+        return current.copy(
+            query = nextQuery,
+            selectedType = nextType,
+            selectedCapability = nextCap,
+            entries = filtered,
+            selectedPlaceRef = filtered.firstOrNull()?.placeRef,
+            detail = if (filtered.isEmpty()) null else catalogState.detail,
+        )
     }
 }

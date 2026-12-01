@@ -11,6 +11,7 @@
     <string name="cis_facilityradar_action_refresh_now">立即刷新</string>
     <string name="cis_facilityradar_action_login">去登录</string>
     <string name="cis_facilityradar_action_permission">了解权限</string>
+    <string name="cis_facilityradar_action_clear_filters">清除筛选条件</string>
 
     <string name="cis_facilityradar_state_loading_title">正在加载设施雷达</string>
     <string name="cis_facilityradar_state_loading_desc">正在加载设施目录与用户上报状态…</string>
@@ -58,6 +59,11 @@
     <string name="cis_facilityradar_map_legend_unknown">状态未知/待更新</string>
 
     <string name="cis_facilityradar_detail_title">设施详情</string>
+    <string name="cis_facilityradar_detail_opening_hours">开放时间：%1$s</string>
+    <string name="cis_facilityradar_detail_price">价格：%1$s</string>
+    <string name="cis_facilityradar_detail_payment">支付：%1$s</string>
+    <string name="cis_facilityradar_detail_instructions">说明：%1$s</string>
+    <string name="cis_facilityradar_report_note_prefix">备注：%1$s</string>
     <string name="cis_facilityradar_catalog_unverified_note">数据包目录信息 · 未经官方实时核验</string>
     <string name="cis_facilityradar_cloud_unverifiable">云端未返回或未登记该设施，当前状态不可核验；这不等同于已登记但无近期上报。</string>
     <string name="cis_facilityradar_status_unknown_empty">状态未知：无近期上报或上报已过期</string>

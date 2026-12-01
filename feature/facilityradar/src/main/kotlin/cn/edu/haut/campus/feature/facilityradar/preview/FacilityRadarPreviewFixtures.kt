@@ -199,6 +199,8 @@ object FacilityRadarPreviewFixtures {
     /** UCR-003 旧版云端 404 Route-not-found / 501 优雅降级整屏态（纯中文诚实提示）。 */
     val cloudUnsupportedState: FacilityRadarUiState = content.copy(
         status = FacilityRadarStatus.UNSUPPORTED,
+        availableTypes = emptyList(),
+        availableCapabilities = emptyList(),
         entries = emptyList(),
         selectedPlaceRef = null,
         detail = null,

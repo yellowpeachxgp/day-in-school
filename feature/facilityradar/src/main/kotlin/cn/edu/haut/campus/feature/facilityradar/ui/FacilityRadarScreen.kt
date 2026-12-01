@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.facilityradar.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,20 +35,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.zIndex
+import kotlin.math.abs
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
@@ -97,7 +108,13 @@ fun FacilityRadarScreen(
     state: FacilityRadarUiState,
     onAction: (FacilityRadarUiAction) -> Unit,
 ) {
-    val fullScreenStateOnly = state.entries.isEmpty() && state.status in setOf(
+    val hasActiveFilter = state.query.isNotBlank() ||
+        state.selectedType != null ||
+        state.selectedCapability != null
+    val hasLocalCatalog = state.entries.isNotEmpty() ||
+        (state.status != FacilityRadarStatus.LOADING &&
+            (state.availableTypes.isNotEmpty() || state.availableCapabilities.isNotEmpty()))
+    val fullScreenStateOnly = !hasLocalCatalog && !hasActiveFilter && state.status in setOf(
         FacilityRadarStatus.LOADING,
         FacilityRadarStatus.UNSUPPORTED,
         FacilityRadarStatus.ERROR_RETRYABLE,
@@ -106,6 +123,17 @@ fun FacilityRadarScreen(
         FacilityRadarStatus.NEEDS_LOGIN,
         FacilityRadarStatus.OFFLINE,
     )
+    val clearFilters = {
+        if (state.query.isNotEmpty()) {
+            onAction(FacilityRadarUiAction.QueryChanged(""))
+        }
+        if (state.selectedType != null) {
+            onAction(FacilityRadarUiAction.TypeFilterSelected(null))
+        }
+        if (state.selectedCapability != null) {
+            onAction(FacilityRadarUiAction.CapabilityFilterSelected(null))
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -113,82 +141,90 @@ fun FacilityRadarScreen(
                 .fillMaxSize()
                 .background(XPeachTheme.pageContainerBackground),
         ) {
-        XPeachTopBar(
-            title = stringResource(R.string.cis_facilityradar_title),
-            subtitle = stringResource(R.string.cis_facilityradar_subtitle),
-            badgeText = when (state.status) {
-                FacilityRadarStatus.STALE -> stringResource(R.string.cis_facilityradar_badge_stale)
-                FacilityRadarStatus.PARTIAL -> stringResource(R.string.cis_facilityradar_badge_partial)
-                FacilityRadarStatus.OFFLINE -> stringResource(R.string.cis_facilityradar_badge_offline)
-                else -> null
-            },
-            navigationIcon = {
-                XPeachIconButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(R.string.cis_facilityradar_action_back),
-                    onClick = { onAction(FacilityRadarUiAction.BackClicked) },
-                )
-            },
-            actions = {
-                XPeachIconButton(
-                    icon = Icons.Rounded.Refresh,
-                    contentDescription = stringResource(R.string.cis_facilityradar_action_refresh),
-                    onClick = { if (!state.working) onAction(FacilityRadarUiAction.RetryClicked) },
-                )
-            },
-        )
-
-        if (state.working && state.status != FacilityRadarStatus.LOADING) {
-            if (XPeachTheme.reducedMotion) {
-                LinearProgressIndicator(
-                    progress = { MotionTokens.ReducedMotionStaticLoadingProgress },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Lg),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap),
-        ) {
-            XPeachFeedbackBanner(
-                message = state.notice,
-                tone = XPeachFeedbackTone.INFO,
-            )
-            if (state.status == FacilityRadarStatus.CONTENT && state.errorMessage != null) {
-                XPeachFeedbackBanner(
-                    message = state.errorMessage,
-                    tone = XPeachFeedbackTone.DANGER,
-                )
-            }
-
-            StatusSection(
-                state = state,
-                compact = !fullScreenStateOnly,
-                onAction = onAction,
+            XPeachTopBar(
+                title = stringResource(R.string.cis_facilityradar_title),
+                subtitle = stringResource(R.string.cis_facilityradar_subtitle),
+                badgeText = when (state.status) {
+                    FacilityRadarStatus.STALE -> stringResource(R.string.cis_facilityradar_badge_stale)
+                    FacilityRadarStatus.PARTIAL -> stringResource(R.string.cis_facilityradar_badge_partial)
+                    FacilityRadarStatus.OFFLINE -> stringResource(R.string.cis_facilityradar_badge_offline)
+                    else -> null
+                },
+                navigationIcon = {
+                    XPeachIconButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.cis_facilityradar_action_back),
+                        onClick = { onAction(FacilityRadarUiAction.BackClicked) },
+                    )
+                },
+                actions = {
+                    XPeachIconButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = stringResource(R.string.cis_facilityradar_action_refresh),
+                        onClick = { if (!state.working) onAction(FacilityRadarUiAction.RetryClicked) },
+                    )
+                },
             )
 
-            if (!fullScreenStateOnly) {
-                FilterSection(state, onAction)
-                if (state.entries.isNotEmpty()) {
-                    ViewModeSection(state, onAction)
-                    when (state.viewMode) {
-                        FacilityRadarViewMode.LIST -> FacilityList(state, onAction)
-                        FacilityRadarViewMode.MAP -> FacilityMap(state, onAction)
-                    }
+            if (state.working && state.status != FacilityRadarStatus.LOADING) {
+                if (XPeachTheme.reducedMotion) {
+                    LinearProgressIndicator(
+                        progress = { MotionTokens.ReducedMotionStaticLoadingProgress },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
-                state.selectedEntry?.let { entry -> DetailSection(entry, state, onAction) }
             }
-            TimerSection(state, onAction)
-            Spacer(modifier = Modifier.height(SpacingTokens.SectionLg))
-        }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Lg),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap),
+            ) {
+                XPeachFeedbackBanner(
+                    message = state.notice,
+                    tone = XPeachFeedbackTone.INFO,
+                )
+                if (state.status == FacilityRadarStatus.CONTENT && state.errorMessage != null) {
+                    XPeachFeedbackBanner(
+                        message = state.errorMessage,
+                        tone = XPeachFeedbackTone.DANGER,
+                    )
+                }
+
+                StatusSection(
+                    state = state,
+                    compact = !fullScreenStateOnly,
+                    hasActiveFilter = hasActiveFilter,
+                    hasLocalCatalog = hasLocalCatalog,
+                    onClearFilters = clearFilters,
+                    onAction = onAction,
+                )
+
+                if (!fullScreenStateOnly) {
+                    FilterSection(state, onAction)
+                    if (state.entries.isNotEmpty()) {
+                        ViewModeSection(state, onAction)
+                        when (state.viewMode) {
+                            FacilityRadarViewMode.LIST -> FacilityList(state, onAction)
+                            FacilityRadarViewMode.MAP -> FacilityMap(state, onAction)
+                        }
+                    } else if (state.status != FacilityRadarStatus.EMPTY && state.status != FacilityRadarStatus.LOADING) {
+                        FilteredEmptyCard(
+                            hasActiveFilter = hasActiveFilter,
+                            onClearFilters = clearFilters,
+                        )
+                    }
+                    state.selectedEntry?.let { entry -> DetailSection(entry, state, onAction) }
+                }
+                TimerSection(state, onAction)
+                Spacer(modifier = Modifier.height(SpacingTokens.SectionLg))
+            }
         }
         state.timerDraft?.let { TimerEditor(it, state.working, onAction) }
     }
@@ -198,6 +234,9 @@ fun FacilityRadarScreen(
 private fun StatusSection(
     state: FacilityRadarUiState,
     compact: Boolean,
+    hasActiveFilter: Boolean,
+    hasLocalCatalog: Boolean,
+    onClearFilters: () -> Unit,
     onAction: (FacilityRadarUiAction) -> Unit,
 ) {
     val viewState: CampusViewState = when (state.status) {
@@ -214,6 +253,14 @@ private fun StatusSection(
                 label = stringResource(R.string.cis_facilityradar_action_retry),
                 onClick = { onAction(FacilityRadarUiAction.RetryClicked) },
             ),
+            secondaryAction = if (hasActiveFilter) {
+                CampusStateAction(
+                    label = stringResource(R.string.cis_facilityradar_action_clear_filters),
+                    onClick = onClearFilters,
+                )
+            } else {
+                null
+            },
         )
         FacilityRadarStatus.PARTIAL -> CampusViewState.Partial(
             title = stringResource(R.string.cis_facilityradar_state_partial_title),
@@ -273,7 +320,7 @@ private fun StatusSection(
                 label = stringResource(R.string.cis_facilityradar_action_retry),
                 onClick = { onAction(FacilityRadarUiAction.RetryClicked) },
             ),
-            hasCachedContent = state.entries.isNotEmpty(),
+            hasCachedContent = hasLocalCatalog,
         )
         FacilityRadarStatus.UNSUPPORTED -> CampusViewState.Unsupported(
             title = stringResource(R.string.cis_facilityradar_state_unsupported_title),
@@ -298,6 +345,37 @@ private fun StatusSection(
     }
 }
 
+@Composable
+private fun FilteredEmptyCard(
+    hasActiveFilter: Boolean,
+    onClearFilters: () -> Unit,
+) {
+    XPeachCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("facility-radar-filtered-empty"),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+            Text(
+                text = stringResource(R.string.cis_facilityradar_state_empty_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(R.string.cis_facilityradar_state_empty_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (hasActiveFilter) {
+                CampusOutlinedButton(
+                    label = stringResource(R.string.cis_facilityradar_action_clear_filters),
+                    onClick = onClearFilters,
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilterSection(state: FacilityRadarUiState, onAction: (FacilityRadarUiAction) -> Unit) {
@@ -306,7 +384,9 @@ private fun FilterSection(state: FacilityRadarUiState, onAction: (FacilityRadarU
             OutlinedTextField(
                 value = state.query,
                 onValueChange = { onAction(FacilityRadarUiAction.QueryChanged(it)) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("facility-radar-search-input"),
                 label = { Text(stringResource(R.string.cis_facilityradar_search_label)) },
                 singleLine = true,
             )
@@ -505,6 +585,13 @@ private fun FacilityCard(
     }
 }
 
+private data class MappedRadarMarker(
+    val entry: FacilityRadarItemUi,
+    val offsetX: Dp,
+    val offsetY: Dp,
+    val centerPx: Offset,
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FacilityMap(state: FacilityRadarUiState, onAction: (FacilityRadarUiAction) -> Unit) {
@@ -546,10 +633,63 @@ private fun FacilityMap(state: FacilityRadarUiState, onAction: (FacilityRadarUiA
                 val halfTouch = touchSize / 2
                 val maxOffsetX = (maxWidth - touchSize).coerceAtLeast(SpacingTokens.None)
                 val maxOffsetY = (maxHeight - touchSize).coerceAtLeast(SpacingTokens.None)
-                state.entries.forEach { entry ->
+                val density = LocalDensity.current
+                val currentOnAction by rememberUpdatedState(onAction)
+                val halfTouchPx = with(density) { halfTouch.toPx() }
+                val mappedMarkers = state.entries.mapNotNull { entry ->
                     val x = entry.mapX
                     val y = entry.mapY
                     if (x != null && y != null) {
+                        val offsetX = (maxWidth * x - halfTouch).coerceIn(SpacingTokens.None, maxOffsetX)
+                        val offsetY = (maxHeight * y - halfTouch).coerceIn(SpacingTokens.None, maxOffsetY)
+                        MappedRadarMarker(
+                            entry = entry,
+                            offsetX = offsetX,
+                            offsetY = offsetY,
+                            centerPx = with(density) {
+                                Offset((offsetX + halfTouch).toPx(), (offsetY + halfTouch).toPx())
+                            },
+                        )
+                    } else {
+                        null
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(mappedMarkers, state.selectedPlaceRef, halfTouchPx) {
+                            detectTapGestures { tapOffset ->
+                                val hitCandidates = mappedMarkers.filter { marker ->
+                                    abs(tapOffset.x - marker.centerPx.x) <= halfTouchPx &&
+                                        abs(tapOffset.y - marker.centerPx.y) <= halfTouchPx
+                                }
+                                if (hitCandidates.isEmpty()) return@detectTapGestures
+                                val minDistSq = hitCandidates.minOf { marker ->
+                                    val dx = tapOffset.x - marker.centerPx.x
+                                    val dy = tapOffset.y - marker.centerPx.y
+                                    dx * dx + dy * dy
+                                }
+                                val tiedNearest = hitCandidates.filter { marker ->
+                                    val dx = tapOffset.x - marker.centerPx.x
+                                    val dy = tapOffset.y - marker.centerPx.y
+                                    (dx * dx + dy * dy) <= minDistSq + 1f
+                                }
+                                val winner = if (tiedNearest.size > 1) {
+                                    val currentIndex = tiedNearest.indexOfFirst { it.entry.placeRef == state.selectedPlaceRef }
+                                    if (currentIndex >= 0) {
+                                        tiedNearest[(currentIndex + 1) % tiedNearest.size]
+                                    } else {
+                                        tiedNearest.first()
+                                    }
+                                } else {
+                                    tiedNearest.first()
+                                }
+                                currentOnAction(FacilityRadarUiAction.FacilitySelected(winner.entry.placeRef))
+                            }
+                        },
+                ) {
+                    mappedMarkers.forEach { marker ->
+                        val entry = marker.entry
                         val isSelected = entry.placeRef == state.selectedPlaceRef
                         val markerColor = statusMarkerColor(entry.primaryUnknown, entry.primaryContested)
                         val selectedDesc = stringResource(
@@ -564,19 +704,19 @@ private fun FacilityMap(state: FacilityRadarUiState, onAction: (FacilityRadarUiA
                         )
                         Box(
                             modifier = Modifier
-                                .offset(
-                                    x = (maxWidth * x - halfTouch).coerceIn(SpacingTokens.None, maxOffsetX),
-                                    y = (maxHeight * y - halfTouch).coerceIn(SpacingTokens.None, maxOffsetY),
-                                )
+                                .offset(x = marker.offsetX, y = marker.offsetY)
+                                .zIndex(if (isSelected) 1f else 0f)
                                 .size(touchSize)
                                 .testTag("facility-radar-marker-${entry.placeRef}")
                                 .semantics(mergeDescendants = true) {
+                                    role = Role.Button
                                     contentDescription = markerA11y
                                     selected = isSelected
                                     stateDescription = selectedDesc
-                                }
-                                .clickable(role = Role.Button) {
-                                    onAction(FacilityRadarUiAction.FacilitySelected(entry.placeRef))
+                                    onClick(label = null) {
+                                        currentOnAction(FacilityRadarUiAction.FacilitySelected(entry.placeRef))
+                                        true
+                                    }
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -721,10 +861,18 @@ private fun DetailSection(
                     tone = XPeachFeedbackTone.DANGER,
                 )
             }
-            entry.openingHours?.let { Text("开放时间：$it", style = MaterialTheme.typography.bodySmall) }
-            entry.priceLabel?.let { Text("价格：$it", style = MaterialTheme.typography.bodySmall) }
-            entry.paymentLabel?.let { Text("支付：$it", style = MaterialTheme.typography.bodySmall) }
-            entry.instructions?.let { Text("说明：$it", style = MaterialTheme.typography.bodySmall) }
+            entry.openingHours?.let {
+                Text(stringResource(R.string.cis_facilityradar_detail_opening_hours, it), style = MaterialTheme.typography.bodySmall)
+            }
+            entry.priceLabel?.let {
+                Text(stringResource(R.string.cis_facilityradar_detail_price, it), style = MaterialTheme.typography.bodySmall)
+            }
+            entry.paymentLabel?.let {
+                Text(stringResource(R.string.cis_facilityradar_detail_payment, it), style = MaterialTheme.typography.bodySmall)
+            }
+            entry.instructions?.let {
+                Text(stringResource(R.string.cis_facilityradar_detail_instructions, it), style = MaterialTheme.typography.bodySmall)
+            }
 
             if (entry.statuses.isEmpty()) {
                 XPeachWell(
@@ -874,7 +1022,9 @@ private fun DetailSection(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            report.note?.let { Text("备注：$it", style = MaterialTheme.typography.bodySmall) }
+                            report.note?.let {
+                                Text(stringResource(R.string.cis_facilityradar_report_note_prefix, it), style = MaterialTheme.typography.bodySmall)
+                            }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
                                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
