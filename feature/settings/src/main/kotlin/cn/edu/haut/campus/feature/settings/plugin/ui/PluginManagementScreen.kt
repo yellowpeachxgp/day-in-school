@@ -16,6 +16,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
@@ -44,9 +45,18 @@ import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.CapabilityState
 import cn.edu.haut.campus.feature.settings.R
+import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementPluginUi
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiAction
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiState
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
+
+/** 纯 UI 本地互斥破坏性操作二次确认态，禁止回滚与卸载双弹窗并存。 */
+private sealed interface PendingPluginDestructiveConfirm {
+    val pluginId: String
+
+    data class Rollback(override val pluginId: String) : PendingPluginDestructiveConfirm
+    data class Uninstall(override val pluginId: String) : PendingPluginDestructiveConfirm
+}
 
 /** 本机签名包导入与插件生命周期管理。 */
 @Composable
@@ -55,14 +65,33 @@ fun PluginManagementScreen(
     onAction: (PluginManagementUiAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var pendingRollbackPluginId by remember { mutableStateOf<String?>(null) }
-    var pendingUninstallPluginId by remember { mutableStateOf<String?>(null) }
+    var pendingConfirm by remember { mutableStateOf<PendingPluginDestructiveConfirm?>(null) }
 
-    val rollbackTarget = pendingRollbackPluginId?.let { targetId ->
-        state.plugins.firstOrNull { it.pluginId == targetId && it.previousVersion != null }
-    }
-    val uninstallTarget = pendingUninstallPluginId?.let { targetId ->
-        state.plugins.firstOrNull { it.pluginId == targetId }
+    val showPluginList = state.matrix.status != SettingsUiMatrix.Status.LOADING &&
+        state.matrix.status != SettingsUiMatrix.Status.EMPTY &&
+        state.matrix.status != SettingsUiMatrix.Status.NEEDS_LOGIN &&
+        state.matrix.status != SettingsUiMatrix.Status.NEEDS_PERMISSION &&
+        state.matrix.status != SettingsUiMatrix.Status.UNSUPPORTED
+
+    val activeConfirmTarget: Pair<PendingPluginDestructiveConfirm, PluginManagementPluginUi>? =
+        if (!showPluginList) {
+            null
+        } else {
+            when (val confirm = pendingConfirm) {
+                null -> null
+                is PendingPluginDestructiveConfirm.Rollback -> state.plugins
+                    .firstOrNull { it.pluginId == confirm.pluginId && it.previousVersion != null }
+                    ?.let { confirm to it }
+                is PendingPluginDestructiveConfirm.Uninstall -> state.plugins
+                    .firstOrNull { it.pluginId == confirm.pluginId }
+                    ?.let { confirm to it }
+            }
+        }
+
+    LaunchedEffect(pendingConfirm, showPluginList, activeConfirmTarget) {
+        if (pendingConfirm != null && activeConfirmTarget == null) {
+            pendingConfirm = null
+        }
     }
 
     Column(
@@ -150,12 +179,6 @@ fun PluginManagementScreen(
             else -> Unit
         }
 
-        val showPluginList = state.matrix.status != SettingsUiMatrix.Status.LOADING &&
-            state.matrix.status != SettingsUiMatrix.Status.EMPTY &&
-            state.matrix.status != SettingsUiMatrix.Status.NEEDS_LOGIN &&
-            state.matrix.status != SettingsUiMatrix.Status.NEEDS_PERMISSION &&
-            state.matrix.status != SettingsUiMatrix.Status.UNSUPPORTED
-
         if (showPluginList) {
             state.plugins.forEach { plugin ->
                 PluginCard(
@@ -163,35 +186,54 @@ fun PluginManagementScreen(
                     busy = state.busyPluginId == plugin.pluginId,
                     actionsEnabled = !state.busy,
                     onAction = onAction,
-                    onRequestRollback = { pendingRollbackPluginId = plugin.pluginId },
-                    onRequestUninstall = { pendingUninstallPluginId = plugin.pluginId }
+                    onRequestRollback = {
+                        if (!state.busy && showPluginList && plugin.previousVersion != null && pendingConfirm == null) {
+                            pendingConfirm = PendingPluginDestructiveConfirm.Rollback(plugin.pluginId)
+                        }
+                    },
+                    onRequestUninstall = {
+                        if (!state.busy && showPluginList && pendingConfirm == null) {
+                            pendingConfirm = PendingPluginDestructiveConfirm.Uninstall(plugin.pluginId)
+                        }
+                    }
                 )
             }
         }
     }
 
-    if (rollbackTarget != null) {
-        PluginRollbackConfirmDialog(
-            plugin = rollbackTarget,
-            actionsEnabled = !state.busy,
-            onDismiss = { pendingRollbackPluginId = null },
-            onConfirm = {
-                pendingRollbackPluginId = null
-                onAction(PluginManagementUiAction.Rollback(rollbackTarget.pluginId))
-            }
-        )
-    }
-
-    if (uninstallTarget != null) {
-        PluginUninstallConfirmDialog(
-            plugin = uninstallTarget,
-            actionsEnabled = !state.busy,
-            onDismiss = { pendingUninstallPluginId = null },
-            onConfirm = {
-                pendingUninstallPluginId = null
-                onAction(PluginManagementUiAction.Uninstall(uninstallTarget.pluginId))
-            }
-        )
+    activeConfirmTarget?.let { (activeConfirm, targetPlugin) ->
+        when (activeConfirm) {
+            is PendingPluginDestructiveConfirm.Rollback -> PluginRollbackConfirmDialog(
+                plugin = targetPlugin,
+                actionsEnabled = !state.busy,
+                onDismiss = {
+                    if (pendingConfirm == activeConfirm) {
+                        pendingConfirm = null
+                    }
+                },
+                onConfirm = {
+                    if (pendingConfirm == activeConfirm && !state.busy) {
+                        pendingConfirm = null
+                        onAction(PluginManagementUiAction.Rollback(targetPlugin.pluginId))
+                    }
+                }
+            )
+            is PendingPluginDestructiveConfirm.Uninstall -> PluginUninstallConfirmDialog(
+                plugin = targetPlugin,
+                actionsEnabled = !state.busy,
+                onDismiss = {
+                    if (pendingConfirm == activeConfirm) {
+                        pendingConfirm = null
+                    }
+                },
+                onConfirm = {
+                    if (pendingConfirm == activeConfirm && !state.busy) {
+                        pendingConfirm = null
+                        onAction(PluginManagementUiAction.Uninstall(targetPlugin.pluginId))
+                    }
+                }
+            )
+        }
     }
 }
 

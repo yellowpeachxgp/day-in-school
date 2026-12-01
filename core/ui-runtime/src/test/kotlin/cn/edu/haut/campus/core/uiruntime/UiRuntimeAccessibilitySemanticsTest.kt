@@ -343,6 +343,107 @@ class UiRuntimeAccessibilitySemanticsTest {
     }
 
     @Test
+    fun plainBadgeWithProvenanceKeywordLabelPreservesValueInUiAndTalkBack() {
+        val card = FeatureUiCardModel(
+            slot = "campus.services",
+            componentId = "plain-badge-keyword-label",
+            template = "key-value-card/v1",
+            title = "排队估算卡片",
+            accessibilityLabel = "排队估算卡片",
+            nodes = listOf(
+                FeatureUiNode.BadgeNode(label = "Estimated", value = "15 min"),
+                FeatureUiNode.BadgeNode(label = "Stale", value = "2h ago")
+            )
+        )
+        composeRule.setContent {
+            ExtensionUiPreviewHarness {
+                FeatureUiCardContent(
+                    card = card,
+                    commands = emptyList(),
+                    grantedPermissions = ExtensionUiPreviewFixtures.grantedPermissions,
+                    allowedOrigins = emptySet(),
+                    allowedHostRoutes = emptySet(),
+                    pluginId = "org.example.fixture",
+                    maxNodes = 10,
+                    onCommand = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Estimated · 15 min").assertIsDisplayed()
+        composeRule.onNodeWithText("Stale · 2h ago").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithText("估算参考").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("数据陈旧").fetchSemanticsNodes().size)
+
+        val estimatedSemantics = composeRule.onAllNodes(
+            SemanticsMatcher("badge retains Estimated and 15 min") { node ->
+                val texts = node.config.getOrElseNullable(SemanticsProperties.Text) { null }
+                    .orEmpty()
+                    .map { it.text }
+                texts.any { it.contains("Estimated") && it.contains("15 min") }
+            }
+        ).fetchSemanticsNodes()
+        assertEquals(1, estimatedSemantics.size)
+    }
+
+    @Test
+    fun officialProvenanceDowngradeUsesStaticHintAndNeverLeaksUntrustedLabel() {
+        val card = FeatureUiCardModel(
+            slot = "campus.services",
+            componentId = "official-downgrade-safety",
+            template = "key-value-card/v1",
+            title = "官方来源降级安全校验",
+            accessibilityLabel = "官方来源降级安全校验",
+            nodes = listOf(
+                FeatureUiNode.BadgeNode(label = "OFFICIAL", value = null),
+                FeatureUiNode.BadgeNode(label = "校方官方认证", value = "OFFICIAL")
+            )
+        )
+        composeRule.setContent {
+            ExtensionUiPreviewHarness {
+                FeatureUiCardContent(
+                    card = card,
+                    commands = emptyList(),
+                    grantedPermissions = ExtensionUiPreviewFixtures.grantedPermissions,
+                    allowedOrigins = emptySet(),
+                    allowedHostRoutes = emptySet(),
+                    pluginId = "org.example.fixture",
+                    maxNodes = 10,
+                    onCommand = {}
+                )
+            }
+        }
+
+        assertEquals(2, composeRule.onAllNodesWithText("未经核验").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("官方数据").fetchSemanticsNodes().size)
+
+        val downgradedA11yNodes = composeRule.onAllNodes(
+            SemanticsMatcher("static downgrade detail hint") { node ->
+                node.config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }
+                    .orEmpty()
+                    .any { it.contains("第三方插件内容，已按未核验降级展示") }
+            }
+        ).fetchSemanticsNodes()
+        assertEquals(2, downgradedA11yNodes.size)
+
+        val leakedUntrustedLabels = composeRule.onAllNodes(
+            SemanticsMatcher("no untrusted official label leaked") { node ->
+                val texts = node.config.getOrElseNullable(SemanticsProperties.Text) { null }
+                    .orEmpty()
+                    .map { it.text }
+                val descriptions = node.config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }
+                    .orEmpty()
+                (texts + descriptions).any {
+                    it.contains("OFFICIAL", ignoreCase = true) ||
+                        it.contains("校方官方认证") ||
+                        it.contains("校方系统原始记录")
+                }
+            }
+        ).fetchSemanticsNodes()
+        assertTrue("伪装 OFFICIAL 降级时不得透传不可信标签或官方提示", leakedUntrustedLabels.isEmpty())
+    }
+
+    @Test
     fun permissionDeniedAndOverflowRespectSlotPoliciesAndHeadings() {
         composeRule.setContent {
             ExtensionUiPreviewHarness {

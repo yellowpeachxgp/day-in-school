@@ -247,19 +247,32 @@ private fun KeyValueNodeView(node: FeatureUiNode.KeyValueNode) {
 
 @Composable
 private fun BadgeNodeView(node: FeatureUiNode.BadgeNode) {
-    val parsedKind = ProvenanceBadgeKind.fromWireOrNull(node.value)
-        ?: ProvenanceBadgeKind.fromWireOrNull(node.label)
+    val parsedKind = if (node.value.isNullOrBlank()) {
+        ProvenanceBadgeKind.fromWireOrNull(node.label)
+    } else {
+        ProvenanceBadgeKind.fromWireOrNull(node.value)
+    }
     if (parsedKind != null) {
-        // D1 诚实红线：第三方插件节点绝不允许伪装为校方官方数据。
-        val safeKind = if (parsedKind == ProvenanceBadgeKind.OFFICIAL) {
+        // D1 诚实红线：第三方插件节点绝不允许伪装为校方官方数据，也不得将不可信标签透传进官方提示。
+        val downgradedFromOfficial = parsedKind == ProvenanceBadgeKind.OFFICIAL
+        val safeKind = if (downgradedFromOfficial) {
             ProvenanceBadgeKind.UNVERIFIED
         } else {
             parsedKind
         }
+        val detailHint = when {
+            downgradedFromOfficial -> stringResource(R.string.ui_runtime_official_downgrade_detail)
+            node.value.isNullOrBlank() -> null
+            else -> node.label.takeIf {
+                it.isNotBlank() &&
+                    it != node.value &&
+                    ProvenanceBadgeKind.fromWireOrNull(it) == null
+            }
+        }
         ProvenanceBadge(
             kind = safeKind,
             compact = true,
-            detailHint = node.label.takeIf { it.isNotBlank() && it != node.value }
+            detailHint = detailHint
         )
         return
     }

@@ -2,6 +2,7 @@
 <resources>
     <string name="ui_runtime_third_party_badge">第三方插件</string>
     <string name="ui_runtime_third_party_badge_detail">插件标识 %1$s，非校方官方数据</string>
+    <string name="ui_runtime_official_downgrade_detail">第三方插件内容，已按未核验降级展示</string>
     <string name="ui_runtime_slot_empty_title">暂无插件卡片</string>
     <string name="ui_runtime_slot_empty_desc">该槽位尚未接入已启用且通过验签的插件</string>
     <string name="ui_runtime_slot_overflow_notice">另有 %1$d 个插件卡片因槽位数量上限未显示</string>

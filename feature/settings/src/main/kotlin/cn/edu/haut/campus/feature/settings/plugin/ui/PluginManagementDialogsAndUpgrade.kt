@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
@@ -18,6 +20,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -166,6 +172,9 @@ internal fun PluginRollbackConfirmDialog(
     onConfirm: () -> Unit
 ) {
     val previousVersion = plugin.previousVersion ?: return
+    var confirmSubmitted by remember(plugin.pluginId, previousVersion) { mutableStateOf(false) }
+    val confirmGuard = remember(plugin.pluginId, previousVersion) { BooleanArray(1) }
+    val scrollState = rememberScrollState()
     XPeachAlertDialog(
         modifier = Modifier.testTag("rollback-confirm-dialog"),
         onDismissRequest = onDismiss,
@@ -183,16 +192,23 @@ internal fun PluginRollbackConfirmDialog(
             )
         },
         text = {
-            Text(
-                text = stringResource(
-                    R.string.settings_plugin_dialog_rollback_message,
-                    plugin.name,
-                    plugin.activeVersion,
-                    previousVersion
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+                    .testTag("rollback-dialog-message-scroll")
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.settings_plugin_dialog_rollback_message,
+                        plugin.name,
+                        plugin.activeVersion,
+                        previousVersion
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         },
         dismissButton = {
             CampusTextButton(
@@ -204,8 +220,14 @@ internal fun PluginRollbackConfirmDialog(
         confirmButton = {
             CampusPrimaryButton(
                 label = stringResource(R.string.settings_plugin_dialog_rollback_confirm),
-                onClick = onConfirm,
-                enabled = actionsEnabled,
+                onClick = {
+                    if (actionsEnabled && !confirmGuard[0]) {
+                        confirmGuard[0] = true
+                        confirmSubmitted = true
+                        onConfirm()
+                    }
+                },
+                enabled = actionsEnabled && !confirmSubmitted,
                 modifier = Modifier.testTag("confirm-rollback-dialog")
             )
         }
@@ -219,6 +241,9 @@ internal fun PluginUninstallConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
+    var confirmSubmitted by remember(plugin.pluginId) { mutableStateOf(false) }
+    val confirmGuard = remember(plugin.pluginId) { BooleanArray(1) }
+    val scrollState = rememberScrollState()
     val dangerShape = RoundedCornerShape(
         if (XPeachTheme.isLiquidGlass) RadiusTokens.Pill else RadiusTokens.Control
     )
@@ -239,19 +264,26 @@ internal fun PluginUninstallConfirmDialog(
             )
         },
         text = {
-            Text(
-                text = stringResource(
-                    R.string.settings_plugin_dialog_uninstall_message,
-                    plugin.name,
-                    plugin.pluginId,
-                    plugin.storageFiles,
-                    formatBytes(plugin.storageBytes),
-                    plugin.cacheFiles,
-                    formatBytes(plugin.cacheBytes)
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+                    .testTag("uninstall-dialog-message-scroll")
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.settings_plugin_dialog_uninstall_message,
+                        plugin.name,
+                        plugin.pluginId,
+                        plugin.storageFiles,
+                        formatBytes(plugin.storageBytes),
+                        plugin.cacheFiles,
+                        formatBytes(plugin.cacheBytes)
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         },
         dismissButton = {
             CampusTextButton(
@@ -262,8 +294,14 @@ internal fun PluginUninstallConfirmDialog(
         },
         confirmButton = {
             Button(
-                onClick = onConfirm,
-                enabled = actionsEnabled,
+                onClick = {
+                    if (actionsEnabled && !confirmGuard[0]) {
+                        confirmGuard[0] = true
+                        confirmSubmitted = true
+                        onConfirm()
+                    }
+                },
+                enabled = actionsEnabled && !confirmSubmitted,
                 shape = dangerShape,
                 contentPadding = PaddingValues(
                     horizontal = SpacingTokens.ButtonHorizontal,
