@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -20,7 +21,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import cn.edu.haut.campus.core.automation.AutomationRun
 import cn.edu.haut.campus.core.automation.BuiltinAutomationTemplates
+import cn.edu.haut.campus.core.automation.RunStatus
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.designsystem.theme.PresetThemePalette
 import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
@@ -32,6 +35,7 @@ import cn.edu.haut.campus.feature.automation.state.AutomationUiAction
 import cn.edu.haut.campus.feature.automation.state.AutomationUiState
 import cn.edu.haut.campus.feature.automation.ui.AutomationScreen
 import java.time.DayOfWeek
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -40,6 +44,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 /**
  * 阶段 N 卡 N-05 自动化模块 Compose 语义与无障碍测试：
@@ -67,6 +72,7 @@ class AutomationAccessibilitySemanticsTest {
             }
         }
 
+        composeRule.onNode(isDialog()).assertIsDisplayed()
         composeRule.onNodeWithTag("automation_dry_run_sheet").assertIsDisplayed()
         val badgeNode = composeRule.onNodeWithTag("automation_dry_run_provenance_badge")
             .assertIsDisplayed()
@@ -114,6 +120,7 @@ class AutomationAccessibilitySemanticsTest {
             }
         }
 
+        composeRule.onNode(isDialog()).assertIsDisplayed()
         composeRule.onNodeWithTag("automation_dry_run_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("automation_dry_run_provenance_badge").assertIsDisplayed()
         composeRule.onNodeWithText("陈旧/证据不足已忽略").assertIsDisplayed()
@@ -122,6 +129,146 @@ class AutomationAccessibilitySemanticsTest {
         composeRule.onNodeWithText("由于条件未全部满足，本次试运行不会执行任何动作。")
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun dryRunDisabledSheetExplainsSkippedEvaluationWithoutContradictoryCopy() {
+        val now = Instant.parse("2026-12-01T00:20:00Z")
+        val disabledRun = AutomationRun(
+            runId = "dryrun-disabled-1",
+            ruleId = AutomationPreviewFixtures.sampleRule.id,
+            triggerInstanceKey = "dryrun-key-disabled",
+            firedAt = now,
+            evaluations = emptyList(),
+            outcomes = emptyList(),
+            status = RunStatus.DISABLED,
+            dryRun = true,
+            dedupeKey = "dryrun-dedupe-disabled",
+            startedAt = now,
+            finishedAt = now.plusMillis(4),
+            statusReason = "规则处于禁用状态"
+        )
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                AutomationScreen(
+                    state = AutomationPreviewFixtures.editorState.copy(latestDryRun = disabledRun),
+                    onAction = {}
+                )
+            }
+        }
+
+        val inDryRunSheet = hasAnyAncestor(hasTestTag("automation_dry_run_sheet"))
+        composeRule.onNode(isDialog()).assertIsDisplayed()
+        composeRule.onNode(inDryRunSheet and hasText("规则已暂停（跳过）")).assertIsDisplayed()
+        composeRule.onNode(inDryRunSheet and hasText("规则处于禁用状态")).assertIsDisplayed()
+        composeRule.onNode(inDryRunSheet and hasText("条件评估（未执行）")).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(
+            inDryRunSheet and hasText("未进入条件评估与证据采集", substring = true)
+        ).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(inDryRunSheet and hasText("模拟动作结果（未预演）")).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(
+            inDryRunSheet and hasText("因规则已暂停，本次试运行未进入动作预演", substring = true)
+        ).performScrollTo().assertIsDisplayed()
+
+        // 严禁出现互相矛盾的「未设置附加条件」或「条件未全部满足」误导文案
+        composeRule.onNodeWithText("该规则未设置附加条件，触发后将直接进入动作预演。").assertDoesNotExist()
+        composeRule.onNodeWithText("由于条件未全部满足，本次试运行不会执行任何动作。").assertDoesNotExist()
+    }
+
+    @Test
+    fun dryRunInvalidRuleSheetExplainsValidationAbortWithoutContradictoryCopy() {
+        val now = Instant.parse("2026-12-01T00:20:00Z")
+        val invalidRuleRun = AutomationRun(
+            runId = "dryrun-invalid-1",
+            ruleId = AutomationPreviewFixtures.sampleRule.id,
+            triggerInstanceKey = "dryrun-key-invalid",
+            firedAt = now,
+            evaluations = emptyList(),
+            outcomes = emptyList(),
+            status = RunStatus.INVALID_RULE,
+            dryRun = true,
+            dedupeKey = "dryrun-dedupe-invalid",
+            startedAt = now,
+            finishedAt = now.plusMillis(3),
+            statusReason = "trigger 未注册: plugin.demo.missing"
+        )
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                AutomationScreen(
+                    state = AutomationPreviewFixtures.editorState.copy(latestDryRun = invalidRuleRun),
+                    onAction = {}
+                )
+            }
+        }
+
+        val inDryRunSheet = hasAnyAncestor(hasTestTag("automation_dry_run_sheet"))
+        composeRule.onNode(isDialog()).assertIsDisplayed()
+        composeRule.onNode(inDryRunSheet and hasText("规则配置无效")).assertIsDisplayed()
+        composeRule.onNode(inDryRunSheet and hasText("trigger 未注册: plugin.demo.missing")).assertIsDisplayed()
+        composeRule.onNode(inDryRunSheet and hasText("条件评估（未执行）")).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(
+            inDryRunSheet and hasText("校验阶段已提前终止，未进入条件评估与证据采集", substring = true)
+        ).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(inDryRunSheet and hasText("模拟动作结果（未预演）")).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(
+            inDryRunSheet and hasText("因规则配置无效，本次试运行未进入动作预演", substring = true)
+        ).performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("该规则未设置附加条件，触发后将直接进入动作预演。").assertDoesNotExist()
+        composeRule.onNodeWithText("由于条件未全部满足，本次试运行不会执行任何动作。").assertDoesNotExist()
+    }
+
+    @Test
+    fun dryRunDialogInterceptsSystemBackAndScrimClickToDispatchClearDryRun() {
+        var currentState by mutableStateOf(AutomationPreviewFixtures.dryRunResultState)
+        val actions = mutableListOf<AutomationUiAction>()
+
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                AutomationScreen(
+                    state = currentState,
+                    onAction = { action ->
+                        actions += action
+                        if (action == AutomationUiAction.ClearDryRun) {
+                            currentState = currentState.copy(latestDryRun = null)
+                        }
+                    }
+                )
+            }
+        }
+
+        val inDryRunSheet = hasAnyAncestor(hasTestTag("automation_dry_run_sheet"))
+        composeRule.onNode(isDialog()).assertIsDisplayed()
+        val dialog = checkNotNull(ShadowDialog.getLatestDialog())
+        assertTrue("试运行结果面板必须运行在独立 Dialog 窗口中", dialog.isShowing)
+
+        // 点击面板内部非交互标题区不得误关闭面板或穿透到底层编辑器
+        composeRule.onNode(inDryRunSheet and hasText("试运行结构化结果")).performClick()
+        composeRule.waitForIdle()
+        assertTrue("点击面板内部非按钮区不应派发关闭动作", actions.isEmpty())
+        composeRule.onNode(isDialog()).assertIsDisplayed()
+
+        // 按系统返回键由 Dialog 拦截并派发 ClearDryRun，不关闭编辑器、不丢失草稿
+        composeRule.runOnUiThread {
+            @Suppress("DEPRECATION")
+            dialog.onBackPressed()
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf(AutomationUiAction.ClearDryRun), actions)
+        composeRule.onNode(isDialog()).assertDoesNotExist()
+        composeRule.onNodeWithTag("automation_editor_save_button").performScrollTo().assertIsDisplayed()
+
+        // 重新打开后点击遮罩层派发 ClearDryRun 关闭面板
+        currentState = AutomationPreviewFixtures.dryRunResultState
+        composeRule.waitForIdle()
+        composeRule.onNode(isDialog()).assertIsDisplayed()
+        composeRule.onNodeWithTag("automation_dry_run_scrim").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf(AutomationUiAction.ClearDryRun, AutomationUiAction.ClearDryRun),
+            actions
+        )
+        composeRule.onNode(isDialog()).assertDoesNotExist()
     }
 
     @Test
@@ -292,6 +439,15 @@ class AutomationAccessibilitySemanticsTest {
             AutomationScreenStatus.UNSUPPORTED to "campus_state_unsupported"
         )
 
+        val fullReplacementStatuses = setOf(
+            AutomationScreenStatus.LOADING,
+            AutomationScreenStatus.ERROR_RETRYABLE,
+            AutomationScreenStatus.ERROR_NON_RETRYABLE,
+            AutomationScreenStatus.NEEDS_PERMISSION,
+            AutomationScreenStatus.NEEDS_LOGIN,
+            AutomationScreenStatus.UNSUPPORTED
+        )
+
         AutomationPreviewFixtures.stateMatrix.forEach { (status, fixtureState) ->
             currentState = fixtureState
             composeRule.waitForIdle()
@@ -307,7 +463,24 @@ class AutomationAccessibilitySemanticsTest {
             ) {
                 composeRule.onNodeWithTag("campus_state_content_container").assertExists()
             }
+            if (status in fullReplacementStatuses) {
+                composeRule.onNodeWithTag("automation_top_new_rule").assertDoesNotExist()
+            } else {
+                composeRule.onNodeWithTag("automation_top_new_rule")
+                    .assertIsDisplayed()
+                    .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+                    .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+            }
         }
+
+        // 无缓存离线全替换态同样隐藏顶部新建按钮
+        currentState = AutomationPreviewFixtures.offlineState.copy(
+            rules = emptyList(),
+            templates = emptyList()
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_offline").assertIsDisplayed()
+        composeRule.onNodeWithTag("automation_top_new_rule").assertDoesNotExist()
 
         // 验证内容态规则卡片操作按钮 >= 48dp 与动作派发
         currentState = AutomationPreviewFixtures.contentState
@@ -355,6 +528,27 @@ class AutomationAccessibilitySemanticsTest {
         composeRule.onNodeWithText("静默时段已跳过").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("试运行命中（将执行）").performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithText("执行失败").onFirst().performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun emptyRunHistoryRemainsScrollableAt200PercentFontScale() {
+        val actions = mutableListOf<AutomationUiAction>()
+        composeRule.setContent {
+            CampusPreviewHarness(fontScale = 2f, reduceMotion = true) {
+                AutomationScreen(
+                    state = AutomationPreviewFixtures.runsState.copy(runs = emptyList()),
+                    onAction = { actions += it }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("campus_state_empty").assertIsDisplayed()
+        composeRule.onNodeWithText("返回规则列表")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+            .performClick()
+        assertEquals(listOf(AutomationUiAction.BackToList), actions)
     }
 
     @Test

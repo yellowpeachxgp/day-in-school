@@ -62,7 +62,9 @@ internal fun AutomationRunHistorySection(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Xl),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Xl)
+                .navigationBarsPadding(),
             contentAlignment = Alignment.Center
         ) {
             CampusStateView(

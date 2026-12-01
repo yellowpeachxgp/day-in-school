@@ -87,13 +87,15 @@ fun AutomationScreen(
                 actions = {
                     when (state.mode) {
                         AutomationScreenMode.LIST -> {
-                            AutomationTopIconButton(
-                                icon = Icons.Rounded.Add,
-                                contentDescription = stringResource(R.string.cis_automation_a11y_new_rule),
-                                onClick = { onAction(AutomationUiAction.NewRule) },
-                                emphasized = true,
-                                modifier = Modifier.testTag("automation_top_new_rule")
-                            )
+                            if (!state.isFullReplacementListState()) {
+                                AutomationTopIconButton(
+                                    icon = Icons.Rounded.Add,
+                                    contentDescription = stringResource(R.string.cis_automation_a11y_new_rule),
+                                    onClick = { onAction(AutomationUiAction.NewRule) },
+                                    emphasized = true,
+                                    modifier = Modifier.testTag("automation_top_new_rule")
+                                )
+                            }
                         }
                         AutomationScreenMode.EDITOR -> {
                             AutomationTopIconButton(
@@ -163,6 +165,18 @@ fun AutomationScreen(
     }
 }
 
+private fun AutomationUiState.isFullReplacementListState(): Boolean {
+    val hasCachedContent = rules.isNotEmpty() || templates.isNotEmpty()
+    return effectiveStatus in setOf(
+        AutomationScreenStatus.LOADING,
+        AutomationScreenStatus.ERROR_RETRYABLE,
+        AutomationScreenStatus.ERROR_NON_RETRYABLE,
+        AutomationScreenStatus.NEEDS_PERMISSION,
+        AutomationScreenStatus.NEEDS_LOGIN,
+        AutomationScreenStatus.UNSUPPORTED
+    ) || (effectiveStatus == AutomationScreenStatus.OFFLINE && !hasCachedContent)
+}
+
 @Composable
 private fun AutomationRuleListMode(
     state: AutomationUiState,
@@ -170,14 +184,7 @@ private fun AutomationRuleListMode(
 ) {
     val viewState = state.toCampusViewState(onAction)
     val hasCachedContent = state.rules.isNotEmpty() || state.templates.isNotEmpty()
-    val isFullReplacementState = state.effectiveStatus in setOf(
-        AutomationScreenStatus.LOADING,
-        AutomationScreenStatus.ERROR_RETRYABLE,
-        AutomationScreenStatus.ERROR_NON_RETRYABLE,
-        AutomationScreenStatus.NEEDS_PERMISSION,
-        AutomationScreenStatus.NEEDS_LOGIN,
-        AutomationScreenStatus.UNSUPPORTED
-    ) || (state.effectiveStatus == AutomationScreenStatus.OFFLINE && !hasCachedContent)
+    val isFullReplacementState = state.isFullReplacementListState()
 
     if (isFullReplacementState) {
         Box(

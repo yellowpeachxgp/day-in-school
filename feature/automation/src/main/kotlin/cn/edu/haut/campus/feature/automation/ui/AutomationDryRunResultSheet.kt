@@ -2,6 +2,8 @@ package cn.edu.haut.campus.feature.automation.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +13,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,20 +30,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import cn.edu.haut.campus.core.automation.ActionOutcome
 import cn.edu.haut.campus.core.automation.AutomationRun
 import cn.edu.haut.campus.core.automation.Certainty
 import cn.edu.haut.campus.core.automation.ConditionResult
 import cn.edu.haut.campus.core.automation.Evidence
+import cn.edu.haut.campus.core.automation.RunStatus
 import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
@@ -80,209 +86,273 @@ internal fun AutomationDryRunResultSheet(
     )
     val durationMs = Duration.between(run.startedAt, run.finishedAt).toMillis().coerceAtLeast(0L)
     val passedCount = run.evaluations.count { it.effectivePassed }
+    val scrimDismissDescription = stringResource(R.string.cis_automation_a11y_dismiss_dry_run_scrim)
+    val isEarlyAbortedStatus = run.status == RunStatus.DISABLED || run.status == RunStatus.INVALID_RULE
+    val evaluationsHeaderText = if (run.evaluations.isEmpty() && isEarlyAbortedStatus) {
+        stringResource(R.string.cis_automation_dry_run_eval_header_skipped)
+    } else {
+        stringResource(
+            R.string.cis_automation_dry_run_eval_header,
+            passedCount,
+            run.evaluations.size
+        )
+    }
+    val outcomesHeaderText = if (run.outcomes.isEmpty() && isEarlyAbortedStatus) {
+        stringResource(R.string.cis_automation_dry_run_outcomes_header_skipped)
+    } else {
+        stringResource(R.string.cis_automation_dry_run_outcomes_header, run.outcomes.size)
+    }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = AlphaTokens.ContainerSoft)),
-        contentAlignment = Alignment.BottomCenter
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.88f)
-                .clip(sheetShape)
-                .border(
-                    width = BorderTokens.Subtle,
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    shape = sheetShape
-                )
-                .testTag("automation_dry_run_sheet")
-                .semantics { isTraversalGroup = true },
-            shape = sheetShape,
-            color = XPeachTheme.dialogSurfaceColor,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = ElevationTokens.None,
-            shadowElevation = ElevationTokens.HudSurface
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.scrim.copy(alpha = AlphaTokens.ContainerSoft))
         ) {
-            Column(
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .navigationBarsPadding()
-                    .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Lg),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Lg)
+                    .fillMaxWidth()
+                    .weight(0.12f)
+                    .defaultMinSize(
+                        minWidth = TouchTargetTokens.MinInteractive,
+                        minHeight = TouchTargetTokens.MinInteractive
+                    )
+                    .testTag("automation_dry_run_scrim")
+                    .semantics { contentDescription = scrimDismissDescription }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = scrimDismissDescription,
+                        onClick = onDismiss
+                    )
+            )
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.88f)
+                    .clip(sheetShape)
+                    .border(
+                        width = BorderTokens.Subtle,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        shape = sheetShape
+                    )
+                    .testTag("automation_dry_run_sheet")
+                    .semantics { isTraversalGroup = true },
+                shape = sheetShape,
+                color = XPeachTheme.dialogSurfaceColor,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = ElevationTokens.None,
+                shadowElevation = ElevationTokens.HudSurface
             ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .size(
-                            width = SizeTokens.SheetDragHandleWidth,
-                            height = SizeTokens.SheetDragHandleHeight
-                        )
-                        .clip(RoundedCornerShape(RadiusTokens.Pill))
-                        .background(MaterialTheme.colorScheme.outlineVariant)
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.cis_automation_dry_run_title),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.semantics { heading() }
-                            )
-                            ProvenanceBadge(
-                                kind = ProvenanceBadgeKind.SIMULATED,
-                                modifier = Modifier.testTag("automation_dry_run_provenance_badge")
-                            )
-                        }
-                        Text(
-                            text = stringResource(
-                                R.string.cis_automation_dry_run_time,
-                                formatAutomationInstant(run.firedAt),
-                                durationMs
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .defaultMinSize(
-                                minWidth = TouchTargetTokens.MinInteractive,
-                                minHeight = TouchTargetTokens.MinInteractive
-                            )
-                            .testTag("automation_dry_run_close_icon")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.cis_automation_a11y_close_dry_run),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(TouchTargetTokens.IconDefault)
-                        )
-                    }
-                }
-
                 Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Lg),
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Lg)
                 ) {
-                    XPeachWell(
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .size(
+                                width = SizeTokens.SheetDragHandleWidth,
+                                height = SizeTokens.SheetDragHandleHeight
+                            )
+                            .clip(RoundedCornerShape(RadiusTokens.Pill))
+                            .background(MaterialTheme.colorScheme.outlineVariant)
+                    )
+
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        containerColor = visual.containerColor,
-                        borderColor = visual.contentColor.copy(alpha = AlphaTokens.ContainerSoft),
-                        contentPadding = PaddingValues(SpacingTokens.CardPadding)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                             ) {
-                                Icon(
-                                    imageVector = visual.icon,
-                                    contentDescription = null,
-                                    tint = visual.contentColor,
-                                    modifier = Modifier.size(TouchTargetTokens.IconLg)
-                                )
                                 Text(
-                                    text = visual.label,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    text = stringResource(R.string.cis_automation_dry_run_title),
+                                    style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = visual.contentColor
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.semantics { heading() }
                                 )
-                            }
-                            run.statusReason?.let { reason ->
-                                Text(
-                                    text = reason,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = visual.contentColor
+                                ProvenanceBadge(
+                                    kind = ProvenanceBadgeKind.SIMULATED,
+                                    modifier = Modifier.testTag("automation_dry_run_provenance_badge")
                                 )
                             }
                             Text(
-                                text = stringResource(R.string.cis_automation_dry_run_disclaimer),
-                                style = MaterialTheme.typography.bodySmall,
+                                text = stringResource(
+                                    R.string.cis_automation_dry_run_time,
+                                    formatAutomationInstant(run.firedAt),
+                                    durationMs
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    }
-
-                    Text(
-                        text = stringResource(
-                            R.string.cis_automation_dry_run_eval_header,
-                            passedCount,
-                            run.evaluations.size
-                        ),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                    if (run.evaluations.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.cis_automation_dry_run_eval_empty),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        run.evaluations.forEach { evaluation ->
-                            DryRunEvaluationCard(evaluation = evaluation)
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .defaultMinSize(
+                                    minWidth = TouchTargetTokens.MinInteractive,
+                                    minHeight = TouchTargetTokens.MinInteractive
+                                )
+                                .testTag("automation_dry_run_close_icon")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cis_automation_a11y_close_dry_run),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(TouchTargetTokens.IconDefault)
+                            )
                         }
                     }
 
-                    XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
-
-                    Text(
-                        text = stringResource(R.string.cis_automation_dry_run_outcomes_header, run.outcomes.size),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                    if (run.outcomes.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.cis_automation_dry_run_outcomes_empty),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        run.outcomes.forEach { outcome ->
-                            DryRunOutcomeCard(outcome = outcome)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Lg)
+                    ) {
+                        XPeachWell(
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = visual.containerColor,
+                            borderColor = visual.contentColor.copy(alpha = AlphaTokens.ContainerSoft),
+                            contentPadding = PaddingValues(SpacingTokens.CardPadding)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                                ) {
+                                    Icon(
+                                        imageVector = visual.icon,
+                                        contentDescription = null,
+                                        tint = visual.contentColor,
+                                        modifier = Modifier.size(TouchTargetTokens.IconLg)
+                                    )
+                                    Text(
+                                        text = visual.label,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = visual.contentColor
+                                    )
+                                }
+                                run.statusReason?.let { reason ->
+                                    Text(
+                                        text = reason,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = visual.contentColor
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.cis_automation_dry_run_disclaimer),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = visual.contentColor
+                                )
+                            }
                         }
+
+                        Text(
+                            text = evaluationsHeaderText,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        if (run.evaluations.isEmpty()) {
+                            Text(
+                                text = resolveEmptyEvaluationsMessage(run.status),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            run.evaluations.forEach { evaluation ->
+                                DryRunEvaluationCard(evaluation = evaluation)
+                            }
+                        }
+
+                        XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
+
+                        Text(
+                            text = outcomesHeaderText,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        if (run.outcomes.isEmpty()) {
+                            Text(
+                                text = resolveEmptyOutcomesMessage(run.status),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            run.outcomes.forEach { outcome ->
+                                DryRunOutcomeCard(outcome = outcome)
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(SpacingTokens.Md))
                     }
 
-                    Spacer(modifier = Modifier.height(SpacingTokens.Md))
+                    CampusOutlinedButton(
+                        label = stringResource(R.string.cis_automation_action_close_dry_run),
+                        contentDescription = stringResource(R.string.cis_automation_a11y_close_dry_run),
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("automation_dry_run_close_button")
+                    )
                 }
-
-                CampusOutlinedButton(
-                    label = stringResource(R.string.cis_automation_action_close_dry_run),
-                    contentDescription = stringResource(R.string.cis_automation_a11y_close_dry_run),
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("automation_dry_run_close_button")
-                )
             }
         }
     }
+}
+
+@Composable
+private fun resolveEmptyEvaluationsMessage(status: RunStatus): String = when (status) {
+    RunStatus.DISABLED -> stringResource(R.string.cis_automation_dry_run_eval_empty_disabled)
+    RunStatus.INVALID_RULE -> stringResource(R.string.cis_automation_dry_run_eval_empty_invalid_rule)
+    RunStatus.CONDITIONS_NOT_MET -> stringResource(R.string.cis_automation_dry_run_eval_empty_not_met)
+    RunStatus.WOULD_EXECUTE,
+    RunStatus.EXECUTED,
+    RunStatus.PARTIAL_FAILED,
+    RunStatus.FAILED,
+    RunStatus.SUPPRESSED,
+    RunStatus.INDETERMINATE -> stringResource(R.string.cis_automation_dry_run_eval_empty)
+}
+
+@Composable
+private fun resolveEmptyOutcomesMessage(status: RunStatus): String = when (status) {
+    RunStatus.DISABLED -> stringResource(R.string.cis_automation_dry_run_outcomes_empty_disabled)
+    RunStatus.INVALID_RULE -> stringResource(R.string.cis_automation_dry_run_outcomes_empty_invalid_rule)
+    RunStatus.CONDITIONS_NOT_MET -> stringResource(R.string.cis_automation_dry_run_outcomes_empty)
+    RunStatus.SUPPRESSED -> stringResource(R.string.cis_automation_dry_run_outcomes_empty_suppressed)
+    RunStatus.WOULD_EXECUTE,
+    RunStatus.EXECUTED,
+    RunStatus.PARTIAL_FAILED,
+    RunStatus.FAILED,
+    RunStatus.INDETERMINATE -> stringResource(R.string.cis_automation_dry_run_outcomes_empty_generic)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

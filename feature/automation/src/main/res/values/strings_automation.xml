@@ -20,6 +20,7 @@
     <string name="cis_automation_a11y_delete_rule">删除规则 %1$s</string>
     <string name="cis_automation_a11y_use_template">套用模板 %1$s 创建草稿</string>
     <string name="cis_automation_a11y_close_dry_run">关闭试运行结果面板</string>
+    <string name="cis_automation_a11y_dismiss_dry_run_scrim">点击背景遮罩关闭试运行结果面板</string>
     <string name="cis_automation_a11y_weekday_toggle">重复星期：周%1$s</string>
     <string name="cis_automation_a11y_trigger_choice">选择触发器类型：%1$s</string>
 
@@ -198,10 +199,19 @@
     <string name="cis_automation_dry_run_disclaimer">本次为本地只读模拟推演，未发送真实通知、未写入待办日程，也未调用 BYOK AI。</string>
     <string name="cis_automation_dry_run_time">评估时间 %1$s · 耗时 %2$d ms</string>
     <string name="cis_automation_dry_run_eval_header">条件评估（%1$d/%2$d 项通过）</string>
+    <string name="cis_automation_dry_run_eval_header_skipped">条件评估（未执行）</string>
     <string name="cis_automation_dry_run_eval_empty">该规则未设置附加条件，触发后将直接进入动作预演。</string>
+    <string name="cis_automation_dry_run_eval_empty_disabled">因规则当前处于暂停状态，本次试运行已跳过，未进入条件评估与证据采集；如需完整预演，请先开启“启用规则”。</string>
+    <string name="cis_automation_dry_run_eval_empty_invalid_rule">因规则配置存在无效项，本次试运行在校验阶段已提前终止，未进入条件评估与证据采集；请修正上方提示后再试运行。</string>
+    <string name="cis_automation_dry_run_eval_empty_not_met">本次试运行未产出可展示的条件评估明细，已按保守策略视为条件未满足。</string>
     <string name="cis_automation_dry_run_evidence_header">命中与参考证据</string>
     <string name="cis_automation_dry_run_outcomes_header">模拟动作结果（%1$d 项）</string>
+    <string name="cis_automation_dry_run_outcomes_header_skipped">模拟动作结果（未预演）</string>
     <string name="cis_automation_dry_run_outcomes_empty">由于条件未全部满足，本次试运行不会执行任何动作。</string>
+    <string name="cis_automation_dry_run_outcomes_empty_disabled">因规则已暂停，本次试运行未进入动作预演，未模拟或执行任何本地动作。</string>
+    <string name="cis_automation_dry_run_outcomes_empty_invalid_rule">因规则配置无效，本次试运行未进入动作预演，未模拟或执行任何本地动作。</string>
+    <string name="cis_automation_dry_run_outcomes_empty_suppressed">本次运行命中静默时段或确认限制，未产生可执行的动作结果。</string>
+    <string name="cis_automation_dry_run_outcomes_empty_generic">本次试运行未产生可展示的模拟动作结果。</string>
 
     <!-- 运行记录时间线 -->
     <string name="cis_automation_runs_empty_title">暂无运行记录</string>

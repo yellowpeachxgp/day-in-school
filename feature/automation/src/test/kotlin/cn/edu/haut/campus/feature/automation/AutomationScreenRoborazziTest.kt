@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.automation
 
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
@@ -150,11 +151,11 @@ class AutomationScreenRoborazziTest {
         fontScale = 2f
     )
 
-    // --- 4. UCR-001 试运行结构化结果面板（命中浅色 / 未知陈旧深色） ---
+    // --- 4. UCR-001 试运行结构化结果面板（Dialog 窗口：命中浅色 / 未知陈旧深色） ---
 
     @Test
     @Config(sdk = [36], qualifiers = TALL_STANDARD_QUALIFIERS)
-    fun dryRunHit_light() = captureState(
+    fun dryRunHit_light() = captureDialogState(
         state = AutomationPreviewFixtures.dryRunResultState,
         darkTheme = false,
         fontScale = 1f
@@ -162,7 +163,7 @@ class AutomationScreenRoborazziTest {
 
     @Test
     @Config(sdk = [36], qualifiers = TALL_STANDARD_QUALIFIERS)
-    fun dryRunUncertain_dark() = captureState(
+    fun dryRunUncertain_dark() = captureDialogState(
         state = AutomationPreviewFixtures.dryRunUncertainState,
         darkTheme = true,
         fontScale = 1f
@@ -195,6 +196,25 @@ class AutomationScreenRoborazziTest {
         }
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.onRoot().captureRoboImage()
+    }
+
+    private fun captureDialogState(
+        state: AutomationUiState,
+        darkTheme: Boolean,
+        fontScale: Float
+    ) {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            CampusPreviewHarness(
+                darkTheme = darkTheme,
+                fontScale = fontScale,
+                reduceMotion = true
+            ) {
+                AutomationScreen(state = state, onAction = {})
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNode(isDialog()).captureRoboImage()
     }
 
     private companion object {
