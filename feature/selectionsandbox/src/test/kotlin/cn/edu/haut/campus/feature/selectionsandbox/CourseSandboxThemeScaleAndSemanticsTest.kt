@@ -117,21 +117,40 @@ class CourseSandboxThemeScaleAndSemanticsTest {
     fun infeasibleLightGolden() = capture(
         state = CourseSandboxPreviewFixtures.infeasible(),
         darkTheme = false,
-        fontScale = 1f
+        fontScale = 1f,
+        scrollToTag = "sandbox_infeasible_card"
     )
 
     @Test
     fun infeasibleDarkGolden() = capture(
         state = CourseSandboxPreviewFixtures.infeasible(),
         darkTheme = true,
-        fontScale = 1f
+        fontScale = 1f,
+        scrollToTag = "sandbox_infeasible_card"
     )
 
     @Test
     fun infeasibleLargeFontGolden() = capture(
         state = CourseSandboxPreviewFixtures.infeasible(),
         darkTheme = false,
-        fontScale = 2f
+        fontScale = 2f,
+        scrollToTag = "sandbox_infeasible_card"
+    )
+
+    @Test
+    fun comparisonDarkGolden() = capture(
+        state = CourseSandboxPreviewFixtures.stateFor(CourseSandboxStatus.CONTENT),
+        darkTheme = true,
+        fontScale = 1f,
+        scrollToTag = "sandbox_comparison_card"
+    )
+
+    @Test
+    fun comparisonLargeFontGolden() = capture(
+        state = CourseSandboxPreviewFixtures.stateFor(CourseSandboxStatus.CONTENT),
+        darkTheme = false,
+        fontScale = 2f,
+        scrollToTag = "sandbox_comparison_card"
     )
 
     @Test
@@ -151,12 +170,16 @@ class CourseSandboxThemeScaleAndSemanticsTest {
     private fun capture(
         state: CourseSandboxUiState,
         darkTheme: Boolean,
-        fontScale: Float
+        fontScale: Float,
+        scrollToTag: String? = null
     ) {
         composeRule.setContent {
             CampusPreviewHarness(darkTheme = darkTheme, fontScale = fontScale, reduceMotion = true) {
                 CourseSandboxScreen(state = state, onAction = {})
             }
+        }
+        scrollToTag?.let { tag ->
+            composeRule.onNodeWithTag(tag).performScrollTo()
         }
         composeRule.onRoot().captureRoboImage()
     }

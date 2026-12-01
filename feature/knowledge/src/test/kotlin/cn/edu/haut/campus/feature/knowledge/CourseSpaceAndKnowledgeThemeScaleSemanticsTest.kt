@@ -184,14 +184,16 @@ class CourseSpaceAndKnowledgeThemeScaleSemanticsTest {
     fun knowledgeQaSendPreviewDarkGolden() = captureQa(
         state = KnowledgeQaPreviewFixtures.sendPreview,
         darkTheme = true,
-        fontScale = 1f
+        fontScale = 1f,
+        scrollToTag = "knowledge_qa_send_preview_card"
     )
 
     @Test
     fun knowledgeQaSendPreviewLargeFontGolden() = captureQa(
         state = KnowledgeQaPreviewFixtures.sendPreview,
         darkTheme = false,
-        fontScale = 2f
+        fontScale = 2f,
+        scrollToTag = "knowledge_qa_send_preview_card"
     )
 
     private fun captureCourseSpace(
@@ -210,12 +212,16 @@ class CourseSpaceAndKnowledgeThemeScaleSemanticsTest {
     private fun captureQa(
         state: KnowledgeQaUiState,
         darkTheme: Boolean = false,
-        fontScale: Float = 1f
+        fontScale: Float = 1f,
+        scrollToTag: String? = null
     ) {
         composeRule.setContent {
             CampusPreviewHarness(darkTheme = darkTheme, fontScale = fontScale, reduceMotion = true) {
                 KnowledgeQaScreen(state = state, onAction = {}, onBack = {})
             }
+        }
+        scrollToTag?.let { tag ->
+            composeRule.onNodeWithTag(tag).performScrollTo()
         }
         composeRule.onRoot().captureRoboImage()
     }
