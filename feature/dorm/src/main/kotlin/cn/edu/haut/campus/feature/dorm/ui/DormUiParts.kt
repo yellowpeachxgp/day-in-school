@@ -163,8 +163,12 @@ internal fun GroupOverviewCard(state: DormUiState, snapshot: DormSnapshot?, onAc
         val subtitle = if (selected == null) {
             stringResource(R.string.cis_dorm_group_unselected)
         } else {
-            stringResource(R.string.cis_dorm_group_meta, selected.memberCount, selected.myRole) +
-                if (snapshot.staleness == Staleness.STALE) stringResource(R.string.cis_dorm_group_meta_stale) else ""
+            val baseMeta = stringResource(R.string.cis_dorm_group_meta, selected.memberCount, selected.myRole)
+            if (snapshot.staleness == Staleness.STALE) {
+                stringResource(R.string.cis_dorm_group_meta_stale, baseMeta)
+            } else {
+                baseMeta
+            }
         }
         SectionTitle(selected?.name ?: stringResource(R.string.cis_dorm_group_default_title), subtitle)
         if (snapshot?.staleness == Staleness.STALE) {

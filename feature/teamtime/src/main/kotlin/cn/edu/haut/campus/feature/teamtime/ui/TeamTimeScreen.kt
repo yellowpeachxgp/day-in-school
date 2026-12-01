@@ -789,7 +789,11 @@ private fun PollSection(
                     )
                     Spacer(modifier = Modifier.height(SpacingTokens.Xxs))
                     Text(
-                        text = item.statusLabel + if (item.hasConflict) stringResource(R.string.cis_teamtime_poll_conflict_suffix) else "",
+                        text = if (item.hasConflict) {
+                            stringResource(R.string.cis_teamtime_poll_status_conflict, item.statusLabel)
+                        } else {
+                            item.statusLabel
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (item.hasConflict) XPeachTheme.onWarnContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -843,13 +847,21 @@ private fun PollDetailCard(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
                         Text(
-                            text = option.timeLabel + (if (option.confirmed) stringResource(R.string.cis_teamtime_poll_option_confirmed_suffix) else ""),
+                            text = if (option.confirmed) {
+                                stringResource(R.string.cis_teamtime_poll_option_confirmed, option.timeLabel)
+                            } else {
+                                option.timeLabel
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = option.voteLabel + if (option.mine) stringResource(R.string.cis_teamtime_poll_option_mine_suffix) else "",
+                            text = if (option.mine) {
+                                stringResource(R.string.cis_teamtime_poll_option_mine, option.voteLabel)
+                            } else {
+                                option.voteLabel
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

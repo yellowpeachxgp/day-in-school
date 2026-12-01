@@ -3,6 +3,8 @@ package cn.edu.haut.campus.feature.facilityradar
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -113,24 +115,30 @@ class FacilityRadarThemeScaleAndSemanticsTest {
 
     @Test
     fun timerDialogLightGolden() {
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             FacilityRadarStageNPreviewHarness(
                 state = FacilityRadarPreviewFixtures.timerDraftState,
                 darkTheme = false,
             )
         }
+        compose.mainClock.advanceTimeBy(100L)
         compose.onNodeWithTag("facility-timer-minutes").assertIsDisplayed()
+        val saveBtn = compose.onNode(hasText("保存计时") and hasClickAction()).assertIsDisplayed()
+        assertTrue("保存计时按钮高度不足 48dp", saveBtn.getUnclippedBoundsInRoot().height >= 48.dp)
         compose.onNode(isDialog()).captureRoboImage()
     }
 
     @Test
     fun timerDialogDarkGolden() {
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             FacilityRadarStageNPreviewHarness(
                 state = FacilityRadarPreviewFixtures.timerDraftState,
                 darkTheme = true,
             )
         }
+        compose.mainClock.advanceTimeBy(100L)
         compose.onNodeWithTag("facility-timer-minutes").assertIsDisplayed()
         compose.onNode(isDialog()).captureRoboImage()
     }
@@ -220,7 +228,9 @@ class FacilityRadarThemeScaleAndSemanticsTest {
             )
         }
         compose.onNodeWithTag("campus_state_unsupported").assertIsDisplayed()
-        val timerBtn = compose.onNodeWithText("手动计时").performScrollTo().assertIsDisplayed()
+        val timerBtn = compose.onNode(hasText("手动计时") and hasClickAction())
+            .performScrollTo()
+            .assertIsDisplayed()
         assertTrue("手动计时按钮高度不足 48dp", timerBtn.getUnclippedBoundsInRoot().height >= 48.dp)
     }
 

@@ -165,11 +165,11 @@ class TeamTimeThemeScaleAndSemanticsTest {
                 fontScale = 2f,
             )
         }
-        compose.onNodeWithText("12-01 18:00–19:00", substring = true)
+        compose.onNodeWithText("☑ 12-01 18:00–19:00", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
             .assertIsSelected()
-        compose.onNodeWithText("12-02 19:30–20:30", substring = true)
+        compose.onNodeWithText("☑ 12-02 19:30–20:30", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
             .assertIsSelected()

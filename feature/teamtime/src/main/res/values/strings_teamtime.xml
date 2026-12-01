@@ -77,12 +77,12 @@
     <string name="cis_teamtime_section_polls">群组投票</string>
     <string name="cis_teamtime_action_refresh_polls">刷新投票</string>
     <string name="cis_teamtime_polls_empty">暂无投票</string>
-    <string name="cis_teamtime_poll_conflict_suffix"> · 曾检测到冲突</string>
+    <string name="cis_teamtime_poll_status_conflict">%1$s · 曾检测到冲突</string>
     <string name="cis_teamtime_action_more_polls">加载更多投票</string>
     <string name="cis_teamtime_section_poll_detail">投票详情</string>
     <string name="cis_teamtime_poll_conflict_banner">曾检测到时间冲突（%1$s），请核对成员安排。</string>
-    <string name="cis_teamtime_poll_option_confirmed_suffix"> · 已确认</string>
-    <string name="cis_teamtime_poll_option_mine_suffix"> · 我的选择</string>
+    <string name="cis_teamtime_poll_option_confirmed">%1$s · 已确认</string>
+    <string name="cis_teamtime_poll_option_mine">%1$s · 我的选择</string>
     <string name="cis_teamtime_action_voted">已投此项</string>
     <string name="cis_teamtime_action_vote">投此项</string>
     <string name="cis_teamtime_action_confirm_slot">确认此时段</string>

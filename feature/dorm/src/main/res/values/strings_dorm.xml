@@ -37,7 +37,7 @@
     <string name="cis_dorm_group_default_title">宿舍群组</string>
     <string name="cis_dorm_group_unselected">未选择群组</string>
     <string name="cis_dorm_group_meta">成员 %1$d · 我的角色 %2$s</string>
-    <string name="cis_dorm_group_meta_stale"> · 群组元数据为缓存</string>
+    <string name="cis_dorm_group_meta_stale">%1$s · 群组元数据为缓存</string>
 
     <string name="cis_dorm_utility_title">水电余额联动</string>
     <string name="cis_dorm_utility_subtitle">只读取本机已授权水电数据；低余额提醒不代表已缴费或扣款</string>
