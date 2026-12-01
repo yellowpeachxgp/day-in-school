@@ -10,9 +10,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -20,6 +22,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.edu.haut.campus.core.academic.HautLiveAcademicClient
+import cn.edu.haut.campus.core.academic.HautLiveSyncResult
 import cn.edu.haut.campus.core.academic.syncSummaryText
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
@@ -33,6 +36,9 @@ import cn.edu.haut.campus.core.reminder.ReminderPermissions
 import cn.edu.haut.campus.ui.onboarding.OnboardingAcademicSyncUiState
 import cn.edu.haut.campus.ui.onboarding.OnboardingFlowContent
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
@@ -70,6 +76,25 @@ enum class OnboardingWizardStep(
     );
 }
 
+internal data class OnboardingAcademicSyncGateway(
+    val fetchLiveAcademicData: suspend (
+        studentId: String,
+        passwordPlain: String,
+        xnm: String,
+        xqm: String
+    ) -> Result<HautLiveSyncResult>,
+    val applyLiveSyncData: suspend (HautLiveSyncResult) -> Unit = {},
+    val saveAuthorizedSyncCredentials: suspend (
+        studentId: String,
+        passwordPlain: String,
+        xnm: String,
+        xqm: String
+    ) -> Unit = { _, _, _, _ -> },
+    val setAutoSyncEnabled: suspend (Boolean) -> Unit = {},
+    val completeOnboarding: suspend () -> Unit = {},
+    val requestWidgetRefresh: () -> Unit = {}
+)
+
 /**
  * 生产级多步交互式新用户引导流（支持首次启动引导及从「我的 -> 重新进入引导页」随时唤起）。
  *
@@ -83,18 +108,81 @@ fun OnboardingFlowScreen(
     onOpenAdvancedImporter: () -> Unit
 ) {
     val context = LocalContext.current
+    val prefs by repository.campusServicesRepository.preferencesFlow.collectAsState(initial = AppPreferencesState())
+    val syncGateway = remember(repository, context) {
+        OnboardingAcademicSyncGateway(
+            fetchLiveAcademicData = { studentId, plainPwd, xnm, xqm ->
+                HautLiveAcademicClient.fetchLiveAcademicData(studentId, plainPwd, xnm, xqm)
+            },
+            applyLiveSyncData = { syncData ->
+                repository.syncOrchestrator.applyLiveSyncData(syncData, overwriteUserConflicts = false)
+            },
+            saveAuthorizedSyncCredentials = { studentId, plainPwd, xnm, xqm ->
+                repository.syncOrchestrator.saveAuthorizedSyncCredentials(studentId, plainPwd, xnm, xqm)
+            },
+            setAutoSyncEnabled = { repository.syncOrchestrator.setAutoSyncEnabled(it) },
+            completeOnboarding = { repository.campusServicesRepository.completeOnboarding() },
+            requestWidgetRefresh = { WidgetRefreshCoordinator.requestImmediateRefreshAll(context) }
+        )
+    }
+
+    OnboardingFlowScreenHost(
+        prefs = prefs,
+        activeSchool = activeSchool,
+        syncGateway = syncGateway,
+        repository = repository,
+        onOpenSchoolCenter = onOpenSchoolCenter,
+        onOpenAdvancedImporter = onOpenAdvancedImporter
+    )
+}
+
+@Composable
+internal fun OnboardingFlowScreenHost(
+    prefs: AppPreferencesState,
+    activeSchool: SchoolProfile = SchoolDirectory.hautProfile(),
+    syncGateway: OnboardingAcademicSyncGateway,
+    repository: CampusRepository? = null,
+    onOpenSchoolCenter: () -> Unit = {},
+    onOpenAdvancedImporter: () -> Unit = {},
+    initialStepIndex: Int = 0
+) {
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val prefs by repository.campusServicesRepository.preferencesFlow.collectAsState(initial = AppPreferencesState())
     val isHautSchool = activeSchool.id == SchoolDirectory.HAUT_SCHOOL_ID
 
-    var currentStepIndex by rememberSaveable { mutableIntStateOf(0) }
     val steps = OnboardingWizardStep.entries
+    var currentStepIndex by rememberSaveable {
+        mutableIntStateOf(initialStepIndex.coerceIn(0, steps.lastIndex))
+    }
     val activeStep = steps[currentStepIndex.coerceIn(0, steps.lastIndex)]
+    val latestActiveStep by rememberUpdatedState(activeStep)
+    val latestSchoolId by rememberUpdatedState(activeSchool.id)
 
     var bannerMessage by remember { mutableStateOf<String?>(null) }
     var bannerTone by remember { mutableStateOf(XPeachFeedbackTone.INFO) }
     var academicSyncState by remember { mutableStateOf(OnboardingAcademicSyncUiState()) }
+    var syncJob by remember { mutableStateOf<Job?>(null) }
+    var syncGeneration by remember { mutableLongStateOf(0L) }
+
+    fun cancelAcademicSync() {
+        val activeJob = syncJob
+        if (activeJob == null && !academicSyncState.isSyncing) return
+        syncGeneration += 1L
+        activeJob?.cancel()
+        syncJob = null
+        if (academicSyncState.isSyncing) {
+            academicSyncState = OnboardingAcademicSyncUiState()
+        }
+    }
+
+    fun navigateToStep(targetIndex: Int) {
+        val clamped = targetIndex.coerceIn(0, steps.lastIndex)
+        if (steps[clamped] != OnboardingWizardStep.ACADEMIC_DATA_SETUP) {
+            cancelAcademicSync()
+        }
+        currentStepIndex = clamped
+    }
 
     var hasLocationPermission by remember { mutableStateOf(CampusMapNavigator.hasLocationPermission(context)) }
     var reminderPermSnapshot by remember { mutableStateOf(ReminderPermissions.inspect(context)) }
@@ -126,7 +214,7 @@ fun OnboardingFlowScreen(
             scope.launch {
                 WallpaperThemeEngine.importWallpaperAndExtractPalette(context, uri)
                     .onSuccess { imported ->
-                        repository.campusServicesRepository.saveCustomWallpaperTheme(
+                        repository?.campusServicesRepository?.saveCustomWallpaperTheme(
                             localPath = imported.localFilePath,
                             primarySeedArgb = imported.primarySeedArgb,
                             extractedSwatches = imported.extractedSwatches,
@@ -154,8 +242,13 @@ fun OnboardingFlowScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // 离开第 4 步、切换学校或引导页退栈时立即取消教务同步，防止旧请求继续写库、落盘凭据或强退引导
+    DisposableEffect(activeStep, activeSchool.id) {
+        onDispose { cancelAcademicSync() }
+    }
+
     BackHandler(enabled = currentStepIndex > 0) {
-        currentStepIndex = (currentStepIndex - 1).coerceAtLeast(0)
+        navigateToStep(currentStepIndex - 1)
     }
 
     OnboardingFlowContent(
@@ -169,12 +262,13 @@ fun OnboardingFlowScreen(
         canPostNotifications = reminderPermSnapshot.canPostNotifications,
         canScheduleExactAlarms = reminderPermSnapshot.exactAlarmAllowed,
         academicSyncState = academicSyncState,
-        onSelectStep = { target -> currentStepIndex = target.ordinal.coerceIn(0, steps.lastIndex) },
+        onSelectStep = { target -> navigateToStep(target.ordinal) },
         onDismissBanner = { bannerMessage = null },
         onCompleteOnboarding = {
+            cancelAcademicSync()
             scope.launch {
-                repository.campusServicesRepository.completeOnboarding()
-                WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
+                syncGateway.completeOnboarding()
+                syncGateway.requestWidgetRefresh()
             }
         },
         onPinSampleWidget = {
@@ -189,7 +283,7 @@ fun OnboardingFlowScreen(
         },
         onSelectDesignStyle = { style ->
             scope.launch {
-                repository.campusServicesRepository.setUiDesignStyle(style.key)
+                repository?.campusServicesRepository?.setUiDesignStyle(style.key)
                 bannerTone = XPeachFeedbackTone.SUCCESS
                 bannerMessage = context.getString(R.string.cis_onboarding_style_switched, style.label)
             }
@@ -198,7 +292,7 @@ fun OnboardingFlowScreen(
             scope.launch {
                 WallpaperThemeEngine.syncSystemDesktopWallpaper(context)
                     .onSuccess { res ->
-                        repository.campusServicesRepository.saveCustomWallpaperTheme(
+                        repository?.campusServicesRepository?.saveCustomWallpaperTheme(
                             localPath = res.localFilePath,
                             primarySeedArgb = res.primarySeedArgb,
                             extractedSwatches = res.extractedSwatches,
@@ -218,10 +312,7 @@ fun OnboardingFlowScreen(
                 WallpaperThemeEngine.extractSystemDesktopColorsOnly(context)
                     .onSuccess { swatches ->
                         val primarySeed = swatches.firstOrNull() ?: ColorTokens.FallbackAccentSeedArgb
-                        repository.campusServicesRepository.saveExtractedDesktopSwatches(
-                            primarySeedArgb = primarySeed,
-                            extractedSwatches = swatches
-                        )
+                        repository?.campusServicesRepository?.saveExtractedDesktopSwatches(primarySeed, swatches)
                         bannerTone = XPeachFeedbackTone.SUCCESS
                         bannerMessage = context.getString(R.string.cis_onboarding_desktop_color_applied)
                     }
@@ -234,27 +325,21 @@ fun OnboardingFlowScreen(
         onPickGalleryWallpaper = { wallpaperPickerLauncher.launch("image/*") },
         onClearWallpaper = {
             scope.launch {
-                repository.campusServicesRepository.clearCustomWallpaperTheme()
+                repository?.campusServicesRepository?.clearCustomWallpaperTheme()
                 bannerTone = XPeachFeedbackTone.INFO
                 bannerMessage = context.getString(R.string.cis_onboarding_wallpaper_cleared)
             }
         },
-        onSelectThemeMode = { mode -> scope.launch { repository.campusServicesRepository.setThemeMode(mode) } },
-        onToggleDynamicColor = { enabled -> scope.launch { repository.campusServicesRepository.setUseDynamicColor(enabled) } },
-        onSelectPalette = { key, seed -> scope.launch { repository.campusServicesRepository.setThemePalette(key, seed) } },
+        onSelectThemeMode = { mode -> scope.launch { repository?.campusServicesRepository?.setThemeMode(mode) } },
+        onToggleDynamicColor = { enabled -> scope.launch { repository?.campusServicesRepository?.setUseDynamicColor(enabled) } },
+        onSelectPalette = { key, seed -> scope.launch { repository?.campusServicesRepository?.setThemePalette(key, seed) } },
         onUpdateGlassParams = { alpha, blurDp, cardAlpha ->
-            scope.launch {
-                repository.campusServicesRepository.updateWallpaperVisualParams(
-                    alpha = alpha,
-                    blurDp = blurDp,
-                    cardAlpha = cardAlpha
-                )
-            }
+            scope.launch { repository?.campusServicesRepository?.updateWallpaperVisualParams(alpha, blurDp, cardAlpha) }
         },
         onOpenSchoolCenter = onOpenSchoolCenter,
         onSelectCampusId = { campusId ->
             scope.launch {
-                repository.campusServicesRepository.setSelectedCampusId(campusId)
+                repository?.campusServicesRepository?.setSelectedCampusId(campusId)
                 bannerTone = XPeachFeedbackTone.SUCCESS
                 bannerMessage = context.getString(
                     when (campusId) {
@@ -281,64 +366,116 @@ fun OnboardingFlowScreen(
             runCatching { context.startActivity(ReminderPermissions.buildExactAlarmSettingsIntent(context)) }
         },
         onToggleRemindersEnabled = { enabled ->
-            scope.launch { repository.campusServicesRepository.updateReminderGlobalConfig { it.copy(enabled = enabled) } }
+            scope.launch { repository?.campusServicesRepository?.updateReminderGlobalConfig { it.copy(enabled = enabled) } }
         },
         onSelectClassLeadMinutes = { minutes ->
-            scope.launch { repository.campusServicesRepository.updateReminderGlobalConfig { it.copy(classLeadMinutes = minutes) } }
+            scope.launch { repository?.campusServicesRepository?.updateReminderGlobalConfig { it.copy(classLeadMinutes = minutes) } }
         },
         onDismissSyncStatus = { academicSyncState = academicSyncState.copy(statusMessage = null) },
         onTriggerAcademicSync = { studentId, plainPwd, xnm, xqm ->
-            scope.launch {
-                academicSyncState = OnboardingAcademicSyncUiState(
-                    isSyncing = true,
-                    statusMessage = context.getString(R.string.cis_onboarding_academic_syncing_status),
-                    isError = false
-                )
-                val result = HautLiveAcademicClient.fetchLiveAcademicData(
-                    studentId = studentId,
-                    passwordPlain = plainPwd,
-                    xnm = xnm,
-                    xqm = xqm
-                )
-                result.onSuccess { syncData ->
-                    val applied = runCatching {
-                        repository.syncOrchestrator.applyLiveSyncData(syncData, overwriteUserConflicts = false)
+            if (activeStep != OnboardingWizardStep.ACADEMIC_DATA_SETUP) return@OnboardingFlowContent
+            cancelAcademicSync()
+            val startedSchoolId = activeSchool.id
+            val generation = syncGeneration + 1L
+            syncGeneration = generation
+            academicSyncState = OnboardingAcademicSyncUiState(
+                isSyncing = true,
+                statusMessage = context.getString(R.string.cis_onboarding_academic_syncing_status),
+                isError = false
+            )
+            fun isSyncStillValid(): Boolean =
+                syncGeneration == generation &&
+                    latestActiveStep == OnboardingWizardStep.ACADEMIC_DATA_SETUP &&
+                    latestSchoolId == startedSchoolId
+
+            val launchedJob = scope.launch {
+                try {
+                    coroutineContext.ensureActive()
+                    val result = syncGateway.fetchLiveAcademicData(studentId, plainPwd, xnm, xqm)
+                    coroutineContext.ensureActive()
+                    if (!isSyncStillValid()) return@launch
+
+                    if (result.isFailure) {
+                        val err = result.exceptionOrNull()
+                        if (err is CancellationException) throw err
+                        if (!isSyncStillValid()) return@launch
+                        academicSyncState = OnboardingAcademicSyncUiState(
+                            isSyncing = false,
+                            statusMessage = err?.message
+                                ?: context.getString(R.string.cis_onboarding_academic_login_failed),
+                            isError = true
+                        )
+                        return@launch
                     }
-                    if (applied.isFailure) {
+
+                    val syncData = result.getOrThrow()
+                    val applied = try {
+                        syncGateway.applyLiveSyncData(syncData)
+                        true
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        false
+                    }
+                    coroutineContext.ensureActive()
+                    if (!isSyncStillValid()) return@launch
+
+                    if (!applied) {
                         academicSyncState = OnboardingAcademicSyncUiState(
                             isSyncing = false,
                             statusMessage = context.getString(R.string.cis_onboarding_academic_save_failed),
                             isError = true
                         )
-                        return@onSuccess
+                        return@launch
                     }
-                    val saved = runCatching {
-                        repository.syncOrchestrator.saveAuthorizedSyncCredentials(studentId, plainPwd, xnm, xqm)
+
+                    val saved = try {
+                        syncGateway.saveAuthorizedSyncCredentials(studentId, plainPwd, xnm, xqm)
+                        true
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        false
                     }
-                    repository.syncOrchestrator.setAutoSyncEnabled(saved.isSuccess)
+                    coroutineContext.ensureActive()
+                    if (!isSyncStillValid()) return@launch
+
+                    syncGateway.setAutoSyncEnabled(saved)
+                    coroutineContext.ensureActive()
+                    if (!isSyncStillValid()) return@launch
+
                     academicSyncState = OnboardingAcademicSyncUiState(
                         isSyncing = false,
                         statusMessage = syncData.syncSummaryText() +
-                            if (saved.isFailure) context.getString(R.string.cis_onboarding_academic_pwd_save_failed_suffix) else "",
+                            if (!saved) {
+                                context.getString(R.string.cis_onboarding_academic_pwd_save_failed_suffix)
+                            } else {
+                                ""
+                            },
                         isError = false
                     )
-                    repository.campusServicesRepository.completeOnboarding()
-                    WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
-                }.onFailure { err ->
-                    academicSyncState = OnboardingAcademicSyncUiState(
-                        isSyncing = false,
-                        statusMessage = err.message ?: context.getString(R.string.cis_onboarding_academic_login_failed),
-                        isError = true
-                    )
+                    syncGateway.completeOnboarding()
+                    syncGateway.requestWidgetRefresh()
+                } finally {
+                    if (syncGeneration == generation) {
+                        syncJob = null
+                        if (academicSyncState.isSyncing) {
+                            academicSyncState = academicSyncState.copy(isSyncing = false)
+                        }
+                    }
                 }
+            }
+            if (syncGeneration == generation && launchedJob.isActive) {
+                syncJob = launchedJob
             }
         },
         onOpenAdvancedImporter = onOpenAdvancedImporter,
         onLoadDemoSeedData = {
+            cancelAcademicSync()
             scope.launch {
-                runCatching { repository.timetableRepository.resetToDemoSeedData() }
-                repository.campusServicesRepository.completeOnboarding()
-                WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
+                runCatching { repository?.timetableRepository?.resetToDemoSeedData() }
+                syncGateway.completeOnboarding()
+                syncGateway.requestWidgetRefresh()
             }
         }
     )

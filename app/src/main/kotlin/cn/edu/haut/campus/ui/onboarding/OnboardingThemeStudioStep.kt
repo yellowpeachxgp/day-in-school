@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -157,7 +159,9 @@ fun OnboardingVisualThemeStudioStep(
             ) {
                 styleRows.forEach { rowStyles ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
                         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
                     ) {
                         rowStyles.forEach { style ->
@@ -166,7 +170,9 @@ fun OnboardingVisualThemeStudioStep(
                                 isSelected = activeDesignStyle == style,
                                 isLargeFont = false,
                                 onSelect = { onSelectDesignStyle(style) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
                             )
                         }
                     }
@@ -521,6 +527,8 @@ private fun ThemePalettePill(
         onClick = onClick,
         modifier = Modifier.defaultMinSize(minHeight = TouchTargetTokens.MinInteractive),
         leadingIcon = {
+            val isDark = XPeachTheme.isDark
+            val swatchBorderColor = MaterialTheme.colorScheme.outlineVariant
             Box(
                 modifier = Modifier
                     .size(SizeTokens.Size12)
@@ -530,6 +538,17 @@ private fun ThemePalettePill(
                             Brush.linearGradient(CategoryColorTokens.LiquidPreviewStops)
                         } else {
                             Brush.linearGradient(listOf(swatchColor, swatchColor))
+                        }
+                    )
+                    .then(
+                        if (isDark) {
+                            Modifier.border(
+                                width = BorderTokens.Hairline,
+                                color = swatchBorderColor,
+                                shape = CircleShape
+                            )
+                        } else {
+                            Modifier
                         }
                     )
             )

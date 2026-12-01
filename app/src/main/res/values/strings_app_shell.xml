@@ -6,8 +6,6 @@
     <string name="cis_shell_preparing_data">正在准备数据…</string>
     <string name="cis_shell_retry">重试</string>
     <string name="cis_shell_course_sandbox_entry">选课沙盘</string>
-    <string name="cis_shell_course_sandbox_a11y">打开选课沙盘</string>
-    <string name="cis_shell_dock_a11y_group">底部主导航栏</string>
 
     <!-- 启动版本更新弹窗 -->
     <string name="cis_shell_update_dialog_title">发现新版本 %1$s</string>

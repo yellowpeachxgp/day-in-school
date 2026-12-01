@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -31,17 +32,20 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import cn.edu.haut.campus.core.academic.GitHubReleaseInfo
+import cn.edu.haut.campus.core.academic.HautLiveSyncResult
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.designsystem.PresetThemePalette
 import cn.edu.haut.campus.core.designsystem.UiDesignStyle
@@ -57,6 +61,11 @@ import cn.edu.haut.campus.ui.CampusShellUpdateDialog
 import cn.edu.haut.campus.ui.TimetableCourseSandboxChip
 import cn.edu.haut.campus.ui.onboarding.OnboardingAcademicSyncUiState
 import cn.edu.haut.campus.ui.onboarding.OnboardingFlowContent
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -533,6 +542,209 @@ class AppShellAndOnboardingSemanticsTest {
             assertEquals(1, importerClicks)
             assertEquals(1, demoSeedClicks)
             assertEquals(1, completedCount)
+        }
+    }
+
+    @Test
+    @Config(sdk = [36], application = Application::class, qualifiers = "w393dp-h1400dp-xhdpi")
+    fun onboarding_step4AcademicSync_leavingStepCancelsCoroutineResetsSyncingAndBlocksWrites() {
+        val syncGate = CompletableDeferred<Result<HautLiveSyncResult>>()
+        var fetchStarted = false
+        var fetchCancelled = false
+        var applyCalls = 0
+        var saveCredentialsCalls = 0
+        var autoSyncCalls = 0
+        var completeCalls = 0
+        var widgetRefreshCalls = 0
+
+        val fakeResult = HautLiveSyncResult(
+            termId = "2025-2026-1",
+            studentProfile = null,
+            timetableCandidates = emptyList(),
+            gradeAttempts = emptyList()
+        )
+        val gateway = OnboardingAcademicSyncGateway(
+            fetchLiveAcademicData = { _, _, _, _ ->
+                fetchStarted = true
+                try {
+                    syncGate.await()
+                } catch (ce: CancellationException) {
+                    fetchCancelled = true
+                    throw ce
+                }
+            },
+            applyLiveSyncData = { applyCalls++ },
+            saveAuthorizedSyncCredentials = { _, _, _, _ -> saveCredentialsCalls++ },
+            setAutoSyncEnabled = { autoSyncCalls++ },
+            completeOnboarding = { completeCalls++ },
+            requestWidgetRefresh = { widgetRefreshCalls++ }
+        )
+
+        launchContent {
+            CampusPreviewHarness(fontScale = 1f, reduceMotion = true) {
+                OnboardingFlowScreenHost(
+                    prefs = AppPreferencesState(syncXnm = "2025", syncXqm = "3"),
+                    activeSchool = SchoolDirectory.hautProfile(),
+                    syncGateway = gateway,
+                    initialStepIndex = OnboardingWizardStep.ACADEMIC_DATA_SETUP.ordinal
+                )
+            }
+        }.use {
+            compose.onNodeWithText("学号").performScrollTo().performTextReplacement("20250001")
+            compose.onNodeWithText("统一身份认证密码").performScrollTo().performTextReplacement("sample-entry")
+            compose.onNode(hasText("登录并同步", substring = true) and hasClickAction())
+                .performScrollTo()
+                .performClick()
+            compose.waitForIdle()
+
+            assertTrue("Academic sync request must start on submit", fetchStarted)
+            compose.onNodeWithText("正在同步…").performScrollTo().assertIsDisplayed()
+
+            // 同步挂起期间点击「上一步」返回第 3 步
+            compose.onNodeWithTag("onboarding_prev_button").performClick()
+            compose.waitForIdle()
+
+            compose.onNodeWithTag("onboarding_step_headline")
+                .assert(hasText(OnboardingWizardStep.SCHOOL_AND_PERMISSIONS.headline))
+            assertTrue("Leaving step 4 must cancel the active academic sync coroutine", fetchCancelled)
+
+            // 模拟挂起回调事后释放成功结果，绝不能落盘凭据、导入数据或完成引导
+            syncGate.complete(Result.success(fakeResult))
+            compose.waitForIdle()
+
+            assertEquals(0, applyCalls)
+            assertEquals(0, saveCredentialsCalls)
+            assertEquals(0, autoSyncCalls)
+            assertEquals(0, completeCalls)
+            assertEquals(0, widgetRefreshCalls)
+
+            // 切回第 4 步，确认 isSyncing 已复位且未残留加载态或误报错横幅
+            compose.onNodeWithTag("onboarding_step_pill_4").performClick()
+            compose.waitForIdle()
+            compose.onAllNodesWithText("正在同步…").assertCountEquals(0)
+            compose.onAllNodesWithText("正在同步课表、考试与成绩…").assertCountEquals(0)
+            compose.onAllNodesWithText("登录或同步失败", substring = true).assertCountEquals(0)
+            compose.onNodeWithText("登录并同步", substring = true).performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @Config(sdk = [36], application = Application::class, qualifiers = "w393dp-h1400dp-xhdpi")
+    fun onboarding_step4AcademicSync_lateNonCancellableResultAndSchoolSwitch_neverWriteOrFinish() {
+        var lateContinuation: Continuation<Result<HautLiveSyncResult>>? = null
+        var lateResultDelivered = false
+        var applyCalls = 0
+        var saveCredentialsCalls = 0
+        var autoSyncCalls = 0
+        var completeCalls = 0
+        val fakeResult = HautLiveSyncResult(
+            termId = "2025-2026-1",
+            studentProfile = null,
+            timetableCandidates = emptyList(),
+            gradeAttempts = emptyList()
+        )
+        val lateGateway = OnboardingAcademicSyncGateway(
+            fetchLiveAcademicData = { _, _, _, _ ->
+                val res = suspendCoroutine<Result<HautLiveSyncResult>> { cont ->
+                    lateContinuation = cont
+                }
+                lateResultDelivered = true
+                res
+            },
+            applyLiveSyncData = { applyCalls++ },
+            saveAuthorizedSyncCredentials = { _, _, _, _ -> saveCredentialsCalls++ },
+            setAutoSyncEnabled = { autoSyncCalls++ },
+            completeOnboarding = { completeCalls++ }
+        )
+
+        // 1. 模拟底层同步请求忽略取消、退回第 3 步后才返回成功结果：严禁写库、写凭据或强退引导
+        launchContent {
+            CampusPreviewHarness(fontScale = 1f, reduceMotion = true) {
+                OnboardingFlowScreenHost(
+                    prefs = AppPreferencesState(syncXnm = "2025", syncXqm = "3"),
+                    activeSchool = SchoolDirectory.hautProfile(),
+                    syncGateway = lateGateway,
+                    initialStepIndex = OnboardingWizardStep.ACADEMIC_DATA_SETUP.ordinal
+                )
+            }
+        }.use {
+            compose.onNodeWithText("学号").performScrollTo().performTextReplacement("20250002")
+            compose.onNodeWithText("统一身份认证密码").performScrollTo().performTextReplacement("sample-entry")
+            compose.onNode(hasText("登录并同步", substring = true) and hasClickAction())
+                .performScrollTo()
+                .performClick()
+            compose.waitForIdle()
+            assertTrue("Pending non-cancellable callback must be captured", lateContinuation != null)
+
+            compose.onNodeWithTag("onboarding_prev_button").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("onboarding_step_headline")
+                .assert(hasText(OnboardingWizardStep.SCHOOL_AND_PERMISSIONS.headline))
+
+            lateContinuation?.resume(Result.success(fakeResult))
+            compose.waitForIdle()
+
+            assertTrue("Late callback must have resumed after leaving step 4", lateResultDelivered)
+            compose.onNodeWithTag("onboarding_step_headline")
+                .assert(hasText(OnboardingWizardStep.SCHOOL_AND_PERMISSIONS.headline))
+            assertEquals(0, applyCalls)
+            assertEquals(0, saveCredentialsCalls)
+            assertEquals(0, autoSyncCalls)
+            assertEquals(0, completeCalls)
+        }
+
+        // 2. 模拟第 4 步同步挂起期间切换学校：协程立即取消、不落盘、不完成引导
+        val schoolSwitchGate = CompletableDeferred<Result<HautLiveSyncResult>>()
+        var cancelledOnSchoolSwitch = false
+        var activeSchool by mutableStateOf(SchoolDirectory.hautProfile())
+        val switchGateway = OnboardingAcademicSyncGateway(
+            fetchLiveAcademicData = { _, _, _, _ ->
+                try {
+                    schoolSwitchGate.await()
+                } catch (ce: CancellationException) {
+                    cancelledOnSchoolSwitch = true
+                    throw ce
+                }
+            },
+            applyLiveSyncData = { applyCalls++ },
+            saveAuthorizedSyncCredentials = { _, _, _, _ -> saveCredentialsCalls++ },
+            setAutoSyncEnabled = { autoSyncCalls++ },
+            completeOnboarding = { completeCalls++ }
+        )
+
+        launchContent {
+            CampusPreviewHarness(fontScale = 1f, reduceMotion = true) {
+                OnboardingFlowScreenHost(
+                    prefs = AppPreferencesState(syncXnm = "2025", syncXqm = "3"),
+                    activeSchool = activeSchool,
+                    syncGateway = switchGateway,
+                    initialStepIndex = OnboardingWizardStep.ACADEMIC_DATA_SETUP.ordinal
+                )
+            }
+        }.use {
+            compose.onNodeWithText("学号").performScrollTo().performTextReplacement("20250003")
+            compose.onNodeWithText("统一身份认证密码").performScrollTo().performTextReplacement("sample-entry")
+            compose.onNode(hasText("登录并同步", substring = true) and hasClickAction())
+                .performScrollTo()
+                .performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("正在同步…").performScrollTo().assertIsDisplayed()
+
+            activeSchool = SchoolProfile(
+                id = SchoolId("demo_public_univ"),
+                displayName = "示例公办大学",
+                province = "河南",
+                city = "郑州"
+            )
+            compose.waitForIdle()
+
+            assertTrue("Switching school during sync must cancel active sync job", cancelledOnSchoolSwitch)
+            schoolSwitchGate.complete(Result.success(fakeResult))
+            compose.waitForIdle()
+            assertEquals(0, applyCalls)
+            assertEquals(0, saveCredentialsCalls)
+            assertEquals(0, autoSyncCalls)
+            assertEquals(0, completeCalls)
         }
     }
 
