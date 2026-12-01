@@ -35,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -42,6 +44,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import cn.edu.haut.campus.core.designsystem.XPeachSearchField
@@ -49,6 +52,7 @@ import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
 import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
 import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
 import cn.edu.haut.campus.core.designsystem.components.CampusStateActions
+import cn.edu.haut.campus.core.designsystem.components.CampusStateBanner
 import cn.edu.haut.campus.core.designsystem.components.CampusStateContainer
 import cn.edu.haut.campus.core.designsystem.components.CampusStateView
 import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
@@ -114,28 +118,33 @@ fun ProceduresScreen(
         )
 
         if (isContentMode) {
-            CampusStateContainer(
-                state = resolvedState,
+            Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .then(
-                        if (isBannerOverlay) {
-                            Modifier
-                                .padding(horizontal = SpacingTokens.PageHorizontal)
-                                .padding(top = SpacingTokens.Lg)
-                        } else {
-                            Modifier
-                        }
-                    ),
-                overlayContentOnPartialAndStale = true,
-                overlayContentOnOffline = true
+                    .semantics { isTraversalGroup = true }
             ) {
-                ProcedureCatalogContent(
-                    state = state,
-                    onAction = onAction,
-                    horizontalPaddingAppliedExternally = isBannerOverlay
-                )
+                if (isBannerOverlay) {
+                    CampusStateBanner(
+                        state = resolvedState,
+                        modifier = Modifier
+                            .padding(horizontal = SpacingTokens.PageHorizontal)
+                            .padding(top = SpacingTokens.Lg)
+                            .semantics { traversalIndex = 0f }
+                    )
+                }
+                CampusStateContainer(
+                    state = CampusViewState.Content,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .semantics { traversalIndex = 1f }
+                ) {
+                    ProcedureCatalogContent(
+                        state = state,
+                        onAction = onAction
+                    )
+                }
             }
         } else {
             Box(
@@ -175,8 +184,7 @@ internal fun ProceduresUiState.toCampusViewState(
     ProceduresStatus.ERROR -> CampusViewState.Error(
         title = stringResource(R.string.cis_procedures_state_error_title),
         description = errorMessage ?: stringResource(R.string.cis_procedures_state_error_desc),
-        retryable = true,
-        primaryAction = CampusStateActions.refresh(onClick = { onAction(ProceduresUiAction.RefreshFreshness) }),
+        retryable = false,
         secondaryAction = CampusStateActions.back(onClick = onBack)
     )
     ProceduresStatus.UNSUPPORTED -> CampusViewState.Unsupported(
@@ -212,20 +220,16 @@ internal fun ProceduresUiState.toCampusViewState(
 @Composable
 private fun ProcedureCatalogContent(
     state: ProceduresUiState,
-    onAction: (ProceduresUiAction) -> Unit,
-    horizontalPaddingAppliedExternally: Boolean
+    onAction: (ProceduresUiAction) -> Unit
 ) {
-    val contentPadding = if (horizontalPaddingAppliedExternally) {
-        PaddingValues(bottom = SpacingTokens.Xl)
-    } else {
-        PaddingValues(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Lg)
-    }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("procedures_catalog_list"),
-        contentPadding = contentPadding,
+        contentPadding = PaddingValues(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Lg),
         verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
     ) {
         state.notice?.let { notice ->
@@ -251,6 +255,10 @@ private fun ProcedureCatalogContent(
                 value = state.query,
                 onValueChange = { onAction(ProceduresUiAction.QueryChanged(it)) },
                 placeholder = stringResource(R.string.cis_procedures_search_placeholder),
+                onSearch = {
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                },
                 modifier = Modifier.testTag("procedures_search_field")
             )
         }

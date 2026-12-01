@@ -50,6 +50,7 @@ import cn.edu.haut.campus.core.designsystem.components.XPeachSectionHeader
 import cn.edu.haut.campus.core.designsystem.components.XPeachStatusBadge
 import cn.edu.haut.campus.core.designsystem.components.XPeachWell
 import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.tokens.AlphaTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
@@ -435,23 +436,32 @@ private fun StepRow(
     busy: Boolean,
     onAction: (ProceduresUiAction) -> Unit
 ) {
-    val (wellBg, badgeContainer, badgeContent, statusLabel) = when (step.status) {
+    val visual = when (step.status) {
         GuideStepStatus.COMPLETED -> StepVisualTokens(
             wellBg = XPeachTheme.successContainer,
+            borderColor = XPeachTheme.onSuccessContainer.copy(alpha = AlphaTokens.ContainerSoft),
             badgeContainer = MaterialTheme.colorScheme.surface,
             badgeContent = XPeachTheme.onSuccessContainer,
+            textColor = XPeachTheme.onSuccessContainer,
+            metaColor = XPeachTheme.onSuccessContainer,
             statusLabel = stringResource(R.string.cis_procedures_step_status_completed)
         )
         GuideStepStatus.CURRENT -> StepVisualTokens(
-            wellBg = MaterialTheme.colorScheme.primaryContainer,
+            wellBg = XPeachTheme.primaryAccentCardColor,
+            borderColor = XPeachTheme.readablePrimary.copy(alpha = AlphaTokens.ContainerSoft),
             badgeContainer = MaterialTheme.colorScheme.surface,
             badgeContent = XPeachTheme.readablePrimary,
+            textColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            metaColor = MaterialTheme.colorScheme.onPrimaryContainer,
             statusLabel = stringResource(R.string.cis_procedures_step_status_current)
         )
         GuideStepStatus.UPCOMING -> StepVisualTokens(
             wellBg = XPeachTheme.elevatedWellColor,
+            borderColor = Color.Transparent,
             badgeContainer = MaterialTheme.colorScheme.surface,
             badgeContent = MaterialTheme.colorScheme.onSurfaceVariant,
+            textColor = MaterialTheme.colorScheme.onSurface,
+            metaColor = MaterialTheme.colorScheme.onSurfaceVariant,
             statusLabel = stringResource(R.string.cis_procedures_step_status_upcoming)
         )
     }
@@ -460,7 +470,8 @@ private fun StepRow(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("procedure_step_${step.id}"),
-        containerColor = wellBg
+        containerColor = visual.wellBg,
+        borderColor = visual.borderColor
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -479,7 +490,7 @@ private fun StepRow(
                         modifier = Modifier
                             .size(SizeTokens.Size28)
                             .clip(CircleShape)
-                            .background(badgeContainer)
+                            .background(visual.badgeContainer)
                             .clearAndSetSemantics {},
                         contentAlignment = Alignment.Center
                     ) {
@@ -487,7 +498,7 @@ private fun StepRow(
                             Icon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = null,
-                                tint = badgeContent,
+                                tint = visual.badgeContent,
                                 modifier = Modifier.size(SizeTokens.IconSm)
                             )
                         } else {
@@ -495,7 +506,7 @@ private fun StepRow(
                                 text = stepNumber.toString(),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = badgeContent
+                                color = visual.badgeContent
                             )
                         }
                     }
@@ -503,20 +514,20 @@ private fun StepRow(
                         text = step.title,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = visual.textColor
                     )
                 }
                 XPeachStatusBadge(
-                    text = statusLabel,
-                    containerColor = badgeContainer,
-                    contentColor = badgeContent
+                    text = visual.statusLabel,
+                    containerColor = visual.badgeContainer,
+                    contentColor = visual.badgeContent
                 )
             }
 
             Text(
                 text = step.instruction,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface
+                color = visual.textColor
             )
 
             val estText = step.estimatedMinutes?.let {
@@ -539,7 +550,7 @@ private fun StepRow(
                 Text(
                     text = meta,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = visual.metaColor
                 )
             }
 
@@ -556,16 +567,27 @@ private fun StepRow(
                         )
                     }
                     if (item.tracked && !item.definitionChanged) {
-                        CampusTonalButton(
-                            label = stringResource(
-                                if (step.scheduledStartAt == null) R.string.cis_procedures_action_schedule
-                                else R.string.cis_procedures_action_reschedule
-                            ),
-                            enabled = !busy,
-                            leadingIcon = Icons.Rounded.NotificationsActive,
-                            onClick = { onAction(ProceduresUiAction.OpenSchedule(item.id, step.id)) },
-                            modifier = actionMod.testTag("procedure_schedule_step_${step.id}")
+                        val scheduleLabel = stringResource(
+                            if (step.scheduledStartAt == null) R.string.cis_procedures_action_schedule
+                            else R.string.cis_procedures_action_reschedule
                         )
+                        if (step.status == GuideStepStatus.CURRENT) {
+                            CampusOutlinedButton(
+                                label = scheduleLabel,
+                                enabled = !busy,
+                                leadingIcon = Icons.Rounded.NotificationsActive,
+                                onClick = { onAction(ProceduresUiAction.OpenSchedule(item.id, step.id)) },
+                                modifier = actionMod.testTag("procedure_schedule_step_${step.id}")
+                            )
+                        } else {
+                            CampusTonalButton(
+                                label = scheduleLabel,
+                                enabled = !busy,
+                                leadingIcon = Icons.Rounded.NotificationsActive,
+                                onClick = { onAction(ProceduresUiAction.OpenSchedule(item.id, step.id)) },
+                                modifier = actionMod.testTag("procedure_schedule_step_${step.id}")
+                            )
+                        }
                         if (step.scheduledStartAt != null) {
                             CampusTextButton(
                                 label = stringResource(R.string.cis_procedures_action_unschedule),
@@ -592,8 +614,11 @@ private fun StepRow(
 
 private data class StepVisualTokens(
     val wellBg: Color,
+    val borderColor: Color,
     val badgeContainer: Color,
     val badgeContent: Color,
+    val textColor: Color,
+    val metaColor: Color,
     val statusLabel: String
 )
 

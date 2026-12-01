@@ -43,6 +43,7 @@ import cn.edu.haut.campus.core.guide.EligibilityState
 import cn.edu.haut.campus.core.guide.OpportunityApplicationStatus
 import cn.edu.haut.campus.core.guide.RequirementFactSource
 import cn.edu.haut.campus.core.guide.RequirementSatisfaction
+import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
@@ -53,6 +54,7 @@ import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiAction
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityItemUi
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityMaterialUi
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityRequirementUi
+import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -407,7 +409,12 @@ private fun OpportunityMaterialRow(
                 )
                 val validityParts = listOfNotNull(
                     material.validDays?.let { stringResource(R.string.cis_opportunities_material_valid_days_format, it) },
-                    material.expiresAt?.let { stringResource(R.string.cis_opportunities_material_expires_at_format, it.toString()) },
+                    material.expiresAt?.let {
+                        stringResource(
+                            R.string.cis_opportunities_material_expires_at_format,
+                            MATERIAL_EXPIRES_DATE_DISPLAY.withZone(HAUT_ZONE_ID).format(it)
+                        )
+                    },
                     if (material.expired) stringResource(R.string.cis_opportunities_material_expired) else null,
                     material.note
                 )
@@ -561,3 +568,5 @@ internal fun freshnessLabel(freshness: DataPackFreshness): String = stringResour
         DataPackFreshness.REVIEW_DUE -> R.string.cis_opportunities_freshness_review_due
     }
 )
+
+private val MATERIAL_EXPIRES_DATE_DISPLAY: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")

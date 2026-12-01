@@ -4,6 +4,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -11,8 +13,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import cn.edu.haut.campus.core.designsystem.components.CampusViewState
@@ -28,6 +33,7 @@ import cn.edu.haut.campus.feature.procedures.state.ProceduresUiAction
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiState
 import cn.edu.haut.campus.feature.procedures.ui.ProceduresScreen
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -316,6 +322,103 @@ class ProceduresThemeScaleAndSemanticsTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag(expectedTag).assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun errorStateIsNonRetryableWithBackActionOnly() {
+        var backClicked = false
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                ProceduresScreen(
+                    state = ProceduresPreviewFixtures.error(),
+                    onAction = {},
+                    onBack = { backClicked = true }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("campus_state_error").assertIsDisplayed()
+        composeRule.onNodeWithTag("campus_state_primary_action_error").assertDoesNotExist()
+        composeRule.onNodeWithTag("campus_state_secondary_action_error")
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue("错误态应保留返回按钮并触发 onBack", backClicked)
+    }
+
+    @Test
+    fun searchFieldKeepsFocusWhenReviewDueBannerTogglesDuringFiltering() {
+        val staleItem = ProceduresPreviewFixtures.item(
+            id = "stale-medical",
+            freshness = DataPackFreshness.REVIEW_DUE
+        ).copy(title = "过期报销指南")
+        val freshItem = ProceduresPreviewFixtures.item(
+            id = "fresh-transcript",
+            freshness = DataPackFreshness.CURRENT
+        ).copy(title = "成绩单打印指南")
+        val allItems = listOf(staleItem, freshItem)
+        val stateHolder = mutableStateOf(
+            ProceduresUiState(
+                status = ProceduresStatus.READY,
+                totalCount = allItems.size,
+                items = allItems
+            )
+        )
+
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                ProceduresScreen(
+                    state = stateHolder.value,
+                    onAction = { action ->
+                        if (action is ProceduresUiAction.QueryChanged) {
+                            val filtered = if (action.value.isBlank()) {
+                                allItems
+                            } else {
+                                allItems.filter { it.title.contains(action.value) }
+                            }
+                            stateHolder.value = stateHolder.value.copy(
+                                query = action.value,
+                                items = filtered
+                            )
+                        }
+                    },
+                    onBack = {}
+                )
+            }
+        }
+
+        // 初始含 REVIEW_DUE 条目：展示 Stale 横幅并聚焦搜索框
+        composeRule.onNodeWithTag("campus_state_stale").assertIsDisplayed()
+        val searchField = composeRule.onNodeWithTag("procedures_search_field")
+        searchField.performClick()
+        composeRule.waitForIdle()
+        searchField.assertIsFocused()
+
+        // 过滤掉 REVIEW_DUE 条目（Stale -> Content）：横幅收起但搜索框绝不丢焦
+        searchField.performTextInput("成绩单")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_stale").assertDoesNotExist()
+        composeRule.onNodeWithTag("campus_state_content_container").assertIsDisplayed()
+        searchField.assertIsFocused()
+
+        // 继续输入无匹配关键词（过滤空态）：搜索框仍保持焦点
+        searchField.performTextReplacement("不存在事项")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_stale").assertDoesNotExist()
+        searchField.assertIsFocused()
+
+        // 清空关键词重新命中 REVIEW_DUE 条目（Content -> Stale）：横幅恢复且搜索框仍不丢焦
+        searchField.performTextReplacement("")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_stale").assertIsDisplayed()
+        searchField.assertIsFocused()
+
+        // 点击输入法「搜索」键：收起焦点并保留当前搜索词
+        searchField.performTextInput("成绩单")
+        composeRule.waitForIdle()
+        searchField.performImeAction()
+        composeRule.waitForIdle()
+        searchField.assertIsNotFocused()
+        assertEquals("成绩单", stateHolder.value.query)
     }
 
     private fun capture(

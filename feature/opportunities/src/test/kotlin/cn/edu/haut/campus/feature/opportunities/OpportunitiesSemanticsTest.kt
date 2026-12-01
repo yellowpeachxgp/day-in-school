@@ -4,25 +4,32 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.height
 import cn.edu.haut.campus.core.designsystem.components.CampusViewState
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.guide.EligibilityState
 import cn.edu.haut.campus.core.guide.RequirementFactSource
+import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.feature.opportunities.preview.OpportunitiesPreviewFixtures
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesStatus
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiAction
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiState
 import cn.edu.haut.campus.feature.opportunities.ui.OpportunitiesScreen
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -222,5 +229,104 @@ class OpportunitiesSemanticsTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag(expectedTag).assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun searchFieldKeepsFocusWhenReviewDueBannerTogglesDuringFiltering() {
+        val staleItem = OpportunitiesPreviewFixtures.item(
+            id = "stale-scholarship",
+            freshness = DataPackFreshness.REVIEW_DUE
+        ).copy(title = "过期奖学金通知")
+        val freshItem = OpportunitiesPreviewFixtures.item(
+            id = "fresh-competition",
+            freshness = DataPackFreshness.CURRENT
+        ).copy(title = "数学建模竞赛")
+        val allItems = listOf(staleItem, freshItem)
+        val stateHolder = mutableStateOf(
+            OpportunitiesUiState(
+                status = OpportunitiesStatus.READY,
+                totalCount = allItems.size,
+                items = allItems
+            )
+        )
+
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                OpportunitiesScreen(
+                    state = stateHolder.value,
+                    onAction = { action ->
+                        if (action is OpportunitiesUiAction.QueryChanged) {
+                            val filtered = if (action.value.isBlank()) {
+                                allItems
+                            } else {
+                                allItems.filter { it.title.contains(action.value) }
+                            }
+                            stateHolder.value = stateHolder.value.copy(
+                                query = action.value,
+                                items = filtered
+                            )
+                        }
+                    },
+                    onBack = {}
+                )
+            }
+        }
+
+        // 初始含 REVIEW_DUE 条目：展示 Stale 横幅并聚焦搜索框
+        composeRule.onNodeWithTag("campus_state_stale").assertIsDisplayed()
+        val searchField = composeRule.onNodeWithTag("opportunities_search_field")
+        searchField.performClick()
+        composeRule.waitForIdle()
+        searchField.assertIsFocused()
+
+        // 过滤掉 REVIEW_DUE 条目（Stale -> Content）：横幅收起但搜索框绝不丢焦
+        searchField.performTextInput("数学建模")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_stale").assertDoesNotExist()
+        composeRule.onNodeWithTag("campus_state_content_container").assertIsDisplayed()
+        searchField.assertIsFocused()
+
+        // 继续输入无匹配关键词（过滤空态）：搜索框仍保持焦点
+        searchField.performTextReplacement("不存在机会")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_stale").assertDoesNotExist()
+        searchField.assertIsFocused()
+
+        // 清空关键词重新命中 REVIEW_DUE 条目（Content -> Stale）：横幅恢复且搜索框仍不丢焦
+        searchField.performTextReplacement("")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_stale").assertIsDisplayed()
+        searchField.assertIsFocused()
+
+        // 点击输入法「搜索」键：收起焦点并保留当前搜索词
+        searchField.performTextInput("数学建模")
+        composeRule.waitForIdle()
+        searchField.performImeAction()
+        composeRule.waitForIdle()
+        searchField.assertIsNotFocused()
+        assertEquals("数学建模", stateHolder.value.query)
+    }
+
+    @Test
+    fun expiredMaterialFormatsExpiryAsReadableDateWithoutRawIso() {
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                OpportunitiesScreen(
+                    state = OpportunitiesPreviewFixtures.trackedProgressExpiredMaterial(),
+                    onAction = {},
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("opportunity_material_checkbox_0").performScrollTo().assertIsDisplayed()
+        assertTrue(
+            "过期材料应以 yyyy-MM-dd 可读日期展示有效期",
+            composeRule.onAllNodesWithText("有效期至 2026-10-31", substring = true).fetchSemanticsNodes().isNotEmpty()
+        )
+        assertTrue(
+            "过期材料不应直接输出原始 ISO 时间戳",
+            composeRule.onAllNodesWithText("T00:00:00Z", substring = true).fetchSemanticsNodes().isEmpty()
+        )
     }
 }
