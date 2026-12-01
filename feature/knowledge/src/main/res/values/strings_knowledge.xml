@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 课程空间 -->
+    <string name="cis_knowledge_space_title">课程空间</string>
+    <string name="cis_knowledge_space_badge">本地 Vault</string>
+    <string name="cis_knowledge_space_action_export">导出</string>
+    <string name="cis_knowledge_space_loading_title">正在整理本机课程资料</string>
+    <string name="cis_knowledge_space_loading_desc">正在读取当前课程的归档课件、截止与复习计划…</string>
+    <string name="cis_knowledge_space_empty_title">还没有课程资料</string>
+    <string name="cis_knowledge_space_empty_desc">导入课件、PDF、照片或笔记后，可按课程与教学周归档并全文搜索。</string>
+    <string name="cis_knowledge_space_error_retryable_title">资料加载失败</string>
+    <string name="cis_knowledge_space_error_retryable_desc">课程资料加载失败</string>
+    <string name="cis_knowledge_space_error_terminal_title">资料暂不可用</string>
+    <string name="cis_knowledge_space_error_terminal_desc">课程资料不可用</string>
+    <string name="cis_knowledge_space_permission_title">需要文件访问授权</string>
+    <string name="cis_knowledge_space_permission_desc">只在用户选择资料后读取本机文件；不会联网上传。</string>
+    <string name="cis_knowledge_space_permission_action">继续授权</string>
+    <string name="cis_knowledge_space_login_title">需要先选择学校身份</string>
+    <string name="cis_knowledge_space_login_desc">课程空间按学校账号与 Profile 隔离。</string>
+    <string name="cis_knowledge_space_login_action">去选择身份</string>
+    <string name="cis_knowledge_space_unsupported_title">当前学校暂未接入课程空间</string>
+    <string name="cis_knowledge_space_unsupported_desc">仍可使用本地时间流；不会上传校园账号或资料。</string>
+    <string name="cis_knowledge_space_partial_title">部分资料尚未完成索引</string>
+    <string name="cis_knowledge_space_partial_desc">部分资料尚未完成文本索引，搜索结果可能不完整。</string>
+    <string name="cis_knowledge_space_stale_title">课程资料索引待刷新</string>
+    <string name="cis_knowledge_space_stale_desc">课程资料索引不是最新；重新整理前请以原文为准。</string>
+    <string name="cis_knowledge_space_offline_title">离线浏览本机资料</string>
+    <string name="cis_knowledge_space_offline_desc">离线模式：仅显示本机 Vault 中已归档资料。</string>
+    <string name="cis_knowledge_space_search_placeholder">搜索课件、PDF、照片或笔记正文</string>
+    <string name="cis_knowledge_space_week_all">全部周</string>
+    <string name="cis_knowledge_space_week_format">第 %1$d 周</string>
+    <string name="cis_knowledge_space_deadlines_title">作业截止</string>
+    <string name="cis_knowledge_space_deadlines_subtitle">同步至课程时间流的近期任务</string>
+    <string name="cis_knowledge_space_in_timeline">已入时间流</string>
+    <string name="cis_knowledge_space_review_title">手动复习计划</string>
+    <string name="cis_knowledge_space_review_subtitle">个人学习安排 · 本地保存</string>
+    <string name="cis_knowledge_space_materials_title">课程归档资料</string>
+    <string name="cis_knowledge_space_materials_subtitle">按教学周归档并区分已核对与待确认文本</string>
+    <string name="cis_knowledge_space_materials_empty_title">当前教学周没有资料</string>
+    <string name="cis_knowledge_space_materials_empty_desc">切换教学周或导入新资料。</string>
+    <string name="cis_knowledge_space_search_title">全文检索命中</string>
+    <string name="cis_knowledge_space_search_empty_title">没有命中</string>
+    <string name="cis_knowledge_space_search_empty_desc">可尝试课程名、章节名或 PDF/照片中的连续中文词。</string>
+    <string name="cis_knowledge_space_hit_needs_confirm">抽取结果待确认：打开原文核对后再作为事实使用</string>
+    <string name="cis_knowledge_space_storage_truth">存储说明：本骨架使用既有 Vault blob/FTS/时间流表；Room v16 结构化 course_materials/review_tasks 待 v13–v15 按序合入后迁移。个人资料擦除会覆盖当前 Vault 数据。</string>
+    <string name="cis_knowledge_space_action_retry">重试</string>
+
+    <!-- 知识问答 -->
+    <string name="cis_knowledge_qa_title">课程问答</string>
+    <string name="cis_knowledge_qa_subtitle">资料证据 · BYOK 单次同意</string>
+    <string name="cis_knowledge_qa_badge">本地优先</string>
+    <string name="cis_knowledge_qa_action_back">返回</string>
+    <string name="cis_knowledge_qa_action_import">导入资料</string>
+    <string name="cis_knowledge_qa_action_import_course">导入课程资料</string>
+    <string name="cis_knowledge_qa_importing_notice">正在把资料归档到当前身份…</string>
+    <string name="cis_knowledge_qa_loading_title">正在读取本机课程索引</string>
+    <string name="cis_knowledge_qa_loading_desc">正在读取本机课程索引…</string>
+    <string name="cis_knowledge_qa_empty_title">还没有课程资料</string>
+    <string name="cis_knowledge_qa_empty_desc">可导入 PDF、照片或文本笔记。资料保存在当前身份的本地课程空间。</string>
+    <string name="cis_knowledge_qa_error_retryable_title">课程问答暂时失败</string>
+    <string name="cis_knowledge_qa_error_terminal_title">课程问答不可用</string>
+    <string name="cis_knowledge_qa_permission_title">需要文件访问授权</string>
+    <string name="cis_knowledge_qa_permission_desc">只在用户选择资料后读取本机文件；不会自动上传。</string>
+    <string name="cis_knowledge_qa_permission_action">继续授权</string>
+    <string name="cis_knowledge_qa_login_title">需要先选择学校身份</string>
+    <string name="cis_knowledge_qa_login_desc">课程资料与 BYOK Key 都按 Profile 隔离。</string>
+    <string name="cis_knowledge_qa_login_action">去选择身份</string>
+    <string name="cis_knowledge_qa_unsupported_title">当前环境不支持课程问答</string>
+    <string name="cis_knowledge_qa_unsupported_desc">缺少本地资料索引或文本抽取能力；不会改用云端代理。</string>
+    <string name="cis_knowledge_qa_partial_title">资料证据不完整</string>
+    <string name="cis_knowledge_qa_partial_desc">部分回答内容缺乏原文直接佐证，已按模型补充与未经核验标示。</string>
+    <string name="cis_knowledge_qa_stale_title">资料索引待更新</string>
+    <string name="cis_knowledge_qa_stale_desc">资料索引可能不是最新；发送前请核对原文。</string>
+    <string name="cis_knowledge_qa_offline_title">网络离线</string>
+    <string name="cis_knowledge_qa_offline_desc">网络不可用；未发送的请求不会产生费用。</string>
+    <string name="cis_knowledge_qa_privacy_boundary">隐私边界：AI 使用用户自带 Key，默认关闭；每次发送前展示完整出站文本，点击发送只对这一次生效。Key 与同意 token 不进入界面状态；出站文本只用于本次预览，不写入日志或备份。</string>
+
+    <string name="cis_knowledge_qa_byok_title">AI 服务</string>
+    <string name="cis_knowledge_qa_byok_enabled">BYOK 已开启</string>
+    <string name="cis_knowledge_qa_byok_disabled">已配置但关闭</string>
+    <string name="cis_knowledge_qa_byok_unconfigured">未配置</string>
+    <string name="cis_knowledge_qa_byok_enabled_desc">将发送到：%1$s；每次仍需预览与单次同意。</string>
+    <string name="cis_knowledge_qa_byok_default_endpoint">已配置端点</string>
+    <string name="cis_knowledge_qa_byok_disabled_desc">BYOK 默认关闭。开启后仍需逐次预览，不会自动发送。</string>
+    <string name="cis_knowledge_qa_byok_unconfigured_desc">尚未配置 endpoint / Key，问答入口保持不可用。</string>
+    <string name="cis_knowledge_qa_byok_unavailable_hint">未配置或未开启 BYOK 时问答不可用；本页不会代替你保存或上传 Key。</string>
+
+    <string name="cis_knowledge_qa_course_all">全部课程</string>
+    <string name="cis_knowledge_qa_question_label">基于课程资料提问</string>
+    <string name="cis_knowledge_qa_question_placeholder">例如：矩阵的秩是什么？</string>
+    <string name="cis_knowledge_qa_prepare_preview">生成发送预览</string>
+    <string name="cis_knowledge_qa_preparing">正在本地检索并生成预览…</string>
+
+    <string name="cis_knowledge_qa_preview_title">发送预览</string>
+    <string name="cis_knowledge_qa_preview_single_consent_badge">仅本次同意</string>
+    <string name="cis_knowledge_qa_preview_meta_format">端点：%1$s · 模型：%2$s · 文本 %3$d 字符</string>
+    <string name="cis_knowledge_qa_preview_redaction_format">本地脱敏：%1$s（原文不会发送）</string>
+    <string name="cis_knowledge_qa_preview_evidence_title">将发送的资料证据</string>
+    <string name="cis_knowledge_qa_preview_outbound_title">完整出站内容</string>
+    <string name="cis_knowledge_qa_preview_evidence_unconfirmed">抽取待确认：不得当作事实原文</string>
+    <string name="cis_knowledge_qa_preview_cancel">取消</string>
+    <string name="cis_knowledge_qa_preview_send_once">同意并发送一次</string>
+    <string name="cis_knowledge_qa_preview_sending">正在发送…</string>
+
+    <string name="cis_knowledge_qa_answer_title">回答</string>
+    <string name="cis_knowledge_qa_answer_insufficient">现有资料可能不足以回答这个问题。</string>
+    <string name="cis_knowledge_qa_answer_parse_degraded">部分内容的出处无法核实。</string>
+    <string name="cis_knowledge_qa_quote_citation_badge">原文引证</string>
+    <string name="cis_knowledge_qa_quote_detail_hint">来自当前档案本地已核对课程材料，可点击下方出处核验页码</string>
+    <string name="cis_knowledge_qa_supplement_detail_hint">由外部模型推理补充，非课件原文直接证据，请以课程原件为准</string>
+    <string name="cis_knowledge_qa_source_dialog_close">关闭</string>
+    <string name="cis_knowledge_qa_a11y_open_source">查看出处原文：%1$s，%2$s</string>
+
+    <!-- 待确认原文与核对弹窗 -->
+    <string name="cis_knowledge_pending_title">待确认的资料原文</string>
+    <string name="cis_knowledge_pending_subtitle_format">%1$s · 核对原件后，抽取正文才会用于检索和问答。</string>
+    <string name="cis_knowledge_pending_loading">正在读取本机原件…</string>
+    <string name="cis_knowledge_pending_no_text">未提取到可索引文字。</string>
+    <string name="cis_knowledge_pending_action_review">核对原件</string>
+    <string name="cis_knowledge_review_dialog_title">核对资料原件</string>
+    <string name="cis_knowledge_review_progress_format">核对进度 %1$d/%2$d 页</string>
+    <string name="cis_knowledge_review_prev_page">上一页</string>
+    <string name="cis_knowledge_review_next_page">下一页</string>
+    <string name="cis_knowledge_review_original_page_format">原件第 %1$d 页</string>
+    <string name="cis_knowledge_review_original_a11y">资料原件</string>
+    <string name="cis_knowledge_review_original_failed">无法显示本机原件，请重新打开核对。</string>
+    <string name="cis_knowledge_review_extracted_title">抽取文本</string>
+    <string name="cis_knowledge_review_extracted_empty">本页未提取到可索引文字。</string>
+    <string name="cis_knowledge_review_ack_page">本页已核对</string>
+    <string name="cis_knowledge_review_confirming">正在确认…</string>
+    <string name="cis_knowledge_review_finish_no_text">完成原件核对</string>
+    <string name="cis_knowledge_review_confirm_and_index">确认并加入检索</string>
+    <string name="cis_knowledge_review_later">稍后核对</string>
+
+    <!-- 导入课程资料弹窗 -->
+    <string name="cis_knowledge_import_dialog_title">导入课程资料</string>
+    <string name="cis_knowledge_import_dialog_desc">选择一份不超过 16 MiB 的 PDF、照片或 UTF-8 文本。照片最多 %1$s 像素。</string>
+    <string name="cis_knowledge_import_course_label">课程名称</string>
+    <string name="cis_knowledge_import_week_label">教学周（1–60）</string>
+    <string name="cis_knowledge_import_choose_file">选择文件</string>
+    <string name="cis_knowledge_import_cancel">取消</string>
+</resources>

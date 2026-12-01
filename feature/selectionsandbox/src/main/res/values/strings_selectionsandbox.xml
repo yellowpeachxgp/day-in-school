@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cis_sandbox_title">选课沙盘</string>
+    <string name="cis_sandbox_subtitle_default">本地模拟试排 · 不提交教务</string>
+    <string name="cis_sandbox_action_back">返回</string>
+    <string name="cis_sandbox_action_dismiss_notice">知道了</string>
+    <string name="cis_sandbox_action_retry">重试</string>
+    <string name="cis_sandbox_action_refresh">刷新</string>
+    <string name="cis_sandbox_action_save_local_candidates">保存本地候选</string>
+    <string name="cis_sandbox_action_solve">求解可行性并生成方案</string>
+    <string name="cis_sandbox_action_solving">求解中…</string>
+    <string name="cis_sandbox_action_save_plan">保存为本地候选方案</string>
+    <string name="cis_sandbox_action_export_draft">导出为草稿</string>
+    <string name="cis_sandbox_action_delete">删除</string>
+
+    <string name="cis_sandbox_loading_title">正在准备选课沙盘</string>
+    <string name="cis_sandbox_loading_desc">正在加载选课草稿、目录与培养方案缺口…</string>
+    <string name="cis_sandbox_partial_title">当前数据不完整</string>
+    <string name="cis_sandbox_partial_desc">部分数据缺失或失效；页面不会用猜测补齐。</string>
+    <string name="cis_sandbox_stale_title">选课目录快照可能已过期</string>
+    <string name="cis_sandbox_stale_desc">目录或培养方案可能已过期，请重新同步后再决策。</string>
+    <string name="cis_sandbox_empty_title">暂无可求解的选课目录</string>
+    <string name="cis_sandbox_empty_desc_local">请录入你想比较的教学班。已有课表用于检测冲突。</string>
+    <string name="cis_sandbox_empty_desc_catalog">导入或同步候选教学班后才能求解；已保存的本地草稿不会被自动提交。</string>
+    <string name="cis_sandbox_empty_desc_unavailable">当前账号暂无已接入的只读候选教学班目录。</string>
+    <string name="cis_sandbox_error_retryable_title">暂时无法使用</string>
+    <string name="cis_sandbox_error_retryable_desc">选课目录、求解器或本地存储暂时不可用，可以重试。</string>
+    <string name="cis_sandbox_error_terminal_title">无法使用选课沙盘</string>
+    <string name="cis_sandbox_error_terminal_desc">本地数据不符合预期，已停止而不是猜测。</string>
+    <string name="cis_sandbox_needs_permission_title">需要权限</string>
+    <string name="cis_sandbox_needs_permission_desc">当前账号没有读取所需本地数据的权限。</string>
+    <string name="cis_sandbox_needs_login_title">需要登录</string>
+    <string name="cis_sandbox_needs_login_desc">当前上下文需要登录学校或校园云账号；沙盘本身不提交选课。</string>
+    <string name="cis_sandbox_offline_title">当前离线</string>
+    <string name="cis_sandbox_offline_desc">课程目录不可用；已保存方案仍只按本地快照展示。</string>
+    <string name="cis_sandbox_unsupported_title">暂不支持</string>
+    <string name="cis_sandbox_unsupported_desc">当前学校尚未提供可用的选课目录结构。</string>
+
+    <string name="cis_sandbox_summary_title">本地选课沙盘</string>
+    <string name="cis_sandbox_summary_no_submit_badge">仅模拟试排 · 不提交教务</string>
+    <string name="cis_sandbox_summary_disclaimer">所有结果只是个人规划草稿：不会自动保存为正式选课、不会向学校系统提交，也不代表学校审核结论。容量、周次、地点或通勤证据不足时会显式标注。</string>
+    <string name="cis_sandbox_summary_degree_known">培养方案缺口 %1$d 个 · 可匹配缺口课程 %2$d 门</string>
+    <string name="cis_sandbox_summary_degree_unknown">培养方案缺口未知</string>
+    <string name="cis_sandbox_summary_term_draft">学期：%1$s · 草稿 %2$d 门 · %3$s</string>
+    <string name="cis_sandbox_simulated_hint">选课沙盘仅在本地模拟求解与对比，不会向学校教务系统提交任何选课操作</string>
+
+    <string name="cis_sandbox_local_candidates_title">本地候选教学班</string>
+    <string name="cis_sandbox_local_candidates_desc">每行按下列顺序输入，用竖线分隔。同一教学班有多个上课时段时分行填写。</string>
+    <string name="cis_sandbox_local_candidates_format">课程名 | 教学班 | 学分 | 星期（1 到 7）| 起节 | 止节 | 周次 | 课程号（可空）| 教室（可空）</string>
+    <string name="cis_sandbox_local_candidates_note">周次可写 1-4,6。容量未知，候选只保存在当前档案和学期。</string>
+    <string name="cis_sandbox_local_candidates_field_label">候选课次</string>
+    <string name="cis_sandbox_local_candidates_saved_count">已保存 %1$d 个本地候选教学班</string>
+    <string name="cis_sandbox_candidate_conflicts_title">候选与已有课表的冲突</string>
+
+    <string name="cis_sandbox_constraints_title">约束编辑</string>
+    <string name="cis_sandbox_constraints_subtitle">设置学分范围、时间偏好与每日上限后在本地求解</string>
+    <string name="cis_sandbox_credit_min_label">学分下限</string>
+    <string name="cis_sandbox_credit_max_label">学分上限</string>
+    <string name="cis_sandbox_chip_exclude_full">排除满员</string>
+    <string name="cis_sandbox_chip_allow_unknown_capacity">允许容量未知</string>
+    <string name="cis_sandbox_chip_exclude_first">排除首节</string>
+    <string name="cis_sandbox_chip_allow_unknown_travel">通勤未知降级</string>
+    <string name="cis_sandbox_chip_prefer_degree">优先毕业所需课程</string>
+    <string name="cis_sandbox_daily_limit_label">每日负担阈值：%1$d 节</string>
+    <string name="cis_sandbox_solution_count_format">%1$d 个方案</string>
+    <string name="cis_sandbox_a11y_decrease_daily_sections">减少每日最大负担节数，当前 %1$d 节</string>
+    <string name="cis_sandbox_a11y_increase_daily_sections">增加每日最大负担节数，当前 %1$d 节</string>
+
+    <string name="cis_sandbox_draft_evidence_title">草稿冲突与失效证据</string>
+    <string name="cis_sandbox_empty_outcome_title">求解结果说明</string>
+    <string name="cis_sandbox_generated_plans_title">本次求解方案</string>
+    <string name="cis_sandbox_coverage_prefix">缺口覆盖：%1$s</string>
+    <string name="cis_sandbox_warning_prefix">不确定证据：%1$s</string>
+    <string name="cis_sandbox_infeasible_title">无解解释</string>
+    <string name="cis_sandbox_infeasible_core_prefix">最小冲突集：%1$s</string>
+    <string name="cis_sandbox_infeasible_relax_prefix">可放松：%1$s</string>
+
+    <string name="cis_sandbox_saved_title">已保存候选方案</string>
+    <string name="cis_sandbox_saved_subtitle">勾选至少 2 个方案可进行并排指标对比</string>
+    <string name="cis_sandbox_saved_empty">还没有保存的方案。求解后显式保存；保存仍只是本地草稿。</string>
+    <string name="cis_sandbox_updated_prefix">更新：%1$s</string>
+    <string name="cis_sandbox_a11y_compare_selected">已选入方案对比</string>
+    <string name="cis_sandbox_a11y_compare_unselected">未选入方案对比</string>
+
+    <string name="cis_sandbox_comparison_title">方案对比</string>
+    <string name="cis_sandbox_comparison_subtitle">按同一教学周网格展开并显式保留未知证据</string>
+    <string name="cis_sandbox_comparison_footnote">指标按同一显式教学周网格展开；未知通勤与未知周次不会被当成零成本。</string>
+    <string name="cis_sandbox_metric_credits">学分</string>
+    <string name="cis_sandbox_metric_early8">早八</string>
+    <string name="cis_sandbox_metric_gap">空档</string>
+    <string name="cis_sandbox_metric_travel">通勤</string>
+    <string name="cis_sandbox_metric_daily_load">每日负担</string>
+    <string name="cis_sandbox_metric_requirement">缺口覆盖</string>
+</resources>

@@ -3,9 +3,11 @@ package cn.edu.haut.campus.feature.selectionsandbox.preview
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxStatus
 import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxUiState
 import cn.edu.haut.campus.feature.selectionsandbox.state.GeneratedPlanUi
+import cn.edu.haut.campus.feature.selectionsandbox.state.LocalCandidatesUi
 import cn.edu.haut.campus.feature.selectionsandbox.state.SavedScenarioUi
 import cn.edu.haut.campus.feature.selectionsandbox.ui.CourseSandboxScreen
 
@@ -71,6 +73,21 @@ object CourseSandboxPreviewFixtures {
         draftConflictMessages = listOf("与选课草稿《音乐欣赏》周一第1-2节冲突（共同周次 1-16周）"),
         generatedPlans = emptyList()
     )
+
+    /** 阶段 N 增量夹具：本地候选教学班录入 + 已有课表冲突展示（不影响既有 states 11 键）。 */
+    val localCandidatesPreview: CourseSandboxUiState = base.copy(
+        status = CourseSandboxStatus.EMPTY,
+        generatedPlans = emptyList(),
+        savedScenarios = emptyList(),
+        compareScenarioIds = emptySet(),
+        canSolve = true,
+        localCandidates = LocalCandidatesUi(
+            text = "算法导论|01班|3|2|1|2|1-16|CS201|教学楼A-201\n算法导论|02班|3|4|3|4|1-16|CS201|教学楼B-305",
+            appliedText = "算法导论|01班|3|2|1|2|1-16|CS201|教学楼A-201\n算法导论|02班|3|4|3|4|1-16|CS201|教学楼B-305",
+            teachingClassCount = 2
+        ),
+        candidateConflictMessages = listOf("01班：与已有课表《高等数学》周二第1-2节冲突（第 1-16 周）")
+    )
 }
 
 @Composable
@@ -108,4 +125,37 @@ private fun CourseSandboxInfeasiblePreview() {
 @Composable
 private fun CourseSandboxErrorPreview() {
     CourseSandboxPreviewHarness(CourseSandboxPreviewFixtures.stateFor(CourseSandboxStatus.ERROR_RETRYABLE))
+}
+
+@Preview(name = "选课沙盘 Content 深色", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CourseSandboxStageNDarkPreview() {
+    CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+        CourseSandboxScreen(
+            state = CourseSandboxPreviewFixtures.stateFor(CourseSandboxStatus.CONTENT),
+            onAction = {}
+        )
+    }
+}
+
+@Preview(name = "选课沙盘 Content 200%", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CourseSandboxStageNLargeFontPreview() {
+    CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+        CourseSandboxScreen(
+            state = CourseSandboxPreviewFixtures.stateFor(CourseSandboxStatus.CONTENT),
+            onAction = {}
+        )
+    }
+}
+
+@Preview(name = "选课沙盘 Infeasible 200%", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CourseSandboxStageNInfeasibleLargeFontPreview() {
+    CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+        CourseSandboxScreen(
+            state = CourseSandboxPreviewFixtures.infeasible(),
+            onAction = {}
+        )
+    }
 }

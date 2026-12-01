@@ -3,7 +3,12 @@ package cn.edu.haut.campus.feature.degree.preview
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.degree.TrainingPlanImportRecord
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.model.Actor
+import cn.edu.haut.campus.core.model.CapabilityState
 import cn.edu.haut.campus.core.plan.AuditOverride
 import cn.edu.haut.campus.core.plan.AuditReport
 import cn.edu.haut.campus.core.plan.AuditStep
@@ -196,6 +201,62 @@ object DegreePreviewFixtures {
     )
 
     fun error() = DegreeUiState(status = DegreeStatus.ERROR, errorMessage = "数据库读取失败（示例）")
+
+    /**
+     * 阶段 N 增量 10 态完整矩阵（含可重试 / 不可恢复双错态），通过 UI 可选 stateOverride 注入，
+     * 不修改 DegreeUiState / DegreeStatus，且不改动阶段 S 既有工厂方法。
+     */
+    val stageNViewStates: Map<String, CampusViewState> = linkedMapOf(
+        "loading" to CampusViewState.Loading(
+            title = "正在核算毕业进度",
+            description = "正在读取本机培养方案、成绩与人工认定记录…",
+            progress = MotionTokens.ReducedMotionStaticLoadingProgress
+        ),
+        "empty" to CampusViewState.Empty(
+            title = "还没有培养方案",
+            description = "导入培养方案后，这里会按毕业要求组展示已修学分、缺口与依据。"
+        ),
+        "content" to CampusViewState.Content,
+        "partial" to CampusViewState.Partial(
+            title = "存在未归类或未确认课程",
+            description = "部分已修课程尚未归入要求组，以下毕业进度仅供个人规划参考。",
+            provenanceKind = ProvenanceBadgeKind.ESTIMATED
+        ),
+        "stale" to CampusViewState.Stale(
+            title = "培养方案或成绩缓存较旧",
+            description = "当前基于本机已有成绩快照推算，刷新成绩后可重新核对。",
+            lastUpdatedText = "2026-02-20"
+        ),
+        "error_retryable" to CampusViewState.Error(
+            title = "加载失败",
+            description = "本地读取培养方案暂时失败，可点击重试恢复。",
+            retryable = true
+        ),
+        "error_terminal" to CampusViewState.Error(
+            title = "培养方案数据损坏",
+            description = "当前方案文件结构无法解析，请重新导入有效培养方案。",
+            retryable = false
+        ),
+        "needs_permission" to CampusViewState.NeedsPermission(
+            title = "需要文件读取权限",
+            description = "从本机选择培养方案 JSON / CSV 文件时需授予文件读取权限。",
+            permissionSummary = "仅读取用户主动选中的方案文件，不扫描其他目录"
+        ),
+        "needs_login" to CampusViewState.NeedsLogin(
+            title = "登录后可自动核对最新成绩",
+            description = "登录后仅在当前身份本地同步成绩，不会向外部上传个人毕业规划。"
+        ),
+        "offline" to CampusViewState.Offline(
+            title = "当前离线",
+            description = "仅展示本机已保存培养方案与成绩缓存推算的毕业进度。",
+            hasCachedContent = true
+        ),
+        "unsupported" to CampusViewState.Unsupported(
+            title = "当前学校暂未提供培养方案数据包",
+            description = "您仍可手动导入 JSON 或 CSV 培养方案进行本地规划参考。",
+            capabilityState = CapabilityState.UNSUPPORTED
+        )
+    )
 }
 
 @Preview(showBackground = true, name = "loading")
@@ -244,4 +305,46 @@ private fun DegreePreviewOverrideDialog() {
 @Composable
 private fun DegreePreviewError() {
     DegreeScreen(state = DegreePreviewFixtures.error(), onAction = {}, onBack = {})
+}
+
+@Preview(showBackground = true, name = "stage-n-ready-dark", widthDp = 393, heightDp = 852)
+@Composable
+private fun DegreeStageNReadyDarkPreview() {
+    CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+        DegreeScreen(state = DegreePreviewFixtures.readyDerived(), onAction = {}, onBack = {})
+    }
+}
+
+@Preview(showBackground = true, name = "stage-n-ready-200pct", widthDp = 393, heightDp = 852)
+@Composable
+private fun DegreeStageNReadyLargeFontPreview() {
+    CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+        DegreeScreen(state = DegreePreviewFixtures.readyDerived(), onAction = {}, onBack = {})
+    }
+}
+
+@Preview(showBackground = true, name = "stage-n-partial-banner", widthDp = 393, heightDp = 852)
+@Composable
+private fun DegreeStageNPartialPreview() {
+    CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+        DegreeScreen(
+            state = DegreePreviewFixtures.readyWithUnclassified(),
+            onAction = {},
+            onBack = {},
+            stateOverride = DegreePreviewFixtures.stageNViewStates.getValue("partial")
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "stage-n-unsupported", widthDp = 393, heightDp = 852)
+@Composable
+private fun DegreeStageNUnsupportedPreview() {
+    CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+        DegreeScreen(
+            state = DegreePreviewFixtures.readyDerived(),
+            onAction = {},
+            onBack = {},
+            stateOverride = DegreePreviewFixtures.stageNViewStates.getValue("unsupported")
+        )
+    }
 }

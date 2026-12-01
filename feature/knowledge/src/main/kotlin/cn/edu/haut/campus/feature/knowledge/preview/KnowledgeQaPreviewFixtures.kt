@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.knowledge.preview
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaAnswerUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaCourseUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaEvidenceUi
@@ -187,4 +188,40 @@ private fun KnowledgeQaEmptyPreview() {
 @Composable
 private fun KnowledgeQaOfflinePreview() {
     KnowledgeQaPreviewHarness(KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.OFFLINE))
+}
+
+@Preview(name = "课程问答 深色", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun KnowledgeQaStageNDarkPreview() {
+    CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+        KnowledgeQaScreen(
+            state = KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.CONTENT),
+            onAction = {},
+            onBack = {}
+        )
+    }
+}
+
+@Preview(name = "课程问答 200%", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun KnowledgeQaStageNLargeFontPreview() {
+    CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+        KnowledgeQaScreen(
+            state = KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.CONTENT),
+            onAction = {},
+            onBack = {}
+        )
+    }
+}
+
+@Preview(name = "课程问答 发送预览 深色", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun KnowledgeQaStageNSendPreviewDark() {
+    CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+        KnowledgeQaScreen(
+            state = KnowledgeQaPreviewFixtures.sendPreview,
+            onAction = {},
+            onBack = {}
+        )
+    }
 }

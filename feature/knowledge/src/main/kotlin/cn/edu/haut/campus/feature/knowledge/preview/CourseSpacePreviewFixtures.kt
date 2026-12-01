@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.knowledge.preview
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.knowledge.state.CourseDeadlineUi
 import cn.edu.haut.campus.feature.knowledge.state.CourseMaterialCardUi
 import cn.edu.haut.campus.feature.knowledge.state.CourseReviewTaskUi
@@ -116,6 +117,9 @@ object CourseSpacePreviewFixtures {
     )
 
     fun stateFor(status: CourseSpaceStatus): CourseSpaceUiState = states.getValue(status)
+
+    /** 阶段 N 增量夹具：无搜索词、完整呈现归档资料列表 + 作业截止 + 手动复习计划（不修改既有 states 11 键）。 */
+    val materialsAndReviewPlan: CourseSpaceUiState = base.copy(status = CourseSpaceStatus.CONTENT)
 }
 
 @Composable
@@ -147,4 +151,28 @@ private fun CourseSpaceEmptyPreview() {
 @Composable
 private fun CourseSpaceErrorPreview() {
     CourseSpacePreviewHarness(CourseSpacePreviewFixtures.stateFor(CourseSpaceStatus.ERROR_RETRYABLE))
+}
+
+@Preview(name = "课程空间 资料与复习计划 浅色", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CourseSpaceStageNMaterialsLightPreview() {
+    CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+        CourseSpaceScreen(state = CourseSpacePreviewFixtures.materialsAndReviewPlan, onAction = {})
+    }
+}
+
+@Preview(name = "课程空间 资料与复习计划 深色", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CourseSpaceStageNMaterialsDarkPreview() {
+    CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+        CourseSpaceScreen(state = CourseSpacePreviewFixtures.materialsAndReviewPlan, onAction = {})
+    }
+}
+
+@Preview(name = "课程空间 资料与复习计划 200%", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CourseSpaceStageNMaterialsLargeFontPreview() {
+    CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+        CourseSpaceScreen(state = CourseSpacePreviewFixtures.materialsAndReviewPlan, onAction = {})
+    }
 }
