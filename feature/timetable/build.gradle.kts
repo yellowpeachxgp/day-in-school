@@ -31,6 +31,8 @@ android {
         unitTests.all {
             it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            // 与 settings 一致：限制单 fork 复用次数，防止阶段 N 扩充截图测试后单 JVM 累积退化。
+            it.forkEvery = 10
         }
     }
 }
