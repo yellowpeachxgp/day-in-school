@@ -1016,7 +1016,7 @@ private fun TimetableLegacyContent(
                                         softWrap = false
                                     )
                                     Text(
-                                        text = date.format(SHORT_DATE_FMT),
+                                        text = if (isLargeFont) "${date.dayOfMonth}" else date.format(SHORT_DATE_FMT),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (isToday) {
                                             MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f)
@@ -1172,7 +1172,13 @@ private fun TimetableLegacyContent(
                                             val accentColor = XPeachTheme.courseAccent(occ.colorArgb)
                                             val blockBg = XPeachTheme.courseContainer(occ.colorArgb, active = isToday)
                                             val blockBorder = XPeachTheme.courseBorder(occ.colorArgb, active = isToday)
-                                            val compactRoom = formatCompactGridRoom(occ.rawRoom, compact = showSevenDays)
+                                            val compactRoom = if (isLargeFont) {
+                                                occ.rawRoom.trim().substringAfterLast(' ').ifBlank {
+                                                    formatCompactGridRoom(occ.rawRoom, compact = true)
+                                                }
+                                            } else {
+                                                formatCompactGridRoom(occ.rawRoom, compact = showSevenDays)
+                                            }
                                             val cellShape = RoundedCornerShape(
                                                 if (showSevenDays) RadiusTokens.Md else RadiusTokens.Control
                                             )
@@ -1221,7 +1227,7 @@ private fun TimetableLegacyContent(
                                                             Text(
                                                                 text = occ.courseName,
                                                                 color = MaterialTheme.colorScheme.onSurface,
-                                                                style = if (showSevenDays) {
+                                                                style = if (showSevenDays || isLargeFont) {
                                                                     MaterialTheme.typography.labelSmall.copy(
                                                                         fontWeight = FontWeight.Bold,
                                                                         lineHeight = TypographyTokens.CompactLabelLineHeight
@@ -1232,10 +1238,18 @@ private fun TimetableLegacyContent(
                                                                         lineHeight = TypographyTokens.LabelSmallLineHeight
                                                                     )
                                                                 },
-                                                                maxLines = if (span >= 3) 6 else if (showSevenDays) 4 else 5,
+                                                                maxLines = if (isLargeFont) {
+                                                                    if (span >= 3) 4 else 3
+                                                                } else if (span >= 3) {
+                                                                    6
+                                                                } else if (showSevenDays) {
+                                                                    4
+                                                                } else {
+                                                                    5
+                                                                },
                                                                 overflow = TextOverflow.Ellipsis
                                                             )
-                                                            if (!showSevenDays && span >= 2 && !occ.teacher.isNullOrBlank() && overlapExtra == 0) {
+                                                            if (!showSevenDays && (!isLargeFont || span >= 3) && !occ.teacher.isNullOrBlank() && overlapExtra == 0) {
                                                                 Text(
                                                                     text = occ.teacher!!,
                                                                     style = MaterialTheme.typography.labelSmall.copy(
@@ -1288,7 +1302,7 @@ private fun TimetableLegacyContent(
                                                                             lineHeight = TypographyTokens.CompactLabelLineHeight
                                                                         )
                                                                     },
-                                                                    maxLines = 2,
+                                                                    maxLines = if (isLargeFont) 1 else 2,
                                                                     overflow = TextOverflow.Ellipsis
                                                                 )
                                                             }
