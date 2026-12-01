@@ -29,14 +29,19 @@ import cn.edu.haut.campus.core.textextract.TextExtractPort
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaStatus
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -75,7 +80,9 @@ class CourseArchiveCommitTest {
         )
 
         val databaseName = "cis-course-archive-" + UUID.randomUUID() + ".db"
-        val reads = Executors.newSingleThreadExecutor()
+        // Room InvalidationTracker.refreshRunnable 受 pendingRefresh CAS 限制最多占 1 线程，
+        // 双线程读池可避免其在写事务期间阻塞唯一读线程导致与 archiveRows 形成 AB-BA 死锁。
+        val reads = Executors.newFixedThreadPool(2)
         val writes = Executors.newSingleThreadExecutor()
         val database = Room.databaseBuilder(context, HautDatabase::class.java, databaseName)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
@@ -120,19 +127,22 @@ class CourseArchiveCommitTest {
         }
         val previousSession = AccountKnowledgeQaSession(coordinator, scope, before)
         val delayedCancellation = object : KnowledgeQaSession by previousSession {
-            override val validity = flowOf(true)
+            override val validity = MutableStateFlow(true)
 
             // 测试只延后取消回调。每次准入和最终许可仍查同一个真实宿主实例。
             override fun submitImportStep(cancel: () -> Unit, admit: () -> Unit) =
                 previousSession.submitImportStep(cancel = {}, admit = admit)
         }
+        var trackedOldJob: Job? = null
+        var trackedNewCatalog: Job? = null
+        var trackedFreshJob: Job? = null
 
         try {
             val oldViewModel = viewModel(oldOwner, observedOldRepository, scope, delayedCancellation)
             awaitCatalog(oldViewModel, KnowledgeQaStatus.EMPTY)
             val oldJob = checkNotNull(oldViewModel.importMaterial("合成课程", 1) { course, _ ->
                 fixtureRequest(scope, course).also { requestOwnedByImport.complete(it) }
-            })
+            }).also { trackedOldJob = it }
             val tentative = withTimeout(5_000) { reachedCommit.await() }
             assertEquals(1, tentative.materials)
             assertTrue(tentative.blobs >= 3)
@@ -156,8 +166,9 @@ class CourseArchiveCommitTest {
 
             val newSession = AccountKnowledgeQaSession(coordinator, scope, reopened)
             val currentViewModel = viewModel(newOwner, newRepository, scope, newSession)
-            // 先使真实目录开始读取，再通过同一个独立只读队列检查未提交的 WAL。
+            // 先使真实目录开始读取，再通过独立只读池检查未提交的 WAL。
             val newCatalog = async(start = CoroutineStart.UNDISPATCHED) { service(newRepository).catalog(scope) }
+                .also { trackedNewCatalog = it }
             try {
                 assertEquals(ArchiveRows.EMPTY, withTimeout(5_000) { archiveRows(database, scope) })
                 assertFalse(newCatalog.isCompleted)
@@ -186,7 +197,7 @@ class CourseArchiveCommitTest {
                 val freshRequest = CompletableDeferred<ArchiveMaterialRequest>()
                 val freshJob = checkNotNull(currentViewModel.importMaterial("合成课程", 1) { course, _ ->
                     fixtureRequest(scope, course).also { freshRequest.complete(it) }
-                })
+                }).also { trackedFreshJob = it }
                 withTimeout(5_000) { freshJob.join() }
                 awaitCatalog(currentViewModel, KnowledgeQaStatus.CONTENT)
                 assertEquals(tentative, archiveRows(database, scope))
@@ -195,11 +206,27 @@ class CourseArchiveCommitTest {
             }
         } finally {
             settle.complete(Unit)
-            oldOwner.viewModelStore.clear()
-            newOwner.viewModelStore.clear()
+            withContext(NonCancellable) {
+                trackedNewCatalog?.cancel()
+                oldOwner.viewModelStore.clear()
+                newOwner.viewModelStore.clear()
+                trackedOldJob?.let { job ->
+                    job.cancel()
+                    runCatching { withTimeout(5_000) { job.join() } }
+                }
+                trackedNewCatalog?.let { catalog ->
+                    runCatching { withTimeout(5_000) { catalog.join() } }
+                }
+                trackedFreshJob?.let { job ->
+                    job.cancel()
+                    runCatching { withTimeout(5_000) { job.join() } }
+                }
+            }
+            writes.shutdown()
+            writes.awaitTermination(5, TimeUnit.SECONDS)
             database.close()
             reads.shutdown()
-            writes.shutdown()
+            reads.awaitTermination(5, TimeUnit.SECONDS)
             context.deleteDatabase(databaseName)
         }
     }

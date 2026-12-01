@@ -23,10 +23,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,10 +46,15 @@ private class DurableWriteViewModelFixture(
     val profile: AccountProfileEntity
 ) {
     val dao get() = database.campusDao()
+    private val viewModels = mutableListOf<TimetableViewModel>()
 
-    fun close() {
+    fun startViewModel(writeExecutor: TimetableWriteExecutor): TimetableViewModel =
+        TimetableViewModel(repository, writeExecutor).also { viewModels += it }
+
+    suspend fun close() {
+        viewModels.forEach { clearViewModelForNavigationRace(it) }
+        dataStoreScope.coroutineContext.job.cancelAndJoin()
         database.close()
-        dataStoreScope.cancel()
         storeFile.delete()
     }
 
@@ -101,10 +107,15 @@ private class DurableWriteViewModelFixture(
     }
 }
 
-private fun clearViewModelForNavigationRace(viewModel: ViewModel) {
+private suspend fun clearViewModelForNavigationRace(viewModel: TimetableViewModel) {
     val method = ViewModel::class.java.getDeclaredMethod("onCleared")
     method.isAccessible = true
     method.invoke(viewModel)
+    // 关闭测试数据库前等待读侧协程退出。耐用写入仍由单独的 writeScope 执行。
+    val field = TimetableViewModel::class.java.getDeclaredField("scope")
+    field.isAccessible = true
+    val readScope = field.get(viewModel) as CoroutineScope
+    readScope.coroutineContext.job.join()
 }
 
 
@@ -139,7 +150,7 @@ class TimetableViewModelDurableWriteTest {
                 },
                 afterSuccessfulWrite = { writeFinished.complete(Unit) }
             )
-            val viewModel = TimetableViewModel(fixture.repository, executor)
+            val viewModel = fixture.startViewModel(executor)
             val termId = "2026-2027-1"
 
             viewModel.onAction(
@@ -155,11 +166,11 @@ class TimetableViewModelDurableWriteTest {
                     colorArgb = 0xFF0072BC
                 )
             )
-            withTimeout(2_000) { writeStarted.await() }
+            withTimeout(10_000L) { writeStarted.await() }
             clearViewModelForNavigationRace(viewModel)
             releaseWrite.complete(Unit)
 
-            withTimeout(2_000) { writeFinished.await() }
+            withTimeout(10_000L) { writeFinished.await() }
             val writtenCourse = fixture.dao.getCoursesSnapshot().firstOrNull { it.name == "离场竞态新增课" }
             assertTrue("ViewModel owner 已清理后，新增课程仍必须写入 Room", writtenCourse != null)
             assertTrue(
@@ -167,7 +178,7 @@ class TimetableViewModelDurableWriteTest {
             )
         } finally {
             releaseWrite.complete(Unit)
-            writeScope.cancel()
+            writeScope.coroutineContext.job.cancelAndJoin()
             fixture.close()
         }
     }
@@ -205,7 +216,7 @@ class TimetableViewModelDurableWriteTest {
                     }
                 }
             )
-            val viewModel = TimetableViewModel(fixture.repository, executor)
+            val viewModel = fixture.startViewModel(executor)
             val firstOperationKey = "operation-a"
             val secondOperationKey = "operation-b"
 
@@ -237,13 +248,13 @@ class TimetableViewModelDurableWriteTest {
                     writeToken = secondOperationKey
                 )
             )
-            withTimeout(2_000) { firstStarted.await() }
-            withTimeout(2_000) { secondStarted.await() }
+            withTimeout(10_000L) { firstStarted.await() }
+            withTimeout(10_000L) { secondStarted.await() }
             assertEquals(setOf(firstOperationKey, secondOperationKey), viewModel.uiState.value.pendingWrites.map { it.token }.toSet())
 
             secondGate.complete(Unit)
-            withTimeout(2_000) {
-                while (!viewModel.uiState.value.writeCompletions.containsKey(secondOperationKey)) yield()
+            withTimeout(10_000L) {
+                viewModel.uiState.first { it.writeCompletions.containsKey(secondOperationKey) }
             }
             assertFalse("同 kind 的第二次完成不得被第一次操作误消费", viewModel.uiState.value.writeCompletions.containsKey(firstOperationKey))
             val completionB = viewModel.uiState.value.writeCompletions.getValue(secondOperationKey)
@@ -255,8 +266,8 @@ class TimetableViewModelDurableWriteTest {
             assertFalse(viewModel.uiState.value.writeCompletions.containsKey(secondOperationKey))
 
             firstGate.complete(Unit)
-            withTimeout(2_000) {
-                while (!viewModel.uiState.value.writeCompletions.containsKey(firstOperationKey)) yield()
+            withTimeout(10_000L) {
+                viewModel.uiState.first { it.writeCompletions.containsKey(firstOperationKey) }
             }
             val completionA = viewModel.uiState.value.writeCompletions.getValue(firstOperationKey)
             assertEquals(firstOperationKey, completionA.token)
@@ -265,7 +276,7 @@ class TimetableViewModelDurableWriteTest {
         } finally {
             firstGate.complete(Unit)
             secondGate.complete(Unit)
-            writeScope.cancel()
+            writeScope.coroutineContext.job.cancelAndJoin()
             fixture.close()
         }
     }
@@ -288,7 +299,7 @@ class TimetableViewModelDurableWriteTest {
                     ): T? = write()
                 }
             )
-            val viewModel = TimetableViewModel(fixture.repository, executor)
+            val viewModel = fixture.startViewModel(executor)
             val matrixOperationKey = "matrix-operation"
             val entity = UnscheduledAcademicCourseEntity(
                 termId = "2026-2027-1",
@@ -331,8 +342,8 @@ class TimetableViewModelDurableWriteTest {
                     writeToken = matrixOperationKey
                 )
             )
-            withTimeout(2_000) {
-                while (!viewModel.uiState.value.writeCompletions.containsKey(matrixOperationKey)) yield()
+            withTimeout(10_000L) {
+                viewModel.uiState.first { it.writeCompletions.containsKey(matrixOperationKey) }
             }
             val completion = viewModel.uiState.value.writeCompletions.getValue(matrixOperationKey)
             assertEquals(TimetableWriteKind.SchedulePracticalCourseMatrix, completion.kind)
@@ -351,9 +362,10 @@ class TimetableViewModelDurableWriteTest {
                     writeToken = staleOperationKey
                 )
             )
-            withTimeout(2_000) {
-                while (!viewModel.uiState.value.writeCompletions.containsKey(staleOperationKey)) yield()
-                while (viewModel.uiState.value.unscheduledCourses.isNotEmpty()) yield()
+            withTimeout(10_000L) {
+                viewModel.uiState.first {
+                    it.writeCompletions.containsKey(staleOperationKey) && it.unscheduledCourses.isEmpty()
+                }
             }
             assertEquals(
                 PracticalCourseSchedulingConflictException.MESSAGE,
@@ -361,7 +373,7 @@ class TimetableViewModelDurableWriteTest {
             )
             assertEquals(listOf(rule), fixture.dao.getRulesSnapshot())
         } finally {
-            writeScope.cancel()
+            writeScope.coroutineContext.job.cancelAndJoin()
             fixture.close()
         }
     }

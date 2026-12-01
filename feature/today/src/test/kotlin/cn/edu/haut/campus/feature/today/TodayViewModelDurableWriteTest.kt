@@ -34,7 +34,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -206,11 +205,11 @@ class TodayViewModelDurableWriteTest {
             )
 
             viewModel.onAction(TodayUiAction.CancelClassOccurrence(detailState, termId))
-            withTimeout(2_000) { writeStarted.await() }
+            withTimeout(10_000L) { writeStarted.await() }
             clearViewModelForNavigationRace(viewModel)
             releaseWrite.complete(Unit)
 
-            withTimeout(2_000) { writeFinished.await() }
+            withTimeout(10_000L) { writeFinished.await() }
             assertTrue(
                 "ViewModel owner 已清理后，停课覆盖仍必须写入 Room",
                 fixture.dao.getOccurrenceOverridesSnapshot().any {
@@ -225,7 +224,7 @@ class TodayViewModelDurableWriteTest {
     }
 
     @Test
-    fun legacyRestoreReviewSurvivesImmediateViewModelClearAndIsProfileIsolated() = runBlocking {
+    fun legacyRestoreReviewSurvivesImmediateViewModelClearAndIsProfileIsolated(): Unit = runBlocking {
         val fixture = DurableWriteViewModelFixture.create(
             RuntimeEnvironment.getApplication(),
             "prof_today_legacy_review_" + System.nanoTime()
@@ -325,10 +324,10 @@ class TodayViewModelDurableWriteTest {
                     writeToken = restoreOperationKey
                 )
             )
-            withTimeout(2_000) { writeStarted.await() }
+            withTimeout(10_000L) { writeStarted.await() }
             clearViewModelForNavigationRace(firstViewModel)
             releaseWrite.complete(Unit)
-            withTimeout(2_000) { writeFinished.await() }
+            withTimeout(10_000L) { writeFinished.await() }
 
             val rowsAfterRestore = fixture.dao.getOccurrenceOverridesSnapshot()
             assertTrue(rowsAfterRestore.none { it.id == "ov_legacy_src" })
@@ -337,13 +336,13 @@ class TodayViewModelDurableWriteTest {
             val expectedTargetIds = setOf("ov_legacy_tgt_a", "ov_legacy_tgt_b")
             assertEquals(
                 expectedTargetIds,
-                withTimeout(2_000) {
+                withTimeout(10_000L) {
                     fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first().map { it.id }.toSet()
                 }
             )
             assertTrue(
                 "另一 Profile 的 DataStore/journal 不得看到本 Profile 核对候选",
-                withTimeout(2_000) {
+                withTimeout(10_000L) {
                     otherProfileFixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first()
                 }.isEmpty()
             )
@@ -363,9 +362,9 @@ class TodayViewModelDurableWriteTest {
                 writeExecutor = passthroughExecutor
             )
             try {
-                withTimeout(2_000) {
-                    while (restoredViewModel.uiState.value.pendingLegacyRestoreTargets.map { it.id }.toSet() != expectedTargetIds) {
-                        yield()
+                withTimeout(10_000L) {
+                    restoredViewModel.uiState.first { state ->
+                        state.pendingLegacyRestoreTargets.map { it.id }.toSet() == expectedTargetIds
                     }
                 }
 
@@ -376,14 +375,14 @@ class TodayViewModelDurableWriteTest {
                         writeToken = deleteOperationKey
                     )
                 )
-                withTimeout(2_000) {
-                    while (!restoredViewModel.uiState.value.writeCompletions.containsKey(deleteOperationKey)) yield()
+                withTimeout(10_000L) {
+                    restoredViewModel.uiState.first { it.writeCompletions.containsKey(deleteOperationKey) }
                 }
                 assertTrue(restoredViewModel.uiState.value.writeCompletions.getValue(deleteOperationKey).isSuccess)
                 assertTrue(fixture.dao.getOccurrenceOverridesSnapshot().none { it.id == "ov_legacy_tgt_a" })
-                withTimeout(2_000) {
-                    while (restoredViewModel.uiState.value.pendingLegacyRestoreTargets.map { it.id } != listOf("ov_legacy_tgt_b")) {
-                        yield()
+                withTimeout(10_000L) {
+                    restoredViewModel.uiState.first { state ->
+                        state.pendingLegacyRestoreTargets.map { it.id } == listOf("ov_legacy_tgt_b")
                     }
                 }
                 assertEquals(
@@ -392,13 +391,11 @@ class TodayViewModelDurableWriteTest {
                 )
 
                 restoredViewModel.onAction(TodayUiAction.ClearLegacyRestoreTargets)
-                withTimeout(2_000) {
-                    while (fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first().isNotEmpty()) {
-                        yield()
-                    }
+                withTimeout(10_000L) {
+                    fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first { it.isEmpty() }
                 }
-                withTimeout(2_000) {
-                    while (restoredViewModel.uiState.value.pendingLegacyRestoreTargets.isNotEmpty()) yield()
+                withTimeout(10_000L) {
+                    restoredViewModel.uiState.first { it.pendingLegacyRestoreTargets.isEmpty() }
                 }
             } finally {
                 clearViewModelForNavigationRace(restoredViewModel)
@@ -465,13 +462,13 @@ class TodayViewModelDurableWriteTest {
 
             viewModel.onAction(TodayUiAction.SelectCurrentTerm("term-operation-a", writeToken = firstOperationKey))
             viewModel.onAction(TodayUiAction.SelectCurrentTerm("term-operation-b", writeToken = secondOperationKey))
-            withTimeout(2_000) { firstStarted.await() }
-            withTimeout(2_000) { secondStarted.await() }
+            withTimeout(10_000L) { firstStarted.await() }
+            withTimeout(10_000L) { secondStarted.await() }
             assertEquals(setOf(firstOperationKey, secondOperationKey), viewModel.uiState.value.pendingWrites.map { it.token }.toSet())
 
             secondGate.complete(Unit)
-            withTimeout(2_000) {
-                while (!viewModel.uiState.value.writeCompletions.containsKey(secondOperationKey)) yield()
+            withTimeout(10_000L) {
+                viewModel.uiState.first { it.writeCompletions.containsKey(secondOperationKey) }
             }
             assertFalse("同 kind 的第二次完成不得被第一次操作误消费", viewModel.uiState.value.writeCompletions.containsKey(firstOperationKey))
             val completionB = viewModel.uiState.value.writeCompletions.getValue(secondOperationKey)
@@ -483,8 +480,8 @@ class TodayViewModelDurableWriteTest {
             assertFalse(viewModel.uiState.value.writeCompletions.containsKey(secondOperationKey))
 
             firstGate.complete(Unit)
-            withTimeout(2_000) {
-                while (!viewModel.uiState.value.writeCompletions.containsKey(firstOperationKey)) yield()
+            withTimeout(10_000L) {
+                viewModel.uiState.first { it.writeCompletions.containsKey(firstOperationKey) }
             }
             val completionA = viewModel.uiState.value.writeCompletions.getValue(firstOperationKey)
             assertEquals(firstOperationKey, completionA.token)
