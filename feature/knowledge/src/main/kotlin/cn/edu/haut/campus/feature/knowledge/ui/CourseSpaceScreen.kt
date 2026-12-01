@@ -4,241 +4,433 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import cn.edu.haut.campus.core.designsystem.XPeachCard
-import cn.edu.haut.campus.core.designsystem.XPeachEmptyState
-import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachSearchField
-import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
-import cn.edu.haut.campus.core.designsystem.XPeachTopBar
+import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
+import cn.edu.haut.campus.core.designsystem.components.CampusStateContainer
+import cn.edu.haut.campus.core.designsystem.components.CampusStateView
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.components.XPeachCard
+import cn.edu.haut.campus.core.designsystem.components.XPeachFilterPill
+import cn.edu.haut.campus.core.designsystem.components.XPeachSectionHeader
+import cn.edu.haut.campus.core.designsystem.components.XPeachStatusBadge
+import cn.edu.haut.campus.core.designsystem.components.XPeachTopBar
+import cn.edu.haut.campus.core.designsystem.components.XPeachWell
+import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.tokens.AlphaTokens
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.model.CapabilityState
+import cn.edu.haut.campus.feature.knowledge.R
 import cn.edu.haut.campus.feature.knowledge.state.CourseDeadlineUi
-import cn.edu.haut.campus.feature.knowledge.state.CourseMaterialCardUi
 import cn.edu.haut.campus.feature.knowledge.state.CourseReviewTaskUi
-import cn.edu.haut.campus.feature.knowledge.state.CourseSearchHitUi
 import cn.edu.haut.campus.feature.knowledge.state.CourseSpaceStatus
 import cn.edu.haut.campus.feature.knowledge.state.CourseSpaceUiAction
 import cn.edu.haut.campus.feature.knowledge.state.CourseSpaceUiState
 
-/** W3-04 课程空间骨架页：只做状态完整渲染与动作回调，文件选择/预览导航由后续集成接入。 */
+@Composable
+internal fun CourseSpaceUiState.toCampusViewState(
+    onAction: (CourseSpaceUiAction) -> Unit
+): CampusViewState = when (status) {
+    CourseSpaceStatus.LOADING -> CampusViewState.Loading(
+        title = stringResource(R.string.cis_knowledge_space_loading_title),
+        description = stringResource(R.string.cis_knowledge_space_loading_desc),
+        progress = MotionTokens.ReducedMotionStaticLoadingProgress
+    )
+    CourseSpaceStatus.EMPTY -> CampusViewState.Empty(
+        title = stringResource(R.string.cis_knowledge_space_empty_title),
+        description = stringResource(R.string.cis_knowledge_space_empty_desc)
+    )
+    CourseSpaceStatus.CONTENT -> CampusViewState.Content
+    CourseSpaceStatus.PARTIAL -> CampusViewState.Partial(
+        title = stringResource(R.string.cis_knowledge_space_partial_title),
+        description = stringResource(R.string.cis_knowledge_space_partial_desc),
+        provenanceKind = ProvenanceBadgeKind.UNVERIFIED
+    )
+    CourseSpaceStatus.STALE -> CampusViewState.Stale(
+        title = stringResource(R.string.cis_knowledge_space_stale_title),
+        description = stringResource(R.string.cis_knowledge_space_stale_desc),
+        primaryAction = CampusStateAction(
+            label = stringResource(R.string.cis_knowledge_space_action_retry),
+            onClick = { onAction(CourseSpaceUiAction.RetryClicked) }
+        )
+    )
+    CourseSpaceStatus.ERROR_RETRYABLE -> CampusViewState.Error(
+        title = stringResource(R.string.cis_knowledge_space_error_retryable_title),
+        description = errorMessage ?: stringResource(R.string.cis_knowledge_space_error_retryable_desc),
+        retryable = true,
+        primaryAction = CampusStateAction(
+            label = stringResource(R.string.cis_knowledge_space_action_retry),
+            onClick = { onAction(CourseSpaceUiAction.RetryClicked) }
+        )
+    )
+    CourseSpaceStatus.ERROR_TERMINAL -> CampusViewState.Error(
+        title = stringResource(R.string.cis_knowledge_space_error_terminal_title),
+        description = errorMessage ?: stringResource(R.string.cis_knowledge_space_error_terminal_desc),
+        retryable = false
+    )
+    CourseSpaceStatus.NEEDS_PERMISSION -> CampusViewState.NeedsPermission(
+        title = stringResource(R.string.cis_knowledge_space_permission_title),
+        description = stringResource(R.string.cis_knowledge_space_permission_desc),
+        primaryAction = CampusStateAction(
+            label = stringResource(R.string.cis_knowledge_space_permission_action),
+            onClick = { onAction(CourseSpaceUiAction.PermissionRequested) }
+        )
+    )
+    CourseSpaceStatus.NEEDS_LOGIN -> CampusViewState.NeedsLogin(
+        title = stringResource(R.string.cis_knowledge_space_login_title),
+        description = stringResource(R.string.cis_knowledge_space_login_desc),
+        primaryAction = CampusStateAction(
+            label = stringResource(R.string.cis_knowledge_space_login_action),
+            onClick = { onAction(CourseSpaceUiAction.LoginRequested) }
+        )
+    )
+    CourseSpaceStatus.OFFLINE -> CampusViewState.Offline(
+        title = stringResource(R.string.cis_knowledge_space_offline_title),
+        description = stringResource(R.string.cis_knowledge_space_offline_desc),
+        hasCachedContent = true
+    )
+    CourseSpaceStatus.UNSUPPORTED -> CampusViewState.Unsupported(
+        title = stringResource(R.string.cis_knowledge_space_unsupported_title),
+        description = stringResource(R.string.cis_knowledge_space_unsupported_desc),
+        capabilityState = CapabilityState.UNSUPPORTED
+    )
+}
+
+/** 课程空间页面：统一设计系统、11 态矩阵、复习计划与本机资料溯源展示。 */
 @Composable
 fun CourseSpaceScreen(
     state: CourseSpaceUiState,
     onAction: (CourseSpaceUiAction) -> Unit
 ) {
+    val resolvedViewState = state.toCampusViewState(onAction)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(XPeachTheme.pageContainerBackground)
+            .navigationBarsPadding()
+            .imePadding()
+            .semantics { isTraversalGroup = true }
     ) {
         XPeachTopBar(
-            title = "课程空间",
-            subtitle = state.courseName + " · " + state.termLabel,
-            badgeText = "本地 Vault",
+            title = stringResource(R.string.cis_knowledge_space_title),
+            subtitle = "${state.courseName} · ${state.termLabel}",
+            badgeText = stringResource(R.string.cis_knowledge_space_badge),
             actions = {
-                TextButton(
+                CampusTextButton(
+                    label = stringResource(R.string.cis_knowledge_space_action_export),
                     enabled = state.exportEnabled && state.status != CourseSpaceStatus.LOADING,
-                    onClick = { onAction(CourseSpaceUiAction.ExportClicked) }
-                ) {
-                    Text("导出")
-                }
+                    onClick = { onAction(CourseSpaceUiAction.ExportClicked) },
+                    modifier = Modifier.testTag("course_space_export_button")
+                )
             }
         )
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.SectionGap),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
         ) {
-            state.notice?.let { NoticeCard(it) }
-            when (state.status) {
-                CourseSpaceStatus.LOADING -> LoadingBlock()
-                CourseSpaceStatus.EMPTY -> EmptyBlock()
-                CourseSpaceStatus.ERROR_RETRYABLE -> ErrorBlock(
-                    message = state.errorMessage ?: "课程资料加载失败",
-                    retryable = true,
-                    onAction = onAction
-                )
-                CourseSpaceStatus.ERROR_TERMINAL -> ErrorBlock(
-                    message = state.errorMessage ?: "课程资料不可用",
-                    retryable = false,
-                    onAction = onAction
-                )
-                CourseSpaceStatus.NEEDS_PERMISSION -> PermissionBlock(onAction)
-                CourseSpaceStatus.NEEDS_LOGIN -> LoginBlock(onAction)
-                CourseSpaceStatus.UNSUPPORTED -> XPeachEmptyState(
-                    title = "当前学校暂未接入课程空间",
-                    subtitle = "仍可使用本地时间流；不会上传校园账号或资料。"
-                )
-                CourseSpaceStatus.CONTENT,
-                CourseSpaceStatus.PARTIAL,
-                CourseSpaceStatus.STALE,
-                CourseSpaceStatus.OFFLINE -> CourseContent(state, onAction)
+            state.notice?.let { notice ->
+                XPeachWell(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = AlphaTokens.DefaultCardBorder)
+                ) {
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
             }
+
+            CampusStateContainer(
+                state = resolvedViewState,
+                modifier = Modifier.fillMaxWidth(),
+                overlayContentOnPartialAndStale = true,
+                overlayContentOnOffline = true
+            ) {
+                CourseContent(state = state, onAction = onAction)
+            }
+
             StorageTruthBlock()
         }
     }
 }
 
 @Composable
-private fun CourseContent(state: CourseSpaceUiState, onAction: (CourseSpaceUiAction) -> Unit) {
-    if (state.status == CourseSpaceStatus.PARTIAL) {
-        NoticeCard("部分资料尚未完成文本索引，搜索结果可能不完整。")
-    }
-    if (state.status == CourseSpaceStatus.STALE) {
-        NoticeCard("课程资料索引不是最新；重新整理前请以原文为准。")
-    }
-    if (state.status == CourseSpaceStatus.OFFLINE) {
-        NoticeCard("离线模式：仅显示本机 Vault 中已归档资料。")
-    }
-    XPeachSearchField(
-        value = state.query,
-        onValueChange = { onAction(CourseSpaceUiAction.QueryChanged(it)) },
-        placeholder = "搜索课件、PDF、照片或笔记正文",
-        modifier = Modifier.fillMaxWidth()
-    )
-    Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+private fun CourseContent(
+    state: CourseSpaceUiState,
+    onAction: (CourseSpaceUiAction) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
     ) {
-        XPeachFilterPill(
-            label = "全部周",
-            selected = state.selectedWeek == null,
-            onClick = { onAction(CourseSpaceUiAction.WeekSelected(null)) },
-            compact = true
+        XPeachSearchField(
+            value = state.query,
+            onValueChange = { onAction(CourseSpaceUiAction.QueryChanged(it)) },
+            placeholder = stringResource(R.string.cis_knowledge_space_search_placeholder),
+            modifier = Modifier.fillMaxWidth()
         )
-        state.availableWeeks.forEach { week ->
+
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             XPeachFilterPill(
-                label = "第 " + week + " 周",
-                selected = state.selectedWeek == week,
-                onClick = { onAction(CourseSpaceUiAction.WeekSelected(week)) },
-                compact = true
+                label = stringResource(R.string.cis_knowledge_space_week_all),
+                selected = state.selectedWeek == null,
+                onClick = { onAction(CourseSpaceUiAction.WeekSelected(null)) },
+                modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
             )
+            state.availableWeeks.forEach { week ->
+                XPeachFilterPill(
+                    label = stringResource(R.string.cis_knowledge_space_week_format, week),
+                    selected = state.selectedWeek == week,
+                    onClick = { onAction(CourseSpaceUiAction.WeekSelected(week)) },
+                    modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
+                )
+            }
+        }
+
+        if (state.deadlines.isNotEmpty()) {
+            DeadlineCard(deadlines = state.deadlines)
+        }
+        if (state.reviewTasks.isNotEmpty()) {
+            ReviewTaskCard(tasks = state.reviewTasks)
+        }
+        if (state.query.isNotBlank()) {
+            SearchResultsBlock(state = state, onAction = onAction)
+        } else {
+            MaterialListBlock(state = state, onAction = onAction)
         }
     }
-    if (state.deadlines.isNotEmpty()) {
-        DeadlineCard(state.deadlines)
-    }
-    if (state.reviewTasks.isNotEmpty()) {
-        ReviewTaskCard(state.reviewTasks)
-    }
-    if (state.query.isNotBlank()) {
-        SearchResultsBlock(state, onAction)
-    } else {
-        MaterialListBlock(state, onAction)
-    }
 }
 
-@Composable
-private fun LoadingBlock() {
-    XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CircularProgressIndicator(modifier = Modifier.padding(4.dp), strokeWidth = 2.dp)
-            Text("正在整理本机课程资料…", style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
-
-@Composable
-private fun EmptyBlock() {
-    XPeachEmptyState(
-        title = "还没有课程资料",
-        subtitle = "导入课件、PDF、照片或笔记后，可按课程与教学周归档并全文搜索。"
-    )
-}
-
-@Composable
-private fun ErrorBlock(message: String, retryable: Boolean, onAction: (CourseSpaceUiAction) -> Unit) {
-    XPeachEmptyState(
-        title = if (retryable) "资料加载失败" else "资料暂不可用",
-        subtitle = message,
-        actionLabel = if (retryable) "重试" else null,
-        onAction = if (retryable) ({ onAction(CourseSpaceUiAction.RetryClicked) }) else null
-    )
-}
-
-@Composable
-private fun PermissionBlock(onAction: (CourseSpaceUiAction) -> Unit) {
-    XPeachEmptyState(
-        title = "需要文件访问授权",
-        subtitle = "只在用户选择资料后读取本机文件；不会联网上传。",
-        actionLabel = "继续授权",
-        onAction = { onAction(CourseSpaceUiAction.PermissionRequested) }
-    )
-}
-
-@Composable
-private fun LoginBlock(onAction: (CourseSpaceUiAction) -> Unit) {
-    XPeachEmptyState(
-        title = "需要先选择学校身份",
-        subtitle = "课程空间按学校账号与 Profile 隔离。",
-        actionLabel = "去选择身份",
-        onAction = { onAction(CourseSpaceUiAction.LoginRequested) }
-    )
-}
-
-@Composable
-private fun NoticeCard(text: String) {
-    XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeadlineCard(deadlines: List<CourseDeadlineUi>) {
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("作业截止", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+            XPeachSectionHeader(
+                title = stringResource(R.string.cis_knowledge_space_deadlines_title),
+                subtitle = stringResource(R.string.cis_knowledge_space_deadlines_subtitle)
+            )
             deadlines.forEach { deadline ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(deadline.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(deadline.dueLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                XPeachWell(modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                        ) {
+                            Text(
+                                text = deadline.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                            if (deadline.inTimeline) {
+                                XPeachStatusBadge(
+                                    text = stringResource(R.string.cis_knowledge_space_in_timeline),
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = XPeachTheme.readablePrimary
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarToday,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(TouchTargetTokens.IconXs)
+                            )
+                            Text(
+                                text = deadline.dueLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                    if (deadline.inTimeline) XPeachStatusBadge("已入时间流")
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReviewTaskCard(tasks: List<CourseReviewTaskUi>) {
-    XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("手动复习计划", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    XPeachCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("course_space_review_plan_card")
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MenuBook,
+                        contentDescription = null,
+                        tint = XPeachTheme.readablePrimary,
+                        modifier = Modifier.size(TouchTargetTokens.IconRegular)
+                    )
+                    Text(
+                        text = stringResource(R.string.cis_knowledge_space_review_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
+                ProvenanceBadge(
+                    kind = ProvenanceBadgeKind.USER_REPORTED,
+                    compact = true
+                )
+            }
+            Text(
+                text = stringResource(R.string.cis_knowledge_space_review_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
             tasks.forEach { task ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(task.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(task.dueLabel + " · " + task.estimatedLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                XPeachWell(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = XPeachTheme.elevatedWellColor
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                        ) {
+                            Text(
+                                text = task.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                            XPeachStatusBadge(
+                                text = task.stateLabel,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Lg),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CalendarToday,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(TouchTargetTokens.IconXs)
+                                )
+                                Text(
+                                    text = task.dueLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(TouchTargetTokens.IconXs)
+                                )
+                                Text(
+                                    text = task.estimatedLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
-                    XPeachStatusBadge(task.stateLabel)
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MaterialListBlock(state: CourseSpaceUiState, onAction: (CourseSpaceUiAction) -> Unit) {
+private fun MaterialListBlock(
+    state: CourseSpaceUiState,
+    onAction: (CourseSpaceUiAction) -> Unit
+) {
+    XPeachSectionHeader(
+        title = stringResource(R.string.cis_knowledge_space_materials_title),
+        subtitle = stringResource(R.string.cis_knowledge_space_materials_subtitle)
+    )
     if (state.materials.isEmpty()) {
-        XPeachEmptyState(title = "当前教学周没有资料", subtitle = "切换教学周或导入新资料。")
+        CampusStateView(
+            state = CampusViewState.Empty(
+                title = stringResource(R.string.cis_knowledge_space_materials_empty_title),
+                description = stringResource(R.string.cis_knowledge_space_materials_empty_desc)
+            ),
+            compact = true,
+            modifier = Modifier.fillMaxWidth()
+        )
         return
     }
     state.materials.forEach { material ->
@@ -246,36 +438,61 @@ private fun MaterialListBlock(state: CourseSpaceUiState, onAction: (CourseSpaceU
             modifier = Modifier.fillMaxWidth(),
             onClick = { onAction(CourseSpaceUiAction.MaterialOpened(material.id)) }
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                ) {
                     Text(
-                        material.title,
-                        modifier = Modifier.weight(1f),
+                        text = material.title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.CenterVertically)
                     )
-                    XPeachStatusBadge(material.kindLabel)
+                    XPeachStatusBadge(
+                        text = material.kindLabel,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = XPeachTheme.readablePrimary
+                    )
                 }
                 Text(
-                    "第 " + material.teachingWeek + " 周 · " + material.fileLabel + " · " + material.updatedLabel,
+                    text = "第 ${material.teachingWeek} 周 · ${material.fileLabel} · ${material.updatedLabel}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                XPeachStatusBadge(
-                    text = material.extractionLabel,
-                    containerColor = if (material.extractionNeedsConfirmation) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer
+                ProvenanceBadge(
+                    kind = if (material.extractionNeedsConfirmation) {
+                        ProvenanceBadgeKind.UNVERIFIED
+                    } else {
+                        ProvenanceBadgeKind.USER_REPORTED
+                    },
+                    compact = true,
+                    customLabel = material.extractionLabel
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SearchResultsBlock(state: CourseSpaceUiState, onAction: (CourseSpaceUiAction) -> Unit) {
+private fun SearchResultsBlock(
+    state: CourseSpaceUiState,
+    onAction: (CourseSpaceUiAction) -> Unit
+) {
+    XPeachSectionHeader(title = stringResource(R.string.cis_knowledge_space_search_title))
     if (state.searchHits.isEmpty()) {
-        XPeachEmptyState(title = "没有命中", subtitle = "可尝试课程名、章节名或 PDF/照片中的连续中文词。")
+        CampusStateView(
+            state = CampusViewState.Empty(
+                title = stringResource(R.string.cis_knowledge_space_search_empty_title),
+                description = stringResource(R.string.cis_knowledge_space_search_empty_desc)
+            ),
+            compact = true,
+            modifier = Modifier.fillMaxWidth()
+        )
         return
     }
     state.searchHits.forEach { hit ->
@@ -283,14 +500,46 @@ private fun SearchResultsBlock(state: CourseSpaceUiState, onAction: (CourseSpace
             modifier = Modifier.fillMaxWidth(),
             onClick = { onAction(CourseSpaceUiAction.MaterialOpened(hit.materialId)) }
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(hit.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    XPeachStatusBadge(hit.locationLabel)
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                ) {
+                    Text(
+                        text = hit.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                    XPeachStatusBadge(
+                        text = hit.locationLabel,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    ProvenanceBadge(
+                        kind = if (hit.needsConfirmation) {
+                            ProvenanceBadgeKind.UNVERIFIED
+                        } else {
+                            ProvenanceBadgeKind.USER_REPORTED
+                        },
+                        compact = true
+                    )
                 }
-                Text(hit.snippet, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = hit.snippet,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
                 if (hit.needsConfirmation) {
-                    Text("抽取结果待确认：打开原文核对后再作为事实使用", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                    Text(
+                        text = stringResource(R.string.cis_knowledge_space_hit_needs_confirm),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = XPeachTheme.onWarnContainer
+                    )
                 }
             }
         }
@@ -300,9 +549,9 @@ private fun SearchResultsBlock(state: CourseSpaceUiState, onAction: (CourseSpace
 @Composable
 private fun StorageTruthBlock() {
     Text(
-        "存储说明：本骨架使用既有 Vault blob/FTS/时间流表；Room v16 结构化 course_materials/review_tasks 待 v13–v15 按序合入后迁移。个人资料擦除会覆盖当前 Vault 数据。",
+        text = stringResource(R.string.cis_knowledge_space_storage_truth),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(bottom = 12.dp)
+        modifier = Modifier.padding(bottom = SpacingTokens.Lg)
     )
 }

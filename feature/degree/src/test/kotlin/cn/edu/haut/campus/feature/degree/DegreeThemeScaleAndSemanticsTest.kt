@@ -1,0 +1,194 @@
+package cn.edu.haut.campus.feature.degree
+
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.model.CourseSource
+import cn.edu.haut.campus.feature.degree.preview.DegreePreviewFixtures
+import cn.edu.haut.campus.feature.degree.state.DegreeUiAction
+import cn.edu.haut.campus.feature.degree.state.DegreeUiState
+import cn.edu.haut.campus.feature.degree.ui.DegreeScreen
+import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = RobolectricDeviceQualifiers.Pixel5)
+class DegreeThemeScaleAndSemanticsTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun derivedReportShowsProvenanceBadgePlanningReferenceAndBasisInteraction() {
+        val actions = mutableListOf<DegreeUiAction>()
+        val base = DegreePreviewFixtures.readyDerived()
+        val enrichedReport = requireNotNull(base.report).copy(
+            trace = requireNotNull(base.report).trace.mapIndexed { idx, step ->
+                if (idx == 0) step.copy(gradeSource = CourseSource.MANUAL) else step
+            }
+        )
+        val state = base.copy(report = enrichedReport, expandedGroupIds = setOf("basic"))
+
+        composeRule.setContent {
+            CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+                DegreeScreen(state = state, onAction = { actions += it }, onBack = {})
+            }
+        }
+
+        composeRule.onNodeWithText("个人规划参考").assertIsDisplayed()
+        composeRule.onNodeWithText("本地推导").assertIsDisplayed()
+        composeRule.onNodeWithTag("degree_summary_provenance_badge")
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+
+        // 核验成绩来源不会裸显英文枚举名
+        composeRule.onNodeWithText("MANUAL", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("来源 手动录入", substring = true).assertExists()
+
+        // 核验总览核算依据弹窗
+        composeRule.onNodeWithTag("degree_view_summary_basis_button")
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        composeRule.onNode(isDialog()).assertIsDisplayed()
+        composeRule.onNodeWithText("毕业进度核算依据").assertIsDisplayed()
+        composeRule.onNodeWithText("关闭").performClick()
+        composeRule.onNode(isDialog()).assertDoesNotExist()
+
+        // 核验要求组查看/收起依据热区与动作
+        composeRule.onNodeWithTag("degree_group_basis_toggle_basic")
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        assertEquals(listOf(DegreeUiAction.ToggleGroupTrace("basic")), actions)
+    }
+
+    @Test
+    fun estimatedUnconfirmedReportShowsEstimatedAndUnverifiedBadges() {
+        composeRule.setContent {
+            CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+                DegreeScreen(
+                    state = DegreePreviewFixtures.readyEstimatedUnconfirmed(),
+                    onAction = {},
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("估算参考", substring = true).assertExists()
+        composeRule.onNodeWithText("未经核验").assertIsDisplayed()
+        composeRule.onNodeWithText("确认方案适用于本人")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun largeFontScaleRendersSummaryAndBasisActionsCleanly() {
+        composeRule.setContent {
+            CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+                DegreeScreen(state = DegreePreviewFixtures.readyDerived(), onAction = {}, onBack = {})
+            }
+        }
+
+        composeRule.onNodeWithText("毕业进度").assertIsDisplayed()
+        composeRule.onNodeWithText("个人规划参考").assertIsDisplayed()
+        composeRule.onNodeWithTag("degree_view_summary_basis_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+    }
+
+    // --- 阶段 N 补全 10 态矩阵（通过 stateOverride，不改 DegreeUiState） ---
+
+    @Test fun stageNPartialGolden() = captureOverride("partial", DegreePreviewFixtures.readyWithUnclassified())
+    @Test fun stageNStaleGolden() = captureOverride("stale")
+    @Test fun stageNErrorRetryableGolden() = captureOverride("error_retryable")
+    @Test fun stageNErrorTerminalGolden() = captureOverride("error_terminal")
+    @Test fun stageNNeedsPermissionGolden() = captureOverride("needs_permission")
+    @Test fun stageNNeedsLoginGolden() = captureOverride("needs_login")
+    @Test fun stageNOfflineGolden() = captureOverride("offline")
+    @Test fun stageNUnsupportedGolden() = captureOverride("unsupported")
+
+    // --- 阶段 N 深色 / 200% / 依据弹窗黄金基线 ---
+
+    @Test
+    fun readyDerivedDarkGolden() = captureState(
+        state = DegreePreviewFixtures.readyDerived(),
+        darkTheme = true,
+        fontScale = 1f
+    )
+
+    @Test
+    fun readyDerivedLargeFontGolden() = captureState(
+        state = DegreePreviewFixtures.readyDerived(),
+        darkTheme = false,
+        fontScale = 2f
+    )
+
+    @Test
+    fun readyEstimatedDarkGolden() = captureState(
+        state = DegreePreviewFixtures.readyEstimatedUnconfirmed(),
+        darkTheme = true,
+        fontScale = 1f
+    )
+
+    @Test
+    fun summaryBasisDialogLightGolden() = captureBasisDialog(darkTheme = false)
+
+    @Test
+    fun summaryBasisDialogDarkGolden() = captureBasisDialog(darkTheme = true)
+
+    private fun captureOverride(
+        key: String,
+        baseState: DegreeUiState = DegreePreviewFixtures.readyDerived()
+    ) {
+        val overrideState: CampusViewState = DegreePreviewFixtures.stageNViewStates.getValue(key)
+        captureRoboImage {
+            CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+                DegreeScreen(
+                    state = baseState,
+                    onAction = {},
+                    onBack = {},
+                    stateOverride = overrideState
+                )
+            }
+        }
+    }
+
+    private fun captureState(
+        state: DegreeUiState,
+        darkTheme: Boolean,
+        fontScale: Float
+    ) {
+        captureRoboImage {
+            CampusPreviewHarness(darkTheme = darkTheme, fontScale = fontScale, reduceMotion = true) {
+                DegreeScreen(state = state, onAction = {}, onBack = {})
+            }
+        }
+    }
+
+    private fun captureBasisDialog(darkTheme: Boolean) {
+        composeRule.setContent {
+            CampusPreviewHarness(darkTheme = darkTheme, reduceMotion = true) {
+                DegreeScreen(state = DegreePreviewFixtures.readyDerived(), onAction = {}, onBack = {})
+            }
+        }
+        composeRule.onNodeWithTag("degree_view_summary_basis_button").performClick()
+        composeRule.onNode(isDialog()).captureRoboImage()
+    }
+}

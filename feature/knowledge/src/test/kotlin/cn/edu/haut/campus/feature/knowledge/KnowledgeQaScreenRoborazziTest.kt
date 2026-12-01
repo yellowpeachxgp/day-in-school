@@ -7,7 +7,6 @@ import android.graphics.Paint
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -22,8 +21,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.knowledge.preview.KnowledgeQaPreviewFixtures
-import cn.edu.haut.campus.feature.knowledge.preview.KnowledgeQaPreviewTheme
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaStatus
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiAction
 import cn.edu.haut.campus.feature.knowledge.ui.ExtractionReviewDialog
@@ -211,10 +210,8 @@ class KnowledgeQaScreenRoborazziTest {
 
     private fun show(content: @Composable () -> Unit) {
         composeRule.setContent {
-            KnowledgeQaPreviewTheme {
-                Surface {
-                    Box(Modifier.fillMaxWidth().padding(12.dp)) { content() }
-                }
+            CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+                Box(Modifier.fillMaxWidth().padding(12.dp)) { content() }
             }
         }
     }

@@ -2,19 +2,28 @@ package cn.edu.haut.campus.feature.knowledge.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.components.XPeachAlertDialog
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.feature.knowledge.R
 import java.text.NumberFormat
 
 @Composable
@@ -29,33 +38,55 @@ internal fun CourseMaterialImportDialog(
     val name = courseName.trim()
     val week = weekText.toIntOrNull()?.takeIf { it in 1..60 }
     val photoLimit = remember(maxPhotoPixels) { NumberFormat.getIntegerInstance().format(maxPhotoPixels) }
-    AlertDialog(
+
+    XPeachAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("导入课程资料") },
+        title = {
+            Text(
+                text = stringResource(R.string.cis_knowledge_import_dialog_title),
+                modifier = Modifier.semantics { heading() }
+            )
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("选择一份不超过 16 MiB 的 PDF、照片或 UTF-8 文本。照片最多 $photoLimit 像素。")
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+            ) {
+                Text(
+                    text = stringResource(R.string.cis_knowledge_import_dialog_desc, photoLimit),
+                    style = MaterialTheme.typography.bodySmall
+                )
                 OutlinedTextField(
                     value = courseName,
                     onValueChange = { courseName = it.take(256) },
-                    label = { Text("课程名称") },
-                    singleLine = true
+                    label = { Text(stringResource(R.string.cis_knowledge_import_course_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = weekText,
                     onValueChange = { weekText = it.take(2) },
-                    label = { Text("教学周（1–60）") },
+                    label = { Text(stringResource(R.string.cis_knowledge_import_week_label)) },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
-            Button(
+            CampusPrimaryButton(
+                label = stringResource(R.string.cis_knowledge_import_choose_file),
                 enabled = name.isNotBlank() && name.none(Char::isISOControl) && week != null,
                 onClick = { week?.let { onChooseFile(name, it) } }
-            ) { Text("选择文件") }
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+        dismissButton = {
+            CampusTextButton(
+                label = stringResource(R.string.cis_knowledge_import_cancel),
+                onClick = onDismiss
+            )
+        }
     )
 }
