@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.inbox
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import cn.edu.haut.campus.core.inbox.ApplyPreviewField
 import cn.edu.haut.campus.core.inbox.InboxProposalStatus
 import cn.edu.haut.campus.core.inbox.android.InboxConfirmation
 import cn.edu.haut.campus.core.inbox.android.InboxIngestOutcome
@@ -307,40 +308,15 @@ class InboxViewModel(
         }
     }
 
-    private suspend fun toUiModel(view: InboxProposalView, editValues: Map<String, String>): InboxProposalUiModel {
-        val pending = view.status == InboxProposalStatus.PENDING
-        var issue: String? = null
-        val confirmation = if (pending) try {
-            runtime.applier.previewForProposal(view, editValues)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: IllegalArgumentException) {
-            issue = error.message ?: "请核对修正内容"
-            null
-        } catch (_: Exception) {
-            issue = "预览已变化，请重新打开候选"
-            null
-        } else null
-        val preview = confirmation?.preview
-        val fields = preview?.fields ?: if (pending && editValues.isNotEmpty()) {
-            mutableState.value.detail?.proposals?.firstOrNull { it.proposalId == view.entity.id }
-                ?.fields?.map { it.copy(after = "（待修正）") }.orEmpty()
-        } else {
-            emptyList()
-        }
-        return InboxProposalUiModel(
-            proposalId = view.entity.id,
-            kindLabel = preview?.kindLabel ?: kindLabelOf(view),
-            title = preview?.title ?: titleOf(view),
-            statusName = view.status.name,
-            fields = fields,
-            warnings = preview?.warnings.orEmpty(),
-            blockingIssues = preview?.blockingIssues ?: listOfNotNull(issue),
-            duplicateNotice = preview?.duplicateAppliedRefs?.isNotEmpty() == true,
+    private suspend fun toUiModel(view: InboxProposalView, editValues: Map<String, String>): InboxProposalUiModel =
+        toInboxProposalUiModel(
+            view = view,
             editValues = editValues,
-            confirmation = confirmation
+            previousFields = mutableState.value.detail?.proposals
+                ?.firstOrNull { it.proposalId == view.entity.id }
+                ?.fields,
+            previewForProposal = runtime.applier::previewForProposal
         )
-    }
 
     private fun updateReferenceDateEdit(text: String) {
         mutableState.update { state ->
@@ -500,20 +476,6 @@ class InboxViewModel(
         else -> mime
     }
 
-    private fun kindLabelOf(view: InboxProposalView): String = when (view.action) {
-        is cn.edu.haut.campus.core.inbox.ProposedAction.CreateEvent -> "新建日程"
-        is cn.edu.haut.campus.core.inbox.ProposedAction.CreateTask -> "新建待办"
-        is cn.edu.haut.campus.core.inbox.ProposedAction.ModifyCourseOccurrence -> "改课"
-        is cn.edu.haut.campus.core.inbox.ProposedAction.UpdateExisting -> "更新已有事项"
-    }
-
-    private fun titleOf(view: InboxProposalView): String = when (val action = view.action) {
-        is cn.edu.haut.campus.core.inbox.ProposedAction.CreateEvent -> action.draft.title
-        is cn.edu.haut.campus.core.inbox.ProposedAction.CreateTask -> action.title
-        is cn.edu.haut.campus.core.inbox.ProposedAction.ModifyCourseOccurrence -> action.courseRef.id + " " + action.date
-        is cn.edu.haut.campus.core.inbox.ProposedAction.UpdateExisting -> "更新 " + action.target.id
-    }
-
     companion object {
         private val unavailableState = InboxUiState(
             loading = false,
@@ -530,4 +492,59 @@ class InboxViewModel(
             }
         }
     }
+}
+
+/** 将已解码候选视图与预览映射为只读 UI 模型，完整透传原文 sourceSpans。 */
+internal suspend fun toInboxProposalUiModel(
+    view: InboxProposalView,
+    editValues: Map<String, String>,
+    previousFields: List<ApplyPreviewField>? = null,
+    previewForProposal: suspend (InboxProposalView, Map<String, String>) -> InboxConfirmation?
+): InboxProposalUiModel {
+    val pending = view.status == InboxProposalStatus.PENDING
+    var issue: String? = null
+    val confirmation = if (pending) try {
+        previewForProposal(view, editValues)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: IllegalArgumentException) {
+        issue = error.message ?: "请核对修正内容"
+        null
+    } catch (_: Exception) {
+        issue = "预览已变化，请重新打开候选"
+        null
+    } else null
+    val preview = confirmation?.preview
+    val fields = preview?.fields ?: if (pending && editValues.isNotEmpty()) {
+        previousFields?.map { it.copy(after = "（待修正）") }.orEmpty()
+    } else {
+        emptyList()
+    }
+    return InboxProposalUiModel(
+        proposalId = view.entity.id,
+        kindLabel = preview?.kindLabel ?: proposalKindLabel(view),
+        title = preview?.title ?: proposalTitle(view),
+        statusName = view.status.name,
+        fields = fields,
+        warnings = preview?.warnings.orEmpty(),
+        blockingIssues = preview?.blockingIssues ?: listOfNotNull(issue),
+        duplicateNotice = preview?.duplicateAppliedRefs?.isNotEmpty() == true,
+        editValues = editValues,
+        confirmation = confirmation,
+        sourceSpans = view.sourceSpans
+    )
+}
+
+private fun proposalKindLabel(view: InboxProposalView): String = when (view.action) {
+    is cn.edu.haut.campus.core.inbox.ProposedAction.CreateEvent -> "新建日程"
+    is cn.edu.haut.campus.core.inbox.ProposedAction.CreateTask -> "新建待办"
+    is cn.edu.haut.campus.core.inbox.ProposedAction.ModifyCourseOccurrence -> "改课"
+    is cn.edu.haut.campus.core.inbox.ProposedAction.UpdateExisting -> "更新已有事项"
+}
+
+private fun proposalTitle(view: InboxProposalView): String = when (val action = view.action) {
+    is cn.edu.haut.campus.core.inbox.ProposedAction.CreateEvent -> action.draft.title
+    is cn.edu.haut.campus.core.inbox.ProposedAction.CreateTask -> action.title
+    is cn.edu.haut.campus.core.inbox.ProposedAction.ModifyCourseOccurrence -> action.courseRef.id + " " + action.date
+    is cn.edu.haut.campus.core.inbox.ProposedAction.UpdateExisting -> "更新 " + action.target.id
 }

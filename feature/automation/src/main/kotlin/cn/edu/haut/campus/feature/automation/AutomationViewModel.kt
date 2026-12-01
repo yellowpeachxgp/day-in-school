@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import cn.edu.haut.campus.core.automation.AutomationRule
+import cn.edu.haut.campus.core.automation.AutomationRun
 import cn.edu.haut.campus.core.automation.BuiltinAutomationTemplates
 import cn.edu.haut.campus.core.automation.BuiltinAutomationTypes
 import cn.edu.haut.campus.core.automation.TriggerSpec
 import cn.edu.haut.campus.core.automation.android.AutomationRuntime
+import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.feature.automation.state.AutomationEditorDraft
 import cn.edu.haut.campus.feature.automation.state.AutomationScreenMode
 import cn.edu.haut.campus.feature.automation.state.AutomationScreenStatus
@@ -18,6 +20,7 @@ import cn.edu.haut.campus.feature.automation.state.AutomationUiState
 import cn.edu.haut.campus.feature.automation.state.AutomationTriggerChoice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,10 +29,44 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** 自动化骨架 UI 状态 holder；只调用当前账号已绑定的 AutomationRuntime，不跨 Profile 读取。 */
-class AutomationViewModel(
+/** 供 AutomationViewModel 调用当前账号 AutomationRuntime 的包内适配边界，便于纯 JVM 单测。 */
+internal interface AutomationRuntimeGateway {
+    val scope: SchoolAccountScope
+    fun observeRules(): Flow<List<AutomationRule>>
+    suspend fun upsertRule(rule: AutomationRule)
+    suspend fun deleteRule(ruleId: String)
+    suspend fun setRuleEnabled(ruleId: String, enabled: Boolean)
+    suspend fun dryRun(rule: AutomationRule): AutomationRun
+    fun observeRuns(ruleId: String): Flow<List<AutomationRun>>
+}
+
+private class AndroidAutomationRuntimeGateway(
     private val runtime: AutomationRuntime
+) : AutomationRuntimeGateway {
+    override val scope: SchoolAccountScope get() = runtime.scope
+    override fun observeRules(): Flow<List<AutomationRule>> = runtime.observeRules()
+    override suspend fun upsertRule(rule: AutomationRule) {
+        runtime.upsertRule(rule)
+    }
+
+    override suspend fun deleteRule(ruleId: String) {
+        runtime.deleteRule(ruleId)
+    }
+
+    override suspend fun setRuleEnabled(ruleId: String, enabled: Boolean) {
+        runtime.setRuleEnabled(ruleId, enabled)
+    }
+
+    override suspend fun dryRun(rule: AutomationRule): AutomationRun = runtime.dryRun(rule)
+    override fun observeRuns(ruleId: String): Flow<List<AutomationRun>> = runtime.engine.runs(ruleId)
+}
+
+/** 自动化骨架 UI 状态 holder；只调用当前账号已绑定的 AutomationRuntime，不跨 Profile 读取。 */
+class AutomationViewModel internal constructor(
+    private val runtime: AutomationRuntimeGateway
 ) : ViewModel() {
+    constructor(runtime: AutomationRuntime) : this(AndroidAutomationRuntimeGateway(runtime))
+
     private val mutableState = MutableStateFlow(
         AutomationUiState(templates = BuiltinAutomationTemplates.all.map(::toUiItem))
     )
@@ -37,6 +74,8 @@ class AutomationViewModel(
     private val mutableEffects = MutableSharedFlow<AutomationUiEffect>(extraBufferCapacity = 16)
     val effects = mutableEffects.asSharedFlow()
     private var runsJob: Job? = null
+    private var dryRunJob: Job? = null
+    private var dryRunRevision: Long = 0L
 
     init {
         viewModelScope.launch {
@@ -61,6 +100,7 @@ class AutomationViewModel(
             AutomationUiAction.NewRule -> openNewEditor()
             AutomationUiAction.SaveDraft -> saveDraft()
             AutomationUiAction.DryRunDraft -> dryRunDraft()
+            AutomationUiAction.ClearDryRun -> clearDryRun()
             AutomationUiAction.ClearMessage -> clearMessage()
             AutomationUiAction.Retry -> retry()
             is AutomationUiAction.UseTemplate -> useTemplate(action.templateId)
@@ -76,12 +116,20 @@ class AutomationViewModel(
         viewModelScope.launch { mutableEffects.emit(effect) }
     }
 
+    private fun cancelPendingDryRun() {
+        dryRunRevision += 1L
+        dryRunJob?.cancel()
+        dryRunJob = null
+    }
+
     private fun openNewEditor() {
+        cancelPendingDryRun()
         mutableState.update {
             it.copy(
                 mode = AutomationScreenMode.EDITOR,
                 draft = AutomationEditorDraft(),
                 selectedRuleId = null,
+                latestDryRun = null,
                 message = "新规则默认关闭；保存后仍需显式启用",
                 error = null
             )
@@ -94,6 +142,7 @@ class AutomationViewModel(
             mutableState.update { it.copy(error = "模板不存在或已下线") }
             return
         }
+        cancelPendingDryRun()
         val rule = template.instantiate(runtime.scope)
         mutableState.update { state ->
             val alreadyExists = state.rules.any { it.id == rule.id }
@@ -101,6 +150,7 @@ class AutomationViewModel(
                 mode = AutomationScreenMode.EDITOR,
                 draft = draftFromRule(rule),
                 selectedRuleId = null,
+                latestDryRun = null,
                 message = if (alreadyExists) {
                     "模板已载入；同模板规则已存在，保存会覆盖该规则。规则仍默认关闭"
                 } else {
@@ -112,11 +162,13 @@ class AutomationViewModel(
     }
 
     private fun openEditor(rule: AutomationRule) {
+        cancelPendingDryRun()
         mutableState.update {
             it.copy(
                 mode = AutomationScreenMode.EDITOR,
                 draft = draftFromRule(rule),
                 selectedRuleId = rule.id,
+                latestDryRun = null,
                 message = "编辑现有规则；高级 JSON 配置会保留，不能编辑的部分不会静默丢弃",
                 error = null
             )
@@ -124,12 +176,27 @@ class AutomationViewModel(
     }
 
     private fun updateDraft(transform: (AutomationEditorDraft) -> AutomationEditorDraft) {
-        mutableState.update { it.copy(draft = transform(it.draft).copy(error = null), error = null) }
+        cancelPendingDryRun()
+        mutableState.update {
+            it.copy(
+                draft = transform(it.draft).copy(error = null),
+                latestDryRun = null,
+                error = null
+            )
+        }
     }
 
     private fun backToList() {
         runsJob?.cancel()
-        mutableState.update { it.copy(mode = AutomationScreenMode.LIST, message = null, error = null) }
+        cancelPendingDryRun()
+        mutableState.update {
+            it.copy(
+                mode = AutomationScreenMode.LIST,
+                latestDryRun = null,
+                message = null,
+                error = null
+            )
+        }
     }
 
     private fun retry() {
@@ -148,9 +215,17 @@ class AutomationViewModel(
         val draft = mutableState.value.draft
         val validation = draft.validate()
         if (validation != null) {
-            mutableState.update { it.copy(draft = draft.copy(error = validation), error = validation) }
+            cancelPendingDryRun()
+            mutableState.update {
+                it.copy(
+                    draft = draft.copy(error = validation),
+                    latestDryRun = null,
+                    error = validation
+                )
+            }
             return
         }
+        cancelPendingDryRun()
         viewModelScope.launch {
             try {
                 val rule = draft.toRule(runtime.scope)
@@ -159,6 +234,7 @@ class AutomationViewModel(
                     it.copy(
                         mode = AutomationScreenMode.LIST,
                         selectedRuleId = rule.id,
+                        latestDryRun = null,
                         message = if (rule.enabled) "规则已保存并重新调度" else "规则已保存；当前仍为暂停状态",
                         error = null
                     )
@@ -174,23 +250,46 @@ class AutomationViewModel(
         val draft = mutableState.value.draft
         val validation = draft.validate()
         if (validation != null) {
-            mutableState.update { it.copy(draft = draft.copy(error = validation), error = validation) }
+            cancelPendingDryRun()
+            mutableState.update {
+                it.copy(
+                    draft = draft.copy(error = validation),
+                    latestDryRun = null,
+                    error = validation
+                )
+            }
             return
         }
-        viewModelScope.launch {
+        cancelPendingDryRun()
+        val revision = dryRunRevision
+        mutableState.update { it.copy(latestDryRun = null) }
+        dryRunJob = viewModelScope.launch {
             try {
                 val run = runtime.dryRun(draft.toRule(runtime.scope))
+                if (revision != dryRunRevision) return@launch
                 mutableState.update {
                     it.copy(
+                        latestDryRun = run,
                         message = "试运行：" + run.status + (run.statusReason?.let { reason -> " · $reason" } ?: ""),
                         error = null
                     )
                 }
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
-                mutableState.update { it.copy(error = "试运行失败：" + (error.message ?: error::class.simpleName)) }
+                if (revision != dryRunRevision) return@launch
+                mutableState.update {
+                    it.copy(
+                        latestDryRun = null,
+                        error = "试运行失败：" + (error.message ?: error::class.simpleName)
+                    )
+                }
             }
         }
+    }
+
+    private fun clearDryRun() {
+        cancelPendingDryRun()
+        mutableState.update { it.copy(latestDryRun = null) }
     }
 
     private fun setEnabled(rule: AutomationRule, enabled: Boolean) {
@@ -211,7 +310,13 @@ class AutomationViewModel(
         viewModelScope.launch {
             runCatching { runtime.deleteRule(rule.id) }
                 .onSuccess {
-                    mutableState.update { it.copy(message = "规则与本地运行记录已删除", error = null) }
+                    mutableState.update { state ->
+                        state.copy(
+                            latestDryRun = state.latestDryRun?.takeUnless { it.ruleId == rule.id },
+                            message = "规则与本地运行记录已删除",
+                            error = null
+                        )
+                    }
                 }
                 .onFailure { error ->
                     mutableState.update { it.copy(error = "删除失败：" + error.message) }
@@ -221,9 +326,17 @@ class AutomationViewModel(
 
     private fun openRuns(rule: AutomationRule) {
         runsJob?.cancel()
-        mutableState.update { it.copy(mode = AutomationScreenMode.RUNS, selectedRuleId = rule.id, runs = emptyList()) }
+        cancelPendingDryRun()
+        mutableState.update {
+            it.copy(
+                mode = AutomationScreenMode.RUNS,
+                selectedRuleId = rule.id,
+                runs = emptyList(),
+                latestDryRun = null
+            )
+        }
         runsJob = viewModelScope.launch {
-            runtime.engine.runs(rule.id).collect { runs ->
+            runtime.observeRuns(rule.id).collect { runs ->
                 mutableState.update { it.copy(runs = runs) }
             }
         }
