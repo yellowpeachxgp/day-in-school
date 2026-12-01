@@ -128,22 +128,25 @@ internal fun ImporterPreviewAndConfirmCard(
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-            itemVerticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
         ) {
             Text(
                 text = stringResource(R.string.importer_card_diff_preview),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() }
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .semantics { heading() }
             )
             ProvenanceBadge(
                 kind = provenanceKind,
                 compact = true,
                 customLabel = provenanceLabel,
                 detailHint = provenanceDetail,
-                modifier = Modifier.testTag("importer_diff_provenance_badge")
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .testTag("importer_diff_provenance_badge")
             )
         }
 
@@ -300,19 +303,20 @@ internal fun ImporterAuditHistoryCard(
                     .fillMaxWidth()
                     .semantics(mergeDescendants = true) {},
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 ProvenanceBadge(
                     kind = audit.importSource.toProvenanceBadgeKind(),
                     compact = true,
                     customLabel = stringResource(audit.importSource.toProvenanceShortLabelRes()),
-                    detailHint = stringResource(audit.importSource.toProvenanceDetailRes())
+                    detailHint = stringResource(audit.importSource.toProvenanceDetailRes()),
+                    modifier = Modifier.align(Alignment.CenterVertically)
                 )
                 Text(
                     text = summaryText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterVertically)
                 )
             }
         }

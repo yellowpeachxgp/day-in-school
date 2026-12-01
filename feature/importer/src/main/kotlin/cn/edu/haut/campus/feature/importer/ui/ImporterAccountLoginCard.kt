@@ -211,8 +211,7 @@ internal fun ImporterAccountLoginCard(
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Regular),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-            itemVerticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
         ) {
             CampusPrimaryButton(
                 label = stringResource(
@@ -238,6 +237,7 @@ internal fun ImporterAccountLoginCard(
             if (snapshot.isSyncing) {
                 Row(
                     modifier = Modifier
+                        .align(Alignment.CenterVertically)
                         .testTag("importer_syncing_indicator")
                         .semantics(mergeDescendants = true) {
                             liveRegion = LiveRegionMode.Polite

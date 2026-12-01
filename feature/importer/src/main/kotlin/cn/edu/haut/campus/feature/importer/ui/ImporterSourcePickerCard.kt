@@ -65,22 +65,25 @@ internal fun ImporterCardHeader(
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-            itemVerticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
         ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() }
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .semantics { heading() }
             )
             ProvenanceBadge(
                 kind = provenanceKind,
                 compact = true,
                 customLabel = provenanceLabel,
                 detailHint = provenanceDetail,
-                modifier = if (badgeTestTag != null) Modifier.testTag(badgeTestTag) else Modifier
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .then(if (badgeTestTag != null) Modifier.testTag(badgeTestTag) else Modifier)
             )
         }
         if (!statusDotText.isNullOrBlank()) {
