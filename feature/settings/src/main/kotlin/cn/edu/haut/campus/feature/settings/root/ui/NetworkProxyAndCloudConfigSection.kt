@@ -1,76 +1,30 @@
 package cn.edu.haut.campus.feature.settings.root.ui
 
-import android.Manifest
-import android.content.ComponentName
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Navigation
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,86 +32,47 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import cn.edu.haut.campus.core.academic.GitHubReleaseInfo
 import cn.edu.haut.campus.core.academic.GitHubReleaseUpdater
-import cn.edu.haut.campus.core.academic.HautSessionManager
-import cn.edu.haut.campus.core.database.AppPreferencesState
-import cn.edu.haut.campus.core.database.decodeOnlineDevicesJson
-import cn.edu.haut.campus.core.database.isPendingPickup
-import cn.edu.haut.campus.core.designsystem.PresetThemePalette
-import cn.edu.haut.campus.core.designsystem.UiDesignStyle
-import cn.edu.haut.campus.core.designsystem.WallpaperThemeEngine
-import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
-import cn.edu.haut.campus.core.designsystem.XPeachIconButton
 import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
-import cn.edu.haut.campus.core.designsystem.XPeachSegmentedTabs
-import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
 import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
 import cn.edu.haut.campus.core.designsystem.XPeachSwitch
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
-import cn.edu.haut.campus.core.designsystem.XPeachTopBar
-import cn.edu.haut.campus.core.designsystem.XPeachWell
-import cn.edu.haut.campus.core.domain.ChineseLabel
-import cn.edu.haut.campus.core.domain.GpaCalculator
-import cn.edu.haut.campus.core.domain.ScheduleEngine
-import cn.edu.haut.campus.core.domain.SchoolDirectory
-import cn.edu.haut.campus.core.domain.TeachingWeekCalculator
-import cn.edu.haut.campus.core.model.CalendarOverride
-import cn.edu.haut.campus.core.model.CalendarOverrideType
-import cn.edu.haut.campus.core.model.CourseCategory
-import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
-import cn.edu.haut.campus.core.model.HomeCardModule
+import cn.edu.haut.campus.core.designsystem.components.CampusStateContainer
+import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedVisibility
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
-import cn.edu.haut.campus.core.model.OfficialGpaSnapshot
-import cn.edu.haut.campus.core.model.PeriodTime
 import cn.edu.haut.campus.core.model.PresetLocalProxyClient
 import cn.edu.haut.campus.core.model.PresetMirrorNode
 import cn.edu.haut.campus.core.model.ProxyMode
-import cn.edu.haut.campus.core.model.StudentProfile
-import cn.edu.haut.campus.core.model.SchoolProfile
-import cn.edu.haut.campus.core.model.ThemeVisualDefaults
-import cn.edu.haut.campus.core.model.todayFocusMinutes
-import cn.edu.haut.campus.core.model.totalFocusMinutes
-import cn.edu.haut.campus.core.reminder.ReminderCoordinator
-import cn.edu.haut.campus.core.reminder.ReminderPermissions
-import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
+import cn.edu.haut.campus.feature.settings.R
+import cn.edu.haut.campus.feature.settings.root.data.ui.isSecondaryLargeFontScale
+import cn.edu.haut.campus.feature.settings.root.data.ui.toSecondaryCampusViewState
+import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 import kotlinx.coroutines.launch
-import java.io.File
-import java.math.BigDecimal
-import java.time.DayOfWeek
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
-import java.util.UUID
-import kotlin.math.abs
-
-private val AUDIT_TIME_FMT = DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneId.of("Asia/Shanghai"))
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun NetworkProxyAndCloudConfigSection(
     proxyConfig: NetworkProxyConfig,
     onSaveProxyConfig: (NetworkProxyConfig) -> Unit,
-    onResetProxyConfig: () -> Unit
+    onResetProxyConfig: () -> Unit,
+    matrix: SettingsUiMatrix = SettingsUiMatrix.Content
 ) {
     val scope = rememberCoroutineScope()
+    val largeFont = isSecondaryLargeFontScale()
     var customPrefixInput by remember(proxyConfig.customReverseProxyPrefix) {
         mutableStateOf(proxyConfig.customReverseProxyPrefix)
     }
@@ -175,396 +90,569 @@ internal fun NetworkProxyAndCloudConfigSection(
     var connectivityMessage by remember { mutableStateOf<String?>(null) }
     var connectivityOk by remember { mutableStateOf<Boolean?>(null) }
 
-    XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "网络与更新线路",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "设置更新下载线路与网络代理",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            XPeachStatusDotText(
-                text = proxyConfig.statusSummaryLabel(),
-                dotColor = XPeachTheme.readablePrimary
-            )
-        }
+    val testingTemplate = stringResource(R.string.settings_sec_network_testing_detail, proxyConfig.statusSummaryLabel())
+    val viewState = matrix.toSecondaryCampusViewState(
+        loadingTitle = stringResource(R.string.settings_sec_network_loading_title),
+        offlineDescription = stringResource(R.string.settings_sec_network_offline_desc),
+        offlineHasCachedContent = true
+    )
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // 1. 代理类型横向胶囊切换
-        Text(
-            text = "代理类型",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            for (mode in ProxyMode.entries) {
-                XPeachFilterPill(
-                    label = mode.label,
-                    selected = proxyConfig.mode == mode,
-                    compact = true,
-                    onClick = {
-                        connectivityMessage = null
-                        onSaveProxyConfig(proxyConfig.copy(mode = mode))
+    CampusStateContainer(
+        state = viewState,
+        compact = true,
+        overlayContentOnPartialAndStale = true,
+        overlayContentOnOffline = true
+    ) {
+        XPeachCard(modifier = Modifier.fillMaxWidth()) {
+            if (largeFont) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_sec_network_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_sec_network_subtitle),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    XPeachStatusDotText(
+                        text = proxyConfig.statusSummaryLabel(),
+                        dotColor = XPeachTheme.readablePrimary
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = SpacingTokens.Md),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_sec_network_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_sec_network_subtitle),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                )
+                    XPeachStatusDotText(
+                        text = proxyConfig.statusSummaryLabel(),
+                        dotColor = XPeachTheme.readablePrimary
+                    )
+                }
             }
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = proxyConfig.mode.subtitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
 
-        XPeachInsetDivider(verticalPadding = 10.dp)
+            Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
-        // 2. 根据代理类型展示对应配置面板
-        when (proxyConfig.mode) {
-            ProxyMode.PRESET_MIRROR -> {
-                Text(
-                    text = "预置加速镜像线路",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (rowNodes in PresetMirrorNode.entries.chunked(2)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            for (node in rowNodes) {
-                                val selected = proxyConfig.presetMirrorKey == node.key
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (selected) XPeachTheme.readablePrimary.copy(alpha = 0.14f)
-                                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+            Text(
+                text = stringResource(R.string.settings_sec_network_proxy_type),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(SpacingTokens.Sm))
+            if (largeFont) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                ) {
+                    for (mode in ProxyMode.entries) {
+                        XPeachFilterPill(
+                            label = mode.label,
+                            selected = proxyConfig.mode == mode,
+                            compact = false,
+                            onClick = {
+                                connectivityMessage = null
+                                onSaveProxyConfig(proxyConfig.copy(mode = mode))
+                            },
+                            modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                ) {
+                    for (mode in ProxyMode.entries) {
+                        XPeachFilterPill(
+                            label = mode.label,
+                            selected = proxyConfig.mode == mode,
+                            compact = false,
+                            onClick = {
+                                connectivityMessage = null
+                                onSaveProxyConfig(proxyConfig.copy(mode = mode))
+                            },
+                            modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(SpacingTokens.Xs))
+            Text(
+                text = proxyConfig.mode.subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            XPeachInsetDivider(verticalPadding = SpacingTokens.Regular)
+
+            when (proxyConfig.mode) {
+                ProxyMode.PRESET_MIRROR -> {
+                    Text(
+                        text = stringResource(R.string.settings_sec_network_preset_mirrors),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(SpacingTokens.Sm))
+                    val columns = if (largeFont) 1 else 2
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                        for (rowNodes in PresetMirrorNode.entries.chunked(columns)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                            ) {
+                                for (node in rowNodes) {
+                                    val isSelected = proxyConfig.presetMirrorKey == node.key
+                                    val nodeShape = RoundedCornerShape(RadiusTokens.Control)
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+                                            .clip(nodeShape)
+                                            .background(
+                                                if (isSelected) XPeachTheme.readablePrimary.copy(alpha = 0.14f)
+                                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                            )
+                                            .border(
+                                                width = if (isSelected) BorderTokens.AccentRing else BorderTokens.Default,
+                                                color = if (isSelected) XPeachTheme.readablePrimary else Color.Transparent,
+                                                shape = nodeShape
+                                            )
+                                            .semantics(mergeDescendants = true) {
+                                                selected = isSelected
+                                            }
+                                            .clickable(role = Role.RadioButton) {
+                                                connectivityMessage = null
+                                                onSaveProxyConfig(proxyConfig.copy(presetMirrorKey = node.key))
+                                            }
+                                            .padding(
+                                                horizontal = SpacingTokens.Regular,
+                                                vertical = SpacingTokens.Md
+                                            ),
+                                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
+                                    ) {
+                                        Text(
+                                            text = node.label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isSelected) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                        .border(
-                                            width = if (selected) 1.5.dp else 0.6.dp,
-                                            color = if (selected) XPeachTheme.readablePrimary else Color.Transparent,
-                                            shape = RoundedCornerShape(12.dp)
+                                        Text(
+                                            text = node.prefixUrl.removePrefix("https://").trimEnd('/'),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                        .clickable {
-                                            connectivityMessage = null
-                                            onSaveProxyConfig(proxyConfig.copy(presetMirrorKey = node.key))
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = node.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (selected) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                    Text(
-                                        text = node.prefixUrl.removePrefix("https://").trimEnd('/'),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            ProxyMode.CUSTOM_REVERSE_PROXY -> {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "自定义镜像地址前缀",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
+                ProxyMode.CUSTOM_REVERSE_PROXY -> {
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                     ) {
-                        OutlinedTextField(
-                            value = customPrefixInput,
-                            onValueChange = { customPrefixInput = it },
-                            label = { Text("镜像前缀 (如 https://gh.example.com/)") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
+                        Text(
+                            text = stringResource(R.string.settings_sec_network_custom_prefix_title),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        val prefixField: @Composable (Modifier) -> Unit = { fieldMod ->
+                            OutlinedTextField(
+                                value = customPrefixInput,
+                                onValueChange = { customPrefixInput = it },
+                                label = { Text(stringResource(R.string.settings_sec_network_custom_prefix_label)) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(RadiusTokens.Control),
+                                modifier = fieldMod
+                            )
+                        }
+                        val savePrefixBtn: @Composable (Modifier) -> Unit = { btnMod ->
+                            Button(
+                                onClick = {
+                                    val normalized = NetworkProxyConfig.normalizePrefixUrl(customPrefixInput)
+                                    customPrefixInput = normalized
+                                    connectivityMessage = null
+                                    onSaveProxyConfig(proxyConfig.copy(customReverseProxyPrefix = normalized))
+                                },
+                                shape = RoundedCornerShape(RadiusTokens.Control),
+                                modifier = btnMod.heightIn(min = TouchTargetTokens.ActionButtonMinHeight)
+                            ) {
+                                Text(stringResource(R.string.settings_sec_action_save), maxLines = 2)
+                            }
+                        }
+                        if (largeFont) {
+                            prefixField(Modifier.fillMaxWidth())
+                            savePrefixBtn(Modifier.fillMaxWidth())
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                prefixField(Modifier.weight(1f))
+                                savePrefixBtn(Modifier)
+                            }
+                        }
+                    }
+                }
+
+                ProxyMode.HTTP_PROXY, ProxyMode.SOCKS_PROXY -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_sec_network_local_clients),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                        ) {
+                            for (preset in PresetLocalProxyClient.entries) {
+                                val isCurrent = proxyConfig.mode == preset.mode &&
+                                    proxyConfig.proxyHost == preset.host &&
+                                    proxyConfig.proxyPort == preset.port
+                                XPeachFilterPill(
+                                    label = preset.label,
+                                    selected = isCurrent,
+                                    compact = false,
+                                    onClick = {
+                                        hostInput = preset.host
+                                        portInput = preset.port.toString()
+                                        connectivityMessage = null
+                                        onSaveProxyConfig(
+                                            proxyConfig.copy(
+                                                mode = preset.mode,
+                                                proxyHost = preset.host,
+                                                proxyPort = preset.port
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
+                                )
+                            }
+                        }
+
+                        val hostField: @Composable (Modifier) -> Unit = { mod ->
+                            OutlinedTextField(
+                                value = hostInput,
+                                onValueChange = { hostInput = it },
+                                label = { Text(stringResource(R.string.settings_sec_network_host_label)) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(RadiusTokens.Control),
+                                modifier = mod
+                            )
+                        }
+                        val portField: @Composable (Modifier) -> Unit = { mod ->
+                            OutlinedTextField(
+                                value = portInput,
+                                onValueChange = { portInput = it.filter { ch -> ch.isDigit() } },
+                                label = { Text(stringResource(R.string.settings_sec_network_port_label)) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(RadiusTokens.Control),
+                                modifier = mod
+                            )
+                        }
+                        if (largeFont) {
+                            hostField(Modifier.fillMaxWidth())
+                            portField(Modifier.fillMaxWidth())
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                hostField(Modifier.weight(1.4f))
+                                portField(Modifier.weight(0.9f))
+                            }
+                        }
+
                         Button(
                             onClick = {
-                                val normalized = NetworkProxyConfig.normalizePrefixUrl(customPrefixInput)
-                                customPrefixInput = normalized
+                                val validPort = (portInput.toIntOrNull() ?: 7890).coerceIn(1, 65535)
+                                val cleanHost = hostInput.trim().ifBlank { "127.0.0.1" }
+                                hostInput = cleanHost
+                                portInput = validPort.toString()
                                 connectivityMessage = null
-                                onSaveProxyConfig(proxyConfig.copy(customReverseProxyPrefix = normalized))
+                                onSaveProxyConfig(
+                                    proxyConfig.copy(
+                                        proxyHost = cleanHost,
+                                        proxyPort = validPort
+                                    )
+                                )
                             },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.height(48.dp)
+                            shape = RoundedCornerShape(RadiusTokens.Control),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = TouchTargetTokens.ActionButtonMinHeight)
                         ) {
-                            Text("保存", maxLines = 1, softWrap = false)
+                            Text(stringResource(R.string.settings_sec_network_apply_proxy), maxLines = 2)
                         }
                     }
                 }
-            }
 
-            ProxyMode.HTTP_PROXY, ProxyMode.SOCKS_PROXY -> {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                ProxyMode.DIRECT -> {
                     Text(
-                        text = "常用代理客户端快捷填入",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = stringResource(R.string.settings_sec_network_direct_hint),
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        for (preset in PresetLocalProxyClient.entries) {
-                            val isCurrent = proxyConfig.mode == preset.mode &&
-                                proxyConfig.proxyHost == preset.host &&
-                                proxyConfig.proxyPort == preset.port
-                            XPeachFilterPill(
-                                label = preset.label,
-                                selected = isCurrent,
-                                compact = true,
-                                onClick = {
-                                    hostInput = preset.host
-                                    portInput = preset.port.toString()
-                                    connectivityMessage = null
-                                    onSaveProxyConfig(
-                                        proxyConfig.copy(
-                                            mode = preset.mode,
-                                            proxyHost = preset.host,
-                                            proxyPort = preset.port
-                                        )
-                                    )
-                                }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = hostInput,
-                            onValueChange = { hostInput = it },
-                            label = { Text("服务器地址") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1.4f)
-                        )
-                        OutlinedTextField(
-                            value = portInput,
-                            onValueChange = { portInput = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("端口") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(0.9f)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Button(
-                        onClick = {
-                            val validPort = (portInput.toIntOrNull() ?: 7890).coerceIn(1, 65535)
-                            val cleanHost = hostInput.trim().ifBlank { "127.0.0.1" }
-                            hostInput = cleanHost
-                            portInput = validPort.toString()
-                            connectivityMessage = null
-                            onSaveProxyConfig(
-                                proxyConfig.copy(
-                                    proxyHost = cleanHost,
-                                    proxyPort = validPort
-                                )
-                            )
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("应用代理配置", maxLines = 1, softWrap = false)
-                    }
                 }
             }
 
-            ProxyMode.DIRECT -> {
-                Text(
-                    text = "直接连接服务器，建议开启下方「自动切换备用线路」。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+            XPeachInsetDivider(verticalPadding = SpacingTokens.Md)
 
-        XPeachInsetDivider(verticalPadding = 8.dp)
-
-        // 3. 自动回退镜像开关
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("自动切换备用线路", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    text = "当前线路连接失败时自动尝试其他镜像",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            XPeachSwitch(
-                checked = proxyConfig.autoFallbackMirror,
-                onCheckedChange = { enabled ->
-                    onSaveProxyConfig(proxyConfig.copy(autoFallbackMirror = enabled))
-                }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // 4. 云服务 API 网关端点配置（支持后续云同步与自建云服务）
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("云服务地址", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    text = proxyConfig.customCloudApiBaseUrl,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            XPeachFilterPill(
-                label = if (expandCloudEndpoint) "收起" else "修改",
-                selected = expandCloudEndpoint,
-                compact = true,
-                onClick = { expandCloudEndpoint = !expandCloudEndpoint }
-            )
-        }
-
-        AnimatedVisibility(visible = expandCloudEndpoint) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
-                    value = cloudEndpointInput,
-                    onValueChange = { cloudEndpointInput = it },
-                    label = { Text("服务器地址") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = {
-                        val cleaned = cloudEndpointInput.trim().ifBlank { NetworkProxyConfig.DEFAULT_CLOUD_API_BASE_URL }
-                        cloudEndpointInput = cleaned
-                        onSaveProxyConfig(proxyConfig.copy(customCloudApiBaseUrl = cleaned))
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.height(48.dp)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = SpacingTokens.Md)
                 ) {
-                    Text("保存", maxLines = 1, softWrap = false)
+                    Text(
+                        text = stringResource(R.string.settings_sec_network_auto_fallback_title),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_sec_network_auto_fallback_desc),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                XPeachSwitch(
+                    checked = proxyConfig.autoFallbackMirror,
+                    onCheckedChange = { enabled ->
+                        onSaveProxyConfig(proxyConfig.copy(autoFallbackMirror = enabled))
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(SpacingTokens.Sm))
+
+            val cloudHeaderText: @Composable (Modifier) -> Unit = { mod ->
+                Column(modifier = mod) {
+                    Text(
+                        text = stringResource(R.string.settings_sec_network_cloud_url_title),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = proxyConfig.customCloudApiBaseUrl,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
-        }
+            val cloudToggleBtn: @Composable () -> Unit = {
+                XPeachFilterPill(
+                    label = if (expandCloudEndpoint) {
+                        stringResource(R.string.settings_sec_action_collapse)
+                    } else {
+                        stringResource(R.string.settings_sec_network_edit)
+                    },
+                    selected = expandCloudEndpoint,
+                    compact = false,
+                    onClick = { expandCloudEndpoint = !expandCloudEndpoint },
+                    modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
+                )
+            }
+            if (largeFont) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                ) {
+                    cloudHeaderText(Modifier.fillMaxWidth())
+                    cloudToggleBtn()
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    cloudHeaderText(
+                        Modifier
+                            .weight(1f)
+                            .padding(end = SpacingTokens.Md)
+                    )
+                    cloudToggleBtn()
+                }
+            }
 
-        if (connectivityMessage != null) {
-            XPeachInsetDivider(verticalPadding = 8.dp)
-            Text(
-                text = connectivityMessage.orEmpty(),
-                style = MaterialTheme.typography.labelMedium,
-                color = if (connectivityOk == true) {
-                    XPeachTheme.readablePrimary
-                } else {
-                    MaterialTheme.colorScheme.error
-                },
-                fontWeight = FontWeight.Medium
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // 5. 连通性测速与恢复默认按钮
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedButton(
-                enabled = !isTestingConnectivity,
-                onClick = {
-                    scope.launch {
-                        isTestingConnectivity = true
-                        connectivityMessage = "正在测试「${proxyConfig.statusSummaryLabel()}」连接..."
-                        connectivityOk = true
-                        val report = GitHubReleaseUpdater.testProxyConnectivity(proxyConfig)
-                        isTestingConnectivity = false
-                        connectivityOk = report.reachable
-                        connectivityMessage = report.detailMessage
+            ReducedAnimatedVisibility(visible = expandCloudEndpoint) {
+                val endpointField: @Composable (Modifier) -> Unit = { mod ->
+                    OutlinedTextField(
+                        value = cloudEndpointInput,
+                        onValueChange = { cloudEndpointInput = it },
+                        label = { Text(stringResource(R.string.settings_sec_network_host_label)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(RadiusTokens.Control),
+                        modifier = mod
+                    )
+                }
+                val saveEndpointBtn: @Composable (Modifier) -> Unit = { mod ->
+                    Button(
+                        onClick = {
+                            val cleaned = cloudEndpointInput.trim().ifBlank {
+                                NetworkProxyConfig.DEFAULT_CLOUD_API_BASE_URL
+                            }
+                            cloudEndpointInput = cleaned
+                            onSaveProxyConfig(proxyConfig.copy(customCloudApiBaseUrl = cleaned))
+                        },
+                        shape = RoundedCornerShape(RadiusTokens.Control),
+                        modifier = mod.heightIn(min = TouchTargetTokens.ActionButtonMinHeight)
+                    ) {
+                        Text(stringResource(R.string.settings_sec_action_save), maxLines = 2)
                     }
-                },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
+                }
+                if (largeFont) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = SpacingTokens.Md),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                    ) {
+                        endpointField(Modifier.fillMaxWidth())
+                        saveEndpointBtn(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = SpacingTokens.Md),
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        endpointField(Modifier.weight(1f))
+                        saveEndpointBtn(Modifier)
+                    }
+                }
+            }
+
+            if (connectivityMessage != null) {
+                XPeachInsetDivider(verticalPadding = SpacingTokens.Md)
                 Text(
-                    text = if (isTestingConnectivity) "正在测试..." else "测试连接"
+                    text = connectivityMessage.orEmpty(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (connectivityOk == true) {
+                        XPeachTheme.readablePrimary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                    fontWeight = FontWeight.Medium
                 )
             }
 
-            OutlinedButton(
-                onClick = {
-                    connectivityMessage = null
-                    onResetProxyConfig()
-                },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Text("恢复默认")
+            Spacer(modifier = Modifier.height(SpacingTokens.Regular))
+
+            val testBtn: @Composable (Modifier) -> Unit = { mod ->
+                OutlinedButton(
+                    enabled = !isTestingConnectivity,
+                    onClick = {
+                        scope.launch {
+                            isTestingConnectivity = true
+                            connectivityMessage = testingTemplate
+                            connectivityOk = true
+                            val report = GitHubReleaseUpdater.testProxyConnectivity(proxyConfig)
+                            isTestingConnectivity = false
+                            connectivityOk = report.reachable
+                            connectivityMessage = report.detailMessage
+                        }
+                    },
+                    shape = RoundedCornerShape(RadiusTokens.Control),
+                    contentPadding = PaddingValues(
+                        horizontal = SpacingTokens.Lg,
+                        vertical = SpacingTokens.Md
+                    ),
+                    modifier = mod.heightIn(min = TouchTargetTokens.ActionButtonMinHeight)
+                ) {
+                    Text(
+                        text = if (isTestingConnectivity) {
+                            stringResource(R.string.settings_sec_network_testing)
+                        } else {
+                            stringResource(R.string.settings_sec_network_test_connect)
+                        }
+                    )
+                }
+            }
+            val resetBtn: @Composable (Modifier) -> Unit = { mod ->
+                OutlinedButton(
+                    onClick = {
+                        connectivityMessage = null
+                        onResetProxyConfig()
+                    },
+                    shape = RoundedCornerShape(RadiusTokens.Control),
+                    contentPadding = PaddingValues(
+                        horizontal = SpacingTokens.Lg,
+                        vertical = SpacingTokens.Md
+                    ),
+                    modifier = mod.heightIn(min = TouchTargetTokens.ActionButtonMinHeight)
+                ) {
+                    Text(stringResource(R.string.settings_sec_action_reset_default))
+                }
+            }
+
+            if (largeFont) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                ) {
+                    testBtn(Modifier.fillMaxWidth())
+                    resetBtn(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    testBtn(Modifier.weight(1f))
+                    resetBtn(Modifier)
+                }
             }
         }
     }
 }
-

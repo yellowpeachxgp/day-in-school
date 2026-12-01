@@ -1,7 +1,21 @@
 package cn.edu.haut.campus.feature.settings.cloud.preview
 
-import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.tooling.preview.Preview
+import cn.edu.haut.campus.core.campusservices.CloudSyncSnapshotResult
+import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
+import cn.edu.haut.campus.core.database.CloudAccountBookings
+import cn.edu.haut.campus.core.database.CloudIdentityBindingEntity
+import cn.edu.haut.campus.core.database.CloudLoginScope
+import cn.edu.haut.campus.core.database.CloudUnlinkConfirmation
+import cn.edu.haut.campus.core.database.CloudUnlinkResult
+import cn.edu.haut.campus.core.database.InstalledExtensionPluginEntity
+import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.feature.settings.cloud.state.XPeachCloudUiAction
 import cn.edu.haut.campus.feature.settings.cloud.state.XPeachCloudUiState
+import cn.edu.haut.campus.feature.settings.cloud.ui.XPeachCloudAccountScreenContent
+import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
 /**
  * W0-06c 状态矩阵 fixtures。
@@ -36,4 +50,124 @@ object XPeachCloudPreviewFixtures {
         "offline" to offline,
         "unsupported" to unsupported
     )
+
+    // --- 阶段 N 增量富数据夹具（不改动原 W0-06c 符号与 matrixStates） ---
+    val sampleBinding = CloudIdentityBindingEntity(
+        profileId = "preview-profile-1",
+        cloudUserId = "preview-cloud-user-1",
+        ssoIssuer = "https://identity.campus.example",
+        ssoSubject = "student-demo-01",
+        displayName = "示例同学（合成预览）",
+        peachBalanceMicropeach = 50_000L,
+        linkedAtEpochMillis = 1_760_000_000_000L,
+        updatedAtEpochMillis = 1_760_100_000_000L
+    )
+
+    val samplePlan = LibraryBookingPlanEntity(
+        id = "preview-plan-1",
+        schoolId = "haut",
+        executionMode = "CLOUD_HOSTED",
+        targetLocalDate = "2026-12-03",
+        targetLocalTime = "08:00",
+        timezoneId = "Asia/Shanghai",
+        precheckAtEpochMillis = 1_760_000_000_000L,
+        finalCheckAtEpochMillis = 1_760_000_300_000L,
+        fireAtEpochMillis = 1_760_000_600_000L,
+        precheckStatus = "PRECHECK_OK",
+        finalCheckStatus = "FINAL_CHECK_OK",
+        fireStatus = "CONFIRMED",
+        preferredAreaName = "莲花街图书馆三楼东区",
+        preferredSeatLabel = "A-042",
+        allowAlternativeSeat = true,
+        cloudJobId = "job-preview-01",
+        externalBookingId = "bk-preview-01",
+        evidenceSha256 = null,
+        priceMicropeach = 10_000L,
+        paymentState = "PAID",
+        status = "CONFIRMED",
+        stateVersion = 1,
+        generation = 1,
+        lastDiagnosticMessage = "学校系统已确认座位预约",
+        createdAtEpochMillis = 1_760_000_000_000L,
+        updatedAtEpochMillis = 1_760_000_600_000L,
+        ownerCloudUserId = "preview-cloud-user-1"
+    )
+
+    val richBoundContent = XPeachCloudUiState(
+        matrix = SettingsUiMatrix.Content,
+        accountBookings = CloudAccountBookings(
+            profileId = "preview-profile-1",
+            profileGeneration = 1L,
+            cloudGeneration = 1L,
+            binding = sampleBinding,
+            plans = listOf(samplePlan)
+        )
+    )
+
+    val previewNoOpActions: XPeachCloudUiAction = object : XPeachCloudUiAction {
+        override val profileId: String = "preview-profile-1"
+        override fun isCurrentProfileSession(): Boolean = true
+        override suspend fun ensureDefaultReferencePluginsInstalled() = Unit
+        override suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> =
+            Result.failure(IllegalStateException("preview"))
+        override suspend fun refreshXpeachWalletBalance(): Double? = null
+        override suspend fun captureCloudLoginScope(): CloudLoginScope =
+            CloudLoginScope(profileId, 1L, 1L)
+        override suspend fun saveVerifiedXpeachCloudAccount(
+            profile: XpeachCloudAccountProfile,
+            expected: CloudLoginScope
+        ): CloudIdentityBindingEntity = sampleBinding
+        override suspend fun prepareCloudUnlink(expectedCloudUserId: String): CloudUnlinkConfirmation =
+            error("preview")
+        override suspend fun unlinkXpeachCloudAccountAndRevokeCloudPlans(
+            confirmation: CloudUnlinkConfirmation
+        ): CloudUnlinkResult = CloudUnlinkResult.COMPLETED
+        override suspend fun verifyPendingCloudUnlink(): CloudUnlinkResult = CloudUnlinkResult.COMPLETED
+        override suspend fun reconfirmAndRestoreCloudBookingPlans(): Result<CloudSyncSnapshotResult> =
+            Result.failure(IllegalStateException("preview"))
+        override suspend fun upsertExtensionPlugin(entity: InstalledExtensionPluginEntity) = Unit
+        override suspend fun removeExtensionPlugin(pluginId: String) = Unit
+    }
+}
+
+@Preview(showBackground = true, name = "云账号-已绑定浅色")
+@Composable
+private fun XPeachCloudBoundLightPreview() {
+    CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+        XPeachCloudAccountScreenContent(
+            state = XPeachCloudPreviewFixtures.richBoundContent,
+            actions = XPeachCloudPreviewFixtures.previewNoOpActions,
+            profileGeneration = 1L,
+            cloudGeneration = 1L,
+            onBack = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "云账号-已绑定深色")
+@Composable
+private fun XPeachCloudBoundDarkPreview() {
+    CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+        XPeachCloudAccountScreenContent(
+            state = XPeachCloudPreviewFixtures.richBoundContent,
+            actions = XPeachCloudPreviewFixtures.previewNoOpActions,
+            profileGeneration = 1L,
+            cloudGeneration = 1L,
+            onBack = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, fontScale = 2f, name = "云账号-200%字号")
+@Composable
+private fun XPeachCloudFont200Preview() {
+    CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+        XPeachCloudAccountScreenContent(
+            state = XPeachCloudPreviewFixtures.richBoundContent,
+            actions = XPeachCloudPreviewFixtures.previewNoOpActions,
+            profileGeneration = 1L,
+            cloudGeneration = 1L,
+            onBack = {}
+        )
+    }
 }

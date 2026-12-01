@@ -1,10 +1,12 @@
 package cn.edu.haut.campus.feature.settings
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.feature.settings.focus.preview.StudyFocusPreviewFixtures
 import cn.edu.haut.campus.feature.settings.focus.ui.StudyFocusScreenContent
 import cn.edu.haut.campus.feature.settings.root.update.preview.SettingsUpdatePreviewFixtures
@@ -18,10 +20,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * W0-06c 设置页 Roborazzi 基线 smoke。
- *
- * 完整 11 种状态矩阵由各处 PreviewFixtures 固定；基线先录制两个代表页面的
- * Loading/Content 四张稳定图，避免在纯搬移卡中引入长时间截图矩阵维护成本。
+ * 设置二级页基础 Roborazzi 黄金图回归测试（N-02e 独占维护既有 4 张基线）：
+ * 使用 N-01 [CampusPreviewHarness] 验证 StudyFocus 与 SettingsUpdate 的 Loading / Content 区分渲染。
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -58,10 +58,16 @@ class SettingsPreviewRoborazziTest {
     fun settingsUpdate_loading() {
         captureRoboImage {
             TestPreviewFrame {
-                SettingsUpdateSectionContent(
-                    state = SettingsUpdatePreviewFixtures.loading,
-                    onAction = {}
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(SpacingTokens.PageHorizontal)
+                ) {
+                    SettingsUpdateSectionContent(
+                        state = SettingsUpdatePreviewFixtures.loading,
+                        onAction = {}
+                    )
+                }
             }
         }
     }
@@ -70,10 +76,16 @@ class SettingsPreviewRoborazziTest {
     fun settingsUpdate_content() {
         captureRoboImage {
             TestPreviewFrame {
-                SettingsUpdateSectionContent(
-                    state = SettingsUpdatePreviewFixtures.content,
-                    onAction = {}
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(SpacingTokens.PageHorizontal)
+                ) {
+                    SettingsUpdateSectionContent(
+                        state = SettingsUpdatePreviewFixtures.content,
+                        onAction = {}
+                    )
+                }
             }
         }
     }
@@ -81,9 +93,11 @@ class SettingsPreviewRoborazziTest {
 
 @Composable
 private fun TestPreviewFrame(content: @Composable () -> Unit) {
-    MaterialTheme {
-        Surface(modifier = Modifier.fillMaxSize()) {
-            content()
-        }
+    CampusPreviewHarness(
+        darkTheme = false,
+        fontScale = 1f,
+        reduceMotion = true
+    ) {
+        content()
     }
 }

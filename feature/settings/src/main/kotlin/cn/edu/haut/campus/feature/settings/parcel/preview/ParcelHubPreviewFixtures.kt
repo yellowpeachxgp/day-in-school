@@ -1,7 +1,17 @@
 package cn.edu.haut.campus.feature.settings.parcel.preview
 
-import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.tooling.preview.Preview
+import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
+import cn.edu.haut.campus.core.campusservices.XiaomiApiSimpleResult
+import cn.edu.haut.campus.core.campusservices.XiaomiSyncSummary
+import cn.edu.haut.campus.core.campusservices.XiaomiTrackPoint
+import cn.edu.haut.campus.core.database.ParcelItemEntity
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.feature.settings.parcel.state.ParcelHubUiAction
 import cn.edu.haut.campus.feature.settings.parcel.state.ParcelHubUiState
+import cn.edu.haut.campus.feature.settings.parcel.ui.ParcelHubScreenContent
+import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
 /**
  * W0-06c 状态矩阵 fixtures。
@@ -36,4 +46,127 @@ object ParcelHubPreviewFixtures {
         "offline" to offline,
         "unsupported" to unsupported
     )
+
+    // --- 阶段 N 增量富数据夹具（不改动原 W0-06c 符号与 matrixStates） ---
+    val sampleReadyParcel = ParcelItemEntity(
+        id = "preview-parcel-1",
+        trackingNumber = "SF00000000101",
+        carrierCode = "SF",
+        carrierName = "顺丰速运",
+        status = "READY_FOR_PICKUP",
+        pickupCode = "12-3-4567",
+        stationName = "北苑菜鸟驿站",
+        itemTitle = "专业教材与参考书",
+        estimatedDeliveryText = "已入库北苑菜鸟驿站，请凭取件码自提",
+        sourcesJson = "[]",
+        fieldProvenanceJson = "{}",
+        checkpointsJson = "[]",
+        createdAtEpochMillis = 1_760_000_000_000L,
+        updatedAtEpochMillis = 1_760_010_000_000L
+    )
+
+    val sampleTransitParcel = ParcelItemEntity(
+        id = "preview-parcel-2",
+        trackingNumber = "JD00000000202",
+        carrierCode = "JD",
+        carrierName = "京东物流",
+        status = "IN_TRANSIT",
+        pickupCode = null,
+        stationName = null,
+        itemTitle = "实验耗材配件",
+        estimatedDeliveryText = "快件已到达郑州高新分拣中心",
+        sourcesJson = "[]",
+        fieldProvenanceJson = "{}",
+        checkpointsJson = "[]",
+        createdAtEpochMillis = 1_760_000_000_000L,
+        updatedAtEpochMillis = 1_760_020_000_000L
+    )
+
+    val richContent = ParcelHubUiState(
+        matrix = SettingsUiMatrix.Content,
+        parcels = listOf(sampleReadyParcel, sampleTransitParcel)
+    )
+
+    val previewNoOpActions: ParcelHubUiAction = object : ParcelHubUiAction {
+        override suspend fun ensureDefaultReferencePluginsInstalled() = Unit
+        override fun getXiaomiAccounts(): List<XiaomiAccountCredential> = emptyList()
+        override suspend fun markParcelPickedUp(parcelId: String) = Unit
+        override suspend fun deleteParcelById(parcelId: String) = Unit
+        override suspend fun markAllStationParcelsPickedUp(stationName: String) = Unit
+        override suspend fun upsertParcelItemFromInput(
+            trackingNumberRaw: String,
+            carrierName: String,
+            providerId: String,
+            pickupCodeInput: String?,
+            stationNameInput: String?,
+            itemTitleInput: String?,
+            rawNotificationText: String?
+        ): Result<ParcelItemEntity> = Result.success(sampleReadyParcel)
+
+        override suspend fun saveXiaomiAccountFromWebLogin(
+            token: String,
+            cUserId: String,
+            accountId: String,
+            detectedPhones: List<String>
+        ): Result<XiaomiAccountCredential> = Result.failure(IllegalStateException("preview"))
+
+        override suspend fun removeXiaomiAccount(accountIdOrId: String) = Unit
+        override suspend fun syncXiaomiExpressPackages(): Result<XiaomiSyncSummary> =
+            Result.success(XiaomiSyncSummary(0, 0, 2, 1, "预览同步完成"))
+        override suspend fun sendXiaomiPhoneVerificationCode(
+            accountIdOrId: String,
+            phone: String
+        ): Result<XiaomiApiSimpleResult> = Result.success(XiaomiApiSimpleResult(true, 0, "ok", "{}"))
+        override suspend fun verifyAndBindXiaomiPhone(
+            accountIdOrId: String,
+            phone: String,
+            verificationCode: String
+        ): Result<XiaomiAccountCredential> = Result.failure(IllegalStateException("preview"))
+        override suspend fun addXiaomiPhoneDirectly(
+            accountIdOrId: String,
+            phone: String
+        ): Result<XiaomiAccountCredential> = Result.failure(IllegalStateException("preview"))
+        override suspend fun unbindXiaomiPhone(
+            accountIdOrId: String,
+            phone: String
+        ): Result<XiaomiAccountCredential> = Result.failure(IllegalStateException("preview"))
+        override suspend fun fetchXiaomiParcelDetail(parcelId: String): Result<List<XiaomiTrackPoint>> =
+            Result.success(emptyList())
+    }
+}
+
+@Preview(showBackground = true, name = "快递聚合-浅色")
+@Composable
+private fun ParcelHubLightPreview() {
+    CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+        ParcelHubScreenContent(
+            state = ParcelHubPreviewFixtures.richContent,
+            actions = ParcelHubPreviewFixtures.previewNoOpActions,
+            onBack = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "快递聚合-深色")
+@Composable
+private fun ParcelHubDarkPreview() {
+    CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+        ParcelHubScreenContent(
+            state = ParcelHubPreviewFixtures.richContent,
+            actions = ParcelHubPreviewFixtures.previewNoOpActions,
+            onBack = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, fontScale = 2f, name = "快递聚合-200%字号")
+@Composable
+private fun ParcelHubFont200Preview() {
+    CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+        ParcelHubScreenContent(
+            state = ParcelHubPreviewFixtures.richContent,
+            actions = ParcelHubPreviewFixtures.previewNoOpActions,
+            onBack = {}
+        )
+    }
 }
