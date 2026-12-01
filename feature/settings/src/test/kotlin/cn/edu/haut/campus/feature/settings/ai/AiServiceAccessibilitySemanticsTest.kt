@@ -1,0 +1,456 @@
+package cn.edu.haut.campus.feature.settings.ai
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodes
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import cn.edu.haut.campus.core.ai.AiSendPreview
+import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.theme.PresetThemePalette
+import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.feature.settings.ai.preview.AiServicePreviewFixtures
+import cn.edu.haut.campus.feature.settings.ai.state.AiServiceUiAction
+import cn.edu.haut.campus.feature.settings.ai.state.AiServiceUiState
+import cn.edu.haut.campus.feature.settings.ai.ui.AiServiceScreenContent
+import cn.edu.haut.campus.feature.settings.ai.ui.resolveAiDialogSurfaceColor
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * N-07 AI 服务配置页与发送预览页无障碍语义与 D3 隐私边界测试：
+ * - 验证全部 11 个矩阵状态通过 CampusStateContainer 正确呈现；
+ * - 验证 vision 行合并为单一 toggleable(Role.Checkbox) 焦点，BYOK 开关为单一 Role.Switch 焦点；
+ * - 验证 SecureKeyInput 的密文遮蔽切换与清空键 >= 48dp 且绝不把 Key 写入语义树/TalkBack；
+ * - 验证非法 HTTP endpoint 被即时拦截且禁用安全保存；
+ * - 验证 AiSendPreviewDialog 高不透明度表面色、多行完整可读与 200% 字号按钮纵向堆叠及焦点顺序。
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36])
+class AiServiceAccessibilitySemanticsTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun allElevenMatrixStatesRenderViaCampusStateContainerWithAccessibleControls() {
+        var currentState by mutableStateOf<AiServiceUiState>(AiServicePreviewFixtures.loading)
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                AiServiceScreenContent(
+                    state = currentState,
+                    onBack = {},
+                    actions = RecordingAiActions()
+                )
+            }
+        }
+
+        // 1. Loading（ReducedMotion 下静态加载，不阻塞）
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_loading").assertIsDisplayed()
+        composeRule.onNodeWithTag("campus_state_loading_reduced_motion").assertIsDisplayed()
+
+        // 2. Empty（AI 默认关闭，提供 >=48dp 配置按钮）
+        currentState = AiServicePreviewFixtures.empty
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_empty").assertIsDisplayed()
+        composeRule.onNodeWithTag("campus_state_primary_action_empty")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+
+        // 3. Content（展示主内容与 ProvenanceBadge）
+        currentState = AiServicePreviewFixtures.content
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_content_container").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("未经核验", substring = true).assertExists()
+
+        // 4. Partial（顶部横幅 + 保留主内容）
+        currentState = AiServicePreviewFixtures.partial
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_partial").assertIsDisplayed()
+        composeRule.onNodeWithTag("campus_state_content_container").assertIsDisplayed()
+
+        // 5. Stale（顶部横幅 + 保留主内容）
+        currentState = AiServicePreviewFixtures.stale
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_stale").assertIsDisplayed()
+        composeRule.onNodeWithTag("campus_state_content_container").assertIsDisplayed()
+
+        // 6. Error Retryable（可重试，含主重试与次返回动作）
+        currentState = AiServicePreviewFixtures.errorRetryable
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_error").assertIsDisplayed()
+        composeRule.onNodeWithTag("campus_state_primary_action_error")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+        composeRule.onNodeWithTag("campus_state_secondary_action_error")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+
+        // 7. Error Terminal（不可恢复，不提供死循环重试主按钮，仅保留次返回按钮）
+        currentState = AiServicePreviewFixtures.errorTerminal
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_error").assertIsDisplayed()
+        composeRule.onNodeWithTag("campus_state_primary_action_error").assertDoesNotExist()
+        composeRule.onNodeWithTag("campus_state_secondary_action_error")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+
+        // 8. NeedsPermission
+        currentState = AiServicePreviewFixtures.needsPermission
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_needs_permission").assertIsDisplayed()
+
+        // 9. NeedsLogin
+        currentState = AiServicePreviewFixtures.needsLogin
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_needs_login").assertIsDisplayed()
+
+        // 10. Offline（已配置时保留本地配置内容并叠离线横幅，同时禁用远端连通性测试）
+        currentState = AiServicePreviewFixtures.offline
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_offline").assertIsDisplayed()
+        composeRule.onNodeWithTag("campus_state_content_container").assertIsDisplayed()
+        composeRule.onNodeWithTag("ai-connectivity-start").performScrollTo().assertIsNotEnabled()
+
+        // 11. Unsupported
+        currentState = AiServicePreviewFixtures.unsupported
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_unsupported").assertIsDisplayed()
+    }
+
+    @Test
+    fun visionCheckboxRowExposesSingleCheckboxFocusWith48dpTarget() {
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                AiServiceScreenContent(
+                    state = AiServicePreviewFixtures.editor,
+                    onBack = {},
+                    actions = RecordingAiActions()
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 合并树与未合并树均仅存在唯一 Role.Checkbox 焦点节点
+        composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+            .assertCountEquals(1)
+        composeRule.onAllNodes(
+            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox),
+            useUnmergedTree = true
+        ).assertCountEquals(1)
+
+        val visionRow = composeRule.onNodeWithTag("ai-input-vision-row")
+        visionRow
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+            .performClick()
+
+        composeRule.waitForIdle()
+        visionRow.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+    }
+
+    @Test
+    fun byokSwitchRowExposesSingleSwitchFocusWith48dpTarget() {
+        val actions = RecordingAiActions()
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                AiServiceScreenContent(
+                    state = AiServicePreviewFixtures.content,
+                    onBack = {},
+                    actions = actions
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assertCountEquals(1)
+        composeRule.onAllNodes(
+            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch),
+            useUnmergedTree = true
+        ).assertCountEquals(1)
+
+        composeRule.onNodeWithTag("ai-enabled-switch")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+            .performClick()
+
+        assertEquals(listOf("enabled:false"), actions.events)
+    }
+
+    @Test
+    fun secureKeyInputControlsMeet48dpTargetsAndNeverLeakSecretIntoSemantics() {
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                AiServiceScreenContent(
+                    state = AiServicePreviewFixtures.editor,
+                    onBack = {},
+                    actions = RecordingAiActions()
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val maskToggle = composeRule.onNodeWithTag("ai-input-key-mask-toggle")
+        val clearButton = composeRule.onNodeWithTag("ai-input-key-clear")
+
+        maskToggle
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+
+        clearButton
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+
+        composeRule.onNodeWithTag("ai-input-key").performTextInput("canary-secret-9981")
+        composeRule.waitForIdle()
+        clearButton.assertIsEnabled()
+        composeRule.onNodeWithTag("ai-save-config").assertIsEnabled()
+
+        assertSemanticsTreeContainsNoSecret("canary", "9981")
+
+        // 切换密文遮蔽模式后，TalkBack 描述更新且同样绝不泄露明文
+        val beforeDesc = maskToggle.fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ").orEmpty()
+        assertTrue(beforeDesc.contains("始终不显示明文"))
+        maskToggle.performClick()
+        composeRule.waitForIdle()
+        val afterDesc = maskToggle.fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ").orEmpty()
+        assertTrue(afterDesc.contains("始终不显示明文"))
+        assertFalse("Mask toggle description should reflect toggled state", beforeDesc == afterDesc)
+        assertSemanticsTreeContainsNoSecret("canary", "9981")
+
+        // 清空键 >=48dp，TalkBack 描述明确，点击后立即清空缓冲区并禁用保存按钮
+        val clearDesc = clearButton.fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ").orEmpty()
+        assertTrue(clearDesc.contains("清空"))
+        assertFalse(clearDesc.contains("canary"))
+        clearButton.performClick()
+        composeRule.waitForIdle()
+        clearButton.assertIsNotEnabled()
+        composeRule.onNodeWithTag("ai-save-config").assertIsNotEnabled()
+    }
+
+    @Test
+    fun nonHttpsBaseUrlIsBlockedInEditorAndPreventsSaving() {
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                AiServiceScreenContent(
+                    state = AiServicePreviewFixtures.editorHttpBlocked,
+                    onBack = {},
+                    actions = RecordingAiActions()
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("ai-https-error").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("ai-input-key").performScrollTo().performTextInput("valid-key-input")
+        composeRule.waitForIdle()
+
+        // 即使已输入 Key，非 HTTPS 地址仍强制拦截，保存按钮保持禁用
+        composeRule.onNodeWithTag("ai-save-config").assertIsNotEnabled()
+
+        // 更正为合法 HTTPS 地址后拦截解除，允许保存
+        val baseUrlNode = composeRule.onNodeWithTag("ai-input-baseurl")
+        baseUrlNode.performScrollTo()
+        baseUrlNode.performTextClearance()
+        baseUrlNode.performTextInput("https://provider.example/v1")
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("ai-https-error").assertDoesNotExist()
+        composeRule.onNodeWithTag("ai-save-config").assertIsEnabled()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = FONT_200_QUALIFIERS)
+    fun sendPreviewDialogStacksButtonsVerticallyAt200PercentWithClearFocusOrderAndReadableContent() {
+        composeRule.setContent {
+            CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+                AiServiceScreenContent(
+                    state = AiServicePreviewFixtures.fullPreviewReady,
+                    onBack = {},
+                    actions = RecordingAiActions()
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 外发字段摘要、脱敏命中和多条出站消息均完整可读
+        composeRule.onNodeWithText("目标：provider.example · 模型：chat-vision-test").assertIsDisplayed()
+        composeRule.onNodeWithText("· 学号 × 1").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("· 手机号 × 1").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("· 宿舍号 × 1").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("ai-preview-message-0").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("ai-preview-message-1").performScrollTo().assertIsDisplayed()
+
+        // 200% 字号下确认与取消按钮均 >= 48dp、纵向堆叠且焦点顺序为 确认 -> 取消
+        val sendNode = composeRule.onNodeWithTag("ai-preview-send")
+        val cancelNode = composeRule.onNodeWithTag("ai-preview-cancel")
+        sendNode
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+        cancelNode
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+
+        val sendBounds = sendNode.getUnclippedBoundsInRoot()
+        val cancelBounds = cancelNode.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected confirm button stacked above cancel button at 200% fontScale, send=$sendBounds cancel=$cancelBounds",
+            sendBounds.bottom <= cancelBounds.top
+        )
+
+        val sendOrder = sendNode.fetchSemanticsNode().config[SemanticsProperties.TraversalIndex]
+        val cancelOrder = cancelNode.fetchSemanticsNode().config[SemanticsProperties.TraversalIndex]
+        assertTrue(
+            "Expected clear focus order confirm ($sendOrder) < cancel ($cancelOrder)",
+            sendOrder < cancelOrder
+        )
+    }
+
+    @Test
+    fun dialogSurfaceColorEnforcesHighOpacityUnderLowWallpaperAlpha() {
+        var resolvedColor = Color.Transparent
+        composeRule.setContent {
+            HautCampusTheme(
+                darkTheme = false,
+                themeMode = "LIGHT",
+                uiDesignStyleKey = UiDesignStyle.LIQUID_GLASS.key,
+                themePaletteKey = PresetThemePalette.LIQUID_GLASS.key,
+                wallpaperCardAlpha = 0.18f,
+                userReducedMotion = true
+            ) {
+                resolvedColor = resolveAiDialogSurfaceColor()
+            }
+        }
+        composeRule.waitForIdle()
+        assertTrue(
+            "AI dialog surface color must preserve high readability (>= 0.78f alpha), actual=${resolvedColor.alpha}",
+            resolvedColor.alpha >= 0.78f
+        )
+    }
+
+    @Test
+    fun mainScreenActionsMeet48dpTouchTargets() {
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                AiServiceScreenContent(
+                    state = AiServicePreviewFixtures.content,
+                    onBack = {},
+                    actions = RecordingAiActions()
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("ai-back-button")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+
+        listOf("ai-open-editor", "ai-open-clear", "ai-connectivity-start").forEach { tag ->
+            composeRule.onNodeWithTag(tag)
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+                .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+        }
+    }
+
+    private fun assertSemanticsTreeContainsNoSecret(vararg fragments: String) {
+        val roots = listOf(
+            composeRule.onRoot(useUnmergedTree = false).fetchSemanticsNode(),
+            composeRule.onRoot(useUnmergedTree = true).fetchSemanticsNode(),
+            composeRule.onNode(isDialog(), useUnmergedTree = false).fetchSemanticsNode(),
+            composeRule.onNode(isDialog(), useUnmergedTree = true).fetchSemanticsNode()
+        )
+        val allStrings = mutableListOf<String>()
+        fun walk(node: SemanticsNode) {
+            node.config.getOrNull(SemanticsProperties.Text)?.forEach { allStrings += it.text }
+            node.config.getOrNull(SemanticsProperties.EditableText)?.let { allStrings += it.text }
+            node.config.getOrNull(SemanticsProperties.ContentDescription)?.let { allStrings += it }
+            node.config.getOrNull(SemanticsProperties.StateDescription)?.let { allStrings += it }
+            node.children.forEach(::walk)
+        }
+        roots.forEach(::walk)
+        val combined = allStrings.joinToString("\n")
+        assertTrue("Dialog semantics tree should contain non-empty accessible labels", combined.contains("API Key"))
+        fragments.forEach { secretFragment ->
+            assertFalse(
+                "Secret fragment must never leak into semantics tree",
+                combined.contains(secretFragment, ignoreCase = true)
+            )
+        }
+    }
+
+    private class RecordingAiActions : AiServiceUiAction {
+        val events = mutableListOf<String>()
+        override fun openEditor() { events += "open-editor" }
+        override fun closeEditor() { events += "close-editor" }
+        override fun saveConfiguration(baseUrl: String, model: String, supportsVision: Boolean, key: CharArray) {
+            key.fill('\u0000')
+            events += "save"
+        }
+        override fun setEnabled(enabled: Boolean) { events += "enabled:$enabled" }
+        override fun openClearConfirmation() { events += "open-clear" }
+        override fun closeClearConfirmation() { events += "close-clear" }
+        override fun clearConfiguration() { events += "clear" }
+        override fun startConnectivityTest() { events += "start-test" }
+        override fun cancelConnectivityTest() { events += "cancel-test" }
+        override fun confirmConnectivitySend(preview: AiSendPreview) { events += "confirm-send" }
+    }
+
+    private companion object {
+        const val FONT_200_QUALIFIERS = "w393dp-h1600dp-440dpi"
+    }
+}

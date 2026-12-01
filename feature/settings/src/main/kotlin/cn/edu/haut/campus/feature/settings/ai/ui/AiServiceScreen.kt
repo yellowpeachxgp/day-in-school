@@ -1,30 +1,34 @@
 package cn.edu.haut.campus.feature.settings.ai.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.GppBad
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,22 +36,53 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.ai.AiKeyStatus
+import cn.edu.haut.campus.core.ai.HttpsUrl
+import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachCard
+import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
+import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
 import cn.edu.haut.campus.core.designsystem.XPeachIconButton
+import cn.edu.haut.campus.core.designsystem.XPeachSectionHeader
+import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
+import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachTopBar
+import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
+import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
+import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
+import cn.edu.haut.campus.core.designsystem.components.CampusStateContainer
+import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.model.CapabilityState
+import cn.edu.haut.campus.feature.settings.R
 import cn.edu.haut.campus.feature.settings.ai.state.AiConnectivityStage
 import cn.edu.haut.campus.feature.settings.ai.state.AiServiceUiAction
 import cn.edu.haut.campus.feature.settings.ai.state.AiServiceUiState
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
 /**
- * W2-06 切片二 BYOK 骨架配置页。视觉打磨留阶段 N；隐私与预览状态在这里固定。
- * 本 composable 是纯渲染：Key 只存在于对话框局部 SecureKeyInput 的可清零缓冲区，
+ * BYOK AI 服务配置页（D3 隐私边界 + N-01 设计系统）：
+ * 本 composable 保持纯渲染：Key 只存在于配置弹窗局部 [SecureKeyInput] 的可清零缓冲区，
  * consent token 只存在于 ViewModel 的 confirm 调用栈中，二者都不进入本状态树。
  */
 @Composable
@@ -57,19 +92,27 @@ fun AiServiceScreenContent(
     actions: AiServiceUiAction,
     modifier: Modifier = Modifier
 ) {
+    val viewState = resolveAiCampusViewState(state = state, onBack = onBack, actions = actions)
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(XPeachTheme.pageContainerBackground)
     ) {
         XPeachTopBar(
-            title = "AI 服务",
-            subtitle = "用户自带 Key · 默认关闭 · 仅 HTTPS",
+            title = stringResource(R.string.settings_ai_topbar_title),
+            subtitle = stringResource(R.string.settings_ai_topbar_subtitle),
             navigationIcon = {
                 XPeachIconButton(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "返回",
-                    onClick = onBack
+                    contentDescription = stringResource(R.string.settings_ai_topbar_back_cd),
+                    onClick = onBack,
+                    modifier = Modifier
+                        .sizeIn(
+                            minWidth = TouchTargetTokens.MinTouchTarget,
+                            minHeight = TouchTargetTokens.MinTouchTarget
+                        )
+                        .testTag("ai-back-button")
                 )
             }
         )
@@ -77,92 +120,31 @@ fun AiServiceScreenContent(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(
+                    start = SpacingTokens.PageHorizontal,
+                    top = SpacingTokens.SectionGap,
+                    end = SpacingTokens.PageHorizontal,
+                    bottom = SpacingTokens.Xl
+                ),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
         ) {
-            AiMatrixBanner(state.matrix)
             state.statusMessage?.let { message ->
-                XPeachCard {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.testTag("ai-status-message")
-                    )
-                }
-            }
-
-            XPeachCard(modifier = Modifier.fillMaxWidth()) {
-                Text("隐私边界", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    "Key 只在本机 Android Keystore AES-GCM 加密保存，按当前 Profile 隔离；不进入备份、日志、诊断或云端。每次发送前必须预览脱敏后的完整内容。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                XPeachFeedbackBanner(
+                    message = message,
+                    tone = resolveStatusBannerTone(message),
+                    modifier = Modifier.testTag("ai-status-message")
                 )
             }
 
-            XPeachCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("BYOK AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            keyStatusText(state.keyStatus) + if (state.enabled) " · 已开启" else " · 默认关闭",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("ai-key-status")
-                        )
-                    }
-                    Switch(
-                        checked = state.enabled,
-                        onCheckedChange = actions::setEnabled,
-                        enabled = state.keyStatus == AiKeyStatus.CONFIGURED,
-                        modifier = Modifier.testTag("ai-enabled-switch")
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                if (state.endpointHost == null) {
-                    Text(
-                        "尚未配置 AI Provider。你可以使用任意 OpenAI 兼容 HTTPS endpoint；云端不会代理或保存请求。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Text("endpoint：" + state.endpointHost, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "baseUrl：" + state.endpointBaseUrl.orEmpty(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        "model：" + state.model.orEmpty() + " · vision：" + if (state.supportsVision) "支持" else "未声明",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = actions::openEditor,
-                        modifier = Modifier.weight(1f).testTag("ai-open-editor")
-                    ) {
-                        Text(if (state.endpointHost == null) "配置 Provider" else "更新配置")
-                    }
-                    OutlinedButton(
-                        onClick = actions::openClearConfirmation,
-                        enabled = state.keyStatus != AiKeyStatus.NONE,
-                        modifier = Modifier.weight(1f).testTag("ai-open-clear")
-                    ) { Text("清除 Key") }
-                }
+            CampusStateContainer(
+                state = viewState,
+                overlayContentOnPartialAndStale = true,
+                overlayContentOnOffline = state.endpointHost != null
+            ) {
+                AiServiceConfiguredBody(state = state, actions = actions)
             }
-
-            AiConnectivityCard(state = state, actions = actions)
         }
     }
 
@@ -184,90 +166,461 @@ fun AiServiceScreenContent(
 }
 
 @Composable
-private fun AiConnectivityCard(state: AiServiceUiState, actions: AiServiceUiAction) {
+private fun AiServiceConfiguredBody(
+    state: AiServiceUiState,
+    actions: AiServiceUiAction
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { isTraversalGroup = true },
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
+    ) {
+        AiPrivacyBoundaryCard()
+        AiProviderConfigCard(state = state, actions = actions)
+        AiConnectivityCard(state = state, actions = actions)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AiPrivacyBoundaryCard() {
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Text("连通性测试", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            "先本地生成固定测试请求的预览；只有你确认发送后，才会生成单次 consent 并访问 Provider。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Button(
-            onClick = actions::startConnectivityTest,
-            enabled = state.enabled && state.keyStatus == AiKeyStatus.CONFIGURED &&
-                state.connectivity.stage != AiConnectivityStage.PREPARING &&
-                state.connectivity.stage != AiConnectivityStage.SENDING,
-            modifier = Modifier.testTag("ai-connectivity-start")
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
         ) {
-            Text(
-                when (state.connectivity.stage) {
-                    AiConnectivityStage.PREPARING -> "生成预览中…"
-                    AiConnectivityStage.SENDING -> "发送中…"
-                    else -> "生成发送预览"
+            XPeachSectionHeader(
+                title = stringResource(R.string.settings_ai_privacy_title),
+                subtitle = stringResource(R.string.settings_ai_privacy_subtitle)
+            )
+            XPeachWell(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Regular),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.VerifiedUser,
+                        contentDescription = null,
+                        tint = XPeachTheme.readablePrimary,
+                        modifier = Modifier.size(TouchTargetTokens.IconLg)
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_ai_privacy_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
-            )
-        }
-        state.connectivity.resultSummary?.let {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                it,
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.testTag("ai-connectivity-result")
-            )
-        }
-        state.connectivity.usage?.let { usage ->
-            if (usage.promptTokens != null || usage.completionTokens != null) {
-                Text(
-                    "用量：prompt " + (usage.promptTokens?.toString() ?: "-") +
-                        " · completion " + (usage.completionTokens?.toString() ?: "-") +
-                        " · total " + (usage.totalTokens?.toString() ?: "-"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("ai-connectivity-usage")
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+            ) {
+                XPeachStatusBadge(
+                    text = stringResource(R.string.settings_ai_privacy_tag_keystore),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = XPeachTheme.readablePrimary
+                )
+                XPeachStatusBadge(
+                    text = stringResource(R.string.settings_ai_privacy_tag_profile),
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                XPeachStatusBadge(
+                    text = stringResource(R.string.settings_ai_privacy_tag_no_backup),
+                    containerColor = XPeachTheme.successContainer,
+                    contentColor = XPeachTheme.onSuccessContainer
+                )
+                XPeachStatusBadge(
+                    text = stringResource(R.string.settings_ai_privacy_tag_preview_first),
+                    containerColor = XPeachTheme.warnContainer,
+                    contentColor = XPeachTheme.onWarnContainer
                 )
             }
         }
-        state.connectivity.errorMessage?.let {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                it + if (state.connectivity.errorRetryable) "（可重试）" else "",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.testTag("ai-connectivity-error")
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AiProviderConfigCard(
+    state: AiServiceUiState,
+    actions: AiServiceUiAction
+) {
+    val switchEnabled = state.keyStatus == AiKeyStatus.CONFIGURED
+    val switchStateDesc = stringResource(
+        if (state.enabled) R.string.settings_ai_switch_on_desc else R.string.settings_ai_switch_off_desc
+    )
+    val keyStatusLabel = keyStatusText(state.keyStatus) + stringResource(
+        if (state.enabled) R.string.settings_ai_status_enabled_suffix
+        else R.string.settings_ai_status_disabled_suffix
+    )
+    val stackButtons = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
+
+    XPeachCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+                    .clip(RoundedCornerShape(RadiusTokens.Control))
+                    .toggleable(
+                        value = state.enabled,
+                        enabled = switchEnabled,
+                        role = Role.Switch,
+                        onValueChange = actions::setEnabled
+                    )
+                    .semantics(mergeDescendants = true) {
+                        stateDescription = switchStateDesc
+                    }
+                    .padding(vertical = SpacingTokens.Xs)
+                    .testTag("ai-enabled-switch"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = SpacingTokens.Md),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_ai_byok_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        text = switchStateDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = state.enabled,
+                    onCheckedChange = null,
+                    enabled = switchEnabled,
+                    modifier = Modifier.clearAndSetSemantics {}
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+            ) {
+                val (statusBg, statusFg) = when {
+                    state.keyStatus == AiKeyStatus.INVALID ->
+                        XPeachTheme.dangerContainer to XPeachTheme.onDangerContainer
+                    state.keyStatus == AiKeyStatus.CONFIGURED && state.enabled ->
+                        XPeachTheme.successContainer to XPeachTheme.onSuccessContainer
+                    else ->
+                        MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                XPeachStatusBadge(
+                    text = keyStatusLabel,
+                    containerColor = statusBg,
+                    contentColor = statusFg,
+                    modifier = Modifier.testTag("ai-key-status")
+                )
+                ProvenanceBadge(
+                    kind = ProvenanceBadgeKind.UNVERIFIED,
+                    compact = true,
+                    detailHint = stringResource(R.string.settings_ai_provenance_byok_detail)
+                )
+            }
+
+            XPeachWell(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                ) {
+                    if (state.endpointHost == null) {
+                        Text(
+                            text = stringResource(R.string.settings_ai_unconfigured_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.settings_ai_meta_endpoint, state.endpointHost),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_ai_meta_base_url, state.endpointBaseUrl.orEmpty()),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.settings_ai_meta_model_vision,
+                                state.model.orEmpty(),
+                                stringResource(
+                                    if (state.supportsVision) R.string.settings_ai_vision_supported
+                                    else R.string.settings_ai_vision_undeclared
+                                )
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            val editorLabel = stringResource(
+                if (state.endpointHost == null) R.string.settings_ai_action_configure_provider
+                else R.string.settings_ai_action_update_config
             )
+            val clearLabel = stringResource(R.string.settings_ai_action_clear_key)
+            if (stackButtons) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                ) {
+                    CampusTonalButton(
+                        label = editorLabel,
+                        onClick = actions::openEditor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai-open-editor")
+                    )
+                    CampusOutlinedButton(
+                        label = clearLabel,
+                        onClick = actions::openClearConfirmation,
+                        enabled = state.keyStatus != AiKeyStatus.NONE,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai-open-clear")
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                ) {
+                    CampusTonalButton(
+                        label = editorLabel,
+                        onClick = actions::openEditor,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("ai-open-editor")
+                    )
+                    CampusOutlinedButton(
+                        label = clearLabel,
+                        onClick = actions::openClearConfirmation,
+                        enabled = state.keyStatus != AiKeyStatus.NONE,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("ai-open-clear")
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun AiMatrixBanner(matrix: SettingsUiMatrix) {
-    val text = when (matrix.status) {
-        SettingsUiMatrix.Status.LOADING -> "正在读取或保存 AI 配置…"
-        SettingsUiMatrix.Status.EMPTY -> "AI 服务未配置，默认关闭"
-        SettingsUiMatrix.Status.CONTENT -> null
-        SettingsUiMatrix.Status.PARTIAL -> "AI 配置部分可用"
-        SettingsUiMatrix.Status.STALE -> "AI 配置状态可能已过期"
-        SettingsUiMatrix.Status.ERROR -> matrix.message ?: "AI 配置操作失败"
-        SettingsUiMatrix.Status.NEEDS_PERMISSION -> "需要本机安全存储能力"
-        SettingsUiMatrix.Status.NEEDS_LOGIN -> "需要先确认当前 Profile"
-        SettingsUiMatrix.Status.OFFLINE -> "离线时可配置，连通性测试不可用"
-        SettingsUiMatrix.Status.UNSUPPORTED -> "当前环境不支持 AI 服务"
-    } ?: return
-    XPeachCard {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (matrix.status == SettingsUiMatrix.Status.ERROR || matrix.status == SettingsUiMatrix.Status.UNSUPPORTED) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.testTag("ai-matrix-banner")
-        )
+private fun AiConnectivityCard(state: AiServiceUiState, actions: AiServiceUiAction) {
+    XPeachCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+        ) {
+            XPeachSectionHeader(
+                title = stringResource(R.string.settings_ai_connectivity_title),
+                subtitle = stringResource(R.string.settings_ai_connectivity_subtitle)
+            )
+            Text(
+                text = stringResource(R.string.settings_ai_connectivity_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            CampusPrimaryButton(
+                label = stringResource(
+                    when (state.connectivity.stage) {
+                        AiConnectivityStage.PREPARING -> R.string.settings_ai_connectivity_preparing
+                        AiConnectivityStage.SENDING -> R.string.settings_ai_connectivity_sending
+                        else -> R.string.settings_ai_connectivity_start
+                    }
+                ),
+                onClick = actions::startConnectivityTest,
+                enabled = state.enabled &&
+                    state.keyStatus == AiKeyStatus.CONFIGURED &&
+                    state.matrix.status != SettingsUiMatrix.Status.OFFLINE &&
+                    state.connectivity.stage != AiConnectivityStage.PREPARING &&
+                    state.connectivity.stage != AiConnectivityStage.SENDING,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ai-connectivity-start")
+            )
+
+            val hasUsage = state.connectivity.usage?.let {
+                it.promptTokens != null || it.completionTokens != null
+            } == true
+            if (state.connectivity.resultSummary != null || hasUsage) {
+                XPeachWell(
+                    containerColor = XPeachTheme.successContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                    ) {
+                        state.connectivity.resultSummary?.let { summary ->
+                            Text(
+                                text = summary,
+                                color = XPeachTheme.onSuccessContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.testTag("ai-connectivity-result")
+                            )
+                        }
+                        state.connectivity.usage?.let { usage ->
+                            if (usage.promptTokens != null || usage.completionTokens != null) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.settings_ai_connectivity_usage,
+                                        usage.promptTokens?.toString() ?: "-",
+                                        usage.completionTokens?.toString() ?: "-",
+                                        usage.totalTokens?.toString() ?: "-"
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = XPeachTheme.onSuccessContainer,
+                                    modifier = Modifier.testTag("ai-connectivity-usage")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            state.connectivity.errorMessage?.let { errorMsg ->
+                val suffix = if (state.connectivity.errorRetryable) {
+                    stringResource(R.string.settings_ai_connectivity_retryable_suffix)
+                } else {
+                    ""
+                }
+                XPeachWell(
+                    containerColor = XPeachTheme.dangerContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = errorMsg + suffix,
+                        color = XPeachTheme.onDangerContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("ai-connectivity-error")
+                    )
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun resolveAiCampusViewState(
+    state: AiServiceUiState,
+    onBack: () -> Unit,
+    actions: AiServiceUiAction
+): CampusViewState = when (state.matrix.status) {
+    SettingsUiMatrix.Status.LOADING -> CampusViewState.Loading(
+        title = stringResource(R.string.settings_ai_state_loading_title),
+        description = stringResource(R.string.settings_ai_state_loading_desc)
+    )
+    SettingsUiMatrix.Status.EMPTY -> CampusViewState.Empty(
+        title = stringResource(R.string.settings_ai_state_empty_title),
+        description = stringResource(R.string.settings_ai_state_empty_desc),
+        primaryAction = CampusStateAction(
+            label = stringResource(R.string.settings_ai_action_configure_provider),
+            onClick = actions::openEditor
+        )
+    )
+    SettingsUiMatrix.Status.CONTENT -> CampusViewState.Content
+    SettingsUiMatrix.Status.PARTIAL -> CampusViewState.Partial(
+        title = stringResource(R.string.settings_ai_state_partial_title),
+        description = stringResource(R.string.settings_ai_state_partial_desc),
+        provenanceKind = ProvenanceBadgeKind.UNVERIFIED,
+        primaryAction = CampusStateAction(
+            label = stringResource(R.string.settings_ai_action_update_config),
+            onClick = actions::openEditor
+        )
+    )
+    SettingsUiMatrix.Status.STALE -> CampusViewState.Stale(
+        title = stringResource(R.string.settings_ai_state_stale_title),
+        description = stringResource(R.string.settings_ai_state_stale_desc),
+        primaryAction = CampusStateAction(
+            label = stringResource(R.string.settings_ai_action_update_config),
+            onClick = actions::openEditor
+        )
+    )
+    SettingsUiMatrix.Status.ERROR -> CampusViewState.Error(
+        title = stringResource(
+            if (state.matrix.retryable) R.string.settings_ai_state_error_title
+            else R.string.settings_ai_state_error_terminal_title
+        ),
+        description = state.matrix.message ?: stringResource(R.string.settings_ai_state_error_default_desc),
+        retryable = state.matrix.retryable,
+        primaryAction = if (state.matrix.retryable) {
+            CampusStateAction(
+                label = stringResource(R.string.settings_ai_state_action_retry_config),
+                onClick = actions::openEditor
+            )
+        } else {
+            null
+        },
+        secondaryAction = CampusStateAction(
+            label = stringResource(R.string.settings_ai_state_action_back),
+            onClick = onBack
+        )
+    )
+    SettingsUiMatrix.Status.NEEDS_PERMISSION -> CampusViewState.NeedsPermission(
+        title = stringResource(R.string.settings_ai_state_needs_permission_title),
+        description = stringResource(R.string.settings_ai_state_needs_permission_desc),
+        permissionSummary = stringResource(R.string.settings_ai_state_needs_permission_summary),
+        primaryAction = CampusStateAction(
+            label = stringResource(R.string.settings_ai_state_action_recheck),
+            onClick = actions::openEditor
+        ),
+        secondaryAction = CampusStateAction(
+            label = stringResource(R.string.settings_ai_state_action_back),
+            onClick = onBack
+        )
+    )
+    SettingsUiMatrix.Status.NEEDS_LOGIN -> CampusViewState.NeedsLogin(
+        title = stringResource(R.string.settings_ai_state_needs_login_title),
+        description = stringResource(R.string.settings_ai_state_needs_login_desc),
+        primaryAction = CampusStateAction(
+            label = stringResource(R.string.settings_ai_state_action_back),
+            onClick = onBack
+        )
+    )
+    SettingsUiMatrix.Status.OFFLINE -> CampusViewState.Offline(
+        title = stringResource(R.string.settings_ai_state_offline_title),
+        description = stringResource(R.string.settings_ai_state_offline_desc),
+        hasCachedContent = state.endpointHost != null,
+        primaryAction = if (state.endpointHost == null) {
+            CampusStateAction(
+                label = stringResource(R.string.settings_ai_action_configure_provider),
+                onClick = actions::openEditor
+            )
+        } else {
+            null
+        }
+    )
+    SettingsUiMatrix.Status.UNSUPPORTED -> CampusViewState.Unsupported(
+        title = stringResource(R.string.settings_ai_state_unsupported_title),
+        description = stringResource(R.string.settings_ai_state_unsupported_desc),
+        capabilityState = CapabilityState.UNSUPPORTED,
+        secondaryAction = CampusStateAction(
+            label = stringResource(R.string.settings_ai_state_action_back),
+            onClick = onBack
+        )
+    )
 }
 
 @Composable
@@ -277,87 +630,208 @@ private fun AiConfigurationDialog(state: AiServiceUiState, actions: AiServiceUiA
     var supportsVision by remember(state.editorVisible) { mutableStateOf(state.supportsVision) }
     // Key 的安全持有器随对话框组合存亡：完整 Key 从不以 String 驻留，关闭即清零。
     val keyHolder = remember(state.editorVisible) { SecureKeyInput() }
-    val canSave = baseUrl.isNotBlank() && model.isNotBlank() && !keyHolder.isEmpty
+    val invalidHttpsFallback = stringResource(R.string.settings_ai_editor_http_blocked_fallback)
+    val urlValidationError = remember(baseUrl, invalidHttpsFallback) {
+        val trimmed = baseUrl.trim()
+        if (trimmed.isEmpty()) {
+            null
+        } else {
+            runCatching { HttpsUrl(trimmed); null }.getOrElse { it.message ?: invalidHttpsFallback }
+        }
+    }
+    val canSave = baseUrl.isNotBlank() && urlValidationError == null && model.isNotBlank() && !keyHolder.isEmpty
+    val visionStateDesc = stringResource(
+        if (supportsVision) R.string.settings_ai_a11y_checked else R.string.settings_ai_a11y_unchecked
+    )
 
-    AlertDialog(
+    XPeachAlertDialog(
         onDismissRequest = actions::closeEditor,
-        title = { Text("配置 OpenAI 兼容 Provider") },
+        containerColor = resolveAiDialogSurfaceColor(),
+        title = {
+            Text(
+                text = stringResource(R.string.settings_ai_editor_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() }
+            )
+        },
         text = {
-            Column(modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+            ) {
                 Text(
-                    "baseUrl 必须是 HTTPS，例如 https://provider.example/v1。更新配置时需重新输入 Key；Key 只写入本机安全存储，不回显、不可中途编辑。",
-                    style = MaterialTheme.typography.bodySmall
+                    text = stringResource(R.string.settings_ai_editor_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
-                    label = { Text("baseUrl（仅 HTTPS）") },
+                    label = { Text(stringResource(R.string.settings_ai_editor_baseurl_label)) },
+                    isError = urlValidationError != null,
                     singleLine = true,
+                    shape = RoundedCornerShape(RadiusTokens.Control),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    modifier = Modifier.fillMaxWidth().testTag("ai-input-baseurl")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ai-input-baseurl")
                 )
+                if (urlValidationError != null) {
+                    XPeachWell(
+                        containerColor = XPeachTheme.dangerContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                            .testTag("ai-https-error")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GppBad,
+                                contentDescription = null,
+                                tint = XPeachTheme.onDangerContainer,
+                                modifier = Modifier.size(TouchTargetTokens.IconLg)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_ai_editor_http_blocked_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = XPeachTheme.onDangerContainer
+                                )
+                                Text(
+                                    text = urlValidationError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = XPeachTheme.onDangerContainer
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_ai_editor_http_blocked_hint),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = XPeachTheme.onDangerContainer
+                                )
+                            }
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = model,
                     onValueChange = { model = it },
-                    label = { Text("model") },
+                    label = { Text(stringResource(R.string.settings_ai_editor_model_label)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("ai-input-model")
+                    shape = RoundedCornerShape(RadiusTokens.Control),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ai-input-model")
                 )
                 SecureKeyInputField(holder = keyHolder)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().clickable { supportsVision = !supportsVision }.testTag("ai-input-vision-row")
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+                        .clip(RoundedCornerShape(RadiusTokens.Control))
+                        .toggleable(
+                            value = supportsVision,
+                            role = Role.Checkbox,
+                            onValueChange = { supportsVision = it }
+                        )
+                        .semantics(mergeDescendants = true) {
+                            stateDescription = visionStateDesc
+                        }
+                        .padding(horizontal = SpacingTokens.Xs, vertical = SpacingTokens.Sm)
+                        .testTag("ai-input-vision-row")
                 ) {
                     Checkbox(
                         checked = supportsVision,
-                        onCheckedChange = { supportsVision = it },
-                        modifier = Modifier.testTag("ai-input-vision")
+                        onCheckedChange = null,
+                        modifier = Modifier
+                            .clearAndSetSemantics {}
+                            .testTag("ai-input-vision")
                     )
-                    Text("该模型支持图片理解（vision）", style = MaterialTheme.typography.bodyMedium)
-                }
-                if (baseUrl.isNotBlank() && !baseUrl.trim().startsWith("https://")) {
-                    Text("只允许 HTTPS baseUrl", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        text = stringResource(R.string.settings_ai_editor_supports_vision),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
+            AiAdaptiveDialogActions(
+                confirmLabel = stringResource(R.string.settings_ai_editor_save),
+                cancelLabel = stringResource(R.string.settings_ai_editor_cancel),
+                confirmEnabled = canSave,
+                cancelEnabled = true,
+                onConfirm = {
                     // 取出唯一可清零副本后立即清空持有器；ViewModel 会再复制并清零入参。
                     val key = keyHolder.copySecret()
                     keyHolder.clear()
                     actions.saveConfiguration(baseUrl, model, supportsVision, key)
                 },
-                enabled = canSave,
-                modifier = Modifier.testTag("ai-save-config")
-            ) { Text("安全保存") }
-        },
-        dismissButton = {
-            TextButton(onClick = actions::closeEditor, modifier = Modifier.testTag("ai-cancel-editor")) { Text("取消") }
+                onCancel = actions::closeEditor,
+                confirmTag = "ai-save-config",
+                cancelTag = "ai-cancel-editor"
+            )
         }
     )
 }
 
 @Composable
 private fun AiClearConfirmationDialog(actions: AiServiceUiAction) {
-    AlertDialog(
+    XPeachAlertDialog(
         onDismissRequest = actions::closeClearConfirmation,
-        title = { Text("清除 AI Key 与配置？") },
+        containerColor = resolveAiDialogSurfaceColor(),
+        title = {
+            Text(
+                text = stringResource(R.string.settings_ai_clear_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() }
+            )
+        },
         text = {
-            Text("将删除当前 Profile 的 endpoint、Key、enabled 标记和 Keystore 密钥材料；此操作不会影响其它 Profile。备份中本来就不包含 AI Key。")
+            Text(
+                text = stringResource(R.string.settings_ai_clear_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         },
         confirmButton = {
-            Button(onClick = actions::clearConfiguration, modifier = Modifier.testTag("ai-confirm-clear")) { Text("确认清除") }
-        },
-        dismissButton = {
-            TextButton(onClick = actions::closeClearConfirmation, modifier = Modifier.testTag("ai-cancel-clear")) { Text("取消") }
+            AiAdaptiveDialogActions(
+                confirmLabel = stringResource(R.string.settings_ai_clear_confirm),
+                cancelLabel = stringResource(R.string.settings_ai_clear_cancel),
+                confirmEnabled = true,
+                cancelEnabled = true,
+                onConfirm = actions::clearConfiguration,
+                onCancel = actions::closeClearConfirmation,
+                confirmTag = "ai-confirm-clear",
+                cancelTag = "ai-cancel-clear"
+            )
         }
     )
 }
 
+private fun resolveStatusBannerTone(message: String): XPeachFeedbackTone = when {
+    message.contains("失败") || message.contains("损坏") || message.contains("拒绝") -> XPeachFeedbackTone.DANGER
+    message.contains("成功") || message.contains("已在本机安全保存") -> XPeachFeedbackTone.SUCCESS
+    else -> XPeachFeedbackTone.INFO
+}
+
+@Composable
 private fun keyStatusText(status: AiKeyStatus): String = when (status) {
-    AiKeyStatus.NONE -> "未配置"
-    AiKeyStatus.CONFIGURED -> "已配置"
-    AiKeyStatus.INVALID -> "配置损坏，请重新保存"
+    AiKeyStatus.NONE -> stringResource(R.string.settings_ai_key_status_none)
+    AiKeyStatus.CONFIGURED -> stringResource(R.string.settings_ai_key_status_configured)
+    AiKeyStatus.INVALID -> stringResource(R.string.settings_ai_key_status_invalid)
 }
