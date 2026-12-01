@@ -30,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
@@ -70,7 +71,7 @@ private class DurableWriteViewModelFixture(
                 .allowMainThreadQueries()
                 .build()
             val storeFile = File.createTempFile("durable_write_vm_test_", ".preferences_pb")
-            val dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val dataStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             val dataStore = PreferenceDataStoreFactory.create(
                 scope = dataStoreScope,
                 produceFile = { storeFile }
@@ -347,6 +348,7 @@ class TodayViewModelDurableWriteTest {
                 }.isEmpty()
             )
 
+            val passthroughWrites = Channel<Unit>(Channel.UNLIMITED)
             val passthroughExecutor = TodayWriteExecutor(
                 writeScope = writeScope,
                 runner = object : TodaySessionWriteRunner {
@@ -355,7 +357,8 @@ class TodayViewModelDurableWriteTest {
                         sessionGeneration: Long,
                         write: suspend () -> T
                     ): T? = write()
-                }
+                },
+                afterSuccessfulWrite = { passthroughWrites.trySend(Unit) }
             )
             val restoredViewModel = fixture.startViewModel(
                 reminderCoordinator = createReminderCoordinator(fixture),
@@ -379,6 +382,7 @@ class TodayViewModelDurableWriteTest {
                     restoredViewModel.uiState.first { it.writeCompletions.containsKey(deleteOperationKey) }
                 }
                 assertTrue(restoredViewModel.uiState.value.writeCompletions.getValue(deleteOperationKey).isSuccess)
+                withTimeout(10_000L) { passthroughWrites.receive() }
                 assertTrue(fixture.dao.getOccurrenceOverridesSnapshot().none { it.id == "ov_legacy_tgt_a" })
                 withTimeout(10_000L) {
                     restoredViewModel.uiState.first { state ->
@@ -387,13 +391,20 @@ class TodayViewModelDurableWriteTest {
                 }
                 assertEquals(
                     listOf("ov_legacy_tgt_b"),
-                    fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first().map { it.id }
+                    withTimeout(10_000L) {
+                        fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first().map { it.id }
+                    }
                 )
 
                 restoredViewModel.onAction(TodayUiAction.ClearLegacyRestoreTargets)
-                withTimeout(10_000L) {
-                    fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first { it.isEmpty() }
-                }
+                // 等待耐用写完成 DataStore 落盘与内存缓存更新后再冷订阅 journal Flow，
+                // 避免并发写/非加锁冷读撞上 androidx.datastore 1.1.3 的版本号丢事件竞态（b/431787506）。
+                withTimeout(10_000L) { passthroughWrites.receive() }
+                assertTrue(
+                    withTimeout(10_000L) {
+                        fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first()
+                    }.isEmpty()
+                )
                 withTimeout(10_000L) {
                     restoredViewModel.uiState.first { it.pendingLegacyRestoreTargets.isEmpty() }
                 }
