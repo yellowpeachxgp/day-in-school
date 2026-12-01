@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.today
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import cn.edu.haut.campus.core.designsystem.PresetThemePalette
@@ -30,11 +32,19 @@ import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.domain.CampusDiningRecommender
 import cn.edu.haut.campus.core.domain.CanteenDishReview
+import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.feature.today.preview.TodayPreviewFixtures
 import cn.edu.haut.campus.feature.today.preview.TodayStageNPreviewHarness
 import cn.edu.haut.campus.feature.today.state.TodayScreenStatus
 import cn.edu.haut.campus.feature.today.state.TodayUiAction
 import cn.edu.haut.campus.feature.today.ui.CampusDiningRecommendationDialog
+import cn.edu.haut.campus.feature.today.ui.LocalTodayClock
+import cn.edu.haut.campus.feature.today.ui.STRIP_CENTER_INDEX
+import cn.edu.haut.campus.feature.today.ui.TodayClock
+import cn.edu.haut.campus.feature.today.ui.TodayScreen
+import cn.edu.haut.campus.feature.today.ui.computeWeekStripStartIndex
+import java.time.LocalDate
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -74,16 +84,16 @@ class TodayAccessibilitySemanticsTest {
             .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
             .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-        val prevDesc = prevButton.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString(" ")
-        assertTrue("上一周按钮需有明确语义描述", prevDesc.contains("上一周"))
+        val prevDescriptions = prevButton.fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        assertEquals("上一周按钮仅应播报一次语义描述", listOf("上一周"), prevDescriptions)
 
         val nextButton = composeRule.onNodeWithTag("today_week_next_button")
         nextButton.assertIsDisplayed()
             .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
             .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-        val nextDesc = nextButton.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString(" ")
-        assertTrue("下一周按钮需有明确语义描述", nextDesc.contains("下一周"))
+        val nextDescriptions = nextButton.fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        assertEquals("下一周按钮仅应播报一次语义描述", listOf("下一周"), nextDescriptions)
 
         // 确认主页面含多个 Heading 语义（TopBar 标题 + 今日课程 + 常用功能）
         val headings = composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
@@ -296,5 +306,83 @@ class TodayAccessibilitySemanticsTest {
         styleKey = UiDesignStyle.LIQUID_GLASS.key
         composeRule.waitForIdle()
         assertEquals(Color.Transparent, observedBg)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w393dp-h851dp-440dpi")
+    fun weekSelectorKeepsSundayVisibleAt200PercentScaleOnInitialNextPrevAndBackToday() {
+        val sundayNow = ZonedDateTime.of(2026, 1, 11, 8, 0, 0, 0, HAUT_ZONE_ID)
+        composeRule.setContent {
+            CompositionLocalProvider(LocalTodayClock provides TodayClock { sundayNow }) {
+                CampusPreviewHarness(fontScale = 2f, reduceMotion = true) {
+                    TodayScreen(state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT))
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. 首屏（今天为周日）：1月11日 周日 完整落于日期条视口内
+        assertSelectedDateFullyVisibleInWeekStrip("1月11日 周日，今天")
+
+        // 2. 点击「下一周」：选中下周日 1月18日，保持完整可见而非滚回周一导致越界
+        composeRule.onNodeWithTag("today_week_next_button").performClick()
+        composeRule.waitForIdle()
+        assertSelectedDateFullyVisibleInWeekStrip("1月18日 周日")
+
+        // 3. 点击「回今天」：回到周日 1月11日，保持完整可见
+        composeRule.onNodeWithText("回今天").performClick()
+        composeRule.waitForIdle()
+        assertSelectedDateFullyVisibleInWeekStrip("1月11日 周日，今天")
+
+        // 4. 点击「上一周」：选中上周日 1月4日，同样保持完整可见
+        composeRule.onNodeWithTag("today_week_prev_button").performClick()
+        composeRule.waitForIdle()
+        assertSelectedDateFullyVisibleInWeekStrip("1月4日 周日")
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w393dp-h851dp-440dpi")
+    fun weekSelectorKeepsSaturdayVisibleAt200PercentScaleAndPreservesMondayAlignmentForMidweek() {
+        val saturdayNow = ZonedDateTime.of(2026, 1, 10, 8, 0, 0, 0, HAUT_ZONE_ID)
+        composeRule.setContent {
+            CompositionLocalProvider(LocalTodayClock provides TodayClock { saturdayNow }) {
+                CampusPreviewHarness(fontScale = 2f, reduceMotion = true) {
+                    TodayScreen(state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT))
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 首屏（今天为周六）、点下一周、点回今天均须完整落于可视区内（不被裁切）
+        assertSelectedDateFullyVisibleInWeekStrip("1月10日 周六，今天")
+        composeRule.onNodeWithTag("today_week_next_button").performClick()
+        composeRule.waitForIdle()
+        assertSelectedDateFullyVisibleInWeekStrip("1月17日 周六")
+        composeRule.onNodeWithText("回今天").performClick()
+        composeRule.waitForIdle()
+        assertSelectedDateFullyVisibleInWeekStrip("1月10日 周六，今天")
+
+        // 边界函数校验：周一至周五（含基线周三 2026-01-07）在 5 格窗口下仍以周一对齐，周六/周日向右钳制
+        val wednesday = LocalDate.of(2026, 1, 7)
+        val mondayIndex = STRIP_CENTER_INDEX - 2
+        assertEquals(mondayIndex, computeWeekStripStartIndex(wednesday, wednesday, visibleCount = 5))
+        assertEquals(mondayIndex, computeWeekStripStartIndex(LocalDate.of(2026, 1, 9), wednesday, visibleCount = 5))
+        assertEquals(mondayIndex + 1, computeWeekStripStartIndex(LocalDate.of(2026, 1, 10), wednesday, visibleCount = 5))
+        assertEquals(mondayIndex + 2, computeWeekStripStartIndex(LocalDate.of(2026, 1, 11), wednesday, visibleCount = 5))
+        assertEquals(mondayIndex, computeWeekStripStartIndex(LocalDate.of(2026, 1, 11), wednesday, visibleCount = 7))
+    }
+
+    private fun assertSelectedDateFullyVisibleInWeekStrip(dayDescSubstring: String) {
+        val prevBounds = composeRule.onNodeWithTag("today_week_prev_button").getUnclippedBoundsInRoot()
+        val nextBounds = composeRule.onNodeWithTag("today_week_next_button").getUnclippedBoundsInRoot()
+        val dayNode = composeRule.onNodeWithContentDescription(dayDescSubstring, substring = true)
+        dayNode.assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+        val dayBounds = dayNode.getUnclippedBoundsInRoot()
+        assertTrue(
+            "$dayDescSubstring 应完整落于日期条视口内: day=$dayBounds, viewport=[${prevBounds.right}, ${nextBounds.left}]",
+            dayBounds.left >= prevBounds.right - 1.dp && dayBounds.right <= nextBounds.left + 1.dp
+        )
     }
 }

@@ -28,6 +28,8 @@ import cn.edu.haut.campus.feature.timetable.preview.TimetableStageNPreviewHarnes
 import cn.edu.haut.campus.feature.timetable.state.TimetableScreenStatus
 import cn.edu.haut.campus.feature.timetable.state.TimetableUiAction
 import cn.edu.haut.campus.feature.timetable.ui.TimetableEditingDialogs
+import cn.edu.haut.campus.feature.timetable.ui.formatLargeFontCompactGridRoom
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -82,8 +84,8 @@ class TimetableAccessibilitySemanticsTest {
                 .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
                 .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-            val desc = node.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString(" ")
-            assertTrue("${tagAndLabel.first} 需包含 ${tagAndLabel.second}", desc.contains(tagAndLabel.second))
+            val descriptions = node.fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+            assertEquals("${tagAndLabel.first} 仅应播报一次 ${tagAndLabel.second}", listOf(tagAndLabel.second), descriptions)
         }
 
         // TopBar 与网格区域均具备清晰操作描述
@@ -237,5 +239,13 @@ class TimetableAccessibilitySemanticsTest {
         composeRule.onNodeWithTag("timetable_master_dock_clearance")
             .performScrollTo()
             .assertHeightIsAtLeast(SpacingTokens.FloatingDockClearance)
+    }
+
+    @Test
+    fun largeFontCompactGridRoomNormalizesCampusBuildingBeforeSuffix() {
+        assertEquals("3教4102", formatLargeFontCompactGridRoom("莲花街校区3号教学楼4102"))
+        assertEquals("A101", formatLargeFontCompactGridRoom("示例教学楼 A101"))
+        assertEquals("1教", formatLargeFontCompactGridRoom("河南工业大学莲花街校区1号教学楼 报告厅"))
+        assertEquals("", formatLargeFontCompactGridRoom("   "))
     }
 }

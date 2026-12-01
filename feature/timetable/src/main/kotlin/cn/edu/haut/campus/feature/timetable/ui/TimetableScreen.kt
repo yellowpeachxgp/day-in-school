@@ -312,7 +312,7 @@ private fun TimetableLegacyContent(
                     ) {
                         Icon(
                             imageVector = Icons.Default.ChevronLeft,
-                            contentDescription = prevWeekLabel,
+                            contentDescription = null,
                             tint = if (selectedWeek > 1) {
                                 MaterialTheme.colorScheme.onSurface
                             } else {
@@ -347,7 +347,7 @@ private fun TimetableLegacyContent(
                     ) {
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
-                            contentDescription = nextWeekLabel,
+                            contentDescription = null,
                             tint = if (selectedWeek < maxWeekCount) {
                                 MaterialTheme.colorScheme.onSurface
                             } else {
@@ -1173,9 +1173,7 @@ private fun TimetableLegacyContent(
                                             val blockBg = XPeachTheme.courseContainer(occ.colorArgb, active = isToday)
                                             val blockBorder = XPeachTheme.courseBorder(occ.colorArgb, active = isToday)
                                             val compactRoom = if (isLargeFont) {
-                                                occ.rawRoom.trim().substringAfterLast(' ').ifBlank {
-                                                    formatCompactGridRoom(occ.rawRoom, compact = true)
-                                                }
+                                                formatLargeFontCompactGridRoom(occ.rawRoom)
                                             } else {
                                                 formatCompactGridRoom(occ.rawRoom, compact = showSevenDays)
                                             }
@@ -1353,4 +1351,10 @@ private fun TimetableLegacyContent(
         onNavigateToImporter = onNavigateToImporter,
         onNavigateToMapWithRoom = onNavigateToMapWithRoom
     )
+}
+
+/** 大字号周网格教室简称：先经 [formatCompactGridRoom] 规整校区与楼宇前缀，再取空格末段。 */
+internal fun formatLargeFontCompactGridRoom(rawRoom: String): String {
+    val normalized = formatCompactGridRoom(rawRoom, compact = true).trim()
+    return normalized.substringAfterLast(' ').ifBlank { normalized }
 }

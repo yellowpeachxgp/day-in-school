@@ -61,6 +61,26 @@ import java.time.temporal.TemporalAdjusters
 internal const val STRIP_TOTAL_DAYS = 2001
 internal const val STRIP_CENTER_INDEX = 1000
 
+/**
+ * 计算日期条首个可见下标：优先以所在周周一对齐；当视口可容纳格数不足 7 天（如 200% 大字号或窄屏）
+ * 且选中日超出周一对齐窗口（如周六/周日）时，将首项向右钳制以保证选中日完整落入可视区。
+ */
+internal fun computeWeekStripStartIndex(
+    selectedDate: LocalDate,
+    todayDate: LocalDate,
+    visibleCount: Int
+): Int {
+    val safeVisibleCount = visibleCount.coerceIn(1, 7)
+    val selectedIndex = (STRIP_CENTER_INDEX + ChronoUnit.DAYS.between(todayDate, selectedDate).toInt())
+        .coerceIn(0, STRIP_TOTAL_DAYS - 1)
+    val targetMonday = selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val mondayIndex = (STRIP_CENTER_INDEX + ChronoUnit.DAYS.between(todayDate, targetMonday).toInt())
+        .coerceIn(0, STRIP_TOTAL_DAYS - 1)
+    val minStartForSelected = selectedIndex - (safeVisibleCount - 1)
+    val maxValidStart = (STRIP_TOTAL_DAYS - safeVisibleCount).coerceAtLeast(0)
+    return maxOf(mondayIndex, minStartForSelected).coerceIn(0, maxValidStart)
+}
+
 internal fun doesDateHaveClasses(
     date: LocalDate,
     term: Term?,
@@ -96,35 +116,11 @@ internal fun WeekDaySelectorStrip(
     onNextWeek: () -> Unit
 ) {
     val reducedMotion = XPeachTheme.reducedMotion
-    val fontScale = LocalDensity.current.fontScale
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
     val isLargeFont = fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val prevWeekLabel = stringResource(R.string.cis_today_week_prev)
     val nextWeekLabel = stringResource(R.string.cis_today_week_next)
-
-    val initialMonday = remember {
-        selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-    }
-    val initialFirstIndex = remember(todayDate) {
-        (STRIP_CENTER_INDEX + ChronoUnit.DAYS.between(todayDate, initialMonday).toInt())
-            .coerceIn(0, STRIP_TOTAL_DAYS - 7)
-    }
-    val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialFirstIndex)
-
-    LaunchedEffect(selectedDate, todayDate, reducedMotion) {
-        val selectedIndex = (STRIP_CENTER_INDEX + ChronoUnit.DAYS.between(todayDate, selectedDate).toInt())
-            .coerceIn(0, STRIP_TOTAL_DAYS - 1)
-        val visibleIndices = lazyListState.layoutInfo.visibleItemsInfo.map { it.index }
-        if (visibleIndices.isNotEmpty() && selectedIndex !in visibleIndices) {
-            val targetMonday = selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-            val targetStart = (STRIP_CENTER_INDEX + ChronoUnit.DAYS.between(todayDate, targetMonday).toInt())
-                .coerceIn(0, STRIP_TOTAL_DAYS - 7)
-            if (reducedMotion) {
-                lazyListState.scrollToItem(targetStart)
-            } else {
-                lazyListState.animateScrollToItem(targetStart)
-            }
-        }
-    }
 
     XPeachCard(
         contentPadding = PaddingValues(horizontal = SpacingTokens.Xs, vertical = SpacingTokens.Regular)
@@ -151,7 +147,7 @@ internal fun WeekDaySelectorStrip(
             ) {
                 Icon(
                     imageVector = Icons.Default.ChevronLeft,
-                    contentDescription = prevWeekLabel,
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(SizeTokens.IconMd)
                 )
@@ -166,6 +162,54 @@ internal fun WeekDaySelectorStrip(
                     SizeTokens.Size32
                 }
                 val itemWidth = maxOf(maxWidth / 7, minCellWidth)
+                val itemWidthPx = with(density) { itemWidth.roundToPx() }.coerceAtLeast(1)
+                val visibleCount = if (constraints.hasBoundedWidth) {
+                    (constraints.maxWidth / itemWidthPx).coerceIn(1, 7)
+                } else {
+                    7
+                }
+                val initialFirstIndex = remember(todayDate) {
+                    computeWeekStripStartIndex(
+                        selectedDate = selectedDate,
+                        todayDate = todayDate,
+                        visibleCount = visibleCount
+                    )
+                }
+                val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialFirstIndex)
+
+                LaunchedEffect(selectedDate, todayDate, visibleCount, itemWidthPx, reducedMotion) {
+                    val selectedIndex = (STRIP_CENTER_INDEX + ChronoUnit.DAYS.between(todayDate, selectedDate).toInt())
+                        .coerceIn(0, STRIP_TOTAL_DAYS - 1)
+                    val layoutInfo = lazyListState.layoutInfo
+                    val viewportStart = layoutInfo.viewportStartOffset
+                    val viewportEnd = layoutInfo.viewportEndOffset
+                    val layoutMatchesCurrentWidth = layoutInfo.visibleItemsInfo.isNotEmpty() &&
+                        layoutInfo.visibleItemsInfo.all { it.size == itemWidthPx }
+                    val isSelectedFullyVisible = if (layoutMatchesCurrentWidth) {
+                        layoutInfo.visibleItemsInfo.any { info ->
+                            info.index == selectedIndex &&
+                                info.offset >= viewportStart &&
+                                (info.offset + info.size <= viewportEnd || info.offset == viewportStart)
+                        }
+                    } else {
+                        val firstVisible = lazyListState.firstVisibleItemIndex
+                        val firstOffset = lazyListState.firstVisibleItemScrollOffset
+                        firstOffset == 0 && selectedIndex in firstVisible until (firstVisible + visibleCount)
+                    }
+                    if (!isSelectedFullyVisible) {
+                        val targetStart = computeWeekStripStartIndex(
+                            selectedDate = selectedDate,
+                            todayDate = todayDate,
+                            visibleCount = visibleCount
+                        )
+                        if (reducedMotion) {
+                            lazyListState.scrollToItem(targetStart)
+                        } else {
+                            lazyListState.animateScrollToItem(targetStart)
+                        }
+                    }
+                }
+
                 LazyRow(
                     state = lazyListState,
                     modifier = Modifier.fillMaxWidth(),
@@ -293,7 +337,7 @@ internal fun WeekDaySelectorStrip(
             ) {
                 Icon(
                     imageVector = Icons.Default.ChevronRight,
-                    contentDescription = nextWeekLabel,
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(SizeTokens.IconMd)
                 )
