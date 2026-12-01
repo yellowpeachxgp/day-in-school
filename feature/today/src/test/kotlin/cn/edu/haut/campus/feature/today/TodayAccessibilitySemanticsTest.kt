@@ -315,7 +315,10 @@ class TodayAccessibilitySemanticsTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalTodayClock provides TodayClock { sundayNow }) {
                 CampusPreviewHarness(fontScale = 2f, reduceMotion = true) {
-                    TodayScreen(state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT))
+                    TodayScreen(
+                        state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT),
+                        onAction = {}
+                    )
                 }
             }
         }
@@ -347,7 +350,10 @@ class TodayAccessibilitySemanticsTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalTodayClock provides TodayClock { saturdayNow }) {
                 CampusPreviewHarness(fontScale = 2f, reduceMotion = true) {
-                    TodayScreen(state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT))
+                    TodayScreen(
+                        state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT),
+                        onAction = {}
+                    )
                 }
             }
         }
