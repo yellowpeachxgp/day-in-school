@@ -111,6 +111,11 @@ class NextClassAppWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.tv_teacher_tag, if (!largeFont && minWidthDp >= 174) View.VISIBLE else View.GONE)
                 val roomBarMinHeightDp = if (minHeightDp >= 140) 48 else 24
                 views.setInt(R.id.layout_room_bar, "setMinimumHeight", (roomBarMinHeightDp * density).roundToInt())
+                if (minHeightDp >= 140) {
+                    val pillH = (7 * density).roundToInt()
+                    val pillV = (6 * density).roundToInt()
+                    views.setViewPadding(R.id.layout_room_pill, pillH, pillV, pillH, pillV)
+                }
                 views.setInt(R.id.tv_course_name, "setMaxLines", if (largeFont) 1 else 2)
             } else if (largeFont) {
                 val rootH = (10 * density).roundToInt()

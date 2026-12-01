@@ -107,12 +107,14 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:contentDescription="@string/widget_next_class_a11y_room_bar_default"
-        android:gravity="center_vertical"
+        android:gravity="bottom"
         android:minWidth="48dp"
         android:minHeight="24dp"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingBottom="2dp">
 
         <LinearLayout
+            android:id="@+id/layout_room_pill"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_widget_pill"

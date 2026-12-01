@@ -157,19 +157,19 @@ class TodayAppWidgetProvider : AppWidgetProvider() {
                 }
                 short -> {
                     setSpacing(R.id.today_widget_root, 8, 3, 2)
-                    setSpacing(R.id.layout_focus_card, 8, 1, 0)
+                    setSpacing(R.id.layout_focus_card, 8, 3, 0)
                     setSpacing(R.id.layout_sub_slot_1, 8, 2)
                     setSpacing(R.id.layout_sub_slot_2, 8, 2)
                 }
                 compactSpacing -> {
                     setSpacing(R.id.today_widget_root, 8, 4)
-                    setSpacing(R.id.layout_focus_card, 8, 2, 1)
+                    setSpacing(R.id.layout_focus_card, 8, 8, 0)
                     setSpacing(R.id.layout_sub_slot_1, 8, 2)
                     setSpacing(R.id.layout_sub_slot_2, 8, 2)
                 }
                 else -> {
                     setSpacing(R.id.today_widget_root, 13, 13)
-                    setSpacing(R.id.layout_focus_card, 11, 8, 4)
+                    setSpacing(R.id.layout_focus_card, 11, 13, 0)
                     setSpacing(R.id.layout_sub_slot_1, 10, 5)
                     setSpacing(R.id.layout_sub_slot_2, 10, 5)
                 }
