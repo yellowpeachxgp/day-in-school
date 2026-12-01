@@ -123,14 +123,42 @@ class ParcelAppWidgetProvider : AppWidgetProvider() {
             val density = context.resources.displayMetrics.density
             if (largeFont) {
                 val rootH = (10 * density).roundToInt()
-                val rootV = (6 * density).roundToInt()
+                val rootV = (4 * density).roundToInt()
                 val cardH = (10 * density).roundToInt()
-                val cardV = (4 * density).roundToInt()
+                val cardV = (2 * density).roundToInt()
                 views.setViewPadding(R.id.parcel_widget_root, rootH, rootV, rootH, rootV)
                 views.setViewPadding(R.id.layout_parcel_primary, cardH, cardV, cardH, cardV)
                 views.setViewLayoutMargin(
                     R.id.layout_parcel_body, RemoteViews.MARGIN_TOP,
-                    4f, TypedValue.COMPLEX_UNIT_DIP
+                    2f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                views.setViewLayoutMargin(
+                    R.id.tv_parcel_code_main, RemoteViews.MARGIN_TOP,
+                    1f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                views.setViewLayoutMargin(
+                    R.id.tv_parcel_meta_main, RemoteViews.MARGIN_TOP,
+                    1f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_parcel_header, TypedValue.COMPLEX_UNIT_SP,
+                    WidgetDisplayStyle.cappedLargeFontSp(context, 12.5f, 20f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_parcel_count_badge, TypedValue.COMPLEX_UNIT_SP,
+                    WidgetDisplayStyle.cappedLargeFontSp(context, 11f, 17f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_parcel_station, TypedValue.COMPLEX_UNIT_SP,
+                    WidgetDisplayStyle.cappedLargeFontSp(context, 10.5f, 17f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_parcel_code_main, TypedValue.COMPLEX_UNIT_SP,
+                    WidgetDisplayStyle.cappedLargeFontSp(context, 19f, 30f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_parcel_meta_main, TypedValue.COMPLEX_UNIT_SP,
+                    WidgetDisplayStyle.cappedLargeFontSp(context, 11f, 18f)
                 )
             } else {
                 val rootP = (13 * density).roundToInt()

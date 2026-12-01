@@ -114,15 +114,39 @@ class NextClassAppWidgetProvider : AppWidgetProvider() {
                 views.setInt(R.id.tv_course_name, "setMaxLines", if (largeFont) 1 else 2)
             } else if (largeFont) {
                 val rootH = (10 * density).roundToInt()
-                val rootTop = (6 * density).roundToInt()
-                val rootBottom = (2 * density).roundToInt()
+                val rootTop = (4 * density).roundToInt()
+                val rootBottom = 0
                 val wellH = (8 * density).roundToInt()
-                val wellV = (4 * density).roundToInt()
+                val wellV = (2 * density).roundToInt()
                 views.setViewPadding(R.id.widget_root, rootH, rootTop, rootH, rootBottom)
                 views.setViewPadding(R.id.layout_course_well, wellH, wellV, wellH, wellV)
                 views.setViewLayoutMargin(
                     R.id.layout_course_well, RemoteViews.MARGIN_TOP,
-                    4f, TypedValue.COMPLEX_UNIT_DIP
+                    2f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                views.setViewLayoutMargin(
+                    R.id.tv_time_range, RemoteViews.MARGIN_TOP,
+                    1f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_status_badge, TypedValue.COMPLEX_UNIT_SP,
+                    WidgetDisplayStyle.cappedLargeFontSp(context, 11f, 17f)
+                )
+                views.setTextViewTextSize(
+                    R.id.chronometer_countdown, TypedValue.COMPLEX_UNIT_SP,
+                    WidgetDisplayStyle.cappedLargeFontSp(context, 11f, 17f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_course_name, TypedValue.COMPLEX_UNIT_SP,
+                    WidgetDisplayStyle.cappedLargeFontSp(context, 15f, 23f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_time_range, TypedValue.COMPLEX_UNIT_SP,
+                    WidgetDisplayStyle.cappedLargeFontSp(context, 11.5f, 18f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_room_and_teacher, TypedValue.COMPLEX_UNIT_SP,
+                    WidgetDisplayStyle.cappedLargeFontSp(context, 12f, 19f)
                 )
                 views.setInt(R.id.tv_course_name, "setMaxLines", 1)
                 views.setViewVisibility(R.id.tv_week_tag, View.GONE)

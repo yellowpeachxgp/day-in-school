@@ -110,14 +110,27 @@ class WeekAppWidgetProvider : AppWidgetProvider() {
                 val rootH = (10 * density).roundToInt()
                 val rootV = (6 * density).roundToInt()
                 val rowH = (8 * density).roundToInt()
+                val rowLabelSp = WidgetDisplayStyle.cappedLargeFontSp(context, 11f, 18f)
+                val rowBadgeSp = WidgetDisplayStyle.cappedLargeFontSp(context, 10f, 16f)
                 views.setViewPadding(R.id.week_widget_root, rootH, rootV, rootH, rootV)
                 views.setViewLayoutMargin(
                     R.id.layout_wk_rows, RemoteViews.MARGIN_TOP,
                     4f, TypedValue.COMPLEX_UNIT_DIP
                 )
+                views.setTextViewTextSize(
+                    R.id.tv_wk_header, TypedValue.COMPLEX_UNIT_SP,
+                    WidgetDisplayStyle.cappedLargeFontSp(context, 13f, 20f)
+                )
+                views.setTextViewTextSize(
+                    R.id.tv_wk_sub, TypedValue.COMPLEX_UNIT_SP,
+                    WidgetDisplayStyle.cappedLargeFontSp(context, 10.5f, 17f)
+                )
                 for ((idx, spec) in rowSpecs.withIndex()) {
                     views.setViewPadding(spec.rowContainerId, rowH, 0, rowH, 0)
-                    views.setViewLayoutWidth(spec.labelViewId, 76f, TypedValue.COMPLEX_UNIT_DIP)
+                    views.setViewLayoutWidth(spec.labelViewId, 72f, TypedValue.COMPLEX_UNIT_DIP)
+                    views.setTextViewTextSize(spec.labelViewId, TypedValue.COMPLEX_UNIT_SP, rowLabelSp)
+                    views.setTextViewTextSize(spec.summaryViewId, TypedValue.COMPLEX_UNIT_SP, rowLabelSp)
+                    views.setTextViewTextSize(spec.badgeViewId, TypedValue.COMPLEX_UNIT_SP, rowBadgeSp)
                     if (idx > 0) {
                         views.setViewLayoutMargin(
                             spec.rowContainerId, RemoteViews.MARGIN_TOP,

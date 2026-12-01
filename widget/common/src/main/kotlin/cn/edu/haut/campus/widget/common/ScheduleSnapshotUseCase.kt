@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.util.TypedValue
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.DirectScheduleData
 import android.widget.RemoteViews
@@ -279,6 +280,15 @@ object WidgetRefreshCoordinator {
             R.id.widget_switching_root,
             context.getString(R.string.widget_a11y_switching_root)
         )
+        if (WidgetDisplayStyle.isLargeFont(context)) {
+            val padPx = (10 * context.resources.displayMetrics.density).toInt()
+            views.setViewPadding(R.id.widget_switching_root, padPx, padPx, padPx, padPx)
+            views.setTextViewTextSize(
+                R.id.tv_widget_switching_message,
+                TypedValue.COMPLEX_UNIT_SP,
+                WidgetDisplayStyle.cappedLargeFontSp(context, baseSp = 15f, maxRenderedDp = 24f)
+            )
+        }
         val launchIntent = createMainActivityLaunchIntent(context)
         val pi = PendingIntent.getActivity(
             context,

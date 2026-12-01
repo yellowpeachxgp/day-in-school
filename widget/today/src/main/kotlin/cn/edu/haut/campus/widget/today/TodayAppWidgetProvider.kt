@@ -125,10 +125,35 @@ class TodayAppWidgetProvider : AppWidgetProvider() {
             // 同一布局可由桌面重用，放大时显式恢复常规间距。
             when {
                 largeFont -> {
-                    setSpacing(R.id.today_widget_root, 10, 6)
-                    setSpacing(R.id.layout_focus_card, 10, 4, 2)
+                    setSpacing(R.id.today_widget_root, 10, 4)
+                    setSpacing(R.id.layout_focus_card, 10, 2, 1)
                     setSpacing(R.id.layout_sub_slot_1, 8, 2)
                     setSpacing(R.id.layout_sub_slot_2, 8, 2)
+                    views.setViewPadding(R.id.tv_focus_meta, 0, 0, 0, 0)
+                    views.setTextViewTextSize(
+                        R.id.tv_today_header, TypedValue.COMPLEX_UNIT_SP,
+                        WidgetDisplayStyle.cappedLargeFontSp(context, 12.5f, 20f)
+                    )
+                    views.setTextViewTextSize(
+                        R.id.chronometer_today, TypedValue.COMPLEX_UNIT_SP,
+                        WidgetDisplayStyle.cappedLargeFontSp(context, 11f, 17f)
+                    )
+                    views.setTextViewTextSize(
+                        R.id.tv_focus_status, TypedValue.COMPLEX_UNIT_SP,
+                        WidgetDisplayStyle.cappedLargeFontSp(context, 10f, 16f)
+                    )
+                    views.setTextViewTextSize(
+                        R.id.tv_focus_time, TypedValue.COMPLEX_UNIT_SP,
+                        WidgetDisplayStyle.cappedLargeFontSp(context, 10.5f, 16f)
+                    )
+                    views.setTextViewTextSize(
+                        R.id.tv_focus_title, TypedValue.COMPLEX_UNIT_SP,
+                        WidgetDisplayStyle.cappedLargeFontSp(context, 14.5f, 23f)
+                    )
+                    views.setTextViewTextSize(
+                        R.id.tv_focus_meta, TypedValue.COMPLEX_UNIT_SP,
+                        WidgetDisplayStyle.cappedLargeFontSp(context, 11.5f, 19f)
+                    )
                 }
                 short -> {
                     setSpacing(R.id.today_widget_root, 8, 3, 2)
@@ -157,8 +182,7 @@ class TodayAppWidgetProvider : AppWidgetProvider() {
             views.setViewLayoutMargin(
                 R.id.layout_today_body, RemoteViews.MARGIN_TOP,
                 when {
-                    short -> 2f
-                    largeFont -> 4f
+                    short || largeFont -> 2f
                     else -> 8f
                 },
                 TypedValue.COMPLEX_UNIT_DIP

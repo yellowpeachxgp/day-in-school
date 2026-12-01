@@ -98,7 +98,8 @@ class WidgetAccessibilityTest {
 
         assertContainsChineseDescription(root, "今日课表小组件", "高等数学A")
         assertContainsChineseDescription(root.findViewById(TodayR.id.tv_focus_status), "当前课程状态", "下一节课")
-        assertContainsChineseDescription(root.findViewById(TodayR.id.chronometer_today), "倒计时")
+        // Android Chronometer 原生重写 getContentDescription() 返回本地化实时剩余时长（如 "30分钟0秒钟"）
+        assertContainsChineseDescription(root.findViewById(TodayR.id.chronometer_today), "30分钟")
         assertContainsChineseDescription(focusMeta, "上课地点", "校园地图")
         assertContainsChineseDescription(root.findViewById(TodayR.id.layout_sub_slot_1), "后续安排", "大学物理B")
         assertContainsChineseDescription(root.findViewById(TodayR.id.layout_sub_slot_2), "后续安排", "离散数学C")
@@ -147,7 +148,8 @@ class WidgetAccessibilityTest {
 
         assertContainsChineseDescription(root, "下一节课小组件", "大学物理B")
         assertContainsChineseDescription(root.findViewById(NextClassR.id.tv_status_badge), "正在上课")
-        assertContainsChineseDescription(root.findViewById(NextClassR.id.chronometer_countdown), "下课倒计时")
+        // Android Chronometer 原生重写 getContentDescription() 返回本地化实时剩余时长（如 "35分钟0秒钟"）
+        assertContainsChineseDescription(root.findViewById(NextClassR.id.chronometer_countdown), "35分钟")
         assertContainsChineseDescription(roomBar, "上课地点", "3号教学楼 3101", "校园地图")
         assertFalse("无障碍文案不应包含装饰箭头符号", roomBar.contentDescription.toString().contains("›"))
 

@@ -24,6 +24,17 @@ object WidgetDisplayStyle {
         context.resources.configuration.fontScale >= LARGE_FONT_SCALE_THRESHOLD
 
     /**
+     * 桌面小组件由 Launcher 固定外框高度，无法像应用内页面那样无限纵向滚动。
+     * 在 200% 大字号下保留明显的无障碍放大效果，同时将最终渲染字号限制在单卡无裁切上限内，
+     * 返回应传给 [android.widget.RemoteViews.setTextViewTextSize] 的 SP 值。
+     */
+    fun cappedLargeFontSp(context: Context, baseSp: Float, maxRenderedDp: Float): Float {
+        val fontScale = context.resources.configuration.fontScale.coerceAtLeast(1.0f)
+        if (baseSp * fontScale <= maxRenderedDp) return baseSp
+        return maxRenderedDp / fontScale
+    }
+
+    /**
      * 浅色模式保持原有主题强调色；深色模式下避免深蓝主题色直接叠加在深色卡片/胶囊背景上
      * 造成低对比度不可读，至少保证与深色胶囊底色对比度达到 WCAG AA（4.5:1）。
      */
