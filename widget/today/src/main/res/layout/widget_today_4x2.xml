@@ -4,6 +4,9 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_today_widget"
+    android:contentDescription="@string/widget_today_a11y_root_default"
+    android:minWidth="48dp"
+    android:minHeight="48dp"
     android:orientation="vertical"
     android:padding="13dp">
 
@@ -19,6 +22,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:ellipsize="end"
             android:singleLine="true"
             android:text="11月02日 周一 · 第 10 教学周"
             android:textColor="@color/today_widget_primary"
@@ -30,9 +34,12 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_today_badge"
+            android:contentDescription="@string/widget_today_a11y_countdown_upcoming"
             android:countDown="true"
+            android:ellipsize="end"
             android:paddingHorizontal="9dp"
             android:paddingVertical="2.5dp"
+            android:singleLine="true"
             android:textColor="@color/today_widget_accent"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -57,13 +64,16 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="11dp"
-            android:paddingVertical="9dp">
+            android:paddingTop="8dp"
+            android:paddingBottom="4dp">
 
             <TextView
+                android:id="@+id/view_today_accent_bar"
                 android:layout_width="4dp"
                 android:layout_height="match_parent"
                 android:layout_marginVertical="2dp"
-                android:background="@drawable/bg_today_accent_bar" />
+                android:background="@drawable/bg_today_accent_bar"
+                android:importantForAccessibility="no" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -83,6 +93,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_today_badge"
+                        android:contentDescription="@string/widget_today_a11y_status_default"
+                        android:ellipsize="end"
                         android:paddingHorizontal="7dp"
                         android:paddingVertical="1.5dp"
                         android:singleLine="true"
@@ -97,6 +109,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
                         android:layout_weight="1"
+                        android:ellipsize="end"
                         android:singleLine="true"
                         android:text="10:10–11:50"
                         android:textColor="@color/today_widget_secondary"
@@ -117,14 +130,18 @@
                     android:textSize="14.5sp"
                     android:textStyle="bold" />
 
-                <!-- 独立一行完整显示教室与节次 -->
+                <!-- 独立一行完整显示教室与节次，底部扩展热区满足 48dp 最小触控尺寸 -->
                 <TextView
                     android:id="@+id/tv_focus_meta"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3.5dp"
+                    android:contentDescription="@string/widget_today_a11y_focus_meta_default"
                     android:ellipsize="end"
+                    android:gravity="top|start"
                     android:maxLines="1"
+                    android:minWidth="48dp"
+                    android:minHeight="48dp"
+                    android:paddingTop="3.5dp"
                     android:text="5号教学楼 5204 · 3-4节"
                     android:textColor="@color/today_widget_accent"
                     android:textSize="11.5sp"

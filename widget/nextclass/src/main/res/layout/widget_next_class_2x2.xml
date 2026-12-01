@@ -4,8 +4,14 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_surface"
+    android:contentDescription="@string/widget_next_class_a11y_root_default"
+    android:minWidth="48dp"
+    android:minHeight="48dp"
     android:orientation="vertical"
-    android:padding="13dp">
+    android:paddingStart="13dp"
+    android:paddingTop="13dp"
+    android:paddingEnd="13dp"
+    android:paddingBottom="4dp">
 
     <!-- 第一层：顶部状态胶囊 + 实时倒计时 + 教学周 -->
     <LinearLayout
@@ -19,6 +25,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_widget_badge"
+            android:contentDescription="@string/widget_next_class_a11y_status_default"
+            android:ellipsize="end"
             android:paddingHorizontal="9dp"
             android:paddingVertical="3dp"
             android:singleLine="true"
@@ -33,6 +41,7 @@
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="6dp"
             android:layout_weight="1"
+            android:contentDescription="@string/widget_next_class_a11y_countdown_upcoming"
             android:countDown="true"
             android:ellipsize="end"
             android:gravity="end"
@@ -46,6 +55,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_widget_pill"
+            android:ellipsize="end"
             android:paddingHorizontal="7dp"
             android:paddingVertical="2.5dp"
             android:singleLine="true"
@@ -57,6 +67,7 @@
 
     <!-- 第二层：焦点课程 Bento 卡片（左侧强调色胶囊竖条 + 课程名 + 时间节次） -->
     <LinearLayout
+        android:id="@+id/layout_course_well"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="8dp"
@@ -72,7 +83,8 @@
             android:layout_width="4dp"
             android:layout_height="match_parent"
             android:layout_marginVertical="2dp"
-            android:background="@drawable/bg_widget_accent_bar" />
+            android:background="@drawable/bg_widget_accent_bar"
+            android:importantForAccessibility="no" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -107,40 +119,52 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 第三层：独立完整教室信息栏 -->
+    <!-- 第三层：独立完整教室信息栏（外层透明触控容器保证 >= 48dp 最小触控高度） -->
     <LinearLayout
         android:id="@+id/layout_room_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="7dp"
-        android:background="@drawable/bg_widget_pill"
+        android:contentDescription="@string/widget_next_class_a11y_room_bar_default"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="11dp"
-        android:paddingVertical="6.5dp">
+        android:minWidth="48dp"
+        android:minHeight="48dp"
+        android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/tv_room_and_teacher"
-            android:layout_width="0dp"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="5号教学楼 5204"
-            android:textColor="@color/widget_accent"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:background="@drawable/bg_widget_pill"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="11dp"
+            android:paddingVertical="6.5dp">
 
-        <TextView
-            android:id="@+id/tv_teacher_tag"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:singleLine="true"
-            android:text="去教室 ›"
-            android:textColor="@color/widget_text_secondary"
-            android:textSize="10.5sp"
-            android:textStyle="bold" />
+            <TextView
+                android:id="@+id/tv_room_and_teacher"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:importantForAccessibility="no"
+                android:maxLines="1"
+                android:text="5号教学楼 5204"
+                android:textColor="@color/widget_accent"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_teacher_tag"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:ellipsize="end"
+                android:importantForAccessibility="no"
+                android:singleLine="true"
+                android:text="去教室 ›"
+                android:textColor="@color/widget_text_secondary"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 
 </LinearLayout>

@@ -2,4 +2,16 @@
 <resources>
     <string name="widget_next_class_title">下一节课 (2×2)</string>
     <string name="widget_next_class_desc">显示下一节课的时间、教室与倒计时</string>
+    <string name="widget_next_class_a11y_root_default">下一节课小组件，点按打开今日课表</string>
+    <string name="widget_next_class_a11y_root_active">下一节课小组件，%1$s，%2$s，%3$s，教室 %4$s，点按打开今日课表</string>
+    <string name="widget_next_class_a11y_root_not_imported">下一节课小组件，尚未导入课表，点按前往导入本学期课表</string>
+    <string name="widget_next_class_a11y_root_finished">下一节课小组件，今日结课，%1$s，%2$s，点按打开课表</string>
+    <string name="widget_next_class_a11y_status_default">课程状态标签</string>
+    <string name="widget_next_class_a11y_status">当前状态：%1$s</string>
+    <string name="widget_next_class_a11y_week">当前教学周：%1$s</string>
+    <string name="widget_next_class_a11y_countdown_ongoing">距当前课程下课倒计时</string>
+    <string name="widget_next_class_a11y_countdown_upcoming">距下一节课上课倒计时</string>
+    <string name="widget_next_class_a11y_room_bar_default">上课教室栏，点按在校园地图中查看教室位置</string>
+    <string name="widget_next_class_a11y_room_map_action">上课地点 %1$s，%2$s，点按在校园地图中查看教室位置</string>
+    <string name="widget_next_class_a11y_room_open_action">%1$s，%2$s，点按打开应用</string>
 </resources>

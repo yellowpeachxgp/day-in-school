@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
@@ -13,6 +14,7 @@ import cn.edu.haut.campus.core.domain.ChineseLabel
 import cn.edu.haut.campus.core.model.ClassStatus
 import cn.edu.haut.campus.core.model.WidgetType
 import cn.edu.haut.campus.widget.common.ScheduleSnapshotUseCase
+import cn.edu.haut.campus.widget.common.WidgetDisplayStyle
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
 import cn.edu.haut.campus.widget.common.WidgetRoomFormatter
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 class TimelineAppWidgetProvider : AppWidgetProvider() {
 
@@ -80,13 +83,13 @@ class TimelineAppWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_timeline_4x4)
 
             val weekText = day.teachingWeek?.let { "第 $it 教学周" } ?: "非教学周"
-            views.setTextViewText(
-                R.id.tv_tl_title,
-                "${day.date.format(DATE_FMT)} ${day.date.dayOfWeek.ChineseLabel} · $weekText"
-            )
-            views.setTextViewText(
+            val titleText = "${day.date.format(DATE_FMT)} ${day.date.dayOfWeek.ChineseLabel} · $weekText"
+            val indicatorText = "共 ${day.items.size} 节课"
+            views.setTextViewText(R.id.tv_tl_title, titleText)
+            views.setTextViewText(R.id.tv_tl_now_indicator, indicatorText)
+            views.setContentDescription(
                 R.id.tv_tl_now_indicator,
-                "共 ${day.items.size} 节课"
+                context.getString(R.string.widget_timeline_a11y_indicator, indicatorText)
             )
 
             val slotGroups = listOf(
@@ -96,9 +99,34 @@ class TimelineAppWidgetProvider : AppWidgetProvider() {
                 SlotViewGroup(R.id.layout_tl_slot_4, R.id.tv_tl_time_4, R.id.tv_tl_slot_4, R.id.tv_tl_room_4)
             )
 
+            val largeFont = WidgetDisplayStyle.isLargeFont(context)
+            val density = context.resources.displayMetrics.density
+            if (largeFont) {
+                val rootH = (10 * density).roundToInt()
+                val rootV = (8 * density).roundToInt()
+                val slotH = (8 * density).roundToInt()
+                views.setViewPadding(R.id.timeline_widget_root, rootH, rootV, rootH, rootV)
+                views.setViewLayoutMargin(
+                    R.id.layout_tl_slots, RemoteViews.MARGIN_TOP,
+                    5f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                views.setViewLayoutMargin(
+                    R.id.tv_tl_footer, RemoteViews.MARGIN_TOP,
+                    5f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                for (grp in slotGroups) {
+                    views.setViewPadding(grp.containerId, slotH, 0, slotH, 0)
+                    views.setViewLayoutWidth(grp.timeId, 118f, TypedValue.COMPLEX_UNIT_DIP)
+                }
+            }
+
             val primaryColor = ContextCompat.getColor(context, R.color.tl_widget_primary)
             val secondaryColor = ContextCompat.getColor(context, R.color.tl_widget_secondary)
-            val accentColor = snapshot.themeAccentArgb
+            val accentColor = WidgetDisplayStyle.resolveAccentTextColor(
+                context = context,
+                themeAccentArgb = snapshot.themeAccentArgb,
+                fallbackAccentColorRes = R.color.tl_widget_accent
+            )
             views.setTextColor(R.id.tv_tl_now_indicator, accentColor)
 
             val activeItem = day.activeOrNextClass
@@ -115,35 +143,62 @@ class TimelineAppWidgetProvider : AppWidgetProvider() {
                     views.setTextColor(grp.titleId, if (idx == 0) accentColor else secondaryColor)
                     views.setTextColor(grp.roomId, accentColor)
                 }
+                val emptyRoom1 = day.calendarNotice ?: "无课"
                 views.setTextViewText(R.id.tv_tl_time_1, "今日")
                 views.setTextViewText(R.id.tv_tl_slot_1, "今天没有安排课程")
-                views.setTextViewText(R.id.tv_tl_room_1, day.calendarNotice ?: "无课")
+                views.setTextViewText(R.id.tv_tl_room_1, emptyRoom1)
                 views.setViewVisibility(R.id.tv_tl_room_1, View.VISIBLE)
+                views.setContentDescription(
+                    R.id.layout_tl_slot_1,
+                    context.getString(R.string.widget_timeline_a11y_slot_course, "今日", "今天没有安排课程", emptyRoom1)
+                )
 
-                views.setTextViewText(
-                    R.id.tv_tl_time_2,
-                    hint?.let {
-                        val ht = if (it.hasResolvedStartTime) it.firstCourseStartTime.format(TIME_FMT) else it.firstCoursePeriodRangeText
-                        "${it.nextDate.format(DATE_FMT)} $ht"
-                    } ?: "下次课"
-                )
-                views.setTextViewText(
-                    R.id.tv_tl_slot_2,
-                    if (snapshot.config.privacyMode && hint != null) "课程已隐藏" else (hint?.firstCourseName ?: "近期暂无排课")
-                )
+                val slot2Time = hint?.let {
+                    val ht = if (it.hasResolvedStartTime) it.firstCourseStartTime.format(TIME_FMT) else it.firstCoursePeriodRangeText
+                    "${it.nextDate.format(DATE_FMT)} $ht"
+                } ?: "下次课"
+                val slot2Title = if (snapshot.config.privacyMode && hint != null) "课程已隐藏" else (hint?.firstCourseName ?: "近期暂无排课")
+                views.setTextViewText(R.id.tv_tl_time_2, slot2Time)
+                views.setTextViewText(R.id.tv_tl_slot_2, slot2Title)
                 val hintRoom = hint?.let { WidgetRoomFormatter.formatCompactRoom(it.firstCourseRoom, snapshot.config.privacyMode) }.orEmpty()
                 views.setTextViewText(R.id.tv_tl_room_2, hintRoom)
                 views.setViewVisibility(R.id.tv_tl_room_2, if (hintRoom.isNotBlank()) View.VISIBLE else View.GONE)
+                views.setContentDescription(
+                    R.id.layout_tl_slot_2,
+                    if (hintRoom.isNotBlank()) {
+                        context.getString(R.string.widget_timeline_a11y_slot_course, slot2Time, slot2Title, hintRoom)
+                    } else {
+                        context.getString(R.string.widget_timeline_a11y_slot_course_no_room, slot2Time, slot2Title)
+                    }
+                )
 
                 views.setTextViewText(R.id.tv_tl_time_3, "自习")
                 views.setTextViewText(R.id.tv_tl_slot_3, "图书馆选座与空教室查询")
                 views.setTextViewText(R.id.tv_tl_room_3, "去学业 ›")
                 views.setViewVisibility(R.id.tv_tl_room_3, View.VISIBLE)
+                views.setContentDescription(
+                    R.id.layout_tl_slot_3,
+                    context.getString(
+                        R.string.widget_timeline_a11y_slot_course,
+                        "自习",
+                        "图书馆选座与空教室查询",
+                        WidgetDisplayStyle.cleanForTalkBack("去学业 ›")
+                    )
+                )
 
                 views.setTextViewText(R.id.tv_tl_time_4, "课表")
                 views.setTextViewText(R.id.tv_tl_slot_4, "查看完整学期课表")
                 views.setTextViewText(R.id.tv_tl_room_4, "打开 ›")
                 views.setViewVisibility(R.id.tv_tl_room_4, View.VISIBLE)
+                views.setContentDescription(
+                    R.id.layout_tl_slot_4,
+                    context.getString(
+                        R.string.widget_timeline_a11y_slot_course,
+                        "课表",
+                        "查看完整学期课表",
+                        WidgetDisplayStyle.cleanForTalkBack("打开 ›")
+                    )
+                )
             } else {
                 for (index in slotGroups.indices) {
                     val item = day.items.getOrNull(index)
@@ -157,6 +212,8 @@ class TimelineAppWidgetProvider : AppWidgetProvider() {
                     if (item != null) {
                         val occ = item.occurrence
                         val isFinished = item.status == ClassStatus.FINISHED
+                        val timeText = occ.formatTimeOrPeriodRange(TIME_FMT)
+                        val courseTitle = if (snapshot.config.privacyMode) "课程已隐藏" else occ.courseName
                         views.setTextColor(grp.timeId, if (isFocus) accentColor else secondaryColor)
                         views.setTextColor(
                             grp.titleId,
@@ -167,17 +224,34 @@ class TimelineAppWidgetProvider : AppWidgetProvider() {
                             }
                         )
                         views.setTextColor(grp.roomId, if (isFinished) secondaryColor else accentColor)
-                        views.setTextViewText(
-                            grp.timeId,
-                            occ.formatTimeOrPeriodRange(TIME_FMT)
-                        )
-                        views.setTextViewText(
-                            grp.titleId,
-                            if (snapshot.config.privacyMode) "课程已隐藏" else occ.courseName
-                        )
+                        views.setTextViewText(grp.timeId, timeText)
+                        views.setTextViewText(grp.titleId, courseTitle)
                         val compactRoom = WidgetRoomFormatter.formatCompactRoom(occ.rawRoom, snapshot.config.privacyMode)
+                        val fullRoom = WidgetRoomFormatter.formatFullRoom(occ.rawRoom, snapshot.config.privacyMode)
                         views.setTextViewText(grp.roomId, compactRoom)
                         views.setViewVisibility(grp.roomId, if (compactRoom.isNotBlank()) View.VISIBLE else View.GONE)
+                        views.setContentDescription(
+                            grp.containerId,
+                            when {
+                                isFocus -> context.getString(
+                                    R.string.widget_timeline_a11y_slot_course_focus,
+                                    timeText,
+                                    courseTitle,
+                                    fullRoom
+                                )
+                                compactRoom.isNotBlank() -> context.getString(
+                                    R.string.widget_timeline_a11y_slot_course,
+                                    timeText,
+                                    courseTitle,
+                                    fullRoom
+                                )
+                                else -> context.getString(
+                                    R.string.widget_timeline_a11y_slot_course_no_room,
+                                    timeText,
+                                    courseTitle
+                                )
+                            }
+                        )
                     } else {
                         views.setTextColor(grp.timeId, secondaryColor)
                         views.setTextColor(grp.titleId, secondaryColor)
@@ -186,17 +260,32 @@ class TimelineAppWidgetProvider : AppWidgetProvider() {
                         views.setTextViewText(grp.titleId, "自由学习或休息")
                         views.setTextViewText(grp.roomId, "")
                         views.setViewVisibility(grp.roomId, View.GONE)
+                        views.setContentDescription(
+                            grp.containerId,
+                            context.getString(R.string.widget_timeline_a11y_slot_free)
+                        )
                     }
                 }
             }
 
-            views.setTextViewText(
+            val footerText = activeItem?.let {
+                val room = WidgetRoomFormatter.formatFullRoom(it.occurrence.rawRoom, snapshot.config.privacyMode)
+                val title = if (snapshot.config.privacyMode) "课程已隐藏" else it.occurrence.courseName
+                "${it.statusText} · $title · $room"
+            } ?: "今日课程已全部结束"
+            views.setTextViewText(R.id.tv_tl_footer, footerText)
+            views.setContentDescription(
                 R.id.tv_tl_footer,
-                activeItem?.let {
-                    val room = WidgetRoomFormatter.formatFullRoom(it.occurrence.rawRoom, snapshot.config.privacyMode)
-                    val title = if (snapshot.config.privacyMode) "课程已隐藏" else it.occurrence.courseName
-                    "${it.statusText} · $title · $room"
-                } ?: "今日课程已全部结束"
+                context.getString(R.string.widget_timeline_a11y_footer, footerText)
+            )
+            views.setContentDescription(
+                R.id.timeline_widget_root,
+                context.getString(
+                    R.string.widget_timeline_a11y_root,
+                    titleText,
+                    day.items.size,
+                    footerText
+                )
             )
 
             val defaultTargetTab = if (!snapshot.hasImportedCourses) "importer" else "today"

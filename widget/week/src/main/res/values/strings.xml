@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_week_a11y_root_default">本周课表小组件，点按打开完整周课表</string>
+    <string name="widget_week_a11y_root">本周课表小组件，%1$s，%2$s，点按打开完整周课表</string>
+    <string name="widget_week_a11y_sub_default">今日星期标记</string>
+    <string name="widget_week_a11y_sub">今天是 %1$s</string>
+    <string name="widget_week_a11y_day_label_today">今日 %1$s</string>
+    <string name="widget_week_a11y_day_label">%1$s</string>
+    <string name="widget_week_a11y_row_empty">%1$s，无课</string>
+    <string name="widget_week_a11y_row_courses">%1$s，共 %2$d 节课，%3$s</string>
+    <string name="widget_week_a11y_badge">课程数：%1$s</string>
+</resources>

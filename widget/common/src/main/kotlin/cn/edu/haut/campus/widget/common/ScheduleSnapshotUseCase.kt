@@ -275,6 +275,10 @@ object WidgetRefreshCoordinator {
     fun showSwitching(context: Context, ids: IntArray) {
         if (ids.isEmpty()) return
         val views = RemoteViews(context.packageName, R.layout.widget_account_switching)
+        views.setContentDescription(
+            R.id.widget_switching_root,
+            context.getString(R.string.widget_a11y_switching_root)
+        )
         val launchIntent = createMainActivityLaunchIntent(context)
         val pi = PendingIntent.getActivity(
             context,

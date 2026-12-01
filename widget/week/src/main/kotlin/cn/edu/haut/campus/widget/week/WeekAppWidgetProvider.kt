@@ -6,12 +6,14 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import cn.edu.haut.campus.core.domain.ChineseLabel
 import cn.edu.haut.campus.core.model.WidgetType
 import cn.edu.haut.campus.widget.common.ScheduleSnapshotUseCase
+import cn.edu.haut.campus.widget.common.WidgetDisplayStyle
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
 import cn.edu.haut.campus.widget.common.WidgetRoomFormatter
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
+import kotlin.math.roundToInt
 
 class WeekAppWidgetProvider : AppWidgetProvider() {
 
@@ -77,8 +80,19 @@ class WeekAppWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_week_4x4)
 
             val weekLabel = day.teachingWeek?.let { "第 $it 教学周" } ?: "非教学周"
-            views.setTextViewText(R.id.tv_wk_header, "本周课表 · $weekLabel")
-            views.setTextViewText(R.id.tv_wk_sub, "今日 ${day.date.dayOfWeek.ChineseLabel}")
+            val todayWeekday = day.date.dayOfWeek.ChineseLabel
+            val headerText = "本周课表 · $weekLabel"
+            val subText = "今日 $todayWeekday"
+            views.setTextViewText(R.id.tv_wk_header, headerText)
+            views.setTextViewText(R.id.tv_wk_sub, subText)
+            views.setContentDescription(
+                R.id.tv_wk_sub,
+                context.getString(R.string.widget_week_a11y_sub, todayWeekday)
+            )
+            views.setContentDescription(
+                R.id.week_widget_root,
+                context.getString(R.string.widget_week_a11y_root, weekLabel, subText)
+            )
 
             val rowSpecs = listOf(
                 WeekDayRowSpec(DayOfWeek.MONDAY, R.id.layout_wk_row_1, R.id.tv_wk_label_1, R.id.tv_wk_day_1, R.id.tv_wk_badge_1),
@@ -90,9 +104,36 @@ class WeekAppWidgetProvider : AppWidgetProvider() {
                 WeekDayRowSpec(DayOfWeek.SUNDAY, R.id.layout_wk_row_7, R.id.tv_wk_label_7, R.id.tv_wk_day_7, R.id.tv_wk_badge_7)
             )
 
+            val largeFont = WidgetDisplayStyle.isLargeFont(context)
+            val density = context.resources.displayMetrics.density
+            if (largeFont) {
+                val rootH = (10 * density).roundToInt()
+                val rootV = (6 * density).roundToInt()
+                val rowH = (8 * density).roundToInt()
+                views.setViewPadding(R.id.week_widget_root, rootH, rootV, rootH, rootV)
+                views.setViewLayoutMargin(
+                    R.id.layout_wk_rows, RemoteViews.MARGIN_TOP,
+                    4f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                for ((idx, spec) in rowSpecs.withIndex()) {
+                    views.setViewPadding(spec.rowContainerId, rowH, 0, rowH, 0)
+                    views.setViewLayoutWidth(spec.labelViewId, 76f, TypedValue.COMPLEX_UNIT_DIP)
+                    if (idx > 0) {
+                        views.setViewLayoutMargin(
+                            spec.rowContainerId, RemoteViews.MARGIN_TOP,
+                            2f, TypedValue.COMPLEX_UNIT_DIP
+                        )
+                    }
+                }
+            }
+
             val primaryColor = ContextCompat.getColor(context, R.color.wk_widget_primary)
             val secondaryColor = ContextCompat.getColor(context, R.color.wk_widget_secondary)
-            val accentColor = snapshot.themeAccentArgb
+            val accentColor = WidgetDisplayStyle.resolveAccentTextColor(
+                context = context,
+                themeAccentArgb = snapshot.themeAccentArgb,
+                fallbackAccentColorRes = R.color.wk_widget_accent
+            )
             views.setTextColor(R.id.tv_wk_sub, accentColor)
 
             val byWeekday = snapshot.weekOccurrences.entries.associate { (date, list) ->
@@ -110,7 +151,13 @@ class WeekAppWidgetProvider : AppWidgetProvider() {
                 }
                 views.setViewVisibility(spec.rowContainerId, View.VISIBLE)
                 val isToday = pair?.first == day.date || spec.weekday == day.date.dayOfWeek
-                val dayLabel = if (isToday) "● ${spec.weekday.ChineseLabel}" else spec.weekday.ChineseLabel
+                val weekdayText = spec.weekday.ChineseLabel
+                val dayLabel = if (isToday) "● $weekdayText" else weekdayText
+                val a11yDayLabel = if (isToday) {
+                    context.getString(R.string.widget_week_a11y_day_label_today, weekdayText)
+                } else {
+                    context.getString(R.string.widget_week_a11y_day_label, weekdayText)
+                }
                 val summary = if (occurrences.isEmpty()) {
                     "无课"
                 } else {
@@ -119,6 +166,16 @@ class WeekAppWidgetProvider : AppWidgetProvider() {
                         val compactRoom = WidgetRoomFormatter.formatCompactRoom(occ.rawRoom, snapshot.config.privacyMode)
                         "${occ.startPeriod}-${occ.endPeriod} $shortName @$compactRoom"
                     }
+                }
+                val a11ySummary = if (occurrences.isEmpty()) {
+                    context.getString(R.string.widget_week_a11y_row_empty, a11yDayLabel)
+                } else {
+                    val spokenCourses = occurrences.joinToString("；") { occ ->
+                        val name = if (snapshot.config.privacyMode) "课程" else occ.courseName
+                        val fullRoom = WidgetRoomFormatter.formatFullRoom(occ.rawRoom, snapshot.config.privacyMode)
+                        "第${occ.startPeriod}至${occ.endPeriod}节 $name 地点 $fullRoom"
+                    }
+                    context.getString(R.string.widget_week_a11y_row_courses, a11yDayLabel, occurrences.size, spokenCourses)
                 }
                 val badgeText = if (occurrences.isEmpty()) "无课" else "${occurrences.size}节"
 
@@ -129,6 +186,7 @@ class WeekAppWidgetProvider : AppWidgetProvider() {
                 )
                 views.setTextViewText(spec.labelViewId, dayLabel)
                 views.setTextColor(spec.labelViewId, if (isToday) accentColor else secondaryColor)
+                views.setContentDescription(spec.labelViewId, a11yDayLabel)
 
                 views.setTextViewText(spec.summaryViewId, summary)
                 views.setTextColor(
@@ -145,6 +203,11 @@ class WeekAppWidgetProvider : AppWidgetProvider() {
                     spec.badgeViewId,
                     if (isToday || occurrences.isNotEmpty()) accentColor else secondaryColor
                 )
+                views.setContentDescription(
+                    spec.badgeViewId,
+                    context.getString(R.string.widget_week_a11y_badge, badgeText)
+                )
+                views.setContentDescription(spec.rowContainerId, a11ySummary)
             }
 
             val launchIntent = WidgetRefreshCoordinator.createMainActivityLaunchIntent(context).apply {
