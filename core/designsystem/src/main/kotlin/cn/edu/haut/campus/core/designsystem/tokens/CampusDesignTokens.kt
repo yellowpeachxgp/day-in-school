@@ -7,7 +7,10 @@ package cn.edu.haut.campus.core.designsystem.tokens
  */
 object CampusDesignTokens {
     val Colors: ColorTokens = ColorTokens
+    val MapSurface: MapSurfaceTokens = MapSurfaceTokens
+    val Categories: CategoryColorTokens = CategoryColorTokens
     val Spacing: SpacingTokens = SpacingTokens
+    val Size: SizeTokens = SizeTokens
     val Radius: RadiusTokens = RadiusTokens
     val Border: BorderTokens = BorderTokens
     val Elevation: ElevationTokens = ElevationTokens

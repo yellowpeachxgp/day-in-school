@@ -57,6 +57,13 @@ object TypographyTokens {
     val LabelSmallSize: TextUnit = 11.sp
     val LabelSmallLineHeight: TextUnit = 15.sp
 
+    /** 密集网格微字号档（供 7 列周课表与地图 Canvas 标注使用，替代硬编码 `.sp`）。 */
+    val MicroSize: TextUnit = 10.sp
+    val MicroLineHeight: TextUnit = 13.sp
+    val MicroTightLineHeight: TextUnit = 12.sp
+    val CompactLabelSize: TextUnit = 10.5.sp
+    val CompactLabelLineHeight: TextUnit = 14.sp
+
     val LetterSpacingZero: TextUnit = 0.sp
     val LetterSpacingTight: TextUnit = 0.1.sp
     val LetterSpacingBody: TextUnit = 0.15.sp

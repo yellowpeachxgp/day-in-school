@@ -13,12 +13,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -153,8 +153,7 @@ fun XPeachTopBar(
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    val hasBackdrop = XPeachTheme.hasActiveBackdrop
-    val topBarBg = if (hasBackdrop) Color.Transparent else MaterialTheme.colorScheme.background
+    val topBarBg = XPeachTheme.pageContainerBackground
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -675,7 +674,7 @@ fun <T> XPeachSegmentedTabs(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(FlutterM3Tokens.SegmentedControlMinHeight)
+            .defaultMinSize(minHeight = FlutterM3Tokens.SegmentedControlMinHeight)
             .clip(containerShape)
             .then(
                 if (isLiquid) {
@@ -738,6 +737,7 @@ fun <T> XPeachSegmentedTabs(
     ) {
         val slotWidth = maxWidth / count
         val thumbOffsetX = slotWidth * animatedIndex
+        val innerMinHeight = FlutterM3Tokens.SegmentedControlMinHeight - (SpacingTokens.Compact * 2)
 
         val thumbBorderMod = if (isLiquid) {
             Modifier
@@ -752,96 +752,107 @@ fun <T> XPeachSegmentedTabs(
 
         Box(
             modifier = Modifier
-                .offset(x = thumbOffsetX)
-                .width(slotWidth)
-                .fillMaxHeight()
-                .graphicsLayer {
-                    scaleX = thumbScaleX
-                    scaleY = thumbScaleY
-                }
-                .then(
-                    if (!isDark && !isLiquid) {
-                        Modifier.shadow(
-                            elevation = ElevationTokens.SegmentedThumb,
-                            shape = thumbShape,
-                            ambientColor = Color.Black.copy(alpha = 0.12f),
-                            spotColor = Color.Black.copy(alpha = 0.16f)
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
-                .clip(thumbShape)
-                .then(
-                    if (isLiquid) {
-                        Modifier.liquidGlassEffect(
-                            enabled = true,
-                            isDark = isDark,
-                            cornerRadius = innerRadius,
-                            baseColor = selectedThumbBg,
-                            material = LiquidGlassMaterial.CLEAR,
-                            accentTint = XPeachTheme.readablePrimary,
-                            nested = true,
-                            refractionDp = 20f,
-                            pressProgress = pressProgress
-                        )
-                    } else {
-                        Modifier.background(selectedThumbBg)
-                    }
-                )
-                .then(thumbBorderMod)
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .semantics { isTraversalGroup = true },
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = innerMinHeight)
+                .height(IntrinsicSize.Min)
         ) {
-            val selectedDesc = stringResource(R.string.cis_ds_a11y_selected)
-            val unselectedDesc = stringResource(R.string.cis_ds_a11y_unselected)
-            options.forEachIndexed { idx, option ->
-                val isSelected = abs(animatedIndex - idx) < 0.5f
-                val optionLabel = labelProvider(option)
-                val tabFg by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        if (isLiquid) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.92f)
-                    },
-                    animationSpec = MotionTokens.tweenOrSnap(MotionTokens.FastMs, reducedMotion),
-                    label = "segTabFg_$idx"
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .padding(horizontal = if (options.size >= 4) SpacingTokens.Compact else SpacingTokens.Sm)
-                        .semantics(mergeDescendants = true) {
-                            this.role = Role.Tab
-                            this.selected = isSelected
-                            this.contentDescription = optionLabel
-                            this.stateDescription = if (isSelected) selectedDesc else unselectedDesc
-                            this.onClick(label = optionLabel) {
-                                latestOnSelect(option)
-                                true
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = optionLabel,
-                        style = if (options.size >= 3) {
-                            MaterialTheme.typography.labelMedium
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffsetX)
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        scaleX = thumbScaleX
+                        scaleY = thumbScaleY
+                    }
+                    .then(
+                        if (!isDark && !isLiquid) {
+                            Modifier.shadow(
+                                elevation = ElevationTokens.SegmentedThumb,
+                                shape = thumbShape,
+                                ambientColor = Color.Black.copy(alpha = 0.12f),
+                                spotColor = Color.Black.copy(alpha = 0.16f)
+                            )
                         } else {
-                            MaterialTheme.typography.labelLarge
-                        },
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = tabFg,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                            Modifier
+                        }
                     )
+                    .clip(thumbShape)
+                    .then(
+                        if (isLiquid) {
+                            Modifier.liquidGlassEffect(
+                                enabled = true,
+                                isDark = isDark,
+                                cornerRadius = innerRadius,
+                                baseColor = selectedThumbBg,
+                                material = LiquidGlassMaterial.CLEAR,
+                                accentTint = XPeachTheme.readablePrimary,
+                                nested = true,
+                                refractionDp = 20f,
+                                pressProgress = pressProgress
+                            )
+                        } else {
+                            Modifier.background(selectedThumbBg)
+                        }
+                    )
+                    .then(thumbBorderMod)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = innerMinHeight)
+                    .semantics { isTraversalGroup = true },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val selectedDesc = stringResource(R.string.cis_ds_a11y_selected)
+                val unselectedDesc = stringResource(R.string.cis_ds_a11y_unselected)
+                options.forEachIndexed { idx, option ->
+                    val isSelected = abs(animatedIndex - idx) < 0.5f
+                    val optionLabel = labelProvider(option)
+                    val tabFg by animateColorAsState(
+                        targetValue = if (isSelected) {
+                            if (isLiquid) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.92f)
+                        },
+                        animationSpec = MotionTokens.tweenOrSnap(MotionTokens.FastMs, reducedMotion),
+                        label = "segTabFg_$idx"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .padding(
+                                horizontal = if (options.size >= 4) SpacingTokens.Compact else SpacingTokens.Sm,
+                                vertical = SpacingTokens.Xs
+                            )
+                            .semantics(mergeDescendants = true) {
+                                this.role = Role.Tab
+                                this.selected = isSelected
+                                this.contentDescription = optionLabel
+                                this.stateDescription = if (isSelected) selectedDesc else unselectedDesc
+                                this.onClick(label = optionLabel) {
+                                    latestOnSelect(option)
+                                    true
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = optionLabel,
+                            style = if (options.size >= 3) {
+                                MaterialTheme.typography.labelMedium
+                            } else {
+                                MaterialTheme.typography.labelLarge
+                            },
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = tabFg,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

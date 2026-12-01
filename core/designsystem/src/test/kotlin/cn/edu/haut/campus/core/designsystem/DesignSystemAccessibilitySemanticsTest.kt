@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.designsystem
 
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -7,11 +8,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -21,9 +24,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -32,6 +38,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
 import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
 import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
@@ -60,7 +67,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 /**
  * N-01 Compose 无障碍语义测试：
@@ -480,5 +489,228 @@ class DesignSystemAccessibilitySemanticsTest {
             .performScrollTo()
             .assertIsDisplayed()
             .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+    }
+
+    @Test
+    fun systemReducedMotionObserverUpdatesLocalReducedMotionDynamically() {
+        val context = RuntimeEnvironment.getApplication()
+        val resolver = context.contentResolver
+        val originalScale = runCatching {
+            Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        }.getOrDefault(1f)
+        val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+
+        try {
+            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            var mounted by mutableStateOf(true)
+
+            composeRule.setContent {
+                if (mounted) {
+                    HautCampusTheme(
+                        darkTheme = false,
+                        themeMode = "LIGHT",
+                        userReducedMotion = null
+                    ) {
+                        Text("dynamic_reduced=${LocalReducedMotion.current}")
+                    }
+                }
+            }
+
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("dynamic_reduced=false").assertIsDisplayed()
+
+            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+            resolver.notifyChange(uri, null)
+            ShadowLooper.idleMainLooper()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("dynamic_reduced=true").assertIsDisplayed()
+
+            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            resolver.notifyChange(uri, null)
+            ShadowLooper.idleMainLooper()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("dynamic_reduced=false").assertIsDisplayed()
+
+            // 验证离开组合树后安全清理 ContentObserver，后续系统变更不会引发异常
+            mounted = false
+            composeRule.waitForIdle()
+            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+            resolver.notifyChange(uri, null)
+            ShadowLooper.idleMainLooper()
+        } finally {
+            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, originalScale)
+            resolver.notifyChange(uri, null)
+        }
+    }
+
+    @Test
+    fun switchRowExposesSingleSwitchSemanticsNodeInBothM3AndLiquidGlass() {
+        var styleKey by mutableStateOf(UiDesignStyle.FLUTTER_M3.key)
+        var checked by mutableStateOf(false)
+        var toggleCount = 0
+
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true, uiDesignStyleKey = styleKey) {
+                XPeachSwitchRow(
+                    title = "自动同步课表",
+                    subtitle = "仅在联网时刷新",
+                    checked = checked,
+                    onCheckedChange = {
+                        checked = it
+                        toggleCount += 1
+                    },
+                    modifier = Modifier.testTag("single_focus_switch_row")
+                )
+            }
+        }
+
+        // Flutter M3 模式下内外合并为唯一 Switch 焦点
+        composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assertCountEquals(1)
+        composeRule.onAllNodes(
+            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch),
+            useUnmergedTree = true
+        ).assertCountEquals(1)
+
+        composeRule.onNodeWithTag("single_focus_switch_row").performClick()
+        composeRule.waitForIdle()
+        assertEquals(true, checked)
+        assertEquals(1, toggleCount)
+
+        // Liquid Glass 模式下同样仅有唯一 Switch 焦点
+        styleKey = UiDesignStyle.LIQUID_GLASS.key
+        composeRule.waitForIdle()
+        composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assertCountEquals(1)
+        composeRule.onAllNodes(
+            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch),
+            useUnmergedTree = true
+        ).assertCountEquals(1)
+
+        composeRule.onNodeWithTag("single_focus_switch_row").performClick()
+        composeRule.waitForIdle()
+        assertEquals(false, checked)
+        assertEquals(2, toggleCount)
+    }
+
+    @Test
+    fun stateContainerSupportsOfflineCachedBannerAndFullOfflineFallback() {
+        var currentState by mutableStateOf<CampusViewState>(
+            CampusViewState.Offline(
+                description = "已切换为离线只读视图",
+                hasCachedContent = true
+            )
+        )
+        var forceOverlay by mutableStateOf(false)
+
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                CampusStateContainer(
+                    state = currentState,
+                    overlayContentOnOffline = forceOverlay
+                ) {
+                    Text("离线缓存课表正文")
+                }
+            }
+        }
+
+        // 1. Offline(hasCachedContent = true) 保留主内容并叠顶部横幅
+        composeRule.onNodeWithTag("campus_state_offline").assertIsDisplayed()
+        composeRule.onNodeWithTag("campus_state_content_container").assertIsDisplayed()
+        composeRule.onNodeWithText("离线缓存课表正文").assertIsDisplayed()
+
+        // 2. Offline(hasCachedContent = false) + overlayContentOnOffline = true 同样保留主内容
+        currentState = CampusViewState.Offline(hasCachedContent = false)
+        forceOverlay = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_offline").assertIsDisplayed()
+        composeRule.onNodeWithText("离线缓存课表正文").assertIsDisplayed()
+
+        // 3. Offline(hasCachedContent = false) 且未开启 overlay 时展示完整离线卡并隐藏主内容
+        forceOverlay = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("campus_state_offline").assertIsDisplayed()
+        composeRule.onNodeWithText("离线缓存课表正文").assertDoesNotExist()
+    }
+
+    @Test
+    fun segmentedTabsMaintains36dpAt100PercentAndExpandsWithoutClippingAt200Percent() {
+        var fontScale by mutableStateOf(1f)
+        composeRule.setContent {
+            CampusPreviewHarness(darkTheme = false, fontScale = fontScale, reduceMotion = true) {
+                Column(modifier = Modifier.padding(SpacingTokens.Xl)) {
+                    XPeachSegmentedTabs(
+                        items = listOf("今日", "课表", "学业"),
+                        selectedIndex = 1,
+                        onSelect = {},
+                        modifier = Modifier.testTag("segmented_tabs_scale_check")
+                    )
+                }
+            }
+        }
+
+        // 100% 字号下严格保持 36dp 零像素变动
+        composeRule.onNodeWithTag("segmented_tabs_scale_check")
+            .assertIsDisplayed()
+            .assertHeightIsEqualTo(FlutterM3Tokens.SegmentedControlMinHeight)
+
+        // 200% 字号下自然撑高（严格大于 36dp）且全部标签完整可见
+        fontScale = 2f
+        composeRule.waitForIdle()
+        val expandedHeight = composeRule.onNodeWithTag("segmented_tabs_scale_check")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot().height
+        assertTrue(
+            "XPeachSegmentedTabs must expand beyond 36dp at 200% fontScale, actual=$expandedHeight",
+            expandedHeight > FlutterM3Tokens.SegmentedControlMinHeight
+        )
+        composeRule.onNodeWithText("今日").assertIsDisplayed()
+        composeRule.onNodeWithText("课表").assertIsDisplayed()
+        composeRule.onNodeWithText("学业").assertIsDisplayed()
+    }
+
+    @Test
+    fun pageContainerBackgroundAndHudSurfaceMinAlphaComplyWithVisualGuide() {
+        var styleKey by mutableStateOf(UiDesignStyle.FLUTTER_M3.key)
+        var paletteKey by mutableStateOf(PresetThemePalette.HAUT_BLUE.key)
+        var observedPageBg = Color.Unspecified
+        var observedSchemeBg = Color.Unspecified
+        var observedHudAlpha = 0f
+
+        composeRule.setContent {
+            HautCampusTheme(
+                darkTheme = false,
+                themeMode = "LIGHT",
+                uiDesignStyleKey = styleKey,
+                themePaletteKey = paletteKey,
+                wallpaperCardAlpha = 0.18f,
+                userReducedMotion = true
+            ) {
+                observedPageBg = XPeachTheme.pageContainerBackground
+                observedSchemeBg = MaterialTheme.colorScheme.background
+                observedHudAlpha = XPeachTheme.hudSurfaceColor.alpha
+                Text("theme_probe")
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertEquals(observedSchemeBg, observedPageBg)
+
+        styleKey = UiDesignStyle.FRESH_BREEZE.key
+        composeRule.waitForIdle()
+        assertEquals(Color.Transparent, observedPageBg)
+
+        styleKey = UiDesignStyle.CREAM_PASTEL.key
+        composeRule.waitForIdle()
+        assertEquals(Color.Transparent, observedPageBg)
+
+        styleKey = UiDesignStyle.LIQUID_GLASS.key
+        paletteKey = PresetThemePalette.LIQUID_GLASS.key
+        composeRule.waitForIdle()
+        assertEquals(Color.Transparent, observedPageBg)
+        assertTrue(
+            "hudSurfaceColor alpha must be >= 0.62f even at minimal glass alpha, actual=$observedHudAlpha",
+            observedHudAlpha >= 0.62f
+        )
     }
 }

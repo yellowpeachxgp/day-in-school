@@ -851,7 +851,8 @@ fun LiquidGlassSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    interactive: Boolean = true
 ) {
     val isDark = XPeachTheme.isDark
     val reducedMotion = XPeachTheme.reducedMotion
@@ -869,7 +870,7 @@ fun LiquidGlassSwitch(
         label = "lgSwitchTravel"
     )
     val pressProgress by animateFloatAsState(
-        targetValue = if (!reducedMotion && isPressed && enabled) 1f else 0f,
+        targetValue = if (!reducedMotion && interactive && isPressed && enabled) 1f else 0f,
         animationSpec = MotionTokens.tweenOrSnap(MotionTokens.ToggleMs, reducedMotion),
         label = "lgSwitchPressProgress"
     )
@@ -894,17 +895,24 @@ fun LiquidGlassSwitch(
             .height(TouchTargetTokens.LiquidSwitchHeight)
             .clip(CircleShape)
             .background(trackColor)
-            .semantics {
-                role = Role.Switch
-                toggleableState = ToggleableState(checked)
-                stateDescription = switchStateDesc
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-                role = Role.Switch,
-                onClick = { onCheckedChange(!checked) }
+            .then(
+                if (interactive) {
+                    Modifier
+                        .semantics {
+                            role = Role.Switch
+                            toggleableState = ToggleableState(checked)
+                            stateDescription = switchStateDesc
+                        }
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            enabled = enabled,
+                            role = Role.Switch,
+                            onClick = { onCheckedChange(!checked) }
+                        )
+                } else {
+                    Modifier
+                }
             )
             .padding(SpacingTokens.Xxs),
         contentAlignment = Alignment.CenterStart

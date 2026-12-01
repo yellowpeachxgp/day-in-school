@@ -46,6 +46,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -72,6 +74,7 @@ import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
 import cn.edu.haut.campus.core.designsystem.tokens.ColorTokens
 import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 
@@ -88,16 +91,25 @@ object XPeachTokens {
         val MD: Dp = SpacingTokens.Md
         val Regular: Dp = SpacingTokens.Regular
         val LG: Dp = SpacingTokens.Lg
+        val LGPlus: Dp = SpacingTokens.LgPlus
         val XL: Dp = SpacingTokens.Xl
+        val XLPlus: Dp = SpacingTokens.XlPlus
         val XXL: Dp = SpacingTokens.Xxl
+        val XXLPlus: Dp = SpacingTokens.XxlPlus
         val XXXL: Dp = SpacingTokens.Xxxl
+        val SectionMD: Dp = SpacingTokens.SectionMd
+        val SectionLG: Dp = SpacingTokens.SectionLg
+        val SectionXL: Dp = SpacingTokens.SectionXl
+        val SectionXXL: Dp = SpacingTokens.SectionXxl
         val PageHorizontal: Dp = FlutterM3Tokens.PageHorizontalPadding
         val SectionGap: Dp = FlutterM3Tokens.SectionSpacing
         val CardPadding: Dp = FlutterM3Tokens.CardPadding
         val WellPadding: Dp = FlutterM3Tokens.WellPadding
+        val FloatingDockClearance: Dp = SpacingTokens.FloatingDockClearance
     }
 
     object Radius {
+        val XXS: Dp = RadiusTokens.Xxs
         val XS: Dp = RadiusTokens.Xs
         val SM: Dp = RadiusTokens.Sm
         val MD: Dp = RadiusTokens.Md
@@ -116,6 +128,8 @@ object XPeachTokens {
         val SpecularRim: Dp = BorderTokens.SpecularRim
         val Strong: Dp = BorderTokens.Strong
         val AccentRing: Dp = BorderTokens.AccentRing
+        val Medium: Dp = BorderTokens.Medium
+        val Heavy: Dp = BorderTokens.Heavy
     }
 
     object Motion {
@@ -147,6 +161,9 @@ object XPeachTokens {
         val BadgeMinHeight: Dp = FlutterM3Tokens.BadgeMinHeight
         val LeadingIconBox: Dp = TouchTargetTokens.LeadingIconBox
         val LeadingIconGlyph: Dp = TouchTargetTokens.IconLg
+        val IconDefault: Dp = SizeTokens.IconDefault
+        val MinTouchTarget: Dp = SizeTokens.MinTouchTarget
+        val FloatingDockClearance: Dp = SizeTokens.FloatingDockClearance
     }
 }
 
@@ -489,12 +506,16 @@ fun XPeachSwitchRow(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 enabled = enabled,
+                interactive = false,
             )
         } else {
             Switch(
                 checked = checked,
-                onCheckedChange = onCheckedChange,
+                onCheckedChange = null,
                 enabled = enabled,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clearAndSetSemantics {},
             )
         }
     }

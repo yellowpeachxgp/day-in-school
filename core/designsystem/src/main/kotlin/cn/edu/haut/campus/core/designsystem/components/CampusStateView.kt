@@ -224,7 +224,8 @@ sealed interface CampusViewState {
         val title: String? = null,
         val description: String? = null,
         val primaryAction: CampusStateAction? = null,
-        val secondaryAction: CampusStateAction? = null
+        val secondaryAction: CampusStateAction? = null,
+        val hasCachedContent: Boolean = false
     ) : CampusViewState {
         override val kind: CampusUiStateKind = CampusUiStateKind.OFFLINE
     }
@@ -265,7 +266,9 @@ fun CapabilityState.toDescriptionStringRes(): Int = when (this) {
  * - [CampusViewState.Content]：直接渲染 [content]；
  * - [CampusViewState.Partial] / [CampusViewState.Stale]：当 [overlayContentOnPartialAndStale] 为 `true` 时，
  *   在 [content] 顶部呈现紧凑状态横幅并保留已获取/缓存的数据可读；为 `false` 时展示完整状态卡片；
- * - 其余 7 种非内容态：呈现对应的 [CampusStateView]。
+ * - [CampusViewState.Offline]：当 [overlayContentOnOffline] 为 `true` 或 `state.hasCachedContent` 为 `true` 时，
+ *   在 [content] 顶部呈现紧凑离线横幅并保留离线缓存内容可读；否则展示完整离线状态卡片；
+ * - 其余非内容态：呈现对应的 [CampusStateView]。
  */
 @Composable
 fun CampusStateContainer(
@@ -273,6 +276,7 @@ fun CampusStateContainer(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     overlayContentOnPartialAndStale: Boolean = true,
+    overlayContentOnOffline: Boolean = false,
     content: @Composable () -> Unit
 ) {
     when (state) {
@@ -288,31 +292,55 @@ fun CampusStateContainer(
         is CampusViewState.Partial,
         is CampusViewState.Stale -> {
             if (overlayContentOnPartialAndStale) {
-                Column(
-                    modifier = modifier
-                        .fillMaxWidth()
-                        .semantics { isTraversalGroup = true },
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Lg)
-                ) {
-                    CampusStateBanner(
-                        state = state,
-                        modifier = Modifier.semantics { traversalIndex = 0f }
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("campus_state_content_container")
-                            .semantics { traversalIndex = 1f }
-                    ) {
-                        content()
-                    }
-                }
+                StateBannerWithContentOverlay(
+                    state = state,
+                    modifier = modifier,
+                    content = content
+                )
+            } else {
+                CampusStateView(state = state, modifier = modifier, compact = compact)
+            }
+        }
+        is CampusViewState.Offline -> {
+            if (overlayContentOnOffline || state.hasCachedContent) {
+                StateBannerWithContentOverlay(
+                    state = state,
+                    modifier = modifier,
+                    content = content
+                )
             } else {
                 CampusStateView(state = state, modifier = modifier, compact = compact)
             }
         }
         else -> {
             CampusStateView(state = state, modifier = modifier, compact = compact)
+        }
+    }
+}
+
+@Composable
+private fun StateBannerWithContentOverlay(
+    state: CampusViewState,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { isTraversalGroup = true },
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Lg)
+    ) {
+        CampusStateBanner(
+            state = state,
+            modifier = Modifier.semantics { traversalIndex = 0f }
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("campus_state_content_container")
+                .semantics { traversalIndex = 1f }
+        ) {
+            content()
         }
     }
 }
@@ -548,7 +576,7 @@ private fun CampusCompactStateCard(
                         Text(
                             text = spec.description,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = ColorTokens.State.compactDescriptionColor(isDark = XPeachTheme.isDark)
                         )
                     }
                     if (!spec.supplementaryNote.isNullOrBlank()) {

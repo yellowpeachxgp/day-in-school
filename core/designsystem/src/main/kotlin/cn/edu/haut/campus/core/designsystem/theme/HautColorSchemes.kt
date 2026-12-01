@@ -43,11 +43,11 @@ internal val DefaultLightColorScheme = lightColorScheme(
 )
 
 /**
- * 工大蓝默认深色方案（四层递进深色表面体系）。
+ * 工大蓝默认深色方案（四层递进深色表面体系；主按钮与错误按钮严格满足 WCAG AA >= 4.5:1）。
  */
 internal val DefaultDarkColorScheme = darkColorScheme(
     primary = ColorTokens.BrandDark,
-    onPrimary = Color.White,
+    onPrimary = ColorTokens.OnDarkAccentInk,
     primaryContainer = ColorTokens.BrandSoftDark,
     onPrimaryContainer = ColorTokens.BrandOnContainerDark,
     secondary = ColorTokens.InfoDark,
@@ -59,7 +59,7 @@ internal val DefaultDarkColorScheme = darkColorScheme(
     tertiaryContainer = ColorTokens.SuccessSoftDark,
     onTertiaryContainer = ColorTokens.OnSuccessContainerSeedDark,
     error = ColorTokens.DangerDark,
-    onError = Color.White,
+    onError = ColorTokens.OnDangerDark,
     errorContainer = ColorTokens.DangerSoftDark,
     onErrorContainer = ColorTokens.OnDangerContainerSeedDark,
     background = ColorTokens.BgDark,
@@ -75,6 +75,34 @@ internal val DefaultDarkColorScheme = darkColorScheme(
     outline = ColorTokens.BorderStrongDark,
     outlineVariant = ColorTokens.BorderDark
 )
+
+/**
+ * 计算前景与背景色的真实 WCAG 2.1 相对亮度对比度。
+ */
+internal fun wcagContrastRatio(foreground: Color, background: Color): Float {
+    val l1 = foreground.luminance()
+    val l2 = background.luminance()
+    val lighter = maxOf(l1, l2)
+    val darker = minOf(l1, l2)
+    return (lighter + 0.05f) / (darker + 0.05f)
+}
+
+/**
+ * 在深色墨水 [ColorTokens.OnDarkAccentInk] 与纯白 [Color.White] 间按真实 WCAG 对比度择优，
+ * 确保任意预设及自定义种子生成的强调按钮文字对比度均满足 WCAG AA (>= 4.5:1)。
+ */
+internal fun pickHighestContrastOnColor(
+    background: Color,
+    darkInk: Color = ColorTokens.OnDarkAccentInk,
+    lightInk: Color = Color.White
+): Color {
+    val darkRatio = wcagContrastRatio(darkInk, background)
+    val lightRatio = wcagContrastRatio(lightInk, background)
+    val preferred = if (darkRatio >= lightRatio) darkInk else lightInk
+    if (maxOf(darkRatio, lightRatio) >= 4.5f) return preferred
+    val blackRatio = wcagContrastRatio(Color.Black, background)
+    return if (blackRatio > maxOf(darkRatio, lightRatio)) Color.Black else preferred
+}
 
 /**
  * 基于任意种子色、设计风格与背景透明配置生成 Material 3 `ColorScheme`。
@@ -195,12 +223,12 @@ fun buildSeedColorScheme(
         )
     } else {
         val primaryDark = hsvColor(hue, (sat * 0.72f).coerceIn(0.36f, 0.74f), 0.88f)
-        val onPrimaryDark = if (primaryDark.luminance() > 0.42f) ColorTokens.OnDarkAccentInk else Color.White
+        val onPrimaryDark = pickHighestContrastOnColor(primaryDark)
         val primaryContainerDark = hsvColor(hue, (sat * 0.62f).coerceIn(0.24f, 0.66f), 0.25f)
             .copy(alpha = safeContainerAlpha)
         val onPrimaryContainerDark = hsvColor(hue, (sat * 0.25f).coerceIn(0.08f, 0.28f), 0.96f)
         val secondaryDark = hsvColor(hue + 18f, (sat * 0.60f).coerceIn(0.28f, 0.64f), 0.86f)
-        val onSecondaryDark = if (secondaryDark.luminance() > 0.42f) ColorTokens.OnDarkAccentInk else Color.White
+        val onSecondaryDark = pickHighestContrastOnColor(secondaryDark)
         val secondaryContainerDark = hsvColor(hue + 18f, (sat * 0.56f).coerceIn(0.22f, 0.58f), 0.24f)
             .copy(alpha = safeContainerAlpha)
         val onSecondaryContainerDark = hsvColor(hue + 18f, (sat * 0.22f).coerceIn(0.08f, 0.25f), 0.95f)

@@ -3,7 +3,11 @@ package cn.edu.haut.campus.core.designsystem.theme
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.database.ContentObserver
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -14,6 +18,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -70,9 +75,37 @@ fun HautCampusTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val effectiveReducedMotion = userReducedMotion ?: remember(context) {
-        MotionTokens.isSystemReducedMotion(context)
+    val view = LocalView.current
+    var systemReducedMotion by remember(context) {
+        mutableStateOf(MotionTokens.isSystemReducedMotion(context))
     }
+    DisposableEffect(context, userReducedMotion, view) {
+        if (userReducedMotion != null || view.isInEditMode) {
+            return@DisposableEffect onDispose {}
+        }
+        systemReducedMotion = MotionTokens.isSystemReducedMotion(context)
+        val contentResolver = context.contentResolver
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                systemReducedMotion = MotionTokens.isSystemReducedMotion(context)
+            }
+        }
+        val registered = runCatching {
+            val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+            if (uri != null) {
+                contentResolver.registerContentObserver(uri, false, observer)
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+        onDispose {
+            if (registered) {
+                runCatching { contentResolver.unregisterContentObserver(observer) }
+            }
+        }
+    }
+    val effectiveReducedMotion = userReducedMotion ?: systemReducedMotion
     val effectiveDark = when (themeMode) {
         "LIGHT" -> false
         "DARK" -> true
@@ -130,7 +163,6 @@ fun HautCampusTheme(
         cardTemplateAlpha = safeCardAlpha
     )
 
-    val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = view.context.findActivity()?.window ?: return@SideEffect

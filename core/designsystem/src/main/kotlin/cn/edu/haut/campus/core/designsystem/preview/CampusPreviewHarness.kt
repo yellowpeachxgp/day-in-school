@@ -2,7 +2,6 @@ package cn.edu.haut.campus.core.designsystem.preview
 
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -14,6 +13,7 @@ import androidx.compose.ui.unit.Density
 import cn.edu.haut.campus.core.designsystem.theme.HautCampusTheme
 import cn.edu.haut.campus.core.designsystem.theme.PresetThemePalette
 import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
+import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.LocalReducedMotion
 
 /**
@@ -23,7 +23,11 @@ import cn.edu.haut.campus.core.designsystem.tokens.LocalReducedMotion
  * - [HautCampusTheme]（显式锁定 LIGHT / DARK 与风格、色板）；
  * - 同步覆写 [LocalDensity] 与 [LocalConfiguration] 的 `fontScale`（覆盖 100% / 200% 大字号）；
  * - 注入 [LocalReducedMotion]（支持测试常规动画与减少动画模式）；
- * - 外层包裹全屏背景 [Surface]，保证浅色、深色与 Liquid Glass 底幕渲染一致。
+ * - 外层包裹全屏背景 [Surface]（使用 [XPeachTheme.pageContainerBackground]），保证浅色、深色、
+ *   清新森系 / 奶油手账柔光底幕与 Liquid Glass 渲染一致。
+ *
+ * **Roborazzi 截图提醒**：对包含 `CampusViewState.Loading()` 无限旋转指示器的界面做截图测试时，
+ * 请显式开启 `reduceMotion = true`、传入确定 `progress`，或使用手动时钟推进单帧，避免 Robolectric looper 挂起。
  */
 @Composable
 fun CampusPreviewHarness(
@@ -60,7 +64,7 @@ fun CampusPreviewHarness(
         ) {
             Surface(
                 modifier = modifier.fillMaxSize(),
-                color = MaterialTheme.colorScheme.background
+                color = XPeachTheme.pageContainerBackground
             ) {
                 content()
             }

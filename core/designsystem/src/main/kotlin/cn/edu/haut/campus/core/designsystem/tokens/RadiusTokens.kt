@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
  */
 object RadiusTokens {
     val None: Dp = 0.dp
+    val Xxs: Dp = 4.dp
     val Xs: Dp = 6.dp
     val Sm: Dp = 8.dp
     val SegmentedThumb: Dp = 9.dp
@@ -47,7 +48,9 @@ object BorderTokens {
     val Strong: Dp = 1.dp
     val ChartGuide: Dp = 1.2.dp
     val AccentRing: Dp = 1.5.dp
+    val Medium: Dp = 2.dp
     val ChartLine: Dp = 2.6.dp
+    val Heavy: Dp = 3.dp
 }
 
 /**

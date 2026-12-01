@@ -43,6 +43,9 @@ object TouchTargetTokens {
     val IconRegular: Dp = 18.dp
     val IconLg: Dp = 20.dp
     val IconXl: Dp = 22.dp
+    /** Material 3 默认标准图标尺寸（24dp）。 */
+    val IconDefault: Dp = 24.dp
+    val IconXxl: Dp = IconDefault
     val IconState: Dp = 26.dp
     val IconCompactState: Dp = 20.dp
     val SwitchLeadingIconBox: Dp = 34.dp
@@ -52,8 +55,11 @@ object TouchTargetTokens {
     val CompactStateIconContainer: Dp = 40.dp
     val LoadingIndicatorSize: Dp = 32.dp
     val CompactLoadingIndicatorSize: Dp = 20.dp
-    val LoadingStrokeWidth: Dp = 3.dp
+    val LoadingStrokeWidth: Dp = BorderTokens.Heavy
     val CompactLoadingStrokeWidth: Dp = 2.5.dp
+
+    /** 主 Tab 底部悬浮 Dock 避让留白（96dp）。 */
+    val FloatingDockClearance: Dp = SpacingTokens.FloatingDockClearance
 
     // 弹窗与状态面板宽度边界
     val DialogMinWidth: Dp = 280.dp
@@ -99,6 +105,10 @@ object AlphaTokens {
     const val GlassBorderDark: Float = 0.20f
     const val ProvenanceLiquidBorderLight: Float = 0.58f
     const val ProvenanceLiquidBorderDark: Float = 0.48f
+    /** 悬浮地图 HUD / 工具栏在自定义壁纸或毛玻璃下的最低不透明度下限，防止底图线条穿透干扰文字。 */
+    const val HudSurfaceMinAlpha: Float = 0.62f
+    const val HudSurfaceMaxAlpha: Float = 0.94f
+    const val HudSurfaceDefaultAlpha: Float = 0.96f
 }
 
 /**

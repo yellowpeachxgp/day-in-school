@@ -17,13 +17,19 @@ object SpacingTokens {
     val BadgeHorizontal: Dp = 9.dp
     val Regular: Dp = 10.dp
     val Lg: Dp = 12.dp
-    val CardInnerHorizontal: Dp = 14.dp
+    val LgPlus: Dp = 14.dp
+    val CardInnerHorizontal: Dp = LgPlus
     val Xl: Dp = 16.dp
-    val DialogBottom: Dp = 18.dp
+    val XlPlus: Dp = 18.dp
+    val DialogBottom: Dp = XlPlus
     val Xxl: Dp = 20.dp
-    val DialogContent: Dp = 22.dp
+    val XxlPlus: Dp = 22.dp
+    val DialogContent: Dp = XxlPlus
     val Xxxl: Dp = 24.dp
+    val SectionMd: Dp = 28.dp
     val SectionLg: Dp = 32.dp
+    val SectionXl: Dp = 40.dp
+    val SectionXxl: Dp = 48.dp
 
     // 语义布局间距
     val PageHorizontal: Dp = Xxl
@@ -39,4 +45,6 @@ object SpacingTokens {
     val CompactButtonHorizontal: Dp = CardInnerHorizontal
     val CompactButtonVertical: Dp = Sm
     val LiquidInsetOffset: Dp = Xs
+    /** 主 Tab 页面底部悬浮 Dock 避让留白（96dp）。 */
+    val FloatingDockClearance: Dp = 96.dp
 }

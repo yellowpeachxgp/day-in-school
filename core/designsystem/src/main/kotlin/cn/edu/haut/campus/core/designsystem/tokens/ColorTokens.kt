@@ -373,5 +373,272 @@ object ColorTokens {
 
         val UnsupportedLight = Provenance.PredictedLight
         val UnsupportedDark = Provenance.PredictedDark
+
+        /**
+         * 紧凑状态卡片（`CampusCompactStateCard` / `CampusStateBanner`）说明正文色：
+         * 在全部 9 种浅色与深色语义容器底色上对比度均 >= 8.4:1（满足 WCAG AA >= 4.5:1）。
+         */
+        fun compactDescriptionColor(isDark: Boolean): Color =
+            if (isDark) Text2Dark else Text2Light
     }
+}
+
+/**
+ * 地图室外底图、路线导航、拥挤度三档与室内楼层平面图语义色板。
+ *
+ * 供 `:feature:map` 等地图与空间可视化模块直接引用，替代 Canvas 与叠层中的硬编码色值。
+ */
+object MapSurfaceTokens {
+    // --- 室外底图与地物 ---
+    val CanvasBgLight = ColorTokens.Map.CanvasBgLight
+    val CanvasBgDark = ColorTokens.Map.CanvasBgDark
+    val WarmPaperBgLight = Color(0xFFF2EFE9)
+    val WarmPaperBgDark = Color(0xFF0F151E)
+    val SatelliteOverlayScrim = Color(0x6E0B1018)
+
+    val CampusBoundaryLight = ColorTokens.Map.CampusBoundaryLight
+    val CampusBoundaryDark = ColorTokens.Map.CampusBoundaryDark
+    val CampusGroundLight = Color(0xFFF5F6F8)
+    val CampusGroundDark = Color(0xFF131B26)
+    val PlazaLight = Color(0xFFEFF2F6)
+    val PlazaDark = Color(0xFF192230)
+
+    val GreenSpaceLight = Color(0xFFDCFCE7)
+    val GreenSpaceDark = Color(0xFF112920)
+    val WaterBodyLight = Color(0xFFBAE6FD)
+    val WaterBodyDark = Color(0xFF0E2E47)
+    val WaterStrokeLight = Color(0xFF38BDF8)
+    val WaterStrokeDark = Color(0xFF0284C7)
+    val SportsFieldLight = Color(0xFFFFEDD5)
+    val SportsFieldDark = Color(0xFF2D1F18)
+    val SportsFieldStrokeLight = Color(0xFFFB923C)
+    val SportsFieldStrokeDark = Color(0xFFD97706)
+
+    val RoadCasingLight = Color(0xFFCBD5E1)
+    val RoadCasingDark = Color(0xFF0B1017)
+    val RoadCoreLight = Color(0xFFFFFFFF)
+    val RoadCoreDark = Color(0xFF283446)
+
+    val BuildingShadowLight = Color(0x1E0F172A)
+    val BuildingShadowDark = Color(0x45000000)
+    val BuildingFillLight = Color(0xFFE2E8F0)
+    val BuildingFillDark = Color(0xFF222D3D)
+    val BuildingStrokeLight = Color(0xFF94A3B8)
+    val BuildingStrokeDark = Color(0xFF475569)
+    val BuildingSelectedFillLight = Color(0xFFBAE6FD)
+    val BuildingSelectedFillDark = Color(0xFF15385C)
+    val BuildingSelectedStrokeLight = Color(0xFF0284C7)
+    val BuildingSelectedStrokeDark = Color(0xFF38BDF8)
+
+    val ZoneFill = Color(0x4438BDF8)
+    val ZoneDraftFill = Color(0x280EA5E9)
+    val ZoneStroke = Color(0xFF0284C7)
+    val ZoneInactiveStroke = Color(0x55053968)
+
+    val LabelMutedLight = Color(0xFF475569)
+    val LabelMutedDark = Color(0xFF94A3B8)
+    val ScaleBarLight = Color(0xFF475569)
+    val ScaleBarDark = Color(0xFF94A3B8)
+
+    // --- 路线、起终点与回放高亮 ---
+    val RoutePrimaryLight = Color(0xFF0284C7)
+    val RoutePrimaryDark = Color(0xFF38BDF8)
+    val RouteCoreDeep = Color(0xFF004B8D)
+    val RouteHighlight = Color(0xFF0EA5E9)
+    val RouteAlternate = Color(0xFFD97706)
+    val RouteStart = Color(0xFF7C3AED)
+    val RouteEnd = Color(0xFFDC2626)
+    val RoutePlayback = Color(0xFFDC2626)
+    val CurrentLocationHalo = Color(0x44F97316)
+    val CurrentLocationCore = Color(0xFFEA580C)
+
+    // --- 拥挤度 / 负载语义三档（绿 / 黄 / 红） ---
+    val CrowdLowLight = ColorTokens.SuccessLight
+    val CrowdLowDark = ColorTokens.SuccessDark
+    val CrowdMediumLight = ColorTokens.WarnLight
+    val CrowdMediumDark = ColorTokens.WarnDark
+    val CrowdHighLight = ColorTokens.DangerLight
+    val CrowdHighDark = ColorTokens.DangerDark
+
+    val CrowdLowPairLight = SemanticColorPair(
+        container = ColorTokens.SuccessContainerLight,
+        onContainer = ColorTokens.OnSuccessContainerLight,
+        border = Color(0xFF86EFAC)
+    )
+    val CrowdLowPairDark = SemanticColorPair(
+        container = ColorTokens.SuccessSoftDark,
+        onContainer = ColorTokens.OnSuccessContainerDark,
+        border = Color(0xFF166534)
+    )
+    val CrowdMediumPairLight = ColorTokens.Provenance.EstimatedLight
+    val CrowdMediumPairDark = ColorTokens.Provenance.EstimatedDark
+    val CrowdHighPairLight = ColorTokens.State.ErrorLight
+    val CrowdHighPairDark = ColorTokens.State.ErrorDark
+
+    // --- 室内楼层平面图（底色 / 网格 / 墙体 / 路径 / 功能房间分类） ---
+    val IndoorFloorBgLight = Color(0xFFF8FAFC)
+    val IndoorFloorBgDark = Color(0xFF0C121B)
+    val IndoorGridLineLight = Color(0xFFE2E8F0)
+    val IndoorGridLineDark = Color(0xFF182232)
+    val IndoorShellFillLight = Color(0xFFF1F5F9)
+    val IndoorShellFillDark = Color(0xFF151E2B)
+    val IndoorWallStrokeLight = Color(0xFF475569)
+    val IndoorWallStrokeDark = Color(0xFF64748B)
+    val IndoorShadowLight = Color(0x180F172A)
+    val IndoorShadowDark = Color(0x55000000)
+    val IndoorCorridorLight = Color(0xFFF8FAFC)
+    val IndoorCorridorDark = Color(0xFF121A26)
+
+    val IndoorRoomDefaultFillLight = Color(0xFFE2E8F0)
+    val IndoorRoomDefaultFillDark = Color(0xFF1D2736)
+    val IndoorRoomDefaultStrokeLight = Color(0xFF94A3B8)
+    val IndoorRoomDefaultStrokeDark = Color(0xFF475569)
+    val IndoorRoomSelectedFillLight = Color(0xFFF97316)
+    val IndoorRoomSelectedFillDark = Color(0xFFEA580C)
+    val IndoorRoomSelectedStrokeLight = Color(0xFFC2410C)
+    val IndoorRoomSelectedStrokeDark = Color(0xFFFB923C)
+
+    val IndoorClassroomFillLight = Color(0xFFDBEAFE)
+    val IndoorClassroomFillDark = Color(0xFF16325B)
+    val IndoorClassroomStrokeLight = Color(0xFF3B82F6)
+    val IndoorClassroomStrokeDark = Color(0xFF60A5FA)
+
+    val IndoorLabFillLight = Color(0xFFD1FAE5)
+    val IndoorLabFillDark = Color(0xFF11382C)
+    val IndoorLabStrokeLight = Color(0xFF10B981)
+    val IndoorLabStrokeDark = Color(0xFF34D399)
+
+    val IndoorOfficeFillLight = Color(0xFFFEF3C7)
+    val IndoorOfficeFillDark = Color(0xFF382813)
+    val IndoorOfficeStrokeLight = Color(0xFFF59E0B)
+    val IndoorOfficeStrokeDark = Color(0xFFFBBF24)
+
+    val IndoorStairsFillLight = Color(0xFFEDE9FE)
+    val IndoorStairsFillDark = Color(0xFF2B1C4E)
+    val IndoorStairsStrokeLight = Color(0xFF7C3AED)
+    val IndoorStairsStrokeDark = Color(0xFFA78BFA)
+
+    val IndoorRestroomFillLight = Color(0xFFCFFAFE)
+    val IndoorRestroomFillDark = Color(0xFF103344)
+    val IndoorRestroomStrokeLight = Color(0xFF0891B2)
+    val IndoorRestroomStrokeDark = Color(0xFF22D3EE)
+
+    val IndoorPathLight = Color(0xFF0284C7)
+    val IndoorPathDark = Color(0xFF38BDF8)
+    val IndoorPathCasingLight = Color(0xFFFFFFFF)
+    val IndoorPathCasingDark = Color(0xFF0C121B)
+
+    fun warmPaperBg(isDark: Boolean): Color = if (isDark) WarmPaperBgDark else WarmPaperBgLight
+    fun campusGround(isDark: Boolean): Color = if (isDark) CampusGroundDark else CampusGroundLight
+    fun plaza(isDark: Boolean): Color = if (isDark) PlazaDark else PlazaLight
+    fun greenSpace(isDark: Boolean): Color = if (isDark) GreenSpaceDark else GreenSpaceLight
+    fun waterBody(isDark: Boolean): Color = if (isDark) WaterBodyDark else WaterBodyLight
+    fun waterStroke(isDark: Boolean): Color = if (isDark) WaterStrokeDark else WaterStrokeLight
+    fun sportsField(isDark: Boolean): Color = if (isDark) SportsFieldDark else SportsFieldLight
+    fun sportsFieldStroke(isDark: Boolean): Color = if (isDark) SportsFieldStrokeDark else SportsFieldStrokeLight
+    fun roadCasing(isDark: Boolean): Color = if (isDark) RoadCasingDark else RoadCasingLight
+    fun roadCore(isDark: Boolean): Color = if (isDark) RoadCoreDark else RoadCoreLight
+    fun buildingShadow(isDark: Boolean): Color = if (isDark) BuildingShadowDark else BuildingShadowLight
+    fun buildingFill(isDark: Boolean, selected: Boolean = false): Color = when {
+        selected -> if (isDark) BuildingSelectedFillDark else BuildingSelectedFillLight
+        else -> if (isDark) BuildingFillDark else BuildingFillLight
+    }
+    fun buildingStroke(isDark: Boolean, selected: Boolean = false): Color = when {
+        selected -> if (isDark) BuildingSelectedStrokeDark else BuildingSelectedStrokeLight
+        else -> if (isDark) BuildingStrokeDark else BuildingStrokeLight
+    }
+    fun routePrimary(isDark: Boolean): Color = if (isDark) RoutePrimaryDark else RoutePrimaryLight
+    fun indoorFloorBg(isDark: Boolean): Color = if (isDark) IndoorFloorBgDark else IndoorFloorBgLight
+    fun indoorGridLine(isDark: Boolean): Color = if (isDark) IndoorGridLineDark else IndoorGridLineLight
+    fun indoorShellFill(isDark: Boolean): Color = if (isDark) IndoorShellFillDark else IndoorShellFillLight
+    fun indoorWallStroke(isDark: Boolean): Color = if (isDark) IndoorWallStrokeDark else IndoorWallStrokeLight
+    fun indoorShadow(isDark: Boolean): Color = if (isDark) IndoorShadowDark else IndoorShadowLight
+    fun indoorCorridor(isDark: Boolean): Color = if (isDark) IndoorCorridorDark else IndoorCorridorLight
+    fun indoorPath(isDark: Boolean): Color = if (isDark) IndoorPathDark else IndoorPathLight
+    fun indoorPathCasing(isDark: Boolean): Color = if (isDark) IndoorPathCasingDark else IndoorPathCasingLight
+    fun scaleBar(isDark: Boolean): Color = if (isDark) ScaleBarDark else ScaleBarLight
+    fun crowdLow(isDark: Boolean): Color = if (isDark) CrowdLowDark else CrowdLowLight
+    fun crowdMedium(isDark: Boolean): Color = if (isDark) CrowdMediumDark else CrowdMediumLight
+    fun crowdHigh(isDark: Boolean): Color = if (isDark) CrowdHighDark else CrowdHighLight
+}
+
+/**
+ * 校园建筑分类、社区/社团/竞赛标签与色轮辅助语义色板。
+ *
+ * 供 `:feature:map`、`:feature:settings`（含校园社区中心/主题调色盘）等模块直接复用，消除业务层硬编码色。
+ */
+object CategoryColorTokens {
+    // --- 建筑分类语义色 ---
+    val TeachingLight = Color(0xFF2563EB)
+    val TeachingDark = Color(0xFF60A5FA)
+    val DormitoryLight = Color(0xFF7C3AED)
+    val DormitoryDark = Color(0xFFA78BFA)
+    val DiningLight = Color(0xFFEA580C)
+    val DiningDark = Color(0xFFFB923C)
+    val LibraryLight = Color(0xFF059669)
+    val LibraryDark = Color(0xFF34D399)
+    val SportsLight = Color(0xFFD97706)
+    val SportsDark = Color(0xFFFBBF24)
+    val MedicalLight = Color(0xFFDC2626)
+    val MedicalDark = Color(0xFFF87171)
+    val ServiceLight = Color(0xFF0891B2)
+    val ServiceDark = Color(0xFF22D3EE)
+    val LabLight = Color(0xFF0284C7)
+    val LabDark = Color(0xFF38BDF8)
+    val GateLight = Color(0xFF475569)
+    val GateDark = Color(0xFF94A3B8)
+
+    // --- 社区 / 社团 / 竞赛标签语义色 ---
+    val TechBlueLight = Color(0xFF2563EB)
+    val TechBlueDark = Color(0xFF60A5FA)
+    val ElectronicsCyanLight = Color(0xFF0284C7)
+    val ElectronicsCyanDark = Color(0xFF38BDF8)
+    val ArtPinkLight = Color(0xFFDB2777)
+    val ArtPinkDark = Color(0xFFF472B6)
+    val AcademicPurpleLight = Color(0xFF7C3AED)
+    val AcademicPurpleDark = Color(0xFFA78BFA)
+    val SportsEmeraldLight = Color(0xFF059669)
+    val SportsEmeraldDark = Color(0xFF34D399)
+    val VolunteerAmberLight = Color(0xFFD97706)
+    val VolunteerAmberDark = Color(0xFFFBBF24)
+    val InnovationOrangeLight = Color(0xFFEA580C)
+    val InnovationOrangeDark = Color(0xFFFB923C)
+
+    // --- 室内图例与状态点色 ---
+    val LegendClassroomBlue = Color(0xFF3B82F6)
+    val LegendAvailableGreen = Color(0xFF10B981)
+
+    // --- 主题色相滑块与液态预览渐变停靠点 ---
+    val HueSpectrumStops: List<Color> = listOf(
+        Color(0xFFFF0000),
+        Color(0xFFFFFF00),
+        Color(0xFF00FF00),
+        Color(0xFF00FFFF),
+        Color(0xFF0000FF),
+        Color(0xFFFF00FF),
+        Color(0xFFFF0000)
+    )
+    val LiquidPreviewStops: List<Color> = listOf(
+        Color(0xFF38BDF8),
+        Color(0xFF818CF8),
+        Color(0xFF2DD4BF)
+    )
+
+    fun teaching(isDark: Boolean): Color = if (isDark) TeachingDark else TeachingLight
+    fun dormitory(isDark: Boolean): Color = if (isDark) DormitoryDark else DormitoryLight
+    fun dining(isDark: Boolean): Color = if (isDark) DiningDark else DiningLight
+    fun library(isDark: Boolean): Color = if (isDark) LibraryDark else LibraryLight
+    fun sports(isDark: Boolean): Color = if (isDark) SportsDark else SportsLight
+    fun medical(isDark: Boolean): Color = if (isDark) MedicalDark else MedicalLight
+    fun service(isDark: Boolean): Color = if (isDark) ServiceDark else ServiceLight
+    fun lab(isDark: Boolean): Color = if (isDark) LabDark else LabLight
+    fun gate(isDark: Boolean): Color = if (isDark) GateDark else GateLight
+
+    fun techBlue(isDark: Boolean): Color = if (isDark) TechBlueDark else TechBlueLight
+    fun electronicsCyan(isDark: Boolean): Color = if (isDark) ElectronicsCyanDark else ElectronicsCyanLight
+    fun artPink(isDark: Boolean): Color = if (isDark) ArtPinkDark else ArtPinkLight
+    fun academicPurple(isDark: Boolean): Color = if (isDark) AcademicPurpleDark else AcademicPurpleLight
+    fun sportsEmerald(isDark: Boolean): Color = if (isDark) SportsEmeraldDark else SportsEmeraldLight
+    fun volunteerAmber(isDark: Boolean): Color = if (isDark) VolunteerAmberDark else VolunteerAmberLight
+    fun innovationOrange(isDark: Boolean): Color = if (isDark) InnovationOrangeDark else InnovationOrangeLight
 }

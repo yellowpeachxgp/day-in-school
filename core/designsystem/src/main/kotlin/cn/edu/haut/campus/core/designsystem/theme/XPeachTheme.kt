@@ -74,6 +74,20 @@ object XPeachTheme {
         get() = LocalReducedMotion.current
 
     /**
+     * 页面根容器背景色：
+     * 在 Liquid Glass、自定义壁纸底幕以及清新森系 / 奶油手账柔光底幕下返回 [Color.Transparent]，
+     * 避免不透明背景遮挡顶部与底层柔光底幕；其余模式返回 [MaterialTheme.colorScheme.background]。
+     */
+    val pageContainerBackground: Color
+        @Composable
+        @ReadOnlyComposable
+        get() = if (hasActiveBackdrop || isSoftFreshStyle) {
+            Color.Transparent
+        } else {
+            MaterialTheme.colorScheme.background
+        }
+
+    /**
      * 主色调高亮卡片底色（如待取快递提醒卡、高亮模块卡）：
      * 在液态毛玻璃模式下自动跟随用户调节的毛玻璃透明度 `glassCardAlpha`。
      */
@@ -175,15 +189,19 @@ object XPeachTheme {
 
     /**
      * 悬浮地图 HUD / 室内平面图工具栏表面色：
-     * 在液态毛玻璃模式下呈现带折射质感的半透明磨砂底色，同时保留最低可读性下限防止地图线条干扰文字。
+     * 在液态毛玻璃或自定义壁纸模式下呈现带折射质感的半透明磨砂底色，同时锁定不透明度下限 `>= 0.62f`
+     * 防止地图底图线条穿透干扰文字。
      */
     val hudSurfaceColor: Color
         @Composable get() = if (isLiquidGlass || hasActiveBackdrop) {
             MaterialTheme.colorScheme.surface.copy(
-                alpha = glassCardAlpha.coerceIn(0.38f, 0.94f)
+                alpha = glassCardAlpha.coerceIn(
+                    AlphaTokens.HudSurfaceMinAlpha,
+                    AlphaTokens.HudSurfaceMaxAlpha
+                )
             )
         } else {
-            MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+            MaterialTheme.colorScheme.surface.copy(alpha = AlphaTokens.HudSurfaceDefaultAlpha)
         }
 
     val glassChipColor: Color
