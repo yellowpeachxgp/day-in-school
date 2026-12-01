@@ -332,6 +332,7 @@ class DesignSystemAccessibilitySemanticsTest {
         }
         composeRule.mainClock.advanceTimeBy(160L)
         composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("reduced_state=false").assertIsDisplayed()
         composeRule.onNodeWithTag("campus_state_loading_indeterminate").assertIsDisplayed()
     }
