@@ -1,6 +1,8 @@
 package cn.edu.haut.campus.feature.automation.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,15 +23,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import cn.edu.haut.campus.core.automation.AutomationRule
@@ -168,14 +175,30 @@ private fun AutomationRuleCard(
                         )
                     }
                 }
-                Switch(
-                    checked = rule.enabled,
-                    onCheckedChange = { enabled -> onAction(AutomationUiAction.SetEnabled(rule, enabled)) },
+                Box(
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .defaultMinSize(
+                            minWidth = TouchTargetTokens.MinInteractive,
+                            minHeight = TouchTargetTokens.MinInteractive
+                        )
+                        .clip(RoundedCornerShape(RadiusTokens.Pill))
                         .testTag("automation_rule_switch_${rule.id}")
-                        .semantics { contentDescription = toggleDescription }
-                )
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Switch
+                            toggleableState = ToggleableState(rule.enabled)
+                            contentDescription = toggleDescription
+                        }
+                        .clickable(role = Role.Switch) {
+                            onAction(AutomationUiAction.SetEnabled(rule, !rule.enabled))
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Switch(
+                        checked = rule.enabled,
+                        onCheckedChange = null,
+                        modifier = Modifier.clearAndSetSemantics {}
+                    )
+                }
             }
 
             XPeachWell(modifier = Modifier.fillMaxWidth()) {

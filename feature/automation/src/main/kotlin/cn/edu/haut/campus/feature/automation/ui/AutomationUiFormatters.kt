@@ -1,11 +1,11 @@
 package cn.edu.haut.campus.feature.automation.ui
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PauseCircleOutline
@@ -124,7 +124,7 @@ internal fun resolveRunStatusVisual(run: AutomationRun): RunStatusVisual {
         )
         RunStatus.INDETERMINATE -> RunStatusVisual(
             label = stringResource(R.string.cis_automation_run_status_indeterminate),
-            icon = Icons.Rounded.HelpOutline,
+            icon = Icons.AutoMirrored.Rounded.HelpOutline,
             containerColor = XPeachTheme.warnContainer,
             contentColor = XPeachTheme.onWarnContainer,
             provenanceKind = provenance

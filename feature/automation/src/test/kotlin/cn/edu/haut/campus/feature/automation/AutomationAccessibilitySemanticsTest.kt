@@ -10,7 +10,12 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -69,14 +74,15 @@ class AutomationAccessibilitySemanticsTest {
             .config[SemanticsProperties.ContentDescription].joinToString(" ")
         assertTrue("试运行结果必须携带 SIMULATED 徽章语义", badgeDesc.contains("模拟演练"))
 
-        // 验证条件评估、命中证据与模拟动作结果完整呈现
-        composeRule.onNodeWithText("试运行命中（将执行）").assertIsDisplayed()
-        composeRule.onNodeWithText("条件评估（2/2 项通过）").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("timetable.today").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("met.norway.campus").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("模拟动作结果（2 项）").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("发送本地通知").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("刷新首页卡片与小组件").performScrollTo().assertIsDisplayed()
+        // 验证条件评估、命中证据与模拟动作结果在试运行结果面板内完整呈现
+        val inDryRunSheet = hasAnyAncestor(hasTestTag("automation_dry_run_sheet"))
+        composeRule.onNode(inDryRunSheet and hasText("试运行命中（将执行）")).assertIsDisplayed()
+        composeRule.onNode(inDryRunSheet and hasText("条件评估（2/2 项通过）")).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(inDryRunSheet and hasText("timetable.today")).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(inDryRunSheet and hasText("met.norway.campus")).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(inDryRunSheet and hasText("模拟动作结果（2 项）")).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(inDryRunSheet and hasText("发送本地通知")).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(inDryRunSheet and hasText("刷新首页卡片与小组件")).performScrollTo().assertIsDisplayed()
 
         // 验证顶部关闭图标按钮与底部关闭按钮均满足 >= 48dp 并派发 ClearDryRun
         val closeIcon = composeRule.onNodeWithTag("automation_dry_run_close_icon")
@@ -131,8 +137,8 @@ class AutomationAccessibilitySemanticsTest {
         }
 
         // 明示不调用 BYOK AI、陈旧数据不触发确定性结论
-        composeRule.onNodeWithText("不调用 BYOK AI", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("数据陈旧", substring = true).assertIsDisplayed()
+        composeRule.onAllNodesWithText("不调用 BYOK AI", substring = true).onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText("数据陈旧", substring = true).onFirst().assertIsDisplayed()
 
         // 顶部栏返回与快捷试运行按钮均 >= 48dp
         listOf("automation_top_back", "automation_top_dry_run").forEach { tag ->
@@ -348,7 +354,7 @@ class AutomationAccessibilitySemanticsTest {
         composeRule.onNodeWithText("陈旧/证据不足已忽略").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("静默时段已跳过").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("试运行命中（将执行）").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("执行失败").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("执行失败").onFirst().performScrollTo().assertIsDisplayed()
     }
 
     @Test
