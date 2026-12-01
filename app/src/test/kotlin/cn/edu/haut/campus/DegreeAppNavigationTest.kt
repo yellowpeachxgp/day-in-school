@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,6 +39,21 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = DegreeNavigationTestApplication::class, qualifiers = "w393dp-h851dp-xhdpi")
 class DegreeAppNavigationTest {
+    @After
+    fun closeFixture() {
+        try {
+            sessionTask {
+                try {
+                    FocusCoordinator.deactivateCurrent()
+                } finally {
+                    ReminderCoordinator.deactivateCurrent()
+                }
+            }
+        } finally {
+            ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
+        }
+    }
+
     @Test
     fun gradesOpenPersistedDegreeAuditAndDiscardDepartedSession() {
         val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
@@ -199,7 +215,9 @@ class DegreeAppNavigationTest {
 class DegreeNavigationTestApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        WorkManager.initialize(this, Configuration.Builder().build())
+        if (!WorkManager.isInitialized()) {
+            WorkManager.initialize(this, Configuration.Builder().build())
+        }
         // 与 CloudCallbackTestApplication 一致：不依赖同沙箱前序测试残留的协调器实例与挂钩。
         ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
         AccountSessionCoordinator.getInstance(this).registerLifecycleHook(

@@ -3,6 +3,7 @@ package cn.edu.haut.campus
 import android.app.Application
 import android.os.Looper
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
@@ -164,7 +166,7 @@ class CourseSandboxAppNavigationTest {
         compose.onNode(timetableTab)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
             .assertIsNotSelected()
-            .performClick()
+            .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntil(timeoutMillis = 15_000) {
             compose.onAllNodes(hasText("选课沙盘") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
         }

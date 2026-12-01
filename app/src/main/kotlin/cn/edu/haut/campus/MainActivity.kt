@@ -89,6 +89,7 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -97,6 +98,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selectableGroup
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -1301,12 +1303,18 @@ internal fun XPeachBottomDock(
                                 .toInt()
                                 .coerceIn(0, tabs.lastIndex)
                             var hasDragged = false
+                            var completedAsTap = false
 
                             try {
                                 while (true) {
                                     val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull() ?: break
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull()
+                                        ?: break
                                     if (!change.pressed) {
+                                        if (!hasDragged && change.changedToUp()) {
+                                            completedAsTap = true
+                                        }
                                         change.consume()
                                         break
                                     }
@@ -1336,7 +1344,7 @@ internal fun XPeachBottomDock(
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         latestOnSelectTab(tabs[finalIndex])
                                     }
-                                } else {
+                                } else if (completedAsTap) {
                                     val tappedIndex = (down.position.x / slotWidthPx)
                                         .toInt()
                                         .coerceIn(0, tabs.lastIndex)
@@ -1408,7 +1416,9 @@ internal fun XPeachBottomDock(
 
                 // 5 个导航项（今天 / 课表 / 学业 / 校园 / 我的）
                 Row(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .semantics { selectableGroup() },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     tabs.forEachIndexed { index, tab ->
@@ -1441,7 +1451,7 @@ internal fun XPeachBottomDock(
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Tab
                                     selected = isCurrentTab
-                                    onClick(label = tab.label) {
+                                    onClick {
                                         latestOnSelectTab(tab)
                                         true
                                     }
