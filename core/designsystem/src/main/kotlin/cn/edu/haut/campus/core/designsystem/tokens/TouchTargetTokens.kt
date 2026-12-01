@@ -105,8 +105,8 @@ object AlphaTokens {
     const val GlassBorderDark: Float = 0.20f
     const val ProvenanceLiquidBorderLight: Float = 0.58f
     const val ProvenanceLiquidBorderDark: Float = 0.48f
-    /** 悬浮地图 HUD / 工具栏在自定义壁纸或毛玻璃下的最低不透明度下限，防止底图线条穿透干扰文字。 */
-    const val HudSurfaceMinAlpha: Float = 0.62f
+    /** 悬浮地图 HUD / 工具栏在自定义壁纸或毛玻璃下的最低不透明度下限（8-bit 量化后仍严格 >= 0.62f），防止底图线条穿透干扰文字。 */
+    const val HudSurfaceMinAlpha: Float = 0.625f
     const val HudSurfaceMaxAlpha: Float = 0.94f
     const val HudSurfaceDefaultAlpha: Float = 0.96f
 }

@@ -69,6 +69,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 
 /**
@@ -78,6 +79,7 @@ import org.robolectric.shadows.ShadowLooper
  * - 验证 Reduced Motion（减少动画模式）、200% 字号同步与既有共享原语零像素无障碍语义。
  */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36])
 class DesignSystemAccessibilitySemanticsTest {
 

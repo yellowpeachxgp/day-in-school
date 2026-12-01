@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -738,6 +739,11 @@ fun <T> XPeachSegmentedTabs(
         val slotWidth = maxWidth / count
         val thumbOffsetX = slotWidth * animatedIndex
         val innerMinHeight = FlutterM3Tokens.SegmentedControlMinHeight - (SpacingTokens.Compact * 2)
+        val tabVerticalPadding = if (LocalDensity.current.fontScale > 1.15f) {
+            SpacingTokens.Xs
+        } else {
+            SpacingTokens.None
+        }
 
         val thumbBorderMod = if (isLiquid) {
             Modifier
@@ -825,7 +831,7 @@ fun <T> XPeachSegmentedTabs(
                             .fillMaxHeight()
                             .padding(
                                 horizontal = if (options.size >= 4) SpacingTokens.Compact else SpacingTokens.Sm,
-                                vertical = SpacingTokens.Xs
+                                vertical = tabVerticalPadding
                             )
                             .semantics(mergeDescendants = true) {
                                 this.role = Role.Tab
