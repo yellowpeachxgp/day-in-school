@@ -5,103 +5,157 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.FindInPage
-import androidx.compose.material.icons.rounded.MenuBook
-import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.ThumbUpOffAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import cn.edu.haut.campus.feature.settings.moments.state.CampusMomentsUiAction
-import cn.edu.haut.campus.feature.settings.moments.state.CampusMomentsUiState
+import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
-import cn.edu.haut.campus.core.designsystem.XPeachCard
-import cn.edu.haut.campus.core.designsystem.XPeachEmptyState
-import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
-import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
-import cn.edu.haut.campus.core.designsystem.XPeachIconButton
 import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
-import cn.edu.haut.campus.core.designsystem.XPeachSearchField
 import cn.edu.haut.campus.core.designsystem.XPeachSegmentedTabs
-import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
 import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
-import cn.edu.haut.campus.core.designsystem.XPeachTopBar
 import cn.edu.haut.campus.core.designsystem.XPeachWell
-import cn.edu.haut.campus.core.model.AntiLostTagItem
-import cn.edu.haut.campus.core.model.CampusMajorTrack
-import cn.edu.haut.campus.core.model.MomentsItemCategory
+import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
+import cn.edu.haut.campus.core.designsystem.components.CampusStateActions
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.model.CapabilityState
+import cn.edu.haut.campus.core.model.MomentsMatchedClue
 import cn.edu.haut.campus.core.model.MomentsPostItem
 import cn.edu.haut.campus.core.model.MomentsPostType
-import cn.edu.haut.campus.core.model.MomentsTextbookListing
-import cn.edu.haut.campus.core.model.PresetCampusMomentsCatalog
+import cn.edu.haut.campus.feature.settings.R
 import cn.edu.haut.campus.feature.settings.moments.state.ContactComposerAudience
 import cn.edu.haut.campus.feature.settings.moments.state.MomentsContactComposerStateMachine
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
+
+@Composable
+internal fun SettingsUiMatrix.toMomentsCampusViewState(
+    hasCachedContent: Boolean,
+    lastUpdatedText: String? = null,
+    onRefresh: () -> Unit,
+    onBack: () -> Unit
+): CampusViewState = when (status) {
+    SettingsUiMatrix.Status.CONTENT -> CampusViewState.Content
+    SettingsUiMatrix.Status.LOADING -> CampusViewState.Loading(
+        title = stringResource(R.string.settings_hub_moments_loading_title),
+        description = message?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.settings_hub_moments_loading_desc)
+    )
+    SettingsUiMatrix.Status.EMPTY -> CampusViewState.Empty(
+        title = stringResource(R.string.settings_hub_moments_empty_title),
+        description = message?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.settings_hub_moments_empty_desc),
+        primaryAction = CampusStateActions.refresh(onRefresh)
+    )
+    SettingsUiMatrix.Status.PARTIAL -> CampusViewState.Partial(
+        title = stringResource(R.string.settings_hub_moments_partial_title),
+        description = message?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.settings_hub_moments_partial_desc),
+        provenanceKind = ProvenanceBadgeKind.USER_REPORTED,
+        primaryAction = CampusStateActions.refresh(onRefresh)
+    )
+    SettingsUiMatrix.Status.STALE -> CampusViewState.Stale(
+        title = stringResource(R.string.settings_hub_moments_stale_title),
+        description = message?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.settings_hub_moments_stale_desc),
+        lastUpdatedText = lastUpdatedText,
+        primaryAction = CampusStateActions.refresh(onRefresh)
+    )
+    SettingsUiMatrix.Status.ERROR -> CampusViewState.Error(
+        title = stringResource(R.string.settings_hub_moments_error_title),
+        description = message?.takeIf { it.isNotBlank() }
+            ?: stringResource(
+                if (retryable) {
+                    R.string.settings_hub_moments_error_retry_desc
+                } else {
+                    R.string.settings_hub_moments_error_terminal_desc
+                }
+            ),
+        retryable = retryable,
+        primaryAction = if (retryable) CampusStateActions.retry(onRefresh) else null,
+        secondaryAction = CampusStateActions.back(onBack)
+    )
+    SettingsUiMatrix.Status.NEEDS_PERMISSION -> CampusViewState.NeedsPermission(
+        title = stringResource(R.string.settings_hub_moments_permission_title),
+        description = message?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.settings_hub_moments_permission_desc),
+        primaryAction = CampusStateActions.refresh(onRefresh),
+        secondaryAction = CampusStateActions.back(onBack)
+    )
+    SettingsUiMatrix.Status.NEEDS_LOGIN -> CampusViewState.NeedsLogin(
+        title = stringResource(R.string.settings_hub_moments_login_title),
+        description = message?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.settings_hub_moments_login_desc),
+        primaryAction = CampusStateActions.refresh(onRefresh),
+        secondaryAction = CampusStateActions.back(onBack)
+    )
+    SettingsUiMatrix.Status.OFFLINE -> CampusViewState.Offline(
+        title = stringResource(R.string.settings_hub_moments_offline_title),
+        description = message?.takeIf { it.isNotBlank() }
+            ?: stringResource(
+                if (hasCachedContent) {
+                    R.string.settings_hub_moments_offline_cached_desc
+                } else {
+                    R.string.settings_hub_moments_offline_empty_desc
+                }
+            ),
+        hasCachedContent = hasCachedContent,
+        primaryAction = CampusStateActions.retry(onRefresh)
+    )
+    SettingsUiMatrix.Status.UNSUPPORTED -> CampusViewState.Unsupported(
+        title = stringResource(R.string.settings_hub_moments_unsupported_title),
+        description = message?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.settings_hub_moments_unsupported_desc),
+        capabilityState = CapabilityState.UNSUPPORTED,
+        secondaryAction = CampusStateActions.back(onBack)
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MomentsPostDetailDialog(
     post: MomentsPostItem,
-    matchedClues: List<cn.edu.haut.campus.core.model.MomentsMatchedClue>,
-    contactRequests: List<cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper.MomentsContactRequestDto> = emptyList(),
+    matchedClues: List<MomentsMatchedClue>,
+    contactRequests: List<CampusCloudOidcHelper.MomentsContactRequestDto> = emptyList(),
     isMine: Boolean,
     viewerCloudUserId: String = "",
     onDismiss: () -> Unit,
@@ -116,6 +170,7 @@ internal fun MomentsPostDetailDialog(
     onDelete: () -> Unit
 ) {
     val context = LocalContext.current
+    val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     var legacyProofInput by remember { mutableStateOf("") }
     var showLegacyClaimBox by remember { mutableStateOf(false) }
     // A1：composer 状态严格绑定 postId+viewerId，绝不绑定 contactRequests 异步长度；
@@ -138,16 +193,16 @@ internal fun MomentsPostDetailDialog(
         title = {
             Text(
                 text = post.title,
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() }
             )
         },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 440.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
             ) {
                 Text(
                     text = "${post.campus} · ${post.location} · ${post.category}",
@@ -170,23 +225,29 @@ internal fun MomentsPostDetailDialog(
                 }
                 if (post.contact.isNotBlank()) {
                     XPeachWell(modifier = Modifier.fillMaxWidth()) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                         ) {
                             Text(
                                 text = post.contact,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.align(Alignment.CenterVertically)
                             )
                             if (post.canViewerReadRealContact) {
                                 FilledTonalButton(
                                     onClick = { onCopyContact(post.contact) },
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    modifier = Modifier.height(28.dp)
+                                    shape = RoundedCornerShape(RadiusTokens.Sm),
+                                    contentPadding = PaddingValues(
+                                        horizontal = SpacingTokens.Regular,
+                                        vertical = SpacingTokens.Sm
+                                    ),
+                                    modifier = Modifier.defaultMinSize(
+                                        minWidth = TouchTargetTokens.MinTouchTarget,
+                                        minHeight = TouchTargetTokens.MinTouchTarget
+                                    )
                                 ) {
                                     Text("复制", style = MaterialTheme.typography.labelSmall)
                                 }
@@ -196,7 +257,7 @@ internal fun MomentsPostDetailDialog(
                 }
 
                 if (matchedClues.isNotEmpty()) {
-                    XPeachInsetDivider(verticalPadding = 4.dp)
+                    XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
                     Text(
                         text = "相关线索 (${matchedClues.size})",
                         style = MaterialTheme.typography.labelMedium,
@@ -207,7 +268,8 @@ internal fun MomentsPostDetailDialog(
                         XPeachWell(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onJumpToCluePost(clue.id) }
+                                .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+                                .clickable(role = Role.Button) { onJumpToCluePost(clue.id) }
                         ) {
                             Text(
                                 text = "${clue.type.badgeLabel} · ${clue.title}",
@@ -224,7 +286,7 @@ internal fun MomentsPostDetailDialog(
                 }
 
                 if (contactRequests.isNotEmpty()) {
-                    XPeachInsetDivider(verticalPadding = 4.dp)
+                    XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
                     Text(
                         text = if (isMine) "收到的私密认领/联系会话 (${contactRequests.size})" else "我的私密认领/联系会话 (${contactRequests.size})",
                         style = MaterialTheme.typography.labelMedium,
@@ -234,10 +296,10 @@ internal fun MomentsPostDetailDialog(
                     for (req in contactRequests) {
                         val replyDraft = composer.replyDraft(req.id)
                         XPeachWell(modifier = Modifier.fillMaxWidth()) {
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                             ) {
                                 Text(
                                     text = req.senderName,
@@ -254,16 +316,16 @@ internal fun MomentsPostDetailDialog(
                                     }
                                 )
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(SpacingTokens.Xs))
                             if (req.messages.isNotEmpty()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
                                     for (msg in req.messages) {
                                         val isOwnerMsg = msg.senderRole.equals("OWNER", ignoreCase = true)
                                         val roleTag = if (isOwnerMsg) "发起人" else "申请人"
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(vertical = 2.dp)
+                                                .padding(vertical = SpacingTokens.Xxs)
                                         ) {
                                             Text(
                                                 text = "$roleTag · ${msg.senderName}  ${msg.createdAt}",
@@ -286,51 +348,53 @@ internal fun MomentsPostDetailDialog(
                                 )
                             }
                             if (req.contactInfo.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Row(
+                                Spacer(modifier = Modifier.height(SpacingTokens.Xxs))
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                                 ) {
                                     Text(
                                         text = "申请人联系方式：${req.contactInfo}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = XPeachTheme.readablePrimary,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.align(Alignment.CenterVertically)
                                     )
                                     XPeachFilterPill(
                                         label = "复制",
                                         selected = false,
                                         compact = true,
+                                        modifier = Modifier.minimumInteractiveComponentSize(),
                                         onClick = { onCopyContact(req.contactInfo) }
                                     )
                                 }
                             }
                             val approvedInitiatorContact = req.initiatorContact
                             if (!approvedInitiatorContact.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Row(
+                                Spacer(modifier = Modifier.height(SpacingTokens.Xxs))
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                                 ) {
                                     Text(
                                         text = "发起人已授权公开联系方式：$approvedInitiatorContact",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = XPeachTheme.readablePrimary,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.align(Alignment.CenterVertically)
                                     )
                                     XPeachFilterPill(
                                         label = "复制",
                                         selected = true,
                                         compact = true,
+                                        modifier = Modifier.minimumInteractiveComponentSize(),
                                         onClick = { onCopyContact(approvedInitiatorContact) }
                                     )
                                 }
                             }
                             if (req.status != "BLOCKED" && req.status != "REJECTED") {
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(SpacingTokens.Sm))
                                 OutlinedTextField(
                                     value = replyDraft,
                                     onValueChange = { composer.updateReplyDraft(req.id, it) },
@@ -341,19 +405,20 @@ internal fun MomentsPostDetailDialog(
                                         )
                                     },
                                     maxLines = 2,
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(RadiusTokens.Md),
                                     modifier = Modifier.fillMaxWidth()
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Row(
+                                Spacer(modifier = Modifier.height(SpacingTokens.Xs))
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                                 ) {
                                     XPeachFilterPill(
                                         label = "发送私信回复",
                                         selected = replyDraft.trim().isNotEmpty(),
                                         compact = true,
+                                        modifier = Modifier.minimumInteractiveComponentSize(),
                                         onClick = {
                                             val payload = composer.captureReplyPayload(req.id)
                                             val cleanReply = payload.text
@@ -373,6 +438,7 @@ internal fun MomentsPostDetailDialog(
                                             label = "同意共享联系",
                                             selected = true,
                                             compact = true,
+                                            modifier = Modifier.minimumInteractiveComponentSize(),
                                             onClick = {
                                                 val payload = composer.captureReplyPayload(req.id)
                                                 val cleanReply = payload.text.ifBlank { null }
@@ -391,6 +457,7 @@ internal fun MomentsPostDetailDialog(
                                             label = "拒绝",
                                             selected = false,
                                             compact = true,
+                                            modifier = Modifier.minimumInteractiveComponentSize(),
                                             onClick = { onHandleContactRequestAction(req.id, "REJECT", null, null) { } }
                                         )
                                     }
@@ -399,17 +466,22 @@ internal fun MomentsPostDetailDialog(
                                             label = "拉黑",
                                             selected = false,
                                             compact = true,
+                                            modifier = Modifier.minimumInteractiveComponentSize(),
                                             onClick = { onHandleContactRequestAction(req.id, "BLOCK", null, null) { } }
                                         )
                                     }
                                 }
                             } else if (isMine && req.status != "BLOCKED") {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Spacer(modifier = Modifier.height(SpacingTokens.Xs))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                                ) {
                                     XPeachFilterPill(
                                         label = "拉黑",
                                         selected = false,
                                         compact = true,
+                                        modifier = Modifier.minimumInteractiveComponentSize(),
                                         onClick = { onHandleContactRequestAction(req.id, "BLOCK", null, null) { } }
                                     )
                                 }
@@ -419,7 +491,7 @@ internal fun MomentsPostDetailDialog(
                 }
 
                 if (post.comments.isNotEmpty()) {
-                    XPeachInsetDivider(verticalPadding = 4.dp)
+                    XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
                     Text(
                         text = "公开线索留言 (${post.comments.size})",
                         style = MaterialTheme.typography.labelMedium,
@@ -428,10 +500,10 @@ internal fun MomentsPostDetailDialog(
                     )
                     for (c in post.comments) {
                         XPeachWell(modifier = Modifier.fillMaxWidth()) {
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                             ) {
                                 Text(
                                     text = c.authorName.ifBlank { "热心同学" },
@@ -441,27 +513,28 @@ internal fun MomentsPostDetailDialog(
                                 )
                                 XPeachStatusDotText(text = "公开留言")
                             }
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(SpacingTokens.Xxs))
                             Text(
                                 text = c.content,
                                 style = MaterialTheme.typography.bodySmall
                             )
                             if (c.contactHint.isNotBlank()) {
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                                 ) {
                                     Text(
                                         text = "公开备注联系：${c.contactHint}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = XPeachTheme.readablePrimary,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.align(Alignment.CenterVertically)
                                     )
                                     XPeachFilterPill(
                                         label = "复制",
                                         selected = false,
                                         compact = true,
+                                        modifier = Modifier.minimumInteractiveComponentSize(),
                                         onClick = { onCopyContact(c.contactHint) }
                                     )
                                 }
@@ -470,7 +543,7 @@ internal fun MomentsPostDetailDialog(
                     }
                 }
 
-                XPeachInsetDivider(verticalPadding = 4.dp)
+                XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
                 Text(
                     text = if (isMine) "补充公开说明（发帖人不可向自己发起私信申请）" else "联系发起人 / 提供认领线索",
                     style = MaterialTheme.typography.labelMedium,
@@ -516,13 +589,14 @@ internal fun MomentsPostDetailDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                     ) {
                         for (tpl in quickTemplates) {
                             XPeachFilterPill(
                                 label = tpl,
                                 selected = activeMessageDraft == tpl,
                                 compact = true,
+                                modifier = Modifier.minimumInteractiveComponentSize(),
                                 onClick = {
                                     if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) {
                                         composer.updatePrivateMessage(tpl)
@@ -551,7 +625,7 @@ internal fun MomentsPostDetailDialog(
                         )
                     },
                     maxLines = 3,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(RadiusTokens.Control),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -570,7 +644,7 @@ internal fun MomentsPostDetailDialog(
                         )
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(RadiusTokens.Control),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -581,7 +655,7 @@ internal fun MomentsPostDetailDialog(
                 if (extractedDigits != null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
                     ) {
                         if (extractedDigits.length == 11 && extractedDigits.startsWith("1")) {
                             FilledTonalButton(
@@ -595,8 +669,10 @@ internal fun MomentsPostDetailDialog(
                                         )
                                     }
                                 },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f)
+                                shape = RoundedCornerShape(RadiusTokens.Md),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
                             ) {
                                 Text("短信联系发起人", style = MaterialTheme.typography.labelSmall)
                             }
@@ -613,8 +689,10 @@ internal fun MomentsPostDetailDialog(
                                         )
                                     }
                                 },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f)
+                                shape = RoundedCornerShape(RadiusTokens.Md),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
                             ) {
                                 Text("打开 QQ 联系发起人", style = MaterialTheme.typography.labelSmall)
                             }
@@ -634,12 +712,14 @@ internal fun MomentsPostDetailDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (post.canClaimLegacy) {
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(SpacingTokens.Sm))
                             if (!showLegacyClaimBox) {
                                 OutlinedButton(
                                     onClick = { showLegacyClaimBox = true },
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    shape = RoundedCornerShape(RadiusTokens.Md),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
                                 ) {
                                     Text("凭原始高熵所有权凭证认领旧帖", style = MaterialTheme.typography.labelSmall)
                                 }
@@ -649,10 +729,10 @@ internal fun MomentsPostDetailDialog(
                                     onValueChange = { legacyProofInput = it },
                                     label = { Text("输入 32 位以上原始所有权凭证 (claim_token)") },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(RadiusTokens.Md),
                                     modifier = Modifier.fillMaxWidth()
                                 )
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(SpacingTokens.Sm))
                                 Button(
                                     enabled = legacyProofInput.trim().length >= 32,
                                     onClick = {
@@ -660,8 +740,10 @@ internal fun MomentsPostDetailDialog(
                                         legacyProofInput = ""
                                         showLegacyClaimBox = false
                                     },
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    shape = RoundedCornerShape(RadiusTokens.Md),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
                                 ) {
                                     Text("提交所有权凭证核验", style = MaterialTheme.typography.labelSmall)
                                 }
@@ -670,39 +752,72 @@ internal fun MomentsPostDetailDialog(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (isMine) {
-                        OutlinedButton(
-                            onClick = onToggleResolved,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f)
+                if (isMine) {
+                    if (isLargeFont) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
                         ) {
-                            Text(if (post.isResolved) "重新开启" else "标记已找回")
-                        }
-                        OutlinedButton(
-                            onClick = onDelete,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("删除", color = MaterialTheme.colorScheme.error)
+                            OutlinedButton(
+                                onClick = onToggleResolved,
+                                shape = RoundedCornerShape(RadiusTokens.Md),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+                            ) {
+                                Text(if (post.isResolved) "重新开启" else "标记已找回")
+                            }
+                            OutlinedButton(
+                                onClick = onDelete,
+                                shape = RoundedCornerShape(RadiusTokens.Md),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+                            ) {
+                                Text("删除", color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     } else {
-                        OutlinedButton(
-                            onClick = onReportPost,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
                         ) {
-                            Text(if (post.isLegacyUnowned) "举报 / 申请管理员结案处理" else "举报不良或虚假信息")
+                            OutlinedButton(
+                                onClick = onToggleResolved,
+                                shape = RoundedCornerShape(RadiusTokens.Md),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+                            ) {
+                                Text(if (post.isResolved) "重新开启" else "标记已找回")
+                            }
+                            OutlinedButton(
+                                onClick = onDelete,
+                                shape = RoundedCornerShape(RadiusTokens.Md),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+                            ) {
+                                Text("删除", color = MaterialTheme.colorScheme.error)
+                            }
                         }
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onReportPost,
+                        shape = RoundedCornerShape(RadiusTokens.Md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+                    ) {
+                        Text(if (post.isLegacyUnowned) "举报 / 申请管理员结案处理" else "举报不良或虚假信息")
                     }
                 }
             }
         },
         confirmButton = {
-            Button(
+            CampusPrimaryButton(
+                label = if (composer.effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) "提交私密联系申请" else "发表公开留言",
                 enabled = when (composer.effectiveAudience) {
                     ContactComposerAudience.PRIVATE_REQUEST ->
                         composer.privateMessage.trim().isNotEmpty() && composer.privateContact.trim().isNotEmpty()
@@ -710,8 +825,6 @@ internal fun MomentsPostDetailDialog(
                         composer.publicComment.trim().isNotEmpty()
                 },
                 onClick = {
-                    // 捕获的已是规范化载荷（trim + 长度上限）：同载荷重试同键，编辑后新键；
-                    // 成功回执按草稿修订号清草稿——发送后编辑过的新草稿绝不被旧回执清掉
                     val payload = composer.captureSubmitPayload()
                     if (payload.audience == ContactComposerAudience.PRIVATE_REQUEST) {
                         onSubmitContactRequest(
@@ -730,586 +843,14 @@ internal fun MomentsPostDetailDialog(
                             if (ok) composer.onSubmitSucceeded(payload) else composer.onSubmitFailed(payload)
                         }
                     }
-                },
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(if (composer.effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) "提交私密联系申请" else "发表公开留言")
-            }
+                }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("关闭")
-            }
-        }
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun PublishMomentsPostDialog(
-    isCloudSignedIn: Boolean = true,
-    onDismiss: () -> Unit,
-    onSubmit: (
-        type: MomentsPostType,
-        title: String,
-        category: String,
-        campus: String,
-        location: String,
-        description: String,
-        contact: String,
-        rewardNote: String,
-        contactVisibility: String
-    ) -> Unit
-) {
-    var postType by remember { mutableStateOf(MomentsPostType.LOST) }
-    var title by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(MomentsItemCategory.CAMPUS_CARD.label) }
-    var campus by remember { mutableStateOf("莲花街校区") }
-    var location by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var contact by remember { mutableStateOf("") }
-    var contactVisibility by remember { mutableStateOf("ON_REQUEST") }
-    var rewardNote by remember { mutableStateOf("") }
-
-    XPeachAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("发布寻物 / 招领") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                XPeachWell(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = if (isCloudSignedIn) {
-                            "当前已登录云端账号：发布后绑定您的云端身份，换机重装后仍可结案、删除及审批联系申请。"
-                        } else {
-                            "身份要求：发布寻物或招领信息需先在「我的 → 云端账号」登录账号，以保障跨设备结案、删除与隐私审批权限。"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isCloudSignedIn) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.error
-                        }
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    XPeachFilterPill(
-                        label = "寻物",
-                        selected = postType == MomentsPostType.LOST,
-                        onClick = { postType = MomentsPostType.LOST }
-                    )
-                    XPeachFilterPill(
-                        label = "招领",
-                        selected = postType == MomentsPostType.FOUND,
-                        onClick = { postType = MomentsPostType.FOUND }
-                    )
-                }
-
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("物品名称 *") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    for (cat in MomentsItemCategory.entries) {
-                        XPeachFilterPill(
-                            label = cat.label,
-                            selected = category == cat.label,
-                            compact = true,
-                            onClick = { category = cat.label }
-                        )
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (cp in PresetCampusMomentsCatalog.CAMPUS_OPTIONS) {
-                        XPeachFilterPill(
-                            label = cp.removeSuffix("校区"),
-                            selected = campus == cp,
-                            compact = true,
-                            onClick = { campus = cp }
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = location,
-                    onValueChange = { location = it },
-                    label = { Text("地点 *") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    for (locChip in PresetCampusMomentsCatalog.QUICK_LOCATIONS) {
-                        XPeachFilterPill(
-                            label = locChip,
-                            selected = location == locChip,
-                            compact = true,
-                            onClick = { location = locChip }
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("描述") },
-                    maxLines = 3,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = contact,
-                    onValueChange = { contact = it },
-                    label = { Text("联系方式 *") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    XPeachFilterPill(
-                        label = "仅申请通过后可见（推荐）",
-                        selected = contactVisibility == "ON_REQUEST",
-                        compact = true,
-                        onClick = { contactVisibility = "ON_REQUEST" }
-                    )
-                    XPeachFilterPill(
-                        label = "直接公开",
-                        selected = contactVisibility == "PUBLIC",
-                        compact = true,
-                        onClick = { contactVisibility = "PUBLIC" }
-                    )
-                }
-
-                OutlinedTextField(
-                    value = rewardNote,
-                    onValueChange = { rewardNote = it },
-                    label = { Text("备注（选填）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = isCloudSignedIn && title.trim().isNotEmpty() && contact.trim().isNotEmpty(),
-                onClick = {
-                    onSubmit(
-                        postType,
-                        title,
-                        category,
-                        campus,
-                        location.ifBlank { "校内" },
-                        description,
-                        contact,
-                        rewardNote,
-                        contactVisibility
-                    )
-                },
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("发布")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
-        }
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun PublishMomentsBookDialog(
-    courseNames: List<String>,
-    isbnCatalog: List<cn.edu.haut.campus.core.model.MomentsIsbnCatalogEntry>,
-    defaultTrack: CampusMajorTrack,
-    onDismiss: () -> Unit,
-    onSubmit: (
-        title: String,
-        isbn: String,
-        publisher: String,
-        courseName: String,
-        track: CampusMajorTrack,
-        campus: String,
-        condition: String,
-        priceYuan: Int,
-        originalPriceYuan: Int,
-        deliveryMode: String,
-        contact: String
-    ) -> Unit
-) {
-    var title by remember { mutableStateOf("") }
-    var isbn by remember { mutableStateOf("") }
-    var publisher by remember { mutableStateOf("") }
-    var courseName by remember { mutableStateOf("") }
-    var majorTrack by remember { mutableStateOf(defaultTrack) }
-    var campus by remember { mutableStateOf("莲花街校区") }
-    var condition by remember { mutableStateOf(PresetCampusMomentsCatalog.BOOK_CONDITIONS[1]) }
-    var priceText by remember { mutableStateOf("") }
-    var origPriceText by remember { mutableStateOf("") }
-    var deliveryMode by remember { mutableStateOf(PresetCampusMomentsCatalog.BOOK_DELIVERY_MODES[0]) }
-    var contact by remember { mutableStateOf("") }
-
-    XPeachAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("发布二手教材") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (courseNames.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        for (cName in courseNames) {
-                            XPeachFilterPill(
-                                label = cName,
-                                selected = courseName == cName,
-                                compact = true,
-                                onClick = {
-                                    courseName = cName
-                                    val matched = isbnCatalog.firstOrNull {
-                                        it.courseName.contains(cName) || cName.contains(it.courseName)
-                                    }
-                                    if (matched != null) {
-                                        title = matched.title
-                                        isbn = matched.isbn
-                                        publisher = matched.authorPublisher
-                                        majorTrack = matched.majorTrack
-                                        origPriceText = matched.originalPriceYuan.toString()
-                                    } else if (title.isBlank()) {
-                                        title = cName
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("书名 *") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = isbn,
-                    onValueChange = { input ->
-                        isbn = input
-                        val clean = input.trim()
-                        val matched = isbnCatalog.firstOrNull { it.isbn == clean }
-                        if (matched != null) {
-                            title = matched.title
-                            publisher = matched.authorPublisher
-                            courseName = matched.courseName
-                            majorTrack = matched.majorTrack
-                            origPriceText = matched.originalPriceYuan.toString()
-                        }
-                    },
-                    label = { Text("ISBN（选填）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = publisher,
-                    onValueChange = { publisher = it },
-                    label = { Text("出版社（选填）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = priceText,
-                        onValueChange = { priceText = it.filter(Char::isDigit) },
-                        label = { Text("转让价 (¥) *") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = origPriceText,
-                        onValueChange = { origPriceText = it.filter(Char::isDigit) },
-                        label = { Text("原价 (¥)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    for (cond in PresetCampusMomentsCatalog.BOOK_CONDITIONS) {
-                        XPeachFilterPill(
-                            label = cond,
-                            selected = condition == cond,
-                            compact = true,
-                            onClick = { condition = cond }
-                        )
-                    }
-                }
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    for (mode in PresetCampusMomentsCatalog.BOOK_DELIVERY_MODES) {
-                        XPeachFilterPill(
-                            label = mode,
-                            selected = deliveryMode == mode,
-                            compact = true,
-                            onClick = { deliveryMode = mode }
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = contact,
-                    onValueChange = { contact = it },
-                    label = { Text("联系方式 *") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = title.trim().isNotEmpty() && contact.trim().isNotEmpty(),
-                onClick = {
-                    val p = priceText.toIntOrNull() ?: 15
-                    val op = origPriceText.toIntOrNull() ?: p
-                    onSubmit(
-                        title,
-                        isbn,
-                        publisher,
-                        courseName,
-                        majorTrack,
-                        campus,
-                        condition,
-                        p,
-                        op,
-                        deliveryMode,
-                        contact
-                    )
-                },
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("发布")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
-        }
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun CreateAntiLostTagDialog(
-    onDismiss: () -> Unit,
-    onSubmit: (
-        itemName: String,
-        category: String,
-        campus: String,
-        ownerContact: String,
-        returnNote: String
-    ) -> Unit
-) {
-    var itemName by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(MomentsItemCategory.CUP_UMBRELLA.label) }
-    var campus by remember { mutableStateOf("莲花街校区") }
-    var ownerContact by remember { mutableStateOf("") }
-    var returnNote by remember { mutableStateOf("") }
-
-    XPeachAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("生成防丢码") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = itemName,
-                    onValueChange = { itemName = it },
-                    label = { Text("物品名称 *") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    for (cat in MomentsItemCategory.entries) {
-                        XPeachFilterPill(
-                            label = cat.label,
-                            selected = category == cat.label,
-                            compact = true,
-                            onClick = { category = cat.label }
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = ownerContact,
-                    onValueChange = { ownerContact = it },
-                    label = { Text("联系方式 *") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = returnNote,
-                    onValueChange = { returnNote = it },
-                    label = { Text("归还说明（选填）") },
-                    maxLines = 3,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = itemName.trim().isNotEmpty() && ownerContact.trim().isNotEmpty(),
-                onClick = { onSubmit(itemName, category, campus, ownerContact, returnNote) },
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("生成")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
-        }
-    )
-}
-
-@Composable
-internal fun ReportAntiLostFoundDialog(
-    initialTagCode: String,
-    onDismiss: () -> Unit,
-    onSubmit: (
-        tagCode: String,
-        finderName: String,
-        foundLocation: String,
-        finderContact: String,
-        message: String
-    ) -> Unit
-) {
-    var tagCode by remember(initialTagCode) { mutableStateOf(initialTagCode) }
-    var finderName by remember { mutableStateOf("") }
-    var foundLocation by remember { mutableStateOf("") }
-    var finderContact by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
-
-    XPeachAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("上报拾得") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = tagCode,
-                    onValueChange = { tagCode = it.uppercase() },
-                    label = { Text("防丢码 *") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = foundLocation,
-                    onValueChange = { foundLocation = it },
-                    label = { Text("放置位置 *") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = finderContact,
-                    onValueChange = { finderContact = it },
-                    label = { Text("联系方式（选填）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = message,
-                    onValueChange = { message = it },
-                    label = { Text("留言（选填）") },
-                    maxLines = 2,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = tagCode.trim().isNotEmpty() && foundLocation.trim().isNotEmpty(),
-                onClick = { onSubmit(tagCode, finderName, foundLocation, finderContact, message) },
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("提交")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
+            CampusTextButton(
+                label = stringResource(R.string.settings_hub_action_close),
+                onClick = onDismiss
+            )
         }
     )
 }
@@ -1318,4 +859,3 @@ internal fun copyTextToClipboard(context: Context, label: String, value: String)
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     cm.setPrimaryClip(ClipData.newPlainText(label, value))
 }
-
