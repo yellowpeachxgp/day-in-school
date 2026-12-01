@@ -119,18 +119,18 @@ class TodayAccessibilitySemanticsTest {
             focus100.right <= elec100.left + SpacingTokens.Xl && focus100.left < elec100.left
         )
 
-        // 200% 字号下自动降级为单列全宽竖排
+        // 200% 字号下自动降级为单列全宽竖排（仅滚动一次至后项，避免两次独立滚动把两项对齐到同一视口底缘）
         fontScale = 2f
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_bento_item_DORM_ELECTRICITY").performScrollTo()
+        composeRule.waitForIdle()
         val focus200 = composeRule.onNodeWithTag("today_bento_item_STUDY_FOCUS")
-            .performScrollTo()
             .getUnclippedBoundsInRoot()
         val elec200 = composeRule.onNodeWithTag("today_bento_item_DORM_ELECTRICITY")
-            .performScrollTo()
             .getUnclippedBoundsInRoot()
         assertTrue(
             "200% 字号下 Bento 应降单列竖排: focus=$focus200, elec=$elec200",
-            elec200.top >= focus200.bottom - SpacingTokens.Xs
+            elec200.top >= focus200.bottom - SpacingTokens.Xs && focus200.left == elec200.left
         )
         assertTrue(
             "200% 字号下单列宽度应显著大于 100% 半宽: width200=${focus200.width}, width100=${focus100.width}",
@@ -187,11 +187,11 @@ class TodayAccessibilitySemanticsTest {
         composeRule.onNodeWithText("数据陈旧").assertIsDisplayed()
         composeRule.onNodeWithText("示例高等数学").assertIsDisplayed()
 
-        // 5. PARTIAL 横幅：保留正文并展示 ESTIMATED ProvenanceBadge
+        // 5. PARTIAL 横幅：保留正文并展示 ESTIMATED ProvenanceBadge（横幅与下方卡片均可携带该标签）
         currentStatus = TodayScreenStatus.PARTIAL
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("campus_state_partial").assertIsDisplayed()
-        composeRule.onNodeWithText("估算参考").assertIsDisplayed()
+        composeRule.onAllNodesWithText("估算参考").onFirst().assertIsDisplayed()
 
         // 6. OFFLINE 横幅：保留正文
         currentStatus = TodayScreenStatus.OFFLINE
