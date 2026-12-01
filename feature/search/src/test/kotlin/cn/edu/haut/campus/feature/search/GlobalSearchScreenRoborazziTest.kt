@@ -3,7 +3,7 @@ package cn.edu.haut.campus.feature.search
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import cn.edu.haut.campus.feature.search.preview.GlobalSearchPreviewFixtures
-import cn.edu.haut.campus.feature.search.preview.GlobalSearchPreviewHarness
+import cn.edu.haut.campus.feature.search.preview.GlobalSearchStageNPreviewHarness
 import cn.edu.haut.campus.feature.search.state.GlobalSearchStatus
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiState
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
@@ -15,7 +15,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 开发机截图覆盖阶段 S 状态矩阵与三种资料定位情形。 */
+/** 开发机截图覆盖阶段 S/N 统一状态矩阵与三种资料定位情形（14 张基线）。 */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = RobolectricDeviceQualifiers.Pixel5)
@@ -49,10 +49,15 @@ class GlobalSearchScreenRoborazziTest {
     }
 
     private fun capture(state: GlobalSearchUiState) {
-        // 固定加载动画的截图时刻，避免循环进度条一直向 Robolectric 提交后续帧。
-        compose.mainClock.autoAdvance = false
-        compose.setContent { GlobalSearchPreviewHarness(state) }
-        compose.mainClock.advanceTimeByFrame()
+        compose.setContent {
+            GlobalSearchStageNPreviewHarness(
+                state = state,
+                darkTheme = false,
+                fontScale = 1f,
+                reduceMotion = true,
+            )
+        }
+        compose.waitForIdle()
         compose.onRoot().captureRoboImage()
     }
 }

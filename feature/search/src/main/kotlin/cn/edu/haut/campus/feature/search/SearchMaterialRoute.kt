@@ -4,25 +4,45 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import cn.edu.haut.campus.core.designsystem.XPeachEmptyState
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachIconButton
+import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachTopBar
+import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.designsystem.components.CampusStateActions
+import cn.edu.haut.campus.core.designsystem.components.CampusStateContainer
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.vault.VaultCourseMaterialPreview
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiEffect
 import kotlinx.coroutines.CancellationException
@@ -57,44 +77,170 @@ internal fun SearchMaterialRoute(
         }
     }
     BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+
+    val viewState: CampusViewState = when (state) {
+        MaterialLoadState.Loading -> CampusViewState.Loading(
+            title = stringResource(R.string.search_material_loading_title),
+            description = stringResource(R.string.search_material_loading_desc),
+        )
+        MaterialLoadState.Unavailable -> CampusViewState.Empty(
+            title = stringResource(R.string.search_material_unavailable_title),
+            description = stringResource(R.string.search_material_unavailable_desc),
+            primaryAction = CampusStateActions.back(onClick = onBack),
+        )
+        is MaterialLoadState.Ready -> CampusViewState.Content
+    }
+
+    SearchMaterialScreen(
+        preview = (state as? MaterialLoadState.Ready)?.preview,
+        viewState = viewState,
+        onBack = onBack,
+    )
+}
+
+/** 纯渲染课程资料详情页：支持统一 10 态矩阵预览与 ReducedMotion 静态加载。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SearchMaterialScreen(
+    preview: VaultCourseMaterialPreview?,
+    viewState: CampusViewState,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(XPeachTheme.pageContainerBackground)
+            .semantics { isTraversalGroup = true },
+    ) {
         XPeachTopBar(
-            title = "课程资料",
+            title = stringResource(R.string.search_material_title),
+            subtitle = stringResource(R.string.search_material_subtitle),
             navigationIcon = {
-                XPeachIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "返回搜索", onClick = onBack)
+                XPeachIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.search_material_back_cd),
+                    onClick = onBack,
+                    modifier = Modifier
+                        .sizeIn(
+                            minWidth = TouchTargetTokens.MinInteractive,
+                            minHeight = TouchTargetTokens.MinInteractive,
+                        )
+                        .testTag("search-material-back-button"),
+                )
             },
         )
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        CampusStateContainer(
+            state = viewState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.SectionGap)
+                .navigationBarsPadding(),
+            overlayContentOnPartialAndStale = true,
+            overlayContentOnOffline = true,
         ) {
-            when (val content = state) {
-                MaterialLoadState.Loading -> item { CircularProgressIndicator() }
-                MaterialLoadState.Unavailable -> item {
-                    XPeachEmptyState(title = "资料不可用", subtitle = "请返回搜索并刷新结果。")
-                }
-                is MaterialLoadState.Ready -> {
-                    val preview = content.preview
-                    val material = preview.material
-                    item { Text(material.title, style = MaterialTheme.typography.titleLarge) }
-                    item {
-                        Text(listOfNotNull(material.courseName, material.termId, "第 " + material.teachingWeek + " 周").joinToString(" · "))
-                    }
-                    item { Text(material.fileName, style = MaterialTheme.typography.bodyMedium) }
-                    material.note?.takeIf(String::isNotBlank)?.let { note ->
-                        item { Text(note, style = MaterialTheme.typography.bodyMedium) }
-                    }
-                    val pageIndex = preview.pageIndex
-                    if (pageIndex != null) {
-                        item { Text("第 " + (pageIndex.toLong() + 1) + " 页正文", style = MaterialTheme.typography.titleMedium) }
-                        if (preview.pageLines.isEmpty()) {
-                            item { Text("本机归档暂无此页正文。", style = MaterialTheme.typography.bodyMedium) }
-                        } else {
-                            items(preview.pageLines) { line ->
-                                SelectionContainer { Text(line, style = MaterialTheme.typography.bodyLarge) }
+            if (preview != null) {
+                val material = preview.material
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(vertical = SpacingTokens.Xs),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap),
+                ) {
+                    item(key = "material-header") {
+                        XPeachCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+                                Text(
+                                    text = material.title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.semantics { heading() },
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
+                                ) {
+                                    ProvenanceBadge(
+                                        kind = ProvenanceBadgeKind.USER_REPORTED,
+                                        compact = true,
+                                    )
+                                    Text(
+                                        text = listOfNotNull(
+                                            material.courseName,
+                                            material.termId,
+                                            stringResource(R.string.search_material_week_format, material.teachingWeek),
+                                        ).joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.search_material_file_label, material.fileName),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                material.note?.takeIf(String::isNotBlank)?.let { note ->
+                                    XPeachWell(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        containerColor = XPeachTheme.elevatedWellColor,
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
+                                            Text(
+                                                text = stringResource(R.string.search_material_note_label),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            Text(
+                                                text = note,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
+                    }
+
+                    val pageIndex = preview.pageIndex
+                    if (pageIndex != null) {
+                        item(key = "material-page-heading") {
+                            Text(
+                                text = stringResource(R.string.search_material_page_heading, pageIndex.toLong() + 1L),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                        }
+                        if (preview.pageLines.isEmpty()) {
+                            item(key = "material-page-empty") {
+                                XPeachWell(modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = stringResource(R.string.search_material_page_empty),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else {
+                            items(preview.pageLines) { line ->
+                                XPeachCard(modifier = Modifier.fillMaxWidth()) {
+                                    SelectionContainer {
+                                        Text(
+                                            text = line,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "material-bottom-spacer") {
+                        Spacer(modifier = Modifier.height(SpacingTokens.Xl))
                     }
                 }
             }

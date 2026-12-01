@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 全局搜索顶栏与输入 -->
+    <string name="search_title">全局搜索</string>
+    <string name="search_subtitle">Vault FTS · 本机索引 · 按 Profile 隔离</string>
+    <string name="search_badge_local_first">本地优先</string>
+    <string name="search_back_cd">返回</string>
+    <string name="search_deleted_history_cd">最近删除</string>
+    <string name="search_query_placeholder">搜索课程、考试、资料、日程：高数 / 离散 / W111</string>
+    <string name="search_footer_privacy_note">搜索与历史都只读取本机 Vault；索引正文、快照和 journal 均随个人数据擦除链路清除。</string>
+
+    <!-- 筛选区 -->
+    <string name="search_filter_title">筛选</string>
+    <string name="search_filter_subtitle">按实体类型、学期与时间范围缩小本机检索</string>
+    <string name="search_filter_term_label">学期 ID（可选，例如 2025-2026-1）</string>
+    <string name="search_filter_time_note">时间筛选按 Vault 文档时间字段匹配；没有该字段的索引行不会被误认为命中。</string>
+
+    <!-- 状态矩阵文案 -->
+    <string name="search_loading_title">正在检索本机 Vault…</string>
+    <string name="search_loading_desc">正在读取当前账号与 Profile 隔离的本地全文索引</string>
+    <string name="search_empty_idle_title">输入关键词开始搜索</string>
+    <string name="search_empty_idle_desc">可搜索课程名、别名、课程/考试编码、教室、资料正文与个人日程。</string>
+    <string name="search_empty_no_hit_title">没有命中</string>
+    <string name="search_empty_no_hit_desc">试试「高数」「离散」「W111」，或放宽类型、学期与时间筛选。</string>
+    <string name="search_partial_title">当前仅展示部分搜索能力</string>
+    <string name="search_partial_desc_default">部分 Vault 能力不可用，搜索结果可能不完整。</string>
+    <string name="search_stale_title">索引可能不是最新</string>
+    <string name="search_stale_desc_default">当前结果来自本地索引缓存，请以实体原文和 journal 为准。</string>
+    <string name="search_offline_title">离线模式 · 本机索引可用</string>
+    <string name="search_offline_desc_default">当前处于离线状态，仍可检索本机 Vault 已建立的全文索引。</string>
+    <string name="search_error_retryable_title">搜索暂时失败</string>
+    <string name="search_error_retryable_desc_default">本机索引暂时不可用，可以重试。</string>
+    <string name="search_error_terminal_title">无法执行这次搜索</string>
+    <string name="search_error_terminal_desc_default">查询或索引状态不可恢复，请调整关键词后重试。</string>
+    <string name="search_needs_login_title">需要选择学校身份</string>
+    <string name="search_needs_login_desc_default">全局搜索按学校账号与 Profile 隔离；本地数据不会上传。</string>
+    <string name="search_needs_permission_title">需要本机数据权限</string>
+    <string name="search_needs_permission_desc_default">没有授权时不会读取课程资料原文或系统文件。</string>
+    <string name="search_needs_permission_summary">仅用于读取当前账号范围的本地归档资料</string>
+    <string name="search_unsupported_title">当前 Vault 不支持搜索</string>
+    <string name="search_unsupported_desc_default">FTS 或 journal 尚未装配，暂无法执行全文搜索。</string>
+
+    <!-- 结果列表 -->
+    <string name="search_result_count">结果 %1$d / %2$d</string>
+    <string name="search_searching_inline">搜索中</string>
+    <string name="search_load_more">加载更多</string>
+    <string name="search_loading_more">正在加载…</string>
+    <string name="search_hit_term_prefix">学期 %1$s</string>
+    <string name="search_hit_deeplink_registered">deeplink 已登记</string>
+    <string name="search_hit_history_action">历史</string>
+    <string name="search_hit_history_action_cd">查看 %1$s 的变更历史</string>
+    <string name="search_hit_locate_action_cd">%1$s：%2$s</string>
+
+    <!-- 实体变更历史抽屉 -->
+    <string name="search_history_title">实体变更历史</string>
+    <string name="search_history_intro">时间线按发生顺序展示谁、何时、创建/修改/删除/撤销恢复了什么；before/after 是本地 CanonicalJson 审计摘录。</string>
+    <string name="search_history_material_page_hint">页级结果只是资料正文索引投影；以下展示父资料实体的 journal 历史。</string>
+    <string name="search_history_loading_title">正在读取变更历史…</string>
+    <string name="search_history_loading_desc">正在读取当前实体的本地 journal 审计记录</string>
+    <string name="search_history_error_title">变更历史不可用</string>
+    <string name="search_history_empty_title">暂无 journal 记录</string>
+    <string name="search_history_empty_desc">该实体还没有可审计变更；后续同步、用户操作、自动化或恢复会出现在这里。</string>
+    <string name="search_history_entry_header">#%1$d · %2$s</string>
+    <string name="search_history_reverted_badge">已撤销</string>
+    <string name="search_history_changed_paths">变更路径：%1$s</string>
+    <string name="search_history_snapshot_before">变更前（before）</string>
+    <string name="search_history_snapshot_after">变更后（after）</string>
+    <string name="search_history_revert_action">撤销此变更</string>
+    <string name="search_history_reverting_action">正在撤销…</string>
+    <string name="search_history_revert_action_cd">撤销变更 #%1$d（%2$s，%3$s）</string>
+    <string name="search_history_revert_unsupported_note">该实体类型暂未注册可恢复快照，仅保留只读审计记录。</string>
+    <string name="search_history_revert_dialog_title">撤销这条变更？</string>
+    <string name="search_history_revert_dialog_body">将按 journal 中保存的 before 快照恢复实体，并写入一条新的恢复记录。这不是删除历史；原变更与新恢复都会继续留档。课程/成绩/考试/日程之外的实体可能因暂无恢复快照而失败。</string>
+    <string name="search_history_revert_dialog_confirm">确认撤销</string>
+    <string name="search_history_revert_dialog_cancel">取消</string>
+
+    <!-- 最近删除抽屉 -->
+    <string name="search_deleted_title">最近删除</string>
+    <string name="search_deleted_subtitle">点按条目可打开实体变更历史并按 before 快照撤销删除</string>
+    <string name="search_deleted_loading_title">正在读取最近删除记录…</string>
+    <string name="search_deleted_loading_desc">仅检索当前账号范围的本地删除记录</string>
+    <string name="search_deleted_error_title">无法读取删除记录</string>
+    <string name="search_deleted_empty_title">暂无可恢复的最近删除记录</string>
+    <string name="search_deleted_empty_desc">删除课程、成绩、考试或日程后，可从这里查看历史并撤销恢复。</string>
+    <string name="search_deleted_open_history_badge">查看恢复</string>
+    <string name="search_deleted_item_cd">已删除%1$s：%2$s，%3$s，点按查看历史并恢复</string>
+
+    <!-- 课程资料详情页 -->
+    <string name="search_material_title">课程资料</string>
+    <string name="search_material_subtitle">本机归档 · 仅当前账号可读</string>
+    <string name="search_material_back_cd">返回搜索</string>
+    <string name="search_material_loading_title">正在读取课程资料…</string>
+    <string name="search_material_loading_desc">正在从本机 Vault 归档读取资料元数据与正文</string>
+    <string name="search_material_unavailable_title">资料不可用</string>
+    <string name="search_material_unavailable_desc">请返回搜索并刷新结果，或核对当前账号下的课程资料归档。</string>
+    <string name="search_material_week_format">第 %1$d 周</string>
+    <string name="search_material_file_label">归档文件：%1$s</string>
+    <string name="search_material_note_label">备注</string>
+    <string name="search_material_page_heading">第 %1$d 页正文</string>
+    <string name="search_material_page_empty">本机归档暂无此页正文。</string>
+</resources>
