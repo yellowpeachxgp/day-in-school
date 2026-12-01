@@ -131,7 +131,8 @@ class SettingsCommunityMomentsSemanticsTest {
         }
 
         composeRule.onNodeWithText("校医院药品价格公示目录").assertIsDisplayed()
-        composeRule.onNodeWithText("未核验").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("未经核验").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("未经核验").assert(hasContentDescription("数据状态：未经核验", substring = true))
         val closeButton = composeRule.onNodeWithText("关闭")
         closeButton.assertHeightIsAtLeast(48.dp)
         closeButton.performClick()
