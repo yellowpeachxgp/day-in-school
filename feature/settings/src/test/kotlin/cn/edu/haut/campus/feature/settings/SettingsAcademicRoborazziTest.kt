@@ -77,7 +77,6 @@ class SettingsAcademicRoborazziTest {
         darkTheme: Boolean,
         fontScale: Float
     ) {
-        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             SettingsAcademicPreviewHost(
                 state = state,
@@ -86,7 +85,7 @@ class SettingsAcademicRoborazziTest {
                 reduceMotion = true
             )
         }
-        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
         composeRule.onRoot().captureRoboImage()
     }
 

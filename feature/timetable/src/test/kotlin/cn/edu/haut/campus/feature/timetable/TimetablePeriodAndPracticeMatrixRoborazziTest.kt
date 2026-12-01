@@ -123,7 +123,6 @@ class TimetablePeriodAndPracticeMatrixRoborazziTest {
     ) {
         RuntimeEnvironment.setFontScale(fontScale)
         try {
-            composeRule.mainClock.autoAdvance = false
             composeRule.setContent {
                 CampusPreviewHarness(
                     darkTheme = darkTheme,
@@ -133,7 +132,7 @@ class TimetablePeriodAndPracticeMatrixRoborazziTest {
                     content()
                 }
             }
-            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
             composeRule.onNode(isDialog()).captureRoboImage()
         } finally {
             RuntimeEnvironment.setFontScale(1f)
