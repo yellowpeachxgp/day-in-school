@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""在校园开发机上用确切 Android 与 Cloud 提交验证 C19 设置入口。"""
+
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import urlsplit
+import xml.etree.ElementTree as ET
+
+
+WRONG_HOST = "c19-wrong-host.invalid"
+ADDRESS = "127.0.0.1"
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+LAUNCHER = "feature/settings/src/test/fixtures/content-packs/cloud-loopback.mjs"
+NETWORK_MODEL = "core/model/src/main/kotlin/cn/edu/haut/campus/core/model/NetworkProxyModels.kt"
+TEST_CLASS = "cn.edu.haut.campus.feature.settings.contentpack.ContentPackSettingsLoopbackTest"
+TEST_METHOD = "installsWithThePackagedPublisherAndRejectsAnotherValidCloudPublisher"
+
+
+class FixtureError(Exception):
+    """可显示的夹具错误，正文不含回执值。"""
+
+
+def stop(signum, _frame):
+    for sig in STOP_SIGNALS:
+        signal.signal(sig, signal.SIG_IGN)
+    raise SystemExit(128 + signum)
+
+
+@contextmanager
+def defer_stop():
+    pending_signal = None
+
+    def remember(signum, _frame):
+        nonlocal pending_signal
+        if pending_signal is None:
+            pending_signal = signum
+
+    original = {sig: signal.signal(sig, remember) for sig in STOP_SIGNALS}
+    try:
+        yield
+    finally:
+        for sig, handler in original.items():
+            signal.signal(sig, handler)
+        if pending_signal is not None:
+            stop(pending_signal, None)
+
+
+def require(condition, message):
+    if not condition:
+        raise FixtureError(message)
+
+
+def git(bare, *args):
+    return subprocess.check_output(
+        ["git", "--git-dir", str(bare), *args], stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+
+
+def wait_for_report(supplier, runtime):
+    # 供应端在两个监听器就绪后才写回执。报告可能仍在写入，读到完整 JSON 才继续。
+    deadline = time.monotonic() + 20
+    while supplier.poll() is None and time.monotonic() < deadline:
+        try:
+            return json.loads((runtime / "receipt.json").read_text())
+        except (FileNotFoundError, json.JSONDecodeError):
+            time.sleep(0.1)
+    raise FixtureError("合成供应端未生成完整回执")
+
+
+def read_cloud_origin(bare, android):
+    source = git(bare, "show", f"{android}:{NETWORK_MODEL}").decode()
+    values = re.findall(r'^\s*const val DEFAULT_CLOUD_API_BASE_URL\s*=\s*"([^"\n]+)"[ \t]*$', source, re.MULTILINE)
+    require(len(values) == 1, "指定 Android 提交须有唯一的默认 Cloud 地址定义")
+    origin = values[0]
+    parts = urlsplit(origin)
+    host = parts.hostname or ""
+    require(re.fullmatch(r"[a-z0-9][a-z0-9.-]+", host) is not None
+            and origin in (f"https://{host}", f"https://{host}/"),
+            "默认 Cloud 地址须是标准端口的 HTTPS 根地址")
+    return origin, host
+
+
+def tls_probe(command, archive, name, marker, env):
+    # OpenSSL 的原始输出可能带证书主体。回执只保留真实退出和检查结论。
+    try:
+        probe = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               env=env, timeout=10)
+        code, matched = probe.returncode, marker in probe.stdout
+    except subprocess.TimeoutExpired:
+        code, matched = 124, False
+    (archive / f"{name}.exit").write_text(f"{code}\n")
+    return code, matched
+
+
+def verify_tls(report, origin, host, runtime, archive, env):
+    scope = {
+        "proxyAddress": ADDRESS,
+        "serverAddress": ADDRESS,
+        "schoolId": "haut",
+        "issuer": "https://identity.example.invalid",
+        "subject": "synthetic-c19-viewer",
+        "trustedPack": "haut.c19-trusted",
+        "untrustedPack": "haut.c19-untrusted",
+    }
+    require(isinstance(report, dict) and report.get("cloudApiBaseUrl") == origin
+            and all(report.get(k) == v for k, v in scope.items()),
+            "合成回执的目录地址、代理或作用域不匹配")
+    port = report.get("proxyPort")
+    require(type(port) is int and 1 <= port <= 65_535, "合成回执的代理端口无效")
+    require(all(isinstance(report.get(k), str) and report[k] for k in ("cloudUserId", "bearer", "version")),
+            "合成回执缺少账号或版本字段")
+
+    cert = runtime / "tls-cert.pem"
+    require(cert.is_file() and (runtime / "publisher-keys.json").is_file(), "合成证书或公钥映射缺失")
+    # 代理只转发预期主机。错主机证书验证和错 CONNECT 目标分别走实际回环。
+    command = [
+        "openssl", "s_client", "-brief", "-no_ign_eof", "-proxy", f"{ADDRESS}:{port}", "-connect", f"{host}:443",
+        "-servername", host, "-CAfile", str(cert), "-verify_return_error", "-verify_hostname",
+    ]
+    correct, verified = tls_probe(command + [host], archive, "tls-valid", b"Verification: OK", env)
+    wrong, rejected = tls_probe(command + [WRONG_HOST], archive, "tls-wrong-host", b"hostname mismatch", env)
+    with socket.create_connection((ADDRESS, port), timeout=5) as tunnel, tunnel.makefile("rb") as response:
+        tunnel.sendall(f"CONNECT {WRONG_HOST}:443 HTTP/1.1\r\n\r\n".encode("ascii"))
+        other_authority_denied = response.readline(128).split()[1:2] == [b"403"]
+    scope.update(
+        receipt_matches_android_default=True,
+        certificate_sha256=hashlib.sha256(cert.read_bytes()).hexdigest(),
+        tls_valid=correct == 0 and verified,
+        tls_wrong_host_rejected=wrong not in (0, 124) and rejected,
+        proxy_other_authority_denied=other_authority_denied,
+    )
+    (archive / "fixture-scope.json").write_text(json.dumps(scope, indent=2) + "\n")
+    print(f"CIS_C19_TLS_VALID_EXIT={correct} CIS_C19_TLS_WRONG_HOST_EXIT={wrong}", flush=True)
+    require(scope["tls_valid"], "合成证书的实际 HTTPS 握手或主机名校验失败")
+    require(scope["tls_wrong_host_rejected"], "错误主机未被 TLS 主机名校验明确拒绝")
+    require(other_authority_denied, "回环代理未拒绝其它连接目标")
+
+
+def write_atomic(path, contents):
+    staged = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as output:
+            staged = Path(output.name)
+            output.write(contents)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(staged, path)
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+
+
+def archive_android_checkout(root, branch, android, archive):
+    checkout = Path("build/day-in-school") / branch
+    build = root / checkout
+    head = subprocess.run(["git", "-C", build, "rev-parse", "--verify", "HEAD^{commit}"],
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if head.returncode != 0 or head.stdout.decode().strip() != android:
+        return False
+    write_atomic(archive / "android-checkout.txt", f"{android}\n{checkout}\n".encode())
+    junit = build / "feature/settings/build/test-results/testDebugUnitTest" / f"TEST-{TEST_CLASS}.xml"
+    if junit.is_file():
+        write_atomic(archive / "c19-junit.xml", junit.read_bytes())
+    return True
+
+
+def run_gate(root, bare, branch, android, archive, gate, *, env=None):
+    require(git(bare, "rev-parse", "--verify", f"refs/heads/{branch}").decode().strip() == android,
+            "Android 分支已偏离指定提交")
+    modules = [":feature:settings"] if gate == "quick" else []
+    # 门禁父进程负责持锁和清理。包装器收到中断后，让本次门禁自行结束并保留原件。
+    with defer_stop():
+        with (archive / f"{gate}.output").open("wb") as output:
+            code = subprocess.run(
+                [root / "bin/cis-gate", "day-in-school", branch, gate, *modules],
+                stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                env=env, umask=0o002, start_new_session=True,
+            ).returncode
+        (archive / f"{gate}.exit").write_text(f"{code}\n")
+        log = root / "logs/day-in-school" / branch / f"{android}-{gate}.log"
+        for suffix in ("", ".summary", ".memstat"):
+            file = Path(str(log) + suffix)
+            if file.is_file():
+                shutil.copyfile(file, archive / f"{gate}.log{suffix}")
+        if gate != "secrets":
+            saved = archive_android_checkout(root, branch, android, archive)
+            require(saved or code != 0, "保留的 Android 检出与指定提交不一致")
+        summary = (archive / f"{gate}.log.summary").read_text().splitlines()
+        require(f"CIS_GATE_SHA={android}" in summary and f"CIS_GATE_EXIT_CODE={code}" in summary,
+                "标准门禁回执与指定提交或实际退出码不一致")
+        print(f"CIS_C19_GATE={gate} EXIT={code}", flush=True)
+    return code
+
+
+def verify_test_result(archive, gate):
+    suite = ET.parse(archive / "c19-junit.xml").getroot()
+    cases = suite.findall("testcase")
+    require(
+        suite.get("tests") == "1" and all(suite.get(key) == "0" for key in ("skipped", "failures", "errors"))
+        and len(cases) == 1 and cases[0].get("name") == TEST_METHOD,
+        "正式 Settings 回环用例须实际通过 1 项且零跳过",
+    )
+    log = (archive / f"{gate}.log").read_text(errors="replace")
+    require(re.search(r"^> Task :feature:settings:testDebugUnitTest$", log, re.MULTILINE) is not None,
+            "Settings 测试任务没有实跑")
+    workers = set(re.findall(r"^Using (\d+) worker leases[.]$", log, re.MULTILINE))
+    require(workers == {"1"}, "Gradle 原件缺少单 worker 证据")
+    print("CIS_C19_SETTINGS_TESTS=1 FAILURES=0 SKIPPED=0 WORKERS=1", flush=True)
+
+
+def execute(root, branch, android, cloud, gate, archive):
+    bare = root / "repos/day-in-school.git"
+    cloud_bare = root / "repos/cloud-in-school.git"
+    git(bare, "check-ref-format", f"refs/heads/{branch}")
+    require(git(bare, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}").decode().strip() == android,
+            "Android 分支与指定提交不一致")
+    require(git(cloud_bare, "rev-parse", "--verify", f"{cloud}^{{commit}}").decode().strip() == cloud,
+            "Cloud 提交与指定对象不一致")
+    origin, host = read_cloud_origin(bare, android)
+    launch_source = git(bare, "show", f"{android}:{LAUNCHER}")
+    pair = {
+        "android_sha": android, "cloud_sha": cloud, "branch": branch, "gate": gate,
+        "launcher_sha256": hashlib.sha256(launch_source).hexdigest(),
+        "entry_sha256": hashlib.sha256(git(bare, "show", f"{android}:tools/devbox/cis-c19")).hexdigest(),
+    }
+    (archive / "pair.json").write_text(json.dumps(pair, indent=2) + "\n")
+    (archive / "http-events.txt").touch()
+    # cis-gate 每次重建检出。先扫 secrets，最后一个检出保留 Android 全量原件。
+    if gate != "quick":
+        secrets_code = run_gate(root, bare, branch, android, archive, "secrets")
+        if secrets_code:
+            return secrets_code
+
+    with tempfile.TemporaryDirectory(prefix="fixture.", dir=archive) as directory:
+        runtime = Path(directory)
+        source = runtime / "cloud"
+        source.mkdir()
+        with (archive / "cloud-archive.log").open("wb") as log:
+            with subprocess.Popen(
+                ["git", "--git-dir", str(cloud_bare), "archive", cloud], stdout=subprocess.PIPE, stderr=log,
+            ) as snapshot:
+                subprocess.run(["tar", "-xf", "-", "-C", source], stdin=snapshot.stdout, stderr=log, check=True)
+                require(snapshot.wait() == 0, "Cloud 只读归档失败")
+
+        launcher = runtime / "cloud-loopback.mjs"
+        launcher.write_bytes(launch_source)
+        (runtime / "android-cloud-origin").write_text(origin + "\n")
+        events = runtime / "http-events.txt"
+        events.touch()
+        fixture_env = {"PATH": f"{root / 'node/bin'}:/usr/bin:/bin", "LC_ALL": "C"}
+        supplier = None
+        try:
+            # 取得进程句柄后再响应中断，保证新启动的供应端由下方回收。
+            with defer_stop(), (archive / "supplier.log").open("wb") as log:
+                supplier = subprocess.Popen(
+                    [root / "node/bin/node", launcher, source, runtime], env=fixture_env,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+            verify_tls(wait_for_report(supplier, runtime), origin, host, runtime, archive, fixture_env)
+            env = os.environ.copy()
+            env.pop("ORG_GRADLE_PROJECT_cisContentPackPublisherKeysFile", None)
+            env.update(
+                GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=1 -Dorg.gradle.logging.level=info",
+                CIS_C19_LOOPBACK_RECEIPT=str(runtime / "receipt.json"),
+                ORG_GRADLE_PROJECT_cisContentPackTestPublisherKeysFile=str(runtime / "publisher-keys.json"),
+            )
+            test_code = run_gate(root, bare, branch, android, archive, gate, env=env)
+            if test_code == 0:
+                verify_test_result(archive, gate)
+            return test_code
+        finally:
+            if supplier is not None:
+                supplier.terminate()
+                try:
+                    supplier.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    supplier.kill()
+                    supplier.wait()
+            shutil.copyfile(events, archive / "http-events.txt")
+            print(f"CIS_C19_HTTP_EVENTS={len(events.read_text().splitlines())}", flush=True)
+
+
+def main():
+    if len(sys.argv) != 5 or sys.argv[4] not in ("quick", "android", "android-full"):
+        print("用法：cis-c19 <Android 分支> <Android SHA> <Cloud SHA> <quick|android|android-full>", file=sys.stderr)
+        return 64
+    branch, android, cloud, gate = sys.argv[1:]
+    if not all(re.fullmatch("[0-9a-f]{40}", sha) for sha in (android, cloud)):
+        print("C19 需要两个完整的小写提交 SHA", file=sys.stderr)
+        return 64
+    root_value = os.environ.get("CIS_CAMPUS_ROOT")
+    if not root_value or not (Path(root_value) / "bin/cis-gate").is_file():
+        print("C19 需要校园开发机的 CIS_CAMPUS_ROOT 与标准 cis-gate", file=sys.stderr)
+        return 64
+
+    os.umask(0o077)
+    root = Path(root_value).resolve()
+    archive = Path(tempfile.mkdtemp(prefix=f"cis-c19-{android[:12]}-{cloud[:12]}-{gate}.", dir=root / "artifacts"))
+    print(f"CIS_C19_EVIDENCE=campus://artifacts/{archive.name}/", flush=True)
+    code = 1
+    try:
+        for sig in STOP_SIGNALS:
+            signal.signal(sig, stop)
+        code = execute(root, branch, android, cloud, gate, archive)
+    except SystemExit as interruption:
+        code = interruption.code
+        print(f"CIS_C19_INTERRUPTED_EXIT={code}", flush=True)
+    except FixtureError as error:
+        print(f"CIS_C19_ERROR={error}", file=sys.stderr, flush=True)
+    except (OSError, ValueError, ET.ParseError, subprocess.SubprocessError):
+        print("CIS_C19_ERROR=夹具准备、标准门禁或证据读取失败", file=sys.stderr, flush=True)
+    finally:
+        for sig in STOP_SIGNALS:
+            signal.signal(sig, signal.SIG_IGN)
+        write_atomic(archive / "exit", f"{code}\n".encode())
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -4,4 +4,13 @@
 
 常规宿主构建通过 Gradle 属性 `cisContentPackPublisherKeysFile` 传入该 JSON 的绝对路径。可用环境变量 `ORG_GRADLE_PROJECT_cisContentPackPublisherKeysFile` 传入。Settings 模块在各变体合并资产时校验公钥格式，并把结果装入 `content-packs/trusted-publishers.json`。配置文件缺失、格式不合法或含不支持的键时，显式配置的构建会失败。省略构建属性时打包空映射，当前档案仍可看目录。
 
-开发机回环用例通过 `cisContentPackTestPublisherKeysFile` 传入合成供应端生成的公钥映射。该属性仅用于 Debug，正式公钥属性的优先级更高。测试程序 `src/test/fixtures/content-packs/cloud-loopback.mjs` 在隔离环境读取已冻结的 Cloud 源码、受限临时目录和宿主默认 TLS 主机名三个参数，现场生成合成版本和测试证书。把该目录下的 `receipt.json` 通过 `CIS_C19_LOOPBACK_RECEIPT` 交给开发机的 Settings 门禁，测试从实际设置入口经过 Cloud 目录、详情、二进制读取、宿主验签和 Room 安装。回执只供回环测试进程使用。
+开发机从选定的 Android 提交运行 C19 入口，并传入两仓完整 SHA。分支应由调用方独占且已推到开发机。以下命令在开发机执行。
+
+```bash
+git --git-dir="$CIS_CAMPUS_ROOT/repos/day-in-school.git" show "$android_sha:tools/devbox/cis-c19" |
+  python3 - "$branch" "$android_sha" "$cloud_sha" quick
+```
+
+`quick` 使用标准 Settings 模块门禁。改用 `android` 或 `android-full` 先运行 `secrets`，最后执行对应标准 Android 门禁。这使同头检出保留全量 JUnit、Lint、APK 和截图原件，具体检出位置见归档的 `android-checkout.txt`。构建使用校园门禁的资源锁和单个 Gradle worker。入口将合成公钥映射交给 Debug 资产，将短期身份回执交给隔离测试档案，并核验 Settings 回环用例实际执行 1 项且零跳过。入口从精确 Android 提交的 `NetworkProxyConfig.DEFAULT_CLOUD_API_BASE_URL` 生成临时证书，使用封闭回环代理实测主机名匹配、错主机拒绝，以及代理拒绝其它目标。入口输出本次受限归档的位置，归档含成对 SHA、脚本摘要、TLS 回执、HTTP 事件、JUnit 和退出码。
+
+收到中断时，已启动的标准门禁先持锁收尾。入口先归档真实门禁退出码、精确检出位置和已生成的 C19 JUnit，再记录信号退出码和回收本次合成供应端。
