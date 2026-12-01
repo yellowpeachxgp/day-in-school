@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -73,7 +74,6 @@ import cn.edu.haut.campus.core.designsystem.components.XPeachWell
 import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.AlphaTokens
 import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
-import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
@@ -105,8 +105,7 @@ internal fun DegreeUiState.toCampusViewState(
 ): CampusViewState = when (status) {
     DegreeStatus.LOADING -> CampusViewState.Loading(
         title = stringResource(R.string.cis_degree_loading_title),
-        description = stringResource(R.string.cis_degree_loading_desc),
-        progress = MotionTokens.ReducedMotionStaticLoadingProgress
+        description = stringResource(R.string.cis_degree_loading_desc)
     )
     DegreeStatus.EMPTY -> CampusViewState.Empty(
         title = stringResource(R.string.cis_degree_empty_title),
@@ -325,7 +324,7 @@ private fun ReadyContent(
         verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap),
         contentPadding = PaddingValues(bottom = SpacingTokens.Xxxl)
     ) {
-        item(key = "disclaimer") {
+        item(key = "section:disclaimer") {
             XPeachWell(
                 modifier = Modifier.fillMaxWidth(),
                 containerColor = XPeachTheme.elevatedWellColor
@@ -360,7 +359,7 @@ private fun ReadyContent(
         }
 
         if (report != null) {
-            item(key = "summary") {
+            item(key = "section:summary") {
                 SummaryCard(
                     report = report,
                     activeImport = activeImport,
@@ -369,7 +368,7 @@ private fun ReadyContent(
             }
 
             if (report.trust == Provenance.ESTIMATED) {
-                item(key = "estimated_warning") {
+                item(key = "section:estimated_warning") {
                     EstimatedPlanNoticeCard(
                         report = report,
                         activeImportId = state.activeImportId,
@@ -378,13 +377,13 @@ private fun ReadyContent(
                 }
             }
 
-            item(key = "groups_header") {
+            item(key = "section:groups_header") {
                 XPeachSectionHeader(
                     title = stringResource(R.string.cis_degree_section_groups),
                     subtitle = stringResource(R.string.cis_degree_section_groups_subtitle)
                 )
             }
-            items(report.groups, key = { it.groupId }) { group ->
+            items(report.groups, key = { "group:${it.groupId}" }) { group ->
                 GroupCard(
                     group = group,
                     report = report,
@@ -395,10 +394,10 @@ private fun ReadyContent(
             }
 
             if (report.risks.isNotEmpty()) {
-                item(key = "risks_header") {
+                item(key = "section:risks_header") {
                     XPeachSectionHeader(title = stringResource(R.string.cis_degree_section_risks))
                 }
-                items(report.risks) { risk ->
+                itemsIndexed(report.risks, key = { index, _ -> "risk:$index" }) { _, risk ->
                     XPeachCard(
                         modifier = Modifier.fillMaxWidth(),
                         containerColor = XPeachTheme.warnContainer,
@@ -433,13 +432,13 @@ private fun ReadyContent(
             }
 
             if (report.unclassified.isNotEmpty()) {
-                item(key = "unclassified_header") {
+                item(key = "section:unclassified_header") {
                     XPeachSectionHeader(
                         title = stringResource(R.string.cis_degree_section_unclassified),
                         subtitle = stringResource(R.string.cis_degree_section_unclassified_subtitle)
                     )
                 }
-                items(report.unclassified, key = { it.courseKey }) { course ->
+                items(report.unclassified, key = { "unclassified:${it.courseKey}" }) { course ->
                     val stack = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
                     XPeachCard(modifier = Modifier.fillMaxWidth()) {
                         if (stack) {
@@ -485,13 +484,13 @@ private fun ReadyContent(
             }
 
             if (report.overrideApplications.isNotEmpty()) {
-                item(key = "overrides_header") {
+                item(key = "section:overrides_header") {
                     XPeachSectionHeader(
                         title = stringResource(R.string.cis_degree_section_overrides),
                         subtitle = stringResource(R.string.cis_degree_section_overrides_subtitle)
                     )
                 }
-                items(report.overrideApplications, key = { it.override.id }) { application ->
+                items(report.overrideApplications, key = { "override:${it.override.id}" }) { application ->
                     val target = application.targetGroupId?.let { groupId ->
                         report.groupById(groupId)?.title ?: groupId
                     } ?: stringResource(R.string.cis_degree_override_excluded)
@@ -544,7 +543,7 @@ private fun ReadyContent(
             }
 
             if (report.notes.isNotEmpty()) {
-                item(key = "notes") {
+                item(key = "section:notes") {
                     XPeachWell(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
                             Text(
@@ -565,7 +564,7 @@ private fun ReadyContent(
                 }
             }
         } else {
-            item(key = "unactivated") {
+            item(key = "section:unactivated") {
                 XPeachCard(modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
                         Text(
@@ -584,10 +583,10 @@ private fun ReadyContent(
         }
 
         if (state.imports.size > 1) {
-            item(key = "imports_header") {
+            item(key = "section:imports_header") {
                 XPeachSectionHeader(title = stringResource(R.string.cis_degree_section_imports))
             }
-            items(state.imports, key = { it.importId }) { record ->
+            items(state.imports, key = { "import:${it.importId}" }) { record ->
                 XPeachCard(modifier = Modifier.fillMaxWidth()) {
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),

@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -69,7 +70,6 @@ import cn.edu.haut.campus.core.designsystem.components.XPeachWell
 import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.AlphaTokens
 import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
-import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
@@ -88,8 +88,7 @@ internal fun CourseSandboxUiState.toCampusViewState(
 ): CampusViewState = when (status) {
     CourseSandboxStatus.LOADING -> CampusViewState.Loading(
         title = stringResource(R.string.cis_sandbox_loading_title),
-        description = stringResource(R.string.cis_sandbox_loading_desc),
-        progress = MotionTokens.ReducedMotionStaticLoadingProgress
+        description = stringResource(R.string.cis_sandbox_loading_desc)
     )
     CourseSandboxStatus.CONTENT,
     CourseSandboxStatus.EMPTY -> CampusViewState.Content
@@ -655,7 +654,8 @@ private fun DailyLimitStepperButton(
         Text(
             text = symbol,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clearAndSetSemantics {}
         )
     }
 }

@@ -86,8 +86,7 @@ internal fun KnowledgeQaUiState.toCampusViewState(
 ): CampusViewState = when (status) {
     KnowledgeQaStatus.LOADING -> CampusViewState.Loading(
         title = stringResource(R.string.cis_knowledge_qa_loading_title),
-        description = stringResource(R.string.cis_knowledge_qa_loading_desc),
-        progress = MotionTokens.ReducedMotionStaticLoadingProgress
+        description = stringResource(R.string.cis_knowledge_qa_loading_desc)
     )
     KnowledgeQaStatus.EMPTY -> CampusViewState.Empty(
         title = stringResource(R.string.cis_knowledge_qa_empty_title),

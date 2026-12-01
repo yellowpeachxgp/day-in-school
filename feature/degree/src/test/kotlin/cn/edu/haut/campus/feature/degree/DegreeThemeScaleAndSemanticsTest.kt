@@ -5,6 +5,9 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,16 +16,20 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.components.CampusViewState
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.model.CourseSource
+import cn.edu.haut.campus.core.plan.CompletedCourse
+import cn.edu.haut.campus.core.plan.Provenance
 import cn.edu.haut.campus.feature.degree.preview.DegreePreviewFixtures
 import cn.edu.haut.campus.feature.degree.state.DegreeUiAction
 import cn.edu.haut.campus.feature.degree.state.DegreeUiState
 import cn.edu.haut.campus.feature.degree.ui.DegreeScreen
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.math.BigDecimal
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -118,6 +125,114 @@ class DegreeThemeScaleAndSemanticsTest {
             .performScrollTo()
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun lazyColumnKeyNamespacesPreventCollisionWithSectionKeysAndCrossLists() {
+        val actions = mutableListOf<DegreeUiAction>()
+        val base = DegreePreviewFixtures.readyWithUnclassified()
+        val baseReport = requireNotNull(base.report)
+        val baseGroups = baseReport.groups
+        val baseOverride = baseReport.overrideApplications.single()
+        val baseImport = base.imports.single()
+
+        val collidingReport = baseReport.copy(
+            trust = Provenance.ESTIMATED,
+            groups = listOf(
+                baseGroups[0].copy(groupId = "groups_header", title = "冲突键要求组甲"),
+                baseGroups[1].copy(groupId = "summary", title = "冲突键要求组乙")
+            ),
+            unclassified = listOf(
+                CompletedCourse(
+                    courseKey = "groups_header",
+                    courseName = "冲突键未归类课程甲",
+                    credits = BigDecimal("2"),
+                    representativeAttemptId = "at-collision-1"
+                ),
+                CompletedCourse(
+                    courseKey = "summary",
+                    courseName = "冲突键未归类课程乙",
+                    credits = BigDecimal("1"),
+                    representativeAttemptId = "at-collision-2"
+                )
+            ),
+            overrideApplications = listOf(
+                baseOverride.copy(
+                    override = baseOverride.override.copy(
+                        id = "groups_header",
+                        mapToGroupId = "summary",
+                        reason = "冲突键人工认定回归测试"
+                    ),
+                    courseKey = "groups_header",
+                    courseName = "冲突键认定课程",
+                    targetGroupId = "summary"
+                )
+            )
+        )
+        val collidingState = base.copy(
+            report = collidingReport,
+            activeImportId = "groups_header",
+            imports = listOf(
+                baseImport.copy(importId = "groups_header", title = "冲突键激活方案", active = true),
+                baseImport.copy(importId = "summary", title = "冲突键历史方案", active = false)
+            ),
+            expandedGroupIds = emptySet()
+        )
+
+        composeRule.setContent {
+            CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+                DegreeScreen(state = collidingState, onAction = { actions += it }, onBack = {})
+            }
+        }
+
+        val list = composeRule.onNode(hasScrollAction())
+        composeRule.onNodeWithText("总进度").assertIsDisplayed()
+
+        list.performScrollToNode(hasText("冲突键要求组甲 · 必修"))
+        composeRule.onNodeWithText("冲突键要求组甲 · 必修").assertIsDisplayed()
+        list.performScrollToNode(hasTestTag("degree_group_basis_toggle_groups_header"))
+        composeRule.onNodeWithTag("degree_group_basis_toggle_groups_header").performClick()
+
+        list.performScrollToNode(hasText("冲突键要求组乙 · 通识"))
+        composeRule.onNodeWithText("冲突键要求组乙 · 通识").assertIsDisplayed()
+
+        list.performScrollToNode(hasText("冲突键未归类课程甲"))
+        composeRule.onNodeWithText("冲突键未归类课程甲").assertIsDisplayed()
+        list.performScrollToNode(hasText("冲突键未归类课程乙"))
+        composeRule.onNodeWithText("冲突键未归类课程乙").assertIsDisplayed()
+
+        list.performScrollToNode(hasText("冲突键认定课程"))
+        composeRule.onNodeWithText("冲突键认定课程").assertIsDisplayed()
+
+        list.performScrollToNode(hasText("审计说明"))
+        composeRule.onNodeWithText("审计说明").assertIsDisplayed()
+
+        list.performScrollToNode(hasText("冲突键激活方案"))
+        composeRule.onNodeWithText("冲突键激活方案").assertIsDisplayed()
+        list.performScrollToNode(hasText("冲突键历史方案"))
+        composeRule.onNodeWithText("冲突键历史方案").assertIsDisplayed()
+        list.performScrollToNode(hasText("使用"))
+        composeRule.onNodeWithText("使用").performClick()
+
+        assertEquals(
+            listOf(
+                DegreeUiAction.ToggleGroupTrace("groups_header"),
+                DegreeUiAction.ActivateImport("summary")
+            ),
+            actions
+        )
+    }
+
+    @Test
+    fun loadingDelegatesToReducedMotionIndicatorWithoutHardcodedProgress() {
+        composeRule.setContent {
+            CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+                DegreeScreen(state = DegreePreviewFixtures.loading(), onAction = {}, onBack = {})
+            }
+        }
+
+        composeRule.onNodeWithTag("campus_state_loading_reduced_motion").assertIsDisplayed()
+        composeRule.onNodeWithTag("campus_state_loading_determinate").assertDoesNotExist()
     }
 
     // --- 阶段 N 补全 10 态矩阵（通过 stateOverride，不改 DegreeUiState） ---

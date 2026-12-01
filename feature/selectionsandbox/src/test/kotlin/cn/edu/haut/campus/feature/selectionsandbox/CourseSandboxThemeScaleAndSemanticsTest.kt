@@ -1,10 +1,15 @@
 package cn.edu.haut.campus.feature.selectionsandbox
 
-import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -49,14 +54,15 @@ class CourseSandboxThemeScaleAndSemanticsTest {
         composeRule.onNodeWithText("仅模拟试排 · 不提交教务").assertIsDisplayed()
         composeRule.onNodeWithText("不会向学校系统提交", substring = true).assertIsDisplayed()
 
-        // 验证修复后的每日负担步进按钮具备明确中文 TalkBack 语义与 >= 48dp 热区
+        // 验证修复后的每日负担步进按钮具备单条清晰中文 TalkBack 语义（内层符号不重复播报）与 >= 48dp 热区
         val decreaseButton = composeRule.onNodeWithTag("sandbox_daily_limit_decrease")
         decreaseButton
             .performScrollTo()
             .assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
-            .assertContentDescriptionContains("减少每日最大负担节数，当前 8 节")
+            .assertContentDescriptionEquals("减少每日最大负担节数，当前 8 节")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
             .performClick()
 
         val increaseButton = composeRule.onNodeWithTag("sandbox_daily_limit_increase")
@@ -65,8 +71,12 @@ class CourseSandboxThemeScaleAndSemanticsTest {
             .assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
-            .assertContentDescriptionContains("增加每日最大负担节数，当前 8 节")
+            .assertContentDescriptionEquals("增加每日最大负担节数，当前 8 节")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
             .performClick()
+
+        composeRule.onAllNodesWithText("−", useUnmergedTree = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("+", useUnmergedTree = true).assertCountEquals(0)
 
         assertEquals(
             listOf(

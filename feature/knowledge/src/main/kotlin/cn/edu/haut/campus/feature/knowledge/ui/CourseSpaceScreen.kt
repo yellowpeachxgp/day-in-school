@@ -49,7 +49,6 @@ import cn.edu.haut.campus.core.designsystem.components.XPeachTopBar
 import cn.edu.haut.campus.core.designsystem.components.XPeachWell
 import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.AlphaTokens
-import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.CapabilityState
@@ -66,8 +65,7 @@ internal fun CourseSpaceUiState.toCampusViewState(
 ): CampusViewState = when (status) {
     CourseSpaceStatus.LOADING -> CampusViewState.Loading(
         title = stringResource(R.string.cis_knowledge_space_loading_title),
-        description = stringResource(R.string.cis_knowledge_space_loading_desc),
-        progress = MotionTokens.ReducedMotionStaticLoadingProgress
+        description = stringResource(R.string.cis_knowledge_space_loading_desc)
     )
     CourseSpaceStatus.EMPTY -> CampusViewState.Empty(
         title = stringResource(R.string.cis_knowledge_space_empty_title),
