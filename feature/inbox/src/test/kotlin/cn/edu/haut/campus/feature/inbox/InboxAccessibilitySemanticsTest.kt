@@ -28,6 +28,7 @@ import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.inbox.ApplyPreviewField
 import cn.edu.haut.campus.core.inbox.Confidence
 import cn.edu.haut.campus.core.inbox.ExtractedText
+import cn.edu.haut.campus.core.inbox.InboxActionEditor
 import cn.edu.haut.campus.core.inbox.InboxApplyPlanner
 import cn.edu.haut.campus.core.inbox.InboxCourseCandidate
 import cn.edu.haut.campus.core.inbox.InboxOccurrenceSnapshot
@@ -1185,5 +1186,299 @@ class InboxAccessibilitySemanticsTest {
             val segments = buildInboxHighlightSegments(notice, listOf(proposal))
             assertEquals("房间后缀 $roomToken 应匹配地点字段", "place", segments.single().matchedFieldKey)
         }
+    }
+
+    @Test
+    fun singleDigitClockTokensNeverFalseMatchTwoDigitHoursAndBoundariesHold() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val scope = SchoolAccountScope(
+            schoolId = SchoolId("haut"),
+            accountId = AccountId("acct-clock-boundary"),
+            profileId = ProfileId("prof-clock-boundary")
+        )
+        val context = ParseContext(
+            scope = scope,
+            referenceDate = LocalDate.of(2026, 11, 25),
+            term = TermContext(termId = "2026-fall", startDate = LocalDate.of(2026, 9, 7)),
+            zone = zone,
+            provenance = DataProvenance(
+                providerId = "inbox-local",
+                schoolId = scope.schoolId,
+                accountId = scope.accountId,
+                sourceSystem = "inbox"
+            ),
+            courses = emptyList()
+        )
+        val parser = RuleNoticeParser()
+
+        fun buildEditedEventProposal(
+            id: String,
+            notice: String,
+            edits: Map<String, String>
+        ): Pair<InboxProposalUiModel, List<cn.edu.haut.campus.feature.inbox.ui.InboxHighlightSegment>> {
+            val parsed = parser.parseReport(ExtractedText.fromPlainText(notice), context).actions.single()
+            val edited = InboxActionEditor.applyEdits(parsed, edits, zone)
+            val preview = InboxApplyPlanner.buildItem(key = id, action = edited, zone = zone)
+            val proposal = InboxProposalUiModel(
+                proposalId = id,
+                kindLabel = preview.kindLabel,
+                title = preview.title,
+                statusName = "PENDING",
+                fields = preview.fields,
+                warnings = preview.warnings,
+                blockingIssues = preview.blockingIssues,
+                duplicateNotice = false,
+                editValues = edits,
+                sourceSpans = edited.sourceSpans
+            )
+            return proposal to buildInboxHighlightSegments(notice, listOf(proposal))
+        }
+
+        // 1. 真实链路：下午1：00（start=13:00）手动补充 end=21:00 后，1：00 必须归属 start 而非误命中 end
+        val afternoonOneNotice = "学术报告会 2026-12-04 下午1：00 开始。"
+        val (afternoonOneProposal, afternoonOneSegments) = buildEditedEventProposal(
+            id = "p-pm-1-vs-21",
+            notice = afternoonOneNotice,
+            edits = mapOf("end" to "2026-12-04 21:00")
+        )
+        val pmStartField = afternoonOneProposal.fields.first { it.key == "start" }
+        val pmEndField = afternoonOneProposal.fields.first { it.key == "end" }
+        assertEquals("2026-12-04 13:00", pmStartField.after)
+        assertEquals("2026-12-04 21:00", pmEndField.after)
+        assertEquals(
+            listOf("2026-12-04", "1：00"),
+            resolveLinkedSegmentsForField(pmStartField, afternoonOneProposal.proposalId, afternoonOneSegments).map { it.snippet }
+        )
+        assertEquals(
+            emptyList<String>(),
+            resolveLinkedSegmentsForField(pmEndField, afternoonOneProposal.proposalId, afternoonOneSegments).map { it.snippet }
+        )
+
+        // 即使同步改动 start=14:00 且补充 end=21:00 或 01:00，原文「下午1：00」仍归属 start，end 绝不误引
+        listOf("2026-12-04 21:00", "2026-12-04 01:00").forEachIndexed { idx, endValue ->
+            val (proposal, segments) = buildEditedEventProposal(
+                id = "p-pm-1-start-edited-$idx",
+                notice = afternoonOneNotice,
+                edits = mapOf("start" to "2026-12-04 14:00", "end" to endValue)
+            )
+            assertEquals(
+                listOf("2026-12-04", "1：00"),
+                resolveLinkedSegmentsForField(proposal.fields.first { it.key == "start" }, proposal.proposalId, segments)
+                    .map { it.snippet }
+            )
+            assertEquals(
+                emptyList<String>(),
+                resolveLinkedSegmentsForField(proposal.fields.first { it.key == "end" }, proposal.proposalId, segments)
+                    .map { it.snippet }
+            )
+        }
+
+        // 2. 真实链路：9 ： 30 / 9:30（start=09:30）vs end=19:30，覆盖不改 start 与改 start=10:00 两种情况
+        listOf(
+            "学术报告会 2026-12-04 9 ： 30 开始。" to "9 ： 30",
+            "学术报告会 2026-12-04 9:30 开始。" to "9:30"
+        ).forEachIndexed { idx, (notice, expectedSnippet) ->
+            val (proposal, segments) = buildEditedEventProposal(
+                id = "p-930-vs-1930-$idx",
+                notice = notice,
+                edits = mapOf("end" to "2026-12-04 19:30")
+            )
+            assertEquals("2026-12-04 09:30", proposal.fields.first { it.key == "start" }.after)
+            assertEquals("2026-12-04 19:30", proposal.fields.first { it.key == "end" }.after)
+            assertEquals(
+                listOf("2026-12-04", expectedSnippet),
+                resolveLinkedSegmentsForField(proposal.fields.first { it.key == "start" }, proposal.proposalId, segments)
+                    .map { it.snippet }
+            )
+            assertEquals(
+                emptyList<String>(),
+                resolveLinkedSegmentsForField(proposal.fields.first { it.key == "end" }, proposal.proposalId, segments)
+                    .map { it.snippet }
+            )
+
+            val (editedStartProposal, editedStartSegments) = buildEditedEventProposal(
+                id = "p-930-start-edited-vs-1930-$idx",
+                notice = notice,
+                edits = mapOf("start" to "2026-12-04 10:00", "end" to "2026-12-04 19:30")
+            )
+            assertEquals(
+                listOf("2026-12-04", expectedSnippet),
+                resolveLinkedSegmentsForField(
+                    editedStartProposal.fields.first { it.key == "start" },
+                    editedStartProposal.proposalId,
+                    editedStartSegments
+                ).map { it.snippet }
+            )
+            assertEquals(
+                emptyList<String>(),
+                resolveLinkedSegmentsForField(
+                    editedStartProposal.fields.first { it.key == "end" },
+                    editedStartProposal.proposalId,
+                    editedStartSegments
+                ).map { it.snippet }
+            )
+        }
+
+        // 3. 真实链路：2:00 / 下午2:00 vs end=22:00，确认 start 不丢链、end 不误引开始时刻
+        listOf(
+            Triple("学术报告会 2026-12-04 2:00 开始。", "2026-12-04 02:00", "2026-12-04 03:00"),
+            Triple("学术报告会 2026-12-04 下午2:00 开始。", "2026-12-04 14:00", "2026-12-04 15:00")
+        ).forEachIndexed { idx, (notice, expectedStart, editedStart) ->
+            val (proposal, segments) = buildEditedEventProposal(
+                id = "p-200-vs-2200-$idx",
+                notice = notice,
+                edits = mapOf("end" to "2026-12-04 22:00")
+            )
+            assertEquals(expectedStart, proposal.fields.first { it.key == "start" }.after)
+            assertEquals("2026-12-04 22:00", proposal.fields.first { it.key == "end" }.after)
+            assertEquals(
+                listOf("2026-12-04", "2:00"),
+                resolveLinkedSegmentsForField(proposal.fields.first { it.key == "start" }, proposal.proposalId, segments)
+                    .map { it.snippet }
+            )
+            assertEquals(
+                emptyList<String>(),
+                resolveLinkedSegmentsForField(proposal.fields.first { it.key == "end" }, proposal.proposalId, segments)
+                    .map { it.snippet }
+            )
+
+            val (editedStartProposal, editedStartSegments) = buildEditedEventProposal(
+                id = "p-200-edited-vs-2200-$idx",
+                notice = notice,
+                edits = mapOf("start" to editedStart, "end" to "2026-12-04 22:00")
+            )
+            assertEquals(
+                listOf("2026-12-04", "2:00"),
+                resolveLinkedSegmentsForField(
+                    editedStartProposal.fields.first { it.key == "start" },
+                    editedStartProposal.proposalId,
+                    editedStartSegments
+                ).map { it.snippet }
+            )
+            assertEquals(
+                emptyList<String>(),
+                resolveLinkedSegmentsForField(
+                    editedStartProposal.fields.first { it.key == "end" },
+                    editedStartProposal.proposalId,
+                    editedStartSegments
+                ).map { it.snippet }
+            )
+        }
+
+        // 4. 12/24 小时制双时刻上下文对照，以及节次/日期数字边界（防 1 误命中 21 / 12-1 误命中 12-10 / 1月2日 误命中 11-02）
+        fun spanIn(text: String, token: String): TextSpan {
+            val start = text.indexOf(token)
+            assertTrue("测试原文缺少片段: $token", start >= 0)
+            return TextSpan(start, start + token.length)
+        }
+        val dualPmText = "学术报告会 2026-12-04 下午1：00 至 下午5：00 举行。"
+        val dualPmProposal = InboxProposalUiModel(
+            proposalId = "p-dual-pm-context",
+            kindLabel = "新建日程",
+            title = "学术报告会",
+            statusName = "PENDING",
+            fields = listOf(
+                ApplyPreviewField("start", "开始", null, "2026-12-04 13:00", Confidence.HIGH, editable = true),
+                ApplyPreviewField("end", "结束", null, "2026-12-04 17:00", Confidence.HIGH, editable = true)
+            ),
+            warnings = emptyList(),
+            blockingIssues = emptyList(),
+            duplicateNotice = false,
+            editValues = emptyMap(),
+            sourceSpans = listOf(spanIn(dualPmText, "1：00"), spanIn(dualPmText, "5：00"))
+        )
+        val dualPmSegments = buildInboxHighlightSegments(dualPmText, listOf(dualPmProposal))
+        assertEquals(
+            listOf("1：00"),
+            resolveLinkedSegmentsForField(dualPmProposal.fields[0], dualPmProposal.proposalId, dualPmSegments).map { it.snippet }
+        )
+        assertEquals(
+            listOf("5：00"),
+            resolveLinkedSegmentsForField(dualPmProposal.fields[1], dualPmProposal.proposalId, dualPmSegments).map { it.snippet }
+        )
+
+        val periodBoundaryText = "调课至1节上课"
+        val periodBoundaryProposal = InboxProposalUiModel(
+            proposalId = "p-period-boundary",
+            kindLabel = "单次调课",
+            title = "节次边界测试",
+            statusName = "PENDING",
+            fields = listOf(
+                ApplyPreviewField("period_old", "原节次", null, "第21节", Confidence.HIGH),
+                ApplyPreviewField("period_new", "目标节次", null, "第1节", Confidence.HIGH)
+            ),
+            warnings = emptyList(),
+            blockingIssues = emptyList(),
+            duplicateNotice = false,
+            editValues = emptyMap(),
+            sourceSpans = listOf(spanIn(periodBoundaryText, "1节"))
+        )
+        val periodBoundarySegments = buildInboxHighlightSegments(periodBoundaryText, listOf(periodBoundaryProposal))
+        assertEquals("period_new", periodBoundarySegments.single().matchedFieldKey)
+
+        val dateBoundaryText = "原定2026-12-1与1月2日安排"
+        val dateBoundaryProposal = InboxProposalUiModel(
+            proposalId = "p-date-boundary",
+            kindLabel = "更新已有事项",
+            title = "日期边界测试",
+            statusName = "PENDING",
+            fields = listOf(
+                ApplyPreviewField("/start", "时间", "2026-11-02 09:00", "2026-12-10 15:00", Confidence.HIGH),
+                ApplyPreviewField("/end", "结束时间", "2026-01-02 10:00", "2026-12-01 16:00", Confidence.HIGH)
+            ),
+            warnings = emptyList(),
+            blockingIssues = emptyList(),
+            duplicateNotice = false,
+            editValues = emptyMap(),
+            sourceSpans = listOf(spanIn(dateBoundaryText, "2026-12-1"), spanIn(dateBoundaryText, "1月2日"))
+        )
+        val dateBoundarySegments = buildInboxHighlightSegments(dateBoundaryText, listOf(dateBoundaryProposal))
+        assertEquals(listOf("/end", "/end"), dateBoundarySegments.map { it.matchedFieldKey })
+
+        // 5. UI 端回归：打开「下午1：00」+ 手动补充 end=21:00 的 start 与 end 弹窗，确认 start 展示 1：00、end 绝不展示 1：00
+        val pmTimeSeg = afternoonOneSegments.first { it.snippet == "1：00" }
+        val uiState = InboxUiState(
+            loading = false,
+            status = InboxScreenStatus.CONTENT,
+            detail = InboxDetailUiModel(
+                itemId = "item-pm-1-vs-21-ui",
+                extractedText = afternoonOneNotice,
+                originals = emptyList(),
+                referenceDateIso = "2026-11-25",
+                referenceDateEdit = "2026-11-25",
+                parseIssueKinds = emptyList(),
+                proposals = listOf(afternoonOneProposal)
+            )
+        )
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                InboxScreen(state = uiState, onAction = {})
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("inbox_field_span_link_${afternoonOneProposal.proposalId}_start_${pmTimeSeg.number}")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("inbox_field_span_link_${afternoonOneProposal.proposalId}_end_${pmTimeSeg.number}")
+            .assertDoesNotExist()
+
+        composeRule.onNodeWithTag("inbox_field_sheet_btn_${afternoonOneProposal.proposalId}_start")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("inbox_field_editor_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("inbox_field_editor_source_item_${pmTimeSeg.number}")
+            .assertIsDisplayed()
+            .assert(hasText("1：00", substring = true))
+        composeRule.onNodeWithTag("inbox_field_editor_cancel_btn").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("inbox_field_sheet_btn_${afternoonOneProposal.proposalId}_end")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("inbox_field_editor_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("inbox_field_editor_source_item_${pmTimeSeg.number}")
+            .assertDoesNotExist()
     }
 }

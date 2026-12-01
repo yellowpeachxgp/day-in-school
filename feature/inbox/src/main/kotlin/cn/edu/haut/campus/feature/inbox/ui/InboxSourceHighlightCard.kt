@@ -107,11 +107,17 @@ internal data class InboxHighlightSegment(
 
 private val whitespaceRegex = Regex("""\s+""")
 private val periodSnippetRegex = Regex(
-    """第?\s*\d{1,2}\s*(?:[-–—~～到至]\s*\d{1,2})?\s*节"""
+    """(?:第\s*|(?<!\d))\d{1,2}\s*(?:[-–—~～到至]\s*\d{1,2})?\s*节"""
+)
+private val periodTokenRegex = Regex(
+    """(?:第\s*|(?<!\d))(\d{1,2})\s*(?:[-–—~～到至]\s*(\d{1,2}))?\s*节"""
 )
 private val timeSnippetRegex = Regex(
-    """(?<!\d)(?:[01]?\d|2[0-3])\s*[:：]\s*[0-5]\d|""" +
-        """(?:上午|中午|下午|晚上|晚间|傍晚|夜里|早上|早晨|清晨|凌晨|明早|明晚)?\s*(?<!\d)(?:[01]?\d|2[0-3])\s*点(?:\s*(?:半|[0-5]?\d\s*分?))?"""
+    """(?<!\d)(?:[01]?\d|2[0-3])\s*[:：]\s*[0-5]\d(?!\d)|""" +
+        """(?:上午|中午|下午|晚上|晚间|傍晚|夜里|早上|早晨|清晨|凌晨|明早|明晚)?\s*(?<!\d)(?:[01]?\d|2[0-3])\s*点(?:\s*(?:半|[0-5]?\d\s*分?))?(?!\d)"""
+)
+private val clockTokenRegex = Regex(
+    """(?<!\d)(?:([01]?\d|2[0-3])\s*[:：]\s*([0-5]\d)(?!\d)|([01]?\d|2[0-3])\s*点(?:\s*(?:([0-9]{1,2})\s*分?|半))?(?!\d))"""
 )
 private val dateSnippetRegex = Regex(
     """第\s*(?:\d{1,2}|[零〇一二三四五六七八九十两]{1,4})\s*周\s*(?:(?:周|星期|礼拜)\s*)?[一二三四五六日天末1-7]|""" +
@@ -120,12 +126,59 @@ private val dateSnippetRegex = Regex(
         """(?<!\d)\d{4}\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}(?:\s*[日号])?(?!\d)|""" +
         """(?<!\d)\d{1,2}\s*月\s*\d{1,2}\s*[日号]"""
 )
+private val fullDateTokenRegex = Regex(
+    """(?<!\d)(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})(?:\s*[日号])?(?!\d)"""
+)
+private val monthDayDateTokenRegex = Regex(
+    """(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]"""
+)
 private val roomSnippetRegex = Regex(
     """(?<![A-Za-z0-9])[A-Za-z]{1,3}\d{2,4}[A-Za-z]?(?![A-Za-z0-9])|""" +
         """\d{3,4}\s*教室|""" +
         """(?:\d{1,3}号楼|[\u4E00-\u9FFFA-Za-z0-9]{0,6}(?:楼|栋|馆|区|(?<!讲)座|中心|机房|实验室))\s*\d{2,5}[A-Za-z]?(?![A-Za-z0-9])|""" +
         """(?:[\u4E00-\u9FFFA-Za-z0-9]{1,6}(?:楼|栋|馆|区|中心)|[A-Za-z0-9东南西北主副前后中]座|机房|实验室)$"""
 )
+
+private val clockBoundaryChars: Set<Char> =
+    setOf('\n', '\r', '。', '！', '？', '；', ';', '!', '?', '，', ',', '、', '：', ':')
+
+private enum class ClockDaypart {
+    NONE,
+    MORNING,
+    NOON,
+    AFTERNOON,
+    EVENING
+}
+
+private val clockDaypartTokens: List<Pair<String, ClockDaypart>> = listOf(
+    "今天晚上" to ClockDaypart.EVENING,
+    "今晚" to ClockDaypart.EVENING,
+    "明晚" to ClockDaypart.EVENING,
+    "晚上" to ClockDaypart.EVENING,
+    "晚间" to ClockDaypart.EVENING,
+    "傍晚" to ClockDaypart.EVENING,
+    "夜里" to ClockDaypart.EVENING,
+    "下午" to ClockDaypart.AFTERNOON,
+    "中午" to ClockDaypart.NOON,
+    "上午" to ClockDaypart.MORNING,
+    "早上" to ClockDaypart.MORNING,
+    "早晨" to ClockDaypart.MORNING,
+    "清晨" to ClockDaypart.MORNING,
+    "凌晨" to ClockDaypart.MORNING,
+    "明早" to ClockDaypart.MORNING,
+    "晚" to ClockDaypart.EVENING
+)
+
+private data class NormalizedDateToken(
+    val year: Int?,
+    val month: Int,
+    val day: Int
+) {
+    fun matches(other: NormalizedDateToken): Boolean =
+        month == other.month &&
+            day == other.day &&
+            (year == null || other.year == null || year == other.year)
+}
 
 /**
  * 复用 `:core:designsystem` WCAG AA（>= 4.5:1）成对语义色板为原文高亮片段分配颜色。
@@ -196,10 +249,18 @@ internal fun buildInboxHighlightSegments(
     }
     val anchors = grouped.values.sortedWith(compareBy<RawAnchorGroup> { it.start }.thenBy { it.end })
     return anchors.mapIndexed { idx, anchor ->
-        val snippet = extractedText.substring(anchor.start, anchor.end).trim()
-        val displaySnippet = snippet.ifEmpty { extractedText.substring(anchor.start, anchor.end) }
+        val rawSnippet = extractedText.substring(anchor.start, anchor.end)
+        val leadingWhitespace = rawSnippet.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) 0 else it }
+        val snippet = rawSnippet.trim()
+        val displaySnippet = snippet.ifEmpty { rawSnippet }
+        val snippetStartOffset = if (snippet.isEmpty()) anchor.start else anchor.start + leadingWhitespace
         val links = anchor.proposals.map { proposal ->
-            val matchedField = matchFieldForSnippet(displaySnippet, proposal.fields)
+            val matchedField = matchFieldForSnippet(
+                snippet = displaySnippet,
+                fields = proposal.fields,
+                sourceText = extractedText,
+                snippetStartOffset = snippetStartOffset
+            )
             InboxSegmentProposalLink(
                 proposalId = proposal.proposalId,
                 proposalKindLabel = proposal.kindLabel,
@@ -225,53 +286,215 @@ internal fun buildInboxHighlightSegments(
     }
 }
 
+private fun nearestClockDaypart(text: String, timeStart: Int): ClockDaypart {
+    val anchor = timeStart.coerceIn(0, text.length)
+    var segmentStart = 0
+    for (i in anchor - 1 downTo 0) {
+        if (text[i] in clockBoundaryChars) {
+            segmentStart = i + 1
+            break
+        }
+    }
+    val prefixStart = maxOf(segmentStart, anchor - 8)
+    val prefix = text.substring(prefixStart, anchor)
+    var bestKind = ClockDaypart.NONE
+    var bestDistance = Int.MAX_VALUE
+    var bestLength = -1
+    clockDaypartTokens.forEach { (token, kind) ->
+        var index = prefix.indexOf(token, startIndex = 0)
+        while (index >= 0) {
+            val isDeadlineSuperlative = token == "晚" && index > 0 && prefix[index - 1] == '最'
+            if (!isDeadlineSuperlative) {
+                val end = index + token.length
+                val distance = prefix.length - end
+                if (distance < bestDistance || (distance == bestDistance && token.length > bestLength)) {
+                    bestDistance = distance
+                    bestLength = token.length
+                    bestKind = kind
+                }
+            }
+            index = prefix.indexOf(token, startIndex = index + token.length)
+        }
+    }
+    return bestKind
+}
+
+private fun extractNormalizedClockTokens(
+    text: String,
+    sourceText: String = text,
+    textStartOffset: Int = 0
+): Set<String> {
+    if (text.isBlank()) return emptySet()
+    val tokens = LinkedHashSet<String>()
+    clockTokenRegex.findAll(text).forEach { match ->
+        val colonHour = match.groupValues[1]
+        val colonMinute = match.groupValues[2]
+        val chineseHour = match.groupValues[3]
+        val chineseMinute = match.groupValues[4]
+        val hourRaw = (colonHour.ifEmpty { chineseHour }).toIntOrNull() ?: return@forEach
+        val minute = when {
+            colonMinute.isNotEmpty() -> colonMinute.toIntOrNull()
+            chineseMinute.isNotEmpty() -> chineseMinute.toIntOrNull()
+            match.value.contains('半') -> 30
+            else -> 0
+        } ?: return@forEach
+        if (minute !in 0..59) return@forEach
+        val absoluteMatchStart = (textStartOffset + match.range.first).coerceIn(0, sourceText.length)
+        val daypart = nearestClockDaypart(sourceText, absoluteMatchStart)
+        val isPmDaypart = daypart == ClockDaypart.NOON ||
+            daypart == ClockDaypart.AFTERNOON ||
+            daypart == ClockDaypart.EVENING
+        var hour = hourRaw
+        if (isPmDaypart && hour in 1..11) {
+            hour += 12
+        }
+        if (hour !in 0..23) return@forEach
+        tokens += "${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}"
+    }
+    return tokens
+}
+
+private fun extractNormalizedPeriodTokens(text: String): Set<String> {
+    if (text.isBlank()) return emptySet()
+    val tokens = LinkedHashSet<String>()
+    periodTokenRegex.findAll(text).forEach { match ->
+        val start = match.groupValues[1].toIntOrNull() ?: return@forEach
+        val end = match.groupValues[2].toIntOrNull() ?: start
+        if (start in 1..30 && end in start..30) {
+            tokens += "$start-$end"
+        }
+    }
+    return tokens
+}
+
+private fun extractNormalizedDateTokens(text: String): List<NormalizedDateToken> {
+    if (text.isBlank()) return emptyList()
+    val tokens = ArrayList<NormalizedDateToken>()
+    val coveredRanges = ArrayList<IntRange>()
+    fullDateTokenRegex.findAll(text).forEach { match ->
+        val year = match.groupValues[1].toIntOrNull() ?: return@forEach
+        val month = match.groupValues[2].toIntOrNull() ?: return@forEach
+        val day = match.groupValues[3].toIntOrNull() ?: return@forEach
+        if (month in 1..12 && day in 1..31) {
+            coveredRanges += match.range
+            tokens += NormalizedDateToken(year = year, month = month, day = day)
+        }
+    }
+    monthDayDateTokenRegex.findAll(text).forEach { match ->
+        val alreadyCovered = coveredRanges.any {
+            it.first <= match.range.first && it.last >= match.range.last
+        }
+        if (alreadyCovered) return@forEach
+        val month = match.groupValues[1].toIntOrNull() ?: return@forEach
+        val day = match.groupValues[2].toIntOrNull() ?: return@forEach
+        if (month in 1..12 && day in 1..31) {
+            tokens += NormalizedDateToken(year = null, month = month, day = day)
+        }
+    }
+    return tokens
+}
+
+private fun containsWithDigitBoundary(haystack: String, needle: String): Boolean {
+    if (haystack.isEmpty() || needle.isEmpty()) return false
+    val checkLeadingDigit = needle.first().isDigit()
+    val checkTrailingDigit = needle.last().isDigit()
+    var index = haystack.indexOf(needle, startIndex = 0)
+    while (index >= 0) {
+        val leftOk = !checkLeadingDigit || index == 0 || !haystack[index - 1].isDigit()
+        val end = index + needle.length
+        val rightOk = !checkTrailingDigit || end == haystack.length || !haystack[end].isDigit()
+        if (leftOk && rightOk) return true
+        index = haystack.indexOf(needle, startIndex = index + 1)
+    }
+    return false
+}
+
 private fun matchFieldForSnippet(
     snippet: String,
-    fields: List<ApplyPreviewField>
+    fields: List<ApplyPreviewField>,
+    sourceText: String = snippet,
+    snippetStartOffset: Int = 0
 ): ApplyPreviewField? {
     val clean = snippet.trim()
     if (clean.isEmpty() || fields.isEmpty()) return null
+    val cleanLeadingWhitespace = snippet.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) 0 else it }
+    val cleanStartOffset = snippetStartOffset + cleanLeadingWhitespace
     val compactClean = clean.replace(whitespaceRegex, "").replace('：', ':')
 
     fun matchesFieldValue(value: String?): Boolean {
-        val raw = value.orEmpty()
-        if (raw.isBlank()) return false
-        if (raw.contains(clean) || clean.contains(raw)) return true
+        val raw = value.orEmpty().trim()
+        if (raw.isEmpty()) return false
+        if (containsWithDigitBoundary(raw, clean) || containsWithDigitBoundary(clean, raw)) return true
         val compactRaw = raw.replace(whitespaceRegex, "").replace('：', ':')
         return compactRaw.isNotEmpty() &&
-            (compactRaw.contains(compactClean) || compactClean.contains(compactRaw))
+            (containsWithDigitBoundary(compactRaw, compactClean) ||
+                containsWithDigitBoundary(compactClean, compactRaw))
     }
 
-    fun selectStructuredField(predicate: (ApplyPreviewField) -> Boolean): ApplyPreviewField? {
+    fun selectStructuredField(
+        predicate: (ApplyPreviewField) -> Boolean,
+        valueMatcher: (String?) -> Boolean = ::matchesFieldValue
+    ): ApplyPreviewField? {
         val candidates = fields.filter(predicate)
         if (candidates.isEmpty()) return null
         return candidates.firstOrNull { field ->
-            matchesFieldValue(field.after) || matchesFieldValue(field.before)
+            valueMatcher(field.after) || valueMatcher(field.before)
         } ?: candidates.first()
     }
 
     if (periodSnippetRegex.containsMatchIn(clean)) {
-        selectStructuredField { it.key.contains("period") || it.label.contains("节次") }?.let { return it }
+        val snippetPeriods = extractNormalizedPeriodTokens(clean)
+        selectStructuredField(
+            predicate = { it.key.contains("period") || it.label.contains("节次") },
+            valueMatcher = { fieldValue ->
+                snippetPeriods.isNotEmpty() &&
+                    extractNormalizedPeriodTokens(fieldValue.orEmpty()).any { it in snippetPeriods }
+            }
+        )?.let { return it }
     }
     if (timeSnippetRegex.containsMatchIn(clean)) {
-        selectStructuredField {
-            it.key.contains("time") || it.key.contains("start") || it.key.contains("end") ||
-                it.key.contains("due") || it.label.contains("时间")
-        }?.let { return it }
+        val snippetClocks = extractNormalizedClockTokens(
+            text = clean,
+            sourceText = sourceText,
+            textStartOffset = cleanStartOffset
+        )
+        selectStructuredField(
+            predicate = {
+                it.key.contains("time") || it.key.contains("start") || it.key.contains("end") ||
+                    it.key.contains("due") || it.label.contains("时间")
+            },
+            valueMatcher = { fieldValue ->
+                snippetClocks.isNotEmpty() &&
+                    extractNormalizedClockTokens(fieldValue.orEmpty()).any { it in snippetClocks }
+            }
+        )?.let { return it }
     }
     if (dateSnippetRegex.containsMatchIn(clean)) {
-        selectStructuredField {
-            it.key.contains("date") || it.key.contains("start") || it.key.contains("due") ||
-                it.label.contains("日期") || it.label.contains("时间")
-        }?.let { return it }
+        val snippetDates = extractNormalizedDateTokens(clean)
+        selectStructuredField(
+            predicate = {
+                it.key.contains("date") || it.key.contains("start") || it.key.contains("due") ||
+                    it.label.contains("日期") || it.label.contains("时间")
+            },
+            valueMatcher = { fieldValue ->
+                if (snippetDates.isNotEmpty()) {
+                    val fieldDates = extractNormalizedDateTokens(fieldValue.orEmpty())
+                    fieldDates.any { fieldDate -> snippetDates.any { it.matches(fieldDate) } }
+                } else {
+                    matchesFieldValue(fieldValue)
+                }
+            }
+        )?.let { return it }
     }
     val looksLikeRoom = clean.contains("教室") || clean.contains("实验楼") || clean.contains("教学楼") ||
         clean.contains("报告厅") || roomSnippetRegex.containsMatchIn(clean)
     if (looksLikeRoom) {
-        selectStructuredField {
-            it.key.contains("room") || it.key.contains("place") ||
-                it.label.contains("教室") || it.label.contains("地点")
-        }?.let { return it }
+        selectStructuredField(
+            predicate = {
+                it.key.contains("room") || it.key.contains("place") ||
+                    it.label.contains("教室") || it.label.contains("地点")
+            }
+        )?.let { return it }
     }
 
     fields.firstOrNull { field ->
