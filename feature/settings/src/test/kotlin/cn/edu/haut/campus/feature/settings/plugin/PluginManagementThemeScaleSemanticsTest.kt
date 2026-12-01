@@ -41,6 +41,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
@@ -287,99 +288,109 @@ class PluginManagementThemeScaleSemanticsTest {
     @Test
     @Config(sdk = [36], qualifiers = SHORT_FONT_200_QUALIFIERS)
     fun uninstallConfirmDialogScrollsWarningBodyAt200FontScaleInShortLiquidGlassViewport() {
-        composeRule.setContent {
-            CampusPreviewHarness(
-                darkTheme = true,
-                fontScale = 2f,
-                reduceMotion = true,
-                uiDesignStyleKey = UiDesignStyle.LIQUID_GLASS.key
-            ) {
-                PluginManagementScreen(
-                    state = PluginManagementPreviewFixtures.content,
-                    onAction = {},
-                    modifier = Modifier
-                        .verticalScroll(rememberScrollState())
-                        .padding(SpacingTokens.Xl)
-                )
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            composeRule.setContent {
+                CampusPreviewHarness(
+                    darkTheme = true,
+                    fontScale = 2f,
+                    reduceMotion = true,
+                    uiDesignStyleKey = UiDesignStyle.LIQUID_GLASS.key
+                ) {
+                    PluginManagementScreen(
+                        state = PluginManagementPreviewFixtures.content,
+                        onAction = {},
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(SpacingTokens.Xl)
+                    )
+                }
             }
+
+            composeRule.onAllNodesWithTag("uninstall-plugin")[0].performScrollTo().performClick()
+            composeRule.onNodeWithTag("uninstall-confirm-dialog").assertIsDisplayed()
+
+            val scrollNode = composeRule.onNodeWithTag("uninstall-dialog-message-scroll")
+            val initialRange = scrollNode.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            assertTrue(
+                "200% 字号矮视口下卸载警示正文应允许纵向滚动，避免裁切末尾不可撤销警示",
+                initialRange.maxValue() > 0f
+            )
+            scrollNode.performSemanticsAction(SemanticsActions.ScrollBy) { action ->
+                action(0f, initialRange.maxValue())
+            }
+            composeRule.waitForIdle()
+
+            val scrolledRange = scrollNode.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            assertTrue("卸载警示正文应能滚至末尾", scrolledRange.value() >= initialRange.maxValue() * 0.99f)
+            composeRule.onNodeWithText("此操作不可撤销", substring = true).assertIsDisplayed()
+
+            val scrollBounds = scrollNode.fetchSemanticsNode().boundsInRoot
+            val confirmNode = composeRule.onNodeWithTag("confirm-uninstall-dialog")
+            val cancelNode = composeRule.onNodeWithTag("cancel-uninstall-dialog")
+            confirmNode.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            cancelNode.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            assertTrue(
+                "确认按钮应保留在正文滚动区外且不被遮挡",
+                confirmNode.fetchSemanticsNode().boundsInRoot.top >= scrollBounds.bottom - 1f
+            )
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
         }
-
-        composeRule.onAllNodesWithTag("uninstall-plugin")[0].performScrollTo().performClick()
-        composeRule.onNodeWithTag("uninstall-confirm-dialog").assertIsDisplayed()
-
-        val scrollNode = composeRule.onNodeWithTag("uninstall-dialog-message-scroll")
-        val initialRange = scrollNode.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-        assertTrue(
-            "200% 字号矮视口下卸载警示正文应允许纵向滚动，避免裁切末尾不可撤销警示",
-            initialRange.maxValue() > 0f
-        )
-        scrollNode.performSemanticsAction(SemanticsActions.ScrollBy) { action ->
-            action(0f, initialRange.maxValue())
-        }
-        composeRule.waitForIdle()
-
-        val scrolledRange = scrollNode.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-        assertTrue("卸载警示正文应能滚至末尾", scrolledRange.value() >= initialRange.maxValue() * 0.99f)
-        composeRule.onNodeWithText("此操作不可撤销", substring = true).assertIsDisplayed()
-
-        val scrollBounds = scrollNode.fetchSemanticsNode().boundsInRoot
-        val confirmNode = composeRule.onNodeWithTag("confirm-uninstall-dialog")
-        val cancelNode = composeRule.onNodeWithTag("cancel-uninstall-dialog")
-        confirmNode.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        cancelNode.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        assertTrue(
-            "确认按钮应保留在正文滚动区外且不被遮挡",
-            confirmNode.fetchSemanticsNode().boundsInRoot.top >= scrollBounds.bottom - 1f
-        )
     }
 
     @Test
     @Config(sdk = [36], qualifiers = SHORT_FONT_200_QUALIFIERS)
     fun rollbackConfirmDialogScrollsWarningBodyAt200FontScaleInShortViewport() {
-        composeRule.setContent {
-            CampusPreviewHarness(
-                darkTheme = false,
-                fontScale = 2f,
-                reduceMotion = true,
-                uiDesignStyleKey = UiDesignStyle.FLUTTER_M3.key
-            ) {
-                PluginManagementScreen(
-                    state = PluginManagementPreviewFixtures.content,
-                    onAction = {},
-                    modifier = Modifier
-                        .verticalScroll(rememberScrollState())
-                        .padding(SpacingTokens.Xl)
-                )
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            composeRule.setContent {
+                CampusPreviewHarness(
+                    darkTheme = false,
+                    fontScale = 2f,
+                    reduceMotion = true,
+                    uiDesignStyleKey = UiDesignStyle.FLUTTER_M3.key
+                ) {
+                    PluginManagementScreen(
+                        state = PluginManagementPreviewFixtures.content,
+                        onAction = {},
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(SpacingTokens.Xl)
+                    )
+                }
             }
+
+            composeRule.onAllNodesWithTag("rollback-plugin")[0].performScrollTo().performClick()
+            composeRule.onNodeWithTag("rollback-confirm-dialog").assertIsDisplayed()
+
+            val scrollNode = composeRule.onNodeWithTag("rollback-dialog-message-scroll")
+            val initialRange = scrollNode.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            assertTrue(
+                "200% 字号矮视口下回滚警示正文应允许纵向滚动，避免裁切权限收缩提示",
+                initialRange.maxValue() > 0f
+            )
+            scrollNode.performSemanticsAction(SemanticsActions.ScrollBy) { action ->
+                action(0f, initialRange.maxValue())
+            }
+            composeRule.waitForIdle()
+
+            val scrolledRange = scrollNode.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            assertTrue("回滚警示正文应能滚至末尾", scrolledRange.value() >= initialRange.maxValue() * 0.99f)
+            composeRule.onNodeWithText("超出权限将立即失效", substring = true).assertIsDisplayed()
+
+            val scrollBounds = scrollNode.fetchSemanticsNode().boundsInRoot
+            val confirmNode = composeRule.onNodeWithTag("confirm-rollback-dialog")
+            val cancelNode = composeRule.onNodeWithTag("cancel-rollback-dialog")
+            confirmNode.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            cancelNode.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            assertTrue(
+                "回滚确认按钮应保留在正文滚动区外且不被遮挡",
+                confirmNode.fetchSemanticsNode().boundsInRoot.top >= scrollBounds.bottom - 1f
+            )
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
         }
-
-        composeRule.onAllNodesWithTag("rollback-plugin")[0].performScrollTo().performClick()
-        composeRule.onNodeWithTag("rollback-confirm-dialog").assertIsDisplayed()
-
-        val scrollNode = composeRule.onNodeWithTag("rollback-dialog-message-scroll")
-        val initialRange = scrollNode.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-        assertTrue(
-            "200% 字号矮视口下回滚警示正文应允许纵向滚动，避免裁切权限收缩提示",
-            initialRange.maxValue() > 0f
-        )
-        scrollNode.performSemanticsAction(SemanticsActions.ScrollBy) { action ->
-            action(0f, initialRange.maxValue())
-        }
-        composeRule.waitForIdle()
-
-        val scrolledRange = scrollNode.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-        assertTrue("回滚警示正文应能滚至末尾", scrolledRange.value() >= initialRange.maxValue() * 0.99f)
-        composeRule.onNodeWithText("超出权限将立即失效", substring = true).assertIsDisplayed()
-
-        val scrollBounds = scrollNode.fetchSemanticsNode().boundsInRoot
-        val confirmNode = composeRule.onNodeWithTag("confirm-rollback-dialog")
-        val cancelNode = composeRule.onNodeWithTag("cancel-rollback-dialog")
-        confirmNode.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        cancelNode.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        assertTrue(
-            "回滚确认按钮应保留在正文滚动区外且不被遮挡",
-            confirmNode.fetchSemanticsNode().boundsInRoot.top >= scrollBounds.bottom - 1f
-        )
     }
 
     @Test
@@ -546,6 +557,6 @@ class PluginManagementThemeScaleSemanticsTest {
     private companion object {
         const val TALL_QUALIFIERS = "w393dp-h1200dp-440dpi"
         const val FONT_200_QUALIFIERS = "w393dp-h1800dp-440dpi"
-        const val SHORT_FONT_200_QUALIFIERS = "w320dp-h360dp-440dpi"
+        const val SHORT_FONT_200_QUALIFIERS = "w393dp-h360dp-440dpi"
     }
 }
