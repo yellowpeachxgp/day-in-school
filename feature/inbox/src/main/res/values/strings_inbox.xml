@@ -17,7 +17,7 @@
     <string name="cis_inbox_item_ignored">已忽略</string>
     <string name="cis_inbox_item_pending_count">待确认 %1$d 项</string>
     <string name="cis_inbox_item_pending">待确认</string>
-    <string name="cis_inbox_item_a11y">%1$s通知，接收时间 %2$s，%3$s。摘要：%4$s。点按查看原文与候选对照</string>
+    <string name="cis_inbox_item_a11y">%1$s通知，接收时间 %2$s，%3$s。摘要：%4$s。点按查看通知详情</string>
 
     <!-- 状态矩阵文案 -->
     <string name="cis_inbox_state_loading_title">正在读取收件箱</string>
