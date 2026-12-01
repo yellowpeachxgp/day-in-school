@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,7 +41,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import cn.edu.haut.campus.OnboardingWizardStep
 import cn.edu.haut.campus.R
-import cn.edu.haut.campus.core.designsystem.XPeachBentoTile
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
@@ -64,7 +66,7 @@ private data class WelcomeFeatureCardModel(
 /**
  * 新手引导第 1 步：欢迎与功能概览、桌面小组件引导与本地隐私边界总览。
  *
- * 在 `fontScale >= 1.5f` 时自动将 2x2 功能磁贴降维为单列全宽卡片，确保 200% 大字号下零截断、零挤压。
+ * 在 `fontScale >= 1.5f` 时自动将 2x2 功能磁贴降维为单列全宽卡片，确保 100% 与 200% 字号下标题均零截断、零挤压。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -149,16 +151,17 @@ fun OnboardingWelcomeFeaturesStep(
         )
     )
 
-    // 功能概览：常规字号 2x2 磁贴，大字号（>= 1.5x）自动降维为单列全宽卡片
+    // 功能概览：常规字号 2x2 等高磁贴（图标+徽标顶行、完整标题独占一行，零截断）；大字号（>= 1.5x）自动降维为单列
     if (isLargeFont) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)
         ) {
             features.forEach { feature ->
-                OnboardingLargeFontFeatureCard(
+                OnboardingFeatureCard(
                     feature = feature,
-                    onClick = { onJumpToStep(feature.targetStep) }
+                    onClick = { onJumpToStep(feature.targetStep) },
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -166,21 +169,18 @@ fun OnboardingWelcomeFeaturesStep(
         Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)) {
             features.chunked(2).forEach { rowItems ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)
                 ) {
                     rowItems.forEach { feature ->
-                        XPeachBentoTile(
-                            title = feature.title,
-                            badgeText = feature.badgeText,
-                            subtitle = feature.subtitle,
-                            icon = feature.icon,
-                            accentColor = feature.accentColor,
+                        OnboardingFeatureCard(
+                            feature = feature,
                             onClick = { onJumpToStep(feature.targetStep) },
                             modifier = Modifier
                                 .weight(1f)
-                                .defaultMinSize(minHeight = TouchTargetTokens.MinInteractive)
-                                .testTag(feature.testTag)
+                                .fillMaxHeight()
                         )
                     }
                 }
@@ -258,13 +258,13 @@ fun OnboardingWelcomeFeaturesStep(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OnboardingLargeFontFeatureCard(
+private fun OnboardingFeatureCard(
     feature: WelcomeFeatureCardModel,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     XPeachCard(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .defaultMinSize(minHeight = TouchTargetTokens.MinInteractive)
             .testTag(feature.testTag)
             .clickable(role = Role.Button, onClick = onClick)
@@ -274,32 +274,28 @@ private fun OnboardingLargeFontFeatureCard(
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
         ) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
-                ) {
-                    Icon(
-                        imageVector = feature.icon,
-                        contentDescription = null,
-                        tint = feature.accentColor,
-                        modifier = Modifier.size(SizeTokens.IconSm)
-                    )
-                    Text(
-                        text = feature.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                Icon(
+                    imageVector = feature.icon,
+                    contentDescription = null,
+                    tint = feature.accentColor,
+                    modifier = Modifier.size(SizeTokens.IconMd)
+                )
                 XPeachStatusBadge(
                     text = feature.badgeText,
                     containerColor = feature.accentColor.copy(alpha = if (XPeachTheme.isDark) 0.20f else 0.12f),
                     contentColor = feature.accentColor
                 )
             }
+            Text(
+                text = feature.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
             Text(
                 text = feature.subtitle,
                 style = MaterialTheme.typography.bodySmall,
