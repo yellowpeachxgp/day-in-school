@@ -5,10 +5,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runCheck, scanKotlinSource } from "./check.mjs";
+import { lexKotlin, runCheck, scanKotlinSource } from "./check.mjs";
+import { extractModifierChain } from "./lib/kotlin-lex.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const CHECK_CLI = path.join(SCRIPT_DIR, "check.mjs");
+const RUN_WRAPPER = path.join(SCRIPT_DIR, "run");
 
 let passed = 0;
 function test(name, fn) {
@@ -391,6 +393,314 @@ test("CLI & path filtering: scans feature/**/ui/*.kt, skips src/test, supports -
     assert.equal(missing.rc, 2, "missing path must fail-closed with exit code 2");
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test("lexer: handles nested quotes, multi-line ${...} templates, raw string templates, and AutomatedLibrarySeatBookingWorkbench reproduction", () => {
+  const src = `
+package cn.edu.haut.campus.feature.settings.library.seat.ui
+
+@Composable
+fun TemplateCases(ok: Boolean, u: String?, roomLabel: String, selectedSeatNames: List<String>) {
+    val nested = "状态：\${if (ok) "16.dp" else "8.dp"}"
+    val withUrl = "URL：\${u ?: "https://example.com"}"
+    val afterUrl = Color.Red
+    val escaped = "\\\${24.dp}"
+    val interpolatedCode = "size=\${16.dp} color=\${Color.Blue}"
+    val rawTemplate = """
+        text \${if (ok) "14.dp" else """18.dp"""}
+        literal dollar \${'$'}
+        real dp \${12.dp}
+    """.trimIndent()
+
+    // Exact pattern from AutomatedLibrarySeatBookingWorkbench.kt:1155-1158
+    computedScheduleResult.fold(
+        onSuccess = { calc ->
+            Text(
+                text = "已选：\$targetDate · \${roomLabel.ifBlank { "未选自习室" }} · \${
+                    if (selectedSeatNames.isEmpty()) "未选座位" else "\${selectedSeatNames.joinToString("、")}号座"
+                }",
+                style = MaterialTheme.typography.labelMedium
+            )
+            IconButton(onClick = {}) {
+                Icon(Icons.Default.Refresh, contentDescription = null)
+            }
+            Row {
+                Icon(Icons.Default.Info, contentDescription = null)
+                Text("正常兄弟文本")
+            }
+        }
+    )
+}
+`;
+  const lex = lexKotlin(src);
+  const openBraces = (lex.code.match(/\{/g) || []).length;
+  const closeBraces = (lex.code.match(/\}/g) || []).length;
+  assert.equal(openBraces, closeBraces, "lexed code must preserve balanced braces across multi-line template interpolations");
+
+  const { findings } = scanKotlinSource(
+    "feature/settings/src/main/kotlin/cn/edu/haut/campus/feature/settings/library/seat/ui/TemplateCases.kt",
+    src
+  );
+  const colors = findings.filter(f => f.rule === "hardcoded-color");
+  const dps = findings.filter(f => f.category === "dimension");
+  const a11y = findings.filter(f => f.rule === "a11y-missing-content-description");
+
+  assert.equal(colors.length, 2, "expected Color.Red after URL template and Color.Blue inside template, got " + JSON.stringify(colors));
+  assert.equal(dps.length, 2, "expected only 16.dp (regular template) and 12.dp (raw template), got " + JSON.stringify(dps));
+  assert.equal(a11y.length, 1, "expected only IconButton icon after multi-line template to warn, got " + JSON.stringify(a11y));
+  assert.match(a11y[0].match, /^IconButton -> Icon/);
+});
+
+test("dimensions & typography: detects parenthesized positive literals and whitespace/comment-separated .dp/.sp without false positives on calls", () => {
+  const src = `
+package cn.edu.haut.campus.feature.today.ui
+
+@Composable
+fun LiteralEdgeCases() {
+    val a = (16).dp
+    val b = (+12).dp
+    val c = 18 /* note */ .dp
+    val d = 20 .dp
+    val e = (14).sp
+    val f = 15 /* note */ .sp
+    val okZero = (0).dp
+    val okCall = calc(16).dp
+    val okIndexed = builders[0](16).dp
+}
+`;
+  const { findings } = scanKotlinSource("feature/today/src/main/kotlin/ui/LiteralEdgeCases.kt", src);
+  const dps = findings.filter(f => f.category === "dimension");
+  const sps = findings.filter(f => f.category === "typography");
+  assert.equal(dps.length, 4, "expected 4 dp errors ((16).dp, (+12).dp, 18 /* note */ .dp, 20 .dp), got " + JSON.stringify(dps));
+  assert.equal(sps.length, 2, "expected 2 sp errors ((14).sp, 15 /* note */ .sp), got " + JSON.stringify(sps));
+});
+
+test("a11y: enforces two-axis touch target guard, detects max caps, covers all IconButton/FAB types, and isolates modifier chains across lines", () => {
+  const src = `
+package cn.edu.haut.campus.feature.today.ui
+
+@Composable
+fun TouchTargetEdgeCases(modifier: Modifier = Modifier) {
+    // Positive 1: maxWidth is an upper bound, NOT a min guard
+    Box(modifier = Modifier.sizeIn(maxWidth = 280.dp).size(24.dp).clickable {}) // token-exempt: fixture
+    // Positive 2: single-axis defaultMinSize(minHeight=48.dp) must not waive narrow width
+    Box(modifier = Modifier.defaultMinSize(minHeight = 48.dp).width(24.dp).clickable {}) // token-exempt: fixture
+    // Positive 3: single-axis defaultMinSize(minHeight=48.dp) must not waive .size(24.dp)
+    Box(modifier = Modifier.defaultMinSize(minHeight = 48.dp).size(24.dp).clickable {}) // token-exempt: fixture
+    // Positive 4-6: explicit upper-bound caps below 48.dp
+    Box(modifier = Modifier.widthIn(max = 32.dp).clickable {}) // token-exempt: fixture
+    Box(modifier = Modifier.heightIn(max = 32.dp).clickable {}) // token-exempt: fixture
+    Box(modifier = Modifier.sizeIn(maxWidth = 32.dp).clickable {}) // token-exempt: fixture
+    // Positive 7: upper-bound cap below 48.dp still fails even with minWidth/minHeight >= 48.dp
+    Box(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp, maxHeight = 36.dp).clickable {}) // token-exempt: fixture
+    // Positive 8: requiredSize overrides defaultMinSize
+    Box(modifier = Modifier.defaultMinSize(48.dp, 48.dp).requiredSize(32.dp).clickable {}) // token-exempt: fixture
+    // Positive 9-10: IconToggleButton & FloatingActionButton families covered
+    FilledIconToggleButton(checked = true, onCheckedChange = {}, modifier = Modifier.size(36.dp)) {} // token-exempt: fixture
+    FloatingActionButton(onClick = {}, modifier = Modifier.size(36.dp)) {} // token-exempt: fixture
+
+    // Negative 1: both axes guarded by defaultMinSize
+    Box(modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).size(24.dp).clickable {}) // token-exempt: fixture
+    // Negative 2: both axes guarded by widthIn + heightIn
+    Box(modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).size(24.dp).clickable {}) // token-exempt: fixture
+    // Negative 3: sizeIn with min >= 48 and max >= 48
+    Box(modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp, maxWidth = 280.dp).clickable {}) // token-exempt: fixture
+    // Negative 4 & 5: modifier parameter without "=" must NOT swallow previous statement across newline
+    Spacer(Modifier.height(12.dp)) // token-exempt: fixture
+    Box(
+        modifier.clickable {}
+    )
+    Spacer(Modifier.height(12.dp)) // token-exempt: fixture
+    Box(
+        modifier
+            .padding(8.dp) // token-exempt: fixture
+            .clickable {}
+    )
+}
+`;
+  const { findings } = scanKotlinSource("feature/today/src/main/kotlin/ui/TouchTargetEdgeCases.kt", src);
+  const smallFindings = findings.filter(f => f.rule === "a11y-small-touch-target");
+  assert.equal(smallFindings.length, 10, "expected exactly 10 a11y-small-touch-target findings, got " + JSON.stringify(smallFindings));
+
+  // Direct unit check on extractModifierChain boundary isolation
+  const snippet = "Spacer(Modifier.height(12.dp))\nmodifier\n    .clickable {}";
+  const dotIdx = snippet.indexOf(".clickable");
+  const chain = extractModifierChain(snippet, dotIdx, dotIdx + ".clickable ".length);
+  assert.ok(!chain.includes("Spacer"), "extractModifierChain must not swallow previous statement: " + chain);
+  assert.ok(chain.startsWith("modifier"), "extractModifierChain should start at receiver identifier: " + chain);
+});
+
+test("a11y exemptions & decorative: blocks decorative bypass on interactive icons, audits decorative under --no-exempt, supports multi-line a11y-exempt, isolates token-exempt, and handles long/lambda signatures", () => {
+  const src = `
+package cn.edu.haut.campus.feature.today.ui
+
+@Composable
+fun LongSignatureA11yHost(
+    primaryTitleLabel: String,
+    secondarySubtitleLabel: String,
+    auxiliaryDescriptionText: String,
+    isSelectionHighlighted: Boolean,
+    onPrimaryCardClick: () -> Unit = {},
+    onSecondaryActionInvoke: (String) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    Text("页面标题")
+    // Positive 1: standalone icon inside long-signature composable must NOT treat function-body sibling Text as local container Text
+    Box {
+        Icon(Icons.Default.Info, contentDescription = null)
+    }
+    // Positive 2: // decorative must NOT bypass IconButton
+    IconButton(onClick = {}) {
+        Icon(Icons.Default.Close, contentDescription = null) // decorative
+    }
+    // Positive 3: // decorative must NOT bypass clickable Icon
+    Icon(
+        imageVector = Icons.Default.Star,
+        contentDescription = null, // decorative
+        modifier = Modifier.clickable {}
+    )
+    // Positive 4: // decorative must NOT bypass XPeachIconButton
+    XPeachIconButton(
+        icon = Icons.Default.Add,
+        contentDescription = null, // decorative
+        onClick = {}
+    )
+    // Positive 5: // decorative must NOT bypass Icon inside nested Box of IconButton
+    IconButton(onClick = {}) {
+        Box {
+            Icon(Icons.Default.Edit, contentDescription = null) // decorative
+        }
+    }
+    // Positive 6: reverse isolation — // token-exempt: must NOT waive a11y
+    Box {
+        Image(painter = painter, contentDescription = null) // token-exempt: 不得豁免无障碍
+    }
+
+    // Exempt 1: multi-line Icon with // a11y-exempt: above Icon(
+    Box {
+        // a11y-exempt: 卡片装饰角标由外层语义播报
+        Icon(
+            imageVector = Icons.Default.AutoAwesome,
+            contentDescription = null
+        )
+    }
+    // Exempt 2: multi-line XPeachIconButton with // a11y-exempt: above XPeachIconButton(
+    // a11y-exempt: 演示骨架占位图标按钮
+    XPeachIconButton(
+        icon = Icons.Default.Settings,
+        contentDescription = null,
+        onClick = {}
+    )
+    // Exempt 3: non-interactive decorative Icon recorded in exemptions & auditable via --no-exempt
+    Box {
+        Icon(Icons.Default.Sparkles, contentDescription = null) // decorative
+    }
+}
+`;
+  const normal = scanKotlinSource("feature/today/src/main/kotlin/ui/LongSignatureA11yHost.kt", src);
+  const normalA11y = normal.findings.filter(f => f.rule === "a11y-missing-content-description");
+  assert.equal(normalA11y.length, 6, "expected 6 unwaived a11y warnings in normal mode, got " + JSON.stringify(normalA11y));
+  assert.equal(normal.exemptions.length, 3, "expected 3 recorded a11y/decorative exemptions, got " + JSON.stringify(normal.exemptions));
+
+  const audit = scanKotlinSource("feature/today/src/main/kotlin/ui/LongSignatureA11yHost.kt", src, { noExempt: true });
+  const auditA11y = audit.findings.filter(f => f.rule === "a11y-missing-content-description");
+  assert.equal(audit.exemptions.length, 0, "--no-exempt must record 0 exemptions");
+  assert.equal(auditA11y.length, 9, "--no-exempt must audit all 9 a11y cases including // decorative, got " + JSON.stringify(auditA11y));
+});
+
+test("CLI fail-closed, explicit non-ui paths, symlink CLI entry, and tools/ui-token-check/run wrapper smoke", () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cis-ui-token-check-p1-"));
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "cis-ui-token-check-outside-"));
+  const symlinkDir = fs.mkdtempSync(path.join(os.tmpdir(), "cis-ui-token-check-link-"));
+  let unreadableDir = null;
+  try {
+    writeFixtureFiles(tmpRoot, {
+      "feature/importer/src/main/kotlin/cn/edu/haut/campus/feature/importer/ImporterScreen.kt": [
+        "package cn.edu.haut.campus.feature.importer",
+        "val c = Color(0xFF112233)"
+      ].join("\n"),
+      "core/designsystem/src/main/kotlin/cn/edu/haut/campus/core/designsystem/Sample.kt": [
+        "package cn.edu.haut.campus.core.designsystem",
+        "val pad = 16.dp"
+      ].join("\n"),
+      "docs/README.md": "# No Kotlin files here\n"
+    });
+    writeFixtureFiles(outsideDir, {
+      "Outside.kt": "val c = Color(0xFF000000)\n"
+    });
+    fs.symlinkSync(outsideDir, path.join(tmpRoot, "escape-link"));
+
+    // 1. Explicit module without ui/ subdir (feature/importer) scans main-source .kt instead of 0 files
+    const importerShort = runCli(["--root", tmpRoot, "--paths", "importer", "--format", "json"]);
+    assert.equal(importerShort.rc, 1, "importer shortcut must detect color error");
+    assert.equal(JSON.parse(importerShort.stdout).scannedFiles, 1);
+
+    const importerFull = runCli(["--root", tmpRoot, "--paths", "feature/importer", "--format", "json"]);
+    assert.equal(importerFull.rc, 1, "feature/importer must detect color error");
+    assert.equal(JSON.parse(importerFull.stdout).scannedFiles, 1);
+
+    // 2. Explicit non-feature module without ui/ subdir (core/designsystem) scans main-source .kt
+    const coreDs = runCli(["--root", tmpRoot, "--paths", "core/designsystem", "--format", "json"]);
+    assert.equal(coreDs.rc, 1, "core/designsystem must detect dp error");
+    assert.equal(JSON.parse(coreDs.stdout).scannedFiles, 1);
+
+    // 3. Explicit directory containing 0 Kotlin files must fail-closed with exit code 2
+    const emptyDocs = runCli(["--root", tmpRoot, "--paths", "docs"]);
+    assert.equal(emptyDocs.rc, 2, "directory with 0 Kotlin files must fail-closed (exit 2)");
+    assert.match(emptyDocs.stderr, /No Kotlin source files matched/);
+
+    // 4. Root "/" / "///" / "../" / symlink escape must fail-closed with exit code 2
+    for (const escaping of ["/", "///", "../outside", "escape-link"]) {
+      const res = runCli(["--root", tmpRoot, "--paths", escaping]);
+      assert.equal(res.rc, 2, "escaping path " + escaping + " must exit 2");
+      assert.match(res.stderr, /Path escapes repository root/, "expected escape error for " + escaping + ", got " + res.stderr);
+    }
+
+    // 5. Unreadable directory must not be swallowed (skip only when running as root)
+    if (typeof process.getuid === "function" && process.getuid() !== 0) {
+      unreadableDir = path.join(tmpRoot, "feature", "locked", "src", "main", "kotlin", "ui");
+      fs.mkdirSync(unreadableDir, { recursive: true });
+      fs.chmodSync(unreadableDir, 0o000);
+      const lockedRes = runCli(["--root", tmpRoot, "--paths", "feature/locked"]);
+      assert.equal(lockedRes.rc, 2, "unreadable directory must fail-closed with exit 2");
+      assert.match(lockedRes.stderr, /Failed to read directory/);
+    }
+
+    // 6. Invoking check.mjs through a symlink must still trigger CLI entrypoint
+    const cliSymlink = path.join(symlinkDir, "check-link.mjs");
+    fs.symlinkSync(CHECK_CLI, cliSymlink);
+    const linkStdout = execFileSync(process.execPath, [cliSymlink, "--help"], { encoding: "utf8" });
+    assert.match(linkStdout, /Usage: node tools\/ui-token-check\/check\.mjs/);
+
+    // 7. Wrapper script tools/ui-token-check/run smoke test
+    const wrapperEnv = {
+      ...process.env,
+      PATH: path.dirname(process.execPath) + path.delimiter + (process.env.PATH || "")
+    };
+    const wrapperHelp = execFileSync(RUN_WRAPPER, ["--help"], { encoding: "utf8", env: wrapperEnv });
+    assert.match(wrapperHelp, /Usage: node tools\/ui-token-check\/check\.mjs/);
+    let wrapperRc = 0;
+    let wrapperOut = "";
+    try {
+      wrapperOut = execFileSync(RUN_WRAPPER, ["--root", tmpRoot, "--paths", "importer", "--format", "summary"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        env: wrapperEnv
+      });
+    } catch (error) {
+      wrapperRc = error.status ?? 2;
+      wrapperOut = error.stdout ? String(error.stdout) : "";
+    }
+    assert.equal(wrapperRc, 1, "run wrapper should exit 1 on importer error");
+    assert.match(wrapperOut, /UI_TOKEN_CHECK_FAIL files=1 errors=1/);
+  } finally {
+    if (unreadableDir) {
+      try { fs.chmodSync(unreadableDir, 0o755); } catch {}
+    }
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+    fs.rmSync(symlinkDir, { recursive: true, force: true });
   }
 });
 

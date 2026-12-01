@@ -9,6 +9,7 @@ import {
   findEnclosingCallContext,
   findMatchingDelimiter,
   lexKotlin,
+  matchBackwardDelimiter,
   offsetToLineCol,
   readIdentifierBefore,
   splitTopLevelArgs
@@ -53,6 +54,10 @@ const ICON_BUTTON_CONTAINERS = new Set([
   "IconToggleButton", "FilledIconToggleButton", "OutlinedIconToggleButton", "FilledTonalIconToggleButton",
   "FloatingActionButton", "SmallFloatingActionButton", "LargeFloatingActionButton", "XPeachIconButton"
 ]);
+const ICON_BUTTON_CALL_RE = new RegExp(
+  "(?<![A-Za-z0-9_.])(" + [...ICON_BUTTON_CONTAINERS].join("|") + ")\\s*\\(",
+  "g"
+);
 
 const LABELED_OR_DECORATIVE_CONTAINERS = new Set([
   "Button", "FilledTonalButton", "OutlinedButton", "TextButton", "ElevatedButton",
@@ -77,11 +82,16 @@ const LOCAL_LAYOUT_CONTAINERS = new Set([
 const INTERACTIVE_MODIFIER_RE = /\.(clickable|combinedClickable|toggleable|triStateToggleable|selectable)\s*(?:\(|\{)/g;
 const MIN_TOUCH_TARGET_DP = 48;
 
-const DP_LITERAL_RE = /(?<![A-Za-z0-9_.])(?:(\(\s*-\s*)(\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?)[fFdD]?\s*\)|(\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?)[fFdD]?)\.dp(?![A-Za-z0-9_])/g;
-const SP_LITERAL_RE = /(?<![A-Za-z0-9_.])(?:(\(\s*-\s*)(\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?)[fFdD]?\s*\)|(\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?)[fFdD]?)\.sp(?![A-Za-z0-9_])/g;
+const DP_LITERAL_RE = /(?<![A-Za-z0-9_.)\]])(?:\(\s*[+-]?\s*(\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?)[fFdD]?\s*\)|(\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?)[fFdD]?)\s*\.\s*dp(?![A-Za-z0-9_])/g;
+const SP_LITERAL_RE = /(?<![A-Za-z0-9_.)\]])(?:\(\s*[+-]?\s*(\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?)[fFdD]?\s*\)|(\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?)[fFdD]?)\s*\.\s*sp(?![A-Za-z0-9_])/g;
 
 const EXEMPT_COMMENT_RE = /\/\/\s*(token-exempt|a11y-exempt)\s*:(.*)$/i;
 const DECORATIVE_COMMENT_RE = /\/\/\s*(?:decorative\b|装饰(?:性|图标)?)/i;
+
+function parseUnitLiteralNumber(match) {
+  const numStr = (match[1] || match[2] || "").replace(/_/g, "");
+  return Number.parseFloat(numStr);
+}
 
 function usage() {
   console.log([
@@ -98,14 +108,14 @@ function usage() {
     "  --strict-a11y                Treat accessibility warnings as errors (exit 1)",
     "  --dp-mode <all|layout-only>  Check all non-zero .dp literals (default: all)",
     "                               or only layout/shape/border/elevation API contexts",
-    "  --no-exempt                  Ignore // token-exempt: and // a11y-exempt: annotations",
+    "  --no-exempt                  Ignore // token-exempt:, // a11y-exempt:, and // decorative annotations",
     "  --max-findings <n>           Limit finding lines in text mode (0 = unlimited)",
     "  -h, --help                   Show this help message",
     "",
     "Exit codes:",
     "  0  No errors (warnings allowed unless --strict-a11y is passed)",
     "  1  One or more errors found",
-    "  2  Invalid CLI arguments, missing paths, or runtime error"
+    "  2  Invalid CLI arguments, missing/empty/escaping paths, or runtime error"
   ].join("\n"));
 }
 
@@ -177,17 +187,26 @@ function redactPathForOutput(value) {
   } catch {
     // Keep configured spelling when canonicalization is unavailable.
   }
+  candidates.sort((a, b) => b.length - a.length);
+  let output = String(value);
   for (const campusRoot of candidates) {
-    if (value === campusRoot) return "<campus-root>";
-    if (value.startsWith(campusRoot + "/")) return "<campus-root>" + value.slice(campusRoot.length);
+    if (output === campusRoot) return "<campus-root>";
+    if (output.includes(campusRoot)) {
+      output = output.split(campusRoot).join("<campus-root>");
+    }
   }
-  return value;
+  return output;
+}
+
+function isMainSourceKotlinFile(relPosixPath) {
+  if (!relPosixPath.endsWith(".kt")) return false;
+  if (/\/src\/(?:test|androidTest|testFixtures)\//.test(relPosixPath)) return false;
+  return true;
 }
 
 export function isDefaultFeatureUiFile(relPosixPath) {
-  if (!relPosixPath.endsWith(".kt")) return false;
+  if (!isMainSourceKotlinFile(relPosixPath)) return false;
   if (!/^feature\/[^/]+\/(?:.+\/)?ui\/.+\.kt$/.test(relPosixPath)) return false;
-  if (/\/src\/(?:test|androidTest|testFixtures)\//.test(relPosixPath)) return false;
   return true;
 }
 
@@ -198,13 +217,18 @@ export function extractModuleName(relPosixPath) {
   return top || "(root)";
 }
 
+function isEscapingRelativePath(relPosix) {
+  return relPosix === ".." || relPosix.startsWith("../") || path.isAbsolute(relPosix);
+}
+
 function walkKotlinFiles(root, relativeDir, predicate, out) {
   const absoluteDir = relativeDir ? path.join(root, relativeDir) : root;
   let entries;
   try {
     entries = fs.readdirSync(absoluteDir, { withFileTypes: true });
-  } catch {
-    return;
+  } catch (error) {
+    const code = error && error.code ? error.code : "IO_ERROR";
+    throw new Error("Failed to read directory (" + code + "): " + redactPathForOutput(absoluteDir));
   }
   for (const entry of entries) {
     if (entry.isDirectory()) {
@@ -219,29 +243,60 @@ function walkKotlinFiles(root, relativeDir, predicate, out) {
 }
 
 export function resolveTargetFiles(root, requestedPaths) {
+  const resolvedRoot = path.resolve(root);
+  let realRoot = resolvedRoot;
+  try {
+    realRoot = fs.realpathSync(resolvedRoot);
+  } catch {
+    // Fallback to resolvedRoot if canonicalization is unavailable.
+  }
+
   const resolved = new Set();
   if (!requestedPaths || requestedPaths.length === 0) {
-    const featureDir = path.join(root, "feature");
+    const featureDir = path.join(resolvedRoot, "feature");
     if (fs.existsSync(featureDir)) {
-      walkKotlinFiles(root, "feature", isDefaultFeatureUiFile, resolved);
+      walkKotlinFiles(resolvedRoot, "feature", isDefaultFeatureUiFile, resolved);
     }
     return [...resolved].sort();
   }
 
   for (const rawInput of requestedPaths) {
-    const cleaned = rawInput.replace(/\/+$/, "");
-    let candidateAbs = path.resolve(root, cleaned);
-    if (!fs.existsSync(candidateAbs) && !cleaned.includes("/")) {
-      const featureShortcut = path.resolve(root, "feature", cleaned);
+    const trimmed = String(rawInput || "").trim();
+    if (!trimmed) {
+      throw new Error("Empty path in --paths");
+    }
+
+    // Resolve BEFORE stripping trailing slashes so "/" or "///" never collapse to "".
+    let candidateAbs = path.resolve(resolvedRoot, trimmed);
+    const trimmedNoTrailing = trimmed.replace(/\/+$/, "");
+    const canTryFeatureShortcut =
+      !path.isAbsolute(trimmed) &&
+      trimmedNoTrailing.length > 0 &&
+      trimmedNoTrailing !== "." &&
+      trimmedNoTrailing !== ".." &&
+      !trimmedNoTrailing.includes("/") &&
+      !trimmedNoTrailing.includes("\\");
+
+    if (canTryFeatureShortcut && !fs.existsSync(candidateAbs)) {
+      const featureShortcut = path.resolve(resolvedRoot, "feature", trimmedNoTrailing);
       if (fs.existsSync(featureShortcut)) candidateAbs = featureShortcut;
     }
+
+    const rel = toPosixPath(path.relative(resolvedRoot, candidateAbs));
+    if (isEscapingRelativePath(rel)) {
+      throw new Error("Path escapes repository root: " + rawInput);
+    }
+
     if (!fs.existsSync(candidateAbs)) {
       throw new Error("Path does not exist: " + rawInput);
     }
-    const rel = toPosixPath(path.relative(root, candidateAbs));
-    if (rel.startsWith("..") || path.isAbsolute(rel)) {
+
+    const realCandidate = fs.realpathSync(candidateAbs);
+    const realRel = toPosixPath(path.relative(realRoot, realCandidate));
+    if (isEscapingRelativePath(realRel)) {
       throw new Error("Path escapes repository root: " + rawInput);
     }
+
     const stat = fs.statSync(candidateAbs);
     if (stat.isFile()) {
       if (!rel.endsWith(".kt")) {
@@ -249,21 +304,51 @@ export function resolveTargetFiles(root, requestedPaths) {
       }
       resolved.add(rel);
     } else if (stat.isDirectory()) {
+      const dirMatches = new Set();
       const alreadyInsideUi = /(?:^|\/)ui(?:$|\/)/.test(rel);
-      const predicate = alreadyInsideUi
-        ? fileRel => !/\/src\/(?:test|androidTest|testFixtures)\//.test(fileRel)
-        : fileRel => isDefaultFeatureUiFile(fileRel);
-      walkKotlinFiles(root, rel, predicate, resolved);
+      if (alreadyInsideUi) {
+        walkKotlinFiles(resolvedRoot, rel, isMainSourceKotlinFile, dirMatches);
+      } else {
+        // Prefer standard feature/*/ui/**/*.kt when present (e.g. --paths today skips state/).
+        // If an explicit directory has no ui/ subpackage (e.g. feature/importer or core/designsystem),
+        // fall back to scanning all main-source .kt files directly under that directory.
+        walkKotlinFiles(resolvedRoot, rel, isDefaultFeatureUiFile, dirMatches);
+        if (dirMatches.size === 0) {
+          walkKotlinFiles(resolvedRoot, rel, isMainSourceKotlinFile, dirMatches);
+        }
+      }
+      if (dirMatches.size === 0) {
+        throw new Error(
+          "No Kotlin source files matched explicit --paths target: " + rawInput +
+          " (pass a directory containing main-source .kt files or an explicit .kt file path)"
+        );
+      }
+      for (const fileRel of dirMatches) resolved.add(fileRel);
     }
   }
   return [...resolved].sort();
 }
 
-function checkExemption(lex, line, category) {
-  const candidates = [line];
-  if (line > 1 && lex.commentOnlyLines.has(line - 1)) {
-    candidates.push(line - 1);
+function collectCommentCandidateLines(lex, baseLines) {
+  const candidates = [];
+  const seen = new Set();
+  for (const line of baseLines) {
+    if (!line || line < 1) continue;
+    if (!seen.has(line)) {
+      seen.add(line);
+      candidates.push(line);
+    }
+    if (line > 1 && lex.commentOnlyLines.has(line - 1) && !seen.has(line - 1)) {
+      seen.add(line - 1);
+      candidates.push(line - 1);
+    }
   }
+  return candidates;
+}
+
+function checkExemption(lex, baseLines, category) {
+  const candidates = collectCommentCandidateLines(lex, baseLines);
+  let invalidMatch = null;
   for (const candidateLine of candidates) {
     const comment = lex.lineComments.get(candidateLine);
     if (!comment) continue;
@@ -274,21 +359,23 @@ function checkExemption(lex, line, category) {
     if (tag === "a11y-exempt" && category !== "a11y") continue;
     if (tag === "token-exempt" && category === "a11y") continue;
     if (!reason) {
-      return { exempt: false, invalid: true, line: candidateLine, tag };
+      if (!invalidMatch) invalidMatch = { exempt: false, invalid: true, line: candidateLine, tag };
+      continue;
     }
     return { exempt: true, invalid: false, line: candidateLine, tag, reason };
   }
-  return { exempt: false, invalid: false };
+  return invalidMatch || { exempt: false, invalid: false };
 }
 
-function hasDecorativeComment(lex, line) {
-  const current = lex.lineComments.get(line);
-  if (current && DECORATIVE_COMMENT_RE.test(current)) return true;
-  if (line > 1 && lex.commentOnlyLines.has(line - 1)) {
-    const prev = lex.lineComments.get(line - 1);
-    if (prev && DECORATIVE_COMMENT_RE.test(prev)) return true;
+function findDecorativeComment(lex, baseLines) {
+  const candidates = collectCommentCandidateLines(lex, baseLines);
+  for (const candidateLine of candidates) {
+    const comment = lex.lineComments.get(candidateLine);
+    if (comment && DECORATIVE_COMMENT_RE.test(comment)) {
+      return { line: candidateLine, reason: comment.replace(/^\/\/\s*/, "").trim() || "decorative" };
+    }
   }
-  return false;
+  return null;
 }
 
 function classifyDpContext(code, offset) {
@@ -427,11 +514,10 @@ function scanColors(lex, emit) {
 }
 
 function scanDimensionsAndTypography(lex, options, emit) {
-  const { code } = lex;
+  const { code, source } = lex;
 
   for (const match of code.matchAll(DP_LITERAL_RE)) {
-    const numStr = (match[2] || match[3] || "").replace(/_/g, "");
-    const value = Number.parseFloat(numStr);
+    const value = parseUnitLiteralNumber(match);
     if (!Number.isFinite(value) || value === 0) continue;
     const classification = classifyDpContext(code, match.index);
     if (options.dpMode === "layout-only" && !classification.inKnownLayoutContext) continue;
@@ -440,21 +526,20 @@ function scanDimensionsAndTypography(lex, options, emit) {
       severity: "error",
       category: "dimension",
       rule: classification.rule,
-      match: match[0],
+      match: source.slice(match.index, match.index + match[0].length).replace(/\s+/g, " "),
       hint: classification.hint
     });
   }
 
   for (const match of code.matchAll(SP_LITERAL_RE)) {
-    const numStr = (match[2] || match[3] || "").replace(/_/g, "");
-    const value = Number.parseFloat(numStr);
+    const value = parseUnitLiteralNumber(match);
     if (!Number.isFinite(value)) continue;
     emit({
       offset: match.index,
       severity: "error",
       category: "typography",
       rule: "hardcoded-sp",
-      match: match[0],
+      match: source.slice(match.index, match.index + match[0].length).replace(/\s+/g, " "),
       hint: "硬编码字号/行高请使用 MaterialTheme.typography / TypographyTokens"
     });
   }
@@ -474,9 +559,82 @@ function hasSemanticsDescription(text) {
   return /\b(?:semantics\s*\(\s*mergeDescendants\s*=\s*true|clearAndSetSemantics\b|contentDescription\s*=\s*(?=\S)(?!null(?![A-Za-z0-9_])))/.test(text);
 }
 
+function isFunctionHeaderBeforeParen(code, openParen) {
+  let i = openParen - 1;
+  while (i >= 0 && /\s/.test(code[i])) i -= 1;
+  if (i < 0 || !/[A-Za-z0-9_`]/.test(code[i])) return false;
+
+  // Skip function name and optional receiver type (e.g. RowScope.MyRow or List<T>.MyBar)
+  while (i >= 0 && /[A-Za-z0-9_.?<>`*]/.test(code[i])) {
+    if (code[i] === ">") {
+      const openAngle = matchBackwardDelimiter(code, i, "<", ">");
+      if (openAngle < 0) return false;
+      i = openAngle - 1;
+    } else {
+      i -= 1;
+    }
+  }
+  while (i >= 0 && /\s/.test(code[i])) i -= 1;
+
+  // Skip optional generic parameter declaration <T, U> between `fun` and function name
+  if (i >= 0 && code[i] === ">") {
+    const openAngle = matchBackwardDelimiter(code, i, "<", ">");
+    if (openAngle < 0) return false;
+    i = openAngle - 1;
+    while (i >= 0 && /\s/.test(code[i])) i -= 1;
+  }
+
+  const start = i - 2;
+  if (start < 0 || code.slice(start, i + 1) !== "fun") return false;
+  if (start > 0 && /[A-Za-z0-9_]/.test(code[start - 1])) return false;
+  return true;
+}
+
 function isFunctionBodyBlock(code, blockOpen) {
-  const lookback = code.slice(Math.max(0, blockOpen - 200), blockOpen);
-  return /\bfun\s+[A-Za-z_][A-Za-z0-9_<>,\s?.]*\([^)]*\)\s*(?::\s*[^{=]+)?\s*$/.test(lookback);
+  let i = blockOpen - 1;
+  while (i >= 0 && /\s/.test(code[i])) i -= 1;
+  if (i < 0) return false;
+
+  // Case 1: `fun Foo(...) {` (no explicit return type)
+  if (code[i] === ")") {
+    const openParen = matchBackwardDelimiter(code, i, "(", ")");
+    if (openParen < 0) return false;
+    return isFunctionHeaderBeforeParen(code, openParen);
+  }
+
+  // Case 2: `fun Foo(...): ReturnType [where ...] {`
+  let paren = 0;
+  let angle = 0;
+  let bracket = 0;
+  for (; i >= 0; i -= 1) {
+    const ch = code[i];
+    if (ch === ")") paren += 1;
+    else if (ch === "(") {
+      if (paren > 0) paren -= 1;
+      else return false;
+    } else if (ch === ">") angle += 1;
+    else if (ch === "<") {
+      if (angle > 0) angle -= 1;
+      else return false;
+    } else if (ch === "]") bracket += 1;
+    else if (ch === "[") {
+      if (bracket > 0) bracket -= 1;
+      else return false;
+    } else if (paren === 0 && angle === 0 && bracket === 0) {
+      if (ch === "{" || ch === "}" || ch === ";" || ch === "=") return false;
+      if (ch === ":") {
+        let j = i - 1;
+        while (j >= 0 && /\s/.test(code[j])) j -= 1;
+        if (j >= 0 && code[j] === ")") {
+          const openParen = matchBackwardDelimiter(code, j, "(", ")");
+          if (openParen >= 0 && isFunctionHeaderBeforeParen(code, openParen)) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
 }
 
 function hasTextSiblingInBlock(blockContent, excludeStart, excludeEnd) {
@@ -484,26 +642,123 @@ function hasTextSiblingInBlock(blockContent, excludeStart, excludeEnd) {
   return /(?<![A-Za-z0-9_])(?:Text|BasicText|SelectionContainer|XPeachText|XPeachBadge|XPeachTag|XPeachSectionTitle)\s*\(/.test(siblings);
 }
 
-function findSmallTouchTargetDp(modifierChain) {
-  if (/\.minimumInteractiveComponentSize\s*\(/.test(modifierChain)) return null;
-  for (const guard of modifierChain.matchAll(/\.(?:defaultMinSize|sizeIn)\s*\(([^)]*)\)/g)) {
-    const nums = [...guard[1].matchAll(DP_LITERAL_RE)]
-      .map(m => Number.parseFloat((m[2] || m[3] || "").replace(/_/g, "")))
-      .filter(Number.isFinite);
-    if (nums.length > 0 && nums.every(n => n >= MIN_TOUCH_TARGET_DP)) return null;
+function extractDpValues(expr) {
+  const out = [];
+  for (const m of expr.matchAll(DP_LITERAL_RE)) {
+    const value = parseUnitLiteralNumber(m);
+    if (Number.isFinite(value)) {
+      out.push({ text: m[0].replace(/\s+/g, " "), value });
+    }
   }
-  for (const m of modifierChain.matchAll(/\.(size|width|height|requiredSize|requiredWidth|requiredHeight)\s*\(/g)) {
-    const openParen = m.index + m[0].length - 1;
-    const closeParen = findMatchingDelimiter(modifierChain, openParen, "(", ")");
-    if (closeParen < 0) continue;
-    for (const dpMatch of modifierChain.slice(openParen + 1, closeParen).matchAll(DP_LITERAL_RE)) {
-      const value = Number.parseFloat((dpMatch[2] || dpMatch[3] || "").replace(/_/g, ""));
-      if (Number.isFinite(value) && value > 0 && value < MIN_TOUCH_TARGET_DP) {
-        return { modifier: m[1], dpText: dpMatch[0], value };
-      }
+  return out;
+}
+
+function parseCallArgumentsWithNames(argText, positionalNames) {
+  const parsed = [];
+  let sawNamed = false;
+  let positionalIndex = 0;
+  for (const rawArg of splitTopLevelArgs(argText)) {
+    const trimmed = rawArg.trim();
+    if (!trimmed) continue;
+    const namedMatch = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)([\s\S]*)$/);
+    if (namedMatch) {
+      sawNamed = true;
+      parsed.push({ name: namedMatch[1], expr: namedMatch[2] });
+    } else {
+      const name = !sawNamed && positionalIndex < positionalNames.length ? positionalNames[positionalIndex] : null;
+      positionalIndex += 1;
+      parsed.push({ name, expr: trimmed });
+    }
+  }
+  return parsed;
+}
+
+function isMinThresholdSatisfied(expr) {
+  const dps = extractDpValues(expr);
+  return dps.length > 0 && dps.every(item => item.value >= MIN_TOUCH_TARGET_DP);
+}
+
+function findFirstSmallDp(expr) {
+  for (const item of extractDpValues(expr)) {
+    if (item.value > 0 && item.value < MIN_TOUCH_TARGET_DP) {
+      return item;
     }
   }
   return null;
+}
+
+function findSmallTouchTargetDp(modifierChain) {
+  if (/\.minimumInteractiveComponentSize\s*\(/.test(modifierChain)) return null;
+
+  let widthMinGuarded = false;
+  let heightMinGuarded = false;
+  let maxCapViolation = null;
+  let requiredSizeViolation = null;
+  let fixedSizeViolation = null;
+
+  const sizeModRe = /\.(defaultMinSize|sizeIn|widthIn|heightIn|size|width|height|requiredSize|requiredWidth|requiredHeight)\s*\(/g;
+  for (const m of modifierChain.matchAll(sizeModRe)) {
+    const modName = m[1];
+    const openParen = m.index + m[0].length - 1;
+    const closeParen = findMatchingDelimiter(modifierChain, openParen, "(", ")");
+    if (closeParen < 0) continue;
+    const argText = modifierChain.slice(openParen + 1, closeParen);
+
+    if (modName === "defaultMinSize") {
+      for (const arg of parseCallArgumentsWithNames(argText, ["minWidth", "minHeight"])) {
+        if (arg.name === "minWidth" && isMinThresholdSatisfied(arg.expr)) widthMinGuarded = true;
+        if (arg.name === "minHeight" && isMinThresholdSatisfied(arg.expr)) heightMinGuarded = true;
+      }
+      continue;
+    }
+
+    if (modName === "sizeIn") {
+      for (const arg of parseCallArgumentsWithNames(argText, ["minWidth", "minHeight", "maxWidth", "maxHeight"])) {
+        if (arg.name === "minWidth" && isMinThresholdSatisfied(arg.expr)) widthMinGuarded = true;
+        else if (arg.name === "minHeight" && isMinThresholdSatisfied(arg.expr)) heightMinGuarded = true;
+        else if ((arg.name === "maxWidth" || arg.name === "maxHeight") && !maxCapViolation) {
+          const small = findFirstSmallDp(arg.expr);
+          if (small) {
+            maxCapViolation = { modifier: modName, dpText: arg.name + " = " + small.text, value: small.value };
+          }
+        }
+      }
+      continue;
+    }
+
+    if (modName === "widthIn" || modName === "heightIn") {
+      for (const arg of parseCallArgumentsWithNames(argText, ["min", "max"])) {
+        if (arg.name === "min" && isMinThresholdSatisfied(arg.expr)) {
+          if (modName === "widthIn") widthMinGuarded = true;
+          else heightMinGuarded = true;
+        } else if (arg.name === "max" && !maxCapViolation) {
+          const small = findFirstSmallDp(arg.expr);
+          if (small) {
+            maxCapViolation = { modifier: modName, dpText: "max = " + small.text, value: small.value };
+          }
+        }
+      }
+      continue;
+    }
+
+    const small = findFirstSmallDp(argText);
+    if (!small) continue;
+    if (modName === "requiredSize" || modName === "requiredWidth" || modName === "requiredHeight") {
+      if (!requiredSizeViolation) {
+        requiredSizeViolation = { modifier: modName, dpText: small.text, value: small.value };
+      }
+    } else if (!fixedSizeViolation) {
+      fixedSizeViolation = { modifier: modName, dpText: small.text, value: small.value };
+    }
+  }
+
+  // Explicit upper-bound cap (<48.dp) or required* override always shrinks the touch target.
+  if (maxCapViolation) return maxCapViolation;
+  if (requiredSizeViolation) return requiredSizeViolation;
+
+  // Only waive fixed size/width/height < 48.dp when BOTH axes declare >= 48.dp min bounds.
+  if (widthMinGuarded && heightMinGuarded) return null;
+  return fixedSizeViolation;
 }
 
 function scanAccessibility(lex, options, emit) {
@@ -523,19 +778,18 @@ function scanAccessibility(lex, options, emit) {
     const callLine = offsetToLineCol(lex.lineStarts, callStart).line;
     const cdMatch = argText.match(/\bcontentDescription\s*=\s*null(?![A-Za-z0-9_])/);
     const reportOffset = cdMatch ? openParen + 1 + cdMatch.index : callStart;
-    const reportLine = offsetToLineCol(lex.lineStarts, reportOffset).line;
-    if (hasDecorativeComment(lex, callLine) || hasDecorativeComment(lex, reportLine)) continue;
 
-    const selfInteractive = /\.(?:clickable|combinedClickable|toggleable|selectable)\b/.test(argText);
+    const selfInteractive = /\.(?:clickable|combinedClickable|toggleable|triStateToggleable|selectable)\b/.test(argText);
     const selfSemantics = hasSemanticsDescription(argText);
     if (selfInteractive && !selfSemantics) {
       emit({
         offset: reportOffset,
+        contextLine: callLine,
         severity,
         category: "a11y",
         rule: "a11y-missing-content-description",
         match: match[1] + "(..., contentDescription = null)",
-        hint: "可交互的 " + match[1] + " 缺少 contentDescription，TalkBack 无法播报操作含义"
+        hint: "可交互的 " + match[1] + " 缺少 contentDescription，TalkBack 无法播报操作含义（不可使用 // decorative 绕过）"
       });
       continue;
     }
@@ -551,11 +805,12 @@ function scanAccessibility(lex, options, emit) {
       if (!hasTextSibling && !hasSemanticsDescription(owner.callArgs) && !selfSemantics) {
         emit({
           offset: reportOffset,
+          contextLine: callLine,
           severity,
           category: "a11y",
           rule: "a11y-missing-content-description",
           match: owner.callName + " -> " + match[1] + "(contentDescription = null)",
-          hint: owner.callName + " 内的 " + match[1] + " 缺少 contentDescription，请补充无障碍操作文案"
+          hint: owner.callName + " 内的 " + match[1] + " 缺少 contentDescription，请补充无障碍操作文案（不可使用 // decorative 绕过）"
         });
       }
       continue;
@@ -566,25 +821,40 @@ function scanAccessibility(lex, options, emit) {
     if (owner.callName && LABELED_OR_DECORATIVE_CONTAINERS.has(owner.callName)) continue;
     if (owner.paramName && DECORATIVE_SLOT_PARAMS.has(owner.paramName)) continue;
 
+    let insideIconButtonAncestor = false;
     const parentBlock = findEnclosingBlock(code, block.open);
     if (parentBlock && !isFunctionBodyBlock(code, parentBlock.open)) {
       const parentOwner = findBlockOwnerCall(code, parentBlock.open);
       const parentBody = code.slice(parentBlock.open + 1, parentBlock.close);
-      if (parentOwner.callName && LOCAL_LAYOUT_CONTAINERS.has(parentOwner.callName)) {
-        if (hasTextSiblingInBlock(parentBody, block.open - (parentBlock.open + 1), block.close + 1 - (parentBlock.open + 1))) continue;
+      if (parentOwner.callName && ICON_BUTTON_CONTAINERS.has(parentOwner.callName)) {
+        if (!hasSemanticsDescription(parentOwner.callArgs) && !selfSemantics &&
+            !hasTextSiblingInBlock(parentBody, block.open - (parentBlock.open + 1), block.close + 1 - (parentBlock.open + 1))) {
+          insideIconButtonAncestor = true;
+        } else {
+          continue;
+        }
       }
-      if (parentOwner.callArgs && hasSemanticsDescription(parentOwner.callArgs)) continue;
-      if (parentOwner.callName && LABELED_OR_DECORATIVE_CONTAINERS.has(parentOwner.callName)) continue;
-      if (parentOwner.paramName && DECORATIVE_SLOT_PARAMS.has(parentOwner.paramName)) continue;
+      if (!insideIconButtonAncestor) {
+        if (parentOwner.callName && LOCAL_LAYOUT_CONTAINERS.has(parentOwner.callName)) {
+          if (hasTextSiblingInBlock(parentBody, block.open - (parentBlock.open + 1), block.close + 1 - (parentBlock.open + 1))) continue;
+        }
+        if (parentOwner.callArgs && hasSemanticsDescription(parentOwner.callArgs)) continue;
+        if (parentOwner.callName && LABELED_OR_DECORATIVE_CONTAINERS.has(parentOwner.callName)) continue;
+        if (parentOwner.paramName && DECORATIVE_SLOT_PARAMS.has(parentOwner.paramName)) continue;
+      }
     }
 
     emit({
       offset: reportOffset,
+      contextLine: callLine,
+      allowDecorative: !insideIconButtonAncestor,
       severity,
       category: "a11y",
       rule: "a11y-missing-content-description",
       match: match[1] + "(contentDescription = null)",
-      hint: "独立 " + match[1] + " 未提供 contentDescription 且无同级文字/语义合并容器；若确为装饰元素请标注 // decorative 或 // a11y-exempt: <原因>"
+      hint: insideIconButtonAncestor
+        ? "图标按钮内的 " + match[1] + " 缺少 contentDescription，请补充无障碍操作文案（不可使用 // decorative 绕过）"
+        : "独立 " + match[1] + " 未提供 contentDescription 且无同级文字/语义合并容器；若确为装饰元素请标注 // decorative 或 // a11y-exempt: <原因>"
     });
   }
 
@@ -603,28 +873,28 @@ function scanAccessibility(lex, options, emit) {
     });
   }
 
-  // 3. IconButton / XPeachIconButton checks (small touch target or null contentDescription)
-  const iconBtnRe = /(?<![A-Za-z0-9_.])(IconButton|FilledIconButton|OutlinedIconButton|FilledTonalIconButton|IconToggleButton|XPeachIconButton)\s*\(/g;
-  for (const match of code.matchAll(iconBtnRe)) {
+  // 3. IconButton / IconToggleButton / FloatingActionButton / XPeachIconButton checks
+  for (const match of code.matchAll(ICON_BUTTON_CALL_RE)) {
     const callStart = match.index;
     if (/\bfun\s+$/.test(code.slice(Math.max(0, callStart - 16), callStart))) continue;
     const openParen = match.index + match[0].length - 1;
     const closeParen = findMatchingDelimiter(code, openParen, "(", ")");
     if (closeParen < 0) continue;
     const argText = code.slice(openParen + 1, closeParen);
+    const callLine = offsetToLineCol(lex.lineStarts, callStart).line;
 
     if (match[1] === "XPeachIconButton" && /\bcontentDescription\s*=\s*null(?![A-Za-z0-9_])/.test(argText)) {
       const cdMatch = argText.match(/\bcontentDescription\s*=\s*null(?![A-Za-z0-9_])/);
       const reportOffset = cdMatch ? openParen + 1 + cdMatch.index : callStart;
-      const reportLine = offsetToLineCol(lex.lineStarts, reportOffset).line;
-      if (!hasDecorativeComment(lex, reportLine) && !hasSemanticsDescription(argText)) {
+      if (!hasSemanticsDescription(argText)) {
         emit({
           offset: reportOffset,
+          contextLine: callLine,
           severity,
           category: "a11y",
           rule: "a11y-missing-content-description",
           match: "XPeachIconButton(contentDescription = null)",
-          hint: "XPeachIconButton 缺少 contentDescription，TalkBack 无法播报按钮操作语义"
+          hint: "XPeachIconButton 缺少 contentDescription，TalkBack 无法播报按钮操作语义（不可使用 // decorative 绕过）"
         });
       }
     }
@@ -637,6 +907,7 @@ function scanAccessibility(lex, options, emit) {
     if (!small) continue;
     emit({
       offset: modStart,
+      contextLine: callLine,
       severity,
       category: "a11y",
       rule: "a11y-small-touch-target",
@@ -664,7 +935,8 @@ export function scanKotlinSource(filePath, source, rawOptions = {}) {
     if (lex.importOrPackageLines.has(line)) return;
 
     if (!options.noExempt) {
-      const exemption = checkExemption(lex, line, item.category);
+      const checkLines = item.contextLine && item.contextLine !== line ? [line, item.contextLine] : [line];
+      const exemption = checkExemption(lex, checkLines, item.category);
       if (exemption.invalid) {
         const key = filePath + ":" + exemption.line;
         if (!seenInvalidExempts.has(key)) {
@@ -685,6 +957,12 @@ export function scanKotlinSource(filePath, source, rawOptions = {}) {
       } else if (exemption.exempt) {
         exemptions.push({ file: filePath, module: moduleName, line, rule: item.rule, reason: exemption.reason });
         return;
+      } else if (item.allowDecorative) {
+        const decorative = findDecorativeComment(lex, checkLines);
+        if (decorative) {
+          exemptions.push({ file: filePath, module: moduleName, line, rule: item.rule, reason: decorative.reason });
+          return;
+        }
       }
     }
 
@@ -859,11 +1137,21 @@ function main() {
   process.exitCode = report.ok ? 0 : 1;
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isDirectCliInvocation() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectCliInvocation()) {
   try {
     main();
   } catch (error) {
-    console.error("UI_TOKEN_CHECK_ERROR " + (error && error.message ? error.message : String(error)));
+    const message = error && error.message ? error.message : String(error);
+    console.error("UI_TOKEN_CHECK_ERROR " + redactPathForOutput(message));
     process.exitCode = 2;
   }
 }

@@ -5,6 +5,9 @@
  * - Line comments (//...) and nested block comments become spaces.
  * - String/raw-string/char contents become spaces while keeping outer quotes so
  *   call parsers can still distinguish string literals from variable identifiers.
+ * - Nested `${...}` template expressions inside both regular and raw strings are
+ *   lexed as Kotlin code (preserving nested quotes, lambdas, comments, and
+ *   multi-line interpolations) while replacing `${` and the matching `}` with spaces.
  */
 export function lexKotlin(source) {
   const chars = source.split("");
@@ -17,6 +20,10 @@ export function lexKotlin(source) {
   const lineComments = new Map();
   const commentOnlyLines = new Set();
 
+  // Lexical nesting stack:
+  // - { type: "string", raw: boolean }
+  // - { type: "templateExpr", braceDepth: number }
+  const stack = [];
   let i = 0;
   let lineNumber = 1;
   let blockDepth = 0;
@@ -25,7 +32,87 @@ export function lexKotlin(source) {
     const ch = chars[i];
     const nxt = i + 1 < n ? chars[i + 1] : "";
 
-    if (blockDepth === 0 && ch === "/" && nxt === "/") {
+    if (blockDepth > 0) {
+      if (ch === "/" && nxt === "*") {
+        blockDepth += 1;
+        chars[i] = " ";
+        chars[i + 1] = " ";
+        i += 2;
+      } else if (ch === "*" && nxt === "/") {
+        blockDepth -= 1;
+        chars[i] = " ";
+        chars[i + 1] = " ";
+        i += 2;
+      } else {
+        if (ch === "\n") lineNumber += 1;
+        else if (ch !== "\r") chars[i] = " ";
+        i += 1;
+      }
+      continue;
+    }
+
+    const top = stack.length > 0 ? stack[stack.length - 1] : null;
+
+    if (top && top.type === "string") {
+      if (top.raw) {
+        if (ch === '"' && source.slice(i, i + 3) === '"""') {
+          while (i + 3 < n && chars[i + 3] === '"') {
+            chars[i] = " ";
+            i += 1;
+          }
+          i += 3;
+          stack.pop();
+          continue;
+        }
+        if (ch === "$" && nxt === "{") {
+          chars[i] = " ";
+          chars[i + 1] = " ";
+          i += 2;
+          stack.push({ type: "templateExpr", braceDepth: 0 });
+          continue;
+        }
+        if (ch === "\n") lineNumber += 1;
+        else if (ch !== "\r") chars[i] = " ";
+        i += 1;
+        continue;
+      }
+
+      if (ch === "\\") {
+        chars[i] = " ";
+        if (i + 1 < n && chars[i + 1] !== "\n" && chars[i + 1] !== "\r") {
+          chars[i + 1] = " ";
+          i += 2;
+        } else {
+          i += 1;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        i += 1;
+        stack.pop();
+        continue;
+      }
+      if (ch === "$" && nxt === "{") {
+        chars[i] = " ";
+        chars[i + 1] = " ";
+        i += 2;
+        stack.push({ type: "templateExpr", braceDepth: 0 });
+        continue;
+      }
+      if (ch === "\n") {
+        // Recover cleanly from an unterminated single-line string literal.
+        lineNumber += 1;
+        i += 1;
+        stack.pop();
+        continue;
+      }
+      if (ch !== "\r") chars[i] = " ";
+      i += 1;
+      continue;
+    }
+
+    // Code mode (top-level or inside a `${...}` template expression)
+    if (ch === "/" && nxt === "/") {
       const start = i;
       let j = i;
       while (j < n && chars[j] !== "\n" && chars[j] !== "\r") {
@@ -48,46 +135,24 @@ export function lexKotlin(source) {
       continue;
     }
 
-    if (blockDepth > 0) {
-      if (ch === "*" && nxt === "/") {
-        blockDepth -= 1;
-        chars[i] = " ";
-        chars[i + 1] = " ";
-        i += 2;
-      } else {
-        if (ch === "\n") lineNumber += 1;
-        else if (ch !== "\r") chars[i] = " ";
-        i += 1;
-      }
-      continue;
-    }
-
     if (ch === '"' && source.slice(i, i + 3) === '"""') {
-      let j = i + 3;
-      while (j < n) {
-        if (source.slice(j, j + 3) === '"""') {
-          while (j + 3 < n && chars[j + 3] === '"') {
-            chars[j] = " ";
-            j += 1;
-          }
-          j += 3;
-          break;
-        }
-        if (chars[j] === "\n") lineNumber += 1;
-        else if (chars[j] !== "\r") chars[j] = " ";
-        j += 1;
-      }
-      i = j;
+      i += 3;
+      stack.push({ type: "string", raw: true });
       continue;
     }
 
-    if (ch === '"' || ch === "'") {
-      const quote = ch;
+    if (ch === '"') {
+      i += 1;
+      stack.push({ type: "string", raw: false });
+      continue;
+    }
+
+    if (ch === "'") {
       let j = i + 1;
       while (j < n) {
         if (chars[j] === "\\") {
           chars[j] = " ";
-          if (j + 1 < n && chars[j + 1] !== "\n") {
+          if (j + 1 < n && chars[j + 1] !== "\n" && chars[j + 1] !== "\r") {
             chars[j + 1] = " ";
             j += 2;
           } else {
@@ -95,7 +160,7 @@ export function lexKotlin(source) {
           }
           continue;
         }
-        if (chars[j] === quote) {
+        if (chars[j] === "'") {
           j += 1;
           break;
         }
@@ -109,6 +174,25 @@ export function lexKotlin(source) {
       }
       i = j;
       continue;
+    }
+
+    if (top && top.type === "templateExpr") {
+      if (ch === "{") {
+        top.braceDepth += 1;
+        i += 1;
+        continue;
+      }
+      if (ch === "}") {
+        if (top.braceDepth > 0) {
+          top.braceDepth -= 1;
+          i += 1;
+        } else {
+          chars[i] = " ";
+          i += 1;
+          stack.pop();
+        }
+        continue;
+      }
     }
 
     if (ch === "\n") lineNumber += 1;
@@ -153,6 +237,19 @@ export function findMatchingDelimiter(code, openIndex, openChar, closeChar) {
     const ch = code[i];
     if (ch === openChar) depth += 1;
     else if (ch === closeChar) {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+export function matchBackwardDelimiter(code, closeIndex, openChar, closeChar) {
+  let depth = 0;
+  for (let i = closeIndex; i >= 0; i -= 1) {
+    const ch = code[i];
+    if (ch === closeChar) depth += 1;
+    else if (ch === openChar) {
       depth -= 1;
       if (depth === 0) return i;
     }
@@ -325,58 +422,93 @@ export function findBlockOwnerCall(code, blockOpen) {
 
 export function extractModifierChain(code, anchorStart, anchorEnd) {
   let start = anchorStart;
+
+  // Walk backward only across chained receiver segments explicitly joined by ".".
+  // This prevents non-"Modifier" identifiers (e.g. parameter `modifier.clickable {}`)
+  // from swallowing the previous statement's closing `)` or `}` across a newline.
   while (start > 0) {
     let i = start - 1;
     while (i >= 0 && /\s/.test(code[i])) i -= 1;
     if (i < 0) break;
 
-    if (code[i] === ")" || code[i] === "}") {
-      const closeCh = code[i];
-      const openCh = closeCh === ")" ? "(" : "{";
-      let depth = 0;
-      let matched = -1;
-      for (let j = i; j >= 0; j -= 1) {
-        if (code[j] === closeCh) depth += 1;
-        else if (code[j] === openCh) {
-          depth -= 1;
-          if (depth === 0) {
-            matched = j;
-            break;
-          }
-        }
-      }
-      if (matched < 0) break;
-      start = matched;
+    if (code[start] !== ".") {
+      if (code[i] !== ".") break;
+      start = i;
       continue;
     }
 
-    if (/[A-Za-z0-9_.]/.test(code[i])) {
+    // Optional safe-call "?" immediately before "."
+    if (code[i] === "?") {
+      i -= 1;
+      while (i >= 0 && /\s/.test(code[i])) i -= 1;
+      if (i < 0) break;
+    }
+
+    let consumed = false;
+
+    // Optional trailing lambda "{ ... }"
+    if (code[i] === "}") {
+      const openBrace = matchBackwardDelimiter(code, i, "{", "}");
+      if (openBrace < 0) break;
+      start = openBrace;
+      consumed = true;
+      i = openBrace - 1;
+      while (i >= 0 && /\s/.test(code[i])) i -= 1;
+    }
+
+    // Optional call arguments or parenthesized expression "( ... )"
+    if (i >= 0 && code[i] === ")") {
+      const openParen = matchBackwardDelimiter(code, i, "(", ")");
+      if (openParen < 0) break;
+      start = openParen;
+      consumed = true;
+      i = openParen - 1;
+      while (i >= 0 && /\s/.test(code[i])) i -= 1;
+    }
+
+    // Optional indexed receiver "[ ... ]"
+    if (i >= 0 && code[i] === "]") {
+      const openBracket = matchBackwardDelimiter(code, i, "[", "]");
+      if (openBracket < 0) break;
+      start = openBracket;
+      consumed = true;
+      i = openBracket - 1;
+      while (i >= 0 && /\s/.test(code[i])) i -= 1;
+    }
+
+    // Receiver or chained method identifier
+    if (i >= 0 && /[A-Za-z0-9_]/.test(code[i])) {
       let j = i;
-      while (j > 0 && /[A-Za-z0-9_.]/.test(code[j - 1])) j -= 1;
-      const token = code.slice(j, i + 1);
+      while (j > 0 && /[A-Za-z0-9_]/.test(code[j - 1])) j -= 1;
+      const ident = code.slice(j, i + 1);
       start = j;
-      if (token === "Modifier" || token.endsWith(".Modifier")) break;
+      consumed = true;
+      if (ident === "Modifier") break;
       continue;
     }
-    break;
+
+    if (!consumed) break;
   }
 
   let end = anchorEnd;
+  let lastKind = "ident";
   while (end < code.length) {
     let i = end;
     while (i < code.length && /\s/.test(code[i])) i += 1;
     if (i >= code.length) break;
 
-    if (code[i] === "(") {
+    if (code[i] === "(" && lastKind === "ident") {
       const close = findMatchingDelimiter(code, i, "(", ")");
       if (close < 0) break;
       end = close + 1;
+      lastKind = "paren";
       continue;
     }
-    if (code[i] === "{") {
+    if (code[i] === "{" && (lastKind === "ident" || lastKind === "paren")) {
       const close = findMatchingDelimiter(code, i, "{", "}");
       if (close < 0) break;
       end = close + 1;
+      lastKind = "brace";
       continue;
     }
     if (code[i] === ".") {
@@ -385,6 +517,7 @@ export function extractModifierChain(code, anchorStart, anchorEnd) {
       if (j < code.length && /[A-Za-z_]/.test(code[j])) {
         while (j < code.length && /[A-Za-z0-9_]/.test(code[j])) j += 1;
         end = j;
+        lastKind = "ident";
         continue;
       }
     }
