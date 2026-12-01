@@ -294,7 +294,6 @@ class DesignSystemAccessibilitySemanticsTest {
         var visible by mutableStateOf(true)
         var capturedReducedLocal = false
 
-        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             HautCampusTheme(
                 darkTheme = false,
@@ -314,17 +313,20 @@ class DesignSystemAccessibilitySemanticsTest {
             }
         }
 
-        composeRule.mainClock.advanceTimeByFrame()
+        // 减少动画模式下无无限旋转动画，waitForIdle 可直接收敛
+        composeRule.waitForIdle()
         assertTrue(capturedReducedLocal)
         composeRule.onNodeWithTag("campus_state_loading_reduced_motion").assertIsDisplayed()
         composeRule.onNodeWithText("减少动画可见区块").assertIsDisplayed()
         composeRule.onNodeWithText("态A").assertIsDisplayed()
 
         visible = false
-        composeRule.mainClock.advanceTimeByFrame()
-        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("减少动画可见区块").assertDoesNotExist()
         composeRule.onNodeWithText("态B").assertIsDisplayed()
 
+        // 切回常规动效前关闭自动推进，避免无限旋转 CircularProgressIndicator 导致 idle 超时
+        composeRule.mainClock.autoAdvance = false
         reducedFlag = false
         composeRule.mainClock.advanceTimeBy(160L)
         composeRule.mainClock.advanceTimeByFrame()

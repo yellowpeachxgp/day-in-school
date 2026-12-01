@@ -21,6 +21,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.using
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -206,7 +207,7 @@ fun <S> ReducedAnimatedContent(
         targetState = targetState,
         modifier = modifier,
         transitionSpec = if (reduced) {
-            { EnterTransition.None togetherWith ExitTransition.None }
+            { EnterTransition.None togetherWith ExitTransition.None using null }
         } else {
             transitionSpec
         },
