@@ -241,6 +241,7 @@ fun PeriodScheduleSchemeEditorDialog(
         text = {
             Column(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .semantics { isTraversalGroup = true },
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)

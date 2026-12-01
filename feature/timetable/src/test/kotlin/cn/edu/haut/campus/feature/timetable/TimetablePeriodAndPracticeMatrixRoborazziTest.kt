@@ -1,15 +1,12 @@
 package cn.edu.haut.campus.feature.timetable
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.createComposeRule
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.timetable.preview.TimetablePeriodMatrixPreviewFixtures
 import cn.edu.haut.campus.feature.timetable.ui.PeriodScheduleSchemeEditorDialog
 import cn.edu.haut.campus.feature.timetable.ui.PracticeCourseScheduleMatrixDialogWithSeeds
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,15 +19,14 @@ import org.robolectric.annotation.GraphicsMode
  * - 节次与作息方案编辑器 × 浅色 / 深色（日期方案）/ 200% 字号 / 重叠冲突态；
  * - 实践课多日排课矩阵 × 浅色（多组批量平移）/ 深色（冲突高亮态）/ 200% 字号。
  *
+ * 采用与 `DegreeScreenRoborazziTest` 相同的顶层 `captureRoboImage { ... }` 捕获完整弹窗叠加层，
+ * 避免含多组 `OutlinedTextField` 的弹窗触发 Espresso `inRoot(isDialog())` 空闲等待超时。
  * 所有基线仅允许在 `<devbox>` Linux 经 `tools/roborazzi/devbox-record` 录制。
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = RobolectricDeviceQualifiers.Pixel5)
 class TimetablePeriodAndPracticeMatrixRoborazziTest {
-
-    @get:Rule
-    val composeRule = createComposeRule()
 
     @Test
     fun periodSchemeEditor_light() = captureDialog(darkTheme = false, fontScale = 1f) {
@@ -123,7 +119,7 @@ class TimetablePeriodAndPracticeMatrixRoborazziTest {
     ) {
         RuntimeEnvironment.setFontScale(fontScale)
         try {
-            composeRule.setContent {
+            captureRoboImage {
                 CampusPreviewHarness(
                     darkTheme = darkTheme,
                     fontScale = fontScale,
@@ -132,8 +128,6 @@ class TimetablePeriodAndPracticeMatrixRoborazziTest {
                     content()
                 }
             }
-            composeRule.waitForIdle()
-            composeRule.onNode(isDialog()).captureRoboImage()
         } finally {
             RuntimeEnvironment.setFontScale(1f)
         }

@@ -1,13 +1,10 @@
 package cn.edu.haut.campus.feature.settings
 
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onRoot
 import cn.edu.haut.campus.feature.settings.root.academic.preview.SettingsAcademicPreviewFixtures
 import cn.edu.haut.campus.feature.settings.root.academic.preview.SettingsAcademicPreviewHost
 import cn.edu.haut.campus.feature.settings.root.academic.state.SettingsAcademicUiState
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,9 +22,6 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = RobolectricDeviceQualifiers.Pixel5)
 class SettingsAcademicRoborazziTest {
-
-    @get:Rule
-    val composeRule = createComposeRule()
 
     @Test
     fun settingsAcademic_content_light() = capture(
@@ -77,7 +71,7 @@ class SettingsAcademicRoborazziTest {
         darkTheme: Boolean,
         fontScale: Float
     ) {
-        composeRule.setContent {
+        captureRoboImage {
             SettingsAcademicPreviewHost(
                 state = state,
                 darkTheme = darkTheme,
@@ -85,8 +79,6 @@ class SettingsAcademicRoborazziTest {
                 reduceMotion = true
             )
         }
-        composeRule.waitForIdle()
-        composeRule.onRoot().captureRoboImage()
     }
 
     private companion object {
