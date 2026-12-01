@@ -294,7 +294,7 @@ internal fun NetworkProxyAndCloudConfigSection(
                             OutlinedTextField(
                                 value = customPrefixInput,
                                 onValueChange = { customPrefixInput = it },
-                                label = { Text(stringResource(R.string.settings_sec_network_custom_prefix_label)) },
+                                placeholder = { Text(stringResource(R.string.settings_sec_network_custom_prefix_label)) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(RadiusTokens.Control),
                                 modifier = fieldMod

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -39,6 +40,7 @@ import cn.edu.haut.campus.core.database.isInTransitUi
 import cn.edu.haut.campus.core.database.isPendingPickup
 import cn.edu.haut.campus.core.database.isPickedUpUi
 import cn.edu.haut.campus.core.designsystem.XPeachCard
+import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachIconButton
 import cn.edu.haut.campus.core.designsystem.XPeachSegmentedTabs
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
@@ -133,15 +135,34 @@ internal fun ParcelHubScreenContent(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
                 ) {
-                    XPeachSegmentedTabs(
-                        items = listOf(
-                            stringResource(R.string.settings_sec_parcel_tab_list, parcels.size),
-                            stringResource(R.string.settings_sec_parcel_tab_phones, xiaomiAccounts.size),
-                            stringResource(R.string.settings_sec_parcel_tab_stations)
-                        ),
-                        selectedIndex = selectedTab,
-                        onSelect = { selectedTab = it }
+                    val tabLabels = listOf(
+                        stringResource(R.string.settings_sec_parcel_tab_list, parcels.size),
+                        stringResource(R.string.settings_sec_parcel_tab_phones, xiaomiAccounts.size),
+                        stringResource(R.string.settings_sec_parcel_tab_stations)
                     )
+                    if (largeFont) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                        ) {
+                            tabLabels.forEachIndexed { index, label ->
+                                XPeachFilterPill(
+                                    label = label,
+                                    selected = selectedTab == index,
+                                    compact = false,
+                                    onClick = { selectedTab = index },
+                                    modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
+                                )
+                            }
+                        }
+                    } else {
+                        XPeachSegmentedTabs(
+                            items = tabLabels,
+                            selectedIndex = selectedTab,
+                            onSelect = { selectedTab = it }
+                        )
+                    }
 
                     feedbackBanner?.let { msg ->
                         XPeachCard(containerColor = XPeachTheme.secondaryAccentCardColor) {
