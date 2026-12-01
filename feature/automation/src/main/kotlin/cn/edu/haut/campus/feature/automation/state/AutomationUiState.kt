@@ -316,7 +316,8 @@ data class AutomationUiState(
     val selectedRuleId: String? = null,
     val runs: List<AutomationRun> = emptyList(),
     val message: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val latestDryRun: AutomationRun? = null
 ) {
     val effectiveStatus: AutomationScreenStatus
         get() = when {
@@ -334,6 +335,7 @@ sealed interface AutomationUiAction {
     data object NewRule : AutomationUiAction
     data object SaveDraft : AutomationUiAction
     data object DryRunDraft : AutomationUiAction
+    data object ClearDryRun : AutomationUiAction
     data object ClearMessage : AutomationUiAction
     data object Retry : AutomationUiAction
     data class UseTemplate(val templateId: String) : AutomationUiAction

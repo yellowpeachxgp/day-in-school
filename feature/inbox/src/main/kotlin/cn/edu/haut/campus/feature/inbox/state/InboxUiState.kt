@@ -2,6 +2,7 @@ package cn.edu.haut.campus.feature.inbox.state
 
 import androidx.compose.runtime.Immutable
 import cn.edu.haut.campus.core.inbox.ApplyPreviewField
+import cn.edu.haut.campus.core.inbox.TextSpan
 import cn.edu.haut.campus.core.inbox.android.InboxConfirmation
 import cn.edu.haut.campus.core.vault.StoredBlob
 
@@ -55,7 +56,8 @@ data class InboxProposalUiModel(
     val applying: Boolean = false,
     val applyError: String? = null,
     val confirmation: InboxConfirmation? = null,
-    val previewUpdating: Boolean = false
+    val previewUpdating: Boolean = false,
+    val sourceSpans: List<TextSpan> = emptyList()
 ) {
     val applicable: Boolean get() = blockingIssues.isEmpty()
     val pending: Boolean get() = statusName == "PENDING"
