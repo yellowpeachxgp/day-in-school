@@ -1,8 +1,14 @@
 package cn.edu.haut.campus.feature.search.preview
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.UiDesignStyle
+import cn.edu.haut.campus.core.designsystem.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.EntityRef
@@ -10,6 +16,7 @@ import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
+import cn.edu.haut.campus.feature.search.state.DeletedSearchHistoryUi
 import cn.edu.haut.campus.feature.search.state.EntityHistoryDrawerUi
 import cn.edu.haut.campus.feature.search.state.EntityHistoryEntryUi
 import cn.edu.haut.campus.feature.search.state.GlobalSearchHitUi
@@ -18,6 +25,8 @@ import cn.edu.haut.campus.feature.search.state.GlobalSearchUiAction
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiState
 import cn.edu.haut.campus.feature.search.state.SearchHitDestination
 import cn.edu.haut.campus.feature.search.state.SearchTypeFilter
+import cn.edu.haut.campus.feature.search.ui.DeletedSearchHistoryContent
+import cn.edu.haut.campus.feature.search.ui.EntityHistoryDrawerContent
 import cn.edu.haut.campus.feature.search.ui.GlobalSearchScreen
 
 /** W1-03b 全局搜索骨架 UI 状态夹具；覆盖阶段 S 完整 11 态矩阵，全部为合成数据。 */
@@ -186,6 +195,28 @@ object GlobalSearchPreviewFixtures {
 
     private fun materialResult(query: String, hit: GlobalSearchHitUi): GlobalSearchUiState =
         content.copy(query = query, typeFilter = SearchTypeFilter.MATERIAL, results = listOf(hit), totalCount = 1)
+
+    // --- 阶段 N 增量夹具（只增不删，全部为合成数据） ---
+    val deletedHistoryState = DeletedSearchHistoryUi(
+        loading = false,
+        entries = listOf(
+            courseHit.copy(
+                key = "COURSE:course-deleted-preview-1",
+                ref = EntityRef(EntityType.COURSE, "course-deleted-preview-1", scope),
+                title = "编译原理选修（合成示例）",
+                timeLabel = "2026-01-12 16:40",
+            ),
+            eventHit.copy(
+                key = "PERSONAL_EVENT:event-deleted-preview-1",
+                ref = EntityRef(EntityType.PERSONAL_EVENT, "event-deleted-preview-1", scope),
+                title = "实验报告提交提醒（合成示例）",
+                timeLabel = "2026-01-11 20:15",
+            ),
+        ),
+    )
+
+    val deletedHistoryEmptyState = DeletedSearchHistoryUi(loading = false, entries = emptyList())
+    val deletedHistoryLoadingState = DeletedSearchHistoryUi(loading = true)
 }
 
 @Composable
@@ -201,6 +232,69 @@ internal fun GlobalSearchPreviewHarness(
         themePaletteKey = "HAUT_BLUE",
     ) {
         GlobalSearchScreen(state = state, onAction = onAction)
+    }
+}
+
+@Composable
+internal fun GlobalSearchStageNPreviewHarness(
+    state: GlobalSearchUiState,
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f,
+    reduceMotion: Boolean = true,
+    uiDesignStyleKey: String = UiDesignStyle.FLUTTER_M3.key,
+    onAction: (GlobalSearchUiAction) -> Unit = {},
+) {
+    CampusPreviewHarness(
+        darkTheme = darkTheme,
+        fontScale = fontScale,
+        reduceMotion = reduceMotion,
+        uiDesignStyleKey = uiDesignStyleKey,
+    ) {
+        GlobalSearchScreen(state = state, onAction = onAction)
+    }
+}
+
+@Composable
+internal fun EntityHistoryDrawerStageNPreviewHarness(
+    drawer: EntityHistoryDrawerUi = GlobalSearchPreviewFixtures.historyDrawer,
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f,
+    reduceMotion: Boolean = true,
+    onAction: (GlobalSearchUiAction) -> Unit = {},
+) {
+    CampusPreviewHarness(
+        darkTheme = darkTheme,
+        fontScale = fontScale,
+        reduceMotion = reduceMotion,
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = XPeachTheme.dialogSurfaceColor,
+        ) {
+            EntityHistoryDrawerContent(drawer = drawer, onAction = onAction)
+        }
+    }
+}
+
+@Composable
+internal fun DeletedHistoryStageNPreviewHarness(
+    history: DeletedSearchHistoryUi = GlobalSearchPreviewFixtures.deletedHistoryState,
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f,
+    reduceMotion: Boolean = true,
+    onAction: (GlobalSearchUiAction) -> Unit = {},
+) {
+    CampusPreviewHarness(
+        darkTheme = darkTheme,
+        fontScale = fontScale,
+        reduceMotion = reduceMotion,
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = XPeachTheme.dialogSurfaceColor,
+        ) {
+            DeletedSearchHistoryContent(history = history, onAction = onAction)
+        }
     }
 }
 
@@ -236,4 +330,40 @@ private fun EntityHistoryDrawerPreview() {
             history = GlobalSearchPreviewFixtures.historyDrawer,
         ),
     )
+}
+
+@Preview(name = "全局搜索 Content 深色", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun GlobalSearchContentDarkPreview() {
+    GlobalSearchStageNPreviewHarness(
+        state = GlobalSearchPreviewFixtures.stateFor(GlobalSearchStatus.CONTENT),
+        darkTheme = true,
+    )
+}
+
+@Preview(name = "全局搜索 Content 200% 字号", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun GlobalSearchContentFont200Preview() {
+    GlobalSearchStageNPreviewHarness(
+        state = GlobalSearchPreviewFixtures.stateFor(GlobalSearchStatus.CONTENT),
+        fontScale = 2.0f,
+    )
+}
+
+@Preview(name = "实体变更历史抽屉 深色", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun EntityHistoryDrawerDarkPreview() {
+    EntityHistoryDrawerStageNPreviewHarness(darkTheme = true)
+}
+
+@Preview(name = "实体变更历史抽屉 200% 字号", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun EntityHistoryDrawerFont200Preview() {
+    EntityHistoryDrawerStageNPreviewHarness(fontScale = 2.0f)
+}
+
+@Preview(name = "最近删除抽屉 深色", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun DeletedHistoryDarkPreview() {
+    DeletedHistoryStageNPreviewHarness(darkTheme = true)
 }

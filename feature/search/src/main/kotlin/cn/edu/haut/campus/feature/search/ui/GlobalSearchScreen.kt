@@ -4,55 +4,70 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.XPeachCard
-import cn.edu.haut.campus.core.designsystem.XPeachEmptyState
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachIconButton
+import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
 import cn.edu.haut.campus.core.designsystem.XPeachSearchField
+import cn.edu.haut.campus.core.designsystem.XPeachSectionHeader
 import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
+import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachTopBar
-import cn.edu.haut.campus.core.designsystem.XPeachWell
-import cn.edu.haut.campus.core.model.EntityType
-import cn.edu.haut.campus.feature.search.state.EntityHistoryDrawerUi
-import cn.edu.haut.campus.feature.search.state.EntityHistoryEntryUi
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
+import cn.edu.haut.campus.core.designsystem.components.CampusStateActions
+import cn.edu.haut.campus.core.designsystem.components.CampusStateBanner
+import cn.edu.haut.campus.core.designsystem.components.CampusStateView
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.model.CapabilityState
+import cn.edu.haut.campus.feature.search.R
 import cn.edu.haut.campus.feature.search.state.GlobalSearchHitUi
 import cn.edu.haut.campus.feature.search.state.GlobalSearchStatus
 import cn.edu.haut.campus.feature.search.state.GlobalSearchUiAction
@@ -60,7 +75,7 @@ import cn.edu.haut.campus.feature.search.state.GlobalSearchUiState
 import cn.edu.haut.campus.feature.search.state.SearchTimeFilter
 import cn.edu.haut.campus.feature.search.state.SearchTypeFilter
 
-/** M3 骨架 UI：先保证 FTS、筛选、定位语义与 journal 时间线可见，不做阶段 N 视觉打磨。 */
+/** 全局搜索与实体变更历史入口页：全面接入 N-01 设计 Token、10 态统一视图、深浅与 200% 字号适配。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlobalSearchScreen(
@@ -70,91 +85,140 @@ fun GlobalSearchScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(XPeachTheme.pageContainerBackground)
+            .semantics { isTraversalGroup = true },
     ) {
         XPeachTopBar(
-            title = "全局搜索",
-            subtitle = "Vault FTS · 本机索引 · 按 Profile 隔离",
-            badgeText = "本地优先",
+            title = stringResource(R.string.search_title),
+            subtitle = stringResource(R.string.search_subtitle),
+            badgeText = stringResource(R.string.search_badge_local_first),
             navigationIcon = {
                 XPeachIconButton(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = stringResource(R.string.search_back_cd),
                     onClick = { onAction(GlobalSearchUiAction.BackClicked) },
+                    modifier = Modifier
+                        .sizeIn(
+                            minWidth = TouchTargetTokens.MinInteractive,
+                            minHeight = TouchTargetTokens.MinInteractive,
+                        )
+                        .testTag("search-back-button"),
                 )
             },
             actions = {
                 if (state.canBrowseDeleted) {
                     XPeachIconButton(
                         icon = Icons.Rounded.History,
-                        contentDescription = "最近删除",
+                        contentDescription = stringResource(R.string.search_deleted_history_cd),
                         onClick = { onAction(GlobalSearchUiAction.ShowDeletedHistory) },
+                        modifier = Modifier
+                            .sizeIn(
+                                minWidth = TouchTargetTokens.MinInteractive,
+                                minHeight = TouchTargetTokens.MinInteractive,
+                            )
+                            .testTag("search-deleted-history-button"),
                     )
                 }
             },
         )
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .navigationBarsPadding()
+                .imePadding(),
+            contentPadding = PaddingValues(
+                horizontal = SpacingTokens.PageHorizontal,
+                vertical = SpacingTokens.SectionGap,
+            ),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap),
         ) {
             item(key = "query") {
                 XPeachSearchField(
                     value = state.query,
                     onValueChange = { onAction(GlobalSearchUiAction.QueryChanged(it)) },
-                    placeholder = "搜索课程、考试、资料、日程：高数 / 离散 / W111",
+                    placeholder = stringResource(R.string.search_query_placeholder),
                     onSearch = { onAction(GlobalSearchUiAction.SearchSubmitted) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            item(key = "filters") { FilterSection(state, onAction) }
+            item(key = "filters") { FilterSection(state = state, onAction = onAction) }
             val notice = state.notice
-            if (state.status != GlobalSearchStatus.STALE && notice != null) {
-                item { XPeachFeedbackBanner(message = notice, tone = XPeachFeedbackTone.INFO) }
+            if (state.status != GlobalSearchStatus.STALE &&
+                state.status != GlobalSearchStatus.OFFLINE &&
+                notice != null
+            ) {
+                item(key = "notice") {
+                    XPeachFeedbackBanner(message = notice, tone = XPeachFeedbackTone.INFO)
+                }
             }
             when {
-                state.status == GlobalSearchStatus.LOADING && state.results.isEmpty() -> item { LoadingBlock() }
-                state.status == GlobalSearchStatus.EMPTY -> item { EmptyBlock(state.query) }
-                state.status == GlobalSearchStatus.ERROR_RETRYABLE -> item {
-                    StateMessageBlock(
-                        title = "搜索暂时失败",
-                        message = state.errorMessage ?: "本机索引暂时不可用，可以重试。",
-                        actionLabel = "重试",
-                        onClick = { onAction(GlobalSearchUiAction.RetryClicked) },
+                state.status == GlobalSearchStatus.LOADING && state.results.isEmpty() -> item(key = "state-loading") {
+                    LoadingBlock()
+                }
+                state.status == GlobalSearchStatus.EMPTY -> item(key = "state-empty") {
+                    EmptyBlock(query = state.query)
+                }
+                state.status == GlobalSearchStatus.ERROR_RETRYABLE -> item(key = "state-error-retryable") {
+                    CampusStateView(
+                        state = CampusViewState.Error(
+                            title = stringResource(R.string.search_error_retryable_title),
+                            description = state.errorMessage
+                                ?: stringResource(R.string.search_error_retryable_desc_default),
+                            retryable = true,
+                            primaryAction = CampusStateActions.retry(
+                                onClick = { onAction(GlobalSearchUiAction.RetryClicked) },
+                            ),
+                        ),
                     )
                 }
-                state.status == GlobalSearchStatus.ERROR_TERMINAL -> item {
-                    StateMessageBlock(
-                        title = "无法执行这次搜索",
-                        message = state.errorMessage ?: "查询或索引状态不可恢复。",
+                state.status == GlobalSearchStatus.ERROR_TERMINAL -> item(key = "state-error-terminal") {
+                    CampusStateView(
+                        state = CampusViewState.Error(
+                            title = stringResource(R.string.search_error_terminal_title),
+                            description = state.errorMessage
+                                ?: stringResource(R.string.search_error_terminal_desc_default),
+                            retryable = false,
+                        ),
                     )
                 }
-                state.status == GlobalSearchStatus.NEEDS_LOGIN -> item {
-                    StateMessageBlock(
-                        title = "需要选择学校身份",
-                        message = state.errorMessage ?: "全局搜索按学校账号与 Profile 隔离；本地数据不会上传。",
+                state.status == GlobalSearchStatus.NEEDS_LOGIN -> item(key = "state-needs-login") {
+                    CampusStateView(
+                        state = CampusViewState.NeedsLogin(
+                            title = stringResource(R.string.search_needs_login_title),
+                            description = state.errorMessage
+                                ?: stringResource(R.string.search_needs_login_desc_default),
+                        ),
                     )
                 }
-                state.status == GlobalSearchStatus.NEEDS_PERMISSION -> item {
-                    StateMessageBlock(
-                        title = "需要本机数据权限",
-                        message = state.errorMessage ?: "没有授权时不会读取课程资料原文或系统文件。",
+                state.status == GlobalSearchStatus.NEEDS_PERMISSION -> item(key = "state-needs-permission") {
+                    CampusStateView(
+                        state = CampusViewState.NeedsPermission(
+                            title = stringResource(R.string.search_needs_permission_title),
+                            description = state.errorMessage
+                                ?: stringResource(R.string.search_needs_permission_desc_default),
+                            permissionSummary = stringResource(R.string.search_needs_permission_summary),
+                        ),
                     )
                 }
-                state.status == GlobalSearchStatus.UNSUPPORTED -> item {
-                    StateMessageBlock(
-                        title = "当前 Vault 不支持搜索",
-                        message = state.errorMessage ?: "FTS 或 journal 尚未装配。",
+                state.status == GlobalSearchStatus.UNSUPPORTED -> item(key = "state-unsupported") {
+                    CampusStateView(
+                        state = CampusViewState.Unsupported(
+                            title = stringResource(R.string.search_unsupported_title),
+                            description = state.errorMessage
+                                ?: stringResource(R.string.search_unsupported_desc_default),
+                            capabilityState = CapabilityState.UNSUPPORTED,
+                        ),
                     )
                 }
-                else -> ResultsSection(state, onAction)
+                else -> resultsSection(state = state, onAction = onAction)
             }
-            item {
+            item(key = "privacy-footer") {
                 Text(
-                    text = "搜索与历史都只读取本机 Vault；索引正文、快照和 journal 均随个人数据擦除链路清除。",
+                    text = stringResource(R.string.search_footer_privacy_note),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 16.dp),
+                    modifier = Modifier.padding(bottom = SpacingTokens.Xl),
                 )
             }
         }
@@ -163,33 +227,24 @@ fun GlobalSearchScreen(
     val history = state.history
     val deletedHistory = state.deletedHistory
     if (history != null) {
-        ModalBottomSheet(onDismissRequest = { onAction(GlobalSearchUiAction.HistoryDismissed) }) {
-            EntityHistoryDrawer(history, onAction)
+        ModalBottomSheet(
+            onDismissRequest = { onAction(GlobalSearchUiAction.HistoryDismissed) },
+            containerColor = XPeachTheme.dialogSurfaceColor,
+        ) {
+            EntityHistoryDrawerContent(drawer = history, onAction = onAction)
         }
     } else if (deletedHistory != null) {
-        ModalBottomSheet(onDismissRequest = { onAction(GlobalSearchUiAction.DismissDeletedHistory) }) {
-            DeletedSearchHistoryContent(deletedHistory, onAction)
+        ModalBottomSheet(
+            onDismissRequest = { onAction(GlobalSearchUiAction.DismissDeletedHistory) },
+            containerColor = XPeachTheme.dialogSurfaceColor,
+        ) {
+            DeletedSearchHistoryContent(history = deletedHistory, onAction = onAction)
         }
     }
 
     val pendingRevert = state.history?.pendingRevert
     if (pendingRevert != null) {
-        AlertDialog(
-            onDismissRequest = { onAction(GlobalSearchUiAction.RevertCancelled(pendingRevert)) },
-            title = { Text("撤销这条变更？") },
-            text = {
-                Text(
-                    "将按 journal 中保存的 before 快照恢复实体，并写入一条新的恢复记录。" +
-                        "这不是删除历史；原变更与新恢复都会继续留档。课程/成绩/考试/日程之外的实体可能因暂无恢复快照而失败。",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { onAction(GlobalSearchUiAction.RevertConfirmed(pendingRevert)) }) { Text("确认撤销") }
-            },
-            dismissButton = {
-                TextButton(onClick = { onAction(GlobalSearchUiAction.RevertCancelled(pendingRevert)) }) { Text("取消") }
-            },
-        )
+        RevertConfirmationDialog(pendingRevert = pendingRevert, onAction = onAction)
     }
 }
 
@@ -199,43 +254,46 @@ private fun FilterSection(
     onAction: (GlobalSearchUiAction) -> Unit,
 ) {
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("筛选", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)) {
+            XPeachSectionHeader(
+                title = stringResource(R.string.search_filter_title),
+                subtitle = stringResource(R.string.search_filter_subtitle),
+            )
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
             ) {
                 SearchTypeFilter.entries.forEach { filter ->
                     XPeachFilterPill(
                         label = filter.label,
                         selected = state.typeFilter == filter,
                         onClick = { onAction(GlobalSearchUiAction.TypeFilterSelected(filter)) },
-                        compact = true,
+                        compact = false,
                     )
                 }
             }
             OutlinedTextField(
                 value = state.termInput,
                 onValueChange = { onAction(GlobalSearchUiAction.TermInputChanged(it)) },
-                label = { Text("学期 ID（可选，例如 2025-2026-1）") },
+                label = { Text(stringResource(R.string.search_filter_term_label)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
             ) {
                 SearchTimeFilter.entries.forEach { filter ->
                     XPeachFilterPill(
                         label = filter.label,
                         selected = state.timeFilter == filter,
                         onClick = { onAction(GlobalSearchUiAction.TimeFilterSelected(filter)) },
-                        compact = true,
+                        compact = false,
                     )
                 }
             }
             Text(
-                "时间筛选按 Vault 文档时间字段匹配；没有该字段的索引行不会被误认为命中。",
+                text = stringResource(R.string.search_filter_time_note),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -243,267 +301,275 @@ private fun FilterSection(
     }
 }
 
-private fun LazyListScope.ResultsSection(
+private fun LazyListScope.resultsSection(
     state: GlobalSearchUiState,
     onAction: (GlobalSearchUiAction) -> Unit,
 ) {
-    if (state.status == GlobalSearchStatus.PARTIAL || state.status == GlobalSearchStatus.STALE) {
-        item {
-            XPeachFeedbackBanner(
-                message = if (state.status == GlobalSearchStatus.PARTIAL) {
-                    state.errorMessage ?: "部分 Vault 能力不可用，搜索结果可能不完整"
-                } else {
-                    state.notice ?: "索引可能不是最新；以实体原文和 journal 为准"
-                },
-                tone = XPeachFeedbackTone.WARNING,
+    when (state.status) {
+        GlobalSearchStatus.PARTIAL -> item(key = "state-banner-partial") {
+            CampusStateBanner(
+                state = CampusViewState.Partial(
+                    title = stringResource(R.string.search_partial_title),
+                    description = state.errorMessage ?: stringResource(R.string.search_partial_desc_default),
+                    provenanceKind = ProvenanceBadgeKind.DERIVED,
+                ),
             )
         }
-    }
-    if (state.results.isEmpty()) {
-        item { if (state.searching) LoadingBlock() else EmptyBlock(state.query) }
-        return
-    }
-    item(key = "result-count") {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "结果 " + state.results.size + " / " + state.totalCount,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+        GlobalSearchStatus.STALE -> item(key = "state-banner-stale") {
+            CampusStateBanner(
+                state = CampusViewState.Stale(
+                    title = stringResource(R.string.search_stale_title),
+                    description = state.notice ?: stringResource(R.string.search_stale_desc_default),
+                ),
             )
-            if (state.searching) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.height(16.dp).width(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("搜索中", style = MaterialTheme.typography.labelSmall)
-                }
+        }
+        GlobalSearchStatus.OFFLINE -> item(key = "state-banner-offline") {
+            val offlineState = CampusViewState.Offline(
+                title = stringResource(R.string.search_offline_title),
+                description = state.notice ?: stringResource(R.string.search_offline_desc_default),
+                hasCachedContent = state.results.isNotEmpty(),
+            )
+            if (state.results.isNotEmpty()) {
+                CampusStateBanner(state = offlineState)
+            } else {
+                CampusStateView(state = offlineState)
             }
         }
+        else -> Unit
     }
-    items(state.results, key = { it.key }) { hit -> SearchHitCard(hit, onAction) }
+
+    if (state.results.isEmpty()) {
+        if (state.status != GlobalSearchStatus.OFFLINE) {
+            item(key = "results-empty") {
+                if (state.searching) LoadingBlock() else EmptyBlock(query = state.query)
+            }
+        }
+        return
+    }
+
+    item(key = "result-count") {
+        ResultCountHeader(
+            shownCount = state.results.size,
+            totalCount = state.totalCount,
+            searching = state.searching,
+        )
+    }
+
+    items(state.results, key = { it.key }) { hit ->
+        SearchHitCard(hit = hit, onAction = onAction)
+    }
+
     if (state.nextOffset != null) {
         item(key = "load-more") {
-            OutlinedButton(
+            CampusOutlinedButton(
+                label = if (state.loadingMore) {
+                    stringResource(R.string.search_loading_more)
+                } else {
+                    stringResource(R.string.search_load_more)
+                },
                 onClick = { onAction(GlobalSearchUiAction.LoadMoreClicked) },
                 enabled = !state.loadingMore,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("search-load-more-button"),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ResultCountHeader(
+    shownCount: Int,
+    totalCount: Int,
+    searching: Boolean,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.search_result_count, shownCount, totalCount),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (searching) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
             ) {
-                Text(if (state.loadingMore) "正在加载…" else "加载更多")
+                CircularProgressIndicator(
+                    progress = { MotionTokens.ReducedMotionStaticLoadingProgress },
+                    modifier = Modifier.size(SizeTokens.IconSm),
+                    strokeWidth = BorderTokens.Medium,
+                    color = XPeachTheme.readablePrimary,
+                )
+                Text(
+                    text = stringResource(R.string.search_searching_inline),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchHitCard(
     hit: GlobalSearchHitUi,
     onAction: (GlobalSearchUiAction) -> Unit,
 ) {
+    val stackActions = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
+    val locateCd = stringResource(R.string.search_hit_locate_action_cd, hit.destination.label, hit.title)
+    val historyLabel = stringResource(R.string.search_hit_history_action)
+    val historyCd = stringResource(R.string.search_hit_history_action_cd, hit.title)
+
     XPeachCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("search-hit-card-${hit.key}"),
         onClick = { onAction(GlobalSearchUiAction.ResultHistoryClicked(hit)) },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = hit.title,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                XPeachStatusBadge(hit.typeLabel)
+        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+            if (stackActions) {
+                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
+                    Text(
+                        text = hit.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    XPeachStatusBadge(
+                        text = hit.typeLabel,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = XPeachTheme.readablePrimary,
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = hit.title,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    XPeachStatusBadge(
+                        text = hit.typeLabel,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = XPeachTheme.readablePrimary,
+                    )
+                }
             }
+
             Text(
                 text = hit.snippet,
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                XPeachStatusBadge(hit.channelLabel, containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                XPeachStatusBadge(hit.locationLabel, containerColor = MaterialTheme.colorScheme.tertiaryContainer)
-            }
-            Text(
-                text = listOfNotNull(
-                    hit.termLabel?.let { "学期 " + it },
-                    hit.timeLabel,
-                    hit.deeplink?.let { "deeplink 已登记" },
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            HorizontalDivider()
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
             ) {
-                TextButton(
-                    onClick = { onAction(GlobalSearchUiAction.ResultLocateClicked(hit)) },
-                    enabled = hit.canNavigate,
-                ) {
-                    Text(hit.destination.label)
-                }
+                XPeachStatusBadge(
+                    text = hit.channelLabel,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                XPeachStatusBadge(
+                    text = hit.locationLabel,
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+            }
+
+            val metaText = listOfNotNull(
+                hit.termLabel?.let { stringResource(R.string.search_hit_term_prefix, it) },
+                hit.timeLabel,
+                hit.deeplink?.let { stringResource(R.string.search_hit_deeplink_registered) },
+            ).joinToString(" · ")
+            if (metaText.isNotBlank()) {
                 Text(
-                    text = hit.navigationHint,
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    text = metaText,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                TextButton(onClick = { onAction(GlobalSearchUiAction.ResultHistoryClicked(hit)) }) {
-                    Text("历史")
-                }
             }
-        }
-    }
-}
 
-@Composable
-private fun EntityHistoryDrawer(
-    drawer: EntityHistoryDrawerUi,
-    onAction: (GlobalSearchUiAction) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 680.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.material3.Icon(
-                imageVector = Icons.Rounded.History,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Column(Modifier.weight(1f)) {
-                Text("实体变更历史", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text(
-                    drawer.hit.typeLabel + " · " + drawer.hit.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Text(
-            "时间线按发生顺序展示谁、何时、创建/修改/删除/撤销恢复了什么；before/after 是本地 CanonicalJson 审计摘录。",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (drawer.hit.ref.type == EntityType.COURSE_MATERIAL_PAGE) {
-            XPeachFeedbackBanner(
-                message = "页级结果只是资料正文索引投影；以下展示父资料实体的 journal 历史。",
-                tone = XPeachFeedbackTone.INFO,
-            )
-        }
-        when {
-            drawer.loading -> Row(
-                modifier = Modifier.fillMaxWidth().padding(18.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CircularProgressIndicator()
-                Spacer(Modifier.width(12.dp))
-                Text("正在读取 journal…")
-            }
-            drawer.errorMessage != null -> XPeachEmptyState(
-                title = "变更历史不可用",
-                subtitle = drawer.errorMessage,
-            )
-            drawer.entries.isEmpty() -> XPeachEmptyState(
-                title = "暂无 journal 记录",
-                subtitle = "该实体还没有可审计变更；后续同步、用户操作、自动化或恢复会出现在这里。",
-            )
-            else -> drawer.entries.forEach { entry ->
-                HistoryEntryCard(entry, drawer.reverting) {
-                    onAction(GlobalSearchUiAction.RevertRequested(entry.changeId, drawer.generation))
-                }
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-    }
-}
+            XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
 
-@Composable
-private fun HistoryEntryCard(
-    entry: EntityHistoryEntryUi,
-    reverting: Boolean,
-    onRevert: () -> Unit,
-) {
-    XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "#" + entry.changeId + " · " + entry.opLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    XPeachStatusBadge(entry.actorLabel)
-                    if (entry.reverted) {
-                        XPeachStatusBadge("已撤销", containerColor = MaterialTheme.colorScheme.tertiaryContainer)
-                    }
-                }
-            }
-            Text(entry.timeLabel + (entry.actorDetail?.let { " · " + it } ?: ""), style = MaterialTheme.typography.bodySmall)
-            Text(
-                "变更路径：" + entry.changedSummary,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            SnapshotExcerpt("before", entry.beforeExcerpt)
-            SnapshotExcerpt("after", entry.afterExcerpt)
-            if (entry.canRevert) {
-                OutlinedButton(
-                    onClick = onRevert,
-                    enabled = !reverting,
+            if (stackActions) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
                 ) {
-                    Text(if (reverting) "正在撤销…" else "撤销此变更")
+                    Text(
+                        text = hit.navigationHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    CampusTonalButton(
+                        label = hit.destination.label,
+                        onClick = { onAction(GlobalSearchUiAction.ResultLocateClicked(hit)) },
+                        enabled = hit.canNavigate,
+                        leadingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = locateCd,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    CampusTextButton(
+                        label = historyLabel,
+                        onClick = { onAction(GlobalSearchUiAction.ResultHistoryClicked(hit)) },
+                        leadingIcon = Icons.Rounded.History,
+                        contentDescription = historyCd,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-            } else if (!entry.reverted) {
-                Text(
-                    "该实体类型暂未注册可恢复快照，骨架 UI 不提供写入按钮。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SnapshotExcerpt(label: String, excerpt: String?) {
-    if (excerpt == null) return
-    XPeachWell(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SelectionContainer {
-                Text(
-                    excerpt,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CampusTonalButton(
+                        label = hit.destination.label,
+                        onClick = { onAction(GlobalSearchUiAction.ResultLocateClicked(hit)) },
+                        enabled = hit.canNavigate,
+                        contentDescription = locateCd,
+                    )
+                    Text(
+                        text = hit.navigationHint,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    CampusTextButton(
+                        label = historyLabel,
+                        onClick = { onAction(GlobalSearchUiAction.ResultHistoryClicked(hit)) },
+                        contentDescription = historyCd,
+                    )
+                }
             }
         }
     }
@@ -511,43 +577,25 @@ private fun SnapshotExcerpt(label: String, excerpt: String?) {
 
 @Composable
 private fun LoadingBlock() {
-    XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircularProgressIndicator()
-            Spacer(Modifier.width(14.dp))
-            Text("正在检索本机 Vault…")
-        }
-    }
-}
-
-@Composable
-private fun EmptyBlock(query: String) {
-    XPeachEmptyState(
-        title = if (query.isBlank()) "输入关键词开始搜索" else "没有命中",
-        subtitle = if (query.isBlank()) {
-            "可搜索课程名、别名、课程/考试编码、教室、资料正文与个人日程。"
-        } else {
-            "试试「高数」「离散」「W111」，或放宽类型、学期与时间筛选。"
-        },
-        icon = Icons.Rounded.Search,
+    CampusStateView(
+        state = CampusViewState.Loading(
+            title = stringResource(R.string.search_loading_title),
+            description = stringResource(R.string.search_loading_desc),
+            progress = MotionTokens.ReducedMotionStaticLoadingProgress,
+        ),
     )
 }
 
 @Composable
-private fun StateMessageBlock(
-    title: String,
-    message: String,
-    actionLabel: String? = null,
-    onClick: (() -> Unit)? = null,
-) {
-    XPeachEmptyState(
-        title = title,
-        subtitle = message,
-        actionLabel = actionLabel,
-        onAction = onClick,
+private fun EmptyBlock(query: String) {
+    CampusStateView(
+        state = CampusViewState.Empty(
+            title = stringResource(
+                if (query.isBlank()) R.string.search_empty_idle_title else R.string.search_empty_no_hit_title,
+            ),
+            description = stringResource(
+                if (query.isBlank()) R.string.search_empty_idle_desc else R.string.search_empty_no_hit_desc,
+            ),
+        ),
     )
 }

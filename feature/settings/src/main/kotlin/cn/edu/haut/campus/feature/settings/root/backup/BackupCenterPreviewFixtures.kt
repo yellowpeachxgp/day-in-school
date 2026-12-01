@@ -1,7 +1,22 @@
 package cn.edu.haut.campus.feature.settings.root.backup
 
+import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
+import cn.edu.haut.campus.core.designsystem.UiDesignStyle
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.vault.BackupConflictResolution
 import cn.edu.haut.campus.core.vault.BackupRowConflict
 import cn.edu.haut.campus.core.vault.BackupRowKey
+import cn.edu.haut.campus.core.vault.RestoreMode
+import cn.edu.haut.campus.core.vault.sync.E2eeSyncConflictResolution
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
 /** W1-04 备份中心完整状态矩阵 fixtures；截图与 UI wiring 共用。 */
@@ -135,4 +150,121 @@ object BackupCenterPreviewFixtures {
         "offline" to offline,
         "unsupported" to unsupported
     )
+
+    // --- 阶段 N 增量夹具（只增不删，全部为合成数据，不含任何真实邮箱/学号/口令） ---
+
+    /** UCR-003 云端暂未启用端到端同步时的独立降级态：本地加密备份依然完整可用。 */
+    val syncCloudUnsupported: BackupCenterUiState = content.copy(
+        sync = E2eeSyncPanelUiState(
+            matrix = SettingsUiMatrix.Unsupported,
+            serviceAvailable = false,
+            enabled = false,
+            lastErrorMessage = "当前云端暂未启用端到端同步",
+        ),
+    )
+
+    /** 导出向导口令/写盘失败示例（中文安全提示，不暴露异常堆栈）。 */
+    val exportWizardError: BackupCenterUiState = content.copy(
+        exportWizard = ExportWizardUiState(
+            visible = true,
+            errorMessage = "导出备份失败，请确认存储空间与口令后重试",
+        ),
+    )
+
+    /** 恢复向导第一步（选择文件与口令）。 */
+    val restoreWizardStepOne: BackupCenterUiState = content.copy(
+        restoreWizard = RestoreWizardUiState(visible = true),
+    )
+
+    /** 恢复向导完成态（单事务提交摘要）。 */
+    val restoreWizardCompleted: BackupCenterUiState = content.copy(
+        restoreWizard = RestoreWizardUiState(
+            visible = true,
+            fileLabel = "fixture-backup.disbackup",
+            resultMessage = "恢复完成：新增 3，更新 1，保留 36，移除 0",
+        ),
+    )
+}
+
+internal object PreviewNoopBackupActions : BackupCenterUiAction {
+    override fun openExportWizard() = Unit
+    override fun closeExportWizard() = Unit
+    override fun exportBackup(target: Uri, passphrase: CharArray) = Unit
+    override fun openRestoreWizard() = Unit
+    override fun closeRestoreWizard() = Unit
+    override fun inspectBackup(source: Uri, passphrase: CharArray) = Unit
+    override fun setRestoreMode(mode: RestoreMode) = Unit
+    override fun setConflictResolution(key: BackupRowKey, resolution: BackupConflictResolution) = Unit
+    override fun restoreBackup() = Unit
+    override fun openSyncConsent() = Unit
+    override fun closeSyncConsent() = Unit
+    override fun enableSyncWithNewKey(deviceLabel: String) = Unit
+    override fun enableSyncWithRecoveryKey(deviceLabel: String, recoveryKey: String) = Unit
+    override fun runSyncNow() = Unit
+    override fun disableSync() = Unit
+    override fun resetSyncStateForRekey() = Unit
+    override fun revokeSyncDevice(deviceId: String) = Unit
+    override fun resolveSyncConflict(conflictId: String, resolution: E2eeSyncConflictResolution) = Unit
+}
+
+@Composable
+internal fun BackupCenterStageNPreviewHarness(
+    state: BackupCenterUiState,
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f,
+    reduceMotion: Boolean = true,
+    uiDesignStyleKey: String = UiDesignStyle.FLUTTER_M3.key,
+    actions: BackupCenterUiAction = PreviewNoopBackupActions,
+) {
+    CampusPreviewHarness(
+        darkTheme = darkTheme,
+        fontScale = fontScale,
+        reduceMotion = reduceMotion,
+        uiDesignStyleKey = uiDesignStyleKey,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.SectionGap),
+        ) {
+            BackupCenterSection(state = state, actions = actions)
+        }
+    }
+}
+
+@Preview(name = "备份中心 Content 浅色", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun BackupCenterContentLightPreview() {
+    BackupCenterStageNPreviewHarness(state = BackupCenterPreviewFixtures.content)
+}
+
+@Preview(name = "备份中心 Content 深色", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun BackupCenterContentDarkPreview() {
+    BackupCenterStageNPreviewHarness(state = BackupCenterPreviewFixtures.content, darkTheme = true)
+}
+
+@Preview(name = "备份中心 Content 200% 字号", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun BackupCenterContentFont200Preview() {
+    BackupCenterStageNPreviewHarness(state = BackupCenterPreviewFixtures.content, fontScale = 2.0f)
+}
+
+@Preview(name = "备份中心 导出向导", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun BackupCenterExportWizardPreview() {
+    BackupCenterStageNPreviewHarness(state = BackupCenterPreviewFixtures.exportWizard)
+}
+
+@Preview(name = "备份中心 恢复预览 深色", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun BackupCenterRestorePreviewDarkPreview() {
+    BackupCenterStageNPreviewHarness(state = BackupCenterPreviewFixtures.restorePreview, darkTheme = true)
+}
+
+@Preview(name = "备份中心 UCR-003 云同步不可用", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun BackupCenterSyncUnsupportedPreview() {
+    BackupCenterStageNPreviewHarness(state = BackupCenterPreviewFixtures.syncCloudUnsupported)
 }
