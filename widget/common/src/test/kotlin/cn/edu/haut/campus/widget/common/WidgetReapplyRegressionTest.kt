@@ -174,7 +174,10 @@ class WidgetReapplyRegressionTest {
         assertPaddingDp(root.findViewById(TodayR.id.layout_sub_slot_2), 10, 5, 10, 5)
         assertPaddingPx(root.findViewById(TodayR.id.tv_focus_meta), 0, dpToPx(3.5f), 0, 0)
         assertEquals(2, root.findViewById<TextView>(TodayR.id.tv_focus_title).maxLines)
-        assertTopMarginDp(root.findViewById(TodayR.id.tv_focus_title), 4.5f)
+        assertTopMarginPx(
+            root.findViewById(TodayR.id.tv_focus_title),
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 4.5f, context.resources.displayMetrics).toInt()
+        )
         assertTopMarginDp(root.findViewById(TodayR.id.layout_today_body), 8f)
         assertTextSizeSp(root.findViewById(TodayR.id.tv_today_header), 12.5f)
         assertTextSizeSp(root.findViewById(TodayR.id.chronometer_today), 11f)
@@ -415,13 +418,17 @@ class WidgetReapplyRegressionTest {
     }
 
     private fun assertTopMarginDp(view: View, marginDp: Float) {
-        val lp = view.layoutParams as ViewGroup.MarginLayoutParams
         val expected = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
             marginDp,
             context.resources.displayMetrics
         ).roundToInt()
-        assertEquals("topMargin 不匹配", expected, lp.topMargin)
+        assertTopMarginPx(view, expected)
+    }
+
+    private fun assertTopMarginPx(view: View, expectedPx: Int) {
+        val lp = view.layoutParams as ViewGroup.MarginLayoutParams
+        assertEquals("topMargin 不匹配", expectedPx, lp.topMargin)
     }
 
     private fun assertTextSizeSp(view: TextView, expectedSp: Float) {

@@ -157,7 +157,7 @@ class WeekAppWidgetProvider : AppWidgetProvider() {
                     if (idx > 0) {
                         views.setViewLayoutMargin(
                             spec.rowContainerId, RemoteViews.MARGIN_TOP,
-                            3.5f, TypedValue.COMPLEX_UNIT_DIP
+                            (3.5f * density).roundToInt().toFloat(), TypedValue.COMPLEX_UNIT_PX
                         )
                     }
                 }

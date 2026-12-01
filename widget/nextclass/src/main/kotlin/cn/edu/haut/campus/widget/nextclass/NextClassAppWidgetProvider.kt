@@ -168,7 +168,7 @@ class NextClassAppWidgetProvider : AppWidgetProvider() {
                 )
                 views.setViewLayoutMargin(
                     R.id.tv_time_range, RemoteViews.MARGIN_TOP,
-                    3.5f, TypedValue.COMPLEX_UNIT_DIP
+                    (3.5f * density).roundToInt().toFloat(), TypedValue.COMPLEX_UNIT_PX
                 )
                 views.setTextViewTextSize(R.id.tv_status_badge, TypedValue.COMPLEX_UNIT_SP, 11f)
                 views.setTextViewTextSize(R.id.chronometer_countdown, TypedValue.COMPLEX_UNIT_SP, 11f)

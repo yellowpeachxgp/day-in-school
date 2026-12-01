@@ -146,7 +146,7 @@ class TimelineAppWidgetProvider : AppWidgetProvider() {
                 )
                 views.setViewLayoutMargin(
                     R.id.tv_tl_footer, RemoteViews.MARGIN_TOP,
-                    6.5f, TypedValue.COMPLEX_UNIT_DIP
+                    (6.5f * density).roundToInt().toFloat(), TypedValue.COMPLEX_UNIT_PX
                 )
                 views.setTextViewTextSize(R.id.tv_tl_title, TypedValue.COMPLEX_UNIT_SP, 13f)
                 views.setTextViewTextSize(R.id.tv_tl_now_indicator, TypedValue.COMPLEX_UNIT_SP, 10.5f)
