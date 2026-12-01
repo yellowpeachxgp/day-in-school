@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ import xml.etree.ElementTree as ET
 
 HOST = "c19-content-pack.invalid"
 ADDRESS = "127.0.0.1"
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 LAUNCHER = "feature/settings/src/test/fixtures/content-packs/cloud-loopback.mjs"
 TEST_CLASS = "cn.edu.haut.campus.feature.settings.contentpack.ContentPackSettingsLoopbackTest"
 TEST_METHOD = "installsWithThePackagedPublisherAndRejectsAnotherValidCloudPublisher"
@@ -23,6 +25,12 @@ TEST_METHOD = "installsWithThePackagedPublisherAndRejectsAnotherValidCloudPublis
 
 class FixtureError(Exception):
     """可显示的夹具错误，正文不含回执值。"""
+
+
+def stop(signum, _frame):
+    for sig in STOP_SIGNALS:
+        signal.signal(sig, signal.SIG_IGN)
+    raise SystemExit(128 + signum)
 
 
 def require(condition, message):
@@ -149,6 +157,11 @@ def execute(root, branch, android, cloud, gate, archive):
     }
     (archive / "pair.json").write_text(json.dumps(pair, indent=2) + "\n")
     (archive / "http-events.txt").touch()
+    # cis-gate 每次重建检出。先扫 secrets，最后一个检出保留 Android 全量原件。
+    if gate != "quick":
+        secrets_code = run_gate(root, bare, branch, android, archive, "secrets")
+        if secrets_code:
+            return secrets_code
 
     with tempfile.TemporaryDirectory(prefix="fixture.", dir=archive) as directory:
         runtime = Path(directory)
@@ -166,12 +179,28 @@ def execute(root, branch, android, cloud, gate, archive):
         events = runtime / "http-events.txt"
         events.touch()
         fixture_env = {"PATH": f"{root / 'node/bin'}:/usr/bin:/bin", "LC_ALL": "C"}
-        with (archive / "supplier.log").open("wb") as log:
-            supplier = subprocess.Popen(
-                [root / "node/bin/node", launcher, source, runtime], env=fixture_env,
-                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-            )
+        supplier = None
+        pending_signal = None
+
+        def defer_stop(signum, _frame):
+            nonlocal pending_signal
+            pending_signal = signum
+
         try:
+            # 先取得进程句柄，再处理中断，避免子进程刚启动就失去清理机会。
+            for sig in STOP_SIGNALS:
+                signal.signal(sig, defer_stop)
+            try:
+                with (archive / "supplier.log").open("wb") as log:
+                    supplier = subprocess.Popen(
+                        [root / "node/bin/node", launcher, source, runtime], env=fixture_env,
+                        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    )
+            finally:
+                for sig in STOP_SIGNALS:
+                    signal.signal(sig, stop)
+            if pending_signal is not None:
+                stop(pending_signal, None)
             verify_tls(wait_for_report(supplier, runtime), runtime, archive, fixture_env)
             env = os.environ.copy()
             env.pop("ORG_GRADLE_PROJECT_cisContentPackPublisherKeysFile", None)
@@ -181,21 +210,27 @@ def execute(root, branch, android, cloud, gate, archive):
                 ORG_GRADLE_PROJECT_cisContentPackTestPublisherKeysFile=str(runtime / "publisher-keys.json"),
             )
             test_code = run_gate(root, bare, branch, android, archive, gate, env=env)
-            build = root / "build/day-in-school" / branch / "feature/settings/build/test-results/testDebugUnitTest"
-            junit = build / f"TEST-{TEST_CLASS}.xml"
+            checkout = Path("build/day-in-school") / branch
+            build = root / checkout
+            junit = build / "feature/settings/build/test-results/testDebugUnitTest" / f"TEST-{TEST_CLASS}.xml"
             if junit.is_file():
                 shutil.copyfile(junit, archive / "c19-junit.xml")
-            secrets_code = 0 if gate == "quick" else run_gate(root, bare, branch, android, archive, "secrets")
             if test_code == 0:
+                checkout_sha = subprocess.check_output(
+                    ["git", "-C", build, "rev-parse", "HEAD"], stderr=subprocess.DEVNULL
+                ).decode().strip()
+                require(checkout_sha == android, "保留的 Android 检出与指定提交不一致")
                 verify_test_result(archive, gate)
-            return test_code or secrets_code
+                (archive / "android-checkout.txt").write_text(f"{android}\n{checkout}\n")
+            return test_code
         finally:
-            supplier.terminate()
-            try:
-                supplier.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                supplier.kill()
-                supplier.wait()
+            if supplier is not None:
+                supplier.terminate()
+                try:
+                    supplier.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    supplier.kill()
+                    supplier.wait()
             shutil.copyfile(events, archive / "http-events.txt")
             print(f"CIS_C19_HTTP_EVENTS={len(events.read_text().splitlines())}", flush=True)
 
@@ -219,7 +254,12 @@ def main():
     print(f"CIS_C19_EVIDENCE=campus://artifacts/{archive.name}/", flush=True)
     code = 1
     try:
+        for sig in STOP_SIGNALS:
+            signal.signal(sig, stop)
         code = execute(root, branch, android, cloud, gate, archive)
+    except SystemExit as interruption:
+        code = interruption.code
+        print(f"CIS_C19_INTERRUPTED_EXIT={code}", flush=True)
     except FixtureError as error:
         print(f"CIS_C19_ERROR={error}", file=sys.stderr, flush=True)
     except (OSError, ValueError, ET.ParseError, subprocess.SubprocessError):
