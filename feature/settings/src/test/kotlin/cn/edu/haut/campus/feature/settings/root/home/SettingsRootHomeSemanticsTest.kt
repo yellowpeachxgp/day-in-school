@@ -40,7 +40,6 @@ import cn.edu.haut.campus.feature.settings.root.home.state.SettingsHomeUiAction
 import cn.edu.haut.campus.feature.settings.root.home.state.SettingsHomeUiState
 import cn.edu.haut.campus.feature.settings.root.home.ui.SettingsHomeSectionContent
 import cn.edu.haut.campus.feature.settings.root.ui.SyncHistoryDialog
-import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -60,7 +59,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = RobolectricDeviceQualifiers.Pixel5)
+@Config(sdk = [36])
 class SettingsRootHomeSemanticsTest {
 
     @get:Rule
@@ -509,8 +508,6 @@ class SettingsRootHomeSemanticsTest {
     @Test
     fun editProfileDialogProvides48dpButtonsAndDispatchesSaveAction() {
         val actions = mutableListOf<SettingsHomeUiAction>()
-        // 弹窗内含 OutlinedTextField，手动推进帧避免 Robolectric 焦点光标闪烁导致 waitForIdle 超时
-        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             CampusPreviewHarness(reduceMotion = true) {
                 Column(
@@ -553,7 +550,6 @@ class SettingsRootHomeSemanticsTest {
                 }
             }
         }
-        composeRule.mainClock.advanceTimeByFrame()
 
         composeRule.onNodeWithTag("settings_home_edit_profile_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_home_edit_profile_cancel")
@@ -563,7 +559,6 @@ class SettingsRootHomeSemanticsTest {
             .assertIsDisplayed()
             .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
             .performClick()
-        composeRule.mainClock.advanceTimeByFrame()
 
         assertEquals(1, actions.size)
         assertTrue(actions.single() is SettingsHomeUiAction.SaveStudentProfile)
