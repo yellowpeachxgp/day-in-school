@@ -1,16 +1,15 @@
 package cn.edu.haut.campus.core.designsystem
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,16 +18,13 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -41,7 +37,6 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,29 +55,42 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.designsystem.tokens.AlphaTokens
+import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
+import cn.edu.haut.campus.core.designsystem.tokens.ColorTokens
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 
 /**
  * 全局语义设计 Token（间距、圆角、边框、动效、透明度与标准尺寸），
- * 为 `:app` 与 `:feature:*` 模块提供统一的视觉尺度。
+ * 全部委托给 `tokens/` 规范集合，保持与既有 `:app` 与 `:feature:*` 引用 100% 兼容。
  */
 object XPeachTokens {
 
     object Spacing {
-        val XXS: Dp = 2.dp
-        val XS: Dp = 4.dp
-        val SM: Dp = 6.dp
-        val MD: Dp = 8.dp
-        val Regular: Dp = 10.dp
-        val LG: Dp = 12.dp
-        val XL: Dp = 16.dp
-        val XXL: Dp = 20.dp
-        val XXXL: Dp = 24.dp
+        val XXS: Dp = SpacingTokens.Xxs
+        val XS: Dp = SpacingTokens.Xs
+        val SM: Dp = SpacingTokens.Sm
+        val MD: Dp = SpacingTokens.Md
+        val Regular: Dp = SpacingTokens.Regular
+        val LG: Dp = SpacingTokens.Lg
+        val XL: Dp = SpacingTokens.Xl
+        val XXL: Dp = SpacingTokens.Xxl
+        val XXXL: Dp = SpacingTokens.Xxxl
         val PageHorizontal: Dp = FlutterM3Tokens.PageHorizontalPadding
         val SectionGap: Dp = FlutterM3Tokens.SectionSpacing
         val CardPadding: Dp = FlutterM3Tokens.CardPadding
@@ -90,46 +98,43 @@ object XPeachTokens {
     }
 
     object Radius {
-        val XS: Dp = 6.dp
-        val SM: Dp = 8.dp
-        val MD: Dp = 10.dp
+        val XS: Dp = RadiusTokens.Xs
+        val SM: Dp = RadiusTokens.Sm
+        val MD: Dp = RadiusTokens.Md
         val Control: Dp = FlutterM3Tokens.ControlCornerRadius
         val Well: Dp = FlutterM3Tokens.WellCornerRadius
         val LiquidWell: Dp = FlutterM3Tokens.LiquidWellCornerRadius
         val Card: Dp = FlutterM3Tokens.CardCornerRadius
         val LiquidCard: Dp = FlutterM3Tokens.LiquidCardCornerRadius
-        val Sheet: Dp = 24.dp
-        val Pill: Dp = 999.dp
+        val Sheet: Dp = RadiusTokens.Sheet
+        val Pill: Dp = RadiusTokens.Pill
     }
 
     object Border {
-        val Hairline: Dp = 0.5.dp
-        val Subtle: Dp = 0.75.dp
-        val SpecularRim: Dp = 0.9.dp
-        val Strong: Dp = 1.dp
-        val AccentRing: Dp = 1.5.dp
+        val Hairline: Dp = BorderTokens.Hairline
+        val Subtle: Dp = BorderTokens.Subtle
+        val SpecularRim: Dp = BorderTokens.SpecularRim
+        val Strong: Dp = BorderTokens.Strong
+        val AccentRing: Dp = BorderTokens.AccentRing
     }
 
     object Motion {
-        const val FastMs: Int = 160
-        const val MediumMs: Int = 220
-        const val SlowMs: Int = 320
-        const val PressScaleCard: Float = 0.985f
-        const val PressScalePill: Float = 0.955f
-        const val PressScaleIcon: Float = 0.92f
+        const val FastMs: Int = MotionTokens.FastMs
+        const val MediumMs: Int = MotionTokens.MediumMs
+        const val SlowMs: Int = MotionTokens.SlowMs
+        const val PressScaleCard: Float = MotionTokens.PressScaleCard
+        const val PressScalePill: Float = MotionTokens.PressScalePill
+        const val PressScaleIcon: Float = MotionTokens.PressScaleIcon
 
-        fun <T> snappySpring() = spring<T>(
-            dampingRatio = 0.72f,
-            stiffness = Spring.StiffnessMediumLow
-        )
+        fun <T> snappySpring() = MotionTokens.snappySpring<T>()
     }
 
     object Alpha {
-        const val SubtleFillLight: Float = 0.08f
-        const val SubtleFillDark: Float = 0.16f
-        const val ContainerSoft: Float = 0.45f
-        const val MutedText: Float = 0.72f
-        const val Disabled: Float = 0.38f
+        const val SubtleFillLight: Float = AlphaTokens.SubtleFillLight
+        const val SubtleFillDark: Float = AlphaTokens.SubtleFillDark
+        const val ContainerSoft: Float = AlphaTokens.ContainerSoft
+        const val MutedText: Float = AlphaTokens.MutedText
+        const val Disabled: Float = AlphaTokens.Disabled
     }
 
     object Size {
@@ -140,68 +145,54 @@ object XPeachTokens {
         val CompactFilterPillMinHeight: Dp = FlutterM3Tokens.CompactFilterPillMinHeight
         val SegmentedControlHeight: Dp = FlutterM3Tokens.SegmentedControlMinHeight
         val BadgeMinHeight: Dp = FlutterM3Tokens.BadgeMinHeight
-        val LeadingIconBox: Dp = 38.dp
-        val LeadingIconGlyph: Dp = 20.dp
+        val LeadingIconBox: Dp = TouchTargetTokens.LeadingIconBox
+        val LeadingIconGlyph: Dp = TouchTargetTokens.IconLg
     }
 }
 
 /**
- * 统一的课程卡片色板（消除 `TimetableScreen` 与 `ImporterScreen` 的重复硬编码）。
+ * 统一的课程卡片色板（委托给 [ColorTokens.CourseSwatchesArgb]）。
  */
 object XPeachCoursePalette {
-    val SwatchesArgb: List<Long> = listOf(
-        0xFF10B981L, // 薄荷晨风
-        0xFF0EA5E9L, // 晴空苏打
-        0xFFF472B6L, // 白桃乌龙
-        0xFF8B5CF6L, // 海盐香芋
-        0xFF22C55EL, // 抹茶奶盖
-        0xFFFB7185L, // 西柚暖阳
-        0xFF0D9488L, // 松石青
-        0xFF2563EBL, // 经典蓝
-        0xFF7C3AEDL, // 学院紫
-        0xFFEA580CL, // 暖阳橙
-        0xFFDB2777L, // 樱花粉
-        0xFF4F46E5L, // 靛青蓝
-    )
+    val SwatchesArgb: List<Long> = ColorTokens.CourseSwatchesArgb
 
     fun colorForIndex(index: Int): Long =
         SwatchesArgb[index.mod(SwatchesArgb.size)]
 }
 
 /**
- * 室外 GIS 矢量底图与室内楼层平面图的语义色彩 Token，
- * 消除 `CampusMapScreen` 与 `BuildingIndoorMapDialog` 中的散落硬编码色值。
+ * 室外 GIS 矢量底图与室内楼层平面图的语义色彩 Token（委托给 [ColorTokens.Map]）。
  */
 object XPeachMapTokens {
     fun canvasBackground(isDark: Boolean): Color =
-        if (isDark) Color(0xFF0F172A) else Color(0xFFEEF4FA)
+        if (isDark) ColorTokens.Map.CanvasBgDark else ColorTokens.Map.CanvasBgLight
 
     fun campusBoundaryFill(isDark: Boolean): Color =
-        if (isDark) Color(0xFF152033) else Color(0xFFF6F9FC)
+        if (isDark) ColorTokens.Map.CampusBoundaryDark else ColorTokens.Map.CampusBoundaryLight
 
     fun greenSpaceFill(isDark: Boolean): Color =
-        if (isDark) Color(0xFF132F25) else Color(0xFFDDF3E4)
+        if (isDark) ColorTokens.Map.GreenSpaceDark else ColorTokens.Map.GreenSpaceLight
 
     fun waterBodyFill(isDark: Boolean): Color =
-        if (isDark) Color(0xFF112E48) else Color(0xFFCFEAFE)
+        if (isDark) ColorTokens.Map.WaterBodyDark else ColorTokens.Map.WaterBodyLight
 
     fun sportsFieldFill(isDark: Boolean): Color =
-        if (isDark) Color(0xFF1E3A2F) else Color(0xFFD1FAE5)
+        if (isDark) ColorTokens.Map.SportsFieldDark else ColorTokens.Map.SportsFieldLight
 
     fun roadCasing(isDark: Boolean): Color =
-        if (isDark) Color(0xFF1E293B) else Color(0xFFD6E0EB)
+        if (isDark) ColorTokens.Map.RoadCasingDark else ColorTokens.Map.RoadCasingLight
 
     fun roadCore(isDark: Boolean): Color =
-        if (isDark) Color(0xFF334155) else Color(0xFFFFFFFF)
+        if (isDark) ColorTokens.Map.RoadCoreDark else ColorTokens.Map.RoadCoreLight
 
     fun buildingShadow(isDark: Boolean): Color =
-        if (isDark) Color(0x66000000) else Color(0x240F172A)
+        if (isDark) ColorTokens.Map.BuildingShadowDark else ColorTokens.Map.BuildingShadowLight
 
     fun indoorFloorPlateFill(isDark: Boolean): Color =
-        if (isDark) Color(0xFF162032) else Color(0xFFF8FAFC)
+        if (isDark) ColorTokens.Map.IndoorFloorPlateDark else ColorTokens.Map.IndoorFloorPlateLight
 
     fun indoorCorridorFill(isDark: Boolean): Color =
-        if (isDark) Color(0xFF1E293B) else Color(0xFFEFF4F9)
+        if (isDark) ColorTokens.Map.IndoorCorridorDark else ColorTokens.Map.IndoorCorridorLight
 }
 
 enum class XPeachFeedbackTone {
@@ -212,7 +203,7 @@ enum class XPeachFeedbackTone {
 }
 
 /**
- * 统一的顶部/内嵌状态反馈横幅，自动兼容 Flutter M3 与 Liquid Glass 液态毛玻璃折射风格。
+ * 统一的顶部/内嵌状态反馈横幅，自动兼容 Flutter M3、Liquid Glass 与减少动画模式。
  */
 @Composable
 fun XPeachFeedbackBanner(
@@ -224,12 +215,21 @@ fun XPeachFeedbackBanner(
     onAction: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
 ) {
+    val reducedMotion = XPeachTheme.reducedMotion
     AnimatedVisibility(
         visible = !message.isNullOrBlank(),
-        enter = expandVertically(tween(XPeachTokens.Motion.MediumMs, easing = FastOutSlowInEasing)) +
-            fadeIn(tween(XPeachTokens.Motion.FastMs)),
-        exit = shrinkVertically(tween(XPeachTokens.Motion.FastMs)) +
-            fadeOut(tween(XPeachTokens.Motion.FastMs)),
+        enter = if (reducedMotion) {
+            EnterTransition.None
+        } else {
+            expandVertically(tween(XPeachTokens.Motion.MediumMs, easing = FastOutSlowInEasing)) +
+                fadeIn(tween(XPeachTokens.Motion.FastMs))
+        },
+        exit = if (reducedMotion) {
+            ExitTransition.None
+        } else {
+            shrinkVertically(tween(XPeachTokens.Motion.FastMs)) +
+                fadeOut(tween(XPeachTokens.Motion.FastMs))
+        },
     ) {
         val text = message.orEmpty()
         val isDark = XPeachTheme.isDark
@@ -290,15 +290,15 @@ fun XPeachFeedbackBanner(
                             .border(XPeachTokens.Border.Subtle, borderColor, shape)
                     }
                 )
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Regular),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
         ) {
             Icon(
                 imageVector = leadingIcon ?: defaultIcon,
                 contentDescription = null,
                 tint = fgColor,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(TouchTargetTokens.IconRegular),
             )
             Text(
                 text = text,
@@ -310,8 +310,8 @@ fun XPeachFeedbackBanner(
             if (!actionLabel.isNullOrBlank() && onAction != null) {
                 TextButton(
                     onClick = onAction,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(28.dp),
+                    contentPadding = PaddingValues(horizontal = SpacingTokens.Md, vertical = SpacingTokens.Xxs),
+                    modifier = Modifier.height(TouchTargetTokens.BannerActionButtonHeight),
                 ) {
                     Text(
                         text = actionLabel,
@@ -324,13 +324,13 @@ fun XPeachFeedbackBanner(
             if (onDismiss != null) {
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(TouchTargetTokens.BannerDismissButtonSize),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "关闭提示",
+                        contentDescription = stringResource(R.string.cis_ds_action_dismiss_banner),
                         tint = fgColor.copy(alpha = 0.8f),
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(TouchTargetTokens.IconSm),
                     )
                 }
             }
@@ -376,23 +376,23 @@ fun XPeachSearchField(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(TouchTargetTokens.IconRegular),
             )
         },
         trailingIcon = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs),
             ) {
                 if (value.isNotEmpty()) {
                     IconButton(
                         onClick = { onValueChange("") },
-                        modifier = Modifier.size(30.dp),
+                        modifier = Modifier.size(TouchTargetTokens.SearchClearButtonSize),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "清空",
-                            modifier = Modifier.size(16.dp),
+                            contentDescription = stringResource(R.string.cis_ds_action_clear_input),
+                            modifier = Modifier.size(TouchTargetTokens.IconMd),
                         )
                     }
                 }
@@ -424,27 +424,35 @@ fun XPeachSwitchRow(
     leadingIcon: ImageVector? = null,
     enabled: Boolean = true,
 ) {
+    val switchStateDesc = stringResource(
+        if (checked) R.string.cis_ds_a11y_switch_on else R.string.cis_ds_a11y_switch_off
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(XPeachTokens.Radius.MD))
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
+            .semantics(mergeDescendants = true) {
+                role = Role.Switch
+                toggleableState = ToggleableState(checked)
+                stateDescription = switchStateDesc
+            }
+            .clickable(enabled = enabled, role = Role.Switch) { onCheckedChange(!checked) }
+            .padding(vertical = SpacingTokens.Xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 12.dp),
+                .padding(end = SpacingTokens.Lg),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Regular),
         ) {
             if (leadingIcon != null) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(TouchTargetTokens.SwitchLeadingIconBox)
+                        .clip(RoundedCornerShape(RadiusTokens.Md))
                         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -452,11 +460,11 @@ fun XPeachSwitchRow(
                         imageVector = leadingIcon,
                         contentDescription = null,
                         tint = XPeachTheme.readablePrimary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(TouchTargetTokens.IconRegular),
                     )
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium,
@@ -493,7 +501,7 @@ fun XPeachSwitchRow(
 }
 
 /**
- * 统一的可点击服务入口行（支持前置圆形/圆角图标、主副标题、状态徽标与右向箭头）。
+ * 统一的可点击服务入口行（支持前置圆角图标、主副标题、状态徽标与右向箭头）。
  */
 @Composable
 fun XPeachActionRow(
@@ -513,22 +521,22 @@ fun XPeachActionRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(XPeachTokens.Radius.MD))
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(vertical = SpacingTokens.Xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 10.dp),
+                .padding(end = SpacingTokens.Regular),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Regular),
         ) {
             if (leadingIcon != null) {
                 Box(
                     modifier = Modifier
                         .size(XPeachTokens.Size.LeadingIconBox)
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(RoundedCornerShape(RadiusTokens.IconBox))
                         .background(leadingAccentColor.copy(alpha = if (XPeachTheme.isDark) 0.18f else 0.12f)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -540,7 +548,7 @@ fun XPeachActionRow(
                     )
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
@@ -562,7 +570,7 @@ fun XPeachActionRow(
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
         ) {
             if (!badgeText.isNullOrBlank()) {
                 XPeachStatusBadge(
@@ -576,7 +584,7 @@ fun XPeachActionRow(
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(TouchTargetTokens.IconRegular),
                 )
             }
         }
@@ -584,7 +592,7 @@ fun XPeachActionRow(
 }
 
 /**
- * 统一的空状态占位组件（支持图标、主标题、引导说明与可选主行动按钮）。
+ * 统一的空状态占位组件（保留兼容签名；新页面优先选用 [cn.edu.haut.campus.core.designsystem.components.CampusStateView]）。
  */
 @Composable
 fun XPeachEmptyState(
@@ -601,14 +609,14 @@ fun XPeachEmptyState(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp, horizontal = 8.dp),
+                .padding(vertical = SpacingTokens.Lg, horizontal = SpacingTokens.Md),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
         ) {
             if (icon != null) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(TouchTargetTokens.EmptyIconContainer)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)),
                     contentAlignment = Alignment.Center,
@@ -617,7 +625,7 @@ fun XPeachEmptyState(
                         imageVector = icon,
                         contentDescription = null,
                         tint = XPeachTheme.readablePrimary,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(TouchTargetTokens.IconXl),
                     )
                 }
             }
@@ -637,11 +645,14 @@ fun XPeachEmptyState(
                 )
             }
             if (!actionLabel.isNullOrBlank() && resolvedAction != null) {
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(SpacingTokens.Xxs))
                 FilledTonalButton(
                     onClick = resolvedAction,
                     shape = RoundedCornerShape(XPeachTokens.Radius.Control),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(
+                        horizontal = SpacingTokens.CompactButtonHorizontal,
+                        vertical = SpacingTokens.CompactButtonVertical
+                    ),
                 ) {
                     Text(
                         text = actionLabel,
@@ -667,11 +678,16 @@ fun XPeachBentoTile(
     accentColor: Color = XPeachTheme.readablePrimary,
     onClick: (() -> Unit)? = null,
 ) {
+    val reducedMotion = XPeachTheme.reducedMotion
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && onClick != null) XPeachTokens.Motion.PressScaleCard else 1f,
-        animationSpec = XPeachTokens.Motion.snappySpring(),
+        targetValue = if (!reducedMotion && isPressed && onClick != null) {
+            XPeachTokens.Motion.PressScaleCard
+        } else {
+            MotionTokens.ScaleRest
+        },
+        animationSpec = MotionTokens.specOrSnap(reducedMotion) { XPeachTokens.Motion.snappySpring() },
         label = "bentoTileScale",
     )
 
@@ -692,11 +708,11 @@ fun XPeachBentoTile(
                     Modifier
                 }
             ),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = SpacingTokens.CardInnerHorizontal, vertical = SpacingTokens.Lg),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -705,7 +721,7 @@ fun XPeachBentoTile(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                     modifier = Modifier.weight(1f),
                 ) {
                     if (icon != null) {
@@ -713,7 +729,7 @@ fun XPeachBentoTile(
                             imageVector = icon,
                             contentDescription = null,
                             tint = accentColor,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(TouchTargetTokens.IconMd),
                         )
                     }
                     Text(

@@ -30,9 +30,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import kotlin.math.abs
 
 /**
@@ -51,7 +56,7 @@ data class CampusMetricPoint(
 fun CampusMetricChart(
     points: List<CampusMetricPoint>,
     modifier: Modifier = Modifier,
-    emptyText: String = "暂无每日趋势数据"
+    emptyText: String = stringResource(R.string.cis_ds_chart_empty_default)
 ) {
     val validPoints = remember(points) {
         points.filter { it.value.isFinite() && it.value >= 0.0 }
@@ -61,7 +66,7 @@ fun CampusMetricChart(
             text = emptyText,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = modifier.padding(vertical = 8.dp)
+            modifier = modifier.padding(vertical = SpacingTokens.Md)
         )
         return
     }
@@ -86,7 +91,7 @@ fun CampusMetricChart(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -102,10 +107,17 @@ fun CampusMetricChart(
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = SpacingTokens.Md)
             )
             Text(
-                text = "均值 ${"%.2f".format(avgVal)} · 峰值 ${"%.2f".format(maxVal)} $unitText",
+                text = stringResource(
+                    R.string.cis_ds_chart_stats_summary,
+                    "%.2f".format(avgVal),
+                    "%.2f".format(maxVal),
+                    unitText
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -113,13 +125,24 @@ fun CampusMetricChart(
             )
         }
 
+        val chartA11yDescription = stringResource(
+            R.string.cis_ds_chart_a11y_summary,
+            validPoints.size,
+            selectedPoint.label,
+            "%.2f".format(selectedPoint.value),
+            unitText,
+            "%.2f".format(avgVal),
+            "%.2f".format(maxVal)
+        )
+
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(148.dp)
+                .height(TouchTargetTokens.MetricChartHeight)
+                .semantics { contentDescription = chartA11yDescription }
                 .pointerInput(validPoints) {
                     detectTapGestures { tapOffset ->
-                        val padH = 6.dp.toPx()
+                        val padH = TouchTargetTokens.MetricChartPadHorizontal.toPx()
                         val usableWidth = (size.width - padH * 2f).coerceAtLeast(1f)
                         val count = validPoints.size
                         val bestIdx = if (count <= 1) {
@@ -134,12 +157,11 @@ fun CampusMetricChart(
                     }
                 }
         ) {
-            val padHorizontal = 6.dp.toPx()
-            val padVertical = 16.dp.toPx()
+            val padHorizontal = TouchTargetTokens.MetricChartPadHorizontal.toPx()
+            val padVertical = TouchTargetTokens.MetricChartPadVertical.toPx()
             val chartW = (size.width - padHorizontal * 2f).coerceAtLeast(1f)
             val chartH = (size.height - padVertical * 2f).coerceAtLeast(1f)
 
-            // 3 条水平参考网格线
             val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
             for (level in 0..2) {
                 val y = padVertical + chartH * (level / 2f)
@@ -147,7 +169,7 @@ fun CampusMetricChart(
                     color = gridColor,
                     start = Offset(0f, y),
                     end = Offset(size.width, y),
-                    strokeWidth = 1.dp.toPx(),
+                    strokeWidth = BorderTokens.Strong.toPx(),
                     pathEffect = dashEffect
                 )
             }
@@ -168,7 +190,6 @@ fun CampusMetricChart(
                 Offset(x, y)
             }
 
-            // 分段绘制折线：遇到 segmentBreakBefore == true 时断开 Path，不画跨缺测日连线
             val path = Path()
             var hasActiveSegment = false
             coordinates.forEachIndexed { idx, offset ->
@@ -185,13 +206,12 @@ fun CampusMetricChart(
                 path = path,
                 color = lineColor,
                 style = Stroke(
-                    width = 2.6.dp.toPx(),
+                    width = BorderTokens.ChartLine.toPx(),
                     cap = StrokeCap.Round,
                     join = StrokeJoin.Round
                 )
             )
 
-            // 绘制每个采样点圆点与当前选中高亮
             coordinates.forEachIndexed { idx, center ->
                 val isSelected = idx == safeSelectedIndex
                 if (isSelected) {
@@ -199,11 +219,15 @@ fun CampusMetricChart(
                         color = highlightColor.copy(alpha = 0.35f),
                         start = Offset(center.x, padVertical),
                         end = Offset(center.x, size.height - padVertical),
-                        strokeWidth = 1.2.dp.toPx(),
+                        strokeWidth = BorderTokens.ChartGuide.toPx(),
                         pathEffect = dashEffect
                     )
                 }
-                val outerRadius = if (isSelected) 5.5.dp.toPx() else 3.8.dp.toPx()
+                val outerRadius = if (isSelected) {
+                    TouchTargetTokens.MetricChartSelectedPointRadius.toPx()
+                } else {
+                    TouchTargetTokens.MetricChartPointRadius.toPx()
+                }
                 drawCircle(
                     color = if (isSelected) highlightColor else lineColor,
                     radius = outerRadius,
@@ -228,12 +252,12 @@ fun CampusMetricChart(
             )
             if (validPoints.any { it.segmentBreakBefore }) {
                 Text(
-                    text = "注：未记录或充值当日折线断开",
+                    text = stringResource(R.string.cis_ds_chart_segment_break_note),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 6.dp)
+                    modifier = Modifier.padding(horizontal = SpacingTokens.Sm)
                 )
             }
             if (validPoints.size > 1) {
