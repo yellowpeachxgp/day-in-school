@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
@@ -164,7 +165,7 @@ class DegreeThemeScaleAndSemanticsTest {
         baseState: DegreeUiState = DegreePreviewFixtures.readyDerived()
     ) {
         val overrideState: CampusViewState = DegreePreviewFixtures.stageNViewStates.getValue(key)
-        captureRoboImage {
+        composeRule.setContent {
             CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
                 DegreeScreen(
                     state = baseState,
@@ -174,6 +175,7 @@ class DegreeThemeScaleAndSemanticsTest {
                 )
             }
         }
+        composeRule.onRoot().captureRoboImage()
     }
 
     private fun captureState(
@@ -181,11 +183,12 @@ class DegreeThemeScaleAndSemanticsTest {
         darkTheme: Boolean,
         fontScale: Float
     ) {
-        captureRoboImage {
+        composeRule.setContent {
             CampusPreviewHarness(darkTheme = darkTheme, fontScale = fontScale, reduceMotion = true) {
                 DegreeScreen(state = state, onAction = {}, onBack = {})
             }
         }
+        composeRule.onRoot().captureRoboImage()
     }
 
     private fun captureBasisDialog(darkTheme: Boolean) {

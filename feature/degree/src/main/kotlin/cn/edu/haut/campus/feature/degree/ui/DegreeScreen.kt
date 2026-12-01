@@ -695,7 +695,8 @@ private fun SummaryCard(
                     ProvenanceBadge(
                         kind = ProvenanceBadgeKind.UNVERIFIED,
                         compact = true,
-                        detailHint = trustDetailHint
+                        detailHint = trustDetailHint,
+                        modifier = Modifier.align(Alignment.CenterVertically)
                     )
                 }
             }

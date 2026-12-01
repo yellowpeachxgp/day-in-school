@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
@@ -198,11 +199,12 @@ class CourseSpaceAndKnowledgeThemeScaleSemanticsTest {
         darkTheme: Boolean = false,
         fontScale: Float = 1f
     ) {
-        captureRoboImage {
+        composeRule.setContent {
             CampusPreviewHarness(darkTheme = darkTheme, fontScale = fontScale, reduceMotion = true) {
                 CourseSpaceScreen(state = state, onAction = {})
             }
         }
+        composeRule.onRoot().captureRoboImage()
     }
 
     private fun captureQa(
@@ -210,10 +212,11 @@ class CourseSpaceAndKnowledgeThemeScaleSemanticsTest {
         darkTheme: Boolean = false,
         fontScale: Float = 1f
     ) {
-        captureRoboImage {
+        composeRule.setContent {
             CampusPreviewHarness(darkTheme = darkTheme, fontScale = fontScale, reduceMotion = true) {
                 KnowledgeQaScreen(state = state, onAction = {}, onBack = {})
             }
         }
+        composeRule.onRoot().captureRoboImage()
     }
 }

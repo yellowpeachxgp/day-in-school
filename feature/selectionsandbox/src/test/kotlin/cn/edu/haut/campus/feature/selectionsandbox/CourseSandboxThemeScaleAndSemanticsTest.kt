@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
@@ -152,10 +153,11 @@ class CourseSandboxThemeScaleAndSemanticsTest {
         darkTheme: Boolean,
         fontScale: Float
     ) {
-        captureRoboImage {
+        composeRule.setContent {
             CampusPreviewHarness(darkTheme = darkTheme, fontScale = fontScale, reduceMotion = true) {
                 CourseSandboxScreen(state = state, onAction = {})
             }
         }
+        composeRule.onRoot().captureRoboImage()
     }
 }
