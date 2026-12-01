@@ -6,7 +6,7 @@
     <string name="cis_grades_badge_privacy_masked">已隐藏</string>
 
     <string name="cis_grades_a11y_toggle_privacy">切换成绩可见性</string>
-    <string name="cis_grades_a11y_export_csv">导出成绩 CSV</string>
+    <string name="cis_grades_a11y_export_csv">导出CSV</string>
     <string name="cis_grades_a11y_sync_grades">同步成绩</string>
     <string name="cis_grades_a11y_term_mismatch_banner">学期不一致提示：%1$s，自然学期 %2$s，点按切换到自然学期</string>
     <string name="cis_grades_a11y_trend_chart">学期学业趋势折线图，共 %1$d 个学期，当前指标 %2$s</string>

@@ -254,7 +254,7 @@ class GradesAccessibilitySemanticsTest {
         }
 
         composeRule.onNodeWithContentDescription("切换成绩可见性").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("导出成绩 CSV").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("导出CSV").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("同步成绩").assertIsDisplayed()
 
         composeRule.onNodeWithTag("grades_toggle_simulator")
