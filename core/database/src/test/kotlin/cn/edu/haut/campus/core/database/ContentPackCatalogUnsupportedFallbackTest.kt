@@ -117,7 +117,7 @@ class ContentPackCatalogUnsupportedFallbackTest {
 
         // 模拟本地 artifact 被篡改：即便云端返回 UNSUPPORTED，仍必须执行摘要与 Ed25519 验签并 fail-closed。
         database.openHelper.writableDatabase.execSQL(
-            "UPDATE installed_content_packs SET artifact = zeroblob(length(artifact)) WHERE pack_id = ?",
+            "UPDATE installed_content_packs SET artifact = zeroblob(length(artifact)) WHERE packId = ?",
             arrayOf(PACK)
         )
         assertFailure(CatalogFailure.INVALID_ARTIFACT) {
