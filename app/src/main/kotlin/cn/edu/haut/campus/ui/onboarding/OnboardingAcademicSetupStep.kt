@@ -27,7 +27,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -192,7 +191,7 @@ fun OnboardingAcademicDataSetupStep(
                 trailingIcon = {
                     IconButton(
                         onClick = { showPassword = !showPassword },
-                        modifier = Modifier.minimumInteractiveComponentSize()
+                        modifier = Modifier.size(TouchTargetTokens.MinInteractive)
                     ) {
                         Icon(
                             imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,

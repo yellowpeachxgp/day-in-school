@@ -420,8 +420,12 @@ class AppShellAndOnboardingSemanticsTest {
             }
         }.use {
             // D1 诚实标注：公开资料学校包展示“未核验”徽章
-            compose.onNodeWithText("未核验").assertIsDisplayed()
-            compose.onNodeWithText("未经校方官方核验", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("未核验")
+                .performScrollTo()
+                .assertIsDisplayed()
+            compose.onNodeWithText("未经校方官方核验", substring = true)
+                .performScrollTo()
+                .assertIsDisplayed()
 
             compose.onNodeWithText("切换学校")
                 .performScrollTo()
