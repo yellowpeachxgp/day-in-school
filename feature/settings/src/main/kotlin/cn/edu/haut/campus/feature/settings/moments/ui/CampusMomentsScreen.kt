@@ -196,11 +196,29 @@ internal fun CampusMomentsScreenContent(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
                 ) {
-                    XPeachSegmentedTabs(
-                        items = listOf("失物招领", "二手教材", "防丢码", "我的"),
-                        selectedIndex = selectedTab,
-                        onSelect = { selectedTab = it }
-                    )
+                    val momentsTabLabels = listOf("失物招领", "二手教材", "防丢码", "我的")
+                    if (isLargeFont) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                        ) {
+                            momentsTabLabels.forEachIndexed { index, label ->
+                                XPeachFilterPill(
+                                    label = label,
+                                    selected = selectedTab == index,
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                    onClick = { selectedTab = index }
+                                )
+                            }
+                        }
+                    } else {
+                        XPeachSegmentedTabs(
+                            items = momentsTabLabels,
+                            selectedIndex = selectedTab,
+                            onSelect = { selectedTab = it }
+                        )
+                    }
 
                     XPeachFeedbackBanner(
                         message = feedbackMessage,
@@ -610,11 +628,29 @@ internal fun CampusMomentsScreenContent(
                         }
 
                         3 -> {
-                            XPeachSegmentedTabs(
-                                items = listOf("发布", "收藏", "通知"),
-                                selectedIndex = mySubTab,
-                                onSelect = { mySubTab = it }
-                            )
+                            val mySubTabs = listOf("发布", "收藏", "通知")
+                            if (isLargeFont) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                                ) {
+                                    mySubTabs.forEachIndexed { index, label ->
+                                        XPeachFilterPill(
+                                            label = label,
+                                            selected = mySubTab == index,
+                                            modifier = Modifier.minimumInteractiveComponentSize(),
+                                            onClick = { mySubTab = index }
+                                        )
+                                    }
+                                }
+                            } else {
+                                XPeachSegmentedTabs(
+                                    items = mySubTabs,
+                                    selectedIndex = mySubTab,
+                                    onSelect = { mySubTab = it }
+                                )
+                            }
 
                             when (mySubTab) {
                                 0 -> {

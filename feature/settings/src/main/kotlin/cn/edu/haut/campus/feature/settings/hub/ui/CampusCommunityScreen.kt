@@ -293,15 +293,33 @@ internal fun CampusCommunityScreenContent(
                         )
                     }
 
-                    XPeachSegmentedTabs(
-                        items = listOf(
-                            "合作社团 (${catalog.clubs.size})",
-                            "竞赛指南 (${catalog.competitions.size})",
-                            "交流与反馈"
-                        ),
-                        selectedIndex = selectedTab,
-                        onSelect = { selectedTab = it }
+                    val communityTabs = listOf(
+                        "合作社团 (${catalog.clubs.size})",
+                        "竞赛指南 (${catalog.competitions.size})",
+                        "交流与反馈"
                     )
+                    if (isLargeFont) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                        ) {
+                            communityTabs.forEachIndexed { index, label ->
+                                XPeachFilterPill(
+                                    label = label,
+                                    selected = selectedTab == index,
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                    onClick = { selectedTab = index }
+                                )
+                            }
+                        }
+                    } else {
+                        XPeachSegmentedTabs(
+                            items = communityTabs,
+                            selectedIndex = selectedTab,
+                            onSelect = { selectedTab = it }
+                        )
+                    }
 
                     XPeachFeedbackBanner(
                         message = feedbackText,

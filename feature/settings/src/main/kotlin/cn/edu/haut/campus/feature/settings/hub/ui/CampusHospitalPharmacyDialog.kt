@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -57,7 +59,9 @@ fun CampusHospitalPharmacyDialog(
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<HospitalMedicineCategory?>(null) }
     var showPolicyRules by remember { mutableStateOf(false) }
-    val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
+    val parentDensity = LocalDensity.current
+    val parentConfiguration = LocalConfiguration.current
+    val isLargeFont = parentDensity.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
 
     val filteredItems = remember(searchQuery, selectedCategory) {
         CampusHospitalPharmacyCatalog.search(
@@ -74,21 +78,30 @@ fun CampusHospitalPharmacyDialog(
     XPeachAlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(
-                text = stringResource(R.string.settings_hub_pharmacy_title),
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() }
-            )
+            CompositionLocalProvider(
+                LocalDensity provides parentDensity,
+                LocalConfiguration provides parentConfiguration
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_hub_pharmacy_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() }
+                )
+            }
         },
         text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)
+            CompositionLocalProvider(
+                LocalDensity provides parentDensity,
+                LocalConfiguration provides parentConfiguration
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)
+                ) {
                 Text(
                     text = stringResource(
                         R.string.settings_hub_pharmacy_subtitle,
@@ -345,12 +358,18 @@ fun CampusHospitalPharmacyDialog(
                     }
                 }
             }
+            }
         },
         confirmButton = {
-            CampusTextButton(
-                label = stringResource(R.string.settings_hub_action_close),
-                onClick = onDismiss
-            )
+            CompositionLocalProvider(
+                LocalDensity provides parentDensity,
+                LocalConfiguration provides parentConfiguration
+            ) {
+                CampusTextButton(
+                    label = stringResource(R.string.settings_hub_action_close),
+                    onClick = onDismiss
+                )
+            }
         }
     )
 }

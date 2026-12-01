@@ -29,12 +29,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -170,7 +172,9 @@ internal fun MomentsPostDetailDialog(
     onDelete: () -> Unit
 ) {
     val context = LocalContext.current
-    val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
+    val parentDensity = LocalDensity.current
+    val parentConfiguration = LocalConfiguration.current
+    val isLargeFont = parentDensity.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     var legacyProofInput by remember { mutableStateOf("") }
     var showLegacyClaimBox by remember { mutableStateOf(false) }
     // A1：composer 状态严格绑定 postId+viewerId，绝不绑定 contactRequests 异步长度；
@@ -191,19 +195,28 @@ internal fun MomentsPostDetailDialog(
     XPeachAlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(
-                text = post.title,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { heading() }
-            )
+            CompositionLocalProvider(
+                LocalDensity provides parentDensity,
+                LocalConfiguration provides parentConfiguration
+            ) {
+                Text(
+                    text = post.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.semantics { heading() }
+                )
+            }
         },
         text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+            CompositionLocalProvider(
+                LocalDensity provides parentDensity,
+                LocalConfiguration provides parentConfiguration
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                ) {
                 Text(
                     text = "${post.campus} · ${post.location} · ${post.category}",
                     style = MaterialTheme.typography.labelMedium,
@@ -551,15 +564,36 @@ internal fun MomentsPostDetailDialog(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 if (!isMine) {
-                    XPeachSegmentedTabs(
-                        items = listOf("私密联系申请", "公开线索留言"),
-                        selectedIndex = if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) 0 else 1,
-                        onSelect = {
-                            composer.selectAudience(
-                                if (it == 0) ContactComposerAudience.PRIVATE_REQUEST else ContactComposerAudience.PUBLIC_COMMENT
-                            )
+                    val audienceLabels = listOf("私密联系申请", "公开线索留言")
+                    val audienceSelected = if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) 0 else 1
+                    val onSelectAudience: (Int) -> Unit = {
+                        composer.selectAudience(
+                            if (it == 0) ContactComposerAudience.PRIVATE_REQUEST else ContactComposerAudience.PUBLIC_COMMENT
+                        )
+                    }
+                    if (isLargeFont) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                        ) {
+                            audienceLabels.forEachIndexed { index, label ->
+                                XPeachFilterPill(
+                                    label = label,
+                                    selected = audienceSelected == index,
+                                    compact = true,
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                    onClick = { onSelectAudience(index) }
+                                )
+                            }
                         }
-                    )
+                    } else {
+                        XPeachSegmentedTabs(
+                            items = audienceLabels,
+                            selectedIndex = audienceSelected,
+                            onSelect = onSelectAudience
+                        )
+                    }
                 }
                 Text(
                     text = if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) {
@@ -813,44 +847,55 @@ internal fun MomentsPostDetailDialog(
                         Text(if (post.isLegacyUnowned) "举报 / 申请管理员结案处理" else "举报不良或虚假信息")
                     }
                 }
+                }
             }
         },
         confirmButton = {
-            CampusPrimaryButton(
-                label = if (composer.effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) "提交私密联系申请" else "发表公开留言",
-                enabled = when (composer.effectiveAudience) {
-                    ContactComposerAudience.PRIVATE_REQUEST ->
-                        composer.privateMessage.trim().isNotEmpty() && composer.privateContact.trim().isNotEmpty()
-                    ContactComposerAudience.PUBLIC_COMMENT ->
-                        composer.publicComment.trim().isNotEmpty()
-                },
-                onClick = {
-                    val payload = composer.captureSubmitPayload()
-                    if (payload.audience == ContactComposerAudience.PRIVATE_REQUEST) {
-                        onSubmitContactRequest(
-                            payload.text,
-                            payload.contact,
-                            payload.clientMessageId
-                        ) { ok ->
-                            if (ok) composer.onSubmitSucceeded(payload) else composer.onSubmitFailed(payload)
-                        }
-                    } else {
-                        onSubmitComment(
-                            payload.text,
-                            payload.contact,
-                            payload.clientMessageId
-                        ) { ok ->
-                            if (ok) composer.onSubmitSucceeded(payload) else composer.onSubmitFailed(payload)
+            CompositionLocalProvider(
+                LocalDensity provides parentDensity,
+                LocalConfiguration provides parentConfiguration
+            ) {
+                CampusPrimaryButton(
+                    label = if (composer.effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) "提交私密联系申请" else "发表公开留言",
+                    enabled = when (composer.effectiveAudience) {
+                        ContactComposerAudience.PRIVATE_REQUEST ->
+                            composer.privateMessage.trim().isNotEmpty() && composer.privateContact.trim().isNotEmpty()
+                        ContactComposerAudience.PUBLIC_COMMENT ->
+                            composer.publicComment.trim().isNotEmpty()
+                    },
+                    onClick = {
+                        val payload = composer.captureSubmitPayload()
+                        if (payload.audience == ContactComposerAudience.PRIVATE_REQUEST) {
+                            onSubmitContactRequest(
+                                payload.text,
+                                payload.contact,
+                                payload.clientMessageId
+                            ) { ok ->
+                                if (ok) composer.onSubmitSucceeded(payload) else composer.onSubmitFailed(payload)
+                            }
+                        } else {
+                            onSubmitComment(
+                                payload.text,
+                                payload.contact,
+                                payload.clientMessageId
+                            ) { ok ->
+                                if (ok) composer.onSubmitSucceeded(payload) else composer.onSubmitFailed(payload)
+                            }
                         }
                     }
-                }
-            )
+                )
+            }
         },
         dismissButton = {
-            CampusTextButton(
-                label = stringResource(R.string.settings_hub_action_close),
-                onClick = onDismiss
-            )
+            CompositionLocalProvider(
+                LocalDensity provides parentDensity,
+                LocalConfiguration provides parentConfiguration
+            ) {
+                CampusTextButton(
+                    label = stringResource(R.string.settings_hub_action_close),
+                    onClick = onDismiss
+                )
+            }
         }
     )
 }
