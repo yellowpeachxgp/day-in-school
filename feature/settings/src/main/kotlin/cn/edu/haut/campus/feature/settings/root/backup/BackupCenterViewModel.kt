@@ -472,7 +472,12 @@ class BackupCenterViewModel(
                     lastErrorMessage = deviceListError?.let(::syncUserSafeMessage),
                     running = false,
                     conflicts = status?.conflicts.orEmpty().map(::toConflictSummary),
-                    devices = devices
+                    devices = devices,
+                    consentDialog = if (unsupported && it.sync.consentDialog.generatedRecoveryKey == null) {
+                        E2eeSyncConsentDialogUiState(visible = false)
+                    } else {
+                        it.sync.consentDialog
+                    }
                 )
             )
         }

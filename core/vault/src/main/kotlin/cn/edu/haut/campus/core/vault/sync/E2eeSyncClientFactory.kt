@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.core.vault.sync
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.CloudIdentityE2eeAccessTokenProviderRegistry
@@ -38,6 +39,7 @@ object E2eeSyncClientFactory {
     }
 
     /** 仅用于跨模块确定性单测注入自定义传输与内存 store，不触盘且不含真实备份行。 */
+    @VisibleForTesting(otherwise = VisibleForTesting.NONE)
     fun createForTesting(
         cloudBaseUrl: String,
         cloudUserIdProvider: suspend () -> String?,

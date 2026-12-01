@@ -8,6 +8,7 @@ import cn.edu.haut.campus.core.vault.sync.E2eeSyncKeyMaterial
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncKeyStore
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncRecoveryKeys
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
+import java.io.IOException
 import java.security.SecureRandom
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -162,6 +163,127 @@ class BackupCenterViewModelTest {
         assertEquals(SettingsUiMatrix.Empty, sync.matrix)
         assertTrue(sync.serviceAvailable)
         assertEquals(null, sync.lastErrorMessage)
+    }
+
+    @Test
+    fun openSyncConsentBeforeInitialRefreshClosesDialogWhenCloudReportsUnsupported() = runTest {
+        val responses = listOf(
+            E2eeSyncHttpResponse(
+                404,
+                """{"ok":false,"code":"NOT_FOUND","request_id":"req-legacy","error":{"code":"NOT_FOUND","message":"Route not found: GET /api/v1/sync/devices"}}"""
+            ),
+            E2eeSyncHttpResponse(
+                501,
+                """{"ok":false,"code":"FEATURE_NOT_ENABLED","request_id":"req-501","error":{"code":"FEATURE_NOT_ENABLED","message":"Feature not enabled"}}"""
+            )
+        )
+        for (response in responses) {
+            val transport = ScriptedSyncTransport { response }
+            val keyStore = RecordingKeyStore()
+            val client = E2eeSyncClientFactory.createForTesting(
+                cloudBaseUrl = "https://cloud.example.test",
+                cloudUserIdProvider = { "cloud-user-a" },
+                tokenProvider = E2eeSyncAccessTokenProvider { _, _ -> "synthetic-token" },
+                transport = transport,
+                keyStore = keyStore
+            )
+            val viewModel = BackupCenterViewModel(
+                appContext = RuntimeEnvironment.getApplication(),
+                backupService = null,
+                syncClient = client,
+                cloudSessionProvider = { true }
+            )
+            // 首次刷新尚未落定前打开同意弹窗
+            viewModel.openSyncConsent()
+            assertTrue(viewModel.uiState.value.sync.consentDialog.visible)
+
+            advanceUntilIdle()
+
+            val sync = viewModel.uiState.value.sync
+            assertEquals(SettingsUiMatrix.Unsupported, sync.matrix)
+            assertFalse(sync.serviceAvailable)
+            assertFalse("刷新确认云端不支持后必须同步收口已打开的同意弹窗", sync.consentDialog.visible)
+            assertEquals("当前云端暂未启用端到端同步", sync.lastErrorMessage)
+            assertEquals(0, transport.consentPostCount)
+            assertEquals(0, keyStore.writeCount)
+        }
+    }
+
+    @Test
+    fun probe401And500AndIOExceptionKeepServiceAvailableAndDoNotMisreportUnsupported() = runTest {
+        data class NegativeCase(
+            val name: String,
+            val responder: (Pair<String, String>) -> E2eeSyncHttpResponse,
+            val expectedStatus: SettingsUiMatrix.Status,
+            val expectRetryable: Boolean
+        )
+
+        val cases = listOf(
+            NegativeCase(
+                name = "401",
+                responder = {
+                    E2eeSyncHttpResponse(
+                        401,
+                        """{"ok":false,"code":"UNAUTHORIZED","error":{"code":"UNAUTHORIZED","message":"Token expired"}}"""
+                    )
+                },
+                expectedStatus = SettingsUiMatrix.Status.NEEDS_LOGIN,
+                expectRetryable = false
+            ),
+            NegativeCase(
+                name = "500",
+                responder = {
+                    E2eeSyncHttpResponse(
+                        500,
+                        """{"ok":false,"code":"INTERNAL_ERROR","error":{"code":"INTERNAL_ERROR","message":"Internal server error"}}"""
+                    )
+                },
+                expectedStatus = SettingsUiMatrix.Status.ERROR,
+                expectRetryable = true
+            ),
+            NegativeCase(
+                name = "IOException",
+                responder = { throw IOException("connect timed out") },
+                expectedStatus = SettingsUiMatrix.Status.OFFLINE,
+                expectRetryable = false
+            )
+        )
+
+        for (case in cases) {
+            val transport = ScriptedSyncTransport(case.responder)
+            val keyStore = RecordingKeyStore()
+            val client = E2eeSyncClientFactory.createForTesting(
+                cloudBaseUrl = "https://cloud.example.test",
+                cloudUserIdProvider = { "cloud-user-a" },
+                tokenProvider = E2eeSyncAccessTokenProvider { _, _ -> "synthetic-token" },
+                transport = transport,
+                keyStore = keyStore
+            )
+            val viewModel = BackupCenterViewModel(
+                appContext = RuntimeEnvironment.getApplication(),
+                backupService = null,
+                syncClient = client,
+                cloudSessionProvider = { true }
+            )
+            advanceUntilIdle()
+
+            val refreshed = viewModel.uiState.value.sync
+            assertEquals("刷新遇 ${case.name} 必须落入 ${case.expectedStatus}", case.expectedStatus, refreshed.matrix.status)
+            assertEquals("刷新遇 ${case.name} 的 retryable 必须准确", case.expectRetryable, refreshed.matrix.retryable)
+            assertTrue("刷新遇 ${case.name} 不得置 serviceAvailable=false", refreshed.serviceAvailable)
+            assertEquals(0, transport.consentPostCount)
+            assertEquals(0, keyStore.writeCount)
+
+            viewModel.enableSyncWithNewKey("测试设备")
+            advanceUntilIdle()
+
+            val afterEnable = viewModel.uiState.value.sync
+            assertEquals("启用探活遇 ${case.name} 必须落入 ${case.expectedStatus}", case.expectedStatus, afterEnable.matrix.status)
+            assertEquals("启用探活遇 ${case.name} 的 retryable 必须准确", case.expectRetryable, afterEnable.matrix.retryable)
+            assertTrue("启用探活遇 ${case.name} 不得误判为 Unsupported 或禁用服务", afterEnable.serviceAvailable)
+            assertEquals(0, transport.consentPostCount)
+            assertEquals(0, keyStore.writeCount)
+        }
     }
 
     private fun sampleRecoveryKey(): String {

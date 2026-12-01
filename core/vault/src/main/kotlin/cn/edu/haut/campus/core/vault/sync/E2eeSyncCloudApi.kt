@@ -218,11 +218,11 @@ class HttpE2eeSyncApi(
         if (response.status !in 200..299 || !root.optBoolean("ok", false)) {
             val error = root.optJSONObject("error")
             val detail = error?.opt("detail")?.toString()
-            val errorCode = error?.optString("code")?.ifBlank { null }
-                ?: root.optString("code").ifBlank { null }
+            val errorCode = error?.optNullableString("code")
+                ?: root.optNullableString("code")
                 ?: ("HTTP_" + response.status)
-            val errorMessage = error?.optString("message")?.ifBlank { null }
-                ?: root.optString("message").ifBlank { null }
+            val errorMessage = error?.optNullableString("message")
+                ?: root.optNullableString("message")
                 ?: "云端同步请求失败"
             throw E2eeSyncApiException(
                 httpStatus = response.status,

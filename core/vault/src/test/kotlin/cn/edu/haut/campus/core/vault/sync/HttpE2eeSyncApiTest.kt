@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.vault.sync
 
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -116,6 +117,10 @@ class HttpE2eeSyncApiTest {
                 """{"ok":false,"code":"NOT_FOUND","message":"Route not found: GET /api/v1/sync/devices"}"""
             ),
             E2eeSyncHttpResponse(
+                404,
+                """{"ok":false,"code":"NOT_FOUND","message":"Route not found: GET /api/v1/sync/devices","error":{"code":null,"message":null}}"""
+            ),
+            E2eeSyncHttpResponse(
                 501,
                 """{"ok":false,"code":"FEATURE_NOT_ENABLED","request_id":"req-501","error":{"code":"FEATURE_NOT_ENABLED","message":"Feature not enabled"}}"""
             ),
@@ -165,6 +170,70 @@ class HttpE2eeSyncApiTest {
             } catch (error: E2eeSyncApiException) {
                 assertFalse("业务级/空体 404 不得误判为 isFeatureUnsupported ($response)", error.isFeatureUnsupported)
             }
+        }
+    }
+
+    @Test
+    fun probe401And500AndIOExceptionAreNotMisclassifiedAsFeatureUnsupported() = runBlocking {
+        val unauthorizedApi = HttpE2eeSyncApi(
+            cloudBaseUrl = "https://cloud.example.test",
+            tokenProvider = E2eeSyncAccessTokenProvider { _, _ -> "test-access-token" },
+            syncDeviceIdProvider = { null },
+            transport = object : E2eeSyncHttpTransport {
+                override suspend fun request(method: String, url: String, body: String?, headers: Map<String, String>) =
+                    E2eeSyncHttpResponse(
+                        401,
+                        """{"ok":false,"code":"UNAUTHORIZED","error":{"code":"UNAUTHORIZED","message":"Token expired"}}"""
+                    )
+            }
+        )
+        try {
+            unauthorizedApi.listDevices()
+            fail("401 必须抛出 E2eeSyncApiException")
+        } catch (error: E2eeSyncApiException) {
+            assertEquals(401, error.httpStatus)
+            assertEquals("UNAUTHORIZED", error.errorCode)
+            assertFalse("401 不得误判为 isFeatureUnsupported", error.isFeatureUnsupported)
+            assertFalse("401 不得标记为 uncertainOutcome", error.uncertainOutcome)
+        }
+
+        val serverErrorApi = HttpE2eeSyncApi(
+            cloudBaseUrl = "https://cloud.example.test",
+            tokenProvider = E2eeSyncAccessTokenProvider { _, _ -> "test-access-token" },
+            syncDeviceIdProvider = { null },
+            transport = object : E2eeSyncHttpTransport {
+                override suspend fun request(method: String, url: String, body: String?, headers: Map<String, String>) =
+                    E2eeSyncHttpResponse(
+                        500,
+                        """{"ok":false,"code":"INTERNAL_ERROR","error":{"code":"INTERNAL_ERROR","message":"Database temporarily unavailable"}}"""
+                    )
+            }
+        )
+        try {
+            serverErrorApi.listDevices()
+            fail("500 必须抛出 E2eeSyncApiException")
+        } catch (error: E2eeSyncApiException) {
+            assertEquals(500, error.httpStatus)
+            assertEquals("INTERNAL_ERROR", error.errorCode)
+            assertFalse("500 不得误判为 isFeatureUnsupported", error.isFeatureUnsupported)
+            assertTrue("500 必须保持 uncertainOutcome=true", error.uncertainOutcome)
+        }
+
+        val networkErrorApi = HttpE2eeSyncApi(
+            cloudBaseUrl = "https://cloud.example.test",
+            tokenProvider = E2eeSyncAccessTokenProvider { _, _ -> "test-access-token" },
+            syncDeviceIdProvider = { null },
+            transport = object : E2eeSyncHttpTransport {
+                override suspend fun request(method: String, url: String, body: String?, headers: Map<String, String>): E2eeSyncHttpResponse {
+                    throw IOException("connect timed out")
+                }
+            }
+        )
+        try {
+            networkErrorApi.listDevices()
+            fail("IOException 必须直接透传")
+        } catch (error: IOException) {
+            assertEquals("connect timed out", error.message)
         }
     }
 
