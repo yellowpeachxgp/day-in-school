@@ -224,7 +224,7 @@ class TodayViewModelDurableWriteTest {
     }
 
     @Test
-    fun legacyRestoreReviewSurvivesImmediateViewModelClearAndIsProfileIsolated() = runBlocking {
+    fun legacyRestoreReviewSurvivesImmediateViewModelClearAndIsProfileIsolated(): Unit = runBlocking {
         val fixture = DurableWriteViewModelFixture.create(
             RuntimeEnvironment.getApplication(),
             "prof_today_legacy_review_" + System.nanoTime()
