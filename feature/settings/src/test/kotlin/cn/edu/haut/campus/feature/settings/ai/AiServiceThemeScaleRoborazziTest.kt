@@ -1,5 +1,10 @@
 package cn.edu.haut.campus.feature.settings.ai
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -10,9 +15,11 @@ import cn.edu.haut.campus.core.ai.AiSendPreview
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.designsystem.theme.PresetThemePalette
 import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.feature.settings.ai.preview.AiServicePreviewFixtures
 import cn.edu.haut.campus.feature.settings.ai.state.AiServiceUiAction
 import cn.edu.haut.campus.feature.settings.ai.state.AiServiceUiState
+import cn.edu.haut.campus.feature.settings.ai.ui.AiConfigurationDialogCard
 import cn.edu.haut.campus.feature.settings.ai.ui.AiServiceScreenContent
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -103,7 +110,7 @@ class AiServiceThemeScaleRoborazziTest {
     // --- 3. 非法 HTTP 拦截弹窗（浅 / 深 / 200%） ---
 
     @Test
-    fun aiHttpBlockedEditor_light() = captureDialog(
+    fun aiHttpBlockedEditor_light() = captureEditorCard(
         state = AiServicePreviewFixtures.editorHttpBlocked,
         darkTheme = false,
         fontScale = 1f
@@ -112,7 +119,7 @@ class AiServiceThemeScaleRoborazziTest {
     }
 
     @Test
-    fun aiHttpBlockedEditor_dark() = captureDialog(
+    fun aiHttpBlockedEditor_dark() = captureEditorCard(
         state = AiServicePreviewFixtures.editorHttpBlocked,
         darkTheme = true,
         fontScale = 1f
@@ -122,7 +129,7 @@ class AiServiceThemeScaleRoborazziTest {
 
     @Test
     @Config(sdk = [36], qualifiers = FONT_200_QUALIFIERS)
-    fun aiHttpBlockedEditor_font200() = captureDialog(
+    fun aiHttpBlockedEditor_font200() = captureEditorCard(
         state = AiServicePreviewFixtures.editorHttpBlocked,
         darkTheme = false,
         fontScale = 2f
@@ -182,6 +189,39 @@ class AiServiceThemeScaleRoborazziTest {
                     onBack = {},
                     actions = NoOpAiActions
                 )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(160L)
+        composeRule.mainClock.advanceTimeByFrame()
+        verify()
+        composeRule.onRoot().captureRoboImage()
+    }
+
+    private fun captureEditorCard(
+        state: AiServiceUiState,
+        darkTheme: Boolean,
+        fontScale: Float,
+        verify: () -> Unit
+    ) {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            CampusPreviewHarness(
+                darkTheme = darkTheme,
+                fontScale = fontScale,
+                reduceMotion = true
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(SpacingTokens.Xl),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AiConfigurationDialogCard(
+                        state = state,
+                        actions = NoOpAiActions
+                    )
+                }
             }
         }
         composeRule.mainClock.advanceTimeByFrame()
