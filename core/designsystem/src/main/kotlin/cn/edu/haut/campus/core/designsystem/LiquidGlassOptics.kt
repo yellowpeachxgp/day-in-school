@@ -60,9 +60,22 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
+import cn.edu.haut.campus.core.designsystem.tokens.ColorTokens
+import cn.edu.haut.campus.core.designsystem.tokens.ElevationTokens
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
@@ -290,7 +303,7 @@ object LiquidGlassOptics {
         val h = 640
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        val baseBg = if (isDark) Color(0xFF0A101C) else Color(0xFFEEF5FC)
+        val baseBg = if (isDark) ColorTokens.LiquidAmbientBaseDark else ColorTokens.LiquidAmbientBaseLight
         canvas.drawColor(baseBg.toArgb())
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -698,10 +711,10 @@ fun Modifier.liquidGlassEffect(
                     rawAlpha
                 }
                 val calibratedBase = if (isDark) {
-                    val darkFloor = if (nested) Color(0xFF1D273A) else Color(0xFF151E2E)
+                    val darkFloor = if (nested) ColorTokens.LiquidGlassDarkNestedFloor else ColorTokens.LiquidGlassDarkFloor
                     lerp(baseColor.copy(alpha = 1f), darkFloor, if (nested) 0.22f else 0.30f)
                 } else {
-                    val lightLift = Color(0xFFFCFEFF)
+                    val lightLift = ColorTokens.LiquidGlassLightLift
                     lerp(baseColor.copy(alpha = 1f), lightLift, if (material == LiquidGlassMaterial.REGULAR) 0.45f else 0.32f)
                 }
                 val cleanTint = accentTint?.takeIf { it != Color.Transparent && it != Color.Unspecified }
@@ -761,7 +774,7 @@ fun Modifier.liquidGlassEffect(
                 }
 
                 // Fast 120fps hardware Canvas meniscus lens for nested controls & API 31-32 fallback
-                val bezelDepthPx = min(16.dp.toPx(), h * 0.45f).coerceAtLeast(1f)
+                val bezelDepthPx = min(TouchTargetTokens.LiquidBezelMaxDepth.toPx(), h * 0.45f).coerceAtLeast(1f)
                 val topSpecAlpha = if (isDark) 0.68f else 0.92f
                 val botSpecAlpha = if (isDark) 0.46f else 0.72f
                 val sideShadeAlpha = if (isDark) 0.30f else 0.18f
@@ -792,7 +805,7 @@ fun Modifier.liquidGlassEffect(
                     endY = h
                 )
                 val cr = CornerRadius(rPx, rPx)
-                val strokeWidth = 1.dp.toPx()
+                val strokeWidth = BorderTokens.Strong.toPx()
 
                 onDrawBehind {
                     drawRoundRect(brush = bodyBrush, cornerRadius = cr)
@@ -838,55 +851,74 @@ fun LiquidGlassSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    interactive: Boolean = true
 ) {
     val isDark = XPeachTheme.isDark
+    val reducedMotion = XPeachTheme.reducedMotion
+    val switchStateDesc = stringResource(
+        if (checked) R.string.cis_ds_a11y_switch_on else R.string.cis_ds_a11y_switch_off
+    )
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val thumbTravelDp by animateDpAsState(
-        targetValue = if (checked) 20.dp else 0.dp,
-        animationSpec = LiquidGlassSpringPreset.SWITCH.toSpringSpec(),
+        targetValue = if (checked) TouchTargetTokens.LiquidSwitchTravel else SpacingTokens.None,
+        animationSpec = MotionTokens.specOrSnap(reducedMotion) {
+            LiquidGlassSpringPreset.SWITCH.toSpringSpec()
+        },
         label = "lgSwitchTravel"
     )
     val pressProgress by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 1f else 0f,
-        animationSpec = tween(durationMillis = 180),
+        targetValue = if (!reducedMotion && interactive && isPressed && enabled) 1f else 0f,
+        animationSpec = MotionTokens.tweenOrSnap(MotionTokens.ToggleMs, reducedMotion),
         label = "lgSwitchPressProgress"
     )
     val trackColor by animateColorAsState(
         targetValue = if (checked) {
             XPeachTheme.readablePrimary.copy(alpha = if (enabled) 0.90f else 0.45f)
         } else {
-            Color(0xFF788296).copy(alpha = if (isDark) 0.42f else 0.32f)
+            ColorTokens.LiquidSwitchTrackOff.copy(alpha = if (isDark) 0.42f else 0.32f)
         },
-        animationSpec = tween(durationMillis = 200),
+        animationSpec = MotionTokens.tweenOrSnap(MotionTokens.TrackMs, reducedMotion),
         label = "lgSwitchTrackColor"
     )
 
-    val swellX = 6.dp * pressProgress
-    val swellY = 4.dp * pressProgress
-    val thumbW = 32.dp + swellX
-    val thumbH = 22.dp + swellY
+    val swellX = TouchTargetTokens.LiquidSwitchSwellX * pressProgress
+    val swellY = TouchTargetTokens.LiquidSwitchSwellY * pressProgress
+    val thumbW = TouchTargetTokens.LiquidSwitchThumbWidth + swellX
+    val thumbH = TouchTargetTokens.LiquidSwitchThumbHeight + swellY
 
     Box(
         modifier = modifier
-            .width(56.dp)
-            .height(26.dp)
+            .width(TouchTargetTokens.LiquidSwitchWidth)
+            .height(TouchTargetTokens.LiquidSwitchHeight)
             .clip(CircleShape)
             .background(trackColor)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-                role = Role.Switch,
-                onClick = { onCheckedChange(!checked) }
+            .then(
+                if (interactive) {
+                    Modifier
+                        .semantics {
+                            role = Role.Switch
+                            toggleableState = ToggleableState(checked)
+                            stateDescription = switchStateDesc
+                        }
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            enabled = enabled,
+                            role = Role.Switch,
+                            onClick = { onCheckedChange(!checked) }
+                        )
+                } else {
+                    Modifier
+                }
             )
-            .padding(2.dp),
+            .padding(SpacingTokens.Xxs),
         contentAlignment = Alignment.CenterStart
     ) {
         val thumbBaseColor = if (isDark) {
-            Color(0xFFF8FAFC).copy(alpha = (0.90f - 0.35f * pressProgress).coerceIn(0.48f, 0.94f))
+            ColorTokens.LiquidSwitchThumbDark.copy(alpha = (0.90f - 0.35f * pressProgress).coerceIn(0.48f, 0.94f))
         } else {
             Color.White.copy(alpha = (0.92f - 0.38f * pressProgress).coerceIn(0.48f, 0.96f))
         }
@@ -895,7 +927,7 @@ fun LiquidGlassSwitch(
                 .offset(x = thumbTravelDp - (swellX * 0.5f))
                 .size(width = thumbW, height = thumbH)
                 .shadow(
-                    elevation = 2.dp,
+                    elevation = ElevationTokens.SwitchThumb,
                     shape = CircleShape,
                     clip = false
                 )
@@ -903,7 +935,7 @@ fun LiquidGlassSwitch(
                 .liquidGlassEffect(
                     enabled = true,
                     isDark = isDark,
-                    cornerRadius = 999.dp,
+                    cornerRadius = RadiusTokens.Pill,
                     baseColor = thumbBaseColor,
                     material = LiquidGlassMaterial.CLEAR,
                     accentTint = if (checked) XPeachTheme.readablePrimary else null,
