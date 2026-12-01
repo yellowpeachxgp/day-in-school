@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,11 +107,12 @@ fun FacilityRadarScreen(
         FacilityRadarStatus.OFFLINE,
     )
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(XPeachTheme.pageContainerBackground),
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(XPeachTheme.pageContainerBackground),
+        ) {
         XPeachTopBar(
             title = stringResource(R.string.cis_facilityradar_title),
             subtitle = stringResource(R.string.cis_facilityradar_subtitle),
@@ -187,8 +189,9 @@ fun FacilityRadarScreen(
             TimerSection(state, onAction)
             Spacer(modifier = Modifier.height(SpacingTokens.SectionLg))
         }
+        }
+        state.timerDraft?.let { TimerEditor(it, state.working, onAction) }
     }
-    state.timerDraft?.let { TimerEditor(it, state.working, onAction) }
 }
 
 @Composable
@@ -956,59 +959,82 @@ private fun MetricStatusCard(
     }
 }
 
+internal data class FacilityTimerDialogSlots(
+    val onDismissRequest: () -> Unit,
+    val title: @Composable () -> Unit,
+    val text: @Composable () -> Unit,
+    val confirmButton: @Composable () -> Unit,
+    val dismissButton: @Composable () -> Unit,
+)
+
+/** 计时弹窗宿主：生产默认走 [XPeachAlertDialog]，仅测试可在同窗口内联挂载以避开 Robolectric 原生 Dialog 空闲挂起。 */
+internal val LocalFacilityTimerDialogHost = staticCompositionLocalOf<@Composable (FacilityTimerDialogSlots) -> Unit> {
+    { slots ->
+        XPeachAlertDialog(
+            onDismissRequest = slots.onDismissRequest,
+            title = slots.title,
+            text = slots.text,
+            confirmButton = slots.confirmButton,
+            dismissButton = slots.dismissButton,
+        )
+    }
+}
+
 @Composable
 private fun TimerEditor(draft: FacilityTimerDraft, working: Boolean, onAction: (FacilityRadarUiAction) -> Unit) {
-    XPeachAlertDialog(
-        onDismissRequest = { if (!working) onAction(FacilityRadarUiAction.DismissTimerEditor) },
-        title = {
-            Text(
-                text = stringResource(
-                    if (draft.timerId == null) R.string.cis_facilityradar_timer_create_title
-                    else R.string.cis_facilityradar_timer_edit_title,
-                ),
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+    LocalFacilityTimerDialogHost.current(
+        FacilityTimerDialogSlots(
+            onDismissRequest = { if (!working) onAction(FacilityRadarUiAction.DismissTimerEditor) },
+            title = {
                 Text(
-                    text = draft.facilityName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    text = stringResource(
+                        if (draft.timerId == null) R.string.cis_facilityradar_timer_create_title
+                        else R.string.cis_facilityradar_timer_edit_title,
+                    ),
                 )
-                Text(
-                    text = stringResource(R.string.cis_facilityradar_timer_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+                    Text(
+                        text = draft.facilityName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stringResource(R.string.cis_facilityradar_timer_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = draft.minutes,
+                        onValueChange = { onAction(FacilityRadarUiAction.TimerMinutesChanged(it)) },
+                        label = { Text(stringResource(R.string.cis_facilityradar_timer_minutes_label)) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("facility-timer-minutes"),
+                        supportingText = { Text(stringResource(R.string.cis_facilityradar_timer_minutes_support)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        enabled = !working,
+                        isError = draft.duration == null,
+                    )
+                }
+            },
+            confirmButton = {
+                CampusTextButton(
+                    label = stringResource(R.string.cis_facilityradar_action_save_timer),
+                    onClick = { onAction(FacilityRadarUiAction.SaveTimerClicked) },
+                    enabled = draft.duration != null && !working,
                 )
-                OutlinedTextField(
-                    value = draft.minutes,
-                    onValueChange = { onAction(FacilityRadarUiAction.TimerMinutesChanged(it)) },
-                    label = { Text(stringResource(R.string.cis_facilityradar_timer_minutes_label)) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("facility-timer-minutes"),
-                    supportingText = { Text(stringResource(R.string.cis_facilityradar_timer_minutes_support)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
+            },
+            dismissButton = {
+                CampusTextButton(
+                    label = stringResource(R.string.cis_facilityradar_action_back),
                     enabled = !working,
-                    isError = draft.duration == null,
+                    onClick = { onAction(FacilityRadarUiAction.DismissTimerEditor) },
                 )
-            }
-        },
-        confirmButton = {
-            CampusTextButton(
-                label = stringResource(R.string.cis_facilityradar_action_save_timer),
-                onClick = { onAction(FacilityRadarUiAction.SaveTimerClicked) },
-                enabled = draft.duration != null && !working,
-            )
-        },
-        dismissButton = {
-            CampusTextButton(
-                label = stringResource(R.string.cis_facilityradar_action_back),
-                enabled = !working,
-                onClick = { onAction(FacilityRadarUiAction.DismissTimerEditor) },
-            )
-        },
+            },
+        ),
     )
 }
 
