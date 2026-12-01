@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 页面标题与导航 -->
+    <string name="importer_title">同步与导入</string>
+    <string name="importer_back">返回</string>
+
+    <!-- 3 个导入方式标签页 -->
+    <string name="importer_tab_account_login">账号登录</string>
+    <string name="importer_tab_web_login">网页登录</string>
+    <string name="importer_tab_file_import">文件导入</string>
+    <string name="importer_scope_summary">课表 · 考试 · 成绩</string>
+
+    <!-- ProvenanceBadge 短标（<=4汉字）与来源依据提示 -->
+    <string name="importer_provenance_official_sync">教务同步</string>
+    <string name="importer_provenance_user_import">用户导入</string>
+    <string name="importer_provenance_ocr_import">识别导入</string>
+    <string name="importer_provenance_manual_import">手动添加</string>
+    <string name="importer_provenance_official_detail">来自教务系统只读同步，凭据仅加密存于本机</string>
+    <string name="importer_provenance_user_detail">来自本地文件或文本解析，写入前可预览差异</string>
+    <string name="importer_provenance_ocr_detail">来自图片识别解析，写入前请核对明细</string>
+    <string name="importer_provenance_manual_detail">来自用户手动维护记录</string>
+
+    <!-- 状态横幅与同步语义 -->
+    <string name="importer_status_banner_a11y">同步与导入状态提示：%1$s</string>
+    <string name="importer_action_go_practice_courses">去课表设置 %1$d 门实践课时间</string>
+    <string name="importer_syncing_a11y">正在同步教务数据，请稍候</string>
+    <string name="importer_a11y_checked">已选中</string>
+    <string name="importer_a11y_unchecked">未选中</string>
+
+    <!-- Tab 0：账号登录 -->
+    <string name="importer_reauth_required">登录已过期，请重新输入密码</string>
+    <string name="importer_saved_student_id">学号 %1$s</string>
+    <string name="importer_saved_credentials_desc">可直接同步本学期课表、考试与成绩</string>
+    <string name="importer_action_sync_now">立即同步</string>
+    <string name="importer_field_student_id">学号</string>
+    <string name="importer_field_password">密码</string>
+    <string name="importer_field_password_saved">密码（已保存）</string>
+    <string name="importer_action_show_password">显示密码</string>
+    <string name="importer_action_hide_password">隐藏密码</string>
+    <string name="importer_label_academic_year">学年</string>
+    <string name="importer_label_semester">学期</string>
+    <string name="importer_semester_first">第 1 学期</string>
+    <string name="importer_semester_second">第 2 学期</string>
+    <string name="importer_checkbox_auto_sync">启动时自动同步</string>
+    <string name="importer_action_start_sync">开始同步</string>
+    <string name="importer_action_syncing">同步中…</string>
+
+    <!-- Tab 1：网页登录 -->
+    <string name="importer_action_refresh_web">刷新网页</string>
+    <string name="importer_action_sync_academic">同步教务</string>
+    <string name="importer_action_clear_session">清除</string>
+    <string name="importer_action_clear_session_a11y">清除网页登录会话</string>
+    <string name="importer_webview_a11y">教务系统网页登录视图</string>
+    <string name="importer_webview_placeholder_title">教务统一认证网页登录区域</string>
+    <string name="importer_webview_placeholder_desc">在真机中加载受控教务登录页；登录完成后点击上方「同步教务」只读拉取课表、考试与成绩。</string>
+
+    <!-- Tab 2：文件与文本导入 -->
+    <string name="importer_card_timetable_file">课表文件</string>
+    <string name="importer_card_timetable_file_formats">.md / .json</string>
+    <string name="importer_card_timetable_file_desc">导入或导出 .md、.json 格式课表，写入前将展示差异预览</string>
+    <string name="importer_action_pick_file">选择文件</string>
+    <string name="importer_action_export_md">导出 .md</string>
+    <string name="importer_action_export_json">导出 .json</string>
+    <string name="importer_card_paste_text">粘贴文本导入</string>
+    <string name="importer_field_paste_label">CSV / Markdown / JSON 课表文本</string>
+    <string name="importer_action_parse_text">解析文本</string>
+
+    <!-- 差异预览与确认 -->
+    <string name="importer_card_diff_preview">导入预览</string>
+    <string name="importer_diff_summary">新增 %1$d · 更新 %2$d · 冲突 %3$d · 不变 %4$d</string>
+    <string name="importer_diff_entry_format">[%1$s] %2$s</string>
+    <string name="importer_checkbox_apply_calendar">同步文件中的开学日期与作息时间</string>
+    <string name="importer_checkbox_keep_local_edits">保留手动修改的课程</string>
+    <string name="importer_action_save_timetable">保存课表</string>
+    <string name="importer_action_cancel">取消</string>
+
+    <!-- 导入记录审计 -->
+    <string name="importer_card_audit_history">导入记录</string>
+    <string name="importer_audit_source_official">教务同步</string>
+    <string name="importer_audit_source_file">文件/文本导入</string>
+    <string name="importer_audit_source_ocr">图片识别导入</string>
+    <string name="importer_audit_source_manual">手动添加</string>
+    <string name="importer_audit_entry_summary">%1$s · 成功导入 %2$d 条</string>
+    <string name="importer_audit_entry_summary_with_conflicts">%1$s · 成功导入 %2$d 条 · 冲突 %3$d 条</string>
+
+    <!-- 运行时反馈消息 -->
+    <string name="importer_msg_parsed_preview">已解析 %1$d 条课程，请确认预览</string>
+    <string name="importer_msg_parsed_preview_with_warnings">已解析 %1$d 条课程，请确认预览（提示：%2$s）</string>
+    <string name="importer_msg_file_import_failed">导入文件失败：%1$s</string>
+    <string name="importer_msg_file_format_fallback">请检查文件格式</string>
+    <string name="importer_msg_export_json_done">已导出 JSON 课表</string>
+    <string name="importer_msg_export_md_done">已导出 Markdown 课表</string>
+    <string name="importer_msg_export_failed">导出失败：%1$s</string>
+    <string name="importer_msg_export_write_fallback">无法写入文件</string>
+    <string name="importer_msg_syncing_term">正在同步 %1$s…</string>
+    <string name="importer_msg_sync_failed">同步失败：%1$s</string>
+    <string name="importer_msg_sync_saved_cred_fallback">请检查网络或重新输入密码</string>
+    <string name="importer_msg_sync_direct_fallback">请检查网络或账号密码</string>
+    <string name="importer_msg_save_failed">保存失败，请重试</string>
+    <string name="importer_msg_cred_save_failed_suffix">\n密码保存失败，已关闭自动更新</string>
+    <string name="importer_msg_web_not_logged_in">请先在下方网页登录教务系统，再点击「同步教务」</string>
+    <string name="importer_msg_web_empty_data">未获取到 %1$s 的数据，请确认已登录或切换学期</string>
+    <string name="importer_msg_web_cleared">已退出网页登录</string>
+    <string name="importer_msg_parse_text_failed">解析失败：%1$s</string>
+    <string name="importer_msg_parse_text_fallback">请检查文本格式</string>
+    <string name="importer_msg_saved_timetable">已保存课表。</string>
+</resources>
