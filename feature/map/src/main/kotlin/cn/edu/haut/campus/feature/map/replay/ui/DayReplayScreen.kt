@@ -205,48 +205,55 @@ internal fun DayReplayScreen(
         }
 
         val containerState = if (hasBannerOverlay) CampusViewState.Content else resolvedState
-        CampusStateContainer(
-            state = containerState,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .then(
-                    if (containerState !is CampusViewState.Content) {
-                        Modifier
-                            .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Xl)
-                            .navigationBarsPadding()
-                    } else {
-                        Modifier
-                    }
-                )
+                .weight(1f),
+            contentAlignment = if (containerState is CampusViewState.Content) {
+                Alignment.TopStart
+            } else {
+                Alignment.Center
+            }
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // 1. 地图区：现有 2.5D 底图 + 透明回放覆盖层
-                DayReplayMapArea(
-                    state = state,
-                    modifier = Modifier
+            CampusStateContainer(
+                state = containerState,
+                modifier = if (containerState is CampusViewState.Content) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
                         .fillMaxWidth()
-                        .weight(if (isLargeFont) 0.34f else 0.44f)
-                )
+                        .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Xl)
+                        .navigationBarsPadding()
+                }
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // 1. 地图区：现有 2.5D 底图 + 透明回放覆盖层
+                    DayReplayMapArea(
+                        state = state,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(if (isLargeFont) 0.34f else 0.44f)
+                    )
 
-                // 2. 控制与信息面板（可滚动，含底部导航栏安全区避让）
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(if (isLargeFont) 0.66f else 0.56f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(
-                            horizontal = SpacingTokens.CardInnerHorizontal,
-                            vertical = SpacingTokens.Md
-                        )
-                        .navigationBarsPadding(),
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
-                ) {
-                    DayReplayPlaybackControls(state = state, onAction = onAction)
-                    DayReplayStatsSection(state = state, isLargeFont = isLargeFont)
-                    DayReplayDateSection(state = state, onAction = onAction)
-                    DayReplayStopsSection(state = state)
-                    Spacer(modifier = Modifier.height(SpacingTokens.Xl))
+                    // 2. 控制与信息面板（可滚动，含底部导航栏安全区避让）
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(if (isLargeFont) 0.66f else 0.56f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(
+                                horizontal = SpacingTokens.CardInnerHorizontal,
+                                vertical = SpacingTokens.Md
+                            )
+                            .navigationBarsPadding(),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
+                    ) {
+                        DayReplayPlaybackControls(state = state, onAction = onAction)
+                        DayReplayStatsSection(state = state, isLargeFont = isLargeFont)
+                        DayReplayDateSection(state = state, onAction = onAction)
+                        DayReplayStopsSection(state = state)
+                        Spacer(modifier = Modifier.height(SpacingTokens.Xl))
+                    }
                 }
             }
         }

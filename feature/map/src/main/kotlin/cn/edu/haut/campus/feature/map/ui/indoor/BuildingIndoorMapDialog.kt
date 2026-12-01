@@ -331,113 +331,120 @@ internal fun BuildingIndoorMapContent(
             )
         }
 
-        if (isLoadingFloorPlan && !isFullBodyState) {
-            XPeachGlassSurface(
-                shape = RoundedCornerShape(RadiusTokens.Card),
-                containerColor = XPeachTheme.dialogSurfaceColor,
-                shadowElevation = ElevationTokens.Dialog,
-                contentPadding = PaddingValues(SpacingTokens.Md),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = SpacingTokens.PageHorizontal)
-                    .testTag("indoor_loading_overlay")
-            ) {
-                CampusStateView(
-                    state = CampusViewState.Loading(
-                        title = stringResource(R.string.cis_indoor_loading_floor, selectedFloorIndex + 1),
-                        description = stringResource(R.string.cis_indoor_loading_floor_desc),
-                        progress = MotionTokens.ReducedMotionStaticLoadingProgress
-                    ),
-                    compact = true
-                )
-            }
-        }
-
-        val fullBodyState = stateOverride?.takeIf { isFullBodyState }
-        if (fullBodyState != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
-                        start = SpacingTokens.PageHorizontal,
-                        end = SpacingTokens.PageHorizontal,
-                        top = SpacingTokens.FloatingDockClearance + SpacingTokens.SectionXxl,
-                        bottom = SpacingTokens.PageHorizontal
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                CampusStateView(state = fullBodyState)
-            }
-        }
-
-        // 2. 顶部二级室内地图导航头（返回室外地图 + 楼名与当前楼层 + 搜索与图例筛选 + 可选状态横幅）
-        IndoorTopNavigationHud(
-            building = building,
-            floorPlan = floorPlan,
-            selectedFloorIndex = selectedFloorIndex,
-            searchQuery = interaction.searchQuery,
-            selectedCategoryFilter = interaction.selectedCategoryFilter,
-            isDarkPlan = isDarkPlan,
-            isLargeFont = isLargeFont,
-            showSearchAndFilters = !isFullBodyState,
-            bannerState = bannerState,
-            onSearchQueryChange = { interaction.searchQuery = it },
-            onSelectCategoryFilter = { interaction.selectedCategoryFilter = it },
-            onDismiss = onDismiss,
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-        )
-
-        if (!isFullBodyState) {
-            // 3. 右侧楼层切换塔（1F ~ 6F/11F，全部 >= 48dp）与缩放/复位按钮
-            IndoorFloorTowerAndZoomControls(
-                floorOptions = footprint.floorOptions,
+        // 前景 HUD 采用严格分槽 Column（顶栏 / 中部视口控制区 / 底部抽屉），
+        // 数学上消除楼层塔、缩放按钮、状态横幅与底部面板之间的任何相互遮挡。
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 2. 顶部二级室内地图导航头（返回室外地图 + 楼名与当前楼层 + 搜索与图例筛选 + 可选状态横幅）
+            IndoorTopNavigationHud(
+                building = building,
+                floorPlan = floorPlan,
                 selectedFloorIndex = selectedFloorIndex,
-                reducedMotion = reducedMotion,
-                maxTowerHeight = screenMaxHeight * 0.34f,
-                onSelectFloor = onSelectFloor,
-                onZoomIn = { interaction.zoom = (interaction.zoom * 1.28f).coerceIn(0.75f, 6.0f) },
-                onZoomOut = { interaction.zoom = (interaction.zoom / 1.28f).coerceIn(0.75f, 6.0f) },
-                onResetView = {
-                    interaction.zoom = 1.0f
-                    interaction.panOffset = Offset.Zero
-                },
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(
-                        end = SpacingTokens.CardInnerHorizontal,
-                        bottom = SpacingTokens.SectionXxl
-                    )
+                searchQuery = interaction.searchQuery,
+                selectedCategoryFilter = interaction.selectedCategoryFilter,
+                isDarkPlan = isDarkPlan,
+                isLargeFont = isLargeFont,
+                showSearchAndFilters = !isFullBodyState,
+                bannerState = bannerState,
+                onSearchQueryChange = { interaction.searchQuery = it },
+                onSelectCategoryFilter = { interaction.selectedCategoryFilter = it },
+                onDismiss = onDismiss,
+                modifier = Modifier.fillMaxWidth()
             )
 
-            // 4. 底部房间详情、试点室内导航与本层房号快速点选抽屉
-            IndoorBottomRoomDrawer(
-                building = building,
-                selectedFloorIndex = selectedFloorIndex,
-                selectedRoom = selectedRoom,
-                indoorWalkMeters = indoorWalkMeters,
-                currentFloorRooms = currentFloorRooms,
-                isLoadingFloorPlan = isLoadingFloorPlan,
-                pilotSupported = pilotSupported,
-                pilotLoad = pilotLoad,
-                pilotTargetNode = pilotTargetNode,
-                pilotManualStartNode = pilotManualStartNode,
-                pilotRoute = pilotRoute,
-                isLargeFont = isLargeFont,
-                maxDrawerHeight = screenMaxHeight * if (isLargeFont) 0.48f else 0.44f,
-                onSelectRoom = onSelectRoom,
-                onConfirmRoomForOutdoorRoute = onConfirmRoomForOutdoorRoute,
-                onDismiss = onDismiss,
-                onUseOutdoorStart = { manualStartNodeId = null },
-                onUseEntranceStart = { manualStartNodeId = it },
-                onSetSelectedRoomAsStart = {
-                    pilotTargetNode?.let { manualStartNodeId = it.id }
-                },
+            // 3. 中部自由视口区：非内容全屏态居中呈现；平面图态承载加载浮层与右侧楼层塔/缩放组
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-            )
+                    .weight(1f)
+            ) {
+                val middleHeight = maxHeight
+                val fullBodyState = stateOverride?.takeIf { isFullBodyState }
+                if (fullBodyState != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Xl)
+                            .navigationBarsPadding(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CampusStateView(state = fullBodyState)
+                    }
+                } else {
+                    if (isLoadingFloorPlan) {
+                        XPeachGlassSurface(
+                            shape = RoundedCornerShape(RadiusTokens.Card),
+                            containerColor = XPeachTheme.dialogSurfaceColor,
+                            shadowElevation = ElevationTokens.Dialog,
+                            contentPadding = PaddingValues(SpacingTokens.Md),
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(
+                                    start = SpacingTokens.CardInnerHorizontal,
+                                    end = TouchTargetTokens.MinInteractive + SpacingTokens.SectionLg
+                                )
+                                .testTag("indoor_loading_overlay")
+                        ) {
+                            CampusStateView(
+                                state = CampusViewState.Loading(
+                                    title = stringResource(R.string.cis_indoor_loading_floor, selectedFloorIndex + 1),
+                                    description = stringResource(R.string.cis_indoor_loading_floor_desc),
+                                    progress = MotionTokens.ReducedMotionStaticLoadingProgress
+                                ),
+                                compact = true
+                            )
+                        }
+                    }
+
+                    IndoorFloorTowerAndZoomControls(
+                        floorOptions = footprint.floorOptions,
+                        selectedFloorIndex = selectedFloorIndex,
+                        reducedMotion = reducedMotion,
+                        availableHeight = middleHeight,
+                        onSelectFloor = onSelectFloor,
+                        onZoomIn = { interaction.zoom = (interaction.zoom * 1.28f).coerceIn(0.75f, 6.0f) },
+                        onZoomOut = { interaction.zoom = (interaction.zoom / 1.28f).coerceIn(0.75f, 6.0f) },
+                        onResetView = {
+                            interaction.zoom = 1.0f
+                            interaction.panOffset = Offset.Zero
+                        },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(
+                                end = SpacingTokens.CardInnerHorizontal,
+                                top = SpacingTokens.Xs,
+                                bottom = SpacingTokens.Xs
+                            )
+                    )
+                }
+            }
+
+            if (!isFullBodyState) {
+                // 4. 底部房间详情、试点室内导航与本层房号快速点选抽屉
+                IndoorBottomRoomDrawer(
+                    building = building,
+                    selectedFloorIndex = selectedFloorIndex,
+                    selectedRoom = selectedRoom,
+                    indoorWalkMeters = indoorWalkMeters,
+                    currentFloorRooms = currentFloorRooms,
+                    isLoadingFloorPlan = isLoadingFloorPlan,
+                    pilotSupported = pilotSupported,
+                    pilotLoad = pilotLoad,
+                    pilotTargetNode = pilotTargetNode,
+                    pilotManualStartNode = pilotManualStartNode,
+                    pilotRoute = pilotRoute,
+                    isLargeFont = isLargeFont,
+                    maxDrawerHeight = screenMaxHeight * if (isLargeFont) 0.42f else 0.36f,
+                    onSelectRoom = onSelectRoom,
+                    onConfirmRoomForOutdoorRoute = onConfirmRoomForOutdoorRoute,
+                    onDismiss = onDismiss,
+                    onUseOutdoorStart = { manualStartNodeId = null },
+                    onUseEntranceStart = { manualStartNodeId = it },
+                    onSetSelectedRoomAsStart = {
+                        pilotTargetNode?.let { manualStartNodeId = it.id }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }
@@ -730,7 +737,7 @@ private fun IndoorFloorTowerAndZoomControls(
     floorOptions: List<Pair<Int, String>>,
     selectedFloorIndex: Int,
     reducedMotion: Boolean,
-    maxTowerHeight: androidx.compose.ui.unit.Dp,
+    availableHeight: androidx.compose.ui.unit.Dp,
     onSelectFloor: (Int) -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
@@ -739,12 +746,18 @@ private fun IndoorFloorTowerAndZoomControls(
 ) {
     val selectedStateLabel = stringResource(DesignSystemR.string.cis_ds_a11y_selected)
     val unselectedStateLabel = stringResource(DesignSystemR.string.cis_ds_a11y_unselected)
+    // 中部视口充裕时竖排（楼层塔在上、缩放组在下）；有顶部横幅或大底栏时自动改为并排（缩放组在左、楼层塔在右），
+    // 确保全部 48dp 按钮与楼层切换项零遮挡、零裁切。
+    val stackVertically = availableHeight >= TouchTargetTokens.StateCardMaxWidth
+    val floorTowerMaxHeight = if (stackVertically) {
+        (availableHeight - (TouchTargetTokens.MinInteractive * 3) - SpacingTokens.SectionLg)
+            .coerceAtLeast(TouchTargetTokens.MinInteractive * 2)
+    } else {
+        (availableHeight - SpacingTokens.Md)
+            .coerceAtLeast(TouchTargetTokens.MinInteractive * 2)
+    }
 
-    Column(
-        modifier = modifier.semantics { isTraversalGroup = true },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)
-    ) {
+    val floorTower: @Composable () -> Unit = {
         XPeachGlassSurface(
             shape = RoundedCornerShape(RadiusTokens.GlassSurface),
             containerColor = XPeachTheme.hudSurfaceColor,
@@ -752,8 +765,8 @@ private fun IndoorFloorTowerAndZoomControls(
         ) {
             Column(
                 modifier = Modifier
-                    .padding(vertical = SpacingTokens.Md, horizontal = SpacingTokens.Xs)
-                    .heightIn(max = maxTowerHeight)
+                    .padding(vertical = SpacingTokens.Sm, horizontal = SpacingTokens.Xs)
+                    .heightIn(max = floorTowerMaxHeight)
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
@@ -823,7 +836,9 @@ private fun IndoorFloorTowerAndZoomControls(
                 }
             }
         }
+    }
 
+    val zoomControls: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
             MapHudControlButton(
                 icon = Icons.Default.Add,
@@ -843,6 +858,26 @@ private fun IndoorFloorTowerAndZoomControls(
                 onClick = onResetView,
                 modifier = Modifier.testTag("indoor_ctrl_reset_view")
             )
+        }
+    }
+
+    if (stackVertically) {
+        Column(
+            modifier = modifier.semantics { isTraversalGroup = true },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)
+        ) {
+            floorTower()
+            zoomControls()
+        }
+    } else {
+        Row(
+            modifier = modifier.semantics { isTraversalGroup = true },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+        ) {
+            zoomControls()
+            floorTower()
         }
     }
 }

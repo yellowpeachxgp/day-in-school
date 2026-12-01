@@ -125,6 +125,12 @@ class MapIndoorReplaySemanticsTest {
         composeRule.onNodeWithTag("indoor_confirm_room_btn")
             .assertIsDisplayed()
             .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+
+        // 顶部 HUD、右侧缩放按钮、楼层按钮与底部抽屉互不重叠
+        assertNonOverlapping("indoor_top_hud_card", "indoor_ctrl_zoom_in")
+        assertNonOverlapping("indoor_top_hud_card", "indoor_floor_btn_2F")
+        assertNonOverlapping("indoor_ctrl_zoom_out", "indoor_bottom_room_sheet")
+        assertNonOverlapping("indoor_floor_btn_2F", "indoor_bottom_room_sheet")
     }
 
     @Test
