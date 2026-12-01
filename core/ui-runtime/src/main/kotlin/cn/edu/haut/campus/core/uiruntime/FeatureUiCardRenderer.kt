@@ -1,39 +1,75 @@
 package cn.edu.haut.campus.core.uiruntime
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
+import cn.edu.haut.campus.core.designsystem.components.CampusStateView
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.components.XPeachWell
+import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.tokens.AlphaTokens
+import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.packages.v2.PluginCommandDeclaration
 
 /** 纯声明式卡片渲染器。输入必须来自已验签包或合成 fixture；这里没有任何反射、脚本或代码加载。 */
 @Composable
 fun FeatureUiCardContent(
     card: FeatureUiCardModel,
-    commands: List<cn.edu.haut.campus.core.packages.v2.PluginCommandDeclaration>,
+    commands: List<PluginCommandDeclaration>,
     grantedPermissions: Set<String>,
     allowedOrigins: Set<String>,
     allowedHostRoutes: Set<String>,
     pluginId: String,
     maxNodes: Int,
     onCommand: (ResolvedDeclarativeCommand) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showPluginProvenance: Boolean = true
 ) {
+    val cardAccessibilityLabel = card.accessibilityLabel?.takeIf { it.isNotBlank() }
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                isTraversalGroup = true
+                if (cardAccessibilityLabel != null) {
+                    contentDescription = cardAccessibilityLabel
+                }
+            },
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
     ) {
+        if (showPluginProvenance) {
+            ProvenanceBadge(
+                kind = ProvenanceBadgeKind.UNVERIFIED,
+                compact = true,
+                customLabel = stringResource(R.string.ui_runtime_third_party_badge),
+                detailHint = stringResource(R.string.ui_runtime_third_party_badge_detail, pluginId)
+            )
+        }
         card.nodes.take(maxNodes).forEach { node ->
             FeatureUiNodeContent(
                 node = node,
@@ -47,7 +83,7 @@ fun FeatureUiCardContent(
         }
         if (card.nodes.size > maxNodes) {
             Text(
-                text = "已按槽位尺寸限制省略 " + (card.nodes.size - maxNodes) + " 个节点",
+                text = stringResource(R.string.ui_runtime_nodes_omitted, card.nodes.size - maxNodes),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -59,45 +95,146 @@ fun FeatureUiCardContent(
 private fun FeatureUiNodeContent(
     node: FeatureUiNode,
     pluginId: String,
-    commands: List<cn.edu.haut.campus.core.packages.v2.PluginCommandDeclaration>,
+    commands: List<PluginCommandDeclaration>,
     grantedPermissions: Set<String>,
     allowedOrigins: Set<String>,
     allowedHostRoutes: Set<String>,
     onCommand: (ResolvedDeclarativeCommand) -> Unit
 ) {
     when (node) {
-        is FeatureUiNode.TextNode -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(node.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-            node.value?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        is FeatureUiNode.MetricNode -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(node.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        is FeatureUiNode.TextNode -> TextNodeView(node = node)
+        is FeatureUiNode.MetricNode -> MetricNodeView(node = node)
+        is FeatureUiNode.KeyValueNode -> KeyValueNodeView(node = node)
+        is FeatureUiNode.BadgeNode -> BadgeNodeView(node = node)
+        is FeatureUiNode.ActionButtonNode -> ActionButtonNodeView(
+            node = node,
+            pluginId = pluginId,
+            commands = commands,
+            grantedPermissions = grantedPermissions,
+            allowedOrigins = allowedOrigins,
+            allowedHostRoutes = allowedHostRoutes,
+            onCommand = onCommand
+        )
+        is FeatureUiNode.ListNode -> ListNodeView(node = node)
+        is FeatureUiNode.EmptyStateNode -> CampusStateView(
+            state = CampusViewState.Empty(
+                title = node.label,
+                description = node.value ?: stringResource(R.string.ui_runtime_empty_default)
+            ),
+            compact = true
+        )
+        is FeatureUiNode.ErrorStateNode -> CampusStateView(
+            state = CampusViewState.Error(
+                title = node.label,
+                description = node.value ?: stringResource(R.string.ui_runtime_error_default),
+                retryable = false
+            ),
+            compact = true
+        )
+        is FeatureUiNode.UnsupportedNode -> CampusStateView(
+            state = CampusViewState.Error(
+                title = stringResource(R.string.ui_runtime_unsupported_node_title),
+                description = node.reason,
+                retryable = false,
+                errorCode = node.kind
+            ),
+            compact = true
+        )
+    }
+}
+
+@Composable
+private fun TextNodeView(node: FeatureUiNode.TextNode) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
+    ) {
+        Text(
+            text = node.label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        node.value?.takeIf { it.isNotBlank() }?.let { value ->
             Text(
-                node.value.orEmpty().ifBlank { "—" },
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetricNodeView(node: FeatureUiNode.MetricNode) {
+    val displayValue = node.value.orEmpty().ifBlank { stringResource(R.string.ui_runtime_value_placeholder) }
+    XPeachWell(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {},
+        containerColor = XPeachTheme.elevatedWellColor,
+        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = AlphaTokens.DefaultCardBorder),
+        contentPadding = PaddingValues(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Md)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
+            Text(
+                text = node.label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = displayValue,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+                color = XPeachTheme.readablePrimary,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        is FeatureUiNode.KeyValueNode -> Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+    }
+}
+
+@Composable
+private fun KeyValueNodeView(node: FeatureUiNode.KeyValueNode) {
+    val stackLayout = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
+    val displayValue = node.value.orEmpty().ifBlank { stringResource(R.string.ui_runtime_value_placeholder) }
+    if (stackLayout) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
+        ) {
+            Text(
+                text = node.label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = displayValue,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {},
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Lg),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                node.label,
+                text = node.label,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                node.value.orEmpty().ifBlank { "—" },
+                text = displayValue,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -105,107 +242,146 @@ private fun FeatureUiNodeContent(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        is FeatureUiNode.BadgeNode -> Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer
-        ) {
-            Text(
-                text = node.label + node.value?.takeIf { it.isNotBlank() }?.let { " · " + it }.orEmpty(),
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+    }
+}
+
+@Composable
+private fun BadgeNodeView(node: FeatureUiNode.BadgeNode) {
+    val parsedKind = ProvenanceBadgeKind.fromWireOrNull(node.value)
+        ?: ProvenanceBadgeKind.fromWireOrNull(node.label)
+    if (parsedKind != null) {
+        // D1 诚实红线：第三方插件节点绝不允许伪装为校方官方数据。
+        val safeKind = if (parsedKind == ProvenanceBadgeKind.OFFICIAL) {
+            ProvenanceBadgeKind.UNVERIFIED
+        } else {
+            parsedKind
         }
-        is FeatureUiNode.ActionButtonNode -> {
-            val decision = DeclarativeCommandGate.resolve(
-                pluginId = pluginId,
-                commandName = node.command,
-                declarations = commands,
-                grantedPermissions = grantedPermissions,
-                allowedOrigins = allowedOrigins,
-                allowedHostRoutes = allowedHostRoutes
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Button(
-                    onClick = {
-                        if (decision is DeclarativeCommandDecision.Allowed) onCommand(decision.command)
-                    },
-                    enabled = decision is DeclarativeCommandDecision.Allowed,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(node.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                node.value?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (decision is DeclarativeCommandDecision.Blocked) {
-                    Text(
-                        decision.message,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-        is FeatureUiNode.ListNode -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(node.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-            val rows = node.value.orEmpty()
-                .lines()
-                .flatMap { it.split('；', ';') }
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .take(6)
-            if (rows.isEmpty()) {
-                Text("暂无条目", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                rows.forEach { row ->
-                    Text("• " + row, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-        }
-        is FeatureUiNode.EmptyStateNode -> StateSurface(
-            label = node.label,
-            value = node.value ?: "暂无内容",
-            isError = false
+        ProvenanceBadge(
+            kind = safeKind,
+            compact = true,
+            detailHint = node.label.takeIf { it.isNotBlank() && it != node.value }
         )
-        is FeatureUiNode.ErrorStateNode -> StateSurface(
-            label = node.label,
-            value = node.value ?: "声明式卡片错误",
-            isError = true
+        return
+    }
+    val badgeText = node.value?.takeIf { it.isNotBlank() }?.let { value ->
+        stringResource(R.string.ui_runtime_badge_pair_format, node.label, value)
+    } ?: node.label
+    Surface(
+        modifier = Modifier.heightIn(min = TouchTargetTokens.BadgeMinHeight),
+        shape = RoundedCornerShape(RadiusTokens.Pill),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        border = BorderStroke(
+            BorderTokens.Hairline,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = AlphaTokens.DefaultCardBorder)
         )
-        is FeatureUiNode.UnsupportedNode -> StateSurface(
-            label = "节点无法渲染",
-            value = node.reason,
-            isError = true
+    ) {
+        Text(
+            text = badgeText,
+            modifier = Modifier.padding(
+                horizontal = SpacingTokens.Regular,
+                vertical = SpacingTokens.Xs
+            ),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 @Composable
-private fun StateSurface(label: String, value: String, isError: Boolean) {
-    Surface(
+private fun ActionButtonNodeView(
+    node: FeatureUiNode.ActionButtonNode,
+    pluginId: String,
+    commands: List<PluginCommandDeclaration>,
+    grantedPermissions: Set<String>,
+    allowedOrigins: Set<String>,
+    allowedHostRoutes: Set<String>,
+    onCommand: (ResolvedDeclarativeCommand) -> Unit
+) {
+    val decision = DeclarativeCommandGate.resolve(
+        pluginId = pluginId,
+        commandName = node.command,
+        declarations = commands,
+        grantedPermissions = grantedPermissions,
+        allowedOrigins = allowedOrigins,
+        allowedHostRoutes = allowedHostRoutes
+    )
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
+        CampusPrimaryButton(
+            label = node.label,
+            onClick = {
+                if (decision is DeclarativeCommandDecision.Allowed) onCommand(decision.command)
+            },
+            enabled = decision is DeclarativeCommandDecision.Allowed
+        )
+        node.value?.takeIf { it.isNotBlank() }?.let { subtitle ->
             Text(
-                label,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        if (decision is DeclarativeCommandDecision.Blocked) {
+            val blockedA11y = stringResource(R.string.ui_runtime_action_blocked_a11y, decision.message)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = blockedA11y
+                    },
+                shape = RoundedCornerShape(RadiusTokens.Sm),
+                color = XPeachTheme.dangerContainer
+            ) {
+                Text(
+                    text = decision.message,
+                    modifier = Modifier.padding(
+                        horizontal = SpacingTokens.Md,
+                        vertical = SpacingTokens.Xs
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = XPeachTheme.onDangerContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListNodeView(node: FeatureUiNode.ListNode) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+    ) {
+        Text(
+            text = node.label,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        val rows = node.value.orEmpty()
+            .lines()
+            .flatMap { it.split('；', ';') }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .take(6)
+        if (rows.isEmpty()) {
             Text(
-                value,
+                text = stringResource(R.string.ui_runtime_list_empty),
                 style = MaterialTheme.typography.bodySmall,
-                color = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        } else {
+            rows.forEach { row ->
+                Text(
+                    text = stringResource(R.string.ui_runtime_list_item_format, row),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
         }
     }
 }

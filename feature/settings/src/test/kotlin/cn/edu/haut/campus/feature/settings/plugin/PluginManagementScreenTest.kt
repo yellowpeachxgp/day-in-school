@@ -18,6 +18,7 @@ import cn.edu.haut.campus.feature.settings.plugin.preview.PluginManagementPrevie
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiAction
 import cn.edu.haut.campus.feature.settings.plugin.ui.PluginManagementScreen
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,8 +60,15 @@ class PluginManagementScreenTest {
 
         composeRule.onNodeWithTag("revoke-network.request").performScrollTo().performClick()
         composeRule.onAllNodesWithTag("toggle-plugin")[0].performScrollTo().performClick()
+
         composeRule.onAllNodesWithTag("rollback-plugin")[0].performScrollTo().performClick()
+        composeRule.onNodeWithTag("rollback-confirm-dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("confirm-rollback-dialog").assertIsDisplayed().performClick()
+
         composeRule.onAllNodesWithTag("uninstall-plugin")[0].performScrollTo().performClick()
+        composeRule.onNodeWithTag("uninstall-confirm-dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("confirm-uninstall-dialog").assertIsDisplayed().performClick()
+
         composeRule.onNodeWithTag("confirm-upgrade").performScrollTo().performClick()
 
         assertEquals(
@@ -77,6 +85,33 @@ class PluginManagementScreenTest {
             ),
             actions
         )
+    }
+
+    @Test
+    fun rollbackAndUninstallCancelDialogsDoNotDispatchActions() {
+        val actions = mutableListOf<PluginManagementUiAction>()
+        composeRule.setContent {
+            Box(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                PluginManagementScreen(
+                    state = PluginManagementPreviewFixtures.content,
+                    onAction = { action -> actions += action }
+                )
+            }
+        }
+
+        composeRule.onAllNodesWithTag("rollback-plugin")[0].performScrollTo().performClick()
+        composeRule.onNodeWithTag("rollback-confirm-dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("已授予权限会自动收缩", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("cancel-rollback-dialog").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("rollback-confirm-dialog").assertDoesNotExist()
+
+        composeRule.onAllNodesWithTag("uninstall-plugin")[0].performScrollTo().performClick()
+        composeRule.onNodeWithTag("uninstall-confirm-dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("此操作不可撤销", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("cancel-uninstall-dialog").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("uninstall-confirm-dialog").assertDoesNotExist()
+
+        assertTrue("canceling rollback/uninstall confirmation must dispatch no actions", actions.isEmpty())
     }
 
     @Test
@@ -145,6 +180,22 @@ class PluginManagementScreenTest {
 
         composeRule.onNodeWithTag("permission-diff").performScrollTo()
         composeRule.onNodeWithText("恢复授权：network.request").assertIsDisplayed()
+    }
+
+    @Test
+    fun unverifiedPluginShowsUnverifiedBadgeAndRecentErrorsAndCannotBeEnabled() {
+        composeRule.setContent {
+            Box(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                PluginManagementScreen(
+                    state = PluginManagementPreviewFixtures.unverifiedAndErrorsState,
+                    onAction = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("未验签").assertIsDisplayed()
+        composeRule.onNodeWithText("当前版本未通过验签", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithTag("toggle-plugin")[0].performScrollTo().assertIsNotEnabled()
     }
 
     @Test

@@ -1,20 +1,35 @@
 package cn.edu.haut.campus.core.uiruntime.preview
 
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.designsystem.components.CampusStateContainer
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.theme.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.theme.PresetThemePalette
+import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
+import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.tokens.LocalReducedMotion
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.model.CapabilityState
 import cn.edu.haut.campus.core.packages.v2.PluginCommandDeclaration
+import cn.edu.haut.campus.core.uiruntime.DEFAULT_EXTENSION_HOST_ROUTES
 import cn.edu.haut.campus.core.uiruntime.ExtensionContributionStatus
+import cn.edu.haut.campus.core.uiruntime.ExtensionSlotHost
 import cn.edu.haut.campus.core.uiruntime.ExtensionUiContribution
+import cn.edu.haut.campus.core.uiruntime.FeatureUiCardContent
 import cn.edu.haut.campus.core.uiruntime.FeatureUiCardModel
 import cn.edu.haut.campus.core.uiruntime.FeatureUiNode
 
@@ -165,6 +180,97 @@ object ExtensionUiPreviewFixtures {
         accessibilityLabel = "合成节点预览",
         nodes = listOf(node)
     )
+
+    // --- 阶段 N 增量扩展夹具（仅追加，不改写上方既有符号与集合） ---
+
+    val permissionDeniedContribution: ExtensionUiContribution =
+        contributionFor("home.cards", ExtensionContributionStatus.PERMISSION_DENIED)
+
+    val overflowHomeContributions: List<ExtensionUiContribution> = listOf(
+        contributionFor("home.cards", ExtensionContributionStatus.READY),
+        contributionFor("home.cards", ExtensionContributionStatus.READY).copy(
+            pluginId = "org.example.fixture-second",
+            pluginName = "合成自习室卡片",
+            cardId = "fixture.card.2",
+            card = sampleCard("home.cards").copy(title = "自习室空位参考")
+        ),
+        contributionFor("home.cards", ExtensionContributionStatus.READY).copy(
+            pluginId = "org.example.fixture-third",
+            pluginName = "合成超额插件一",
+            cardId = "fixture.card.3"
+        ),
+        contributionFor("home.cards", ExtensionContributionStatus.READY).copy(
+            pluginId = "org.example.fixture-fourth",
+            pluginName = "合成超额插件二",
+            cardId = "fixture.card.4"
+        )
+    )
+
+    val provenanceBadgeCard: FeatureUiCardModel = FeatureUiCardModel(
+        slot = "campus.services",
+        componentId = "provenance-badges",
+        template = "key-value-card/v1",
+        title = "来源标识校验卡片",
+        accessibilityLabel = "验证第三方插件来源徽章",
+        nodes = listOf(
+            FeatureUiNode.BadgeNode("核验级别", "UNVERIFIED"),
+            FeatureUiNode.BadgeNode("演练标记", "SIMULATED"),
+            FeatureUiNode.BadgeNode("伪装官方降级", "OFFICIAL")
+        )
+    )
+
+    val stageNSlotViewStates: Map<String, CampusViewState> = linkedMapOf(
+        "loading" to CampusViewState.Loading(
+            title = "正在加载插件槽位",
+            description = "正在验证签名包并解析声明式卡片",
+            progress = MotionTokens.ReducedMotionStaticLoadingProgress
+        ),
+        "empty" to CampusViewState.Empty(
+            title = "暂无插件卡片",
+            description = "该槽位尚未接入已启用且通过验签的插件"
+        ),
+        "content" to CampusViewState.Content,
+        "partial" to CampusViewState.Partial(
+            title = "部分插件卡片未加载",
+            description = "已展示通过验签的槽位卡片，其余条目已按安全策略隔离",
+            provenanceKind = ProvenanceBadgeKind.UNVERIFIED
+        ),
+        "stale" to CampusViewState.Stale(
+            title = "插件数据包缓存较旧",
+            description = "当前展示为本机已验签快照",
+            lastUpdatedText = "2026-02-01 07:20"
+        ),
+        "error_retryable" to CampusViewState.Error(
+            title = "槽位读取暂时失败",
+            description = "本机签名包读取超时，可稍后重试",
+            retryable = true
+        ),
+        "error_terminal" to CampusViewState.Error(
+            title = "插件卡片校验失败",
+            description = "签名或卡片模型不符合声明式规范，已隔离",
+            retryable = false,
+            errorCode = "FEATURE_UI_INVALID"
+        ),
+        "needs_permission" to CampusViewState.NeedsPermission(
+            title = "缺少槽位渲染权限",
+            description = "插件未获授予 ui.slot.render 权限",
+            permissionSummary = "仅在当前账号与学校作用域内渲染声明式卡片"
+        ),
+        "needs_login" to CampusViewState.NeedsLogin(
+            title = "当前身份不可用",
+            description = "切换至有效校园档案后可展示对应作用域的已安装插件"
+        ),
+        "offline" to CampusViewState.Offline(
+            title = "离线模式",
+            description = "正在展示本机已验签的离线声明式卡片",
+            hasCachedContent = true
+        ),
+        "unsupported" to CampusViewState.Unsupported(
+            title = "当前槽位暂不支持扩展",
+            description = "当前学校或宿主版本未声明该槽位能力",
+            capabilityState = CapabilityState.UNSUPPORTED
+        )
+    )
 }
 
 @Composable
@@ -173,14 +279,137 @@ fun ExtensionUiPreviewHarness(
     fontScale: Float = 1f,
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme()) {
-        Surface(modifier = Modifier.width(393.dp)) {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
-                Surface(modifier = Modifier.padding(10.dp)) {
+    ExtensionUiStageNPreviewHarness(
+        darkTheme = darkTheme,
+        fontScale = fontScale,
+        content = content
+    )
+}
+
+@Composable
+fun ExtensionUiStageNPreviewHarness(
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f,
+    reduceMotion: Boolean = true,
+    uiDesignStyleKey: String = UiDesignStyle.FLUTTER_M3.key,
+    themePaletteKey: String = PresetThemePalette.HAUT_BLUE.key,
+    content: @Composable () -> Unit
+) {
+    val baseDensity = LocalDensity.current
+    val baseConfiguration = LocalConfiguration.current
+    val overriddenConfiguration = remember(baseConfiguration, fontScale) {
+        Configuration(baseConfiguration).apply {
+            this.fontScale = fontScale
+        }
+    }
+    val overriddenDensity = remember(baseDensity.density, fontScale) {
+        Density(density = baseDensity.density, fontScale = fontScale)
+    }
+    CompositionLocalProvider(
+        LocalConfiguration provides overriddenConfiguration,
+        LocalDensity provides overriddenDensity,
+        LocalReducedMotion provides reduceMotion
+    ) {
+        HautCampusTheme(
+            darkTheme = darkTheme,
+            themeMode = if (darkTheme) "DARK" else "LIGHT",
+            uiDesignStyleKey = uiDesignStyleKey,
+            themePaletteKey = themePaletteKey,
+            userReducedMotion = reduceMotion
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = XPeachTheme.pageContainerBackground
+            ) {
+                Box(modifier = Modifier.padding(SpacingTokens.Regular)) {
                     content()
                 }
             }
+        }
+    }
+}
+
+@Preview(name = "Slot Home Light", showBackground = true)
+@Composable
+private fun ExtensionSlotHomeLightPreview() {
+    ExtensionUiPreviewHarness {
+        ExtensionSlotHost(
+            slotId = "home.cards",
+            contributions = ExtensionUiPreviewFixtures.slotFixture("home.cards", ExtensionSlotFixtureState.WITH_PLUGIN),
+            showEmptyState = true,
+            allowedHostRoutes = DEFAULT_EXTENSION_HOST_ROUTES
+        )
+    }
+}
+
+@Preview(name = "Slot Home Dark", showBackground = true)
+@Composable
+private fun ExtensionSlotHomeDarkPreview() {
+    ExtensionUiPreviewHarness(darkTheme = true) {
+        ExtensionSlotHost(
+            slotId = "home.cards",
+            contributions = ExtensionUiPreviewFixtures.slotFixture("home.cards", ExtensionSlotFixtureState.WITH_PLUGIN),
+            showEmptyState = true,
+            allowedHostRoutes = DEFAULT_EXTENSION_HOST_ROUTES
+        )
+    }
+}
+
+@Preview(name = "Slot Home Font 200", showBackground = true)
+@Composable
+private fun ExtensionSlotHomeFont200Preview() {
+    ExtensionUiPreviewHarness(fontScale = 2f) {
+        ExtensionSlotHost(
+            slotId = "home.cards",
+            contributions = ExtensionUiPreviewFixtures.slotFixture("home.cards", ExtensionSlotFixtureState.WITH_PLUGIN),
+            showEmptyState = true,
+            allowedHostRoutes = DEFAULT_EXTENSION_HOST_ROUTES
+        )
+    }
+}
+
+@Preview(name = "Slot Permission Denied", showBackground = true)
+@Composable
+private fun ExtensionSlotPermissionDeniedPreview() {
+    ExtensionUiPreviewHarness {
+        ExtensionSlotHost(
+            slotId = "home.cards",
+            contributions = listOf(ExtensionUiPreviewFixtures.permissionDeniedContribution),
+            showEmptyState = true
+        )
+    }
+}
+
+@Preview(name = "Unknown Node Dark", showBackground = true)
+@Composable
+private fun UnknownNodeDarkPreview() {
+    ExtensionUiPreviewHarness(darkTheme = true) {
+        FeatureUiCardContent(
+            card = ExtensionUiPreviewFixtures.unknownNodeCard,
+            commands = emptyList(),
+            grantedPermissions = emptySet(),
+            allowedOrigins = emptySet(),
+            allowedHostRoutes = emptySet(),
+            pluginId = "org.example.fixture",
+            maxNodes = 10,
+            onCommand = {}
+        )
+    }
+}
+
+@Preview(name = "Slot Matrix Stale", showBackground = true)
+@Composable
+private fun ExtensionSlotMatrixStalePreview() {
+    ExtensionUiPreviewHarness {
+        CampusStateContainer(
+            state = ExtensionUiPreviewFixtures.stageNSlotViewStates.getValue("stale"),
+            compact = true
+        ) {
+            ExtensionSlotHost(
+                slotId = "home.cards",
+                contributions = ExtensionUiPreviewFixtures.slotFixture("home.cards", ExtensionSlotFixtureState.WITH_PLUGIN),
+                showEmptyState = true
+            )
         }
     }
 }

@@ -1,8 +1,17 @@
 package cn.edu.haut.campus.feature.settings.plugin.preview
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementPluginUi
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiState
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginPermissionDiff
+import cn.edu.haut.campus.feature.settings.plugin.ui.PluginManagementScreen
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
 /** 插件管理页 11 状态 fixtures；全部为合成发布者、合成权限与固定时间。 */
@@ -88,4 +97,84 @@ object PluginManagementPreviewFixtures {
         "Offline" to offline,
         "Unsupported" to unsupported
     )
+
+    // --- 阶段 N 增量扩展夹具（仅追加，不删改既有符号与 states11 键集合） ---
+
+    val unverifiedErrorPlugin: PluginManagementPluginUi = disabledPlugin.copy(
+        pluginId = "org.example.unverified-tampered",
+        name = "验签异常示例插件",
+        publisherId = "未能验证",
+        signatureVerified = false,
+        grantedPermissions = setOf("ui.slot.render"),
+        disabledReason = "签名核验失败，宿主已自动停用",
+        recentErrors = listOf("当前版本未通过验签", "卡片产物摘要与清单不一致")
+    )
+
+    val restoredUpgradePlugin: PluginManagementPluginUi = pendingUpgradePlugin.copy(
+        pendingPermissionDiff = pendingUpgradePlugin.pendingPermissionDiff.copy(
+            restored = listOf("storage.scoped")
+        )
+    )
+
+    val unverifiedAndErrorsState: PluginManagementUiState = PluginManagementUiState(
+        matrix = SettingsUiMatrix.Content,
+        plugins = listOf(unverifiedErrorPlugin, disabledPlugin),
+        feedback = "插件包已验证，请复核升级权限"
+    )
+}
+
+@Preview(name = "Plugin Management Light", showBackground = true)
+@Composable
+private fun PluginManagementLightPreview() {
+    CampusPreviewHarness(reduceMotion = true) {
+        PluginManagementScreen(
+            state = PluginManagementPreviewFixtures.content,
+            onAction = {},
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(SpacingTokens.Xl)
+        )
+    }
+}
+
+@Preview(name = "Plugin Management Dark", showBackground = true)
+@Composable
+private fun PluginManagementDarkPreview() {
+    CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+        PluginManagementScreen(
+            state = PluginManagementPreviewFixtures.content,
+            onAction = {},
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(SpacingTokens.Xl)
+        )
+    }
+}
+
+@Preview(name = "Plugin Management Font 200", showBackground = true)
+@Composable
+private fun PluginManagementFont200Preview() {
+    CampusPreviewHarness(fontScale = 2f, reduceMotion = true) {
+        PluginManagementScreen(
+            state = PluginManagementPreviewFixtures.content,
+            onAction = {},
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(SpacingTokens.Xl)
+        )
+    }
+}
+
+@Preview(name = "Plugin Management Unverified Errors", showBackground = true)
+@Composable
+private fun PluginManagementUnverifiedErrorsPreview() {
+    CampusPreviewHarness(reduceMotion = true) {
+        PluginManagementScreen(
+            state = PluginManagementPreviewFixtures.unverifiedAndErrorsState,
+            onAction = {},
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(SpacingTokens.Xl)
+        )
+    }
 }
