@@ -181,24 +181,26 @@ private fun HistoryEntryCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(R.string.search_history_entry_header, entry.changeId, entry.opLabel),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
                 XPeachStatusBadge(
                     text = entry.actorLabel,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = XPeachTheme.readablePrimary,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
                 if (entry.reverted) {
                     XPeachStatusBadge(
                         text = stringResource(R.string.search_history_reverted_badge),
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
                 }
             }
