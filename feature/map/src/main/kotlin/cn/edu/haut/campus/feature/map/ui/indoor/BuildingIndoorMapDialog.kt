@@ -746,15 +746,16 @@ private fun IndoorFloorTowerAndZoomControls(
 ) {
     val selectedStateLabel = stringResource(DesignSystemR.string.cis_ds_a11y_selected)
     val unselectedStateLabel = stringResource(DesignSystemR.string.cis_ds_a11y_unselected)
-    // 中部视口充裕时竖排（楼层塔在上、缩放组在下）；有顶部横幅或大底栏时自动改为并排（缩放组在左、楼层塔在右），
-    // 确保全部 48dp 按钮与楼层切换项零遮挡、零裁切。
+    // 中部视口充裕时竖排（楼层塔在上、缩放组在下）；有顶部横幅或大底栏时自动改为并排（缩放组在左、楼层塔在右）；
+    // 分屏等极低视口下缩放按钮横向排布，确保全部 48dp 按钮与楼层切换项零遮挡、零裁切。
     val stackVertically = availableHeight >= TouchTargetTokens.StateCardMaxWidth
+    val horizontalZoomBar = availableHeight < (TouchTargetTokens.MinInteractive * 3) + SpacingTokens.Xxxl
     val floorTowerMaxHeight = if (stackVertically) {
         (availableHeight - (TouchTargetTokens.MinInteractive * 3) - SpacingTokens.SectionLg)
             .coerceAtLeast(TouchTargetTokens.MinInteractive * 2)
     } else {
         (availableHeight - SpacingTokens.Md)
-            .coerceAtLeast(TouchTargetTokens.MinInteractive * 2)
+            .coerceAtLeast(TouchTargetTokens.MinInteractive)
     }
 
     val floorTower: @Composable () -> Unit = {
@@ -839,7 +840,7 @@ private fun IndoorFloorTowerAndZoomControls(
     }
 
     val zoomControls: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+        val zoomButtons: @Composable () -> Unit = {
             MapHudControlButton(
                 icon = Icons.Default.Add,
                 contentDescription = stringResource(R.string.cis_indoor_a11y_zoom_in),
@@ -858,6 +859,15 @@ private fun IndoorFloorTowerAndZoomControls(
                 onClick = onResetView,
                 modifier = Modifier.testTag("indoor_ctrl_reset_view")
             )
+        }
+        if (horizontalZoomBar) {
+            Row(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                zoomButtons()
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                zoomButtons()
+            }
         }
     }
 

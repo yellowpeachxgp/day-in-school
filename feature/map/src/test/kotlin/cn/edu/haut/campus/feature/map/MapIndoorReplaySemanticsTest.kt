@@ -30,6 +30,7 @@ import cn.edu.haut.campus.feature.map.preview.IndoorNavigationStageNPreviewHarne
 import cn.edu.haut.campus.feature.map.preview.PilotIndoorSectionStageNPreviewHarness
 import cn.edu.haut.campus.feature.map.replay.ui.DayReplayScreen
 import cn.edu.haut.campus.feature.map.tiles.CampusTileCache
+import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,7 +52,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = RobolectricDeviceQualifiers.Pixel5)
 class MapIndoorReplaySemanticsTest {
 
     @get:Rule
