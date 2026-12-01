@@ -272,14 +272,13 @@ class AutomationViewModel internal constructor(
             }
             return
         }
-        val rule = draft.toRule(runtime.scope)
         cancelPendingDryRun()
         val revision = dryRunRevision
-        dryRunRuleId = rule.id
+        dryRunRuleId = draft.id.takeIf { it.isNotBlank() }
         mutableState.update { it.copy(latestDryRun = null) }
         val job = viewModelScope.launch {
             try {
-                val run = runtime.dryRun(rule)
+                val run = runtime.dryRun(draft.toRule(runtime.scope))
                 if (revision != dryRunRevision) return@launch
                 mutableState.update {
                     it.copy(

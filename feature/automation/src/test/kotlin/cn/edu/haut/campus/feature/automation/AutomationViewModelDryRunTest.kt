@@ -14,6 +14,7 @@ import cn.edu.haut.campus.core.automation.RunStatus
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.feature.automation.preview.AutomationPreviewFixtures
 import cn.edu.haut.campus.feature.automation.state.AutomationScreenMode
+import cn.edu.haut.campus.feature.automation.state.AutomationTriggerChoice
 import cn.edu.haut.campus.feature.automation.state.AutomationUiAction
 import cn.edu.haut.campus.feature.automation.state.AutomationUiEffect
 import cn.edu.haut.campus.feature.automation.state.AutomationUiState
@@ -648,6 +649,419 @@ class AutomationViewModelDryRunTest {
         }
     }
 
+    @Test
+    fun dryRunDraftHandlesToRuleIllegalArgumentExceptionWithoutCrashingAndCancelsPriorDryRun() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            var dryRunCalls = 0
+            val gateway = FakeAutomationRuntimeGateway().apply {
+                dryRunHandler = { rule ->
+                    dryRunCalls += 1
+                    sampleRun(runId = "dryrun-valid-" + dryRunCalls, ruleId = rule.id)
+                }
+            }
+            val viewModel = AutomationViewModel(gateway)
+            advanceUntilIdle()
+
+            // 先生成一次有效试运行，再依次构造通过 validate() 但在 toRule() 抛 IllegalArgumentException 的真实草稿。
+            viewModel.dispatch(AutomationUiAction.NewRule)
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            advanceUntilIdle()
+            assertEquals("dryrun-valid-1", viewModel.uiState.value.latestDryRun?.runId)
+            assertEquals(1, dryRunCalls)
+
+            // 1. ON_EVENT 非命名空间事件名：通过 validate()，但在 TriggerSpec.OnEvent.init 抛 IllegalArgumentException。
+            viewModel.dispatch(
+                AutomationUiAction.UpdateDraft {
+                    it.copy(
+                        triggerChoice = AutomationTriggerChoice.ON_EVENT,
+                        eventTypeText = "InvalidEvent"
+                    )
+                }
+            )
+            assertNull(viewModel.uiState.value.draft.validate())
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals(
+                "试运行失败：eventType 必须是 lowercase.dot.namespace 形式: InvalidEvent",
+                viewModel.uiState.value.error
+            )
+            assertEquals(1, dryRunCalls)
+
+            // 2. 超过 128 字的规则名：通过 validate()，但在 AutomationRule.init 抛 IllegalArgumentException。
+            viewModel.dispatch(
+                AutomationUiAction.UpdateDraft {
+                    it.copy(
+                        triggerChoice = AutomationTriggerChoice.AT_TIME,
+                        name = "规".repeat(129)
+                    )
+                }
+            )
+            assertNull(viewModel.uiState.value.draft.validate())
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("试运行失败：规则名称为空或过长", viewModel.uiState.value.error)
+            assertEquals(1, dryRunCalls)
+
+            // 3. 含换行控制符的规则名：通过 validate()，但在 AutomationRule.init 抛 IllegalArgumentException。
+            viewModel.dispatch(AutomationUiAction.UpdateDraft { it.copy(name = "早八\n带伞") })
+            assertNull(viewModel.uiState.value.draft.validate())
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("试运行失败：规则名称不能包含控制字符", viewModel.uiState.value.error)
+            assertEquals(1, dryRunCalls)
+
+            // 4. 空白 draft.id：dryRunRuleId 回落为 null，不崩溃且由 try/catch 统一捕获。
+            viewModel.dispatch(AutomationUiAction.UpdateDraft { it.copy(id = "   ", name = "合法名称") })
+            assertNull(viewModel.uiState.value.draft.validate())
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("试运行失败：rule id 为空或过长", viewModel.uiState.value.error)
+            assertEquals(1, dryRunCalls)
+
+            // 5. 保留旧 latestDryRun 时，toRule(runtime.scope) 抛 IllegalArgumentException 必须先清空旧结果再报试运行失败。
+            viewModel.dispatch(AutomationUiAction.NewRule)
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            advanceUntilIdle()
+            assertEquals("dryrun-valid-2", viewModel.uiState.value.latestDryRun?.runId)
+            assertEquals(2, dryRunCalls)
+
+            gateway.scopeProvider = { throw IllegalArgumentException("规则作用域无效") }
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            assertNull(viewModel.uiState.value.latestDryRun)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("试运行失败：规则作用域无效", viewModel.uiState.value.error)
+            assertEquals(2, dryRunCalls)
+
+            // 6. 先前试运行仍在途时，下一次试运行在 toRule(runtime.scope) 抛异常仍必须先取消旧在途任务并丢弃迟到结果。
+            gateway.scopeProvider = { AutomationPreviewFixtures.scope }
+            val priorStarted = CompletableDeferred<Unit>()
+            val priorCancelProbe = CompletableDeferred<AutomationRun>()
+            val priorLateResult = CompletableDeferred<AutomationRun>()
+            var priorCancelled = false
+            gateway.dryRunHandler = {
+                dryRunCalls += 1
+                priorStarted.complete(Unit)
+                try {
+                    priorCancelProbe.await()
+                } catch (_: CancellationException) {
+                    priorCancelled = true
+                    withContext(NonCancellable) { priorLateResult.await() }
+                }
+            }
+            val currentRuleId = viewModel.uiState.value.draft.id
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            runCurrent()
+            assertTrue(priorStarted.isCompleted)
+            assertFalse(priorCancelled)
+
+            gateway.scopeProvider = { throw IllegalArgumentException("构造规则前置失败") }
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            runCurrent()
+            assertTrue(priorCancelled)
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("试运行失败：构造规则前置失败", viewModel.uiState.value.error)
+
+            priorLateResult.complete(
+                sampleRun(
+                    runId = "dryrun-stale-before-torule-error",
+                    ruleId = currentRuleId,
+                    status = RunStatus.WOULD_EXECUTE,
+                    statusReason = "旧在途迟到结果"
+                )
+            )
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("试运行失败：构造规则前置失败", viewModel.uiState.value.error)
+
+            // 恢复合法草稿后可继续正常试运行，验证 finally 已正确清理状态。
+            gateway.scopeProvider = { AutomationPreviewFixtures.scope }
+            gateway.dryRunHandler = { rule ->
+                dryRunCalls += 1
+                sampleRun(runId = "dryrun-recovered", ruleId = rule.id)
+            }
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            advanceUntilIdle()
+            assertEquals("dryrun-recovered", viewModel.uiState.value.latestDryRun?.runId)
+            assertNull(viewModel.uiState.value.error)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun saveDraftFailureCancelsInFlightDryRunAndPreservesSaveError() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val firstUpsertStarted = CompletableDeferred<Unit>()
+            val firstUpsertGate = CompletableDeferred<Unit>()
+            val firstDryRunStarted = CompletableDeferred<Unit>()
+            val firstDryRunCancelProbe = CompletableDeferred<AutomationRun>()
+            val firstDryRunLateResult = CompletableDeferred<AutomationRun>()
+            var firstDryRunCancelled = false
+
+            val secondUpsertStarted = CompletableDeferred<Unit>()
+            val secondUpsertGate = CompletableDeferred<Unit>()
+            val secondDryRunStarted = CompletableDeferred<Unit>()
+            val secondDryRunCancelProbe = CompletableDeferred<AutomationRun>()
+            val secondDryRunLateFailureGate = CompletableDeferred<Unit>()
+            var secondDryRunCancelled = false
+
+            var upsertCalls = 0
+            var dryRunCalls = 0
+            val gateway = FakeAutomationRuntimeGateway(listOf(AutomationPreviewFixtures.sampleRule)).apply {
+                upsertRuleHandler = {
+                    upsertCalls += 1
+                    if (upsertCalls == 1) {
+                        firstUpsertStarted.complete(Unit)
+                        firstUpsertGate.await()
+                        throw IllegalStateException("磁盘只读")
+                    } else {
+                        secondUpsertStarted.complete(Unit)
+                        secondUpsertGate.await()
+                        throw IllegalStateException("数据库锁定")
+                    }
+                }
+                dryRunHandler = {
+                    dryRunCalls += 1
+                    if (dryRunCalls == 1) {
+                        firstDryRunStarted.complete(Unit)
+                        try {
+                            firstDryRunCancelProbe.await()
+                        } catch (_: CancellationException) {
+                            firstDryRunCancelled = true
+                            withContext(NonCancellable) { firstDryRunLateResult.await() }
+                        }
+                    } else {
+                        secondDryRunStarted.complete(Unit)
+                        try {
+                            secondDryRunCancelProbe.await()
+                        } catch (_: CancellationException) {
+                            secondDryRunCancelled = true
+                            withContext(NonCancellable) { secondDryRunLateFailureGate.await() }
+                            throw IllegalStateException("试运行迟到异常")
+                        }
+                    }
+                }
+            }
+            val viewModel = AutomationViewModel(gateway)
+            advanceUntilIdle()
+
+            // 场景 A：upsertRule 挂起期间触发 DryRunDraft，随后保存抛异常；迟到试运行结果不得覆写保存失败提示。
+            viewModel.dispatch(AutomationUiAction.EditRule(AutomationPreviewFixtures.sampleRule))
+            viewModel.dispatch(AutomationUiAction.SaveDraft)
+            runCurrent()
+            assertTrue(firstUpsertStarted.isCompleted)
+
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            runCurrent()
+            assertTrue(firstDryRunStarted.isCompleted)
+            assertFalse(firstDryRunCancelled)
+
+            firstUpsertGate.complete(Unit)
+            runCurrent()
+            assertTrue(firstDryRunCancelled)
+            assertEquals(AutomationScreenMode.EDITOR, viewModel.uiState.value.mode)
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("保存失败：磁盘只读", viewModel.uiState.value.error)
+
+            firstDryRunLateResult.complete(
+                sampleRun(
+                    runId = "dryrun-stale-after-save-failure",
+                    ruleId = AutomationPreviewFixtures.sampleRule.id,
+                    status = RunStatus.WOULD_EXECUTE,
+                    statusReason = "保存失败后迟到结果"
+                )
+            )
+            advanceUntilIdle()
+            assertEquals(AutomationScreenMode.EDITOR, viewModel.uiState.value.mode)
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("保存失败：磁盘只读", viewModel.uiState.value.error)
+
+            // 场景 B：保存抛异常取消在途试运行后，即使被取消试运行在 NonCancellable 中迟到抛错，也不得覆写保存失败提示。
+            viewModel.dispatch(AutomationUiAction.SaveDraft)
+            runCurrent()
+            assertTrue(secondUpsertStarted.isCompleted)
+
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            runCurrent()
+            assertTrue(secondDryRunStarted.isCompleted)
+            assertFalse(secondDryRunCancelled)
+
+            secondUpsertGate.complete(Unit)
+            runCurrent()
+            assertTrue(secondDryRunCancelled)
+            assertEquals(AutomationScreenMode.EDITOR, viewModel.uiState.value.mode)
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("保存失败：数据库锁定", viewModel.uiState.value.error)
+
+            secondDryRunLateFailureGate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(AutomationScreenMode.EDITOR, viewModel.uiState.value.mode)
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("保存失败：数据库锁定", viewModel.uiState.value.error)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun deletingUnrelatedRuleDoesNotCancelOrClearOtherRuleDryRun() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val ruleA = AutomationPreviewFixtures.sampleRule
+            val ruleB = ruleA.copy(id = "rule-b", name = "晚间水电提醒")
+            val ruleC = ruleA.copy(id = "rule-c", name = "无关规则 C")
+            val ruleD = ruleA.copy(id = "rule-d", name = "待删规则 D")
+
+            val dryRunAStarted = CompletableDeferred<Unit>()
+            val dryRunAResult = CompletableDeferred<AutomationRun>()
+            var dryRunACancelled = false
+
+            val deleteAStarted = CompletableDeferred<Unit>()
+            val deleteAGate = CompletableDeferred<Unit>()
+            val dryRunBStarted = CompletableDeferred<Unit>()
+            val dryRunBResult = CompletableDeferred<AutomationRun>()
+            var dryRunBCancelled = false
+
+            val deleteDStarted = CompletableDeferred<Unit>()
+            val deleteDGate = CompletableDeferred<Unit>()
+            val runBFinished = sampleRun(
+                runId = "dryrun-rule-b-finished",
+                ruleId = ruleB.id,
+                status = RunStatus.WOULD_EXECUTE,
+                statusReason = "规则 B 已完成结果"
+            )
+
+            var dryRunBCalls = 0
+            val gateway = FakeAutomationRuntimeGateway(listOf(ruleA, ruleB, ruleC, ruleD)).apply {
+                deleteRuleHandler = { ruleId ->
+                    when (ruleId) {
+                        ruleA.id -> {
+                            deleteAStarted.complete(Unit)
+                            deleteAGate.await()
+                        }
+                        ruleD.id -> {
+                            deleteDStarted.complete(Unit)
+                            deleteDGate.await()
+                        }
+                    }
+                }
+                dryRunHandler = { rule ->
+                    when (rule.id) {
+                        ruleA.id -> {
+                            dryRunAStarted.complete(Unit)
+                            try {
+                                dryRunAResult.await()
+                            } catch (cancel: CancellationException) {
+                                dryRunACancelled = true
+                                throw cancel
+                            }
+                        }
+                        ruleB.id -> {
+                            dryRunBCalls += 1
+                            if (dryRunBCalls == 1) {
+                                dryRunBStarted.complete(Unit)
+                                try {
+                                    dryRunBResult.await()
+                                } catch (cancel: CancellationException) {
+                                    dryRunBCancelled = true
+                                    throw cancel
+                                }
+                            } else {
+                                runBFinished
+                            }
+                        }
+                        else -> sampleRun(runId = "dryrun-" + rule.id, ruleId = rule.id)
+                    }
+                }
+            }
+            val viewModel = AutomationViewModel(gateway)
+            advanceUntilIdle()
+
+            // 场景 A：规则 A 试运行在途时删除无关规则 C，不得误取消规则 A 试运行。
+            viewModel.dispatch(AutomationUiAction.EditRule(ruleA))
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            runCurrent()
+            assertTrue(dryRunAStarted.isCompleted)
+            assertFalse(dryRunACancelled)
+
+            viewModel.dispatch(AutomationUiAction.DeleteRule(ruleC))
+            runCurrent()
+            assertFalse(dryRunACancelled)
+            assertFalse(viewModel.uiState.value.rules.any { it.id == ruleC.id })
+
+            val runA = sampleRun(
+                runId = "dryrun-rule-a",
+                ruleId = ruleA.id,
+                status = RunStatus.WOULD_EXECUTE,
+                statusReason = "规则 A 有效"
+            )
+            dryRunAResult.complete(runA)
+            advanceUntilIdle()
+            assertEquals(runA, viewModel.uiState.value.latestDryRun)
+            assertEquals("试运行：WOULD_EXECUTE · 规则 A 有效", viewModel.uiState.value.message)
+            assertNull(viewModel.uiState.value.error)
+
+            // 场景 B：删除规则 A 挂起期间切换到规则 B 发起试运行，规则 A 删除完成不得误取消规则 B 在途试运行。
+            viewModel.dispatch(AutomationUiAction.EditRule(ruleA))
+            viewModel.dispatch(AutomationUiAction.DeleteRule(ruleA))
+            runCurrent()
+            assertTrue(deleteAStarted.isCompleted)
+
+            viewModel.dispatch(AutomationUiAction.EditRule(ruleB))
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            runCurrent()
+            assertTrue(dryRunBStarted.isCompleted)
+            assertFalse(dryRunBCancelled)
+
+            deleteAGate.complete(Unit)
+            runCurrent()
+            assertFalse(dryRunBCancelled)
+            assertFalse(viewModel.uiState.value.rules.any { it.id == ruleA.id })
+
+            val runB = sampleRun(
+                runId = "dryrun-rule-b-inflight",
+                ruleId = ruleB.id,
+                status = RunStatus.WOULD_EXECUTE,
+                statusReason = "规则 B 在途完成"
+            )
+            dryRunBResult.complete(runB)
+            advanceUntilIdle()
+            assertEquals(runB, viewModel.uiState.value.latestDryRun)
+            assertEquals("试运行：WOULD_EXECUTE · 规则 B 在途完成", viewModel.uiState.value.message)
+            assertNull(viewModel.uiState.value.error)
+
+            // 场景 C：删除规则 D 挂起期间切换到规则 B 且试运行已完成，规则 D 删除完成不得误清规则 B 的 latestDryRun。
+            viewModel.dispatch(AutomationUiAction.EditRule(ruleD))
+            viewModel.dispatch(AutomationUiAction.DeleteRule(ruleD))
+            runCurrent()
+            assertTrue(deleteDStarted.isCompleted)
+
+            viewModel.dispatch(AutomationUiAction.EditRule(ruleB))
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            runCurrent()
+            assertEquals(runBFinished, viewModel.uiState.value.latestDryRun)
+
+            deleteDGate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(runBFinished, viewModel.uiState.value.latestDryRun)
+            assertFalse(viewModel.uiState.value.rules.any { it.id == ruleD.id })
+            assertEquals("规则与本地运行记录已删除", viewModel.uiState.value.message)
+            assertNull(viewModel.uiState.value.error)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private fun sampleRun(
         runId: String,
         ruleId: String,
@@ -687,7 +1101,8 @@ class AutomationViewModelDryRunTest {
     private class FakeAutomationRuntimeGateway(
         initialRules: List<AutomationRule> = emptyList()
     ) : AutomationRuntimeGateway {
-        override val scope: SchoolAccountScope = AutomationPreviewFixtures.scope
+        var scopeProvider: () -> SchoolAccountScope = { AutomationPreviewFixtures.scope }
+        override val scope: SchoolAccountScope get() = scopeProvider()
         private val rulesFlow = MutableStateFlow(initialRules)
         private val runsFlow = MutableStateFlow<List<AutomationRun>>(emptyList())
         var dryRunHandler: suspend (AutomationRule) -> AutomationRun = {
