@@ -29,6 +29,7 @@ import cn.edu.haut.campus.feature.settings.moments.ui.CampusMomentsScreenContent
 import cn.edu.haut.campus.feature.settings.moments.ui.MomentsPostCard
 import cn.edu.haut.campus.feature.settings.moments.ui.MomentsPostDetailDialog
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
+import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -41,7 +42,7 @@ import org.robolectric.annotation.Config
  * N-02d 无障碍语义、48dp 触控区、10 态 CampusStateContainer 与 D2 边界测试。
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = RobolectricDeviceQualifiers.Pixel5)
 class SettingsCommunityMomentsSemanticsTest {
 
     @get:Rule

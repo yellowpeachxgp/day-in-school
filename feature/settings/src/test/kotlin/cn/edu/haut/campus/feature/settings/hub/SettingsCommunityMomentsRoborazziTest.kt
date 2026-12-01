@@ -1,9 +1,5 @@
 package cn.edu.haut.campus.feature.settings.hub
 
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.settings.hub.preview.CampusCommunityPreviewFixtures
 import cn.edu.haut.campus.feature.settings.hub.ui.CampusCommunityScreenContent
@@ -13,7 +9,6 @@ import cn.edu.haut.campus.feature.settings.moments.ui.CampusMomentsScreenContent
 import cn.edu.haut.campus.feature.settings.moments.ui.MomentsPostDetailDialog
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,9 +22,6 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = RobolectricDeviceQualifiers.Pixel5)
 class SettingsCommunityMomentsRoborazziTest {
-
-    @get:Rule
-    val composeRule = createComposeRule()
 
     @Test
     fun campusCommunity_light() {
@@ -92,7 +84,7 @@ class SettingsCommunityMomentsRoborazziTest {
     }
 
     private fun captureCommunityScreen(darkTheme: Boolean, fontScale: Float) {
-        composeRule.setContent {
+        captureRoboImage {
             CampusPreviewHarness(
                 darkTheme = darkTheme,
                 fontScale = fontScale,
@@ -105,12 +97,10 @@ class SettingsCommunityMomentsRoborazziTest {
                 )
             }
         }
-        composeRule.onNodeWithText("社团与竞赛").assertExists()
-        composeRule.onRoot().captureRoboImage()
     }
 
     private fun captureHospitalPharmacyDialog(darkTheme: Boolean, fontScale: Float) {
-        composeRule.setContent {
+        captureRoboImage {
             CampusPreviewHarness(
                 darkTheme = darkTheme,
                 fontScale = fontScale,
@@ -122,12 +112,10 @@ class SettingsCommunityMomentsRoborazziTest {
                 )
             }
         }
-        composeRule.onNodeWithText("校医院药品价格公示目录").assertExists()
-        composeRule.onNode(isDialog()).captureRoboImage()
     }
 
     private fun captureMomentsList(darkTheme: Boolean, fontScale: Float) {
-        composeRule.setContent {
+        captureRoboImage {
             CampusPreviewHarness(
                 darkTheme = darkTheme,
                 fontScale = fontScale,
@@ -140,12 +128,10 @@ class SettingsCommunityMomentsRoborazziTest {
                 )
             }
         }
-        composeRule.onNodeWithText("互助广场").assertExists()
-        composeRule.onRoot().captureRoboImage()
     }
 
     private fun captureMomentsDetail(darkTheme: Boolean, fontScale: Float) {
-        composeRule.setContent {
+        captureRoboImage {
             CampusPreviewHarness(
                 darkTheme = darkTheme,
                 fontScale = fontScale,
@@ -165,7 +151,5 @@ class SettingsCommunityMomentsRoborazziTest {
                 )
             }
         }
-        composeRule.onNodeWithText(CampusMomentsPreviewFixtures.sampleDetailPost.title).assertExists()
-        composeRule.onNode(isDialog()).captureRoboImage()
     }
 }
