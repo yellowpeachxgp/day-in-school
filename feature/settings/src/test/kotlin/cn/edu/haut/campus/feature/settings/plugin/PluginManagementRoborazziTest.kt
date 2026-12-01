@@ -1,12 +1,12 @@
 package cn.edu.haut.campus.feature.settings.plugin
 
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.feature.settings.plugin.preview.PluginManagementPreviewFixtures
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiState
 import cn.edu.haut.campus.feature.settings.plugin.ui.PluginManagementScreen
@@ -50,17 +50,21 @@ class PluginManagementRoborazziTest {
     private fun capture(state: PluginManagementUiState) {
         captureRoboImage {
             TestFrame {
-                Surface(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    PluginManagementScreen(state = state, onAction = {})
-                }
+                PluginManagementScreen(
+                    state = state,
+                    onAction = {},
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(SpacingTokens.Xl)
+                )
             }
         }
     }
 
     @Composable
     private fun TestFrame(content: @Composable () -> Unit) {
-        MaterialTheme {
-            Surface(modifier = Modifier.fillMaxSize()) { content() }
+        CampusPreviewHarness(darkTheme = false, fontScale = 1f, reduceMotion = true) {
+            content()
         }
     }
 }

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 导入与通用反馈 -->
+    <string name="settings_plugin_import_signed_zip">导入签名插件包</string>
+    <string name="settings_plugin_import_picker_unavailable">系统文件选择器不可用</string>
+    <string name="settings_plugin_feedback_dismiss">知道了</string>
+    <string name="settings_plugin_busy_hint">正在执行生命周期操作…</string>
+    <string name="settings_plugin_scope_hint">仅限当前账号与学校作用域；插件只渲染声明式卡片，不执行任何插件代码</string>
+
+    <!-- 11 态状态矩阵文案 -->
+    <string name="settings_plugin_state_loading_title">正在读取插件</string>
+    <string name="settings_plugin_state_loading_desc">正在重复验签并汇总权限、版本与数据占用</string>
+    <string name="settings_plugin_state_empty_title">暂无已安装插件</string>
+    <string name="settings_plugin_state_empty_desc">插件只能通过签名包安装；这里不会执行插件代码</string>
+    <string name="settings_plugin_state_needs_login_title">需要登录</string>
+    <string name="settings_plugin_state_needs_login_desc">当前身份不可用，无法读取账号作用域插件</string>
+    <string name="settings_plugin_state_needs_permission_title">需要权限</string>
+    <string name="settings_plugin_state_needs_permission_desc">缺少读取插件状态所需的宿主权限</string>
+    <string name="settings_plugin_state_needs_permission_summary">读取本机账号作用域内的插件安装清单与授权状态</string>
+    <string name="settings_plugin_state_unsupported_title">当前学校不支持</string>
+    <string name="settings_plugin_state_unsupported_desc">插件宿主矩阵未声明该能力</string>
+    <string name="settings_plugin_banner_partial_title">部分插件信息不可用</string>
+    <string name="settings_plugin_banner_partial_desc">部分已安装插件的摘要或存储统计暂时缺失，下方仅展示已核验条目</string>
+    <string name="settings_plugin_banner_stale_title">插件信息可能过期</string>
+    <string name="settings_plugin_banner_stale_desc">当前展示为最近一次验签快照，导入或变更后将自动刷新</string>
+    <string name="settings_plugin_banner_offline_title">离线状态：展示本机已验签插件</string>
+    <string name="settings_plugin_banner_offline_desc">离线时仍可管理本机已导入插件的启用、撤权、回滚与卸载</string>
+    <string name="settings_plugin_banner_error_retryable_title">插件状态读取失败</string>
+    <string name="settings_plugin_banner_error_terminal_title">插件存储异常</string>
+    <string name="settings_plugin_banner_error_default">插件状态读取失败</string>
+
+    <!-- 插件卡片状态与元数据 -->
+    <string name="settings_plugin_status_enabled">已启用</string>
+    <string name="settings_plugin_status_pending">待确认</string>
+    <string name="settings_plugin_status_disabled">已停用</string>
+    <string name="settings_plugin_signature_verified_badge">已验签</string>
+    <string name="settings_plugin_signature_unverified_badge">未验签</string>
+    <string name="settings_plugin_signature_verified_detail">发布者 %1$s，签名已通过本机信任根核验（第三方插件）</string>
+    <string name="settings_plugin_signature_unverified_detail">发布者 %1$s，签名核验未通过，已禁止渲染</string>
+    <string name="settings_plugin_id_version_format">%1$s · %2$s</string>
+    <string name="settings_plugin_label_publisher">发布者</string>
+    <string name="settings_plugin_label_source_signature">来源 / 签名</string>
+    <string name="settings_plugin_source_verified">本机签名包 · 签名已验证</string>
+    <string name="settings_plugin_source_unverified">本机安装记录 · 签名验证失败</string>
+    <string name="settings_plugin_source_with_format">%1$s · %2$s</string>
+    <string name="settings_plugin_label_slots">槽位</string>
+    <string name="settings_plugin_value_slots">%1$d 个声明式槽位</string>
+    <string name="settings_plugin_label_storage">数据占用</string>
+    <string name="settings_plugin_value_storage">存储 %1$d 项/%2$s · 缓存 %3$d 项/%4$s</string>
+    <string name="settings_plugin_label_updated_at">更新时间</string>
+    <string name="settings_plugin_disabled_reason_format">停用原因：%1$s</string>
+    <string name="settings_plugin_recent_error_format">最近错误：%1$s</string>
+    <string name="settings_plugin_error_section_title">停用与最近错误</string>
+
+    <!-- 升级权限差异 -->
+    <string name="settings_plugin_upgrade_title">待确认升级：%1$s → %2$s</string>
+    <string name="settings_plugin_upgrade_security_hint">请核对发布者、权限差异与清单摘要；确认前旧版本保持生效，新权限不会自动授予</string>
+    <string name="settings_plugin_diff_none">无</string>
+    <string name="settings_plugin_diff_added">新增权限：%1$s</string>
+    <string name="settings_plugin_diff_restored">恢复授权：%1$s</string>
+    <string name="settings_plugin_diff_removed">移除权限：%1$s</string>
+    <string name="settings_plugin_diff_digest_label">已验签清单摘要</string>
+    <string name="settings_plugin_upgrade_disabled_hint">插件当前停用；先启用进入权限复核，再确认升级。</string>
+    <string name="settings_plugin_action_confirm_upgrade">确认升级权限</string>
+
+    <!-- 权限逐项撤销 -->
+    <string name="settings_plugin_permissions_title">权限</string>
+    <string name="settings_plugin_permissions_empty">当前版本未声明权限</string>
+    <string name="settings_plugin_permission_granted">已授予</string>
+    <string name="settings_plugin_permission_revoked">已撤销</string>
+    <string name="settings_plugin_action_revoke">撤权</string>
+    <string name="settings_plugin_action_revoke_a11y">撤销插件 %1$s 的 %2$s 权限</string>
+
+    <!-- 生命周期操作与二次确认弹窗 -->
+    <string name="settings_plugin_action_disable">停用</string>
+    <string name="settings_plugin_action_enable">启用</string>
+    <string name="settings_plugin_action_rollback">回滚</string>
+    <string name="settings_plugin_action_uninstall">卸载</string>
+    <string name="settings_plugin_action_cancel">取消</string>
+    <string name="settings_plugin_dialog_rollback_title">确认回滚插件</string>
+    <string name="settings_plugin_dialog_rollback_message">将把「%1$s」从 %2$s 回滚到上一已验签版本 %3$s。回滚后已授予权限会自动收缩至目标版本声明范围，超出权限将立即失效。</string>
+    <string name="settings_plugin_dialog_rollback_confirm">确认回滚</string>
+    <string name="settings_plugin_dialog_uninstall_title">确认卸载插件</string>
+    <string name="settings_plugin_dialog_uninstall_message">将卸载「%1$s」（%2$s），并彻底清理当前账号与学校作用域内的授权记录、存储（%3$d 项/%4$s）与缓存（%5$d 项/%6$s）。此操作不可撤销。</string>
+    <string name="settings_plugin_dialog_uninstall_confirm">确认卸载</string>
+</resources>

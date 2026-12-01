@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_runtime_third_party_badge">第三方插件</string>
+    <string name="ui_runtime_third_party_badge_detail">插件标识 %1$s，非校方官方数据</string>
+    <string name="ui_runtime_official_downgrade_detail">第三方插件内容，已按未核验降级展示</string>
+    <string name="ui_runtime_slot_empty_title">暂无插件卡片</string>
+    <string name="ui_runtime_slot_empty_desc">该槽位尚未接入已启用且通过验签的插件</string>
+    <string name="ui_runtime_slot_overflow_notice">另有 %1$d 个插件卡片因槽位数量上限未显示</string>
+    <string name="ui_runtime_slot_status_ready">已启用</string>
+    <string name="ui_runtime_slot_status_disabled">已停用</string>
+    <string name="ui_runtime_slot_status_error">出错</string>
+    <string name="ui_runtime_slot_status_permission_denied">缺权限</string>
+    <string name="ui_runtime_slot_disabled_title">插件已停用</string>
+    <string name="ui_runtime_slot_error_title">插件出错</string>
+    <string name="ui_runtime_slot_permission_denied_title">权限未授予</string>
+    <string name="ui_runtime_slot_permission_denied_desc">缺少渲染此槽位所需的已授予权限，请在插件管理页检查授权</string>
+    <string name="ui_runtime_slot_unavailable_desc">插件卡片不可用</string>
+    <string name="ui_runtime_slot_missing_card_desc">插件未提供有效的声明式卡片模型</string>
+    <string name="ui_runtime_slot_subtitle_format">%1$s · %2$s</string>
+    <string name="ui_runtime_slot_card_a11y">第三方插件卡片：%1$s，来源 %2$s，版本 %3$s，状态 %4$s</string>
+    <string name="ui_runtime_nodes_omitted">已按槽位尺寸限制省略 %1$d 个节点</string>
+    <string name="ui_runtime_value_placeholder">—</string>
+    <string name="ui_runtime_badge_pair_format">%1$s · %2$s</string>
+    <string name="ui_runtime_list_empty">暂无条目</string>
+    <string name="ui_runtime_list_item_format">• %1$s</string>
+    <string name="ui_runtime_empty_default">暂无内容</string>
+    <string name="ui_runtime_error_default">声明式卡片错误</string>
+    <string name="ui_runtime_unsupported_node_title">节点无法渲染</string>
+    <string name="ui_runtime_action_blocked_a11y">操作已被安全门禁阻止：%1$s</string>
+</resources>
