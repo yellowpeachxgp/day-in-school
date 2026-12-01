@@ -107,7 +107,8 @@
     <string name="cis_automation_tpl_generic_action">仅在本地执行提醒与日程动作</string>
 
     <!-- 可视化规则编辑器 -->
-    <string name="cis_automation_editor_basic_title">基础配置</string>
+    <string name="cis_automation_editor_basic_badge">基础配置</string>
+    <string name="cis_automation_editor_basic_title">规则名称与开关</string>
     <string name="cis_automation_editor_basic_subtitle">为规则命名并控制是否参与本机调度</string>
     <string name="cis_automation_editor_template_notice">模板草稿：%1$s。模板规则默认关闭，启用前请核对触发器与证据条件。</string>
     <string name="cis_automation_editor_preserved_notice">已保留 %1$d 项高级条件与 %2$d 项高级动作；当前表单未展开的高级配置在保存时不会静默丢弃。</string>

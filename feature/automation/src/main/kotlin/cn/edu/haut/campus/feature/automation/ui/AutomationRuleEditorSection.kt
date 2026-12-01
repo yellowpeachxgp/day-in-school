@@ -132,14 +132,17 @@ internal fun AutomationRuleEditorSection(
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
             ) {
                 AutomationStepHeader(
-                    stepBadge = stringResource(R.string.cis_automation_editor_basic_title),
+                    stepBadge = stringResource(R.string.cis_automation_editor_basic_badge),
                     title = stringResource(R.string.cis_automation_editor_basic_title),
                     subtitle = stringResource(R.string.cis_automation_editor_basic_subtitle)
                 )
                 draft.templateId?.let { templateId ->
                     XPeachWell(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = stringResource(R.string.cis_automation_editor_template_notice, templateId),
+                            text = stringResource(
+                                R.string.cis_automation_editor_template_notice,
+                                displayTemplateTitle(templateId)
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

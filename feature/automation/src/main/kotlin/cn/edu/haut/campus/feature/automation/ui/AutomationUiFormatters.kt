@@ -19,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import cn.edu.haut.campus.core.automation.ActionOutcomeStatus
 import cn.edu.haut.campus.core.automation.ActionRisk
 import cn.edu.haut.campus.core.automation.AutomationRun
+import cn.edu.haut.campus.core.automation.BuiltinAutomationTemplates
 import cn.edu.haut.campus.core.automation.BuiltinAutomationTypes
 import cn.edu.haut.campus.core.automation.Certainty
 import cn.edu.haut.campus.core.automation.RunStatus
@@ -34,6 +35,9 @@ private val automationTimeFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").withZone(ZoneId.of("Asia/Shanghai"))
 
 internal fun formatAutomationInstant(instant: Instant): String = automationTimeFormatter.format(instant)
+
+internal fun displayTemplateTitle(templateId: String): String =
+    BuiltinAutomationTemplates.byId(templateId)?.title ?: templateId
 
 internal data class RunStatusVisual(
     val label: String,

@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -216,27 +217,46 @@ private fun AutomationTemplateCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TemplatePipelineLine(
     stageLabel: String,
     detail: String
 ) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
-    ) {
-        XPeachStatusBadge(
-            text = stageLabel,
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = XPeachTheme.readablePrimary
-        )
-        Text(
-            text = detail,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+    val stackVertically = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
+    if (stackVertically) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
+        ) {
+            XPeachStatusBadge(
+                text = stageLabel,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = XPeachTheme.readablePrimary
+            )
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+            verticalAlignment = Alignment.Top
+        ) {
+            XPeachStatusBadge(
+                text = stageLabel,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = XPeachTheme.readablePrimary
+            )
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 }
 

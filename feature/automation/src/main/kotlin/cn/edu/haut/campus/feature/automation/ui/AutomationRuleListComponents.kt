@@ -218,7 +218,10 @@ private fun AutomationRuleCard(
                     )
                     rule.templateId?.let { templateId ->
                         Text(
-                            text = stringResource(R.string.cis_automation_rule_from_template, templateId),
+                            text = stringResource(
+                                R.string.cis_automation_rule_from_template,
+                                displayTemplateTitle(templateId)
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
