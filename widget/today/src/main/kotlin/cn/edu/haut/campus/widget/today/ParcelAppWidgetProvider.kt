@@ -170,6 +170,19 @@ class ParcelAppWidgetProvider : AppWidgetProvider() {
                     R.id.layout_parcel_body, RemoteViews.MARGIN_TOP,
                     8f, TypedValue.COMPLEX_UNIT_DIP
                 )
+                views.setViewLayoutMargin(
+                    R.id.tv_parcel_code_main, RemoteViews.MARGIN_TOP,
+                    3f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                views.setViewLayoutMargin(
+                    R.id.tv_parcel_meta_main, RemoteViews.MARGIN_TOP,
+                    3f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                views.setTextViewTextSize(R.id.tv_parcel_header, TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                views.setTextViewTextSize(R.id.tv_parcel_count_badge, TypedValue.COMPLEX_UNIT_SP, 11f)
+                views.setTextViewTextSize(R.id.tv_parcel_station, TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                views.setTextViewTextSize(R.id.tv_parcel_code_main, TypedValue.COMPLEX_UNIT_SP, 19f)
+                views.setTextViewTextSize(R.id.tv_parcel_meta_main, TypedValue.COMPLEX_UNIT_SP, 11f)
             }
 
             val accentArgb = WidgetDisplayStyle.resolveAccentTextColor(

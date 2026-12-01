@@ -1,0 +1,435 @@
+package cn.edu.haut.campus.widget.common
+
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.os.Bundle
+import android.os.Looper
+import android.util.SizeF
+import android.util.TypedValue
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import cn.edu.haut.campus.widget.nextclass.NextClassAppWidgetProvider
+import cn.edu.haut.campus.widget.nextclass.R as NextClassR
+import cn.edu.haut.campus.widget.timeline.TimelineAppWidgetProvider
+import cn.edu.haut.campus.widget.timeline.R as TimelineR
+import cn.edu.haut.campus.widget.today.ParcelAppWidgetProvider
+import cn.edu.haut.campus.widget.today.R as TodayR
+import cn.edu.haut.campus.widget.today.TodayAppWidgetProvider
+import cn.edu.haut.campus.widget.week.R as WeekR
+import cn.edu.haut.campus.widget.week.WeekAppWidgetProvider
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import java.time.DayOfWeek
+import kotlin.math.roundToInt
+
+/**
+ * N-13b PR #245 P1-1 回归单测：验证 Android 桌面复用同一 layoutId 宿主视图执行 RemoteViews.reapply() 时，
+ * 全部 6 处小组件从 200% 大字号回切 100%（以及 NextClass 紧凑态 144dp 缩窄至 110dp）后，
+ * 所有动态覆盖属性（可见性、maxLines、字号、列宽、最小高度、边距/内边距）均精确恢复至 XML 默认值。
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [36],
+    qualifiers = "zh-rCN-w480dp-h800dp-notnight-mdpi",
+    instrumentedPackages = ["cn.edu.haut.campus.widget.common"],
+    shadows = [FixedWidgetScheduleShadow::class]
+)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+class WidgetReapplyRegressionTest {
+    private val context: Context get() = RuntimeEnvironment.getApplication()
+    private val fixture = WidgetScheduleFixture
+    private val host = WidgetTestHost()
+
+    @After
+    fun tearDown() {
+        host.close()
+    }
+
+    @Test
+    fun nextClassStandard_reapplyFromFont200To100_restoresAllAttributes() {
+        host.applyFontScale(2.0f)
+        val root = host.renderNextClass(widthDp = 210, heightDp = 176)
+
+        // 先确认 200% 大字号态覆盖已生效
+        assertPaddingDp(root, 10, 4, 10, 0)
+        assertPaddingDp(root.findViewById(NextClassR.id.layout_course_well), 8, 2, 8, 2)
+        assertTopMarginDp(root.findViewById(NextClassR.id.layout_course_well), 2f)
+        assertTopMarginDp(root.findViewById(NextClassR.id.tv_time_range), 1f)
+        assertEquals(1, root.findViewById<TextView>(NextClassR.id.tv_course_name).maxLines)
+        assertEquals(View.GONE, root.findViewById<View>(NextClassR.id.tv_week_tag).visibility)
+        assertEquals(View.GONE, root.findViewById<View>(NextClassR.id.tv_teacher_tag).visibility)
+        assertTextSizeSp(
+            root.findViewById(NextClassR.id.tv_status_badge),
+            WidgetDisplayStyle.cappedLargeFontSp(context, 11f, 17f)
+        )
+        assertTextSizeSp(
+            root.findViewById(NextClassR.id.tv_course_name),
+            WidgetDisplayStyle.cappedLargeFontSp(context, 15f, 23f)
+        )
+
+        // 回切 100% 并在同一宿主视图执行 RemoteViews.reapply
+        host.applyFontScale(1.0f)
+        reapplyWidget(root) { manager, id, options ->
+            NextClassAppWidgetProvider.updateSingleWidget(context, manager, id, options)
+        }
+
+        assertPaddingDp(root, 13, 13, 13, 4)
+        assertPaddingDp(root.findViewById(NextClassR.id.layout_course_well), 11, 8, 11, 8)
+        assertTopMarginDp(root.findViewById(NextClassR.id.layout_course_well), 8f)
+        assertTopMarginDp(root.findViewById(NextClassR.id.tv_time_range), 3.5f)
+        assertTextSizeSp(root.findViewById(NextClassR.id.tv_status_badge), 11f)
+        assertTextSizeSp(root.findViewById(NextClassR.id.chronometer_countdown), 11f)
+        assertTextSizeSp(root.findViewById(NextClassR.id.tv_course_name), 15f)
+        assertTextSizeSp(root.findViewById(NextClassR.id.tv_time_range), 11.5f)
+        assertTextSizeSp(root.findViewById(NextClassR.id.tv_room_and_teacher), 12f)
+        assertEquals(2, root.findViewById<TextView>(NextClassR.id.tv_course_name).maxLines)
+        assertEquals(View.VISIBLE, root.findViewById<View>(NextClassR.id.tv_week_tag).visibility)
+        assertEquals(View.VISIBLE, root.findViewById<View>(NextClassR.id.tv_teacher_tag).visibility)
+    }
+
+    @Test
+    fun nextClassCompact_reapplyFrom144DpAndFont200To110DpAndFont100_restoresPillPaddingAndDefaults() {
+        host.applyFontScale(2.0f)
+        val root = host.renderNextClass(widthDp = 190, heightDp = 144)
+
+        val roomBar = root.findViewById<View>(NextClassR.id.layout_room_bar)
+        val roomPill = root.findViewById<View>(NextClassR.id.layout_room_pill)
+        val courseName = root.findViewById<TextView>(NextClassR.id.tv_course_name)
+        val weekTag = root.findViewById<View>(NextClassR.id.tv_week_tag)
+        val teacherTag = root.findViewById<View>(NextClassR.id.tv_teacher_tag)
+
+        assertEquals(dpToPx(48f), roomBar.minimumHeight)
+        assertPaddingDp(roomPill, 7, 6, 7, 6)
+        assertEquals(1, courseName.maxLines)
+        assertEquals(View.GONE, weekTag.visibility)
+        assertEquals(View.GONE, teacherTag.visibility)
+
+        // 第一步：在 190x144 紧凑布局下从 200% 回切 100%，校验标签可见性与 maxLines 恢复
+        host.applyFontScale(1.0f)
+        reapplyWidget(root) { manager, id, options ->
+            NextClassAppWidgetProvider.updateSingleWidget(context, manager, id, options)
+        }
+        assertEquals(dpToPx(48f), roomBar.minimumHeight)
+        assertPaddingDp(roomPill, 7, 6, 7, 6)
+        assertEquals(2, courseName.maxLines)
+        assertEquals(View.VISIBLE, weekTag.visibility)
+        assertEquals(View.VISIBLE, teacherTag.visibility)
+
+        // 第二步：在同一紧凑宿主视图从 190x144 缩窄至 110x110，校验 room_bar minHeight 与 room_pill padding 恢复
+        reapplyWidget(root, resizeWidthDp = 110, resizeHeightDp = 110) { manager, id, options ->
+            NextClassAppWidgetProvider.updateSingleWidget(context, manager, id, options)
+        }
+        assertEquals(dpToPx(24f), roomBar.minimumHeight)
+        assertPaddingDp(roomPill, 5, 2, 5, 2)
+        assertEquals(2, courseName.maxLines)
+        assertEquals(View.GONE, weekTag.visibility)
+        assertEquals(View.GONE, teacherTag.visibility)
+    }
+
+    @Test
+    fun todayWidget_reapplyFromFont200To100_restoresPaddingMarginsVisibilityAndTextSizes() {
+        host.applyFontScale(2.0f)
+        val root = host.renderToday(widthDp = 360, heightDp = 168)
+
+        assertEquals(View.GONE, root.findViewById<View>(TodayR.id.layout_subsequent).visibility)
+        assertPaddingDp(root, 10, 4, 10, 4)
+        assertPaddingDp(root.findViewById(TodayR.id.layout_focus_card), 10, 2, 10, 1)
+        assertPaddingDp(root.findViewById(TodayR.id.layout_sub_slot_1), 8, 2, 8, 2)
+        assertPaddingDp(root.findViewById(TodayR.id.layout_sub_slot_2), 8, 2, 8, 2)
+        assertPaddingPx(root.findViewById(TodayR.id.tv_focus_meta), 0, 0, 0, 0)
+        assertEquals(1, root.findViewById<TextView>(TodayR.id.tv_focus_title).maxLines)
+        assertTopMarginDp(root.findViewById(TodayR.id.tv_focus_title), 1f)
+        assertTopMarginDp(root.findViewById(TodayR.id.layout_today_body), 2f)
+        assertTextSizeSp(
+            root.findViewById(TodayR.id.tv_today_header),
+            WidgetDisplayStyle.cappedLargeFontSp(context, 12.5f, 20f)
+        )
+        assertTextSizeSp(
+            root.findViewById(TodayR.id.tv_focus_title),
+            WidgetDisplayStyle.cappedLargeFontSp(context, 14.5f, 23f)
+        )
+
+        host.applyFontScale(1.0f)
+        reapplyWidget(root) { manager, id, options ->
+            TodayAppWidgetProvider.updateWidget(context, manager, id, options)
+        }
+
+        assertEquals(View.VISIBLE, root.findViewById<View>(TodayR.id.layout_subsequent).visibility)
+        assertPaddingDp(root, 13, 13, 13, 13)
+        assertPaddingDp(root.findViewById(TodayR.id.layout_focus_card), 11, 13, 11, 0)
+        assertPaddingDp(root.findViewById(TodayR.id.layout_sub_slot_1), 10, 5, 10, 5)
+        assertPaddingDp(root.findViewById(TodayR.id.layout_sub_slot_2), 10, 5, 10, 5)
+        assertPaddingPx(root.findViewById(TodayR.id.tv_focus_meta), 0, dpToPx(3.5f), 0, 0)
+        assertEquals(2, root.findViewById<TextView>(TodayR.id.tv_focus_title).maxLines)
+        assertTopMarginDp(root.findViewById(TodayR.id.tv_focus_title), 4.5f)
+        assertTopMarginDp(root.findViewById(TodayR.id.layout_today_body), 8f)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_today_header), 12.5f)
+        assertTextSizeSp(root.findViewById(TodayR.id.chronometer_today), 11f)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_status), 10f)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_time), 10.5f)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_title), 14.5f)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_meta), 11.5f)
+    }
+
+    @Test
+    fun todayWidgetCompact_reapplyFromFont200To100_restoresFocusMetaPaddingAndTextSizes() {
+        host.applyFontScale(2.0f)
+        val root = host.renderToday(widthDp = 320, heightDp = 144)
+        assertPaddingPx(root.findViewById(TodayR.id.tv_focus_meta), 0, 0, 0, 0)
+
+        host.applyFontScale(1.0f)
+        reapplyWidget(root) { manager, id, options ->
+            TodayAppWidgetProvider.updateWidget(context, manager, id, options)
+        }
+
+        assertPaddingDp(root, 8, 4, 8, 4)
+        assertPaddingDp(root.findViewById(TodayR.id.layout_focus_card), 8, 8, 8, 0)
+        assertPaddingPx(root.findViewById(TodayR.id.tv_focus_meta), 0, dpToPx(3.5f), 0, 0)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_today_header), 12.5f)
+        assertTextSizeSp(root.findViewById(TodayR.id.chronometer_today), 11f)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_status), 10f)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_time), 10.5f)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_title), 14.5f)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_focus_meta), 11.5f)
+    }
+
+    @Test
+    fun parcelWidget_reapplyFromFont200To100_restoresPaddingMarginsVisibilityAndTextSizes() {
+        host.applyFontScale(2.0f)
+        val root = host.renderParcel(widthDp = 360, heightDp = 168)
+
+        assertEquals(View.GONE, root.findViewById<View>(TodayR.id.layout_parcel_secondary).visibility)
+        assertPaddingDp(root, 10, 4, 10, 4)
+        assertPaddingDp(root.findViewById(TodayR.id.layout_parcel_primary), 10, 2, 10, 2)
+        assertTopMarginDp(root.findViewById(TodayR.id.layout_parcel_body), 2f)
+        assertTopMarginDp(root.findViewById(TodayR.id.tv_parcel_code_main), 1f)
+        assertTopMarginDp(root.findViewById(TodayR.id.tv_parcel_meta_main), 1f)
+        assertTextSizeSp(
+            root.findViewById(TodayR.id.tv_parcel_code_main),
+            WidgetDisplayStyle.cappedLargeFontSp(context, 19f, 30f)
+        )
+
+        host.applyFontScale(1.0f)
+        reapplyWidget(root) { manager, id, options ->
+            ParcelAppWidgetProvider.updateWidget(context, manager, id, options)
+        }
+
+        assertEquals(View.VISIBLE, root.findViewById<View>(TodayR.id.layout_parcel_secondary).visibility)
+        assertPaddingDp(root, 13, 13, 13, 13)
+        assertPaddingDp(root.findViewById(TodayR.id.layout_parcel_primary), 11, 9, 11, 9)
+        assertTopMarginDp(root.findViewById(TodayR.id.layout_parcel_body), 8f)
+        assertTopMarginDp(root.findViewById(TodayR.id.tv_parcel_code_main), 3f)
+        assertTopMarginDp(root.findViewById(TodayR.id.tv_parcel_meta_main), 3f)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_parcel_header), 12.5f)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_parcel_count_badge), 11f)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_parcel_station), 10.5f)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_parcel_code_main), 19f)
+        assertTextSizeSp(root.findViewById(TodayR.id.tv_parcel_meta_main), 11f)
+    }
+
+    @Test
+    fun timelineWidget_reapplyFromFont200To100_restoresPaddingMarginsWidthsAndTextSizes() {
+        host.applyFontScale(2.0f)
+        val root = host.renderTimeline(widthDp = 360, heightDp = 288)
+
+        val slots = listOf(
+            Triple(TimelineR.id.layout_tl_slot_1, TimelineR.id.tv_tl_time_1, TimelineR.id.tv_tl_slot_1 to TimelineR.id.tv_tl_room_1),
+            Triple(TimelineR.id.layout_tl_slot_2, TimelineR.id.tv_tl_time_2, TimelineR.id.tv_tl_slot_2 to TimelineR.id.tv_tl_room_2),
+            Triple(TimelineR.id.layout_tl_slot_3, TimelineR.id.tv_tl_time_3, TimelineR.id.tv_tl_slot_3 to TimelineR.id.tv_tl_room_3),
+            Triple(TimelineR.id.layout_tl_slot_4, TimelineR.id.tv_tl_time_4, TimelineR.id.tv_tl_slot_4 to TimelineR.id.tv_tl_room_4)
+        )
+
+        assertPaddingDp(root, 10, 8, 10, 8)
+        assertTopMarginDp(root.findViewById(TimelineR.id.layout_tl_slots), 5f)
+        assertTopMarginDp(root.findViewById(TimelineR.id.tv_tl_footer), 5f)
+        for ((containerId, timeId, _) in slots) {
+            assertPaddingDp(root.findViewById(containerId), 8, 0, 8, 0)
+            assertEquals(dpToPx(102f), root.findViewById<View>(timeId).layoutParams.width)
+        }
+
+        host.applyFontScale(1.0f)
+        reapplyWidget(root) { manager, id, _ ->
+            TimelineAppWidgetProvider.updateWidget(context, manager, id)
+        }
+
+        assertPaddingDp(root, 13, 13, 13, 13)
+        assertTopMarginDp(root.findViewById(TimelineR.id.layout_tl_slots), 8f)
+        assertTopMarginDp(root.findViewById(TimelineR.id.tv_tl_footer), 6.5f)
+        assertTextSizeSp(root.findViewById(TimelineR.id.tv_tl_title), 13f)
+        assertTextSizeSp(root.findViewById(TimelineR.id.tv_tl_now_indicator), 10.5f)
+        assertTextSizeSp(root.findViewById(TimelineR.id.tv_tl_footer), 11f)
+        for ((containerId, timeId, titleAndRoom) in slots) {
+            assertPaddingDp(root.findViewById(containerId), 11, 0, 11, 0)
+            assertEquals(dpToPx(76f), root.findViewById<View>(timeId).layoutParams.width)
+            assertTextSizeSp(root.findViewById(timeId), 11f)
+            assertTextSizeSp(root.findViewById(titleAndRoom.first), 13f)
+            assertTextSizeSp(root.findViewById(titleAndRoom.second), 11f)
+        }
+    }
+
+    @Test
+    fun weekWidget_reapplyFromFont200To100_restoresPaddingMarginsWidthsAndTextSizes() {
+        val rules = fixture.chainRules()
+        val dataWithWeekend = fixture.data(
+            rules = listOf(
+                rules[0],
+                rules[1].copy(weekday = DayOfWeek.WEDNESDAY),
+                rules[2].copy(weekday = DayOfWeek.SATURDAY)
+            )
+        )
+        host.applyFontScale(2.0f)
+        val root = host.renderWeek(data = dataWithWeekend, widthDp = 360, heightDp = 288)
+
+        val rows = listOf(
+            Triple(WeekR.id.layout_wk_row_1, WeekR.id.tv_wk_label_1, WeekR.id.tv_wk_day_1 to WeekR.id.tv_wk_badge_1),
+            Triple(WeekR.id.layout_wk_row_2, WeekR.id.tv_wk_label_2, WeekR.id.tv_wk_day_2 to WeekR.id.tv_wk_badge_2),
+            Triple(WeekR.id.layout_wk_row_3, WeekR.id.tv_wk_label_3, WeekR.id.tv_wk_day_3 to WeekR.id.tv_wk_badge_3),
+            Triple(WeekR.id.layout_wk_row_4, WeekR.id.tv_wk_label_4, WeekR.id.tv_wk_day_4 to WeekR.id.tv_wk_badge_4),
+            Triple(WeekR.id.layout_wk_row_5, WeekR.id.tv_wk_label_5, WeekR.id.tv_wk_day_5 to WeekR.id.tv_wk_badge_5),
+            Triple(WeekR.id.layout_wk_row_6, WeekR.id.tv_wk_label_6, WeekR.id.tv_wk_day_6 to WeekR.id.tv_wk_badge_6),
+            Triple(WeekR.id.layout_wk_row_7, WeekR.id.tv_wk_label_7, WeekR.id.tv_wk_day_7 to WeekR.id.tv_wk_badge_7)
+        )
+
+        assertPaddingDp(root, 10, 6, 10, 6)
+        assertTopMarginDp(root.findViewById(WeekR.id.layout_wk_rows), 4f)
+        for ((idx, row) in rows.withIndex()) {
+            val (containerId, labelId, _) = row
+            assertPaddingDp(root.findViewById(containerId), 8, 0, 8, 0)
+            assertEquals(dpToPx(72f), root.findViewById<View>(labelId).layoutParams.width)
+            if (idx > 0) {
+                assertTopMarginDp(root.findViewById(containerId), 2f)
+            }
+        }
+
+        host.applyFontScale(1.0f)
+        reapplyWidget(root) { manager, id, _ ->
+            WeekAppWidgetProvider.updateWidget(context, manager, id)
+        }
+
+        assertPaddingDp(root, 13, 13, 13, 13)
+        assertTopMarginDp(root.findViewById(WeekR.id.layout_wk_rows), 8f)
+        assertTextSizeSp(root.findViewById(WeekR.id.tv_wk_header), 13f)
+        assertTextSizeSp(root.findViewById(WeekR.id.tv_wk_sub), 10.5f)
+        for ((idx, row) in rows.withIndex()) {
+            val (containerId, labelId, dayAndBadge) = row
+            assertPaddingDp(root.findViewById(containerId), 10, 0, 10, 0)
+            assertEquals(dpToPx(40f), root.findViewById<View>(labelId).layoutParams.width)
+            assertTextSizeSp(root.findViewById(labelId), 11f)
+            assertTextSizeSp(root.findViewById(dayAndBadge.first), 11f)
+            assertTextSizeSp(root.findViewById(dayAndBadge.second), 10f)
+            if (idx > 0) {
+                assertTopMarginDp(root.findViewById(containerId), 3.5f)
+            }
+        }
+    }
+
+    @Test
+    fun accountSwitching_reapplyFromFont200To100_restoresPaddingAndTextSize() {
+        host.applyFontScale(2.0f)
+        val root = host.renderAccountSwitching(widthDp = 260, heightDp = 148)
+
+        assertPaddingDp(root, 10, 10, 10, 10)
+        assertTextSizeSp(
+            root.findViewById(R.id.tv_widget_switching_message),
+            WidgetDisplayStyle.cappedLargeFontSp(context, baseSp = 15f, maxRenderedDp = 21f)
+        )
+
+        host.applyFontScale(1.0f)
+        reapplyWidget(root) { _, id, _ ->
+            WidgetRefreshCoordinator.showSwitching(context, intArrayOf(id))
+        }
+
+        assertPaddingDp(root, 14, 14, 14, 14)
+        assertTextSizeSp(root.findViewById(R.id.tv_widget_switching_message), 15f)
+    }
+
+    private fun reapplyWidget(
+        root: View,
+        resizeWidthDp: Int? = null,
+        resizeHeightDp: Int? = null,
+        update: suspend (AppWidgetManager, Int, Bundle) -> Unit
+    ) {
+        val widgetView = root.parent as AppWidgetHostView
+        val id = fixture.config.appWidgetId
+        val manager = AppWidgetManager.getInstance(context)
+        val density = context.resources.displayMetrics.density
+        if (resizeWidthDp != null && resizeHeightDp != null) {
+            val outerWidth = resizeWidthDp + (widgetView.paddingLeft + widgetView.paddingRight) / density
+            val outerHeight = resizeHeightDp + (widgetView.paddingTop + widgetView.paddingBottom) / density
+            widgetView.updateAppWidgetSize(Bundle(), listOf(SizeF(outerWidth, outerHeight)))
+        }
+        val options = manager.getAppWidgetOptions(id)
+        runBlocking {
+            update(manager, id, options)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertSame("同一 layoutId 应通过 RemoteViews.reapply 复用宿主视图实例", root, shadowOf(manager).getViewFor(id))
+
+        val width = if (resizeWidthDp != null) {
+            (resizeWidthDp * density).toInt() + widgetView.paddingLeft + widgetView.paddingRight
+        } else {
+            widgetView.width
+        }
+        val height = if (resizeHeightDp != null) {
+            (resizeHeightDp * density).toInt() + widgetView.paddingTop + widgetView.paddingBottom
+        } else {
+            widgetView.height
+        }
+        widgetView.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+        )
+        widgetView.layout(0, 0, width, height)
+    }
+
+    private fun dpToPx(dp: Float): Int = (dp * context.resources.displayMetrics.density).roundToInt()
+
+    private fun assertPaddingDp(view: View, leftDp: Int, topDp: Int, rightDp: Int, bottomDp: Int) {
+        assertPaddingPx(
+            view,
+            dpToPx(leftDp.toFloat()),
+            dpToPx(topDp.toFloat()),
+            dpToPx(rightDp.toFloat()),
+            dpToPx(bottomDp.toFloat())
+        )
+    }
+
+    private fun assertPaddingPx(view: View, leftPx: Int, topPx: Int, rightPx: Int, bottomPx: Int) {
+        assertEquals("paddingLeft 不匹配", leftPx, view.paddingLeft)
+        assertEquals("paddingTop 不匹配", topPx, view.paddingTop)
+        assertEquals("paddingRight 不匹配", rightPx, view.paddingRight)
+        assertEquals("paddingBottom 不匹配", bottomPx, view.paddingBottom)
+    }
+
+    private fun assertTopMarginDp(view: View, marginDp: Float) {
+        val lp = view.layoutParams as ViewGroup.MarginLayoutParams
+        val expected = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            marginDp,
+            context.resources.displayMetrics
+        ).roundToInt()
+        assertEquals("topMargin 不匹配", expected, lp.topMargin)
+    }
+
+    private fun assertTextSizeSp(view: TextView, expectedSp: Float) {
+        val expectedPx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            expectedSp,
+            context.resources.displayMetrics
+        )
+        assertEquals("textSize(px) 不匹配", expectedPx, view.textSize, 0.01f)
+    }
+}

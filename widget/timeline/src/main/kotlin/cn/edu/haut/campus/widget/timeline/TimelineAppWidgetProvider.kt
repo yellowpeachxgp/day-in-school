@@ -136,6 +136,28 @@ class TimelineAppWidgetProvider : AppWidgetProvider() {
                     views.setTextViewTextSize(grp.titleId, TypedValue.COMPLEX_UNIT_SP, titleSp)
                     views.setTextViewTextSize(grp.roomId, TypedValue.COMPLEX_UNIT_SP, roomSp)
                 }
+            } else {
+                val rootP = (13 * density).roundToInt()
+                val slotH = (11 * density).roundToInt()
+                views.setViewPadding(R.id.timeline_widget_root, rootP, rootP, rootP, rootP)
+                views.setViewLayoutMargin(
+                    R.id.layout_tl_slots, RemoteViews.MARGIN_TOP,
+                    8f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                views.setViewLayoutMargin(
+                    R.id.tv_tl_footer, RemoteViews.MARGIN_TOP,
+                    6.5f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                views.setTextViewTextSize(R.id.tv_tl_title, TypedValue.COMPLEX_UNIT_SP, 13f)
+                views.setTextViewTextSize(R.id.tv_tl_now_indicator, TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                views.setTextViewTextSize(R.id.tv_tl_footer, TypedValue.COMPLEX_UNIT_SP, 11f)
+                for (grp in slotGroups) {
+                    views.setViewPadding(grp.containerId, slotH, 0, slotH, 0)
+                    views.setViewLayoutWidth(grp.timeId, 76f, TypedValue.COMPLEX_UNIT_DIP)
+                    views.setTextViewTextSize(grp.timeId, TypedValue.COMPLEX_UNIT_SP, 11f)
+                    views.setTextViewTextSize(grp.titleId, TypedValue.COMPLEX_UNIT_SP, 13f)
+                    views.setTextViewTextSize(grp.roomId, TypedValue.COMPLEX_UNIT_SP, 11f)
+                }
             }
 
             val primaryColor = ContextCompat.getColor(context, R.color.tl_widget_primary)

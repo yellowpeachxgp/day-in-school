@@ -111,11 +111,9 @@ class NextClassAppWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.tv_teacher_tag, if (!largeFont && minWidthDp >= 174) View.VISIBLE else View.GONE)
                 val roomBarMinHeightDp = if (minHeightDp >= 140) 48 else 24
                 views.setInt(R.id.layout_room_bar, "setMinimumHeight", (roomBarMinHeightDp * density).roundToInt())
-                if (minHeightDp >= 140) {
-                    val pillH = (7 * density).roundToInt()
-                    val pillV = (6 * density).roundToInt()
-                    views.setViewPadding(R.id.layout_room_pill, pillH, pillV, pillH, pillV)
-                }
+                val pillH = ((if (minHeightDp >= 140) 7 else 5) * density).roundToInt()
+                val pillV = ((if (minHeightDp >= 140) 6 else 2) * density).roundToInt()
+                views.setViewPadding(R.id.layout_room_pill, pillH, pillV, pillH, pillV)
                 views.setInt(R.id.tv_course_name, "setMaxLines", if (largeFont) 1 else 2)
             } else if (largeFont) {
                 val rootH = (10 * density).roundToInt()
@@ -156,6 +154,30 @@ class NextClassAppWidgetProvider : AppWidgetProvider() {
                 views.setInt(R.id.tv_course_name, "setMaxLines", 1)
                 views.setViewVisibility(R.id.tv_week_tag, View.GONE)
                 views.setViewVisibility(R.id.tv_teacher_tag, View.GONE)
+            } else {
+                val rootH = (13 * density).roundToInt()
+                val rootTop = (13 * density).roundToInt()
+                val rootBottom = (4 * density).roundToInt()
+                val wellH = (11 * density).roundToInt()
+                val wellV = (8 * density).roundToInt()
+                views.setViewPadding(R.id.widget_root, rootH, rootTop, rootH, rootBottom)
+                views.setViewPadding(R.id.layout_course_well, wellH, wellV, wellH, wellV)
+                views.setViewLayoutMargin(
+                    R.id.layout_course_well, RemoteViews.MARGIN_TOP,
+                    8f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                views.setViewLayoutMargin(
+                    R.id.tv_time_range, RemoteViews.MARGIN_TOP,
+                    3.5f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                views.setTextViewTextSize(R.id.tv_status_badge, TypedValue.COMPLEX_UNIT_SP, 11f)
+                views.setTextViewTextSize(R.id.chronometer_countdown, TypedValue.COMPLEX_UNIT_SP, 11f)
+                views.setTextViewTextSize(R.id.tv_course_name, TypedValue.COMPLEX_UNIT_SP, 15f)
+                views.setTextViewTextSize(R.id.tv_time_range, TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                views.setTextViewTextSize(R.id.tv_room_and_teacher, TypedValue.COMPLEX_UNIT_SP, 12f)
+                views.setInt(R.id.tv_course_name, "setMaxLines", 2)
+                views.setViewVisibility(R.id.tv_week_tag, View.VISIBLE)
+                views.setViewVisibility(R.id.tv_teacher_tag, View.VISIBLE)
             }
             fun roomLabel(rawRoom: String) = if (narrowWidth && !snapshot.config.privacyMode) {
                 WidgetRoomFormatter.formatCompactRoom(rawRoom)

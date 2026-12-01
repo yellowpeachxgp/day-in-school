@@ -25,6 +25,7 @@ import cn.edu.haut.campus.core.model.WidgetType
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZonedDateTime
+import kotlin.math.roundToInt
 
 data class WidgetScheduleSnapshot(
     val profileId: String,
@@ -280,13 +281,22 @@ object WidgetRefreshCoordinator {
             R.id.widget_switching_root,
             context.getString(R.string.widget_a11y_switching_root)
         )
+        val density = context.resources.displayMetrics.density
         if (WidgetDisplayStyle.isLargeFont(context)) {
-            val padPx = (10 * context.resources.displayMetrics.density).toInt()
+            val padPx = (10 * density).roundToInt()
             views.setViewPadding(R.id.widget_switching_root, padPx, padPx, padPx, padPx)
             views.setTextViewTextSize(
                 R.id.tv_widget_switching_message,
                 TypedValue.COMPLEX_UNIT_SP,
                 WidgetDisplayStyle.cappedLargeFontSp(context, baseSp = 15f, maxRenderedDp = 21f)
+            )
+        } else {
+            val padPx = (14 * density).roundToInt()
+            views.setViewPadding(R.id.widget_switching_root, padPx, padPx, padPx, padPx)
+            views.setTextViewTextSize(
+                R.id.tv_widget_switching_message,
+                TypedValue.COMPLEX_UNIT_SP,
+                15f
             )
         }
         val launchIntent = createMainActivityLaunchIntent(context)

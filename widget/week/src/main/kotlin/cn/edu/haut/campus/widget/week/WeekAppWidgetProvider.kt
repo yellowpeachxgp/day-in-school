@@ -138,6 +138,29 @@ class WeekAppWidgetProvider : AppWidgetProvider() {
                         )
                     }
                 }
+            } else {
+                val rootP = (13 * density).roundToInt()
+                val rowH = (10 * density).roundToInt()
+                views.setViewPadding(R.id.week_widget_root, rootP, rootP, rootP, rootP)
+                views.setViewLayoutMargin(
+                    R.id.layout_wk_rows, RemoteViews.MARGIN_TOP,
+                    8f, TypedValue.COMPLEX_UNIT_DIP
+                )
+                views.setTextViewTextSize(R.id.tv_wk_header, TypedValue.COMPLEX_UNIT_SP, 13f)
+                views.setTextViewTextSize(R.id.tv_wk_sub, TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                for ((idx, spec) in rowSpecs.withIndex()) {
+                    views.setViewPadding(spec.rowContainerId, rowH, 0, rowH, 0)
+                    views.setViewLayoutWidth(spec.labelViewId, 40f, TypedValue.COMPLEX_UNIT_DIP)
+                    views.setTextViewTextSize(spec.labelViewId, TypedValue.COMPLEX_UNIT_SP, 11f)
+                    views.setTextViewTextSize(spec.summaryViewId, TypedValue.COMPLEX_UNIT_SP, 11f)
+                    views.setTextViewTextSize(spec.badgeViewId, TypedValue.COMPLEX_UNIT_SP, 10f)
+                    if (idx > 0) {
+                        views.setViewLayoutMargin(
+                            spec.rowContainerId, RemoteViews.MARGIN_TOP,
+                            3.5f, TypedValue.COMPLEX_UNIT_DIP
+                        )
+                    }
+                }
             }
 
             val primaryColor = ContextCompat.getColor(context, R.color.wk_widget_primary)
