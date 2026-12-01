@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
@@ -279,18 +280,32 @@ private fun RestoreSourcePickerBlock(
                 leadingIcon = Icons.Rounded.FolderOpen,
                 modifier = Modifier.fillMaxWidth().testTag("backup-restore-choose-file"),
             )
-            OutlinedTextField(
-                value = passphrase,
-                onValueChange = onPassphraseChange,
-                label = { Text(stringResource(R.string.settings_backup_restore_passphrase_label)) },
-                visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                singleLine = true,
-                trailingIcon = {
-                    PassphraseVisibilityButton(visible = showPassphrase, onToggle = onTogglePassphrase)
-                },
-                modifier = Modifier.fillMaxWidth().testTag("backup-restore-passphrase"),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
+                Text(
+                    text = stringResource(R.string.settings_backup_restore_passphrase_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                OutlinedTextField(
+                    value = passphrase,
+                    onValueChange = onPassphraseChange,
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.settings_backup_restore_passphrase_label),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    singleLine = true,
+                    trailingIcon = {
+                        PassphraseVisibilityButton(visible = showPassphrase, onToggle = onTogglePassphrase)
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("backup-restore-passphrase"),
+                )
+            }
             CampusTonalButton(
                 label = stringResource(
                     if (inspecting) R.string.settings_backup_restore_inspecting else R.string.settings_backup_restore_inspect,

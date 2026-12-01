@@ -16,8 +16,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -241,7 +241,7 @@ private fun HistoryEntryCard(
                     label = revertLabel,
                     onClick = onRevert,
                     enabled = !reverting,
-                    leadingIcon = Icons.Rounded.Undo,
+                    leadingIcon = Icons.AutoMirrored.Rounded.Undo,
                     contentDescription = revertCd,
                     modifier = if (stackLayout) {
                         Modifier

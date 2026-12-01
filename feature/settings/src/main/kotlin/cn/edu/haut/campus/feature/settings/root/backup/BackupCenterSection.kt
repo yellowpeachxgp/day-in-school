@@ -55,69 +55,66 @@ fun BackupCenterSection(
     val exportCd = stringResource(R.string.settings_backup_action_export_cd)
     val restoreCd = stringResource(R.string.settings_backup_action_restore_cd)
 
-    Column(
+    XPeachCard(
         modifier = modifier.fillMaxWidth().semantics { isTraversalGroup = true },
-        verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap),
     ) {
-        XPeachCard(modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)) {
-                XPeachSectionHeader(
-                    title = stringResource(R.string.settings_backup_title),
-                    subtitle = stringResource(R.string.settings_backup_subtitle),
-                    trailing = {
-                        XPeachStatusBadge(
-                            text = stringResource(R.string.settings_backup_badge_encrypted),
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = XPeachTheme.readablePrimary,
-                        )
-                    },
-                )
-                BackupSecurityNoticeWell()
-                BackupMatrixStatusView(state.matrix)
+        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+            XPeachSectionHeader(
+                title = stringResource(R.string.settings_backup_title),
+                subtitle = stringResource(R.string.settings_backup_subtitle),
+                trailing = {
+                    XPeachStatusBadge(
+                        text = stringResource(R.string.settings_backup_badge_encrypted),
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = XPeachTheme.readablePrimary,
+                    )
+                },
+            )
+            BackupSecurityNoticeWell()
+            BackupMatrixStatusView(state.matrix)
 
-                if (stackActions) {
-                    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
-                        CampusPrimaryButton(
-                            label = exportLabel,
-                            onClick = actions::openExportWizard,
-                            enabled = state.serviceAvailable,
-                            leadingIcon = Icons.Rounded.FileUpload,
-                            contentDescription = exportCd,
-                            modifier = Modifier.fillMaxWidth().testTag("backup-open-export"),
-                        )
-                        CampusOutlinedButton(
-                            label = restoreLabel,
-                            onClick = actions::openRestoreWizard,
-                            enabled = state.serviceAvailable,
-                            leadingIcon = Icons.Rounded.Restore,
-                            contentDescription = restoreCd,
-                            modifier = Modifier.fillMaxWidth().testTag("backup-open-restore"),
-                        )
-                    }
-                } else {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
-                        CampusPrimaryButton(
-                            label = exportLabel,
-                            onClick = actions::openExportWizard,
-                            enabled = state.serviceAvailable,
-                            leadingIcon = Icons.Rounded.FileUpload,
-                            contentDescription = exportCd,
-                            modifier = Modifier.weight(1f).testTag("backup-open-export"),
-                        )
-                        CampusOutlinedButton(
-                            label = restoreLabel,
-                            onClick = actions::openRestoreWizard,
-                            enabled = state.serviceAvailable,
-                            leadingIcon = Icons.Rounded.Restore,
-                            contentDescription = restoreCd,
-                            modifier = Modifier.weight(1f).testTag("backup-open-restore"),
-                        )
-                    }
+            if (stackActions) {
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+                    CampusPrimaryButton(
+                        label = exportLabel,
+                        onClick = actions::openExportWizard,
+                        enabled = state.serviceAvailable,
+                        leadingIcon = Icons.Rounded.FileUpload,
+                        contentDescription = exportCd,
+                        modifier = Modifier.fillMaxWidth().testTag("backup-open-export"),
+                    )
+                    CampusOutlinedButton(
+                        label = restoreLabel,
+                        onClick = actions::openRestoreWizard,
+                        enabled = state.serviceAvailable,
+                        leadingIcon = Icons.Rounded.Restore,
+                        contentDescription = restoreCd,
+                        modifier = Modifier.fillMaxWidth().testTag("backup-open-restore"),
+                    )
+                }
+            } else {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+                    CampusPrimaryButton(
+                        label = exportLabel,
+                        onClick = actions::openExportWizard,
+                        enabled = state.serviceAvailable,
+                        leadingIcon = Icons.Rounded.FileUpload,
+                        contentDescription = exportCd,
+                        modifier = Modifier.weight(1f).testTag("backup-open-export"),
+                    )
+                    CampusOutlinedButton(
+                        label = restoreLabel,
+                        onClick = actions::openRestoreWizard,
+                        enabled = state.serviceAvailable,
+                        leadingIcon = Icons.Rounded.Restore,
+                        contentDescription = restoreCd,
+                        modifier = Modifier.weight(1f).testTag("backup-open-restore"),
+                    )
                 }
             }
-        }
 
-        XPeachCard(modifier = Modifier.fillMaxWidth()) {
+            XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
+
             E2eeSyncPanel(sync = state.sync, actions = actions, stackActions = stackActions)
         }
     }
@@ -194,7 +191,7 @@ private fun E2eeSyncPanel(
 ) {
     val isUnsupported = sync.matrix.status == SettingsUiMatrix.Status.UNSUPPORTED || !sync.serviceAvailable
 
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
         XPeachSectionHeader(
             title = stringResource(R.string.settings_backup_sync_title),
             subtitle = stringResource(R.string.settings_backup_sync_subtitle),
@@ -221,12 +218,9 @@ private fun E2eeSyncPanel(
             return@Column
         }
 
-        Text(
-            text = stringResource(R.string.settings_backup_sync_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        SyncMatrixStatusView(matrix = sync.matrix, lastErrorMessage = sync.lastErrorMessage)
+        if (sync.matrix.status != SettingsUiMatrix.Status.EMPTY || sync.enabled) {
+            SyncMatrixStatusView(matrix = sync.matrix, lastErrorMessage = sync.lastErrorMessage)
+        }
 
         val statusSummary = if (sync.enabled) {
             buildString {

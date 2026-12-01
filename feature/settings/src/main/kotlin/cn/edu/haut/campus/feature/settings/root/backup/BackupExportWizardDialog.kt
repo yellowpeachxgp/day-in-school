@@ -42,9 +42,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
@@ -220,40 +222,67 @@ internal fun ExportWizardDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                OutlinedTextField(
-                    value = passphrase,
-                    onValueChange = { passphrase = it },
-                    label = {
-                        Text(
-                            stringResource(
-                                R.string.settings_backup_export_passphrase_label,
-                                BackupFormatConstants.MIN_PASSPHRASE_CHARS,
-                            ),
-                        )
-                    },
-                    isError = tooShort,
-                    visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    singleLine = true,
-                    trailingIcon = {
-                        PassphraseVisibilityButton(visible = showPassphrase, onToggle = { showPassphrase = !showPassphrase })
-                    },
-                    modifier = Modifier.fillMaxWidth().testTag("backup-export-passphrase"),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
+                    Text(
+                        text = stringResource(
+                            R.string.settings_backup_export_passphrase_label,
+                            BackupFormatConstants.MIN_PASSPHRASE_CHARS,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    OutlinedTextField(
+                        value = passphrase,
+                        onValueChange = { passphrase = it },
+                        placeholder = {
+                            Text(
+                                text = stringResource(
+                                    R.string.settings_backup_export_passphrase_label,
+                                    BackupFormatConstants.MIN_PASSPHRASE_CHARS,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        isError = tooShort,
+                        visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        singleLine = true,
+                        trailingIcon = {
+                            PassphraseVisibilityButton(visible = showPassphrase, onToggle = { showPassphrase = !showPassphrase })
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("backup-export-passphrase"),
+                    )
+                }
 
-                OutlinedTextField(
-                    value = confirm,
-                    onValueChange = { confirm = it },
-                    label = { Text(stringResource(R.string.settings_backup_export_confirm_label)) },
-                    isError = mismatch,
-                    visualTransformation = if (showConfirm) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    singleLine = true,
-                    trailingIcon = {
-                        PassphraseVisibilityButton(visible = showConfirm, onToggle = { showConfirm = !showConfirm })
-                    },
-                    modifier = Modifier.fillMaxWidth().testTag("backup-export-confirm"),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
+                    Text(
+                        text = stringResource(R.string.settings_backup_export_confirm_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    OutlinedTextField(
+                        value = confirm,
+                        onValueChange = { confirm = it },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.settings_backup_export_confirm_label),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        isError = mismatch,
+                        visualTransformation = if (showConfirm) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        singleLine = true,
+                        trailingIcon = {
+                            PassphraseVisibilityButton(visible = showConfirm, onToggle = { showConfirm = !showConfirm })
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("backup-export-confirm"),
+                    )
+                }
 
                 if (tooShort) {
                     XPeachFeedbackBanner(

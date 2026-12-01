@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
@@ -114,14 +115,28 @@ internal fun E2eeSyncConsentDialog(
                     )
                 }
 
-                OutlinedTextField(
-                    value = deviceLabel,
-                    onValueChange = { deviceLabel = it.take(80) },
-                    label = { Text(stringResource(R.string.settings_backup_consent_device_label)) },
-                    singleLine = true,
-                    enabled = !dialog.running,
-                    modifier = Modifier.fillMaxWidth().testTag("sync-device-label"),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
+                    Text(
+                        text = stringResource(R.string.settings_backup_consent_device_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    OutlinedTextField(
+                        value = deviceLabel,
+                        onValueChange = { deviceLabel = it.take(80) },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.settings_backup_consent_device_label),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        singleLine = true,
+                        enabled = !dialog.running,
+                        modifier = Modifier.fillMaxWidth().testTag("sync-device-label"),
+                    )
+                }
 
                 dialog.errorMessage?.let { errorMsg ->
                     XPeachFeedbackBanner(message = errorMsg, tone = XPeachFeedbackTone.DANGER)
@@ -161,19 +176,33 @@ internal fun E2eeSyncConsentDialog(
                         enabled = acknowledged && !dialog.running,
                         modifier = Modifier.fillMaxWidth().testTag("sync-enable-new-key"),
                     )
-                    OutlinedTextField(
-                        value = recoveryKey,
-                        onValueChange = { recoveryKey = it.trim() },
-                        label = { Text(stringResource(R.string.settings_backup_consent_existing_key_label)) },
-                        visualTransformation = if (showRecoveryKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        singleLine = true,
-                        enabled = !dialog.running,
-                        trailingIcon = {
-                            PassphraseVisibilityButton(visible = showRecoveryKey, onToggle = { showRecoveryKey = !showRecoveryKey })
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("sync-recovery-key-input"),
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
+                        Text(
+                            text = stringResource(R.string.settings_backup_consent_existing_key_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        OutlinedTextField(
+                            value = recoveryKey,
+                            onValueChange = { recoveryKey = it.trim() },
+                            placeholder = {
+                                Text(
+                                    text = stringResource(R.string.settings_backup_consent_existing_key_label),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            visualTransformation = if (showRecoveryKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            singleLine = true,
+                            enabled = !dialog.running,
+                            trailingIcon = {
+                                PassphraseVisibilityButton(visible = showRecoveryKey, onToggle = { showRecoveryKey = !showRecoveryKey })
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("sync-recovery-key-input"),
+                        )
+                    }
                     CampusOutlinedButton(
                         label = stringResource(R.string.settings_backup_consent_join_space),
                         onClick = {
