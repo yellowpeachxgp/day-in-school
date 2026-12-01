@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.ContentPackCatalogSnapshot
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.packages.datapack.catalog.CatalogFailure
 import cn.edu.haut.campus.feature.settings.root.data.SettingsDataRouteSection
@@ -69,5 +70,30 @@ class ContentPackSettingsEntryTest {
         assets.open("content-packs/trusted-publishers.json").use { input ->
             assertTrue(input.bufferedReader().readText().trim().startsWith("{"))
         }
+    }
+
+    @Test
+    fun catalogScreenShowsChineseUnsupportedMessageWhenCloudDoesNotEnableCatalog() {
+        val snapshot = ContentPackCatalogSnapshot(
+            installed = emptyList(),
+            directory = null,
+            failure = CatalogFailure.UNSUPPORTED
+        )
+        compose.setContent {
+            ContentPackCatalogScreen(
+                model = snapshot,
+                content = null,
+                busy = false,
+                notice = null,
+                installsEnabled = true,
+                onBack = {},
+                onRefresh = {},
+                onNext = {},
+                onInstall = {},
+                onOpen = {}
+            )
+        }
+        compose.onNodeWithText("当前云端暂未启用内容包目录").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Route not found", substring = true).fetchSemanticsNodes().isEmpty())
     }
 }

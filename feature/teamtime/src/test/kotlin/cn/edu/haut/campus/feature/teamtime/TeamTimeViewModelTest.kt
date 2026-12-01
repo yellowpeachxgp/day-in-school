@@ -1,6 +1,20 @@
 package cn.edu.haut.campus.feature.teamtime
 
+import cn.edu.haut.campus.core.community.CommunityClient
+import cn.edu.haut.campus.core.community.CommunityFeatureGate
+import cn.edu.haut.campus.core.community.CommunityHttpRequest
+import cn.edu.haut.campus.core.community.CommunityHttpResponse
 import cn.edu.haut.campus.core.community.CommunityResult
+import cn.edu.haut.campus.core.community.CommunitySessionSnapshot
+import cn.edu.haut.campus.core.community.CommunityTransport
+import cn.edu.haut.campus.core.timeline.FreeSlot
+import cn.edu.haut.campus.core.timeline.SlotConstraints
+import cn.edu.haut.campus.core.timeline.TimelineEvent
+import cn.edu.haut.campus.core.timeline.TimelineFilter
+import cn.edu.haut.campus.core.timeline.TimelineService
+import java.time.Duration
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.DataProvenance
@@ -104,6 +118,53 @@ class TeamTimeViewModelTest {
         assertEquals(TeamTimeStatus.UNSUPPORTED, state.status)
         assertEquals("社区协作能力尚未启用；组队找时间不可用", state.errorMessage)
         assertTrue(state.groups.isEmpty())
+    }
+
+    @Test
+    fun legacyCloud404RouteNotFoundAnd501RenderChineseUnsupportedWithoutEnglishLeak() = runTest {
+        val responses = listOf(
+            CommunityHttpResponse(
+                404,
+                """{"ok":false,"code":"NOT_FOUND","request_id":"req-legacy","error":{"code":"NOT_FOUND","message":"Route not found: GET /api/v1/groups"}}""",
+            ),
+            CommunityHttpResponse(
+                501,
+                """{"ok":false,"code":"FEATURE_NOT_ENABLED","request_id":"req-501","error":{"code":"FEATURE_NOT_ENABLED","message":"Feature not enabled"}}""",
+            ),
+        )
+        val emptyTimeline = object : TimelineService {
+            override fun observe(scope: SchoolAccountScope, window: TimeWindow, filter: TimelineFilter): Flow<List<TimelineEvent>> = flowOf(emptyList())
+            override suspend fun busyBlocks(scope: SchoolAccountScope, window: TimeWindow, granularity: Duration): List<BusyBlock> = emptyList()
+            override suspend fun freeSlots(scope: SchoolAccountScope, window: TimeWindow, minLength: Duration, constraints: SlotConstraints): List<FreeSlot> = emptyList()
+        }
+        for (response in responses) {
+            val client = CommunityClient(
+                baseUrl = "https://cloud.example.test",
+                scope = scope,
+                sessionSnapshotProvider = { CommunitySessionSnapshot("synthetic-token", null) },
+                featureGate = CommunityFeatureGate.ENABLED,
+                transport = object : CommunityTransport {
+                    override suspend fun execute(request: CommunityHttpRequest): CommunityHttpResponse = response
+                },
+                clock = clock,
+            )
+            val repository = CommunityTeamTimeRepository(
+                client = client,
+                cloudUserIdProvider = { "cloud-a" },
+                timelineService = emptyTimeline,
+                personalEventStore = null,
+                scope = scope,
+                zone = zone,
+                clock = clock,
+            )
+            val viewModel = TeamTimeViewModel(repositoryFactory = { repository }, clock = clock)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(TeamTimeStatus.UNSUPPORTED, state.status)
+            assertEquals("社区协作能力尚未启用；组队找时间不可用", state.errorMessage)
+            assertFalse(state.errorMessage.orEmpty().contains("Route not found"))
+        }
     }
 
     @Test

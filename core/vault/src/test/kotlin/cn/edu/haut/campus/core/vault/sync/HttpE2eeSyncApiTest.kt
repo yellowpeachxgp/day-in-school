@@ -104,6 +104,70 @@ class HttpE2eeSyncApiTest {
         }
     }
 
+    @Test
+    fun legacyRouteNotFound404And501FlagFeatureUnsupportedWhileBusiness404DoesNot() = runBlocking {
+        val unsupportedResponses = listOf(
+            E2eeSyncHttpResponse(
+                404,
+                """{"ok":false,"code":"NOT_FOUND","request_id":"req-legacy","error":{"code":"NOT_FOUND","message":"Route not found: GET /api/v1/sync/devices"}}"""
+            ),
+            E2eeSyncHttpResponse(
+                404,
+                """{"ok":false,"code":"NOT_FOUND","message":"Route not found: GET /api/v1/sync/devices"}"""
+            ),
+            E2eeSyncHttpResponse(
+                501,
+                """{"ok":false,"code":"FEATURE_NOT_ENABLED","request_id":"req-501","error":{"code":"FEATURE_NOT_ENABLED","message":"Feature not enabled"}}"""
+            ),
+            E2eeSyncHttpResponse(501, "")
+        )
+        for (response in unsupportedResponses) {
+            val api = HttpE2eeSyncApi(
+                cloudBaseUrl = "https://cloud.example.test",
+                tokenProvider = E2eeSyncAccessTokenProvider { _, _ -> "test-access-token" },
+                syncDeviceIdProvider = { null },
+                transport = object : E2eeSyncHttpTransport {
+                    override suspend fun request(method: String, url: String, body: String?, headers: Map<String, String>) = response
+                }
+            )
+            try {
+                api.listDevices()
+                fail("旧版 404/501 必须抛出 E2eeSyncApiException")
+            } catch (error: E2eeSyncApiException) {
+                assertTrue("应识别为云端未启用 E2EE ($response)", error.isFeatureUnsupported)
+                assertFalse("501/未启用不得标记为 uncertainOutcome", error.uncertainOutcome)
+            }
+        }
+
+        val business404Responses = listOf(
+            E2eeSyncHttpResponse(
+                404,
+                """{"ok":false,"code":"SYNC_DEVICE_NOT_FOUND","error":{"code":"SYNC_DEVICE_NOT_FOUND","message":"Device not found"}}"""
+            ),
+            E2eeSyncHttpResponse(
+                404,
+                """{"ok":false,"code":"NOT_FOUND","error":{"code":"NOT_FOUND","message":"Device missing"}}"""
+            ),
+            E2eeSyncHttpResponse(404, "")
+        )
+        for (response in business404Responses) {
+            val api = HttpE2eeSyncApi(
+                cloudBaseUrl = "https://cloud.example.test",
+                tokenProvider = E2eeSyncAccessTokenProvider { _, _ -> "test-access-token" },
+                syncDeviceIdProvider = { null },
+                transport = object : E2eeSyncHttpTransport {
+                    override suspend fun request(method: String, url: String, body: String?, headers: Map<String, String>) = response
+                }
+            )
+            try {
+                api.listDevices()
+                fail("业务 404 必须抛出 E2eeSyncApiException")
+            } catch (error: E2eeSyncApiException) {
+                assertFalse("业务级/空体 404 不得误判为 isFeatureUnsupported ($response)", error.isFeatureUnsupported)
+            }
+        }
+    }
+
     private class RecordingTransport : E2eeSyncHttpTransport {
         data class Request(val method: String, val url: String, val body: String?, val headers: Map<String, String>)
 

@@ -170,10 +170,13 @@ class CommunityClient(
 
         if (response.statusCode == 401) return CommunityResult.AuthenticationRequired
         val error = parseErrorBody(response.statusCode, response.body)
-        if (response.statusCode == 403 || response.statusCode == 404) {
-            // 403/404 是权威失权/删除信号。群组列表与详情快照互相重叠，无法可靠局部投影，
+        if (response.statusCode == 403 || response.statusCode == 404 || response.statusCode == 501) {
+            // 403/404/501 是权威失权、删除或能力未启用信号。群组列表与详情快照互相重叠，无法可靠局部投影，
             // 因此保守清空这个很小的群组元数据缓存分区；清理失败时绝不返回原错误让旧数据之后复活。
             invalidateSnapshotsOrNull(statusCode = response.statusCode)?.let { return CommunityResult.Failure(it) }
+        }
+        if (isUnsupportedCloudEndpoint(response.statusCode, error)) {
+            return CommunityResult.NotEnabled
         }
         val serverUnavailable = response.statusCode == 408 || response.statusCode == 429 || response.statusCode >= 500
         if (serverUnavailable) {
@@ -247,9 +250,9 @@ class CommunityClient(
         val root = runCatching { Json.parse(body).asObjOrNull }.getOrNull()
         val detail = root?.obj("error")?.asObjOrNull
         val code = detail?.str("code") ?: root?.str("code") ?: "HTTP_" + statusCode
-        val message = detail?.str("message") ?: "校园云请求失败（HTTP " + statusCode + "）"
+        val message = detail?.str("message") ?: root?.str("message") ?: "校园云请求失败（HTTP " + statusCode + "）"
         val retryable = detail?.obj("retryable")?.boolOrNull()
-            ?: (statusCode == 408 || statusCode == 429 || statusCode >= 500)
+            ?: (statusCode == 408 || statusCode == 429 || (statusCode >= 500 && statusCode != 501))
         return CommunityError(
             kind = CommunityErrorKind.HTTP,
             code = code,
@@ -260,6 +263,15 @@ class CommunityClient(
             detail = detail?.obj("detail")?.asObjOrNull,
         )
     }
+
+    /**
+     * UCR-003：旧版 Cloud 缺路由时统一返回 HTTP 404 + code="NOT_FOUND" + message="Route not found: ..."，
+     * 未启用契约端点返回 501 FEATURE_NOT_ENABLED。业务级 404（如 GROUP_NOT_FOUND / PLACE_NOT_FOUND）
+     * 不得误判为 NotEnabled。
+     */
+    private fun isUnsupportedCloudEndpoint(statusCode: Int, error: CommunityError): Boolean =
+        statusCode == 501 ||
+            (statusCode == 404 && error.code == "NOT_FOUND" && error.message.startsWith(LEGACY_ROUTE_NOT_FOUND_PREFIX))
 
     private fun validateOperationShape(
         operation: CommunityOperation,
@@ -305,6 +317,8 @@ class CommunityClient(
     }
 
     companion object {
+        private const val LEGACY_ROUTE_NOT_FOUND_PREFIX = "Route not found:"
+
         fun validateAndNormalizeBaseUrl(baseUrl: String): String {
             val trimmed = baseUrl.trim().trimEnd('/')
             require(trimmed.isNotEmpty()) { "cloud baseUrl 不能为空" }

@@ -52,6 +52,17 @@ class E2eeSyncClient internal constructor(
                 recoveryKeyForUserCopy = null
             )
         }
+        // UCR-003：在任何密钥生成、本地落盘或 POST /api/v1/me/consents 之前，
+        // 先只读探测 GET /api/v1/sync/devices，避免在旧版 Cloud 误写预约 consent 或落盘无用密钥。
+        val probeApi = apiFactory { state.deviceId }
+        try {
+            probeApi.listDevices()
+        } catch (error: E2eeSyncApiException) {
+            if (error.isFeatureUnsupported) {
+                throw E2eeSyncUnsupportedException("当前云端暂未启用端到端同步", error)
+            }
+            throw error
+        }
         var recoveryForUser: String? = null
         when (mode) {
             E2eeSyncEnableMode.CREATE_NEW_SYNC_SPACE -> {

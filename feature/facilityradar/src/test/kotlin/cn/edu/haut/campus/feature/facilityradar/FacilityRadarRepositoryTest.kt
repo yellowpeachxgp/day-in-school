@@ -75,6 +75,29 @@ class FacilityRadarRepositoryTest {
         assertTrue(transport.requests[1].url.contains("cursor=cursor-2"))
     }
 
+    @Test
+    fun legacyRouteNotFoundAnd501MapToNotEnabledWithoutTriggeringBboxFallback() = runTest {
+        val responses = listOf(
+            CommunityHttpResponse(
+                404,
+                """{"ok":false,"code":"NOT_FOUND","request_id":"req-legacy-place","error":{"code":"NOT_FOUND","message":"Route not found: GET /api/v1/places/status"}}""",
+            ),
+            CommunityHttpResponse(
+                501,
+                """{"ok":false,"code":"FEATURE_NOT_ENABLED","request_id":"req-501-place","error":{"code":"FEATURE_NOT_ENABLED","message":"Feature not enabled"}}""",
+            ),
+        )
+        for (response in responses) {
+            val transport = ScriptedTransport(response)
+            val repository = repository(transport)
+
+            val result = repository.queryStatuses(listOf(washerRef, studyRef))
+
+            assertEquals(CommunityResult.NotEnabled, result)
+            assertEquals("未启用或旧版 404 Route not found 不得再发起 bbox 回退请求", 1, transport.requests.size)
+        }
+    }
+
     private fun repository(transport: ScriptedTransport): CommunityFacilityRadarRepository {
         val client = CommunityClient(
             baseUrl = "https://cloud.example.test",

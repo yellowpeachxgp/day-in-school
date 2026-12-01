@@ -653,4 +653,79 @@ class CommunityClientTest {
             transport = RecordingCommunityTransport(),
         )
     }
+
+    @Test
+    fun legacyRouteNotFound404InvalidatesCacheAndMapsToNotEnabled() = runTest {
+        val legacyBodies = listOf(
+            """{"ok":false,"code":"NOT_FOUND","request_id":"req-legacy-nested","error":{"code":"NOT_FOUND","message":"Route not found: GET /api/v1/groups"}}""",
+            """{"ok":false,"code":"NOT_FOUND","message":"Route not found: GET /api/v1/groups"}""",
+        )
+        for (legacyBody in legacyBodies) {
+            val cache = InMemoryCommunityCacheStore()
+            val transport = RecordingCommunityTransport(
+                jsonResponse(successBody("[]", requestId = "req-list-before-legacy")),
+                jsonResponse(legacyBody, status = 404),
+                networkFailure(),
+            )
+            val subject = client(transport, cacheStore = cache)
+
+            assertTrue(subject.listGroups("haut") is CommunityResult.Success)
+            assertEquals(1, cache.countEntries())
+
+            val result = subject.listGroups("haut")
+            assertEquals(CommunityResult.NotEnabled, result)
+            assertEquals("旧版 404 Route not found 在返回 NotEnabled 前必须保持 404 缓存清理", 0, cache.countEntries())
+
+            val offlineAfter = subject.listGroups("haut")
+            assertTrue(offlineAfter is CommunityResult.Failure)
+            assertEquals("NETWORK_UNAVAILABLE", (offlineAfter as CommunityResult.Failure).error.code)
+        }
+    }
+
+    @Test
+    fun featureNotEnabled501MapsToNotEnabledWithoutStaleCacheFallback() = runTest {
+        val cache = InMemoryCommunityCacheStore()
+        val transport = RecordingCommunityTransport(
+            jsonResponse(successBody("[]", requestId = "req-list-before-501")),
+            jsonResponse(errorBody("FEATURE_NOT_ENABLED", retryable = false), status = 501),
+            networkFailure(),
+        )
+        val subject = client(transport, cacheStore = cache)
+
+        assertTrue(subject.listGroups("haut") is CommunityResult.Success)
+        assertEquals(1, cache.countEntries())
+
+        val result = subject.listGroups("haut")
+        assertEquals(CommunityResult.NotEnabled, result)
+        assertEquals("501 未启用不得回退陈旧缓存且应清理旧快照", 0, cache.countEntries())
+
+        val offlineAfter = subject.listGroups("haut")
+        assertTrue(offlineAfter is CommunityResult.Failure)
+        assertEquals("NETWORK_UNAVAILABLE", (offlineAfter as CommunityResult.Failure).error.code)
+    }
+
+    @Test
+    fun businessNotFoundAndNonRoute404RemainFailure() = runTest {
+        val cases = listOf(
+            "GROUP_NOT_FOUND" to errorBody("GROUP_NOT_FOUND", retryable = false),
+            "PLACE_NOT_FOUND" to errorBody("PLACE_NOT_FOUND", retryable = false),
+            "NOT_FOUND" to """{"ok":false,"code":"NOT_FOUND","request_id":"req-biz","error":{"code":"NOT_FOUND","message":"Group record does not exist"}}""",
+            "HTTP_404" to "",
+        )
+        for ((expectedCode, body) in cases) {
+            val cache = InMemoryCommunityCacheStore()
+            val transport = RecordingCommunityTransport(
+                jsonResponse(successBody("[]", requestId = "req-before-" + expectedCode)),
+                jsonResponse(body, status = 404),
+            )
+            val subject = client(transport, cacheStore = cache)
+            assertTrue(subject.listGroups("haut") is CommunityResult.Success)
+            assertEquals(1, cache.countEntries())
+
+            val result = subject.listGroups("haut")
+            assertTrue("业务级 404 ($expectedCode) 不得误判为 NotEnabled", result is CommunityResult.Failure)
+            assertEquals(expectedCode, (result as CommunityResult.Failure).error.code)
+            assertEquals(0, cache.countEntries())
+        }
+    }
 }

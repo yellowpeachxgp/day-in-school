@@ -55,6 +55,11 @@ class E2eeSyncCryptoException(message: String, cause: Throwable? = null) : E2eeS
 class E2eeSyncOversizeException(message: String) : E2eeSyncException(message)
 class E2eeSyncConsentException(message: String) : E2eeSyncException(message)
 class E2eeSyncConflictException(message: String) : E2eeSyncException(message)
+/** UCR-003：旧版/未启用 E2EE 同步的 Cloud 返回 501 或 404 Route not found 时中止启用并优雅降级。 */
+class E2eeSyncUnsupportedException(
+    message: String = "当前云端暂未启用端到端同步",
+    cause: Throwable? = null
+) : E2eeSyncException(message, cause)
 
 /** 服务端或 fake server 返回的可分类同步错误。message 不得携带 plaintext/key。 */
 class E2eeSyncApiException(
@@ -63,8 +68,19 @@ class E2eeSyncApiException(
     message: String,
     val detail: String? = null
 ) : E2eeSyncException(errorCode + ": " + message) {
+    val rawMessage: String = message
+
+    val isFeatureUnsupported: Boolean
+        get() = httpStatus == 501 ||
+            (httpStatus == 404 && errorCode == "NOT_FOUND" && rawMessage.startsWith(LEGACY_ROUTE_NOT_FOUND_PREFIX))
+
     val uncertainOutcome: Boolean
-        get() = httpStatus >= 500 || errorCode == "STORAGE_COMMIT_UNKNOWN" || errorCode == "BAD_RESPONSE"
+        get() = !isFeatureUnsupported &&
+            (httpStatus >= 500 || errorCode == "STORAGE_COMMIT_UNKNOWN" || errorCode == "BAD_RESPONSE")
+
+    companion object {
+        internal const val LEGACY_ROUTE_NOT_FOUND_PREFIX = "Route not found:"
+    }
 }
 
 data class SyncVersionVectorEntry(
