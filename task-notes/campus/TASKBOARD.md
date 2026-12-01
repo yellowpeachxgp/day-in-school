@@ -8,11 +8,11 @@
 | 槽位 | 子代理 | 当前任务 | 分支或 PR | 开始时间 | 状态 | 阻塞项 |
 |---|---|---|---|---|---|---|
 | 1 | Kuhn | 预约回跳与档案原子待办清除 | PR#187 | 2026-12-01 | 已实际合入 | 同头两独审、现场与 PR 托管齐，推送首败单列 |
-| 2 | Feynman | 资料问答及正常入口 | PR#173 | 2026-12-01 | 已实际合入 | 原头作者和独立现场，归并双审与列车托管均齐 |
-| 3 | Epicurus | 阶段 25 报告的独立扫描 | PR#229 | 2026-12-01 | 已交回 | 精确头扫描 1898 项零命中，随终验资料归档 |
-| 4 | Carson | 阶段 25 实际回执文审 | PR#229 | 2026-12-01 | 已交回 | 实跑、缓存、实际托管及早期失败均核对 |
+| 2 | Feynman | C19 开发机夹具和正式入口 | fix/cis-c19-fixture-host | 2026-12-01 | 现场验证 | 固定纯合成主机，保留正误主机检验和全量 Android 原件 |
+| 3 | Rawls | INF-00 六请求实证、C19 独立门禁 | qa/cis-c19-fixture-host | 2026-12-01 | 独立验证 | 六请求通过。C19 真正 TLS 正误主机已达预期，标准 Android 继续 |
+| 4 | Carson | PROC-001 内容补审、C19 独立源码审阅 | CT-01 至 CT-05、C19 | 2026-12-01 | 审阅中 | 历史五对补查只发现 CT-01 文本遗漏，原合入时的单审仍待用户核对 |
 | 5 | Rawls | 037 Cloud 候选和 #187 独立现场 | train/cis-037、PR#187 | 2026-12-01 | 已实际合入 | Cloud 原件按各轮归档，#187 唯一内容包无输入跳过单列 |
-| 6 | Confucius | C15 正常界面显示调课冲突 | PR#226 | 2026-12-01 | 已实际合入 | 双档案、原会期和个人时间流已通过阶段 24 |
+| 6 | Volta | CT-01 本人共享契约对齐 | fix/cis-ct01-sharing-contract | 2026-12-01 | 处理中 | 先实核权限执行，再同步 Cloud 权威与 Android 副本 |
 | 7 | — | — | — | — | 空闲 | 运行时并发最多六槽，已完成者释放 |
 | 8 | — | — | — | — | 空闲 | 依照热点文件归属按需重开 |
 | 9 | Rawls | 038 云端测试夹具修复列车 | train/cis-038 | 2026-12-01 | 已实际合入 | 候选严格 448＋10、实库 8/8，双契约 91 文件及精确检出托管首轮通过 |
@@ -68,6 +68,7 @@
 | CT-03 | 账本、值日、报修 | 两仓 contracts | CT-01 | — | C16 C28 | 已合并 | m-ct03b 等 | feat/cis-ct-03-dorm-contract | cloud PR#16；Android PR#108 | — | cloud 6808fba；Android 95e6650f | 对应运行时实现见 W4-03。 |
 | CT-04 | 地点状态 | 两仓 contracts | INF-02 | — | C17 C28 | 已合并 | m-ct04b 等 | feat/cis-ct-04-place-status-contract | cloud PR#20；Android PR#115 | — | cloud 53990f9；Android a7a6eaa1 | 9 端点已随 W4-04 翻 active |
 | CT-05 | 论坛与私信保留端点（501） | 两仓 contracts | INF-02 | — | C18 C28 | 已合并 | m-ct05 等 | feat/cis-ct-05-ugc-reserved-contract | cloud PR#22；Android PR#120 | — | cloud fa320ac；Android 55293ada | 12 端点 reserved |
+| CT-01 本人共享补正 | 对齐 AUTO-030 的成员角色管理与本人忙闲共享说明 | 两仓契约 | CT-01、AUTO-030 | — | C14 C15 C28 | 对齐中 | Volta；Carson 历史复核 | fix/cis-ct01-sharing-contract | — | — | — | 补查五对历史契约。CT-01 的现行说明遗漏本人限制，保留原单审记录 |
 | CT-06 | 内容包 | 两仓 contracts | INF-02 | — | C19 C28 | 已合并 | m-ct06c 等 | feat/cis-ct-06-content-pack-contract | cloud PR#27；Android PR#134 | — | cloud 7102e2d；Android 1d1eadf1 | 对应运行时实现与 Android 契约同步见 W5-02。 |
 | CT-07 | E2EE 同步块 | 两仓 contracts | INF-02 | — | C07 C28 | 已合并 | m-ct07 等 | feat/cis-ct-07-e2ee-sync-contract | cloud PR#28；Android PR#138 | — | cloud a23357c；Android 530d73d7 | 7 端点已随 W4-11 翻 active |
 | W4-01 | `packages/community` | 云端 | CT-01、W0-08 | SQL 0005 | C14 | 已合并 | m-w401 等 | feat/cis-w4-01-community | cloud PR#15；Android PR#116 | — | cloud 8ce6ae1；Android 3cf03876 | — |
