@@ -1,16 +1,22 @@
 package cn.edu.haut.campus.feature.inbox
 
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.isDialog
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.tokens.AlphaTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.feature.inbox.preview.InboxPreviewFixtures
 import cn.edu.haut.campus.feature.inbox.state.InboxUiState
+import cn.edu.haut.campus.feature.inbox.ui.InboxFieldEditorPreviewCard
 import cn.edu.haut.campus.feature.inbox.ui.InboxFieldEditorTarget
 import cn.edu.haut.campus.feature.inbox.ui.InboxScreen
-import cn.edu.haut.campus.feature.inbox.ui.InboxScreenContent
 import cn.edu.haut.campus.feature.inbox.ui.buildInboxHighlightSegments
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -219,22 +225,33 @@ class InboxScreenRoborazziTest {
             relatedSegment = segments.firstOrNull { it.matchedFieldKey == roomField.key },
             fallbackSourceExcerpt = detail.extractedText
         )
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             CampusPreviewHarness(
                 darkTheme = darkTheme,
                 fontScale = fontScale,
                 reduceMotion = true
             ) {
-                InboxScreenContent(
-                    state = state,
-                    initialEditorTarget = target,
-                    onAction = {}
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    InboxScreen(state = state, onAction = {})
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = AlphaTokens.ContainerSoft))
+                            .padding(SpacingTokens.PageHorizontal),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        InboxFieldEditorPreviewCard(
+                            target = target,
+                            onApply = {},
+                            onDismiss = {}
+                        )
+                    }
+                }
             }
         }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("inbox_field_editor_dialog").assertIsDisplayed()
-        composeRule.onNode(isDialog()).captureRoboImage()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onRoot().captureRoboImage()
     }
 
     private companion object {

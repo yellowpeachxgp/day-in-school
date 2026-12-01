@@ -719,13 +719,6 @@ internal fun InboxFieldEditorSheet(
     onDismiss: () -> Unit
 ) {
     var draft by remember(target) { mutableStateOf(target.initialEditValue) }
-    val emptyValue = stringResource(R.string.cis_inbox_field_empty_value)
-    val previewSummary = if (target.field.changed) {
-        "${target.field.before ?: emptyValue} → ${target.field.after ?: emptyValue}"
-    } else {
-        target.field.after ?: target.field.before ?: emptyValue
-    }
-    val sourceSnippet = target.relatedSegment?.snippet ?: target.fallbackSourceExcerpt
 
     XPeachAlertDialog(
         onDismissRequest = onDismiss,
@@ -737,68 +730,11 @@ internal fun InboxFieldEditorSheet(
             )
         },
         text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Lg)
-            ) {
-                if (sourceSnippet.isNotBlank()) {
-                    XPeachWell(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = stringResource(R.string.cis_inbox_editor_source_header),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = XPeachTheme.readablePrimary
-                        )
-                        Text(
-                            text = sourceSnippet,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(top = SpacingTokens.Xs)
-                        )
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
-                    Text(
-                        text = stringResource(R.string.cis_inbox_editor_preview_header),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = previewSummary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("inbox_field_editor_input"),
-                    label = { Text(stringResource(R.string.cis_inbox_editor_input_label)) },
-                    placeholder = {
-                        Text(
-                            stringResource(
-                                if (target.field.key == "period") R.string.cis_inbox_field_period_placeholder
-                                else R.string.cis_inbox_field_default_placeholder
-                            )
-                        )
-                    },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium
-                )
-                if (draft.isNotEmpty()) {
-                    CampusTextButton(
-                        label = stringResource(R.string.cis_inbox_editor_restore),
-                        leadingIcon = Icons.Rounded.RestartAlt,
-                        onClick = { draft = "" },
-                        modifier = Modifier.testTag("inbox_field_editor_restore_btn")
-                    )
-                }
-            }
+            InboxFieldEditorBody(
+                target = target,
+                draft = draft,
+                onDraftChange = { draft = it }
+            )
         },
         dismissButton = {
             CampusTextButton(
@@ -816,6 +752,139 @@ internal fun InboxFieldEditorSheet(
             )
         }
     )
+}
+
+/**
+ * 与 [InboxFieldEditorSheet] 共用正文与动作层的内联卡片壳（供预览与单窗口截图展示使用）。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun InboxFieldEditorPreviewCard(
+    target: InboxFieldEditorTarget,
+    onApply: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var draft by remember(target) { mutableStateOf(target.initialEditValue) }
+    XPeachCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("inbox_field_editor_dialog"),
+        containerColor = XPeachTheme.dialogSurfaceColor,
+        cornerRadius = RadiusTokens.Dialog
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Lg)
+        ) {
+            Text(
+                text = stringResource(R.string.cis_inbox_editor_title, target.field.label),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() }
+            )
+            InboxFieldEditorBody(
+                target = target,
+                draft = draft,
+                onDraftChange = { draft = it }
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+            ) {
+                CampusTextButton(
+                    label = stringResource(R.string.cis_inbox_editor_cancel),
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("inbox_field_editor_cancel_btn")
+                )
+                CampusPrimaryButton(
+                    label = stringResource(R.string.cis_inbox_editor_apply),
+                    leadingIcon = Icons.Rounded.CheckCircleOutline,
+                    onClick = { onApply(draft) },
+                    modifier = Modifier.testTag("inbox_field_editor_apply_btn")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InboxFieldEditorBody(
+    target: InboxFieldEditorTarget,
+    draft: String,
+    onDraftChange: (String) -> Unit
+) {
+    val emptyValue = stringResource(R.string.cis_inbox_field_empty_value)
+    val previewSummary = if (target.field.changed) {
+        "${target.field.before ?: emptyValue} → ${target.field.after ?: emptyValue}"
+    } else {
+        target.field.after ?: target.field.before ?: emptyValue
+    }
+    val sourceSnippet = target.relatedSegment?.snippet ?: target.fallbackSourceExcerpt
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Lg)
+    ) {
+        if (sourceSnippet.isNotBlank()) {
+            XPeachWell(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.cis_inbox_editor_source_header),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = XPeachTheme.readablePrimary
+                )
+                Text(
+                    text = sourceSnippet,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = SpacingTokens.Xs)
+                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
+            Text(
+                text = stringResource(R.string.cis_inbox_editor_preview_header),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = previewSummary,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        OutlinedTextField(
+            value = draft,
+            onValueChange = onDraftChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("inbox_field_editor_input"),
+            label = { Text(stringResource(R.string.cis_inbox_editor_input_label)) },
+            placeholder = {
+                Text(
+                    stringResource(
+                        if (target.field.key == "period") R.string.cis_inbox_field_period_placeholder
+                        else R.string.cis_inbox_field_default_placeholder
+                    )
+                )
+            },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium
+        )
+        if (draft.isNotEmpty()) {
+            CampusTextButton(
+                label = stringResource(R.string.cis_inbox_editor_restore),
+                leadingIcon = Icons.Rounded.RestartAlt,
+                onClick = { onDraftChange("") },
+                modifier = Modifier.testTag("inbox_field_editor_restore_btn")
+            )
+        }
+    }
 }
 
 @Composable
