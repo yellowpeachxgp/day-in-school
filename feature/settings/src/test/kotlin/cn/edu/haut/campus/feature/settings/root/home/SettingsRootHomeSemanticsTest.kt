@@ -40,6 +40,7 @@ import cn.edu.haut.campus.feature.settings.root.home.state.SettingsHomeUiAction
 import cn.edu.haut.campus.feature.settings.root.home.state.SettingsHomeUiState
 import cn.edu.haut.campus.feature.settings.root.home.ui.SettingsHomeSectionContent
 import cn.edu.haut.campus.feature.settings.root.ui.SyncHistoryDialog
+import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -59,7 +60,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = RobolectricDeviceQualifiers.Pixel5)
 class SettingsRootHomeSemanticsTest {
 
     @get:Rule
@@ -326,12 +327,16 @@ class SettingsRootHomeSemanticsTest {
                 .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
         }
 
-        val parcelBounds200 = composeRule.onNodeWithTag("settings_home_quick_tile_parcel")
+        // 同一滚动位置下同时读取两张卡片的坐标，验证 200% 字号下严格单列纵向堆叠
+        composeRule.onNodeWithTag("settings_home_quick_tile_utility")
             .performScrollTo()
+            .assertIsDisplayed()
+        val parcelBounds200 = composeRule.onNodeWithTag("settings_home_quick_tile_parcel")
             .getUnclippedBoundsInRoot()
         val utilityBounds200 = composeRule.onNodeWithTag("settings_home_quick_tile_utility")
-            .performScrollTo()
             .getUnclippedBoundsInRoot()
+        assertEquals(parcelBounds200.left, utilityBounds200.left)
+        assertEquals(parcelBounds200.right, utilityBounds200.right)
         assertTrue(
             "Expected single-column stacked quick grid at 200%, parcel=$parcelBounds200 utility=$utilityBounds200",
             utilityBounds200.top >= parcelBounds200.bottom

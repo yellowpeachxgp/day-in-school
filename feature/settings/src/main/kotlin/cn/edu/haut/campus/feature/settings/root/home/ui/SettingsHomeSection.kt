@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.feature.settings.root.home.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -110,44 +111,48 @@ internal fun SettingsHomeSectionContent(
         onOpenSchoolCenter = onNavigateToSchoolCenter
     )
 
-    CampusStateContainer(
-        state = viewState,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("settings_home_state_container"),
-        overlayContentOnPartialAndStale = true
+            .testTag("settings_home_state_container")
     ) {
-        SettingsHomeReadyBody(
-            state = state,
-            activeSchool = activeSchool,
-            isHautCampus = isHautCampus,
-            today = today,
-            latestAuditFormatted = latestAuditFormatted,
-            onAction = onAction,
-            onSyncNow = triggerAcademicSync,
-            onNavigateToElectricity = onNavigateToElectricity,
-            onNavigateToCloudSeatBooking = onNavigateToCloudSeatBooking,
-            onNavigateToFocus = onNavigateToFocus,
-            onNavigateToCommunity = onNavigateToCommunity,
-            onNavigateToCompetitions = onNavigateToCompetitions,
-            onNavigateToFeedbackChannels = onNavigateToFeedbackChannels,
-            onNavigateToMoments = onNavigateToMoments,
-            onNavigateToSchoolCenter = onNavigateToSchoolCenter,
-            onNavigateToParcelHub = onNavigateToParcelHub,
-            onNavigateToXpeachCloud = onNavigateToXpeachCloud,
-            onNavigateToAutomation = onNavigateToAutomation,
-            onNavigateToAiService = onNavigateToAiService,
-            onNavigateToKnowledgeQa = onNavigateToKnowledgeQa,
-            onNavigateToInbox = onNavigateToInbox,
-            onNavigateToGlobalSearch = onNavigateToGlobalSearch,
-            onNavigateToDorm = onNavigateToDorm,
-            onNavigateToTeamTime = onNavigateToTeamTime,
-            onNavigateToOpportunities = onNavigateToOpportunities,
-            onNavigateToProcedures = onNavigateToProcedures,
-            onNavigateToFacilityRadar = onNavigateToFacilityRadar,
-            onShowImportHistory = onShowImportHistory,
-            settingsEntriesContent = settingsEntriesContent
-        )
+        CampusStateContainer(
+            state = viewState,
+            modifier = Modifier.fillMaxWidth(),
+            overlayContentOnPartialAndStale = true
+        ) {
+            SettingsHomeReadyBody(
+                state = state,
+                activeSchool = activeSchool,
+                isHautCampus = isHautCampus,
+                today = today,
+                latestAuditFormatted = latestAuditFormatted,
+                onAction = onAction,
+                onSyncNow = triggerAcademicSync,
+                onNavigateToElectricity = onNavigateToElectricity,
+                onNavigateToCloudSeatBooking = onNavigateToCloudSeatBooking,
+                onNavigateToFocus = onNavigateToFocus,
+                onNavigateToCommunity = onNavigateToCommunity,
+                onNavigateToCompetitions = onNavigateToCompetitions,
+                onNavigateToFeedbackChannels = onNavigateToFeedbackChannels,
+                onNavigateToMoments = onNavigateToMoments,
+                onNavigateToSchoolCenter = onNavigateToSchoolCenter,
+                onNavigateToParcelHub = onNavigateToParcelHub,
+                onNavigateToXpeachCloud = onNavigateToXpeachCloud,
+                onNavigateToAutomation = onNavigateToAutomation,
+                onNavigateToAiService = onNavigateToAiService,
+                onNavigateToKnowledgeQa = onNavigateToKnowledgeQa,
+                onNavigateToInbox = onNavigateToInbox,
+                onNavigateToGlobalSearch = onNavigateToGlobalSearch,
+                onNavigateToDorm = onNavigateToDorm,
+                onNavigateToTeamTime = onNavigateToTeamTime,
+                onNavigateToOpportunities = onNavigateToOpportunities,
+                onNavigateToProcedures = onNavigateToProcedures,
+                onNavigateToFacilityRadar = onNavigateToFacilityRadar,
+                onShowImportHistory = onShowImportHistory,
+                settingsEntriesContent = settingsEntriesContent
+            )
+        }
     }
 
     if (state.showEditProfileDialog) {
