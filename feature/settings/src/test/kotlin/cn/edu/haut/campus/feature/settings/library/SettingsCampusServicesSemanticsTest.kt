@@ -211,6 +211,7 @@ class SettingsCampusServicesSemanticsTest {
             .performScrollToNode(hasText("如何适配我的学校"))
         composeRule
             .onNodeWithText("如何适配我的学校")
+            .performScrollTo()
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
     }
