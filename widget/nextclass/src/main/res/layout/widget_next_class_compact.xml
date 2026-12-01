@@ -4,9 +4,14 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_surface"
+    android:contentDescription="@string/widget_next_class_a11y_root_default"
+    android:minWidth="48dp"
+    android:minHeight="48dp"
     android:orientation="vertical"
-    android:paddingHorizontal="6dp"
-    android:paddingVertical="4dp">
+    android:paddingStart="6dp"
+    android:paddingTop="4dp"
+    android:paddingEnd="6dp"
+    android:paddingBottom="2dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -19,6 +24,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_widget_badge"
+            android:contentDescription="@string/widget_next_class_a11y_status_default"
+            android:ellipsize="end"
             android:includeFontPadding="false"
             android:paddingHorizontal="4dp"
             android:paddingVertical="2dp"
@@ -33,7 +40,9 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="3dp"
             android:layout_weight="1"
+            android:contentDescription="@string/widget_next_class_a11y_countdown_upcoming"
             android:countDown="true"
+            android:ellipsize="end"
             android:gravity="end"
             android:includeFontPadding="false"
             android:singleLine="true"
@@ -47,6 +56,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
             android:background="@drawable/bg_widget_pill"
+            android:ellipsize="end"
             android:includeFontPadding="false"
             android:paddingHorizontal="4dp"
             android:paddingVertical="2dp"
@@ -57,6 +67,7 @@
 
     <!-- 先测时间行，再把可用高度留给课名。 -->
     <LinearLayout
+        android:id="@+id/layout_course_well"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="2dp"
@@ -83,6 +94,7 @@
             android:id="@+id/tv_time_range"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
             android:includeFontPadding="false"
             android:singleLine="true"
             android:textColor="@color/widget_text_secondary"
@@ -94,35 +106,48 @@
         android:id="@+id/layout_room_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:background="@drawable/bg_widget_pill"
-        android:gravity="center_vertical"
+        android:contentDescription="@string/widget_next_class_a11y_room_bar_default"
+        android:gravity="bottom"
+        android:minWidth="48dp"
+        android:minHeight="24dp"
         android:orientation="horizontal"
-        android:paddingHorizontal="5dp"
-        android:paddingVertical="2dp">
+        android:paddingBottom="2dp">
 
-        <TextView
-            android:id="@+id/tv_room_and_teacher"
-            android:layout_width="0dp"
+        <LinearLayout
+            android:id="@+id/layout_room_pill"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:includeFontPadding="false"
-            android:singleLine="true"
-            android:textColor="@color/widget_accent"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:background="@drawable/bg_widget_pill"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="5dp"
+            android:paddingVertical="2dp">
 
-        <TextView
-            android:id="@+id/tv_teacher_tag"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:ellipsize="end"
-            android:includeFontPadding="false"
-            android:maxWidth="52dp"
-            android:singleLine="true"
-            android:textColor="@color/widget_text_secondary"
-            android:textSize="10sp" />
+            <TextView
+                android:id="@+id/tv_room_and_teacher"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:importantForAccessibility="no"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:textColor="@color/widget_accent"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_teacher_tag"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:ellipsize="end"
+                android:importantForAccessibility="no"
+                android:includeFontPadding="false"
+                android:maxWidth="52dp"
+                android:singleLine="true"
+                android:textColor="@color/widget_text_secondary"
+                android:textSize="10sp" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

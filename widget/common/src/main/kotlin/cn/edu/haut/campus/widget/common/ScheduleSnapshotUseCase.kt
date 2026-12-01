@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.util.TypedValue
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.DirectScheduleData
 import android.widget.RemoteViews
@@ -24,6 +25,7 @@ import cn.edu.haut.campus.core.model.WidgetType
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZonedDateTime
+import kotlin.math.roundToInt
 
 data class WidgetScheduleSnapshot(
     val profileId: String,
@@ -275,6 +277,28 @@ object WidgetRefreshCoordinator {
     fun showSwitching(context: Context, ids: IntArray) {
         if (ids.isEmpty()) return
         val views = RemoteViews(context.packageName, R.layout.widget_account_switching)
+        views.setContentDescription(
+            R.id.widget_switching_root,
+            context.getString(R.string.widget_a11y_switching_root)
+        )
+        val density = context.resources.displayMetrics.density
+        if (WidgetDisplayStyle.isLargeFont(context)) {
+            val padPx = (10 * density).roundToInt()
+            views.setViewPadding(R.id.widget_switching_root, padPx, padPx, padPx, padPx)
+            views.setTextViewTextSize(
+                R.id.tv_widget_switching_message,
+                TypedValue.COMPLEX_UNIT_SP,
+                WidgetDisplayStyle.cappedLargeFontSp(context, baseSp = 15f, maxRenderedDp = 21f)
+            )
+        } else {
+            val padPx = (14 * density).roundToInt()
+            views.setViewPadding(R.id.widget_switching_root, padPx, padPx, padPx, padPx)
+            views.setTextViewTextSize(
+                R.id.tv_widget_switching_message,
+                TypedValue.COMPLEX_UNIT_PX,
+                WidgetDisplayStyle.xmlTextSizePx(context, 15f)
+            )
+        }
         val launchIntent = createMainActivityLaunchIntent(context)
         val pi = PendingIntent.getActivity(
             context,

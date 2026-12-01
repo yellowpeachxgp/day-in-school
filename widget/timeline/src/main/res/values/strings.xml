@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_timeline_a11y_root_default">今日时间轴小组件，点按打开今日日程</string>
+    <string name="widget_timeline_a11y_root">今日时间轴小组件，%1$s，共 %2$d 节课，%3$s，点按打开今日日程</string>
+    <string name="widget_timeline_a11y_indicator_default">今日课程数量统计</string>
+    <string name="widget_timeline_a11y_indicator">今日课程统计：%1$s</string>
+    <string name="widget_timeline_a11y_slot_course">%1$s，%2$s，%3$s</string>
+    <string name="widget_timeline_a11y_slot_course_no_room">%1$s，%2$s</string>
+    <string name="widget_timeline_a11y_slot_course_focus">当前焦点课程：%1$s，%2$s，%3$s</string>
+    <string name="widget_timeline_a11y_slot_free">空闲时段，自由学习或休息</string>
+    <string name="widget_timeline_a11y_footer_default">当前焦点课程与教室提示</string>
+    <string name="widget_timeline_a11y_footer">状态提示：%1$s</string>
+</resources>

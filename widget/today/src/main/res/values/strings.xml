@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_today_a11y_root_default">今日课表小组件，点按打开应用查看今日课表</string>
+    <string name="widget_today_a11y_root_active">今日课表小组件，%1$s，%2$s：%3$s，%4$s，点按打开今日课表</string>
+    <string name="widget_today_a11y_root_not_imported">今日课表小组件，%1$s，尚未导入本学期课表，点按前往导入课表</string>
+    <string name="widget_today_a11y_root_finished">今日课表小组件，%1$s，%2$s，%3$s，点按查看完整课表</string>
+    <string name="widget_today_a11y_status_default">当前课程状态</string>
+    <string name="widget_today_a11y_status_badge">当前课程状态：%1$s</string>
+    <string name="widget_today_a11y_countdown_ongoing">距当前课程下课倒计时</string>
+    <string name="widget_today_a11y_countdown_upcoming">距下一节课上课倒计时</string>
+    <string name="widget_today_a11y_focus_meta_default">上课地点与节次信息，点按查看教室位置</string>
+    <string name="widget_today_a11y_focus_map_action">上课地点 %1$s，点按在校园地图中查看教室位置</string>
+    <string name="widget_today_a11y_focus_meta_readonly">课程提示：%1$s</string>
+    <string name="widget_today_a11y_sub_slot">后续安排：%1$s，%2$s</string>
+
+    <string name="widget_parcel_a11y_root_default">校园驿站取件码小组件，点按打开快递中心</string>
+    <string name="widget_parcel_a11y_root_pending">校园驿站取件码小组件，待取 %1$d 件快递，首要包裹位于 %2$s，取件码 %3$s，点按打开快递中心</string>
+    <string name="widget_parcel_a11y_root_in_transit">校园驿站取件码小组件，暂无待取件，有 %1$d 件包裹在途，点按打开快递中心</string>
+    <string name="widget_parcel_a11y_root_empty">校园驿站取件码小组件，暂无待取件，点按打开快递中心同步或粘贴取件短信</string>
+    <string name="widget_parcel_a11y_count_badge_default">快递待取状态</string>
+    <string name="widget_parcel_a11y_count_badge">快递待取状态：%1$s</string>
+    <string name="widget_parcel_a11y_code_main_default">首要快递取件码</string>
+    <string name="widget_parcel_a11y_code_main">首要取件码：%1$s</string>
+    <string name="widget_parcel_a11y_code_empty">当前暂无待取件</string>
+    <string name="widget_parcel_a11y_sub_slot">包裹提示：%1$s，%2$s</string>
+</resources>
