@@ -16,7 +16,7 @@
 | 7 | — | — | — | — | 空闲 | 运行时并发最多六槽，已完成者释放 |
 | 8 | — | — | — | — | 空闲 | 依照热点文件归属按需重开 |
 | 9 | Dalton | 042 两仓契约与 043 C19 修复 | train/cis-042、train/cis-043 | 2026-12-01 | 已实际合入 | 042 首轮旧 Cloud 差异照存。补验同头检出新 Cloud，043 现场及托管首轮通过 |
-| 10 | Fermat、Ptolemy | 阶段 28、29 实际主线联调 | 042、043 | 2026-12-01 | 归档中 | 阶段 28 现场两边全量和契约退出 0。阶段 29 正在实际主线复验，正式 §14 仍待 W4-07 修复 |
+| 10 | Fermat、Ptolemy | 阶段 28、29 实际主线联调 | 042、043 | 2026-12-01 | 实测完成 | 阶段 28、29 的实际主线契约和标准门禁纳入归档。阶段 29 C19实跑 1/1、零跳过。正式 §14 仍待 W4-07 修复 |
 
 ## 阶段 S 卡片总表
 
@@ -121,7 +121,7 @@
 | W6-05 后续 | 第二发布者实际镜像与 Android 停用 CI | 两仓 | W6-05 | — | C22 | 已成对合并 | Feynman、Zeno、Carson、Schrodinger | fix/cis-w6-ac35-plugin-artifact | Cloud PR#45 / Android PR#201 | 4b379fd9 / 6b1bf557 | Cloud 71431684／Android 880354ea | OCI 双产物一致，Android 安装器停用再启用无缓存通过，首轮共享缓存锁回执留存 |
 | W6-05 终验夹具 | AC-35 非 root 容器的合成输入装配 | Cloud | W6-05、037 | — | C22 | 已实际合入 | Volta、Epicurus、Carson、Rawls | fix/cis-ac35-fixture-permissions | [Cloud #55](https://github.com/yellowpeachxgp/cloud-in-school/pull/55) | 3f2f791a | 993c92c4 | 448＋10、实库 8/8，非 root 正反验证均达预期。候选及实际托管首轮通过，阶段 27 双人复核，AC-35 实际两轮均通过 |
 | W4-07 终验阻断 | Cloud 共同空闲投票分页 | Cloud | W4-07 | — | R0-3、C15 | 第二轮 Cloud 首验不通过，仍未修复 | 保全原始首验，当前无修复 PR | — | — | `993c92c4` | — | 正常全量 447/448，1 失败、0 跳过。先前自动安全审查以潜在网络安全风险拦截定向返修。 [本轮原件](campus://artifacts/cis-final-s-round2-first.CB1uFhCS/cloud/) |
-| C19 首验夹具修复 | 内容包设置页合成 HTTPS 回环 | Android | W5-02 | — | R0-1、C19 | 夹具修复已实际合入 | Feynman、Carson、Rawls、Dalton | fix/cis-c19-fixture-host | [#233](https://github.com/yellowpeachxgp/day-in-school/pull/233) | d0182b64 | c8021ebf | 原首验超时证据保留。作者和独立现场实跑 1/1，043 用新实际 Cloud，现场与托管首轮通过。阶段 29 正在实际主线复验 |
+| C19 首验夹具修复 | 内容包设置页合成 HTTPS 回环 | Android | W5-02 | — | R0-1、C19 | 夹具修复已实际合入 | Feynman、Carson、Rawls、Dalton | fix/cis-c19-fixture-host | [#233](https://github.com/yellowpeachxgp/day-in-school/pull/233) | d0182b64 | c8021ebf | 原首验超时证据保留。作者和独立现场实跑 1/1，043 用新实际 Cloud，现场与托管首轮通过。阶段 29 实际主线全量退出 0，C19 实跑 1/1。 [阶段 29](acceptance/stage-29.md) |
 
 ## 终验准备
 
