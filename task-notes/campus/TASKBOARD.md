@@ -1,6 +1,9 @@
 # 阶段 S 任务板（TASKBOARD）
 
 > 本文件是阶段 S 进度的唯一来源。每次派发、交回、阻塞、PR 创建、合并都必须立即更新，并经 PR 合入。
+>
+> 2026-12-01 21:50（Asia/Shanghai）交接：swe-2.1 与 GPT 的工作已结束，两仓没有在途阶段 S PR。用户指示 neon 接手剩余计划、回归和新版本发布，见 [neon 接手总览](NEON_TAKEOVER.md)。
+>
 > 2026-12-01 05:15（Asia/Shanghai）。阶段 S 代码已合入两仓并冻结终验。Android main `1caffe1ff576a68f0f76fb118e4dc7931eed75d2`，Cloud main `f74fdbaeff7720de6c7648820b64f38942a9d630`。037 四笔已逐笔校验双父、源码树与开发机镜像。§14 与阶段 26 使用冻结对的首轮原件。首轮双人均判不通过，二验核对 35 项中的 34 项通过，唯一剩余阻断为 AC-35 OCI 生命周期夹具权限，R0-6 两处合成 T4 来源已核实。038 只纳 Cloud #55 的验收夹具修复，实合为 `993c92c4088aa79bf17fbd93d6b0c8cf5bb2dc44`。新终验对使用同一 Android，2026-12-01 06:46（Asia/Shanghai）冻结。
 
 ## 10 槽位状态
@@ -120,7 +123,7 @@
 | stage-19 | 列车 029 实际双仓联调 | Android 文档 | 列车029 | — | C05 C06 | 已合入 | Fermat | acc/cis-stage-19 | [报告](acceptance/stage-19.md) | — | 334196b1 | 核对实际 Android 4d673bf3、Cloud faefc746 |
 | W6-05 后续 | 第二发布者实际镜像与 Android 停用 CI | 两仓 | W6-05 | — | C22 | 已成对合并 | Feynman、Zeno、Carson、Schrodinger | fix/cis-w6-ac35-plugin-artifact | Cloud PR#45 / Android PR#201 | 4b379fd9 / 6b1bf557 | Cloud 71431684／Android 880354ea | OCI 双产物一致，Android 安装器停用再启用无缓存通过，首轮共享缓存锁回执留存 |
 | W6-05 终验夹具 | AC-35 非 root 容器的合成输入装配 | Cloud | W6-05、037 | — | C22 | 已实际合入 | Volta、Epicurus、Carson、Rawls | fix/cis-ac35-fixture-permissions | [Cloud #55](https://github.com/yellowpeachxgp/cloud-in-school/pull/55) | 3f2f791a | 993c92c4 | 448＋10、实库 8/8，非 root 正反验证均达预期。候选及实际托管首轮通过，阶段 27 双人复核，AC-35 实际两轮均通过 |
-| W4-07 终验阻断 | Cloud 共同空闲投票分页 | Cloud | W4-07 | — | R0-3、C15 | 第二轮 Cloud 首验不通过，仍未修复 | 保全原始首验，当前无修复 PR | — | — | `993c92c4` | — | 正常全量 447/448，1 失败、0 跳过。先前自动安全审查以潜在网络安全风险拦截定向返修。 [本轮原件](campus://artifacts/cis-final-s-round2-first.CB1uFhCS/cloud/) |
+| W4-07 终验阻断 | Cloud 共同空闲投票分页 | Cloud | W4-07 | — | R0-3、C15 | 根因已定位，交 neon 修复 | neon | — | — | `993c92c4` | — | 正常全量 447/448，1 失败、0 跳过。测试只改游标最后一个 base64url 字符来构造篡改，但 278 字节明文的密文末字符只差在填充位，Node 解码后字节相同，约 1/16 概率被误判为未篡改。修复方案是在 `decodeBase64UrlSegment` 中拒绝非规范编码，见 [neon 接手总览 §3](NEON_TAKEOVER.md)。原始首验证据保留。 [本轮原件](campus://artifacts/cis-final-s-round2-first.CB1uFhCS/cloud/) |
 | C19 首验夹具修复 | 内容包设置页合成 HTTPS 回环 | Android | W5-02 | — | R0-1、C19 | 夹具修复已实际合入 | Feynman、Carson、Rawls、Dalton | fix/cis-c19-fixture-host | [#233](https://github.com/yellowpeachxgp/day-in-school/pull/233) | d0182b64 | c8021ebf | 原首验超时证据保留。作者和独立现场实跑 1/1，043 用新实际 Cloud，现场与托管首轮通过。阶段 29 实际主线全量退出 0，C19 实跑 1/1。 [阶段 29](acceptance/stage-29.md) |
 
 ## 终验准备
