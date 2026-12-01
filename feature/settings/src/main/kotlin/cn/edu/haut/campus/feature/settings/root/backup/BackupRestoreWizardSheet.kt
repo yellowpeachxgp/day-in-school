@@ -29,9 +29,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import java.security.MessageDigest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,7 +63,6 @@ import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
 import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
 import cn.edu.haut.campus.core.designsystem.components.CampusViewState
 import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
-import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
@@ -70,6 +71,29 @@ import cn.edu.haut.campus.core.vault.BackupRowConflict
 import cn.edu.haut.campus.core.vault.BackupRowKey
 import cn.edu.haut.campus.core.vault.RestoreMode
 import cn.edu.haut.campus.feature.settings.R
+
+/** 候选备份来源令牌：仅保存文件选择序号、URI 标识与口令不可逆摘要，绝不留存明文口令。 */
+private data class RestoreSourceToken(
+    val fileSelectionSeq: Int = 0,
+    val uriIdentity: String? = null,
+    val passphraseDigestHex: String = "",
+)
+
+private data class RestorePreviewSnapshot(
+    val fileLabel: String?,
+    val preview: RestorePreviewSummary,
+)
+
+private fun passphraseTokenDigest(passphrase: String): String {
+    if (passphrase.isEmpty()) return ""
+    val bytes = passphrase.toByteArray(Charsets.UTF_8)
+    return try {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        digest.take(8).joinToString("") { "%02x".format(it) }
+    } finally {
+        bytes.fill(0)
+    }
+}
 
 /** 加密备份三步恢复向导：1. 选择与解密 → 2. 恢复前摘要预览与冲突逐条决策 → 3. 单事务提交完成。 */
 @Composable
@@ -81,9 +105,17 @@ internal fun RestoreWizardDialog(
     var passphrase by remember { mutableStateOf("") }
     var showPassphrase by remember { mutableStateOf(false) }
     var showSourceEditorInPreview by remember { mutableStateOf(false) }
+    var fileSelectionSeq by remember { mutableIntStateOf(0) }
+    var inspectedSourceToken by remember { mutableStateOf(RestoreSourceToken()) }
+    var pendingInspectToken by remember { mutableStateOf<RestoreSourceToken?>(null) }
+    var previousPreviewSnapshot by remember { mutableStateOf<RestorePreviewSnapshot?>(null) }
+    var sawInspectInFlight by remember { mutableStateOf(false) }
 
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) selectedUri = uri
+        if (uri != null) {
+            selectedUri = uri
+            fileSelectionSeq += 1
+        }
     }
     LaunchedEffect(state.restoreWizard.visible) {
         if (!state.restoreWizard.visible) {
@@ -91,11 +123,53 @@ internal fun RestoreWizardDialog(
             passphrase = ""
             showPassphrase = false
             showSourceEditorInPreview = false
+            fileSelectionSeq = 0
+            inspectedSourceToken = RestoreSourceToken()
+            pendingInspectToken = null
+            previousPreviewSnapshot = null
+            sawInspectInFlight = false
         }
     }
 
     val wizard = state.restoreWizard
     val preview = wizard.preview
+    val selectedSourceToken = RestoreSourceToken(
+        fileSelectionSeq = fileSelectionSeq,
+        uriIdentity = selectedUri?.toString(),
+        passphraseDigestHex = passphraseTokenDigest(passphrase),
+    )
+
+    LaunchedEffect(
+        wizard.running,
+        preview,
+        wizard.fileLabel,
+        wizard.errorMessage,
+        pendingInspectToken,
+    ) {
+        val pending = pendingInspectToken ?: return@LaunchedEffect
+        if (wizard.running || preview == null) {
+            sawInspectInFlight = true
+        }
+        val currentSnapshot = preview?.let { RestorePreviewSnapshot(wizard.fileLabel, it) }
+        val previewUpdated = currentSnapshot != null &&
+            (sawInspectInFlight || currentSnapshot != previousPreviewSnapshot)
+        when {
+            !wizard.running && previewUpdated -> {
+                inspectedSourceToken = pending
+                pendingInspectToken = null
+                previousPreviewSnapshot = null
+                sawInspectInFlight = false
+            }
+            !wizard.running && preview == null && wizard.errorMessage != null -> {
+                pendingInspectToken = null
+                previousPreviewSnapshot = null
+                sawInspectInFlight = false
+            }
+        }
+    }
+
+    val sourceRequiresRecheck = preview != null &&
+        (selectedSourceToken != inspectedSourceToken || pendingInspectToken != null)
     val allConflictsResolved = preview?.conflicts?.all { it.key in wizard.resolutions } != false
     val currentStep = when {
         wizard.resultMessage != null -> 2
@@ -109,6 +183,7 @@ internal fun RestoreWizardDialog(
     val closeLabel = stringResource(R.string.settings_backup_action_close)
     val canRunRestore = preview != null &&
         !wizard.running &&
+        !sourceRequiresRecheck &&
         (wizard.mode == RestoreMode.REPLACE || allConflictsResolved)
 
     XPeachAlertDialog(
@@ -156,6 +231,15 @@ internal fun RestoreWizardDialog(
                         onInspect = {
                             val uri = selectedUri
                             if (uri != null) {
+                                val targetToken = RestoreSourceToken(
+                                    fileSelectionSeq = fileSelectionSeq,
+                                    uriIdentity = uri.toString(),
+                                    passphraseDigestHex = "",
+                                )
+                                previousPreviewSnapshot = preview?.let { RestorePreviewSnapshot(wizard.fileLabel, it) }
+                                sawInspectInFlight = false
+                                pendingInspectToken = targetToken
+                                showSourceEditorInPreview = false
                                 actions.inspectBackup(uri, passphrase.toCharArray())
                                 passphrase = ""
                             }
@@ -168,8 +252,15 @@ internal fun RestoreWizardDialog(
                         state = CampusViewState.Loading(
                             title = stringResource(R.string.settings_backup_restore_running_title),
                             description = stringResource(R.string.settings_backup_restore_running_desc),
-                            progress = MotionTokens.ReducedMotionStaticLoadingProgress,
                         ),
+                    )
+                }
+
+                if (sourceRequiresRecheck && !wizard.running) {
+                    XPeachFeedbackBanner(
+                        message = stringResource(R.string.settings_backup_restore_source_changed_recheck),
+                        tone = XPeachFeedbackTone.WARNING,
+                        modifier = Modifier.testTag("backup-restore-recheck-banner"),
                     )
                 }
 
@@ -182,7 +273,7 @@ internal fun RestoreWizardDialog(
 
                 if (preview != null) {
                     RestorePreviewSummaryBlock(
-                        fileLabel = selectedUri?.lastPathSegment ?: wizard.fileLabel,
+                        fileLabel = wizard.fileLabel,
                         preview = preview,
                         showSourceToggle = !showSourceEditorInPreview,
                         onToggleSourceEditor = { showSourceEditorInPreview = !showSourceEditorInPreview },
@@ -349,6 +440,7 @@ private fun RestorePreviewSummaryBlock(
                     text = stringResource(R.string.settings_backup_restore_file_label, fileLabel),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("backup-restore-preview-file-label"),
                 )
             }
             Text(
@@ -391,6 +483,7 @@ private fun RestorePreviewSummaryBlock(
                 CampusTextButton(
                     label = stringResource(R.string.settings_backup_restore_toggle_source),
                     onClick = onToggleSourceEditor,
+                    modifier = Modifier.testTag("backup-restore-toggle-source"),
                 )
             }
         }

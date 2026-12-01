@@ -199,8 +199,12 @@ class GlobalSearchSemanticsTest {
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
         assertTrue(
-            "Loading 态必须走确定性进度而非无限循环动画",
-            compose.onAllNodesWithTag("campus_state_loading_determinate").fetchSemanticsNodes().isNotEmpty(),
+            "ReducedMotion 下的 Loading 态必须走静态进度而非无限循环动画",
+            compose.onAllNodesWithTag("campus_state_loading_reduced_motion").fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertTrue(
+            "ReducedMotion 下不应渲染无限旋转加载指示器",
+            compose.onAllNodesWithTag("campus_state_loading_indeterminate").fetchSemanticsNodes().isEmpty(),
         )
 
         compose.runOnUiThread { currentKey = "content" }
@@ -214,6 +218,29 @@ class GlobalSearchSemanticsTest {
         compose.waitForIdle()
         assertTrue(
             compose.onAllNodesWithTag("campus_state_unsupported").fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+
+    @Test
+    fun resultCountHeaderUsesStaticLoadingIndicatorUnderReducedMotion() {
+        val searchingState = GlobalSearchPreviewFixtures.stateFor(GlobalSearchStatus.CONTENT).copy(
+            searching = true,
+        )
+        compose.setContent {
+            GlobalSearchStageNPreviewHarness(
+                state = searchingState,
+                reduceMotion = true,
+            )
+        }
+        compose.waitForIdle()
+
+        compose.onNode(hasScrollToIndexAction()).performScrollToKey("result-count")
+        assertTrue(
+            "ReducedMotion 下行内搜索指示器应走静态进度避免挂死",
+            compose.onAllNodesWithTag("search-inline-loading-reduced-motion").fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertTrue(
+            compose.onAllNodesWithTag("search-inline-loading-indeterminate").fetchSemanticsNodes().isEmpty(),
         )
     }
 }

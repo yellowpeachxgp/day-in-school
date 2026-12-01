@@ -1,5 +1,11 @@
 package cn.edu.haut.campus.feature.settings.root.backup
 
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -7,15 +13,20 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityOptionsCompat
+import cn.edu.haut.campus.core.vault.RestoreMode
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -145,8 +156,12 @@ class BackupCenterSemanticsTest {
         composeRule.waitForIdle()
 
         assertTrue(
-            "Loading 态必须走确定性进度避免 Robolectric looper 挂死",
-            composeRule.onAllNodesWithTag("campus_state_loading_determinate").fetchSemanticsNodes().isNotEmpty(),
+            "ReducedMotion 下的 Loading 态必须走静态进度避免 Robolectric looper 挂死",
+            composeRule.onAllNodesWithTag("campus_state_loading_reduced_motion").fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertTrue(
+            "ReducedMotion 下不应渲染无限旋转加载指示器",
+            composeRule.onAllNodesWithTag("campus_state_loading_indeterminate").fetchSemanticsNodes().isEmpty(),
         )
 
         BackupCenterPreviewFixtures.matrixStates.forEach { (key, state) ->
@@ -156,6 +171,162 @@ class BackupCenterSemanticsTest {
                 "矩阵状态 $key 应展示安全边界说明",
                 composeRule.onAllNodesWithTag("backup-security-boundary").fetchSemanticsNodes().isNotEmpty(),
             )
+        }
+    }
+
+    @Test
+    fun restoreWizardChangingFileKeepsPreviousPreviewLabelAndDisablesRestoreUntilReinspected() {
+        val uriB = Uri.parse("content://preview/backup-b.disbackup")
+        val previewB = BackupCenterPreviewFixtures.samplePreview.copy(
+            entryCount = 66,
+            conflicts = emptyList(),
+        )
+        var currentState by mutableStateOf(
+            BackupCenterPreviewFixtures.restorePreview.copy(
+                restoreWizard = BackupCenterPreviewFixtures.restorePreview.restoreWizard.copy(
+                    fileLabel = "backup-a.disbackup",
+                    mode = RestoreMode.REPLACE,
+                ),
+            ),
+        )
+        val inspectedUris = mutableListOf<Uri>()
+        val actions = object : BackupCenterUiAction by PreviewNoopBackupActions {
+            override fun inspectBackup(source: Uri, passphrase: CharArray) {
+                passphrase.fill('\u0000')
+                inspectedUris += source
+                currentState = currentState.copy(
+                    restoreWizard = currentState.restoreWizard.copy(
+                        fileLabel = source.lastPathSegment,
+                        preview = previewB,
+                        running = false,
+                        errorMessage = null,
+                    ),
+                )
+            }
+        }
+        val pickerOwner = FakeDocumentPickerOwner { uriB }
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides pickerOwner) {
+                BackupCenterStageNPreviewHarness(
+                    state = currentState,
+                    reduceMotion = true,
+                    actions = actions,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("backup-restore-preview-file-label")
+            .performScrollTo()
+            .assertTextEquals("文件：backup-a.disbackup")
+        assertTrue(composeRule.onAllNodesWithTag("backup-restore-recheck-banner").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("backup-restore-run").assertIsEnabled()
+
+        // 改选文件 B 但尚未点击「检查备份」
+        composeRule.onNodeWithTag("backup-restore-toggle-source").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("backup-restore-choose-file").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // 预览区必须仍显示已校验的 A，禁止篡改为 B，且出现重检横幅并禁用「开始恢复」
+        composeRule.onNodeWithTag("backup-restore-preview-file-label")
+            .performScrollTo()
+            .assertTextEquals("文件：backup-a.disbackup")
+        composeRule.onNodeWithTag("backup-restore-recheck-banner")
+            .performScrollTo()
+            .assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("备份文件或口令已变更，请先重新检查备份再执行恢复")
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
+        composeRule.onNodeWithTag("backup-restore-run").assertIsNotEnabled()
+
+        // 输入口令并重新点击「检查备份」，加载 B 预览后恢复按钮重新启用
+        composeRule.onNodeWithTag("backup-restore-passphrase")
+            .performScrollTo()
+            .performTextInput("preview-input-b")
+        composeRule.onNodeWithTag("backup-inspect").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(uriB), inspectedUris)
+        composeRule.onNodeWithTag("backup-restore-preview-file-label")
+            .performScrollTo()
+            .assertTextEquals("文件：backup-b.disbackup")
+        assertTrue(composeRule.onAllNodesWithTag("backup-restore-recheck-banner").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("backup-restore-run").assertIsEnabled()
+    }
+
+    @Test
+    fun restoreWizardEditingPassphraseDisablesRestoreUntilReinspected() {
+        val initialState = BackupCenterPreviewFixtures.restorePreview.copy(
+            restoreWizard = BackupCenterPreviewFixtures.restorePreview.restoreWizard.copy(
+                fileLabel = "backup-a.disbackup",
+                mode = RestoreMode.REPLACE,
+            ),
+        )
+        composeRule.setContent {
+            BackupCenterStageNPreviewHarness(
+                state = initialState,
+                reduceMotion = true,
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("backup-restore-run").assertIsEnabled()
+        composeRule.onNodeWithTag("backup-restore-toggle-source").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("backup-restore-passphrase")
+            .performScrollTo()
+            .performTextInput("changed-input-value")
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("backup-restore-preview-file-label")
+            .performScrollTo()
+            .assertTextEquals("文件：backup-a.disbackup")
+        composeRule.onNodeWithTag("backup-restore-recheck-banner")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("backup-restore-run").assertIsNotEnabled()
+    }
+
+    @Test
+    fun syncUnsupportedKeepsGeneratedRecoveryKeyDialogVisible() {
+        val stateWithKey = BackupCenterPreviewFixtures.syncCloudUnsupported.copy(
+            sync = BackupCenterPreviewFixtures.syncCloudUnsupported.sync.copy(
+                consentDialog = E2eeSyncConsentDialogUiState(
+                    visible = true,
+                    generatedRecoveryKey = "dssk1.preview-only-recovery-key",
+                ),
+            ),
+        )
+        composeRule.setContent {
+            BackupCenterStageNPreviewHarness(
+                state = stateWithKey,
+                reduceMotion = true,
+            )
+        }
+        composeRule.waitForIdle()
+
+        assertTrue(
+            "不支持态仍应保留一次性恢复密钥抄写弹窗",
+            composeRule.onAllNodesWithTag("sync-generated-recovery-key").fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+
+    private class FakeDocumentPickerOwner(
+        private val nextUriProvider: () -> Uri?,
+    ) : ActivityResultRegistryOwner {
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(
+                requestCode: Int,
+                contract: ActivityResultContract<I, O>,
+                input: I,
+                options: ActivityOptionsCompat?,
+            ) {
+                @Suppress("UNCHECKED_CAST")
+                dispatchResult(requestCode, nextUriProvider() as O)
+            }
         }
     }
 }

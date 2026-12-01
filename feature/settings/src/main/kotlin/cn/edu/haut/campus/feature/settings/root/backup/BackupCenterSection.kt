@@ -37,7 +37,6 @@ import cn.edu.haut.campus.core.designsystem.components.CampusStateView
 import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
 import cn.edu.haut.campus.core.designsystem.components.CampusViewState
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
-import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.CapabilityState
@@ -143,7 +142,6 @@ private fun SettingsUiMatrix.toBackupCampusViewState(): CampusViewState = when (
     SettingsUiMatrix.Status.LOADING -> CampusViewState.Loading(
         title = stringResource(R.string.settings_backup_matrix_loading_title),
         description = message ?: stringResource(R.string.settings_backup_matrix_loading_desc),
-        progress = MotionTokens.ReducedMotionStaticLoadingProgress,
     )
     SettingsUiMatrix.Status.EMPTY -> CampusViewState.Empty(
         title = stringResource(R.string.settings_backup_matrix_empty_title),
@@ -318,10 +316,10 @@ private fun E2eeSyncPanel(
                 )
             }
         }
+    }
 
-        if (sync.consentDialog.visible) {
-            E2eeSyncConsentDialog(sync = sync, actions = actions)
-        }
+    if (sync.consentDialog.visible && (!isUnsupported || sync.consentDialog.generatedRecoveryKey != null)) {
+        E2eeSyncConsentDialog(sync = sync, actions = actions)
     }
 }
 
@@ -388,7 +386,6 @@ private fun SyncMatrixStatusView(
         SettingsUiMatrix.Status.LOADING -> CampusViewState.Loading(
             title = stringResource(R.string.settings_backup_sync_matrix_loading_title),
             description = stringResource(R.string.settings_backup_sync_matrix_loading_desc),
-            progress = MotionTokens.ReducedMotionStaticLoadingProgress,
         )
         SettingsUiMatrix.Status.EMPTY -> CampusViewState.Empty(
             title = stringResource(R.string.settings_backup_sync_matrix_empty_title),

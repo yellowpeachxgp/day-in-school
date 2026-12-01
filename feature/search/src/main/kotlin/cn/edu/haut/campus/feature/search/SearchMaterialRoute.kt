@@ -41,7 +41,6 @@ import cn.edu.haut.campus.core.designsystem.components.CampusStateContainer
 import cn.edu.haut.campus.core.designsystem.components.CampusViewState
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
-import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.vault.VaultCourseMaterialPreview
@@ -83,7 +82,6 @@ internal fun SearchMaterialRoute(
         MaterialLoadState.Loading -> CampusViewState.Loading(
             title = stringResource(R.string.search_material_loading_title),
             description = stringResource(R.string.search_material_loading_desc),
-            progress = MotionTokens.ReducedMotionStaticLoadingProgress,
         )
         MaterialLoadState.Unavailable -> CampusViewState.Empty(
             title = stringResource(R.string.search_material_unavailable_title),

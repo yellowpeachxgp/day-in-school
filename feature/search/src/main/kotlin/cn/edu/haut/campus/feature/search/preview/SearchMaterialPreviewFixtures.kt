@@ -5,7 +5,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.components.CampusViewState
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
-import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.CapabilityState
@@ -51,7 +50,6 @@ object SearchMaterialPreviewFixtures {
         "loading" to CampusViewState.Loading(
             title = "正在读取课程资料…",
             description = "正在从本机 Vault 归档读取资料元数据与正文",
-            progress = MotionTokens.ReducedMotionStaticLoadingProgress,
         ),
         "empty" to CampusViewState.Empty(
             title = "资料不可用",

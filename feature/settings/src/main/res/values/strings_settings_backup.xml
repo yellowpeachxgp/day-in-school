@@ -88,11 +88,11 @@
     <string name="settings_backup_restore_run">开始恢复</string>
     <string name="settings_backup_restore_running_button">恢复中…</string>
     <string name="settings_backup_restore_toggle_source">更改备份文件或口令</string>
+    <string name="settings_backup_restore_source_changed_recheck">备份文件或口令已变更，请先重新检查备份再执行恢复</string>
 
     <!-- 跨设备端到端同步面板 -->
     <string name="settings_backup_sync_title">跨设备端到端同步</string>
     <string name="settings_backup_sync_subtitle">云端仅存密文 · 独立于静态快照备份</string>
-    <string name="settings_backup_sync_desc">持续复制 dis-backup 行模型；云端只存密文。备份导出仍是独立静态快照。</string>
     <string name="settings_backup_sync_status_unavailable">同步服务不可用</string>
     <string name="settings_backup_sync_status_enabled">已启用</string>
     <string name="settings_backup_sync_status_device_segment"> · 设备 %1$s</string>

@@ -62,6 +62,7 @@ import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
 import cn.edu.haut.campus.core.designsystem.components.CampusViewState
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
 import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
+import cn.edu.haut.campus.core.designsystem.tokens.LocalReducedMotion
 import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
@@ -399,17 +400,30 @@ private fun ResultCountHeader(
                 .semantics { heading() },
         )
         if (searching) {
+            val reducedMotion = LocalReducedMotion.current
             Row(
                 modifier = Modifier.align(Alignment.CenterVertically),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
             ) {
-                CircularProgressIndicator(
-                    progress = { MotionTokens.ReducedMotionStaticLoadingProgress },
-                    modifier = Modifier.size(SizeTokens.IconSm),
-                    strokeWidth = BorderTokens.Medium,
-                    color = XPeachTheme.readablePrimary,
-                )
+                if (reducedMotion) {
+                    CircularProgressIndicator(
+                        progress = { MotionTokens.ReducedMotionStaticLoadingProgress },
+                        modifier = Modifier
+                            .size(SizeTokens.IconSm)
+                            .testTag("search-inline-loading-reduced-motion"),
+                        strokeWidth = BorderTokens.Medium,
+                        color = XPeachTheme.readablePrimary,
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .size(SizeTokens.IconSm)
+                            .testTag("search-inline-loading-indeterminate"),
+                        strokeWidth = BorderTokens.Medium,
+                        color = XPeachTheme.readablePrimary,
+                    )
+                }
                 Text(
                     text = stringResource(R.string.search_searching_inline),
                     style = MaterialTheme.typography.labelSmall,
@@ -583,7 +597,6 @@ private fun LoadingBlock() {
         state = CampusViewState.Loading(
             title = stringResource(R.string.search_loading_title),
             description = stringResource(R.string.search_loading_desc),
-            progress = MotionTokens.ReducedMotionStaticLoadingProgress,
         ),
     )
 }

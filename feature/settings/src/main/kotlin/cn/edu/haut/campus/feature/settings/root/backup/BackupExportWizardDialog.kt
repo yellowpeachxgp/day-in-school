@@ -60,7 +60,6 @@ import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
 import cn.edu.haut.campus.core.designsystem.components.CampusStateBanner
 import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
 import cn.edu.haut.campus.core.designsystem.components.CampusViewState
-import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
@@ -318,7 +317,6 @@ internal fun ExportWizardDialog(
                         state = CampusViewState.Loading(
                             title = stringResource(R.string.settings_backup_export_running_title),
                             description = stringResource(R.string.settings_backup_export_running_desc),
-                            progress = MotionTokens.ReducedMotionStaticLoadingProgress,
                         ),
                     )
                 }
