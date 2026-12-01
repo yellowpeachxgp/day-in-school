@@ -86,6 +86,7 @@ private fun CourseColorSwatchPicker(
     Row(
         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
         modifier = Modifier
+            .testTag("timetable_color_swatch_picker")
             .padding(top = SpacingTokens.Xs)
             .horizontalScroll(rememberScrollState())
     ) {

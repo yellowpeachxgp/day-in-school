@@ -570,7 +570,9 @@ internal fun CampusDiningRecommendationDialog(
                                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                             ) {
                                 Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    modifier = Modifier
+                                        .testTag("today_dining_stars_row_${dish.dishName}")
+                                        .horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {

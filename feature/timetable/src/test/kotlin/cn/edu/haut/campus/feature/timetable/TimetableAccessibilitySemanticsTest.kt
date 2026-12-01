@@ -124,6 +124,10 @@ class TimetableAccessibilitySemanticsTest {
             }
         }
 
+        // 先在外层纵向滚动容器中滚入配色行，再横向检查各色块 >= 48dp 与单选语义
+        composeRule.onNodeWithTag("timetable_color_swatch_picker").performScrollTo()
+        composeRule.waitForIdle()
+
         for (idx in 0..3) {
             val swatch = composeRule.onNodeWithTag("timetable_color_swatch_$idx")
             swatch.performScrollTo()

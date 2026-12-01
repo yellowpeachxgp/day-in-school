@@ -203,7 +203,7 @@ class TodayAccessibilitySemanticsTest {
     @Test
     fun diningDialogRevokeAndStarButtonsMeet48dpAt200PercentScale() {
         val sampleCanteen = CampusDiningRecommender.CANTEENS.first()
-        val sampleDish = CampusDiningRecommender.PRESET_DISHES.first { it.canteenBuildingId == sampleCanteen.buildingId }
+        val sampleDish = CampusDiningRecommender.DEFAULT_DISH_CATALOG.first { it.canteenBuildingId == sampleCanteen.buildingId }
         val userReview = CanteenDishReview(
             id = "review-fixture-1",
             canteenBuildingId = sampleCanteen.buildingId,
@@ -247,6 +247,11 @@ class TodayAccessibilitySemanticsTest {
             .performScrollTo()
             .assertIsDisplayed()
             .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+
+        // 先在外层纵向滚动容器中滚入星级栏，再在横向滚动中滚入第 5 星
+        composeRule.onNodeWithTag("today_dining_stars_row_${sampleDish.dishName}")
+            .performScrollTo()
+        composeRule.waitForIdle()
 
         val starDesc = "给 ${sampleDish.dishName} 打 5 星"
         composeRule.onNodeWithContentDescription(starDesc)
