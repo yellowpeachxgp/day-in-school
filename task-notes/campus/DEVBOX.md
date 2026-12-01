@@ -47,7 +47,7 @@
 | 脚本 | 状态 | 备注 |
 |---|---|---|
 | `cis-gate` | 已安装 | 门禁日志写入校园 logs 目录；只回传退出码、SHA、耗时、日志路径和末尾摘要 |
-| `cis-gradle` | 已安装 | 4 个 flock 构建槽、内存守护、PAUSE 检查；并发验收仍属 INF-00 剩余项 |
+| `cis-gradle` | 已安装 | 4 个 flock 构建槽、内存守护、PAUSE 检查。六请求同批实证及隔离 PAUSE 复验已有回执 |
 | `cis-containers` | 已安装 | 只起停 `cis-*` 容器，绑定 loopback 随机端口 |
 | `cis-clean` | 已安装 | 只清理校园目录 |
 | `cis-worktree` | 已安装 | 本机侧脚本；地址只从 `$CIS_DEVBOX` 读取 |
@@ -67,4 +67,4 @@
 |---|---|---|---|
 | day-in-school `main` | `android` | 通过：退出码 0，321 秒，MinMemAvailableKB 73076276，host-wide peak used 58792440 KB | `<campus-root>/logs/day-in-school/main/05eeff879bad40bf22dcee1d4bc4073151a5f8ad-android.log` |
 | cloud-in-school `main` | `cloud` | 通过：退出码 0，14 秒，MinMemAvailableKB 85227192，host-wide peak used 46641524 KB | `<campus-root>/logs/cloud-in-school/main/ee8687da02b36cf703c37a4891c3190dd43233cc-cloud.log` |
-| 构建槽并发与 PAUSE | INF-00 专项验收 | 待 INF-00 交回 | 待补 |
+| 构建槽并发与 PAUSE | INF-00 专项验收 | 六个轻量请求同批发起，4 个获锁、2 个排队，6 个退出 0。使用独立锁目录与正式脚本，同期沿用校园 PAUSE 和内存守卫 | [六请求原件](campus://artifacts/cis-inf00-six-requests.yo474b8h/) · [隔离 PAUSE 复验](acceptance/stage-1.md) |

@@ -142,3 +142,7 @@ GitHub 和开发机收尾回读仍相同。契约树 `6a71a3abfe6ec0e760ff844490
 冻结 JSON 能力矩阵只登记 33 项，本报告按 §14 正文显式加入 C10、C11，四个证据文件仅用于报告。第二位重跑 R0-2、R0-3、R0-6、C07、C10、C22、C27，逐项复核全部 35 项和 I43 的 28 项。35 项中 8 项证据闭合，I43 中 19 项闭合。缺少本轮首验证据的条目逐项列明。真机项列为用户待验。 [第二独立验收](SECOND-REVIEW.md) · [第二人逐项机读记录](second-review.jsonl)
 
 [第一人机读索引](../evidence/final-2.jsonl) · [阶段 27 报告](../stage-27.md) · [阶段 27 机读索引](../evidence/stage-27.jsonl)
+
+## 能力矩阵勘误
+
+2026-12-01 复核冻结 Android `1caffe1ff576a68f0f76fb118e4dc7931eed75d2` 中 `task-notes/campus/acceptance/capability-matrix.json` 的 Git 对象 `f400c8e9993e92a187275906a8afc5d0bf639b7b`。该对象有 35 项，含 C10、C11，与复核时 Android `main` 的对象相同。上文关于冻结矩阵只有 33 项的说明有误。当次补录机读记录及已保存的原始命令、验收结论继续查阅本轮回执。
