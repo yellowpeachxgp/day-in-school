@@ -147,6 +147,20 @@ def verify_tls(report, origin, host, runtime, archive, env):
     require(other_authority_denied, "回环代理未拒绝其它连接目标")
 
 
+def write_atomic(path, contents):
+    staged = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as output:
+            staged = Path(output.name)
+            output.write(contents)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(staged, path)
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+
+
 def archive_android_checkout(root, branch, android, archive):
     checkout = Path("build/day-in-school") / branch
     build = root / checkout
@@ -154,10 +168,10 @@ def archive_android_checkout(root, branch, android, archive):
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     if head.returncode != 0 or head.stdout.decode().strip() != android:
         return False
-    (archive / "android-checkout.txt").write_text(f"{android}\n{checkout}\n")
+    write_atomic(archive / "android-checkout.txt", f"{android}\n{checkout}\n".encode())
     junit = build / "feature/settings/build/test-results/testDebugUnitTest" / f"TEST-{TEST_CLASS}.xml"
     if junit.is_file():
-        shutil.copyfile(junit, archive / "c19-junit.xml")
+        write_atomic(archive / "c19-junit.xml", junit.read_bytes())
     return True
 
 
@@ -308,7 +322,9 @@ def main():
     except (OSError, ValueError, ET.ParseError, subprocess.SubprocessError):
         print("CIS_C19_ERROR=夹具准备、标准门禁或证据读取失败", file=sys.stderr, flush=True)
     finally:
-        (archive / "exit").write_text(f"{code}\n")
+        for sig in STOP_SIGNALS:
+            signal.signal(sig, signal.SIG_IGN)
+        write_atomic(archive / "exit", f"{code}\n".encode())
     return code
 
 
