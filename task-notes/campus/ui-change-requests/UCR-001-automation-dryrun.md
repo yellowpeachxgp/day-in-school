@@ -32,11 +32,11 @@
     2. `UseTemplate`（成功载入模板草稿）
     3. `EditRule`（切换编辑已有规则）
     4. `UpdateDraft`（编辑当前草稿任意字段，防止陈旧试运行结果误导）
-    5. `BackToList` / `OpenRuns`（离开编辑器）
-    6. `SaveDraft`（校验失败，或保存成功返回列表；保存期间若存在在途试运行同样取消，避免迟到结果覆盖保存失败提示）
+    5. `BackToList` / `OpenRuns`（离开编辑器）；`Back` 同步防御性取消在途试运行
+    6. `SaveDraft`（校验失败，或保存挂起前后及切回列表/保存失败前均再次取消在途试运行，杜绝保存期间并发 `DryRunDraft` 迟到回写 `latestDryRun` 或覆写保存成功/失败提示）
     7. `DryRunDraft`（草稿校验失败、启动新一轮试运行前清旧结果、或执行异常失败）
     8. `ClearDryRun`（显式清除试运行结果）
-    9. `DeleteRule`（若被删除规则恰好与当前 `latestDryRun.ruleId` 一致，同步清理）
+    9. `DeleteRule`（命中当前草稿、在途试运行 `dryRunRuleId` 或当前 `latestDryRun.ruleId` 时，在删除前后同步取消在途试运行并清理 `latestDryRun`）
   - **`ClearMessage` 行为保持不变**：仅清空 `message` 和 `error`，不误删用户正在查看的结构化试运行结果面板。
 - 可测性边界：新增包内 `internal interface AutomationRuntimeGateway` 与 `internal constructor`，公开主路径 `constructor(runtime: AutomationRuntime)` 与 `AutomationViewModel.factory(runtime)` 签名与行为 100% 不变。
 
@@ -54,7 +54,7 @@
   - 覆盖：草稿校验失败与运行期异常时清空 `latestDryRun` 并保留原有错误语义；
   - 覆盖：`UpdateDraft` / `NewRule` / `UseTemplate` / `EditRule` / `BackToList` / `OpenRuns` / `SaveDraft` / `ClearDryRun` / `DeleteRule` 清理 `latestDryRun`；
   - 覆盖：`ClearMessage` 仅清理横幅文案，保留有效 `latestDryRun`；
-  - 覆盖：并发竞态保护（慢速试运行在途时编辑草稿或切换模式，迟到结果不得回写 `latestDryRun` 或 `message`）。
+  - 覆盖：重叠并发竞态与 `NonCancellable` 迟到返回保护（草稿编辑、两次 `DryRunDraft` 重叠连点、`SaveDraft` 挂起期间并发 `DryRunDraft`、`DeleteRule` 期间并发/在途 `DryRunDraft`、`Back` 防御性取消及迟到异常均不得回写 `latestDryRun`、污染 `mode` 或覆写 `message`/`error`）。
 - 既有单测：`AutomationEditorDraftTest` 全部原样通过。
 - 开发机门禁（在 `<devbox>` 上通过 `$CIS_CAMPUS_ROOT/bin/cis-gate` 执行）：
   - `quick :feature:automation :feature:inbox`

@@ -15,18 +15,24 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.feature.automation.preview.AutomationPreviewFixtures
 import cn.edu.haut.campus.feature.automation.state.AutomationScreenMode
 import cn.edu.haut.campus.feature.automation.state.AutomationUiAction
+import cn.edu.haut.campus.feature.automation.state.AutomationUiEffect
 import cn.edu.haut.campus.feature.automation.state.AutomationUiState
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -257,13 +263,26 @@ class AutomationViewModelDryRunTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         try {
-            val firstDeferred = CompletableDeferred<AutomationRun>()
+            val firstStarted = CompletableDeferred<Unit>()
+            val firstCancelProbe = CompletableDeferred<AutomationRun>()
+            val firstLateResult = CompletableDeferred<AutomationRun>()
             val secondDeferred = CompletableDeferred<AutomationRun>()
             var calls = 0
+            var firstCancelled = false
             val gateway = FakeAutomationRuntimeGateway().apply {
                 dryRunHandler = {
                     calls += 1
-                    if (calls == 1) firstDeferred.await() else secondDeferred.await()
+                    if (calls == 1) {
+                        firstStarted.complete(Unit)
+                        try {
+                            firstCancelProbe.await()
+                        } catch (_: CancellationException) {
+                            firstCancelled = true
+                            withContext(NonCancellable) { firstLateResult.await() }
+                        }
+                    } else {
+                        secondDeferred.await()
+                    }
                 }
             }
             val viewModel = AutomationViewModel(gateway)
@@ -271,23 +290,359 @@ class AutomationViewModelDryRunTest {
 
             viewModel.dispatch(AutomationUiAction.NewRule)
             val ruleId = viewModel.uiState.value.draft.id
+            val initialMessage = viewModel.uiState.value.message
             viewModel.dispatch(AutomationUiAction.DryRunDraft)
-            advanceUntilIdle()
+            runCurrent()
+            assertTrue(firstStarted.isCompleted)
             assertNull(viewModel.uiState.value.latestDryRun)
 
-            // 第一次试运行挂起期间用户编辑草稿，随后旧结果到达不得回写。
+            // 第一次试运行挂起期间用户编辑草稿；即使底层 NonCancellable 迟到返回也不得回写结果或覆写提示。
             viewModel.dispatch(AutomationUiAction.UpdateDraft { it.copy(name = "编辑后的规则") })
-            firstDeferred.complete(sampleRun(runId = "dryrun-stale-1", ruleId = ruleId))
+            runCurrent()
+            assertTrue(firstCancelled)
+            firstLateResult.complete(
+                sampleRun(
+                    runId = "dryrun-stale-1",
+                    ruleId = ruleId,
+                    status = RunStatus.CONDITIONS_NOT_MET,
+                    statusReason = "陈旧草稿试运行"
+                )
+            )
             advanceUntilIdle()
             assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals(initialMessage, viewModel.uiState.value.message)
+            assertNull(viewModel.uiState.value.error)
 
             // 第二次试运行正常完成写入最新结果。
             viewModel.dispatch(AutomationUiAction.DryRunDraft)
-            advanceUntilIdle()
+            runCurrent()
             val freshRun = sampleRun(runId = "dryrun-fresh-2", ruleId = ruleId)
             secondDeferred.complete(freshRun)
             advanceUntilIdle()
             assertEquals(freshRun, viewModel.uiState.value.latestDryRun)
+            assertEquals("试运行：WOULD_EXECUTE", viewModel.uiState.value.message)
+            assertNull(viewModel.uiState.value.error)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun overlappingDryRunDraftKeepsOnlyLatestResultAndMessage() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val firstStarted = CompletableDeferred<Unit>()
+            val firstCancelProbe = CompletableDeferred<AutomationRun>()
+            val firstLateResult = CompletableDeferred<AutomationRun>()
+            val secondStarted = CompletableDeferred<Unit>()
+            val secondResult = CompletableDeferred<AutomationRun>()
+            var calls = 0
+            var firstCancelled = false
+            val gateway = FakeAutomationRuntimeGateway().apply {
+                dryRunHandler = {
+                    calls += 1
+                    if (calls == 1) {
+                        firstStarted.complete(Unit)
+                        try {
+                            firstCancelProbe.await()
+                        } catch (_: CancellationException) {
+                            firstCancelled = true
+                            withContext(NonCancellable) { firstLateResult.await() }
+                        }
+                    } else {
+                        secondStarted.complete(Unit)
+                        secondResult.await()
+                    }
+                }
+            }
+            val viewModel = AutomationViewModel(gateway)
+            advanceUntilIdle()
+
+            viewModel.dispatch(AutomationUiAction.NewRule)
+            val ruleId = viewModel.uiState.value.draft.id
+
+            // 连续两次真正重叠的 DryRunDraft：先发挂起期间触发第二次试运行。
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            runCurrent()
+            assertTrue(firstStarted.isCompleted)
+            assertNull(viewModel.uiState.value.latestDryRun)
+
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            runCurrent()
+            assertEquals(2, calls)
+            assertTrue(firstCancelled)
+            assertTrue(secondStarted.isCompleted)
+            assertNull(viewModel.uiState.value.latestDryRun)
+
+            // 最新一次试运行先完成。
+            val latestRun = sampleRun(
+                runId = "dryrun-overlap-2",
+                ruleId = ruleId,
+                status = RunStatus.WOULD_EXECUTE,
+                statusReason = "最新试运行"
+            )
+            secondResult.complete(latestRun)
+            runCurrent()
+            assertEquals(latestRun, viewModel.uiState.value.latestDryRun)
+            assertEquals("试运行：WOULD_EXECUTE · 最新试运行", viewModel.uiState.value.message)
+            assertNull(viewModel.uiState.value.error)
+
+            // 先发试运行在 NonCancellable 中迟到返回，revision 防护必须将其丢弃且不覆写 message。
+            firstLateResult.complete(
+                sampleRun(
+                    runId = "dryrun-overlap-1-stale",
+                    ruleId = ruleId,
+                    status = RunStatus.CONDITIONS_NOT_MET,
+                    statusReason = "先发迟到结果"
+                )
+            )
+            advanceUntilIdle()
+            assertEquals(latestRun, viewModel.uiState.value.latestDryRun)
+            assertEquals("试运行：WOULD_EXECUTE · 最新试运行", viewModel.uiState.value.message)
+            assertNull(viewModel.uiState.value.error)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun dryRunTriggeredDuringSaveDraftDoesNotLeakIntoListModeOrOverwriteMessage() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val upsertStarted = CompletableDeferred<Unit>()
+            val upsertGate = CompletableDeferred<Unit>()
+            val dryRunStarted = CompletableDeferred<Unit>()
+            val dryRunCancelProbe = CompletableDeferred<AutomationRun>()
+            val dryRunLateResult = CompletableDeferred<AutomationRun>()
+            var dryRunCancelled = false
+            val gateway = FakeAutomationRuntimeGateway(listOf(AutomationPreviewFixtures.sampleRule)).apply {
+                upsertRuleHandler = {
+                    upsertStarted.complete(Unit)
+                    upsertGate.await()
+                }
+                dryRunHandler = {
+                    dryRunStarted.complete(Unit)
+                    try {
+                        dryRunCancelProbe.await()
+                    } catch (_: CancellationException) {
+                        dryRunCancelled = true
+                        withContext(NonCancellable) { dryRunLateResult.await() }
+                    }
+                }
+            }
+            val viewModel = AutomationViewModel(gateway)
+            advanceUntilIdle()
+
+            viewModel.dispatch(AutomationUiAction.EditRule(AutomationPreviewFixtures.sampleRule))
+            assertEquals(AutomationScreenMode.EDITOR, viewModel.uiState.value.mode)
+
+            // SaveDraft 挂起在 upsertRule 期间，并发触发 DryRunDraft。
+            viewModel.dispatch(AutomationUiAction.SaveDraft)
+            runCurrent()
+            assertTrue(upsertStarted.isCompleted)
+            assertEquals(AutomationScreenMode.EDITOR, viewModel.uiState.value.mode)
+
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            runCurrent()
+            assertTrue(dryRunStarted.isCompleted)
+            assertFalse(dryRunCancelled)
+
+            // 保存成功切回 LIST，必须再次取消在途试运行。
+            upsertGate.complete(Unit)
+            runCurrent()
+            assertTrue(dryRunCancelled)
+            assertEquals(AutomationScreenMode.LIST, viewModel.uiState.value.mode)
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("规则已保存；当前仍为暂停状态", viewModel.uiState.value.message)
+            assertNull(viewModel.uiState.value.error)
+
+            // 迟到试运行在 NonCancellable 中返回，不得回写 latestDryRun 或覆写保存提示。
+            dryRunLateResult.complete(
+                sampleRun(
+                    runId = "dryrun-stale-after-save",
+                    ruleId = AutomationPreviewFixtures.sampleRule.id,
+                    status = RunStatus.CONDITIONS_NOT_MET,
+                    statusReason = "保存后迟到试运行"
+                )
+            )
+            advanceUntilIdle()
+            assertEquals(AutomationScreenMode.LIST, viewModel.uiState.value.mode)
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("规则已保存；当前仍为暂停状态", viewModel.uiState.value.message)
+            assertNull(viewModel.uiState.value.error)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun dryRunDuringDeleteRuleDoesNotWriteBackDeletedRuleOrOverwriteMessage() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val firstDeleteStarted = CompletableDeferred<Unit>()
+            val firstDeleteGate = CompletableDeferred<Unit>()
+            val firstDryRunStarted = CompletableDeferred<Unit>()
+            val firstDryRunCancelProbe = CompletableDeferred<AutomationRun>()
+            val firstDryRunLateResult = CompletableDeferred<AutomationRun>()
+            var firstDryRunCancelled = false
+
+            val secondDeleteStarted = CompletableDeferred<Unit>()
+            val secondDeleteGate = CompletableDeferred<Unit>()
+            val secondDryRunStarted = CompletableDeferred<Unit>()
+            val secondDryRunCancelProbe = CompletableDeferred<AutomationRun>()
+            val secondDryRunLateResult = CompletableDeferred<AutomationRun>()
+            var secondDryRunCancelled = false
+
+            var deleteCalls = 0
+            var dryRunCalls = 0
+            val gateway = FakeAutomationRuntimeGateway(listOf(AutomationPreviewFixtures.sampleRule)).apply {
+                deleteRuleHandler = {
+                    deleteCalls += 1
+                    if (deleteCalls == 1) {
+                        firstDeleteStarted.complete(Unit)
+                        firstDeleteGate.await()
+                    } else {
+                        secondDeleteStarted.complete(Unit)
+                        secondDeleteGate.await()
+                    }
+                }
+                dryRunHandler = {
+                    dryRunCalls += 1
+                    if (dryRunCalls == 1) {
+                        firstDryRunStarted.complete(Unit)
+                        try {
+                            firstDryRunCancelProbe.await()
+                        } catch (_: CancellationException) {
+                            firstDryRunCancelled = true
+                            withContext(NonCancellable) { firstDryRunLateResult.await() }
+                        }
+                    } else {
+                        secondDryRunStarted.complete(Unit)
+                        try {
+                            secondDryRunCancelProbe.await()
+                        } catch (_: CancellationException) {
+                            secondDryRunCancelled = true
+                            withContext(NonCancellable) { secondDryRunLateResult.await() }
+                        }
+                    }
+                }
+            }
+            val viewModel = AutomationViewModel(gateway)
+            advanceUntilIdle()
+
+            // 场景 A：DeleteRule 挂起期间并发触发同规则 DryRunDraft，删除完成后迟到试运行不得回写。
+            viewModel.dispatch(AutomationUiAction.EditRule(AutomationPreviewFixtures.sampleRule))
+            viewModel.dispatch(AutomationUiAction.DeleteRule(AutomationPreviewFixtures.sampleRule))
+            runCurrent()
+            assertTrue(firstDeleteStarted.isCompleted)
+
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            runCurrent()
+            assertTrue(firstDryRunStarted.isCompleted)
+            assertFalse(firstDryRunCancelled)
+
+            firstDeleteGate.complete(Unit)
+            runCurrent()
+            assertTrue(firstDryRunCancelled)
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("规则与本地运行记录已删除", viewModel.uiState.value.message)
+            assertNull(viewModel.uiState.value.error)
+
+            firstDryRunLateResult.complete(
+                sampleRun(
+                    runId = "dryrun-stale-after-delete-a",
+                    ruleId = AutomationPreviewFixtures.sampleRule.id,
+                    status = RunStatus.WOULD_EXECUTE,
+                    statusReason = "已删规则迟到结果 A"
+                )
+            )
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("规则与本地运行记录已删除", viewModel.uiState.value.message)
+            assertNull(viewModel.uiState.value.error)
+
+            // 场景 B：DryRunDraft 已在途，再派发 DeleteRule 立即取消同规则试运行并阻止迟到回写。
+            viewModel.dispatch(AutomationUiAction.EditRule(AutomationPreviewFixtures.sampleRule))
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            runCurrent()
+            assertTrue(secondDryRunStarted.isCompleted)
+            assertFalse(secondDryRunCancelled)
+
+            viewModel.dispatch(AutomationUiAction.DeleteRule(AutomationPreviewFixtures.sampleRule))
+            runCurrent()
+            assertTrue(secondDryRunCancelled)
+            assertTrue(secondDeleteStarted.isCompleted)
+
+            secondDeleteGate.complete(Unit)
+            runCurrent()
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("规则与本地运行记录已删除", viewModel.uiState.value.message)
+
+            secondDryRunLateResult.complete(
+                sampleRun(
+                    runId = "dryrun-stale-after-delete-b",
+                    ruleId = AutomationPreviewFixtures.sampleRule.id,
+                    status = RunStatus.WOULD_EXECUTE,
+                    statusReason = "已删规则迟到结果 B"
+                )
+            )
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals("规则与本地运行记录已删除", viewModel.uiState.value.message)
+            assertNull(viewModel.uiState.value.error)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun backActionCancelsInFlightDryRunAndIgnoresLateFailure() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val dryRunStarted = CompletableDeferred<Unit>()
+            val dryRunCancelProbe = CompletableDeferred<AutomationRun>()
+            val lateFailureGate = CompletableDeferred<Unit>()
+            var dryRunCancelled = false
+            val gateway = FakeAutomationRuntimeGateway().apply {
+                dryRunHandler = {
+                    dryRunStarted.complete(Unit)
+                    try {
+                        dryRunCancelProbe.await()
+                    } catch (_: CancellationException) {
+                        dryRunCancelled = true
+                        withContext(NonCancellable) { lateFailureGate.await() }
+                        throw IllegalStateException("退出后迟到失败")
+                    }
+                }
+            }
+            val viewModel = AutomationViewModel(gateway)
+            val effects = mutableListOf<AutomationUiEffect>()
+            val collector = backgroundScope.launch {
+                viewModel.effects.collect { effects += it }
+            }
+            advanceUntilIdle()
+
+            viewModel.dispatch(AutomationUiAction.NewRule)
+            val initialMessage = viewModel.uiState.value.message
+            viewModel.dispatch(AutomationUiAction.DryRunDraft)
+            runCurrent()
+            assertTrue(dryRunStarted.isCompleted)
+
+            viewModel.dispatch(AutomationUiAction.Back)
+            runCurrent()
+            assertTrue(dryRunCancelled)
+            assertEquals(listOf(AutomationUiEffect.NavigateBack), effects)
+
+            lateFailureGate.complete(Unit)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.latestDryRun)
+            assertEquals(initialMessage, viewModel.uiState.value.message)
+            assertNull(viewModel.uiState.value.error)
+            collector.cancel()
         } finally {
             Dispatchers.resetMain()
         }
@@ -338,14 +693,18 @@ class AutomationViewModelDryRunTest {
         var dryRunHandler: suspend (AutomationRule) -> AutomationRun = {
             error("未配置 dryRunHandler")
         }
+        var upsertRuleHandler: (suspend (AutomationRule) -> Unit)? = null
+        var deleteRuleHandler: (suspend (String) -> Unit)? = null
 
         override fun observeRules(): Flow<List<AutomationRule>> = rulesFlow
 
         override suspend fun upsertRule(rule: AutomationRule) {
+            upsertRuleHandler?.invoke(rule)
             rulesFlow.value = rulesFlow.value.filterNot { it.id == rule.id } + rule
         }
 
         override suspend fun deleteRule(ruleId: String) {
+            deleteRuleHandler?.invoke(ruleId)
             rulesFlow.value = rulesFlow.value.filterNot { it.id == ruleId }
         }
 

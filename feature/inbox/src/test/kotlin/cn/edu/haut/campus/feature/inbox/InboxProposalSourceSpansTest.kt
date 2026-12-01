@@ -6,7 +6,10 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.GlobalProfileRegistry
 import cn.edu.haut.campus.core.database.InboxProposalEntity
+import cn.edu.haut.campus.core.database.inboxDatabase
 import cn.edu.haut.campus.core.inbox.ApplyPreviewField
 import cn.edu.haut.campus.core.inbox.Confidence
 import cn.edu.haut.campus.core.inbox.InboxOrigin
@@ -21,10 +24,13 @@ import cn.edu.haut.campus.feature.inbox.preview.InboxPreviewFixtures
 import cn.edu.haut.campus.feature.inbox.state.InboxProposalUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxUiAction
 import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -53,8 +59,18 @@ class InboxProposalSourceSpansTest {
 
     @After
     fun tearDownRuntimeState() {
-        InboxRuntime.deactivateCurrent()
-        ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
+        val coordinator = ReflectionHelpers.getStaticField<AccountSessionCoordinator?>(
+            AccountSessionCoordinator::class.java,
+            "instance"
+        )
+        try {
+            InboxRuntime.deactivateCurrent()
+            if (coordinator != null) {
+                runBlocking { closeSessionStorageOnIo(coordinator) }
+            }
+        } finally {
+            ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
+        }
     }
 
     @Test
@@ -235,6 +251,43 @@ class InboxProposalSourceSpansTest {
             }
         }
         assertTrue(label, predicate())
+    }
+
+    private suspend fun closeSessionStorageOnIo(coordinator: AccountSessionCoordinator) = coroutineScope {
+        val close = async(Dispatchers.IO) { closeSessionStorage(coordinator) }
+        withTimeout(15_000) {
+            while (!close.isCompleted) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                delay(10)
+            }
+            close.await()
+        }
+    }
+
+    private suspend fun closeSessionStorage(coordinator: AccountSessionCoordinator) {
+        val registry = ReflectionHelpers.getField<GlobalProfileRegistry>(coordinator, "registry")
+        val factory = ReflectionHelpers.getField<Any>(coordinator, "factory")
+        val repositories = ReflectionHelpers.getField<Map<String, CampusRepository>>(factory, "repositories")
+        try {
+            for (repository in repositories.values) {
+                try {
+                    closeScope(repository, "repoScope")
+                    var store = ReflectionHelpers.getField<Any>(repository, "preferences")
+                    while (store.javaClass.name == "androidx.datastore.preferences.core.PreferenceDataStore") {
+                        store = ReflectionHelpers.getField<Any>(store, "delegate")
+                    }
+                    closeScope(store, "scope")
+                } finally {
+                    repository.inboxDatabase.close()
+                }
+            }
+        } finally {
+            registry.close()
+        }
+    }
+
+    private suspend fun closeScope(owner: Any, field: String) {
+        ReflectionHelpers.getField<CoroutineScope>(owner, field).coroutineContext.job.cancelAndJoin()
     }
 
     private fun syntheticProposalView(

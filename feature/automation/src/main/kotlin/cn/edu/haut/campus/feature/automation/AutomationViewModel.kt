@@ -75,6 +75,7 @@ class AutomationViewModel internal constructor(
     val effects = mutableEffects.asSharedFlow()
     private var runsJob: Job? = null
     private var dryRunJob: Job? = null
+    private var dryRunRuleId: String? = null
     private var dryRunRevision: Long = 0L
 
     init {
@@ -95,7 +96,10 @@ class AutomationViewModel internal constructor(
 
     fun dispatch(action: AutomationUiAction) {
         when (action) {
-            AutomationUiAction.Back -> emit(AutomationUiEffect.NavigateBack)
+            AutomationUiAction.Back -> {
+                cancelPendingDryRun()
+                emit(AutomationUiEffect.NavigateBack)
+            }
             AutomationUiAction.BackToList -> backToList()
             AutomationUiAction.NewRule -> openNewEditor()
             AutomationUiAction.SaveDraft -> saveDraft()
@@ -120,7 +124,13 @@ class AutomationViewModel internal constructor(
         dryRunRevision += 1L
         dryRunJob?.cancel()
         dryRunJob = null
+        dryRunRuleId = null
     }
+
+    private fun matchesPendingDryRunTarget(ruleId: String): Boolean =
+        dryRunRuleId == ruleId ||
+            mutableState.value.draft.id == ruleId ||
+            mutableState.value.latestDryRun?.ruleId == ruleId
 
     private fun openNewEditor() {
         cancelPendingDryRun()
@@ -230,6 +240,7 @@ class AutomationViewModel internal constructor(
             try {
                 val rule = draft.toRule(runtime.scope)
                 runtime.upsertRule(rule)
+                cancelPendingDryRun()
                 mutableState.update {
                     it.copy(
                         mode = AutomationScreenMode.LIST,
@@ -241,6 +252,7 @@ class AutomationViewModel internal constructor(
                 }
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
+                cancelPendingDryRun()
                 mutableState.update { it.copy(error = "保存失败：" + (error.message ?: error::class.simpleName)) }
             }
         }
@@ -260,12 +272,14 @@ class AutomationViewModel internal constructor(
             }
             return
         }
+        val rule = draft.toRule(runtime.scope)
         cancelPendingDryRun()
         val revision = dryRunRevision
+        dryRunRuleId = rule.id
         mutableState.update { it.copy(latestDryRun = null) }
-        dryRunJob = viewModelScope.launch {
+        val job = viewModelScope.launch {
             try {
-                val run = runtime.dryRun(draft.toRule(runtime.scope))
+                val run = runtime.dryRun(rule)
                 if (revision != dryRunRevision) return@launch
                 mutableState.update {
                     it.copy(
@@ -283,7 +297,15 @@ class AutomationViewModel internal constructor(
                         error = "试运行失败：" + (error.message ?: error::class.simpleName)
                     )
                 }
+            } finally {
+                if (revision == dryRunRevision) {
+                    dryRunJob = null
+                    dryRunRuleId = null
+                }
             }
+        }
+        if (revision == dryRunRevision && job.isActive) {
+            dryRunJob = job
         }
     }
 
@@ -307,20 +329,29 @@ class AutomationViewModel internal constructor(
     }
 
     private fun delete(rule: AutomationRule) {
+        if (matchesPendingDryRunTarget(rule.id)) {
+            cancelPendingDryRun()
+        }
         viewModelScope.launch {
-            runCatching { runtime.deleteRule(rule.id) }
-                .onSuccess {
-                    mutableState.update { state ->
-                        state.copy(
-                            latestDryRun = state.latestDryRun?.takeUnless { it.ruleId == rule.id },
-                            message = "规则与本地运行记录已删除",
-                            error = null
-                        )
-                    }
+            try {
+                runtime.deleteRule(rule.id)
+                if (matchesPendingDryRunTarget(rule.id)) {
+                    cancelPendingDryRun()
                 }
-                .onFailure { error ->
-                    mutableState.update { it.copy(error = "删除失败：" + error.message) }
+                mutableState.update { state ->
+                    state.copy(
+                        latestDryRun = state.latestDryRun?.takeUnless { it.ruleId == rule.id },
+                        message = "规则与本地运行记录已删除",
+                        error = null
+                    )
                 }
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                if (matchesPendingDryRunTarget(rule.id)) {
+                    cancelPendingDryRun()
+                }
+                mutableState.update { it.copy(error = "删除失败：" + error.message) }
+            }
         }
     }
 
