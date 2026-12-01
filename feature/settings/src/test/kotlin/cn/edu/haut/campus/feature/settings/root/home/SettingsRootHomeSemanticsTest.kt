@@ -509,41 +509,51 @@ class SettingsRootHomeSemanticsTest {
     @Test
     fun editProfileDialogProvides48dpButtonsAndDispatchesSaveAction() {
         val actions = mutableListOf<SettingsHomeUiAction>()
+        // 弹窗内含 OutlinedTextField，手动推进帧避免 Robolectric 焦点光标闪烁导致 waitForIdle 超时
+        composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             CampusPreviewHarness(reduceMotion = true) {
-                SettingsHomeSectionContent(
-                    state = SettingsHomePreviewFixtures.editProfileDialogState,
-                    activeSchool = SchoolDirectory.hautProfile(),
-                    onAction = { actions += it },
-                    onNavigateToImporter = {},
-                    onNavigateToElectricity = {},
-                    onNavigateToLibraryCatalog = {},
-                    onNavigateToLibrarySeats = {},
-                    onNavigateToCloudSeatBooking = {},
-                    onNavigateToFocus = {},
-                    onNavigateToEmptyClassrooms = {},
-                    onNavigateToCommunity = {},
-                    onNavigateToCompetitions = {},
-                    onNavigateToFeedbackChannels = {},
-                    onNavigateToMoments = {},
-                    onNavigateToSchoolCenter = {},
-                    onNavigateToParcelHub = {},
-                    onNavigateToXpeachCloud = {},
-                    onNavigateToAutomation = {},
-                    onNavigateToAiService = {},
-                    onNavigateToKnowledgeQa = {},
-                    onNavigateToInbox = {},
-                    onNavigateToGlobalSearch = {},
-                    onNavigateToDorm = {},
-                    onNavigateToTeamTime = {},
-                    onNavigateToOpportunities = {},
-                    onNavigateToProcedures = {},
-                    onNavigateToFacilityRadar = {},
-                    onShowImportHistory = {},
-                    referenceDate = SettingsHomePreviewFixtures.fixedReferenceDate
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(SpacingTokens.Xl)
+                ) {
+                    SettingsHomeSectionContent(
+                        state = SettingsHomePreviewFixtures.editProfileDialogState,
+                        activeSchool = SchoolDirectory.hautProfile(),
+                        onAction = { actions += it },
+                        onNavigateToImporter = {},
+                        onNavigateToElectricity = {},
+                        onNavigateToLibraryCatalog = {},
+                        onNavigateToLibrarySeats = {},
+                        onNavigateToCloudSeatBooking = {},
+                        onNavigateToFocus = {},
+                        onNavigateToEmptyClassrooms = {},
+                        onNavigateToCommunity = {},
+                        onNavigateToCompetitions = {},
+                        onNavigateToFeedbackChannels = {},
+                        onNavigateToMoments = {},
+                        onNavigateToSchoolCenter = {},
+                        onNavigateToParcelHub = {},
+                        onNavigateToXpeachCloud = {},
+                        onNavigateToAutomation = {},
+                        onNavigateToAiService = {},
+                        onNavigateToKnowledgeQa = {},
+                        onNavigateToInbox = {},
+                        onNavigateToGlobalSearch = {},
+                        onNavigateToDorm = {},
+                        onNavigateToTeamTime = {},
+                        onNavigateToOpportunities = {},
+                        onNavigateToProcedures = {},
+                        onNavigateToFacilityRadar = {},
+                        onShowImportHistory = {},
+                        referenceDate = SettingsHomePreviewFixtures.fixedReferenceDate
+                    )
+                }
             }
         }
+        composeRule.mainClock.advanceTimeByFrame()
 
         composeRule.onNodeWithTag("settings_home_edit_profile_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_home_edit_profile_cancel")
@@ -553,6 +563,7 @@ class SettingsRootHomeSemanticsTest {
             .assertIsDisplayed()
             .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
             .performClick()
+        composeRule.mainClock.advanceTimeByFrame()
 
         assertEquals(1, actions.size)
         assertTrue(actions.single() is SettingsHomeUiAction.SaveStudentProfile)
