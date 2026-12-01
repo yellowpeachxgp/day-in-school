@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cis_timetable_title">课表</string>
+    <string name="cis_timetable_master_title">总课表</string>
+    <string name="cis_timetable_week_title">第 %1$d 周</string>
+    <string name="cis_timetable_badge_all_term">全学期</string>
+    <string name="cis_timetable_badge_current_week">本周</string>
+    <string name="cis_timetable_action_back_current_week">回本周</string>
+    <string name="cis_timetable_action_prev_week">上一周</string>
+    <string name="cis_timetable_action_next_week">下一周</string>
+    <string name="cis_timetable_action_period_schedule">作息</string>
+    <string name="cis_timetable_action_add_course">添加课程</string>
+    <string name="cis_timetable_action_import">导入</string>
+
+    <string name="cis_timetable_toggle_to_5_days_a11y">当前显示7日课表，点按切换为5日课表</string>
+    <string name="cis_timetable_toggle_to_7_days_a11y">当前显示5日课表，点按切换为7日课表</string>
+    <string name="cis_timetable_color_swatch_a11y">课程配色选项 %1$d</string>
+    <string name="cis_timetable_course_cell_a11y">%1$s，第%2$d至%3$d节，%4$s</string>
+
+    <!-- 10 态统一状态矩阵文案 -->
+    <string name="cis_timetable_state_loading_title">正在加载课表</string>
+    <string name="cis_timetable_state_loading_desc">正在读取本地学期、课程与校历缓存。</string>
+    <string name="cis_timetable_state_error_retryable_title">课表暂时不可用</string>
+    <string name="cis_timetable_state_error_retryable_desc">本地读取或同步失败；可前往导入入口重试。</string>
+    <string name="cis_timetable_state_error_terminal_title">课表不可用</string>
+    <string name="cis_timetable_state_error_terminal_desc">当前数据无法恢复展示；请稍后重新进入或重新同步。</string>
+    <string name="cis_timetable_state_needs_permission_title">需要授权后查看</string>
+    <string name="cis_timetable_state_needs_permission_desc">课表仅在用户本人授权的本机账号范围内展示。</string>
+    <string name="cis_timetable_state_needs_permission_summary">仅本机账号范围读取，不上传个人凭据</string>
+    <string name="cis_timetable_state_needs_login_title">需要登录后查看</string>
+    <string name="cis_timetable_state_needs_login_desc">请先通过导入入口登录本人教务账号。</string>
+    <string name="cis_timetable_state_unsupported_title">本校暂不支持课表</string>
+    <string name="cis_timetable_state_unsupported_desc">当前学校数据包未声明可用的课表能力。</string>
+    <string name="cis_timetable_state_unknown_title">课表状态未知</string>
+    <string name="cis_timetable_state_unknown_desc">该状态只用于预览矩阵占位，不影响现有内容页。</string>
+
+    <string name="cis_timetable_state_partial_title">部分课表数据可用</string>
+    <string name="cis_timetable_state_partial_desc">课程、校历或作息数据尚未完整同步，当前内容可能不完整。</string>
+    <string name="cis_timetable_state_stale_title">课表数据可能过期</string>
+    <string name="cis_timetable_state_stale_desc">当前展示本地缓存；重新同步后会自动更新。</string>
+    <string name="cis_timetable_state_offline_title">当前处于离线状态</string>
+    <string name="cis_timetable_state_offline_desc">正在展示本地缓存；网络恢复后可重新同步。</string>
+
+    <string name="cis_timetable_state_action_sync">去同步</string>
+    <string name="cis_timetable_state_action_login">去登录</string>
+    <string name="cis_timetable_state_action_refresh">立即刷新</string>
+</resources>

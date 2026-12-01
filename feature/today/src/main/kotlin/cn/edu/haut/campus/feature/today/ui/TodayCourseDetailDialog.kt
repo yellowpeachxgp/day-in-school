@@ -4,10 +4,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,7 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,15 +37,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.tokens.AlphaTokens
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.domain.ReminderPlanner
 import cn.edu.haut.campus.core.domain.ReminderPolicyEngine
 import cn.edu.haut.campus.core.model.ClassStatus
@@ -52,11 +60,12 @@ import cn.edu.haut.campus.core.model.ReminderTaskDomain
 import cn.edu.haut.campus.core.model.ReminderTaskStatus
 import cn.edu.haut.campus.core.model.SnoozeOptionEvaluation
 import cn.edu.haut.campus.core.model.TimelineOccurrenceState
-import java.time.Instant
 import cn.edu.haut.campus.feature.today.state.TodayUiAction
 import cn.edu.haut.campus.feature.today.state.TodayWriteCompletion
 import cn.edu.haut.campus.feature.today.state.TodayWriteKind
+import java.time.Instant
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CourseDetailAndSnoozeDialog(
     detailState: TimelineOccurrenceState,
@@ -107,7 +116,7 @@ internal fun CourseDetailAndSnoozeDialog(
     XPeachAlertDialog(
         onDismissRequest = { if (!cancelWritePending) onDismiss() },
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
                 Text(occ.courseName, style = MaterialTheme.typography.titleLarge)
                 Text(
                     text = "${occ.formatTimeOrPeriodRange(TIME_FMT)} · ${occ.periodRangeText}",
@@ -119,9 +128,9 @@ internal fun CourseDetailAndSnoozeDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
                     Text(
                         text = "状态：${detailState.statusText}",
                         style = MaterialTheme.typography.bodyMedium,
@@ -146,22 +155,22 @@ internal fun CourseDetailAndSnoozeDialog(
                     }
                 }
 
-                XPeachInsetDivider(verticalPadding = 2.dp)
+                XPeachInsetDivider(verticalPadding = SpacingTokens.Xxs)
 
                 // 智能提醒与「稍后提醒」控制区
                 XPeachWell(
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                    contentPadding = PaddingValues(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Regular)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                             ) {
                                 Icon(
                                     imageVector = if (effectivePolicy.enabled) {
@@ -175,7 +184,7 @@ internal fun CourseDetailAndSnoozeDialog(
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(SizeTokens.IconSm)
                                 )
                                 Text(
                                     text = "上课提醒",
@@ -231,7 +240,7 @@ internal fun CourseDetailAndSnoozeDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
@@ -267,7 +276,7 @@ internal fun CourseDetailAndSnoozeDialog(
                                 color = XPeachTheme.readablePrimary,
                                 fontWeight = FontWeight.Medium
                             )
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
                                 for (opt in snoozeOptions) {
                                     val targetText = opt.targetInstant.atZone(HAUT_ZONE_ID)
                                         .toLocalTime()
@@ -275,33 +284,37 @@ internal fun CourseDetailAndSnoozeDialog(
                                     Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable(enabled = opt.available) {
-                                                    onAction(
-                                                        TodayUiAction.SnoozeCourseReminder(
-                                                            detailState = detailState,
-                                                            termId = termId,
-                                                            choice = opt.choice
-                                                        )
+                                            .defaultMinSize(minHeight = TouchTargetTokens.MinInteractive)
+                                            .clip(RoundedCornerShape(RadiusTokens.Control))
+                                            .clickable(enabled = opt.available, role = Role.Button) {
+                                                onAction(
+                                                    TodayUiAction.SnoozeCourseReminder(
+                                                        detailState = detailState,
+                                                        termId = termId,
+                                                        choice = opt.choice
                                                     )
+                                                )
                                             },
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(RadiusTokens.Control),
                                         color = if (opt.available) {
                                             XPeachTheme.primaryAccentCardColor
                                         } else {
                                             MaterialTheme.colorScheme.surface
                                         }
                                     ) {
-                                        Row(
+                                        FlowRow(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                .padding(
+                                                    horizontal = SpacingTokens.Regular,
+                                                    vertical = SpacingTokens.Md
+                                                ),
                                             horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                                         ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Snooze,
@@ -309,9 +322,9 @@ internal fun CourseDetailAndSnoozeDialog(
                                                     tint = if (opt.available) {
                                                         XPeachTheme.readablePrimary
                                                     } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AlphaTokens.MutedText)
                                                     },
-                                                    modifier = Modifier.size(15.dp)
+                                                    modifier = Modifier.size(TouchTargetTokens.IconSm)
                                                 )
                                                 Text(
                                                     text = "${opt.label} ($targetText)",
@@ -319,7 +332,7 @@ internal fun CourseDetailAndSnoozeDialog(
                                                     color = if (opt.available) {
                                                         MaterialTheme.colorScheme.onSurface
                                                     } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AlphaTokens.MutedText)
                                                     }
                                                 )
                                             }
@@ -329,7 +342,7 @@ internal fun CourseDetailAndSnoozeDialog(
                                                 color = if (opt.available) {
                                                     XPeachTheme.readablePrimary
                                                 } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AlphaTokens.MutedText)
                                                 }
                                             )
                                         }
@@ -357,14 +370,23 @@ internal fun CourseDetailAndSnoozeDialog(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                ) {
                     FilledTonalButton(
                         onClick = { onNavigateToMapWithRoom(occ.rawRoom) },
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(RadiusTokens.Control),
+                        modifier = Modifier.heightIn(min = TouchTargetTokens.MinInteractive)
                     ) {
-                        Icon(Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("路线导航", maxLines = 1, softWrap = false)
+                        Icon(
+                            Icons.Default.Navigation,
+                            contentDescription = null,
+                            modifier = Modifier.size(TouchTargetTokens.IconSm)
+                        )
+                        Spacer(modifier = Modifier.width(SpacingTokens.Xs))
+                        Text("路线导航", maxLines = 2)
                     }
                     OutlinedButton(
                         onClick = {
@@ -372,7 +394,8 @@ internal fun CourseDetailAndSnoozeDialog(
                             onAction(TodayUiAction.CancelClassOccurrence(detailState, termId, writeToken = writeToken))
                         },
                         enabled = !cancelWritePending,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(RadiusTokens.Control),
+                        modifier = Modifier.heightIn(min = TouchTargetTokens.MinInteractive)
                     ) {
                         val isTodayOcc = occ.date == LocalTodayClock.current.now().toLocalDate()
                         Text(
@@ -383,26 +406,25 @@ internal fun CourseDetailAndSnoozeDialog(
                             } else {
                                 "本节停课"
                             },
-                            maxLines = 1,
-                            softWrap = false
+                            maxLines = 2
                         )
                     }
                     OutlinedButton(
                         onClick = onNavigateToTimetable,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(RadiusTokens.Control),
+                        modifier = Modifier.heightIn(min = TouchTargetTokens.MinInteractive)
                     ) {
-                        Text("调课/管理", maxLines = 1, softWrap = false)
+                        Text("调课/管理", maxLines = 2)
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(
+            CampusTextButton(
+                label = "关闭",
                 onClick = onDismiss,
                 enabled = !cancelWritePending
-            ) {
-                Text("关闭")
-            }
+            )
         }
     )
 }

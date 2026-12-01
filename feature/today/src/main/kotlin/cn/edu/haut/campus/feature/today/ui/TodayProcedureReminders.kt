@@ -8,8 +8,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import cn.edu.haut.campus.core.designsystem.XPeachCard
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.guide.GUIDE_PROCEDURE_TITLE_METADATA_KEY
 import cn.edu.haut.campus.core.timeline.EventStatus
 import cn.edu.haut.campus.core.timeline.TimeWindow
@@ -36,8 +38,12 @@ internal fun TodayProcedureReminders(date: LocalDate, timelineEvents: List<Timel
     if (reminders.isEmpty()) return
 
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("办事提醒", style = MaterialTheme.typography.titleMedium)
+        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+            Text(
+                text = "办事提醒",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() }
+            )
             reminders.forEach { event ->
                 Column {
                     Text(event.title, style = MaterialTheme.typography.bodyMedium)

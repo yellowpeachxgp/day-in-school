@@ -2,140 +2,196 @@ package cn.edu.haut.campus.feature.today.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import cn.edu.haut.campus.core.designsystem.XPeachEmptyState
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachTopBar
-import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
+import cn.edu.haut.campus.core.designsystem.components.CampusStateBanner
+import cn.edu.haut.campus.core.designsystem.components.CampusStateView
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.model.CapabilityState
+import cn.edu.haut.campus.feature.today.R
 import cn.edu.haut.campus.feature.today.state.TodayScreenStatus
 import cn.edu.haut.campus.feature.today.state.TodayUiAction
 
-private data class TodayStatusCopy(
-    val title: String,
-    val subtitle: String,
-    val actionLabel: String? = null
-)
-
-private fun todayStatusCopy(status: TodayScreenStatus): TodayStatusCopy = when (status) {
-    TodayScreenStatus.LOADING -> TodayStatusCopy(
-        title = "正在加载今日数据",
-        subtitle = "正在读取本地课表、提醒与校园服务缓存。"
-    )
-    TodayScreenStatus.ERROR_RETRYABLE -> TodayStatusCopy(
-        title = "今日数据暂时不可用",
-        subtitle = "本地读取或同步失败；可前往同步入口重试。",
-        actionLabel = "去同步"
-    )
-    TodayScreenStatus.ERROR_TERMINAL -> TodayStatusCopy(
-        title = "今日数据不可用",
-        subtitle = "当前数据无法恢复展示；请稍后重新进入或重新同步。"
-    )
-    TodayScreenStatus.NEEDS_PERMISSION -> TodayStatusCopy(
-        title = "需要授权后查看",
-        subtitle = "今日课表与校园服务仅在用户本人授权的本机账号范围内展示。"
-    )
-    TodayScreenStatus.NEEDS_LOGIN -> TodayStatusCopy(
-        title = "需要登录后查看",
-        subtitle = "请先通过同步入口登录本人教务账号。",
-        actionLabel = "去登录"
-    )
-    TodayScreenStatus.UNSUPPORTED -> TodayStatusCopy(
-        title = "本校暂不支持今日视图",
-        subtitle = "当前学校数据包未声明可用的课表与校园服务能力。"
-    )
-    else -> TodayStatusCopy(
-        title = "今日状态未知",
-        subtitle = "该状态只用于预览矩阵占位，不影响现有内容页。"
-    )
+@Composable
+private fun todayFullViewState(
+    status: TodayScreenStatus,
+    onAction: (TodayUiAction) -> Unit
+): Pair<String, CampusViewState> = when (status) {
+    TodayScreenStatus.LOADING -> {
+        val title = stringResource(R.string.cis_today_state_loading_title)
+        title to CampusViewState.Loading(
+            title = title,
+            description = stringResource(R.string.cis_today_state_loading_desc),
+            // 截图门禁与减少动画安全：Loading 骨架使用确定性进度，避免无限旋转阻塞主时钟。
+            progress = MotionTokens.ReducedMotionStaticLoadingProgress
+        )
+    }
+    TodayScreenStatus.ERROR_RETRYABLE -> {
+        val title = stringResource(R.string.cis_today_state_error_retryable_title)
+        title to CampusViewState.Error(
+            title = title,
+            description = stringResource(R.string.cis_today_state_error_retryable_desc),
+            retryable = true,
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_today_state_action_sync),
+                onClick = { onAction(TodayUiAction.OpenImporter) }
+            )
+        )
+    }
+    TodayScreenStatus.ERROR_TERMINAL -> {
+        val title = stringResource(R.string.cis_today_state_error_terminal_title)
+        title to CampusViewState.Error(
+            title = title,
+            description = stringResource(R.string.cis_today_state_error_terminal_desc),
+            retryable = false,
+            secondaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_today_state_action_settings),
+                onClick = { onAction(TodayUiAction.OpenSettings) }
+            )
+        )
+    }
+    TodayScreenStatus.NEEDS_PERMISSION -> {
+        val title = stringResource(R.string.cis_today_state_needs_permission_title)
+        title to CampusViewState.NeedsPermission(
+            title = title,
+            description = stringResource(R.string.cis_today_state_needs_permission_desc),
+            permissionSummary = stringResource(R.string.cis_today_state_needs_permission_summary),
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_today_state_action_settings),
+                onClick = { onAction(TodayUiAction.OpenSettings) }
+            )
+        )
+    }
+    TodayScreenStatus.NEEDS_LOGIN -> {
+        val title = stringResource(R.string.cis_today_state_needs_login_title)
+        title to CampusViewState.NeedsLogin(
+            title = title,
+            description = stringResource(R.string.cis_today_state_needs_login_desc),
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_today_state_action_login),
+                onClick = { onAction(TodayUiAction.OpenImporter) }
+            )
+        )
+    }
+    TodayScreenStatus.UNSUPPORTED -> {
+        val title = stringResource(R.string.cis_today_state_unsupported_title)
+        title to CampusViewState.Unsupported(
+            title = title,
+            description = stringResource(R.string.cis_today_state_unsupported_desc),
+            capabilityState = CapabilityState.UNSUPPORTED,
+            secondaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_today_state_action_settings),
+                onClick = { onAction(TodayUiAction.OpenSettings) }
+            )
+        )
+    }
+    else -> {
+        val title = stringResource(R.string.cis_today_state_unknown_title)
+        title to CampusViewState.Empty(
+            title = title,
+            description = stringResource(R.string.cis_today_state_unknown_desc)
+        )
+    }
 }
 
-/** 非内容态的最小骨架页；运行期默认 CONTENT，不改变既有用户路径。 */
+/** 非内容态的统一骨架页；接入 N-01 CampusStateView、透明底幕透传与悬浮 Dock 安全区避让。 */
 @Composable
 internal fun TodayStatusScaffold(
     status: TodayScreenStatus,
     onAction: (TodayUiAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val copy = todayStatusCopy(status)
+    val (subtitle, viewState) = todayFullViewState(status = status, onAction = onAction)
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(XPeachTheme.pageContainerBackground)
     ) {
-        XPeachTopBar(title = "今天", subtitle = copy.title)
-        Box(
+        XPeachTopBar(
+            title = stringResource(R.string.cis_today_title),
+            subtitle = subtitle
+        )
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 24.dp),
-            contentAlignment = Alignment.Center
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Xxxl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                if (status == TodayScreenStatus.LOADING) {
-                    // 截图门禁必须让 Robolectric looper 静止：Loading 骨架使用确定性进度，
-                    // 不把 indeterminate infinite animation 带进 Roborazzi 基线。
-                    CircularProgressIndicator(progress = { 0.62f })
-                }
-                XPeachEmptyState(
-                    title = copy.title,
-                    subtitle = copy.subtitle,
-                    actionLabel = copy.actionLabel,
-                    onActionClick = copy.actionLabel?.let {
-                        { onAction(TodayUiAction.OpenImporter) }
-                    }
-                )
-            }
+            CampusStateView(state = viewState)
+            Spacer(
+                modifier = Modifier
+                    .testTag("today_status_dock_clearance")
+                    .navigationBarsPadding()
+                    .height(SpacingTokens.FloatingDockClearance)
+            )
         }
     }
 }
 
-/** PARTIAL / STALE / OFFLINE 的轻量提示条；CONTENT 与 EMPTY 不输出任何节点。 */
+/** PARTIAL / STALE / OFFLINE 的统一状态横幅；CONTENT 与 EMPTY 不输出任何节点。 */
 @Composable
 internal fun TodayStatusBanner(
     status: TodayScreenStatus,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAction: ((TodayUiAction) -> Unit)? = null
 ) {
-    val copy = when (status) {
-        TodayScreenStatus.PARTIAL -> TodayStatusCopy(
-            title = "部分今日数据可用",
-            subtitle = "课表、提醒或校园服务数据尚未完整同步，当前内容可能不完整。"
+    val viewState: CampusViewState = when (status) {
+        TodayScreenStatus.PARTIAL -> CampusViewState.Partial(
+            title = stringResource(R.string.cis_today_state_partial_title),
+            description = stringResource(R.string.cis_today_state_partial_desc),
+            provenanceKind = ProvenanceBadgeKind.ESTIMATED,
+            primaryAction = onAction?.let { dispatch ->
+                CampusStateAction(
+                    label = stringResource(R.string.cis_today_state_action_sync),
+                    onClick = { dispatch(TodayUiAction.OpenImporter) }
+                )
+            }
         )
-        TodayScreenStatus.STALE -> TodayStatusCopy(
-            title = "今日数据可能过期",
-            subtitle = "当前展示本地缓存；重新同步后会自动更新。"
+        TodayScreenStatus.STALE -> CampusViewState.Stale(
+            title = stringResource(R.string.cis_today_state_stale_title),
+            description = stringResource(R.string.cis_today_state_stale_desc),
+            primaryAction = onAction?.let { dispatch ->
+                CampusStateAction(
+                    label = stringResource(R.string.cis_today_state_action_refresh),
+                    onClick = { dispatch(TodayUiAction.OpenImporter) }
+                )
+            }
         )
-        TodayScreenStatus.OFFLINE -> TodayStatusCopy(
-            title = "当前处于离线状态",
-            subtitle = "正在展示本地缓存；网络恢复后可重新同步。"
+        TodayScreenStatus.OFFLINE -> CampusViewState.Offline(
+            title = stringResource(R.string.cis_today_state_offline_title),
+            description = stringResource(R.string.cis_today_state_offline_desc),
+            hasCachedContent = true,
+            primaryAction = onAction?.let { dispatch ->
+                CampusStateAction(
+                    label = stringResource(R.string.cis_today_state_action_sync),
+                    onClick = { dispatch(TodayUiAction.OpenImporter) }
+                )
+            }
         )
         else -> return
     }
-    XPeachWell(modifier = modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                text = copy.title,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = copy.subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+    CampusStateBanner(
+        state = viewState,
+        modifier = modifier.fillMaxWidth()
+    )
 }

@@ -1,7 +1,7 @@
 package cn.edu.haut.campus.feature.today
 
 import cn.edu.haut.campus.feature.today.preview.TodayPreviewFixtures
-import cn.edu.haut.campus.feature.today.preview.TodayPreviewHarness
+import cn.edu.haut.campus.feature.today.preview.TodayStageNPreviewHarness
 import cn.edu.haut.campus.feature.today.state.TodayScreenStatus
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -20,77 +20,77 @@ class TodayScreenRoborazziTest {
     @Test
     fun loadingGolden() {
         captureRoboImage {
-            TodayPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.LOADING))
+            TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.LOADING))
         }
     }
 
     @Test
     fun emptyGolden() {
         captureRoboImage {
-            TodayPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.EMPTY))
+            TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.EMPTY))
         }
     }
 
     @Test
     fun contentGolden() {
         captureRoboImage {
-            TodayPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT))
+            TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT))
         }
     }
 
     @Test
     fun partialGolden() {
         captureRoboImage {
-            TodayPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.PARTIAL))
+            TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.PARTIAL))
         }
     }
 
     @Test
     fun staleGolden() {
         captureRoboImage {
-            TodayPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.STALE))
+            TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.STALE))
         }
     }
 
     @Test
     fun errorRetryableGolden() {
         captureRoboImage {
-            TodayPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.ERROR_RETRYABLE))
+            TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.ERROR_RETRYABLE))
         }
     }
 
     @Test
     fun errorTerminalGolden() {
         captureRoboImage {
-            TodayPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.ERROR_TERMINAL))
+            TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.ERROR_TERMINAL))
         }
     }
 
     @Test
     fun needsPermissionGolden() {
         captureRoboImage {
-            TodayPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.NEEDS_PERMISSION))
+            TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.NEEDS_PERMISSION))
         }
     }
 
     @Test
     fun needsLoginGolden() {
         captureRoboImage {
-            TodayPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.NEEDS_LOGIN))
+            TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.NEEDS_LOGIN))
         }
     }
 
     @Test
     fun offlineGolden() {
         captureRoboImage {
-            TodayPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.OFFLINE))
+            TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.OFFLINE))
         }
     }
 
     @Test
     fun unsupportedGolden() {
         captureRoboImage {
-            TodayPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.UNSUPPORTED))
+            TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.UNSUPPORTED))
         }
     }
 }

@@ -4,6 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.PresetThemePalette
+import cn.edu.haut.campus.core.designsystem.UiDesignStyle
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.Course
 import cn.edu.haut.campus.core.model.CourseScheduleRule
@@ -18,6 +21,7 @@ import cn.edu.haut.campus.core.model.Term
 import cn.edu.haut.campus.core.timeline.CourseScheduleTimelineSnapshot
 import cn.edu.haut.campus.core.timeline.CourseTimelineProjection
 import cn.edu.haut.campus.feature.timetable.state.TimetableScreenStatus
+import cn.edu.haut.campus.feature.timetable.state.TimetableUiAction
 import cn.edu.haut.campus.feature.timetable.state.TimetableUiState
 import cn.edu.haut.campus.feature.timetable.state.UnscheduledPracticalCourseUiModel
 import cn.edu.haut.campus.feature.timetable.ui.LocalTimetableClock
@@ -222,4 +226,95 @@ private fun TimetableEmptyPreview() {
 @Composable
 private fun TimetableErrorPreview() {
     TimetablePreviewHarness(TimetablePreviewFixtures.stateFor(TimetableScreenStatus.ERROR_RETRYABLE))
+}
+
+/** 阶段 N 统一承载壳：支持深浅色、200% 字号、减少动画与 4 套设计风格（不改动既有 TimetablePreviewHarness）。 */
+@Composable
+internal fun TimetableStageNPreviewHarness(
+    state: TimetableUiState,
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f,
+    reduceMotion: Boolean = true,
+    uiDesignStyleKey: String = UiDesignStyle.FLUTTER_M3.key,
+    themePaletteKey: String = PresetThemePalette.HAUT_BLUE.key,
+    onAction: (TimetableUiAction) -> Unit = {}
+) {
+    CompositionLocalProvider(
+        LocalTimetableClock provides TimetableClock { TimetablePreviewFixtures.fixedDate }
+    ) {
+        CampusPreviewHarness(
+            darkTheme = darkTheme,
+            fontScale = fontScale,
+            reduceMotion = reduceMotion,
+            uiDesignStyleKey = uiDesignStyleKey,
+            themePaletteKey = themePaletteKey
+        ) {
+            TimetableScreen(state = state, onAction = onAction)
+        }
+    }
+}
+
+@Preview(name = "Timetable Content Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TimetableContentDarkPreview() {
+    TimetableStageNPreviewHarness(
+        state = TimetablePreviewFixtures.stateFor(TimetableScreenStatus.CONTENT),
+        darkTheme = true
+    )
+}
+
+@Preview(name = "Timetable Content 200%", showBackground = true, widthDp = 393, heightDp = 1200)
+@Composable
+private fun TimetableContentFont200Preview() {
+    TimetableStageNPreviewHarness(
+        state = TimetablePreviewFixtures.stateFor(TimetableScreenStatus.CONTENT),
+        fontScale = 2f
+    )
+}
+
+@Preview(name = "Timetable Liquid Glass Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TimetableLiquidGlassDarkPreview() {
+    TimetableStageNPreviewHarness(
+        state = TimetablePreviewFixtures.stateFor(TimetableScreenStatus.CONTENT),
+        darkTheme = true,
+        uiDesignStyleKey = UiDesignStyle.LIQUID_GLASS.key,
+        themePaletteKey = PresetThemePalette.LIQUID_GLASS.key
+    )
+}
+
+@Preview(name = "Timetable Stale", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TimetableStalePreview() {
+    TimetableStageNPreviewHarness(TimetablePreviewFixtures.stateFor(TimetableScreenStatus.STALE))
+}
+
+@Preview(name = "Timetable Offline", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TimetableOfflinePreview() {
+    TimetableStageNPreviewHarness(TimetablePreviewFixtures.stateFor(TimetableScreenStatus.OFFLINE))
+}
+
+@Preview(name = "Timetable Partial", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TimetablePartialPreview() {
+    TimetableStageNPreviewHarness(TimetablePreviewFixtures.stateFor(TimetableScreenStatus.PARTIAL))
+}
+
+@Preview(name = "Timetable Loading", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TimetableLoadingPreview() {
+    TimetableStageNPreviewHarness(TimetablePreviewFixtures.stateFor(TimetableScreenStatus.LOADING))
+}
+
+@Preview(name = "Timetable Needs Login", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TimetableNeedsLoginPreview() {
+    TimetableStageNPreviewHarness(TimetablePreviewFixtures.stateFor(TimetableScreenStatus.NEEDS_LOGIN))
+}
+
+@Preview(name = "Timetable Unsupported", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TimetableUnsupportedPreview() {
+    TimetableStageNPreviewHarness(TimetablePreviewFixtures.stateFor(TimetableScreenStatus.UNSUPPORTED))
 }
