@@ -1,113 +1,188 @@
 package cn.edu.haut.campus.feature.dorm.ui
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.XPeachCard
-import cn.edu.haut.campus.core.designsystem.XPeachEmptyState
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
-import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
+import cn.edu.haut.campus.core.designsystem.XPeachSectionHeader
 import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
+import cn.edu.haut.campus.core.designsystem.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
+import cn.edu.haut.campus.core.designsystem.components.CampusStateView
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.model.CapabilityState
 import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.feature.dorm.DormMember
 import cn.edu.haut.campus.feature.dorm.DormSnapshot
 import cn.edu.haut.campus.feature.dorm.DormUtilityReminder
+import cn.edu.haut.campus.feature.dorm.R
 import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
 import cn.edu.haut.campus.feature.dorm.state.DormUiAction
 import cn.edu.haut.campus.feature.dorm.state.DormUiState
 
 @Composable
 internal fun SectionTitle(title: String, subtitle: String?) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        subtitle?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
-    Spacer(Modifier.height(8.dp))
+    XPeachSectionHeader(title = title, subtitle = subtitle)
+    Spacer(Modifier.height(SpacingTokens.Md))
 }
 
 @Composable
 internal fun LoadingCard() {
-    XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            CircularProgressIndicator()
-            Text("正在加载宿舍群组、账本、值日与报修…", style = MaterialTheme.typography.bodyMedium)
-        }
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        CampusStateView(
+            state = CampusViewState.Loading(
+                title = stringResource(R.string.cis_dorm_state_loading_title),
+                description = stringResource(R.string.cis_dorm_state_loading_desc),
+                progress = MotionTokens.ReducedMotionStaticLoadingProgress,
+            ),
+        )
     }
 }
 
 @Composable
 internal fun StatusCard(state: DormUiState, onAction: (DormUiAction) -> Unit) {
-    val title = when (state.status) {
-        DormScreenStatus.ERROR_RETRYABLE -> "暂时无法加载"
-        DormScreenStatus.ERROR_NON_RETRYABLE -> "无法安全使用宿舍协作"
-        DormScreenStatus.NEEDS_PERMISSION -> "需要授权"
-        DormScreenStatus.NEEDS_LOGIN -> "需要登录校园云"
-        DormScreenStatus.OFFLINE -> "当前离线"
-        DormScreenStatus.UNSUPPORTED -> "当前环境不支持"
-        else -> "状态提示"
+    val defaultDesc = stringResource(R.string.cis_dorm_state_default_desc)
+    val viewState: CampusViewState = when (state.status) {
+        DormScreenStatus.ERROR_RETRYABLE -> CampusViewState.Error(
+            title = stringResource(R.string.cis_dorm_state_error_retryable_title),
+            description = state.statusDetail ?: defaultDesc,
+            retryable = true,
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_dorm_action_retry),
+                onClick = { onAction(DormUiAction.Refresh) },
+            ),
+        )
+        DormScreenStatus.ERROR_NON_RETRYABLE -> CampusViewState.Error(
+            title = stringResource(R.string.cis_dorm_state_error_non_retryable_title),
+            description = state.statusDetail ?: defaultDesc,
+            retryable = false,
+            secondaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_dorm_action_back),
+                onClick = { onAction(DormUiAction.Back) },
+            ),
+        )
+        DormScreenStatus.NEEDS_PERMISSION -> CampusViewState.NeedsPermission(
+            title = stringResource(R.string.cis_dorm_state_needs_permission_title),
+            description = state.statusDetail ?: defaultDesc,
+            primaryAction = if (state.statusRetryable) {
+                CampusStateAction(
+                    label = stringResource(R.string.cis_dorm_action_retry),
+                    onClick = { onAction(DormUiAction.Refresh) },
+                )
+            } else {
+                null
+            },
+            secondaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_dorm_action_back),
+                onClick = { onAction(DormUiAction.Back) },
+            ),
+        )
+        DormScreenStatus.NEEDS_LOGIN -> CampusViewState.NeedsLogin(
+            title = stringResource(R.string.cis_dorm_state_needs_login_title),
+            description = state.statusDetail ?: defaultDesc,
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_dorm_action_back),
+                onClick = { onAction(DormUiAction.Back) },
+            ),
+        )
+        DormScreenStatus.OFFLINE -> CampusViewState.Offline(
+            title = stringResource(R.string.cis_dorm_state_offline_title),
+            description = state.statusDetail ?: defaultDesc,
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_dorm_action_retry),
+                onClick = { onAction(DormUiAction.Refresh) },
+            ),
+        )
+        DormScreenStatus.UNSUPPORTED -> CampusViewState.Unsupported(
+            title = stringResource(R.string.cis_dorm_state_unsupported_title),
+            description = state.statusDetail ?: stringResource(R.string.cis_dorm_state_unsupported_desc),
+            capabilityState = CapabilityState.NOT_OPEN,
+            secondaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_dorm_action_back),
+                onClick = { onAction(DormUiAction.Back) },
+            ),
+        )
+        else -> CampusViewState.Error(
+            title = stringResource(R.string.cis_dorm_state_error_retryable_title),
+            description = state.statusDetail ?: defaultDesc,
+            retryable = state.statusRetryable,
+        )
     }
-    XPeachEmptyState(
-        title = title,
-        subtitle = state.statusDetail ?: "请稍后重试",
-        actionLabel = when {
-            state.status == DormScreenStatus.NEEDS_LOGIN -> "返回"
-            state.statusRetryable || state.status == DormScreenStatus.OFFLINE -> "重试"
-            else -> null
-        },
-        onAction = {
-            if (state.status == DormScreenStatus.NEEDS_LOGIN) onAction(DormUiAction.Back) else onAction(DormUiAction.Refresh)
-        },
-    )
+
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        CampusStateView(state = viewState)
+    }
+
     if (state.status == DormScreenStatus.NEEDS_LOGIN) {
-        XPeachCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
+        XPeachWell(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        ) {
             Text(
-                "宿舍协作使用 XPeach 校园云群组账本；登录只用于授权访问云端协作数据，不会上传水电密码或执行支付。",
+                text = stringResource(R.string.cis_dorm_login_boundary_note),
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GroupOverviewCard(state: DormUiState, snapshot: DormSnapshot?, onAction: (DormUiAction) -> Unit) {
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
         val selected = snapshot?.groups?.firstOrNull { it.groupId == snapshot.selectedGroupId }
         val subtitle = if (selected == null) {
-            "未选择群组"
+            stringResource(R.string.cis_dorm_group_unselected)
         } else {
-            "成员 " + selected.memberCount + " · 我的角色 " + selected.myRole +
-                if (snapshot?.staleness == Staleness.STALE) " · 群组元数据为缓存" else ""
+            stringResource(R.string.cis_dorm_group_meta, selected.memberCount, selected.myRole) +
+                if (snapshot.staleness == Staleness.STALE) stringResource(R.string.cis_dorm_group_meta_stale) else ""
         }
-        SectionTitle(selected?.name ?: "宿舍群组", subtitle)
+        SectionTitle(selected?.name ?: stringResource(R.string.cis_dorm_group_default_title), subtitle)
+        if (snapshot?.staleness == Staleness.STALE) {
+            ProvenanceBadge(kind = ProvenanceBadgeKind.STALE, compact = true)
+            Spacer(Modifier.height(SpacingTokens.Sm))
+        }
         if ((snapshot?.groups?.size ?: 0) > 1) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
             ) {
                 snapshot?.groups?.forEach { group ->
                     XPeachFilterPill(
                         label = group.name,
                         selected = group.groupId == snapshot.selectedGroupId,
                         compact = true,
-                        onClick = { onAction(DormUiAction.SelectGroup(group.groupId)) },
+                        onClick = { if (!state.actionInFlight) onAction(DormUiAction.SelectGroup(group.groupId)) },
                     )
                 }
             }
@@ -115,39 +190,107 @@ internal fun GroupOverviewCard(state: DormUiState, snapshot: DormSnapshot?, onAc
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun UtilityReminderCard(reminders: List<DormUtilityReminder>, onAction: (DormUiAction) -> Unit) {
+    val stackRows = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                SectionTitle("水电余额联动", "只读取本机已授权水电数据；低余额提醒不代表已缴费或扣款")
+        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
+            ) {
+                XPeachSectionHeader(
+                    title = stringResource(R.string.cis_dorm_utility_title),
+                    subtitle = stringResource(R.string.cis_dorm_utility_subtitle),
+                )
+                CampusTextButton(
+                    label = stringResource(R.string.cis_dorm_utility_detail_action),
+                    onClick = { onAction(DormUiAction.OpenElectricity) },
+                )
             }
-            TextButton(onClick = { onAction(DormUiAction.OpenElectricity) }) { Text("水电详情") }
-        }
-        if (reminders.isEmpty()) {
-            Text("暂无水电读数。可先在宿舍水电页绑定房间或记录手工台账。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            reminders.forEachIndexed { index, reminder ->
-                if (index > 0) XPeachInsetDivider(verticalPadding = 8.dp)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(reminder.meterLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text(reminder.detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ProvenanceBadge(kind = ProvenanceBadgeKind.ESTIMATED, compact = true)
+            if (reminders.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.cis_dorm_utility_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                reminders.forEach { reminder ->
+                    val badgeText = if (reminder.lowBalance) {
+                        stringResource(R.string.cis_dorm_utility_low_balance, reminder.balanceText)
+                    } else {
+                        stringResource(R.string.cis_dorm_utility_normal_balance, reminder.balanceText)
                     }
-                    XPeachStatusBadge(
-                        text = (if (reminder.lowBalance) "低余额 " else "余额 ") + reminder.balanceText,
-                        containerColor = if (reminder.lowBalance) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = if (reminder.lowBalance) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary,
-                    )
+                    val badgeContainer = if (reminder.lowBalance) XPeachTheme.dangerContainer else XPeachTheme.successContainer
+                    val badgeContent = if (reminder.lowBalance) XPeachTheme.onDangerContainer else XPeachTheme.onSuccessContainer
+                    XPeachWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = XPeachTheme.elevatedWellColor,
+                    ) {
+                        if (stackRows) {
+                            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                                Text(
+                                    text = reminder.meterLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                XPeachStatusBadge(
+                                    text = badgeText,
+                                    containerColor = badgeContainer,
+                                    contentColor = badgeContent,
+                                )
+                                Text(
+                                    text = reminder.detail,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs),
+                                ) {
+                                    Text(
+                                        text = reminder.meterLabel,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = reminder.detail,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                XPeachStatusBadge(
+                                    text = badgeText,
+                                    containerColor = badgeContainer,
+                                    contentColor = badgeContent,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MemberPillRow(members: List<DormMember>, selectedId: String?, onSelect: (String) -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+    ) {
         members.forEach { member ->
             XPeachFilterPill(
                 label = member.displayLabel,

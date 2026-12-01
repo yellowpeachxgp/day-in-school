@@ -1,6 +1,6 @@
 package cn.edu.haut.campus.feature.dorm
 
-import androidx.compose.material3.MaterialTheme
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -105,7 +105,7 @@ class DormGroupControlsTest {
     private fun launch(port: SyntheticMembership, selected: Boolean) {
         val status = if (selected) DormScreenStatus.CONTENT else DormScreenStatus.EMPTY
         compose.setContent {
-            MaterialTheme {
+            CampusPreviewHarness(reduceMotion = true) {
                 DormScreen(
                     DormPreviewFixtures.stateFor(status),
                     onAction = {},

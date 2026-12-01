@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.dorm.preview
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.feature.dorm.DormDutyRota
 import cn.edu.haut.campus.feature.dorm.DormDutySwap
@@ -23,6 +24,7 @@ import cn.edu.haut.campus.feature.dorm.DormSplitRuleType
 import cn.edu.haut.campus.feature.dorm.DormSplitShare
 import cn.edu.haut.campus.feature.dorm.DormUtilityReminder
 import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
+import cn.edu.haut.campus.feature.dorm.state.DormTab
 import cn.edu.haut.campus.feature.dorm.state.DormUiState
 import cn.edu.haut.campus.feature.dorm.state.LedgerEntryDraft
 import cn.edu.haut.campus.feature.dorm.ui.DormScreen
@@ -219,6 +221,39 @@ object DormPreviewFixtures {
     )
 
     fun stateFor(status: DormScreenStatus): DormUiState = states.getValue(status)
+
+    /** 阶段 N 增量夹具：值日轮班与待处理换班 Tab。 */
+    val dutyTabContent: DormUiState = content.copy(selectedTab = DormTab.DUTY)
+
+    /** 阶段 N 增量夹具：报修协调与待评价 Tab（含 1–5 分评价入口用于 200% 字号折行验证）。 */
+    val repairsTabContent: DormUiState = content.copy(
+        selectedTab = DormTab.REPAIRS,
+        snapshot = contentSnapshot.copy(
+            repairs = listOf(
+                repair,
+                repair.copy(
+                    repairId = "70000000-0000-4000-8000-000000000002",
+                    title = "阳台门锁松动",
+                    category = "FURNITURE",
+                    locationText = "示例宿舍 101 阳台",
+                    description = "已协调宿管更换螺丝，待报告人确认评价。",
+                    reporterMemberId = member1,
+                    assignedMemberId = member2,
+                    status = "RESOLVED",
+                    resolutionNote = "已紧固并核对开关顺畅",
+                    reviewId = null,
+                ),
+            ),
+        ),
+    )
+
+    /** UCR-003 旧版云端 404 Route-not-found / 501 优雅降级预览夹具（纯中文诚实提示）。 */
+    val cloudGracefulDegradeUnsupported: DormUiState = content.copy(
+        status = DormScreenStatus.UNSUPPORTED,
+        statusDetail = "当前云端暂未启用宿舍协作能力",
+        statusRetryable = false,
+        snapshot = null,
+    )
 }
 
 @Composable
@@ -245,3 +280,43 @@ private fun DormEmptyPreview() = DormPreviewHarness(DormPreviewFixtures.stateFor
 @Preview(name = "Dorm Offline", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun DormOfflinePreview() = DormPreviewHarness(DormPreviewFixtures.stateFor(DormScreenStatus.OFFLINE))
+
+@Composable
+internal fun DormStageNPreviewHarness(
+    state: DormUiState,
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f,
+    reduceMotion: Boolean = true,
+    groupControls: @Composable () -> Unit = {},
+) {
+    CampusPreviewHarness(
+        darkTheme = darkTheme,
+        fontScale = fontScale,
+        reduceMotion = reduceMotion,
+    ) {
+        DormScreen(state = state, onAction = {}, groupControls = groupControls)
+    }
+}
+
+@Preview(name = "Dorm Content 深色", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun DormContentDarkPreview() =
+    DormStageNPreviewHarness(DormPreviewFixtures.stateFor(DormScreenStatus.CONTENT), darkTheme = true)
+
+@Preview(name = "Dorm Content 200% 字号", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun DormContentFontScale200Preview() =
+    DormStageNPreviewHarness(DormPreviewFixtures.stateFor(DormScreenStatus.CONTENT), fontScale = 2f)
+
+@Preview(name = "Dorm 值日 Tab", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun DormDutyTabPreview() = DormStageNPreviewHarness(DormPreviewFixtures.dutyTabContent)
+
+@Preview(name = "Dorm 报修 Tab", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun DormRepairsTabPreview() = DormStageNPreviewHarness(DormPreviewFixtures.repairsTabContent)
+
+@Preview(name = "Dorm UCR-003 旧版云端降级", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun DormCloudUnsupportedPreview() =
+    DormStageNPreviewHarness(DormPreviewFixtures.cloudGracefulDegradeUnsupported)

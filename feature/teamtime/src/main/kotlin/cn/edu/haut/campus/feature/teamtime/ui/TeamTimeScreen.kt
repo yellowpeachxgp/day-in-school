@@ -1,36 +1,75 @@
 package cn.edu.haut.campus.feature.teamtime.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.designsystem.XPeachCard
+import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
+import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
+import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
+import cn.edu.haut.campus.core.designsystem.XPeachIconButton
+import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
+import cn.edu.haut.campus.core.designsystem.XPeachSectionHeader
+import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
+import cn.edu.haut.campus.core.designsystem.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.XPeachTopBar
+import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
+import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
+import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
+import cn.edu.haut.campus.core.designsystem.components.CampusStateBanner
+import cn.edu.haut.campus.core.designsystem.components.CampusStateView
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.model.CapabilityState
+import cn.edu.haut.campus.feature.teamtime.R
 import cn.edu.haut.campus.feature.teamtime.TeamTimePollStatus
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeCandidateUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimePollUi
@@ -38,44 +77,175 @@ import cn.edu.haut.campus.feature.teamtime.state.TeamTimeStatus
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeUiAction
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeUiState
 
-/** 阶段 S 骨架 UI：M3 默认组件、完整状态入口，不做视觉打磨。 */
-@OptIn(ExperimentalMaterial3Api::class)
+/** W4-07 组队找时间：接入 N-01 设计系统、完整 11 态状态视图与 UCR-003 旧版云端降级展示。 */
 @Composable
 fun TeamTimeScreen(
     state: TeamTimeUiState,
     onAction: (TeamTimeUiAction) -> Unit,
     groupControls: @Composable () -> Unit = {},
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("组队找时间") },
-                navigationIcon = {
-                    TextButton(onClick = { onAction(TeamTimeUiAction.BackClicked) }) { Text("返回") }
-                },
-            )
-        },
-    ) { padding ->
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(XPeachTheme.pageContainerBackground),
+    ) {
+        XPeachTopBar(
+            title = stringResource(R.string.cis_teamtime_title),
+            subtitle = stringResource(R.string.cis_teamtime_subtitle),
+            badgeText = when (state.status) {
+                TeamTimeStatus.STALE -> stringResource(R.string.cis_teamtime_badge_stale)
+                TeamTimeStatus.PARTIAL -> stringResource(R.string.cis_teamtime_badge_partial)
+                TeamTimeStatus.OFFLINE -> stringResource(R.string.cis_teamtime_badge_offline)
+                else -> null
+            },
+            navigationIcon = {
+                XPeachIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.cis_teamtime_action_back),
+                    onClick = { onAction(TeamTimeUiAction.BackClicked) },
+                )
+            },
+            actions = {
+                XPeachIconButton(
+                    icon = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.cis_teamtime_action_refresh),
+                    onClick = { if (!state.working) onAction(TeamTimeUiAction.RetryClicked) },
+                )
+            },
+        )
+
+        if (state.working && state.status != TeamTimeStatus.LOADING) {
+            if (XPeachTheme.reducedMotion) {
+                LinearProgressIndicator(
+                    progress = { MotionTokens.ReducedMotionStaticLoadingProgress },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Lg),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap),
         ) {
-            state.notice?.let { NoticeCard(text = it, error = false) }
-            state.errorMessage?.let { NoticeCard(text = it, error = true) }
+            XPeachFeedbackBanner(
+                message = state.notice,
+                tone = XPeachFeedbackTone.INFO,
+            )
+            if (state.status in setOf(TeamTimeStatus.EMPTY, TeamTimeStatus.CONTENT, TeamTimeStatus.STALE)) {
+                XPeachFeedbackBanner(
+                    message = state.errorMessage,
+                    tone = XPeachFeedbackTone.DANGER,
+                )
+            }
+
             when (state.status) {
-                TeamTimeStatus.LOADING -> LoadingCard()
+                TeamTimeStatus.LOADING -> TeamTimeLoadingView()
                 TeamTimeStatus.EMPTY,
                 TeamTimeStatus.CONTENT,
                 TeamTimeStatus.PARTIAL,
                 TeamTimeStatus.STALE -> TeamTimeContent(state, onAction, groupControls)
-                else -> TeamTimeStateCard(state, onAction)
+                else -> TeamTimeFullStateView(state, onAction)
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(SpacingTokens.SectionLg))
         }
+    }
+}
+
+@Composable
+private fun TeamTimeLoadingView() {
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        CampusStateView(
+            state = CampusViewState.Loading(
+                title = stringResource(R.string.cis_teamtime_state_loading_title),
+                description = stringResource(R.string.cis_teamtime_state_loading_desc),
+                progress = MotionTokens.ReducedMotionStaticLoadingProgress,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun TeamTimeFullStateView(
+    state: TeamTimeUiState,
+    onAction: (TeamTimeUiAction) -> Unit,
+) {
+    val viewState: CampusViewState = when (state.status) {
+        TeamTimeStatus.ERROR_RETRYABLE -> CampusViewState.Error(
+            title = stringResource(R.string.cis_teamtime_state_error_retryable_title),
+            description = state.errorMessage ?: stringResource(R.string.cis_teamtime_state_error_retryable_desc),
+            retryable = true,
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_teamtime_action_retry),
+                onClick = { onAction(TeamTimeUiAction.RetryClicked) },
+            ),
+        )
+        TeamTimeStatus.ERROR_TERMINAL -> CampusViewState.Error(
+            title = stringResource(R.string.cis_teamtime_state_error_terminal_title),
+            description = state.errorMessage ?: stringResource(R.string.cis_teamtime_state_error_terminal_desc),
+            retryable = false,
+            secondaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_teamtime_action_back),
+                onClick = { onAction(TeamTimeUiAction.BackClicked) },
+            ),
+        )
+        TeamTimeStatus.NEEDS_PERMISSION -> CampusViewState.NeedsPermission(
+            title = stringResource(R.string.cis_teamtime_state_needs_permission_title),
+            description = state.errorMessage ?: stringResource(R.string.cis_teamtime_state_needs_permission_desc),
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_teamtime_action_permission),
+                onClick = { onAction(TeamTimeUiAction.PermissionRequested) },
+            ),
+            secondaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_teamtime_action_retry),
+                onClick = { onAction(TeamTimeUiAction.RetryClicked) },
+            ),
+        )
+        TeamTimeStatus.NEEDS_LOGIN -> CampusViewState.NeedsLogin(
+            title = stringResource(R.string.cis_teamtime_state_needs_login_title),
+            description = state.errorMessage ?: stringResource(R.string.cis_teamtime_state_needs_login_desc),
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_teamtime_action_login),
+                onClick = { onAction(TeamTimeUiAction.LoginRequested) },
+            ),
+        )
+        TeamTimeStatus.OFFLINE -> CampusViewState.Offline(
+            title = stringResource(R.string.cis_teamtime_state_offline_title),
+            description = state.errorMessage ?: stringResource(R.string.cis_teamtime_state_offline_desc),
+            primaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_teamtime_action_retry),
+                onClick = { onAction(TeamTimeUiAction.RetryClicked) },
+            ),
+        )
+        TeamTimeStatus.UNSUPPORTED -> CampusViewState.Unsupported(
+            title = stringResource(R.string.cis_teamtime_state_unsupported_title),
+            description = state.errorMessage ?: stringResource(R.string.cis_teamtime_state_unsupported_desc),
+            capabilityState = CapabilityState.NOT_OPEN,
+            secondaryAction = CampusStateAction(
+                label = stringResource(R.string.cis_teamtime_action_back),
+                onClick = { onAction(TeamTimeUiAction.BackClicked) },
+            ),
+        )
+        else -> CampusViewState.Error(
+            title = stringResource(R.string.cis_teamtime_state_error_terminal_title),
+            description = state.errorMessage ?: stringResource(R.string.cis_teamtime_state_error_terminal_desc),
+            retryable = false,
+        )
+    }
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        CampusStateView(state = viewState)
     }
 }
 
@@ -85,13 +255,41 @@ private fun TeamTimeContent(
     onAction: (TeamTimeUiAction) -> Unit,
     groupControls: @Composable () -> Unit,
 ) {
-    if (state.status == TeamTimeStatus.PARTIAL || state.status == TeamTimeStatus.STALE) {
-        Text(
-            text = if (state.status == TeamTimeStatus.PARTIAL) "部分数据不可用；页面不会用猜测补齐。" else "群组列表可能已过期；成员忙闲不离线缓存。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    when (state.status) {
+        TeamTimeStatus.PARTIAL -> CampusStateBanner(
+            state = CampusViewState.Partial(
+                title = stringResource(R.string.cis_teamtime_state_partial_title),
+                description = state.errorMessage ?: stringResource(R.string.cis_teamtime_state_partial_desc),
+                provenanceKind = ProvenanceBadgeKind.DERIVED,
+                primaryAction = CampusStateAction(
+                    label = stringResource(R.string.cis_teamtime_action_retry),
+                    onClick = { onAction(TeamTimeUiAction.RetryClicked) },
+                ),
+            ),
+        )
+        TeamTimeStatus.STALE -> CampusStateBanner(
+            state = CampusViewState.Stale(
+                title = stringResource(R.string.cis_teamtime_state_stale_title),
+                description = stringResource(R.string.cis_teamtime_state_stale_desc),
+                primaryAction = CampusStateAction(
+                    label = stringResource(R.string.cis_teamtime_action_refresh_now),
+                    onClick = { onAction(TeamTimeUiAction.RetryClicked) },
+                ),
+            ),
+        )
+        else -> Unit
+    }
+
+    if (state.selectedGroupId == null) {
+        CampusStateView(
+            state = CampusViewState.Empty(
+                title = stringResource(R.string.cis_teamtime_state_empty_title),
+                description = stringResource(R.string.cis_teamtime_state_empty_desc),
+            ),
+            compact = true,
         )
     }
+
     GroupSection(state, onAction)
     groupControls()
     if (state.selectedGroupId != null) {
@@ -99,354 +297,598 @@ private fun TeamTimeContent(
         QuerySection(state, onAction)
         CandidatesSection(state, onAction)
         PollSection(state, onAction)
-    } else {
-        Card {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("还没有可用群组", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "创建学习、项目或社团群组，或用邀请码加入已有群组。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GroupSection(
     state: TeamTimeUiState,
     onAction: (TeamTimeUiAction) -> Unit,
 ) {
-    Card {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("群组", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    XPeachCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular),
+        ) {
+            XPeachSectionHeader(
+                title = stringResource(R.string.cis_teamtime_section_groups),
+                subtitle = stringResource(R.string.cis_teamtime_section_groups_subtitle),
+            )
             state.groups.forEach { group ->
-                val selected = group.id == state.selectedGroupId
-                Column(
+                val isSelected = group.id == state.selectedGroupId
+                val stateDesc = stringResource(
+                    if (isSelected) R.string.cis_teamtime_a11y_group_selected else R.string.cis_teamtime_a11y_group_unselected,
+                )
+                XPeachWell(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(enabled = !state.working) { onAction(TeamTimeUiAction.GroupSelected(group.id)) }
-                        .padding(vertical = 6.dp),
+                        .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+                        .semantics(mergeDescendants = true) {
+                            selected = isSelected
+                            stateDescription = stateDesc
+                        }
+                        .clickable(
+                            enabled = !state.working,
+                            role = Role.RadioButton,
+                            onClick = { onAction(TeamTimeUiAction.GroupSelected(group.id)) },
+                        ),
+                    borderColor = if (isSelected) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.outlineVariant,
+                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else XPeachTheme.elevatedWellColor,
                 ) {
-                    Text((if (selected) "● " else "○ ") + group.name, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
+                    ) {
+                        Text(
+                            text = group.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (isSelected) {
+                            XPeachStatusBadge(
+                                text = stateDesc,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = XPeachTheme.readablePrimary,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(SpacingTokens.Xs))
                     Text(
-                        group.typeLabel + " · " + group.memberCount + " 人 · 我的角色：" + group.roleLabel,
+                        text = stringResource(
+                            R.string.cis_teamtime_group_meta,
+                            group.typeLabel,
+                            group.memberCount,
+                            group.roleLabel,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            HorizontalDivider()
-            Text("创建群组", style = MaterialTheme.typography.titleSmall)
+            if (state.groups.isNotEmpty()) {
+                XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
+            }
+            Text(
+                text = stringResource(R.string.cis_teamtime_create_group_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
             OutlinedTextField(
                 value = state.groupNameInput,
                 onValueChange = { onAction(TeamTimeUiAction.GroupNameChanged(it)) },
-                label = { Text("群组名称") },
+                label = { Text(stringResource(R.string.cis_teamtime_group_name_label)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !state.working,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GroupTypeChip("study", "学习", state, onAction)
-                GroupTypeChip("project", "项目", state, onAction)
-                GroupTypeChip("club", "社团", state, onAction)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+            ) {
+                GroupTypePill("study", stringResource(R.string.cis_teamtime_group_type_study), state, onAction)
+                GroupTypePill("project", stringResource(R.string.cis_teamtime_group_type_project), state, onAction)
+                GroupTypePill("club", stringResource(R.string.cis_teamtime_group_type_club), state, onAction)
             }
-            Button(
+            CampusPrimaryButton(
+                label = stringResource(R.string.cis_teamtime_action_create_and_select),
                 onClick = { onAction(TeamTimeUiAction.CreateGroupClicked) },
                 enabled = !state.working && state.groupNameInput.isNotBlank(),
-            ) { Text("创建并选择") }
+            )
         }
     }
 }
 
 @Composable
-private fun GroupTypeChip(
+private fun GroupTypePill(
     type: String,
     label: String,
     state: TeamTimeUiState,
     onAction: (TeamTimeUiAction) -> Unit,
 ) {
-    FilterChip(
+    XPeachFilterPill(
+        label = label,
         selected = state.groupTypeInput == type,
-        onClick = { onAction(TeamTimeUiAction.GroupTypeSelected(type)) },
-        label = { Text(label) },
-        enabled = !state.working,
+        onClick = { if (!state.working) onAction(TeamTimeUiAction.GroupTypeSelected(type)) },
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ShareSection(
     state: TeamTimeUiState,
     onAction: (TeamTimeUiAction) -> Unit,
 ) {
-    Card {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("我的忙闲共享", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    XPeachCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular),
+        ) {
+            XPeachSectionHeader(title = stringResource(R.string.cis_teamtime_section_share))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
+            ) {
+                ProvenanceBadge(kind = ProvenanceBadgeKind.USER_REPORTED, compact = true)
+                XPeachStatusBadge(
+                    text = state.share.statusLabel,
+                    containerColor = if (state.share.shared) XPeachTheme.successContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = if (state.share.shared) XPeachTheme.onSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
-                "硬约束：只上传 30 分钟粒度的忙碌时间块；不上传课程标题、地点、原因或备注。其他成员原始块也不会返回给你，交集只展示忙/闲/未知与人数。",
+                text = stringResource(R.string.cis_teamtime_share_privacy_rule),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(state.share.statusLabel, fontWeight = FontWeight.Medium)
-            Text(state.share.detailLabel, style = MaterialTheme.typography.bodySmall)
-            state.share.expiresLabel?.let {
-                Text("共享到期：" + it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            XPeachWell(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = XPeachTheme.elevatedWellColor,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
+                    Text(
+                        text = state.share.detailLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    state.share.expiresLabel?.let { expires ->
+                        Text(
+                            text = stringResource(R.string.cis_teamtime_share_expires, expires),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = stringResource(
+                            R.string.cis_teamtime_share_counts,
+                            state.localBusyBlockCount,
+                            state.sharingMemberCount,
+                            state.activeMemberCount,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            Text("未来 7 天本机量化忙块：" + state.localBusyBlockCount + " 个；成员共享：" + state.sharingMemberCount + "/" + state.activeMemberCount,
-                style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+            ) {
+                CampusPrimaryButton(
+                    label = stringResource(
+                        if (state.share.shared) R.string.cis_teamtime_action_refresh_share
+                        else R.string.cis_teamtime_action_explicit_share,
+                    ),
                     onClick = { onAction(TeamTimeUiAction.ShareBusyBlocksClicked) },
                     enabled = !state.working,
-                ) { Text(if (state.share.shared) "刷新共享" else "显式共享") }
-                OutlinedButton(
+                )
+                CampusOutlinedButton(
+                    label = stringResource(R.string.cis_teamtime_action_withdraw_share),
                     onClick = { onAction(TeamTimeUiAction.WithdrawSharingClicked) },
                     enabled = !state.working && state.share.shared,
-                ) { Text("撤回共享") }
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuerySection(
     state: TeamTimeUiState,
     onAction: (TeamTimeUiAction) -> Unit,
 ) {
-    Card {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("共同空闲查询", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text("查询窗口：" + state.queryWindowLabel, style = MaterialTheme.typography.bodySmall)
-            Text("时长", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val stackStepper = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
+    XPeachCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular),
+        ) {
+            XPeachSectionHeader(
+                title = stringResource(R.string.cis_teamtime_section_query),
+                subtitle = stringResource(R.string.cis_teamtime_query_window, state.queryWindowLabel),
+            )
+            Text(
+                text = stringResource(R.string.cis_teamtime_duration_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+            ) {
                 listOf(30, 60, 90, 120).forEach { minutes ->
-                    FilterChip(
+                    XPeachFilterPill(
+                        label = stringResource(R.string.cis_teamtime_duration_minutes, minutes),
                         selected = state.durationMinutes == minutes,
-                        onClick = { onAction(TeamTimeUiAction.DurationSelected(minutes)) },
-                        label = { Text(minutes.toString() + " 分钟") },
-                        enabled = !state.working,
+                        onClick = { if (!state.working) onAction(TeamTimeUiAction.DurationSelected(minutes)) },
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("至少可参加人数：" + state.minAttendees)
-                OutlinedButton(
-                    onClick = { onAction(TeamTimeUiAction.MinAttendeesChanged(state.minAttendees - 1)) },
-                    enabled = !state.working && state.minAttendees > 1,
-                ) { Text("−") }
-                OutlinedButton(
-                    onClick = { onAction(TeamTimeUiAction.MinAttendeesChanged(state.minAttendees + 1)) },
-                    enabled = !state.working,
-                ) { Text("+") }
+            val decreaseA11y = stringResource(R.string.cis_teamtime_a11y_decrease_min_attendees, state.minAttendees)
+            val increaseA11y = stringResource(R.string.cis_teamtime_a11y_increase_min_attendees, state.minAttendees)
+            XPeachWell(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = XPeachTheme.elevatedWellColor,
+            ) {
+                if (stackStepper) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.cis_teamtime_min_attendees_label, state.minAttendees),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                        ) {
+                            CampusOutlinedButton(
+                                label = stringResource(R.string.cis_teamtime_action_decrease),
+                                leadingIcon = Icons.Rounded.Remove,
+                                contentDescription = decreaseA11y,
+                                enabled = !state.working && state.minAttendees > 1,
+                                onClick = { onAction(TeamTimeUiAction.MinAttendeesChanged(state.minAttendees - 1)) },
+                            )
+                            CampusOutlinedButton(
+                                label = stringResource(R.string.cis_teamtime_action_increase),
+                                leadingIcon = Icons.Rounded.Add,
+                                contentDescription = increaseA11y,
+                                enabled = !state.working,
+                                onClick = { onAction(TeamTimeUiAction.MinAttendeesChanged(state.minAttendees + 1)) },
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.cis_teamtime_min_attendees_label, state.minAttendees),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CampusOutlinedButton(
+                            label = stringResource(R.string.cis_teamtime_action_decrease),
+                            leadingIcon = Icons.Rounded.Remove,
+                            contentDescription = decreaseA11y,
+                            enabled = !state.working && state.minAttendees > 1,
+                            onClick = { onAction(TeamTimeUiAction.MinAttendeesChanged(state.minAttendees - 1)) },
+                        )
+                        CampusOutlinedButton(
+                            label = stringResource(R.string.cis_teamtime_action_increase),
+                            leadingIcon = Icons.Rounded.Add,
+                            contentDescription = increaseA11y,
+                            enabled = !state.working,
+                            onClick = { onAction(TeamTimeUiAction.MinAttendeesChanged(state.minAttendees + 1)) },
+                        )
+                    }
+                }
             }
-            Button(
+            CampusPrimaryButton(
+                label = stringResource(R.string.cis_teamtime_action_query_availability),
                 onClick = { onAction(TeamTimeUiAction.QueryAvailabilityClicked) },
                 enabled = !state.working,
-            ) { Text("查询共同空闲") }
+            )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CandidatesSection(
     state: TeamTimeUiState,
     onAction: (TeamTimeUiAction) -> Unit,
 ) {
-    Card {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("候选时段", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    XPeachCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular),
+        ) {
+            XPeachSectionHeader(title = stringResource(R.string.cis_teamtime_section_candidates))
+            ProvenanceBadge(kind = ProvenanceBadgeKind.DERIVED, compact = true)
             if (state.candidates.isEmpty()) {
                 Text(
-                    "尚未查询或没有满足条件的时段。未知成员不会被当作空闲；候选只保留聚合计数。",
+                    text = stringResource(R.string.cis_teamtime_candidates_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            state.candidates.forEach { candidate -> CandidateCard(candidate, state.working, onAction) }
+            state.candidates.forEach { candidate ->
+                CandidateSlotCard(candidate = candidate, working = state.working, onAction = onAction)
+            }
             if (state.candidates.isNotEmpty()) {
-                HorizontalDivider()
+                XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
                 OutlinedTextField(
                     value = state.pollTitleInput,
                     onValueChange = { onAction(TeamTimeUiAction.PollTitleChanged(it)) },
-                    label = { Text("投票标题") },
+                    label = { Text(stringResource(R.string.cis_teamtime_poll_title_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !state.working,
                 )
-                Text("已选择 " + state.selectedCandidateCount + " 个候选；创建投票需要 2–10 个。", style = MaterialTheme.typography.bodySmall)
-                Button(
+                Text(
+                    text = stringResource(R.string.cis_teamtime_selected_candidates_count, state.selectedCandidateCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                CampusPrimaryButton(
+                    label = stringResource(R.string.cis_teamtime_action_create_poll),
                     onClick = { onAction(TeamTimeUiAction.CreatePollClicked) },
                     enabled = state.canCreatePoll,
-                ) { Text("创建投票") }
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CandidateCard(
+private fun CandidateSlotCard(
     candidate: TeamTimeCandidateUi,
     working: Boolean,
     onAction: (TeamTimeUiAction) -> Unit,
 ) {
+    val stateDesc = stringResource(
+        if (candidate.selected) R.string.cis_teamtime_candidate_selected else R.string.cis_teamtime_candidate_unselected,
+    )
+    val heatColor = when {
+        candidate.personalConflicts -> XPeachTheme.onDangerContainer
+        candidate.unknownLabel != null -> XPeachTheme.onWarnContainer
+        else -> XPeachTheme.onSuccessContainer
+    }
+    val heatBg = when {
+        candidate.personalConflicts -> XPeachTheme.dangerContainer
+        candidate.unknownLabel != null -> XPeachTheme.warnContainer
+        else -> XPeachTheme.successContainer
+    }
+    val shape = RoundedCornerShape(RadiusTokens.Well)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = !working) { onAction(TeamTimeUiAction.CandidateToggled(candidate.key)) }
-            .padding(vertical = 7.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+            .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+            .clip(shape)
+            .background(if (candidate.selected) MaterialTheme.colorScheme.primaryContainer else XPeachTheme.elevatedWellColor)
+            .border(
+                width = if (candidate.selected) BorderTokens.Strong else BorderTokens.Hairline,
+                color = if (candidate.selected) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.outlineVariant,
+                shape = shape,
+            )
+            .semantics(mergeDescendants = true) {
+                selected = candidate.selected
+                stateDescription = stateDesc
+            }
+            .clickable(enabled = !working, role = Role.Checkbox) {
+                onAction(TeamTimeUiAction.CandidateToggled(candidate.key))
+            }
+            .padding(SpacingTokens.WellPadding),
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
     ) {
-        Text((if (candidate.selected) "☑ " else "☐ ") + candidate.timeLabel, fontWeight = FontWeight.Medium)
-        Text(candidate.quorumLabel, style = MaterialTheme.typography.bodySmall)
-        candidate.unknownLabel?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
+        ) {
+            Text(
+                text = (if (candidate.selected) "☑ " else "☐ ") + candidate.timeLabel,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            XPeachStatusBadge(
+                text = stringResource(
+                    if (candidate.personalConflicts) R.string.cis_teamtime_candidate_badge_conflict
+                    else R.string.cis_teamtime_candidate_badge_free,
+                ),
+                containerColor = heatBg,
+                contentColor = heatColor,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(SizeTokens.ProgressTrackThin)
+                .clip(RoundedCornerShape(RadiusTokens.Pill))
+                .background(heatColor),
+        )
+        Text(
+            text = candidate.quorumLabel,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        candidate.unknownLabel?.let { unknown ->
+            Text(
+                text = unknown,
+                style = MaterialTheme.typography.bodySmall,
+                color = XPeachTheme.onWarnContainer,
+            )
         }
         Text(
-            candidate.personalLabel,
+            text = candidate.personalLabel,
             style = MaterialTheme.typography.bodySmall,
             color = if (candidate.personalConflicts) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PollSection(
     state: TeamTimeUiState,
     onAction: (TeamTimeUiAction) -> Unit,
 ) {
-    Card {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("群组投票", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                TextButton(
+    XPeachCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular),
+        ) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
+            ) {
+                XPeachSectionHeader(title = stringResource(R.string.cis_teamtime_section_polls))
+                CampusTextButton(
+                    label = stringResource(R.string.cis_teamtime_action_refresh_polls),
                     enabled = !state.working,
                     onClick = { onAction(TeamTimeUiAction.RefreshPollsClicked) },
-                ) { Text("刷新投票") }
+                )
             }
-            state.pollReadError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            state.pollReadError?.let { readErr ->
+                XPeachFeedbackBanner(message = readErr, tone = XPeachFeedbackTone.DANGER)
+            }
             if (state.polls.isEmpty() && state.poll == null && state.pollReadError == null && !state.working) {
-                Text("暂无投票", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    text = stringResource(R.string.cis_teamtime_polls_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             state.polls.forEach { item ->
-                Column(
-                    Modifier.fillMaxWidth()
-                        .clickable(enabled = !state.working) { onAction(TeamTimeUiAction.PollSelected(item.pollId)) }
-                        .padding(vertical = 6.dp),
+                XPeachWell(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
+                        .clickable(enabled = !state.working, role = Role.Button) {
+                            onAction(TeamTimeUiAction.PollSelected(item.pollId))
+                        },
+                    containerColor = XPeachTheme.elevatedWellColor,
                 ) {
-                    Text(item.title, fontWeight = FontWeight.Medium)
                     Text(
-                        item.statusLabel + if (item.hasConflict) " · 曾检测到冲突" else "",
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(SpacingTokens.Xxs))
+                    Text(
+                        text = item.statusLabel + if (item.hasConflict) stringResource(R.string.cis_teamtime_poll_conflict_suffix) else "",
                         style = MaterialTheme.typography.bodySmall,
+                        color = if (item.hasConflict) XPeachTheme.onWarnContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             if (state.hasMorePolls) {
-                TextButton(
+                CampusTextButton(
+                    label = stringResource(R.string.cis_teamtime_action_more_polls),
                     enabled = !state.working,
                     onClick = { onAction(TeamTimeUiAction.MorePollsClicked) },
-                ) { Text("加载更多投票") }
+                )
             }
         }
     }
     val poll = state.poll ?: return
-    Card(Modifier.testTag("teamtime-poll-detail")) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("投票详情", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(poll.title, fontWeight = FontWeight.Medium)
-            Text(poll.statusLabel + " · " + poll.deadlineLabel, style = MaterialTheme.typography.bodySmall)
-            poll.lastConflictDetectedLabel?.let {
-                NoticeCard(text = "曾检测到时间冲突（" + it + "），请核对成员安排。", error = false)
+    PollDetailCard(poll = poll, working = state.working, onAction = onAction)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PollDetailCard(
+    poll: TeamTimePollUi,
+    working: Boolean,
+    onAction: (TeamTimeUiAction) -> Unit,
+) {
+    XPeachCard(modifier = Modifier.fillMaxWidth().testTag("teamtime-poll-detail")) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular),
+        ) {
+            XPeachSectionHeader(
+                title = stringResource(R.string.cis_teamtime_section_poll_detail),
+                subtitle = poll.statusLabel + " · " + poll.deadlineLabel,
+            )
+            Text(
+                text = poll.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            poll.lastConflictDetectedLabel?.let { detected ->
+                XPeachFeedbackBanner(
+                    message = stringResource(R.string.cis_teamtime_poll_conflict_banner, detected),
+                    tone = XPeachFeedbackTone.WARNING,
+                )
             }
             poll.options.forEach { option ->
-                HorizontalDivider()
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(option.timeLabel + (if (option.confirmed) " · 已确认" else ""), fontWeight = FontWeight.Medium)
-                    Text(option.voteLabel + if (option.mine) " · 我的选择" else "", style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (poll.status == TeamTimePollStatus.OPEN) {
-                            OutlinedButton(
-                                onClick = { onAction(TeamTimeUiAction.VoteClicked(option.optionId)) },
-                                enabled = !state.working,
-                            ) { Text(if (option.mine) "已投此项" else "投此项") }
-                        }
-                        if (poll.status != TeamTimePollStatus.CONFIRMED) {
-                            Button(
-                                onClick = { onAction(TeamTimeUiAction.ConfirmClicked(option.optionId)) },
-                                enabled = !state.working,
-                            ) { Text("确认此时段") }
+                XPeachWell(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = if (option.confirmed) XPeachTheme.successContainer else XPeachTheme.elevatedWellColor,
+                    borderColor = if (option.confirmed) XPeachTheme.onSuccessContainer else MaterialTheme.colorScheme.outlineVariant,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                        Text(
+                            text = option.timeLabel + (if (option.confirmed) stringResource(R.string.cis_teamtime_poll_option_confirmed_suffix) else ""),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = option.voteLabel + if (option.mine) stringResource(R.string.cis_teamtime_poll_option_mine_suffix) else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                        ) {
+                            if (poll.status == TeamTimePollStatus.OPEN) {
+                                CampusOutlinedButton(
+                                    label = stringResource(
+                                        if (option.mine) R.string.cis_teamtime_action_voted else R.string.cis_teamtime_action_vote,
+                                    ),
+                                    onClick = { onAction(TeamTimeUiAction.VoteClicked(option.optionId)) },
+                                    enabled = !working,
+                                )
+                            }
+                            if (poll.status != TeamTimePollStatus.CONFIRMED) {
+                                CampusPrimaryButton(
+                                    label = stringResource(R.string.cis_teamtime_action_confirm_slot),
+                                    onClick = { onAction(TeamTimeUiAction.ConfirmClicked(option.optionId)) },
+                                    enabled = !working,
+                                )
+                            }
                         }
                     }
                 }
             }
-            poll.confirmedEventId?.let {
-                Text("云端事件：" + it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            poll.confirmedEventId?.let { eventId ->
+                Text(
+                    text = stringResource(R.string.cis_teamtime_poll_cloud_event, eventId),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             Text(
-                "确认后只写入你自己的时间流；成员之后调课产生的冲突只提示核对，不会自动改期。",
+                text = stringResource(R.string.cis_teamtime_poll_confirm_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-    }
-}
-
-@Composable
-private fun TeamTimeStateCard(
-    state: TeamTimeUiState,
-    onAction: (TeamTimeUiAction) -> Unit,
-) {
-    val (title, body) = when (state.status) {
-        TeamTimeStatus.ERROR_RETRYABLE -> "暂时无法使用" to (state.errorMessage ?: "校园云或本机时间流暂时不可用，可以重试。")
-        TeamTimeStatus.ERROR_TERMINAL -> "无法使用组队找时间" to (state.errorMessage ?: "响应不符合契约或本地状态不可恢复。")
-        TeamTimeStatus.NEEDS_PERMISSION -> "需要群组成员权限" to (state.errorMessage ?: "云端认为你不是该群 active 成员，或没有投票/忙闲权限。")
-        TeamTimeStatus.NEEDS_LOGIN -> "需要登录校园云" to (state.errorMessage ?: "组队找时间需要 XPEACH 校园云会话；本地课表不会因登录而上传标题。")
-        TeamTimeStatus.OFFLINE -> "当前离线" to (state.errorMessage ?: "忙闲、成员和投票不离线缓存；请恢复网络后重试。")
-        TeamTimeStatus.UNSUPPORTED -> "暂不支持" to (state.errorMessage ?: "当前群组云能力未开启。")
-        else -> "状态未知" to "无法确定当前状态。"
-    }
-    Card {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state.status == TeamTimeStatus.NEEDS_LOGIN) {
-                    Button(onClick = { onAction(TeamTimeUiAction.LoginRequested) }) { Text("去登录") }
-                }
-                if (state.status == TeamTimeStatus.NEEDS_PERMISSION) {
-                    OutlinedButton(onClick = { onAction(TeamTimeUiAction.PermissionRequested) }) { Text("了解权限") }
-                }
-                if (state.status == TeamTimeStatus.ERROR_RETRYABLE || state.status == TeamTimeStatus.OFFLINE) {
-                    OutlinedButton(onClick = { onAction(TeamTimeUiAction.RetryClicked) }) { Text("重试") }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LoadingCard() {
-    Card {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(18.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircularProgressIndicator()
-            Spacer(Modifier.width(14.dp))
-            Text("正在加载群组与时间流…")
-        }
-    }
-}
-
-@Composable
-private fun NoticeCard(text: String, error: Boolean) {
-    Card {
-        Text(
-            text = text,
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.bodyMedium,
-        )
     }
 }
