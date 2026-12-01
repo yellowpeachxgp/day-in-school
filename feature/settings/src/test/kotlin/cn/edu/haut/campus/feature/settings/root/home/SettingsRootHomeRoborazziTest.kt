@@ -15,6 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -136,21 +137,26 @@ class SettingsRootHomeRoborazziTest {
         darkTheme: Boolean,
         fontScale: Float
     ) {
-        composeRule.mainClock.autoAdvance = false
-        composeRule.setContent {
-            CampusPreviewHarness(
-                darkTheme = darkTheme,
-                fontScale = fontScale,
-                reduceMotion = true
-            ) {
-                SyncHistoryDialog(
-                    importAudits = SettingsHomePreviewFixtures.sampleSyncAudits,
-                    onDismiss = {}
-                )
+        RuntimeEnvironment.setFontScale(fontScale)
+        try {
+            composeRule.mainClock.autoAdvance = false
+            composeRule.setContent {
+                CampusPreviewHarness(
+                    darkTheme = darkTheme,
+                    fontScale = fontScale,
+                    reduceMotion = true
+                ) {
+                    SyncHistoryDialog(
+                        importAudits = SettingsHomePreviewFixtures.sampleSyncAudits,
+                        onDismiss = {}
+                    )
+                }
             }
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.onNode(isDialog()).captureRoboImage()
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
         }
-        composeRule.mainClock.advanceTimeByFrame()
-        composeRule.onNode(isDialog()).captureRoboImage()
     }
 
     private fun captureRoot(

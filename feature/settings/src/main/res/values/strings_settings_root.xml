@@ -110,7 +110,7 @@
     <string name="settings_home_service_focus_summary_fmt">今日 %1$d 分钟 · 累计 %2$d 分钟</string>
     <string name="settings_home_service_focus_action">进入计时</string>
 
-    <string name="settings_home_service_library_title">图书馆选座与抢座</string>
+    <string name="settings_home_service_library_title">图书馆选座</string>
     <string name="settings_home_service_library_pending_fmt">当前有 %1$d 项待执行计划 · 含 T−5 复检</string>
     <string name="settings_home_service_library_idle_desc">按学校开放窗口准点抢座、T−5 复检与网页选座</string>
     <string name="settings_home_service_library_badge_fmt">待执行 %1$d</string>
