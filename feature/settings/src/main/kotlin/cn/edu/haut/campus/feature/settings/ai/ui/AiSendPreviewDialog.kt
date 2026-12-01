@@ -102,12 +102,12 @@ fun AiSendPreviewDialog(
     val hostConfiguration = LocalConfiguration.current
     val compactWellPadding = PaddingValues(
         horizontal = SpacingTokens.Lg,
-        vertical = SpacingTokens.Md
+        vertical = SpacingTokens.Sm
     )
 
     XPeachAlertDialog(
         onDismissRequest = { if (!sending) onCancel() },
-        modifier = modifier,
+        modifier = modifier.fillMaxWidth(),
         containerColor = resolveAiDialogSurfaceColor(),
         title = {
             AiDialogScaleScope(hostDensity, hostConfiguration) {
@@ -127,7 +127,7 @@ fun AiSendPreviewDialog(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .semantics { isTraversalGroup = true },
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                 ) {
                     XPeachWell(
                         contentPadding = compactWellPadding,
@@ -160,41 +160,6 @@ fun AiSendPreviewDialog(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Text(
-                                text = stringResource(
-                                    R.string.settings_ai_preview_purpose_line,
-                                    purposeLabel(preview.purpose)
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (preview.attachmentSha256.isNotEmpty()) {
-                                val digestSummary = preview.attachmentSha256.joinToString("、") { it.take(12) }
-                                Text(
-                                    text = stringResource(
-                                        R.string.settings_ai_preview_attachment_digest,
-                                        preview.attachmentSha256.size,
-                                        digestSummary
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
-                            ) {
-                                ProvenanceBadge(
-                                    kind = ProvenanceBadgeKind.ESTIMATED,
-                                    compact = true,
-                                    detailHint = stringResource(R.string.settings_ai_preview_estimated_detail)
-                                )
-                                ProvenanceBadge(
-                                    kind = ProvenanceBadgeKind.UNVERIFIED,
-                                    compact = true,
-                                    detailHint = stringResource(R.string.settings_ai_provenance_byok_detail)
-                                )
-                            }
                         }
                     }
 
@@ -241,8 +206,6 @@ fun AiSendPreviewDialog(
                         }
                     }
 
-                    XPeachInsetDivider(verticalPadding = SpacingTokens.Xxs)
-
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -265,12 +228,55 @@ fun AiSendPreviewDialog(
                         }
                     }
 
-                    Text(
-                        text = stringResource(R.string.settings_ai_preview_one_time_notice),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.semantics { traversalIndex = 3f }
-                    )
+                    XPeachInsetDivider(verticalPadding = SpacingTokens.Xxs)
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { traversalIndex = 3f },
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.settings_ai_preview_purpose_line,
+                                purposeLabel(preview.purpose)
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (preview.attachmentSha256.isNotEmpty()) {
+                            val digestSummary = preview.attachmentSha256.joinToString("、") { it.take(12) }
+                            Text(
+                                text = stringResource(
+                                    R.string.settings_ai_preview_attachment_digest,
+                                    preview.attachmentSha256.size,
+                                    digestSummary
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                        ) {
+                            ProvenanceBadge(
+                                kind = ProvenanceBadgeKind.ESTIMATED,
+                                compact = true,
+                                detailHint = stringResource(R.string.settings_ai_preview_estimated_detail)
+                            )
+                            ProvenanceBadge(
+                                kind = ProvenanceBadgeKind.UNVERIFIED,
+                                compact = true,
+                                detailHint = stringResource(R.string.settings_ai_provenance_byok_detail)
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.settings_ai_preview_one_time_notice),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         },

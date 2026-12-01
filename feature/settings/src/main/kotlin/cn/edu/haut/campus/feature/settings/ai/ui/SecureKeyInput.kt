@@ -183,7 +183,7 @@ fun SecureKeyInputField(
         value = fieldValue,
         onValueChange = { incoming ->
             val maskLength = holder.length
-            val newText = incoming.text
+            val newText = incoming.text.replace("\n", "").replace("\r", "")
             when {
                 newText.length > maskLength -> {
                     // 末尾追加：占位符之外的尾部即新片段（粘贴或逐键输入都走这里）。
@@ -248,7 +248,7 @@ fun SecureKeyInputField(
                 }
             }
         },
-        singleLine = true,
+        maxLines = 2,
         shape = RoundedCornerShape(RadiusTokens.Control),
         visualTransformation = if (hideLengthMask) {
             FixedBulletMaskTransformation

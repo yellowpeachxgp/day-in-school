@@ -649,6 +649,7 @@ private fun AiConfigurationDialog(state: AiServiceUiState, actions: AiServiceUiA
 
     XPeachAlertDialog(
         onDismissRequest = actions::closeEditor,
+        modifier = Modifier.fillMaxWidth(),
         containerColor = resolveAiDialogSurfaceColor(),
         title = {
             AiDialogScaleScope(hostDensity, hostConfiguration) {
@@ -676,10 +677,10 @@ private fun AiConfigurationDialog(state: AiServiceUiState, actions: AiServiceUiA
                     )
                     OutlinedTextField(
                         value = baseUrl,
-                        onValueChange = { baseUrl = it },
+                        onValueChange = { baseUrl = it.replace("\n", "").replace("\r", "") },
                         label = { Text(stringResource(R.string.settings_ai_editor_baseurl_label)) },
                         isError = urlValidationError != null,
-                        singleLine = true,
+                        maxLines = 3,
                         shape = RoundedCornerShape(RadiusTokens.Control),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         modifier = Modifier
@@ -731,9 +732,9 @@ private fun AiConfigurationDialog(state: AiServiceUiState, actions: AiServiceUiA
                     }
                     OutlinedTextField(
                         value = model,
-                        onValueChange = { model = it },
+                        onValueChange = { model = it.replace("\n", "").replace("\r", "") },
                         label = { Text(stringResource(R.string.settings_ai_editor_model_label)) },
-                        singleLine = true,
+                        maxLines = 2,
                         shape = RoundedCornerShape(RadiusTokens.Control),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -804,6 +805,7 @@ private fun AiClearConfirmationDialog(actions: AiServiceUiAction) {
 
     XPeachAlertDialog(
         onDismissRequest = actions::closeClearConfirmation,
+        modifier = Modifier.fillMaxWidth(),
         containerColor = resolveAiDialogSurfaceColor(),
         title = {
             AiDialogScaleScope(hostDensity, hostConfiguration) {
