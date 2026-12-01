@@ -118,11 +118,13 @@ class DesignSystemRoborazziTest {
     // --- 3. 状态矩阵 B（Stale / Error / NeedsPermission） ---
 
     @Test
+    @Config(sdk = [36], qualifiers = TALL_STANDARD_QUALIFIERS)
     fun stateMatrixGroupB_light() = captureShowcase(darkTheme = false, fontScale = 1f) {
         StateMatrixGroupBShowcase()
     }
 
     @Test
+    @Config(sdk = [36], qualifiers = TALL_STANDARD_QUALIFIERS)
     fun stateMatrixGroupB_dark() = captureShowcase(darkTheme = true, fontScale = 1f) {
         StateMatrixGroupBShowcase()
     }
@@ -232,6 +234,7 @@ class DesignSystemRoborazziTest {
     }
 
     private companion object {
+        const val TALL_STANDARD_QUALIFIERS = "w393dp-h1000dp-440dpi"
         const val FONT_200_QUALIFIERS = "w393dp-h1600dp-440dpi"
     }
 }
