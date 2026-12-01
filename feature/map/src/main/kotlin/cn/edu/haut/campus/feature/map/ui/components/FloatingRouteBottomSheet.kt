@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -27,6 +28,9 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -436,29 +440,81 @@ internal fun FloatingRouteBottomSheet(
                     )
                 }
             } else {
+                val buttonShape = RoundedCornerShape(
+                    if (XPeachTheme.isLiquidGlass) RadiusTokens.Pill else RadiusTokens.Control
+                )
+                val compactPadding = PaddingValues(
+                    horizontal = SpacingTokens.Sm,
+                    vertical = SpacingTokens.ButtonVertical
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CampusPrimaryButton(
-                        label = routeToggleLabel,
-                        leadingIcon = Icons.Default.Navigation,
+                    Button(
                         onClick = onToggleInAppNavigation,
-                        modifier = Modifier.weight(1f)
-                    )
-                    CampusTonalButton(
-                        label = secondaryLabel,
-                        leadingIcon = secondaryIcon,
+                        shape = buttonShape,
+                        contentPadding = compactPadding,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = TouchTargetTokens.ActionButtonMinHeight)
+                    ) {
+                        Text(
+                            text = routeToggleLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    FilledTonalButton(
                         onClick = secondaryClick,
-                        modifier = Modifier.weight(1f)
-                    )
-                    CampusTonalButton(
-                        label = externalLabel,
-                        leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                        shape = buttonShape,
+                        contentPadding = compactPadding,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = TouchTargetTokens.ActionButtonMinHeight)
+                    ) {
+                        Text(
+                            text = secondaryLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    FilledTonalButton(
                         onClick = onOpenExternalMap,
-                        modifier = Modifier.weight(1f)
-                    )
+                        shape = buttonShape,
+                        contentPadding = compactPadding,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = TouchTargetTokens.ActionButtonMinHeight)
+                    ) {
+                        Text(
+                            text = externalLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

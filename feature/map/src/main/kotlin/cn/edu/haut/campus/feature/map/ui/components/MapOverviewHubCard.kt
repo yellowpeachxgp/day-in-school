@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -82,6 +83,7 @@ internal fun MapOverviewHubScreen(
     val activeSchool = state.activeSchool
     val detectedCampus = state.detectedCampus
     val isLianhuajieActive = state.isLianhuajieActive
+    val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
 
     Column(
         modifier = Modifier
@@ -92,9 +94,9 @@ internal fun MapOverviewHubScreen(
         XPeachTopBar(
             title = stringResource(R.string.cis_map_overview_title),
             subtitle = "${activeSchool.displayName} · ${detectedCampus.campusName}",
-            badgeText = detectedCampus.source.label,
+            badgeText = if (isLargeFont) null else detectedCampus.source.label,
             actions = {
-                if (isLianhuajieActive) {
+                if (isLianhuajieActive && !isLargeFont) {
                     XPeachFilterPill(
                         label = stringResource(R.string.cis_map_action_web_map),
                         selected = false,

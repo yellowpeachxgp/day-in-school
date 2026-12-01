@@ -400,7 +400,7 @@ internal object MapPreviewFixtures {
         "stale" to CampusViewState.Stale(
             title = "地图数据包缓存较旧",
             description = "当前展示离线缓存的校园楼宇坐标，建议联网检查更新。",
-            lastUpdatedText = "上次更新 2026-01-15",
+            lastUpdatedText = "2026-01-15",
             primaryAction = CampusStateAction("立即刷新", onClick = {})
         ),
         "error_retryable" to CampusViewState.Error(
