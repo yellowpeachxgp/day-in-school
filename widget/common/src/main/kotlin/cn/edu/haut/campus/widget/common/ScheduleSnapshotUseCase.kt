@@ -286,7 +286,7 @@ object WidgetRefreshCoordinator {
             views.setTextViewTextSize(
                 R.id.tv_widget_switching_message,
                 TypedValue.COMPLEX_UNIT_SP,
-                WidgetDisplayStyle.cappedLargeFontSp(context, baseSp = 15f, maxRenderedDp = 24f)
+                WidgetDisplayStyle.cappedLargeFontSp(context, baseSp = 15f, maxRenderedDp = 21f)
             )
         }
         val launchIntent = createMainActivityLaunchIntent(context)

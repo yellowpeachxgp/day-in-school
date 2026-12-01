@@ -113,6 +113,7 @@ class WidgetThemeAndScaleRoborazziTest {
         val root = host.renderToday()
         WidgetTestHost.assertVisibleWithoutVerticalClipping(root, TodayR.id.tv_focus_title)
         WidgetTestHost.assertVisibleWithoutVerticalClipping(root, TodayR.id.tv_focus_meta)
+        WidgetTestHost.assertMinTouchTarget(root.findViewById(TodayR.id.tv_focus_meta))
         root.captureWidget()
     }
 
@@ -125,6 +126,7 @@ class WidgetThemeAndScaleRoborazziTest {
         WidgetTestHost.assertVisibleWithoutVerticalClipping(root, TodayR.id.tv_focus_status)
         WidgetTestHost.assertVisibleWithoutVerticalClipping(root, TodayR.id.tv_focus_title)
         WidgetTestHost.assertVisibleWithoutVerticalClipping(root, TodayR.id.tv_focus_meta)
+        WidgetTestHost.assertMinTouchTarget(root.findViewById(TodayR.id.tv_focus_meta))
         root.captureWidget()
     }
 
