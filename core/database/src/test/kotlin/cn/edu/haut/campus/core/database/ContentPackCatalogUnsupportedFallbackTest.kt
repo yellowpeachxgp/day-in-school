@@ -264,7 +264,7 @@ class ContentPackCatalogUnsupportedFallbackTest {
                  "signature":{"algorithm":"Ed25519","scheme":"$DIS_DATAPACK_SIGNATURE_SCHEME","public_key_fingerprint":"$fingerprint",
                               "value":"$value","signed_payload_sha256":"$payloadDigest"},
                  "verification_level":"UNVERIFIED","verified_at":"2026-03-01","review_by":"2026-04-01",
-                 "sources":[{"url":"https://example.invalid/campus","title":"合成来源","retrievedAt":"2026-03-01"}],
+                 "sources":[{"url":"https://example.invalid/campus","title":"合成来源","retrieved_at":"2026-03-01"}],
                  "maintainers":["fixture:publisher"],"download_path":"$path/download","min_host_api":null,"min_app_version_code":null}
             """.trimIndent()
         }
