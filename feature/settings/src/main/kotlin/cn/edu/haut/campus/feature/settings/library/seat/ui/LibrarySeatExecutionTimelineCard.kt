@@ -90,8 +90,7 @@ internal fun LibrarySeatConfirmAndPermissionsCard(
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Text(
                     text = if (permissionSnapshot.allReady) {
@@ -397,8 +396,7 @@ private fun LibrarySeatScheduledPlanItem(
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-            itemVerticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
         ) {
             Text(
                 text = "${plan.targetLocalDate} ${plan.targetLocalTime} · $cleanAreaName$repeatBadge",

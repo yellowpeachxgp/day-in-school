@@ -80,8 +80,7 @@ internal fun LibrarySeatRegionPickerCard(
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Text(
                     text = "2. 选择自习室",
@@ -245,8 +244,7 @@ internal fun LibrarySeatRegionPickerCard(
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs),
-                                    itemVerticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                                 ) {
                                     Text(
                                         text = if (isSelected) "✓ $cleanRegionName" else cleanRegionName,
@@ -311,8 +309,7 @@ internal fun LibrarySeatNumberPickerCard(
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Column {
                     Text(
@@ -352,8 +349,7 @@ internal fun LibrarySeatNumberPickerCard(
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                    itemVerticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                 ) {
                     Text(
                         text = "已选座位（点击取消）：",

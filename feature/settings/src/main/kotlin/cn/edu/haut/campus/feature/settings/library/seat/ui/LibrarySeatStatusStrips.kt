@@ -57,8 +57,7 @@ internal fun LibrarySeatSessionStatusBar(
             .border(BorderTokens.Hairline, MaterialTheme.colorScheme.outlineVariant)
             .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Xs),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-        itemVerticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
     ) {
         when (sessionState) {
             is LibrarySeatSessionState.Refreshing -> {
@@ -85,8 +84,7 @@ internal fun LibrarySeatSessionStatusBar(
                 }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                    itemVerticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                 ) {
                     XPeachStatusDotText(text = "已登录", dotColor = XPeachTheme.readablePrimary)
                     Text(
@@ -161,13 +159,11 @@ internal fun LibrarySeatOverviewStrip(
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                    itemVerticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                 ) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                        itemVerticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                     ) {
                         val badgeColor = when (activeBooking.status) {
                             LibrarySeatBookingStatus.FULFILLED -> MaterialTheme.colorScheme.tertiaryContainer
@@ -240,8 +236,7 @@ internal fun LibrarySeatOverviewStrip(
                     .fillMaxWidth()
                     .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Xs),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Text(
                     text = if (isRefreshingOverview) "正在同步预约状态…" else "当前无预约",
@@ -300,8 +295,7 @@ internal fun LibrarySeatWorkbenchIntroCards(
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
                     Text(

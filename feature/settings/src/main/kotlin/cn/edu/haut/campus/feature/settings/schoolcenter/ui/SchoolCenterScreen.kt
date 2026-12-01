@@ -294,8 +294,7 @@ internal fun SchoolCenterScreenContent(
                                     FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                                        itemVerticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                                     ) {
                                         Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
                                             Text(
@@ -344,8 +343,7 @@ internal fun SchoolCenterScreenContent(
                                     FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                                        itemVerticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                                     ) {
                                         Text(
                                             text = "当前目录收录 ${directory.schools.size} 所学校",
@@ -424,8 +422,7 @@ internal fun SchoolCenterScreenContent(
                                     FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                                        itemVerticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                                     ) {
                                         Text(
                                             text = match.school.displayName,

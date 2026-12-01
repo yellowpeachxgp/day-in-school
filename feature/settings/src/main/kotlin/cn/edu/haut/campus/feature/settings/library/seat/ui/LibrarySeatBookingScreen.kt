@@ -7,7 +7,7 @@
 package cn.edu.haut.campus.feature.settings.library.seat.ui
 
 import android.content.Intent
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -62,6 +62,7 @@ import cn.edu.haut.campus.core.designsystem.components.XPeachSegmentedTabs
 import cn.edu.haut.campus.core.designsystem.components.XPeachTopBar
 import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedVisibility
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.feature.settings.R
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatPlanScope
@@ -90,7 +91,6 @@ internal fun LibrarySeatBookingScreenContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
-    val reducedMotion = XPeachTheme.reducedMotion
 
     var selectedBookingViewMode by remember(initialViewMode) {
         mutableIntStateOf(initialViewMode.coerceIn(0, 1))
@@ -378,12 +378,12 @@ internal fun LibrarySeatBookingScreenContent(
                 }
 
                 if (planScope != null || actionFeedbackBanner != null) {
-                    AnimatedVisibility(
+                    ReducedAnimatedVisibility(
                         visible = actionFeedbackBanner != null,
-                        enter = expandVertically(MotionTokens.tweenOrSnap(MotionTokens.TrackMs, reducedMotion)) +
-                            fadeIn(MotionTokens.tweenOrSnap(MotionTokens.ToggleMs, reducedMotion)),
-                        exit = shrinkVertically(MotionTokens.tweenOrSnap(MotionTokens.ToggleMs, reducedMotion)) +
-                            fadeOut(MotionTokens.tweenOrSnap(MotionTokens.FastMs, reducedMotion))
+                        enter = expandVertically(tween(MotionTokens.TrackMs)) +
+                            fadeIn(tween(MotionTokens.ToggleMs)),
+                        exit = shrinkVertically(tween(MotionTokens.ToggleMs)) +
+                            fadeOut(tween(MotionTokens.FastMs))
                     ) {
                         actionFeedbackBanner?.let { (ok, msg) ->
                             FlowRow(
@@ -398,8 +398,7 @@ internal fun LibrarySeatBookingScreenContent(
                                         vertical = SpacingTokens.Sm
                                     ),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                                itemVerticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                             ) {
                                 Text(
                                     text = msg,

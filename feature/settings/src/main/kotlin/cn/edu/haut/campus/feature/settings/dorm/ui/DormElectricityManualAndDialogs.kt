@@ -64,14 +64,12 @@ internal fun DormElectricityManualMetersSection(
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-            itemVerticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                    itemVerticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                 ) {
                     Text(
                         text = "手工水电表计",
@@ -127,8 +125,7 @@ internal fun DormElectricityManualMetersSection(
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                        itemVerticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
                             Text(
@@ -166,8 +163,7 @@ internal fun DormElectricityManualMetersSection(
                     if (latest != null) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                            itemVerticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                         ) {
                             Text(
                                 text = "最新剩余：${"%.2f".format(latest.value)} ${meter.unit}",
@@ -192,8 +188,7 @@ internal fun DormElectricityManualMetersSection(
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                        itemVerticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                     ) {
                         CampusOutlinedButton(
                             label = "记录新读数",

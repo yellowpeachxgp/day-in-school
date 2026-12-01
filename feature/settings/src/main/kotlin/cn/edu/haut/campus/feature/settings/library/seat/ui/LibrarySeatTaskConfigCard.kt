@@ -2,7 +2,7 @@ package cn.edu.haut.campus.feature.settings.library.seat.ui
 
 import android.app.DatePickerDialog
 import android.content.Context
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +31,7 @@ import cn.edu.haut.campus.core.designsystem.components.XPeachCard
 import cn.edu.haut.campus.core.designsystem.components.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedVisibility
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.feature.settings.R
 import java.time.Clock
@@ -104,7 +106,6 @@ internal fun LibrarySeatTaskConfigCard(
     clock: Clock = Clock.system(schoolWindow.zoneId),
     modifier: Modifier = Modifier
 ) {
-    val reducedMotion = XPeachTheme.reducedMotion
     val useTomorrow = dateSelection == "TOMORROW"
     val windowStartText = remember(schoolWindow) { schoolWindow.startsAt.format(SEAT_WINDOW_HM_FMT) }
     val windowEndText = remember(schoolWindow) { schoolWindow.endsBefore.format(SEAT_WINDOW_HM_FMT) }
@@ -215,12 +216,12 @@ internal fun LibrarySeatTaskConfigCard(
                 )
             }
 
-            AnimatedVisibility(
+            ReducedAnimatedVisibility(
                 visible = showMoreTimeSlots,
-                enter = expandVertically(MotionTokens.tweenOrSnap(MotionTokens.TrackMs, reducedMotion)) +
-                    fadeIn(MotionTokens.tweenOrSnap(MotionTokens.ToggleMs, reducedMotion)),
-                exit = shrinkVertically(MotionTokens.tweenOrSnap(MotionTokens.ToggleMs, reducedMotion)) +
-                    fadeOut(MotionTokens.tweenOrSnap(MotionTokens.FastMs, reducedMotion))
+                enter = expandVertically(tween(MotionTokens.TrackMs)) +
+                    fadeIn(tween(MotionTokens.ToggleMs)),
+                exit = shrinkVertically(tween(MotionTokens.ToggleMs)) +
+                    fadeOut(tween(MotionTokens.FastMs))
             ) {
                 Column(
                     modifier = Modifier

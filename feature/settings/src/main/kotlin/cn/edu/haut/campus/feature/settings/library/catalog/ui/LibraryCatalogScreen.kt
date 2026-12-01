@@ -15,9 +15,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -87,6 +87,7 @@ import cn.edu.haut.campus.core.designsystem.components.XPeachTopBar
 import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedContent
 import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
@@ -107,7 +108,6 @@ internal fun LibraryCatalogScreenContent(
     onAction: (LibraryCatalogUiAction) -> Unit = {}
 ) {
     val focusManager = LocalFocusManager.current
-    val reducedMotion = XPeachTheme.reducedMotion
     val stackSearchRow = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
@@ -249,27 +249,22 @@ internal fun LibraryCatalogScreenContent(
                     else -> 0
                 }
 
-                AnimatedContent(
+                ReducedAnimatedContent(
                     targetState = catalogViewStage,
                     transitionSpec = {
-                        if (reducedMotion) {
-                            fadeIn(MotionTokens.tweenOrSnap(MotionTokens.InstantMs, true)) togetherWith
-                                fadeOut(MotionTokens.tweenOrSnap(MotionTokens.InstantMs, true))
+                        val direction = if (targetState >= initialState) {
+                            AnimatedContentTransitionScope.SlideDirection.Start
                         } else {
-                            val direction = if (targetState >= initialState) {
-                                AnimatedContentTransitionScope.SlideDirection.Start
-                            } else {
-                                AnimatedContentTransitionScope.SlideDirection.End
-                            }
-                            (slideIntoContainer(
-                                towards = direction,
-                                animationSpec = MotionTokens.tweenOrSnap(MotionTokens.MediumMs, false, FastOutSlowInEasing)
-                            ) { it / 8 } + fadeIn(MotionTokens.tweenOrSnap(MotionTokens.ToggleMs, false))) togetherWith
-                                (slideOutOfContainer(
-                                    towards = direction,
-                                    animationSpec = MotionTokens.tweenOrSnap(MotionTokens.ToggleMs, false, FastOutSlowInEasing)
-                                ) { it / 10 } + fadeOut(MotionTokens.tweenOrSnap(MotionTokens.FastMs, false)))
+                            AnimatedContentTransitionScope.SlideDirection.End
                         }
+                        (slideIntoContainer(
+                            towards = direction,
+                            animationSpec = tween(MotionTokens.MediumMs, easing = FastOutSlowInEasing)
+                        ) { it / 8 } + fadeIn(tween(MotionTokens.ToggleMs))) togetherWith
+                            (slideOutOfContainer(
+                                towards = direction,
+                                animationSpec = tween(MotionTokens.ToggleMs, easing = FastOutSlowInEasing)
+                            ) { it / 10 } + fadeOut(tween(MotionTokens.FastMs)))
                     },
                     label = "libraryCatalogStageTransition",
                     modifier = Modifier
@@ -426,8 +421,7 @@ internal fun LibraryCatalogScreenContent(
                                         FlowRow(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                                            itemVerticalAlignment = Alignment.CenterVertically
+                                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                                         ) {
                                             Text(
                                                 text = stringResource(
@@ -474,8 +468,7 @@ internal fun LibraryCatalogScreenContent(
                                             FlowRow(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                                                itemVerticalAlignment = Alignment.CenterVertically
+                                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                                             ) {
                                                 Text(
                                                     text = stringResource(R.string.settings_libtools_catalog_hot_title),

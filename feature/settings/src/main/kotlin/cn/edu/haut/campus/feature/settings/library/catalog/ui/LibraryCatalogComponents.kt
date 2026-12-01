@@ -156,13 +156,11 @@ internal fun CatalogBookDetailView(
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
             ) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                    itemVerticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                 ) {
                     Text(
                         text = stringResource(R.string.settings_libtools_catalog_detail_header),
@@ -212,8 +210,7 @@ internal fun CatalogBookDetailView(
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                        itemVerticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                     ) {
                         val total = if (detail.totalHoldingsCount > 0) detail.totalHoldingsCount else fallbackTotalCount
                         val avail = if (detail.totalHoldingsCount > 0) detail.availableHoldingsCount else fallbackAvailableCount
@@ -276,8 +273,7 @@ internal fun CatalogBookDetailView(
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                            itemVerticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                         ) {
                             Text(
                                 text = h.location,

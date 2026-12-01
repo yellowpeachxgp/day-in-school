@@ -269,8 +269,7 @@ internal fun EmptyClassroomScreenContent(
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                            itemVerticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                         ) {
                             Text(
                                 text = stringResource(R.string.settings_libtools_classroom_source_header),
@@ -301,8 +300,7 @@ internal fun EmptyClassroomScreenContent(
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                            itemVerticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                         ) {
                             Text(
                                 text = "选择校区、周次、星期与节次",
@@ -393,8 +391,7 @@ internal fun EmptyClassroomScreenContent(
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                            itemVerticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                         ) {
                             Text(
                                 text = CampusStudyRoomCatalog.studySlotStatusLabel(
@@ -462,8 +459,7 @@ internal fun EmptyClassroomScreenContent(
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                                itemVerticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                             ) {
                                 Text(
                                     text = buildingName,
@@ -473,8 +469,7 @@ internal fun EmptyClassroomScreenContent(
                                 )
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                                    itemVerticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                                 ) {
                                     XPeachStatusDotText(
                                         text = if (hasScheduleBasis) {

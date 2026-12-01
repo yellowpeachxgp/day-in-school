@@ -271,8 +271,7 @@ internal fun DormElectricityScreenContent(
                                     FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                                        itemVerticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                                     ) {
                                         Text(
                                             text = "系统通知权限未开启",
@@ -351,8 +350,7 @@ internal fun DormElectricityScreenContent(
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                                itemVerticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                             ) {
                                 Text(
                                     text = if (!prefs.lastUtilityDailyNotifyDate.isNullOrBlank()) {
@@ -517,8 +515,7 @@ private fun OnlineUtilityAccountCard(
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Text(
                     text = "寝室电费在线查询",
@@ -542,8 +539,7 @@ private fun OnlineUtilityAccountCard(
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                    itemVerticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                 ) {
                     Text(
                         text = "当前绑定学号：${activeAcc.maskedAccount}",
@@ -609,8 +605,7 @@ private fun OnlineUtilityRoomCard(
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
                     Text(
@@ -692,8 +687,7 @@ private fun OnlineUtilityRoomCard(
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                            itemVerticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                         ) {
                             Text(
                                 text = "${dev.name} (${dev.category.displayLabel})",
@@ -702,8 +696,7 @@ private fun OnlineUtilityRoomCard(
                             )
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                                itemVerticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                             ) {
                                 if (isLowElectric) {
                                     XPeachStatusBadge(
@@ -808,8 +801,7 @@ private fun OnlineUtilityRoomCard(
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                                    itemVerticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                                 ) {
                                     ProvenanceBadge(
                                         kind = ProvenanceBadgeKind.ESTIMATED,

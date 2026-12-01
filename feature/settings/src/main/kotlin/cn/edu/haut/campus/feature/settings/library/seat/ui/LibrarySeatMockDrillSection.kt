@@ -78,8 +78,7 @@ internal fun LibrarySeatMockDrillSection(
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
             ) {
                 Text(
                     text = stringResource(R.string.settings_libtools_seat_drill_title),
