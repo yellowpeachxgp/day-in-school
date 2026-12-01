@@ -68,6 +68,11 @@ class ComposeSemanticsHarness private constructor(
 
     fun hasText(fragment: String): Boolean = allTexts().any { it.contains(fragment) }
 
+    fun hasTestTag(tag: String): Boolean = nodes().any { node ->
+        node.config.contains(SemanticsProperties.TestTag) &&
+            node.config[SemanticsProperties.TestTag] == tag
+    }
+
     fun awaitText(fragment: String, timeoutMs: Long = 3_000L): Boolean {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
         while (System.nanoTime() < deadline) {
@@ -77,10 +82,38 @@ class ComposeSemanticsHarness private constructor(
         return hasText(fragment)
     }
 
+    fun awaitTestTag(tag: String, timeoutMs: Long = 10_000L): Boolean {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        while (System.nanoTime() < deadline) {
+            if (hasTestTag(tag)) return true
+            Thread.sleep(25L)
+        }
+        return hasTestTag(tag)
+    }
+
     fun requireText(fragment: String, timeoutMs: Long = 3_000L) {
         if (!awaitText(fragment, timeoutMs)) {
             throw AssertionError("未在 Compose 语义树中找到文本「" + fragment + "」。当前文本：\n" + dumpText())
         }
+    }
+
+    fun requireTestTag(tag: String, timeoutMs: Long = 10_000L) {
+        if (!awaitTestTag(tag, timeoutMs)) {
+            throw AssertionError("未在 Compose 语义树中找到 testTag「" + tag + "」。当前文本：\n" + dumpText())
+        }
+    }
+
+    fun clickTestTag(tag: String): Boolean {
+        val node = nodes().firstOrNull { candidate ->
+            candidate.config.contains(SemanticsProperties.TestTag) &&
+                candidate.config[SemanticsProperties.TestTag] == tag &&
+                candidate.config.contains(SemanticsActions.OnClick) &&
+                candidate.config[SemanticsActions.OnClick].action != null
+        } ?: throw AssertionError("未找到可点击 testTag「$tag」。当前文本：\n" + dumpText())
+        val handled = node.config[SemanticsActions.OnClick].action!!.invoke()
+        check(handled) { "未执行 testTag「$tag」的点击" }
+        pump()
+        return handled
     }
 
     fun requireNoText(fragment: String) {

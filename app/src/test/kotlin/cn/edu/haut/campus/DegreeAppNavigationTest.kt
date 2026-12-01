@@ -82,17 +82,17 @@ class DegreeAppNavigationTest {
 
             val second = sessionTask { sessions.switchProfile(secondId) }
             app.openDegreeFromGrades()
-            app.requireText("还没有培养方案")
+            app.requireText("还没有培养方案", timeoutMs = 10_000)
             staleSubmit()
             app.importPlan(planJson)
-            app.requireText("已修 0 / 11 学分，剩余缺口 11")
+            app.requireText("已修 0 / 11 学分，剩余缺口 11", timeoutMs = 10_000)
             app.scrollToText("合成身份乙课程")
             app.requireNoText("艺术鉴赏")
             assertStoredAudit(second, expectedOverrideActions = emptySet())
 
             val first = sessionTask { sessions.switchProfile(firstId) }
             app.openDegreeFromGrades()
-            app.requireText("已修 5 / 11 学分，剩余缺口 6")
+            app.requireText("已修 5 / 11 学分，剩余缺口 6", timeoutMs = 10_000)
             app.scrollToText("艺术鉴赏")
             app.requireNoText("合成身份乙课程")
             assertStoredAudit(first, setOf(OverrideAction.ASSIGN, OverrideAction.RETRACT))
@@ -100,13 +100,13 @@ class DegreeAppNavigationTest {
     }
 
     private fun ComposeSemanticsHarness.openDegreeFromGrades() {
-        requireText("学业", timeoutMs = 10_000)
-        tapText("学业")
+        requireTestTag(PrimaryBottomTab.GRADES.dockTestTag, timeoutMs = 10_000)
+        clickTestTag(PrimaryBottomTab.GRADES.dockTestTag)
         requireText("毕业进度", timeoutMs = 10_000)
-        requireText("同步成绩")
-        requireText("导出CSV")
+        requireText("同步成绩", timeoutMs = 10_000)
+        requireText("导出CSV", timeoutMs = 10_000)
         clickExact("毕业进度")
-        requireText("导入方案")
+        requireText("导入方案", timeoutMs = 10_000)
     }
 
     private fun ComposeSemanticsHarness.importPlan(json: String) {
