@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 设置根壳 TopBar 与反馈横幅 -->
+    <string name="settings_home_tab_title_profile">我的</string>
+    <string name="settings_home_tab_title_settings">设置</string>
+    <string name="settings_home_settings_subtitle">通用设置与偏好</string>
+    <string name="settings_home_profile_subtitle_fmt">%1$s · %2$s</string>
+    <string name="settings_home_version_badge_fmt">v%1$s</string>
+    <string name="settings_home_week_badge_fmt">第 %1$d 周</string>
+    <string name="settings_home_cd_back">返回</string>
+    <string name="settings_home_cd_sync_history">同步记录</string>
+    <string name="settings_home_cd_academic_sync">教务同步</string>
+    <string name="settings_home_cd_open_settings">设置</string>
+    <string name="settings_home_feedback_ack">知道了</string>
+
+    <!-- 统一状态矩阵（SettingsHomeUiState.matrix） -->
+    <string name="settings_home_state_loading_title">正在加载我的主页</string>
+    <string name="settings_home_state_loading_desc">正在读取本机学籍档案、学期进度与校园服务状态</string>
+    <string name="settings_home_state_empty_title">尚未同步校园学籍数据</string>
+    <string name="settings_home_state_empty_desc">同步教务课表与成绩后，这里将展示本周课时、考试安排与校园服务快捷入口</string>
+    <string name="settings_home_state_partial_title">部分校园服务数据暂未完整</string>
+    <string name="settings_home_state_partial_desc">以下展示本机已缓存的学籍与服务入口，可随时重新同步补齐</string>
+    <string name="settings_home_state_stale_title">学籍与课表快照待更新</string>
+    <string name="settings_home_state_stale_desc">当前展示本机上次同步的缓存数据，建议刷新核对最新变更</string>
+    <string name="settings_home_state_error_title">同步主页数据失败</string>
+    <string name="settings_home_state_error_retryable_desc">网络连接暂时异常，本地已保存数据未受影响，可稍后重试</string>
+    <string name="settings_home_state_error_terminal_desc">当前账号配置存在异常，请前往学校中心核对后再试</string>
+    <string name="settings_home_state_needs_permission_title">需要授予校园服务权限</string>
+    <string name="settings_home_state_needs_permission_desc">授予必要权限后可在主页展示完整提醒与状态摘要</string>
+    <string name="settings_home_state_needs_permission_summary">仅在当前本机账号范围内使用，不上传敏感凭据</string>
+    <string name="settings_home_state_needs_login_title">请先登录或导入校园账号</string>
+    <string name="settings_home_state_needs_login_desc">本应用仅以只读方式接入你本人的校园账号，凭据默认加密保存在本机当前档案</string>
+    <string name="settings_home_state_offline_title">当前处于离线模式</string>
+    <string name="settings_home_state_offline_desc">无法连接校园网络，可继续使用本机离线课表、档案与本地工具</string>
+    <string name="settings_home_state_unsupported_title">当前学校暂未开放完整主页能力</string>
+    <string name="settings_home_state_unsupported_desc">可继续使用通用离线课表与导入工具，或前往学校中心切换学校</string>
+    <string name="settings_home_action_sync_now">立即同步</string>
+    <string name="settings_home_action_refresh_now">立即刷新</string>
+    <string name="settings_home_action_retry_sync">重试同步</string>
+    <string name="settings_home_action_go_login">去登录 / 导入</string>
+    <string name="settings_home_action_switch_school">切换学校</string>
+    <string name="settings_home_action_open_school_center">打开学校中心</string>
+
+    <!-- 数字学籍头部与档案指标卡 -->
+    <string name="settings_home_unset_name">未设置姓名</string>
+    <string name="settings_home_unbound_school_id">未绑定学号</string>
+    <string name="settings_home_enrollment_year_fmt"> · %1$d级</string>
+    <string name="settings_home_status_bound">已绑定</string>
+    <string name="settings_home_status_unsynced">未同步</string>
+    <string name="settings_home_school_switch_fmt">%1$s ›</string>
+    <string name="settings_home_school_switch_cd_fmt">切换学校，当前为 %1$s</string>
+    <string name="settings_home_id_major_fmt">%1$s · %2$s</string>
+    <string name="settings_home_last_sync_fmt">上次同步：%1$s</string>
+    <string name="settings_home_edit_profile">编辑资料</string>
+    <string name="settings_home_sync_academic">同步教务</string>
+    <string name="settings_home_academic_overview_title">学业总览</string>
+    <string name="settings_home_metric_week_classes">本周课时</string>
+    <string name="settings_home_metric_week_classes_val_fmt">%1$d节</string>
+    <string name="settings_home_metric_exams">考试安排</string>
+    <string name="settings_home_metric_exams_val_fmt">%1$d场</string>
+    <string name="settings_home_metric_credits">已获学分</string>
+    <string name="settings_home_metric_gpa">平均绩点</string>
+    <string name="settings_home_metric_masked_credits">**.*</string>
+    <string name="settings_home_metric_masked_gpa">*.**</string>
+    <string name="settings_home_metric_masked_short">**</string>
+    <string name="settings_home_metric_placeholder">--</string>
+    <string name="settings_home_metric_a11y_fmt">%1$s：%2$s</string>
+    <string name="settings_home_category_credit_fmt">%1$s %2$s</string>
+    <string name="settings_home_current_term_default">当前学期</string>
+    <string name="settings_home_term_week_fmt">%1$s · 第 %2$d/%3$d 周</string>
+    <string name="settings_home_term_days_to_exam_fmt"> · 距期末约 %1$d 天</string>
+    <string name="settings_home_term_progress_fmt">进度 %1$d%%</string>
+    <string name="settings_home_term_progress_cd_fmt">本学期进度百分之 %1$d</string>
+    <string name="settings_home_term_pill_fmt">%1$s (%2$d)</string>
+    <string name="settings_home_official_gpa_note_default">教务系统平均绩点</string>
+    <string name="settings_home_gpa_source_official">教务官方成绩快照</string>
+    <string name="settings_home_gpa_source_derived">本机成绩记录加权推算</string>
+
+    <!-- 快捷服务网格与校园服务分区 -->
+    <string name="settings_home_quick_grid_title">常用服务</string>
+    <string name="settings_home_quick_grid_subtitle">高频校园工具快捷入口</string>
+    <string name="settings_home_group_campus_title">校园生活与协作</string>
+    <string name="settings_home_group_campus_subtitle">宿舍协作、团队约时、设施雷达与办事机会</string>
+    <string name="settings_home_group_tools_title">效率工具与智能助理</string>
+    <string name="settings_home_group_tools_subtitle">本地规则、全文搜索、收件箱与自带 Key 智能问答</string>
+    <string name="settings_home_group_community_title">校园互助与社区目录</string>
+    <string name="settings_home_group_community_subtitle">失物招领、社团名录、竞赛指南与反馈频道</string>
+    <string name="settings_home_group_account_title">云账号、扩展与同步</string>
+    <string name="settings_home_group_account_subtitle">扩展插件槽位与教务同步记录</string>
+
+    <!-- 各项服务入口文案 -->
+    <string name="settings_home_service_parcel_title">我的快递</string>
+    <string name="settings_home_service_parcel_subtitle">取件码与物流进度</string>
+    <string name="settings_home_service_parcel_waiting_fmt">待取 %1$d 件</string>
+    <string name="settings_home_service_parcel_total_fmt">共 %1$d 件</string>
+
+    <string name="settings_home_service_utility_title">宿舍水电</string>
+    <string name="settings_home_service_utility_unbound">未绑定宿舍</string>
+    <string name="settings_home_service_utility_online_fallback">在线水电</string>
+    <string name="settings_home_service_utility_remaining_fmt">剩余 %1$s%2$s</string>
+    <string name="settings_home_service_utility_bind_hint">绑定寝室水电</string>
+    <string name="settings_home_service_utility_action">水电详情</string>
+
+    <string name="settings_home_service_dorm_title">宿舍协作</string>
+    <string name="settings_home_service_dorm_subtitle">只记账分摊、两方确认结算、值日轮班与报修协调</string>
+    <string name="settings_home_service_dorm_action">进入协作</string>
+
+    <string name="settings_home_service_focus_title">自习专注</string>
+    <string name="settings_home_service_focus_running_fmt">进行中（%1$d分钟）</string>
+    <string name="settings_home_service_focus_summary_fmt">今日 %1$d 分钟 · 累计 %2$d 分钟</string>
+    <string name="settings_home_service_focus_action">进入计时</string>
+
+    <string name="settings_home_service_library_title">图书馆选座</string>
+    <string name="settings_home_service_library_pending_fmt">当前有 %1$d 项待执行计划 · 含 T−5 复检</string>
+    <string name="settings_home_service_library_idle_desc">按学校开放窗口准点抢座、T−5 复检与网页选座</string>
+    <string name="settings_home_service_library_badge_fmt">待执行 %1$d</string>
+    <string name="settings_home_service_library_action">选座与抢座</string>
+
+    <string name="settings_home_service_automation_title">自动化</string>
+    <string name="settings_home_service_automation_subtitle">定时、课前、水电阈值与本地提醒规则</string>
+    <string name="settings_home_service_automation_action">规则与记录</string>
+
+    <string name="settings_home_service_ai_title">AI 服务</string>
+    <string name="settings_home_service_ai_subtitle">用户自带 Key · 默认关闭 · 发送前预览</string>
+    <string name="settings_home_service_ai_action">配置 BYOK</string>
+
+    <string name="settings_home_service_knowledge_qa_title">课程问答</string>
+    <string name="settings_home_service_knowledge_qa_subtitle">基于本机课程资料提问；BYOK 预览后单次发送，答案附页/行出处</string>
+    <string name="settings_home_service_knowledge_qa_action">进入问答</string>
+
+    <string name="settings_home_service_search_title">全局搜索</string>
+    <string name="settings_home_service_search_subtitle">本机课程、考试、资料与日程全文搜索，查看变更历史</string>
+    <string name="settings_home_service_search_action">搜索 Vault</string>
+
+    <string name="settings_home_service_inbox_title">通知收件箱</string>
+    <string name="settings_home_service_inbox_subtitle">分享截图或文本导入，确认后改课、建日程与待办</string>
+    <string name="settings_home_service_inbox_action">待确认</string>
+
+    <string name="settings_home_service_teamtime_title">组队找时间</string>
+    <string name="settings_home_service_teamtime_subtitle">只共享忙闲块，查询共同空闲并投票确认</string>
+    <string name="settings_home_service_teamtime_action">进入协作</string>
+
+    <string name="settings_home_service_radar_title">设施雷达</string>
+    <string name="settings_home_service_radar_subtitle">查看设施状态、追加纠错、订阅变化与手动计时</string>
+    <string name="settings_home_service_radar_action">查看状态</string>
+
+    <string name="settings_home_service_opportunities_title">机会中心</string>
+    <string name="settings_home_service_opportunities_subtitle">考证、竞赛与奖助目录；资格、材料与截止提醒</string>
+    <string name="settings_home_service_opportunities_action">查看机会</string>
+
+    <string name="settings_home_service_procedures_title">办事导航</string>
+    <string name="settings_home_service_procedures_subtitle">高频事项、条件分支、材料清单、地图与提醒</string>
+    <string name="settings_home_service_procedures_action">查看事项</string>
+
+    <string name="settings_home_service_moments_title">失物招领与二手教材</string>
+    <string name="settings_home_service_moments_subtitle_fmt">寻物招领 (%1$d) · 二手课本 (%2$d) · 防丢码</string>
+    <string name="settings_home_service_moments_action">互助广场</string>
+
+    <string name="settings_home_service_community_title">合作社团与交流群</string>
+    <string name="settings_home_service_community_subtitle_fmt">共 %1$d 个社团 · 活动介绍与交流群</string>
+    <string name="settings_home_service_community_action">社团名录</string>
+
+    <string name="settings_home_service_feedback_title">用户交流群、QQ频道与公众号</string>
+    <string name="settings_home_service_feedback_subtitle">问题反馈、防冒充官方声明与校内权威公众号检索</string>
+    <string name="settings_home_service_feedback_action">反馈与频道</string>
+
+    <string name="settings_home_service_competitions_title">学科竞赛指南</string>
+    <string name="settings_home_service_competitions_subtitle_fmt">共 %1$d 项赛事 · 专业筛选与赛事官网</string>
+    <string name="settings_home_service_competitions_action">竞赛指南</string>
+
+    <string name="settings_home_service_cloud_title">云账号与扩展</string>
+    <string name="settings_home_service_cloud_logged_in_fmt">已登录 %1$s · 已启用 %2$d 个扩展</string>
+    <string name="settings_home_service_cloud_guest">登录 XPeach 云账号开启云端服务与扩展功能</string>
+    <string name="settings_home_service_cloud_peach_fmt">🍑 %1$s</string>
+    <string name="settings_home_service_cloud_login_action">去登录</string>
+
+    <string name="settings_home_service_sync_history_title">教务同步记录</string>
+    <string name="settings_home_service_sync_history_recent_fmt">最近同步 %1$s · %2$d 门课</string>
+    <string name="settings_home_service_sync_history_empty">尚未同步教务数据</string>
+    <string name="settings_home_service_sync_history_action">记录</string>
+
+    <string name="settings_home_action_chevron_fmt">%1$s ›</string>
+    <string name="settings_home_row_a11y_fmt">%1$s，%2$s，%3$s</string>
+    <string name="settings_home_row_a11y_simple_fmt">%1$s，%2$s</string>
+
+    <!-- 免责与边界说明 -->
+    <string name="settings_home_disclaimer_title">服务说明</string>
+    <string name="settings_home_disclaimer_badge">说明</string>
+    <string name="settings_home_disclaimer_item_1">1. 本应用为独立开发的非官方校园工具，与学校教务、图书馆及后勤系统无隶属关系。</string>
+    <string name="settings_home_disclaimer_item_2">2. 云端抢座与本机定时抢座受图书馆实时余位影响，不承诺必中；预约成功后请遵守场馆规定按时签到。</string>
+    <string name="settings_home_disclaimer_item_3">3. 云端抢座仅在学校端权威确认成功后消耗 1 🍑，未抢中、取消或本机抢座均不扣减。</string>
+    <string name="settings_home_disclaimer_item_4">4. 账号凭据默认加密存储于本机。课表、成绩、水电及快递数据仅供参考，请以学校系统为准。</string>
+
+    <!-- 编辑个人信息弹窗 -->
+    <string name="settings_home_edit_profile_title">编辑个人信息</string>
+    <string name="settings_home_edit_profile_name_label">姓名 / 昵称</string>
+    <string name="settings_home_edit_profile_school_id_label">学号</string>
+    <string name="settings_home_edit_profile_major_label">学院 / 专业</string>
+    <string name="settings_home_edit_profile_year_label">入学年份（如 2023）</string>
+    <string name="settings_home_edit_profile_unset_school_id">未填写</string>
+    <string name="settings_home_dialog_save">保存</string>
+    <string name="settings_home_dialog_cancel">取消</string>
+    <string name="settings_home_dialog_close">关闭</string>
+
+    <!-- 同步记录弹窗 -->
+    <string name="settings_home_sync_history_title">教务与课表同步记录</string>
+    <string name="settings_home_sync_history_empty_title">暂无同步记录</string>
+    <string name="settings_home_sync_history_empty_desc">点击右上角同步图标可从教务系统或本地文件导入课表与成绩。</string>
+    <string name="settings_home_sync_history_header_fmt">%1$s · %2$s</string>
+    <string name="settings_home_sync_history_stats_fmt">写入 %1$d 条 · 冲突 %2$d 条</string>
+    <string name="settings_home_sync_source_official">教务系统同步</string>
+    <string name="settings_home_sync_source_manual">手工录入</string>
+    <string name="settings_home_sync_source_csv_ics">文件导入（CSV/ICS）</string>
+    <string name="settings_home_sync_source_ocr">OCR 识别导入</string>
+</resources>
