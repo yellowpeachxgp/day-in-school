@@ -29,7 +29,6 @@ import cn.edu.haut.campus.feature.settings.moments.ui.CampusMomentsScreenContent
 import cn.edu.haut.campus.feature.settings.moments.ui.MomentsPostCard
 import cn.edu.haut.campus.feature.settings.moments.ui.MomentsPostDetailDialog
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
-import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -40,9 +39,10 @@ import org.robolectric.annotation.Config
 
 /**
  * N-02d 无障碍语义、48dp 触控区、10 态 CampusStateContainer 与 D2 边界测试。
+ * 使用整数倍密度 xhdpi（w412dp-h892dp）避免 Robolectric 440dpi（2.75x）下原生 Dialog 1px 取整抖动。
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = RobolectricDeviceQualifiers.Pixel5)
+@Config(sdk = [36], qualifiers = "w412dp-h892dp-xhdpi")
 class SettingsCommunityMomentsSemanticsTest {
 
     @get:Rule
