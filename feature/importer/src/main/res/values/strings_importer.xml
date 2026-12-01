@@ -62,7 +62,8 @@
     <string name="importer_action_export_md">导出 .md</string>
     <string name="importer_action_export_json">导出 .json</string>
     <string name="importer_card_paste_text">粘贴文本导入</string>
-    <string name="importer_field_paste_label">CSV / Markdown / JSON 课表文本</string>
+    <string name="importer_card_paste_text_desc">支持粘贴 CSV、Markdown 或 JSON 格式课表文本</string>
+    <string name="importer_field_paste_label">课表文本</string>
     <string name="importer_action_parse_text">解析文本</string>
 
     <!-- 差异预览与确认 -->

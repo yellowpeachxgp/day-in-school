@@ -137,7 +137,7 @@ class ImporterScreenRoborazziTest {
     )
 
     @Test
-    @Config(sdk = [36], qualifiers = TALL_STANDARD_QUALIFIERS)
+    @Config(sdk = [36], qualifiers = DIFF_STANDARD_QUALIFIERS)
     fun statePartialBanner_light() = captureImporter(
         snapshot = ImporterPreviewFixtures.accountLoginContent,
         viewState = ImporterPreviewFixtures.stageNViewStates.getValue("partial"),
@@ -194,8 +194,8 @@ class ImporterScreenRoborazziTest {
         const val WEB_STANDARD_QUALIFIERS = "w393dp-h980dp-440dpi"
         const val TALL_STANDARD_QUALIFIERS = "w393dp-h1220dp-440dpi"
         const val DIFF_STANDARD_QUALIFIERS = "w393dp-h1480dp-440dpi"
-        const val STATE_FONT_200_QUALIFIERS = "w393dp-h1280dp-440dpi"
+        const val STATE_FONT_200_QUALIFIERS = "w393dp-h920dp-440dpi"
         const val FONT_200_QUALIFIERS = "w393dp-h1880dp-440dpi"
-        const val DIFF_FONT_200_QUALIFIERS = "w393dp-h2400dp-440dpi"
+        const val DIFF_FONT_200_QUALIFIERS = "w393dp-h2820dp-440dpi"
     }
 }

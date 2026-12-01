@@ -415,7 +415,15 @@ internal fun ImporterFileAndTextCard(
                 badgeTestTag = "importer_paste_provenance_badge"
             )
 
-            Spacer(modifier = Modifier.height(SpacingTokens.Md))
+            Spacer(modifier = Modifier.height(SpacingTokens.Sm))
+
+            Text(
+                text = stringResource(R.string.importer_card_paste_text_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(SpacingTokens.Lg))
 
             OutlinedTextField(
                 value = snapshot.csvInputText,
