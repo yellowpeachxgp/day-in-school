@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.grades.ui.components
 
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,7 +34,7 @@ import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachWell
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
-import cn.edu.haut.campus.core.designsystem.tokens.HautMotion
+import cn.edu.haut.campus.core.designsystem.tokens.LocalReducedMotion
 import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedVisibility
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
@@ -215,12 +216,13 @@ internal fun GradesGpaSummaryCard(
         }
 
         // 目标绩点与新修学分测算
+        val reducedMotion = LocalReducedMotion.current
         ReducedAnimatedVisibility(
             visible = showSimulatorSection,
-            enter = expandVertically(HautMotion.tween(MotionTokens.MediumMs)) +
-                fadeIn(HautMotion.tween(MotionTokens.ToggleMs)),
-            exit = shrinkVertically(HautMotion.tween(MotionTokens.ToggleMs)) +
-                fadeOut(HautMotion.tween(MotionTokens.FastMs)),
+            enter = expandVertically(tween(MotionTokens.durationMs(MotionTokens.MediumMs, reducedMotion))) +
+                fadeIn(tween(MotionTokens.durationMs(MotionTokens.ToggleMs, reducedMotion))),
+            exit = shrinkVertically(tween(MotionTokens.durationMs(MotionTokens.ToggleMs, reducedMotion))) +
+                fadeOut(tween(MotionTokens.durationMs(MotionTokens.FastMs, reducedMotion))),
             label = "gradesSimulatorVisibility"
         ) {
             Column(modifier = Modifier.testTag("grades_simulator_section")) {
@@ -286,10 +288,10 @@ internal fun GradesGpaSummaryCard(
         // 可折叠趋势与分布：取消 184.dp 固定宽，改为自适应全宽分段条
         ReducedAnimatedVisibility(
             visible = showTrendSection && gpaReport.termTrends.isNotEmpty(),
-            enter = expandVertically(HautMotion.tween(MotionTokens.MediumMs)) +
-                fadeIn(HautMotion.tween(MotionTokens.ToggleMs)),
-            exit = shrinkVertically(HautMotion.tween(MotionTokens.ToggleMs)) +
-                fadeOut(HautMotion.tween(MotionTokens.FastMs)),
+            enter = expandVertically(tween(MotionTokens.durationMs(MotionTokens.MediumMs, reducedMotion))) +
+                fadeIn(tween(MotionTokens.durationMs(MotionTokens.ToggleMs, reducedMotion))),
+            exit = shrinkVertically(tween(MotionTokens.durationMs(MotionTokens.ToggleMs, reducedMotion))) +
+                fadeOut(tween(MotionTokens.durationMs(MotionTokens.FastMs, reducedMotion))),
             label = "gradesTrendVisibility"
         ) {
             Column(

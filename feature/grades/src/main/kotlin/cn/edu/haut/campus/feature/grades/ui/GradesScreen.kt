@@ -2,6 +2,7 @@ package cn.edu.haut.campus.feature.grades.ui
 
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -57,7 +58,7 @@ import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
 import cn.edu.haut.campus.core.designsystem.components.CampusStateView
 import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
 import cn.edu.haut.campus.core.designsystem.components.CampusViewState
-import cn.edu.haut.campus.core.designsystem.tokens.HautMotion
+import cn.edu.haut.campus.core.designsystem.tokens.LocalReducedMotion
 import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedContent
 import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedVisibility
@@ -350,12 +351,13 @@ private fun GradesContentBody(
                 onSelect = { activeSubTab = it }
             )
 
+            val reducedMotion = LocalReducedMotion.current
             ReducedAnimatedVisibility(
                 visible = availableTerms.isNotEmpty() && (activeSubTab == 0 || activeSubTab == 1),
-                enter = expandVertically(HautMotion.tween(MotionTokens.ToggleMs)) +
-                    fadeIn(HautMotion.tween(MotionTokens.FastMs)),
-                exit = shrinkVertically(HautMotion.tween(MotionTokens.FastMs)) +
-                    fadeOut(HautMotion.tween(MotionTokens.FastMs)),
+                enter = expandVertically(tween(MotionTokens.durationMs(MotionTokens.ToggleMs, reducedMotion))) +
+                    fadeIn(tween(MotionTokens.durationMs(MotionTokens.FastMs, reducedMotion))),
+                exit = shrinkVertically(tween(MotionTokens.durationMs(MotionTokens.FastMs, reducedMotion))) +
+                    fadeOut(tween(MotionTokens.durationMs(MotionTokens.FastMs, reducedMotion))),
                 label = "gradesTermFilterVisibility"
             ) {
                 Row(
@@ -391,16 +393,16 @@ private fun GradesContentBody(
                 mutableStateOf(SelectionDraft.empty(selectionScope))
             }
 
-            val slideInSpec = HautMotion.tween<androidx.compose.ui.unit.IntOffset>(
-                durationMillis = MotionTokens.MediumMs,
+            val slideInSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                durationMillis = MotionTokens.durationMs(MotionTokens.MediumMs, reducedMotion),
                 easing = FastOutSlowInEasing
             )
-            val slideOutSpec = HautMotion.tween<androidx.compose.ui.unit.IntOffset>(
-                durationMillis = MotionTokens.ToggleMs,
+            val slideOutSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                durationMillis = MotionTokens.durationMs(MotionTokens.ToggleMs, reducedMotion),
                 easing = FastOutSlowInEasing
             )
-            val fadeInSpec = HautMotion.tween<Float>(MotionTokens.ToggleMs)
-            val fadeOutSpec = HautMotion.tween<Float>(MotionTokens.FastMs)
+            val fadeInSpec = tween<Float>(MotionTokens.durationMs(MotionTokens.ToggleMs, reducedMotion))
+            val fadeOutSpec = tween<Float>(MotionTokens.durationMs(MotionTokens.FastMs, reducedMotion))
 
             ReducedAnimatedContent(
                 targetState = activeSubTab,
