@@ -15,6 +15,8 @@ import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.GradeAttempt
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.core.plan.OverrideAction
+import cn.edu.haut.campus.core.reminder.ReminderCoordinator
+import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
@@ -30,6 +32,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 /** 通过生产 Activity 的学业入口读写两个合成身份的磁盘库。 */
 @RunWith(RobolectricTestRunner::class)
@@ -197,5 +200,18 @@ class DegreeNavigationTestApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         WorkManager.initialize(this, Configuration.Builder().build())
+        // 与 CloudCallbackTestApplication 一致：不依赖同沙箱前序测试残留的协调器实例与挂钩。
+        ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
+        AccountSessionCoordinator.getInstance(this).registerLifecycleHook(
+            key = "degree_navigation_fixture",
+            beforeSwitch = {
+                FocusCoordinator.deactivateCurrent()
+                ReminderCoordinator.deactivateCurrent()
+            },
+            afterSwitch = { active ->
+                FocusCoordinator.bind(this, active)
+                ReminderCoordinator.bind(this, active)
+            }
+        )
     }
 }
