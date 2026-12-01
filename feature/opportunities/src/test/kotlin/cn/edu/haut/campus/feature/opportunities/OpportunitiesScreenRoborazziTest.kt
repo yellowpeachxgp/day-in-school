@@ -17,12 +17,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+private const val OPPORTUNITIES_STANDARD_QUALIFIERS = "w393dp-h1060dp-440dpi"
+private const val OPPORTUNITIES_FONT_200_QUALIFIERS = "w393dp-h1600dp-440dpi"
+
 /**
  * 阶段 N（N-10）机会中心完整 Roborazzi 截图基线（从 0 补齐至浅/深/200% + 10 态完整矩阵 + Liquid Glass）。
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = STANDARD_QUALIFIERS)
+@Config(sdk = [36], qualifiers = OPPORTUNITIES_STANDARD_QUALIFIERS)
 class OpportunitiesScreenRoborazziTest {
 
     @get:Rule
@@ -42,7 +45,7 @@ class OpportunitiesScreenRoborazziTest {
     )
 
     @Test
-    @Config(sdk = [36], qualifiers = FONT_200_QUALIFIERS)
+    @Config(sdk = [36], qualifiers = OPPORTUNITIES_FONT_200_QUALIFIERS)
     fun opportunities_computedEligibility_font200() = capture(
         state = OpportunitiesPreviewFixtures.computedButStillNeedsVerification(),
         fontScale = 2f
@@ -54,7 +57,7 @@ class OpportunitiesScreenRoborazziTest {
     )
 
     @Test
-    @Config(sdk = [36], qualifiers = FONT_200_QUALIFIERS)
+    @Config(sdk = [36], qualifiers = OPPORTUNITIES_FONT_200_QUALIFIERS)
     fun opportunities_trackedExpiredMaterial_font200() = capture(
         state = OpportunitiesPreviewFixtures.trackedProgressExpiredMaterial(),
         fontScale = 2f
@@ -144,7 +147,7 @@ class OpportunitiesScreenRoborazziTest {
     )
 
     @Test
-    @Config(sdk = [36], qualifiers = FONT_200_QUALIFIERS)
+    @Config(sdk = [36], qualifiers = OPPORTUNITIES_FONT_200_QUALIFIERS)
     fun opportunities_unsupported_font200() = capture(
         state = OpportunitiesPreviewFixtures.computedButStillNeedsVerification(),
         stateOverride = OpportunitiesPreviewFixtures.stageNViewStates.getValue("unsupported"),
@@ -178,10 +181,5 @@ class OpportunitiesScreenRoborazziTest {
         }
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.onRoot().captureRoboImage()
-    }
-
-    private companion object {
-        const val STANDARD_QUALIFIERS = "w393dp-h1060dp-440dpi"
-        const val FONT_200_QUALIFIERS = "w393dp-h1600dp-440dpi"
     }
 }

@@ -23,10 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -439,7 +439,7 @@ private fun ProcedureCard(
                             if (busy) R.string.cis_procedures_action_processing else R.string.cis_procedures_action_start
                         ),
                         enabled = !busy,
-                        leadingIcon = Icons.Rounded.PlaylistAdd,
+                        leadingIcon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                         onClick = { onAction(ProceduresUiAction.Start(item.id)) },
                         modifier = actionMod.testTag("procedure_start_button_${item.id}")
                     )

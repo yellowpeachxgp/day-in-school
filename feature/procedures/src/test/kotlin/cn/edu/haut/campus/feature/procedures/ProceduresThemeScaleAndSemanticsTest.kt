@@ -36,12 +36,16 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+private const val PROCEDURES_STANDARD_QUALIFIERS = "w393dp-h1060dp-440dpi"
+private const val PROCEDURES_FONT_200_QUALIFIERS = "w393dp-h1600dp-440dpi"
+private const val PROCEDURES_SEMANTICS_TALL_QUALIFIERS = "w393dp-h2200dp-440dpi"
+
 /**
  * 阶段 N（N-10）办事导航主题/字号/10 态截图基线与无障碍语义测试。
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = STANDARD_QUALIFIERS)
+@Config(sdk = [36], qualifiers = PROCEDURES_STANDARD_QUALIFIERS)
 class ProceduresThemeScaleAndSemanticsTest {
 
     @get:Rule
@@ -56,7 +60,7 @@ class ProceduresThemeScaleAndSemanticsTest {
     )
 
     @Test
-    @Config(sdk = [36], qualifiers = FONT_200_QUALIFIERS)
+    @Config(sdk = [36], qualifiers = PROCEDURES_FONT_200_QUALIFIERS)
     fun procedures_inProgress_font200() = capture(
         state = ProceduresPreviewFixtures.inProgress(),
         fontScale = 2f
@@ -142,7 +146,7 @@ class ProceduresThemeScaleAndSemanticsTest {
     )
 
     @Test
-    @Config(sdk = [36], qualifiers = FONT_200_QUALIFIERS)
+    @Config(sdk = [36], qualifiers = PROCEDURES_FONT_200_QUALIFIERS)
     fun procedures_unsupported_font200() = capture(
         state = ProceduresPreviewFixtures.inProgress(),
         stateOverride = ProceduresPreviewFixtures.stageNViewStates.getValue("unsupported"),
@@ -152,7 +156,7 @@ class ProceduresThemeScaleAndSemanticsTest {
     // --- 3. 无障碍与 D1 语义断言 ---
 
     @Test
-    @Config(sdk = [36], qualifiers = SEMANTICS_TALL_QUALIFIERS)
+    @Config(sdk = [36], qualifiers = PROCEDURES_SEMANTICS_TALL_QUALIFIERS)
     fun materialCheckboxAndOfficialSourceButtonsMeet48dpTouchTargetAndD1Semantics() {
         val actions = mutableListOf<ProceduresUiAction>()
         var backClicked = false
@@ -204,7 +208,7 @@ class ProceduresThemeScaleAndSemanticsTest {
     }
 
     @Test
-    @Config(sdk = [36], qualifiers = SEMANTICS_TALL_QUALIFIERS)
+    @Config(sdk = [36], qualifiers = PROCEDURES_SEMANTICS_TALL_QUALIFIERS)
     fun provenanceBadgesDisplayUnverifiedOfficialStaleAndVerificationDates() {
         val unverifiedItem = ProceduresPreviewFixtures.item(id = "unverified-item")
         val officialItem = ProceduresPreviewFixtures.item(id = "official-item").copy(
@@ -251,7 +255,7 @@ class ProceduresThemeScaleAndSemanticsTest {
     }
 
     @Test
-    @Config(sdk = [36], qualifiers = FONT_200_QUALIFIERS)
+    @Config(sdk = [36], qualifiers = PROCEDURES_FONT_200_QUALIFIERS)
     fun fontScale200StacksCardAndStepButtonsVerticallyWith48dpTargets() {
         val state = ProceduresPreviewFixtures.untracked()
         composeRule.setContent {
@@ -341,11 +345,5 @@ class ProceduresThemeScaleAndSemanticsTest {
         }
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.onRoot().captureRoboImage()
-    }
-
-    private companion object {
-        const val STANDARD_QUALIFIERS = "w393dp-h1060dp-440dpi"
-        const val FONT_200_QUALIFIERS = "w393dp-h1600dp-440dpi"
-        const val SEMANTICS_TALL_QUALIFIERS = "w393dp-h2200dp-440dpi"
     }
 }

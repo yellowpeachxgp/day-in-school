@@ -31,12 +31,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+private const val OPPORTUNITIES_SEMANTICS_TALL_QUALIFIERS = "w393dp-h2200dp-440dpi"
+private const val OPPORTUNITIES_SEMANTICS_FONT_200_QUALIFIERS = "w393dp-h1800dp-440dpi"
+
 /**
  * 阶段 N（N-10）机会中心无障碍、ProvenanceBadge(DERIVED/ESTIMATED) 与 200% 双按钮堆叠语义测试。
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = SEMANTICS_TALL_QUALIFIERS)
+@Config(sdk = [36], qualifiers = OPPORTUNITIES_SEMANTICS_TALL_QUALIFIERS)
 class OpportunitiesSemanticsTest {
 
     @get:Rule
@@ -149,7 +152,7 @@ class OpportunitiesSemanticsTest {
     }
 
     @Test
-    @Config(sdk = [36], qualifiers = FONT_200_QUALIFIERS)
+    @Config(sdk = [36], qualifiers = OPPORTUNITIES_SEMANTICS_FONT_200_QUALIFIERS)
     fun fontScale200StacksDualButtonsVerticallyAndDeadlineReminderStaysVisible() {
         composeRule.setContent {
             CampusPreviewHarness(fontScale = 2f, reduceMotion = true) {
@@ -219,10 +222,5 @@ class OpportunitiesSemanticsTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag(expectedTag).assertIsDisplayed()
         }
-    }
-
-    private companion object {
-        const val SEMANTICS_TALL_QUALIFIERS = "w393dp-h2200dp-440dpi"
-        const val FONT_200_QUALIFIERS = "w393dp-h1800dp-440dpi"
     }
 }
