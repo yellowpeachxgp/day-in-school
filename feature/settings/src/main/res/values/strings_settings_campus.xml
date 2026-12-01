@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 通用：校园生活服务 10 态矩阵与返回语义 -->
+    <string name="settings_libtools_nav_back">返回</string>
+    <string name="settings_libtools_state_loading_title">正在读取校园服务数据…</string>
+    <string name="settings_libtools_state_loading_desc">正在加载本机缓存与服务配置，请稍候。</string>
+    <string name="settings_libtools_state_empty_title">暂无可展示内容</string>
+    <string name="settings_libtools_state_empty_desc">当前尚未同步或添加记录，可刷新或手动录入。</string>
+    <string name="settings_libtools_state_partial_title">部分数据尚未补齐</string>
+    <string name="settings_libtools_state_partial_desc">当前仅展示已读取到的部分信息，其余条目可稍后补齐。</string>
+    <string name="settings_libtools_state_stale_title">当前展示缓存数据</string>
+    <string name="settings_libtools_state_stale_desc">距上次同步已有一定时间，建议刷新以核对最新状态。</string>
+    <string name="settings_libtools_state_error_retryable_title">暂时无法加载数据</string>
+    <string name="settings_libtools_state_error_retryable_desc">请检查网络连接或稍后重试。</string>
+    <string name="settings_libtools_state_error_terminal_title">当前请求无法继续</string>
+    <string name="settings_libtools_state_error_terminal_desc">请核对当前学校配置或切换至官方页面办理。</string>
+    <string name="settings_libtools_state_permission_title">需要相关系统权限</string>
+    <string name="settings_libtools_state_permission_desc">权限仅在本机当前账号范围内使用，可按需授权或继续手动操作。</string>
+    <string name="settings_libtools_state_login_title">请先登录学校账号</string>
+    <string name="settings_libtools_state_login_desc">登录后仅以本人账号只读访问相关服务，凭据按档案隔离保存。</string>
+    <string name="settings_libtools_state_offline_title">当前处于离线模式</string>
+    <string name="settings_libtools_state_offline_desc">正在展示本机已有缓存，联网后可刷新获取最新状态。</string>
+    <string name="settings_libtools_state_unsupported_title">当前学校暂未提供该服务适配</string>
+    <string name="settings_libtools_state_unsupported_desc">未核验适配不会冒充官方支持，可前往学校中心或官方入口办理。</string>
+    <string name="settings_libtools_action_retry">重试</string>
+    <string name="settings_libtools_action_refresh">立即刷新</string>
+    <string name="settings_libtools_action_login">去登录</string>
+    <string name="settings_libtools_action_open_official">打开官方页面</string>
+
+    <!-- 图书馆馆藏检索 -->
+    <string name="settings_libtools_catalog_title">图书馆馆藏检索</string>
+    <string name="settings_libtools_catalog_subtitle">河南工业大学图书馆 · 莲花街 / 嵩山路馆藏</string>
+    <string name="settings_libtools_catalog_mode_native">原生极速视图</string>
+    <string name="settings_libtools_catalog_mode_web">官方网页视图</string>
+    <string name="settings_libtools_catalog_clear_keyword">清空关键词</string>
+    <string name="settings_libtools_catalog_search">检索</string>
+    <string name="settings_libtools_catalog_source_hint">来源：学校公共 OPAC 馆藏目录（只读检索）</string>
+    <string name="settings_libtools_catalog_cover_a11y">《%1$s》图书封面</string>
+    <string name="settings_libtools_catalog_cover_placeholder_a11y">《%1$s》默认封面占位图标</string>
+    <string name="settings_libtools_catalog_book_card_a11y">查看《%1$s》馆藏与索书号详情</string>
+    <string name="settings_libtools_catalog_searching">正在检索「%1$s」馆藏书目与在馆状态…</string>
+    <string name="settings_libtools_catalog_retry_search">重试检索</string>
+    <string name="settings_libtools_catalog_open_official_web">打开官方网页视图</string>
+    <string name="settings_libtools_catalog_empty_title">未找到与「%1$s」匹配的馆藏书目</string>
+    <string name="settings_libtools_catalog_empty_desc">建议切换检索字段为「全部」或缩短关键词重试。</string>
+    <string name="settings_libtools_catalog_result_summary">共找到 %1$d 本相关馆藏 · 已显示 %2$d 本</string>
+    <string name="settings_libtools_catalog_tap_for_callno">点击查看索书号</string>
+    <string name="settings_libtools_catalog_loading_more">正在加载下一页…</string>
+    <string name="settings_libtools_catalog_load_more">加载更多结果（已加载 %1$d / %2$d）</string>
+    <string name="settings_libtools_catalog_hot_title">全校热门检索</string>
+    <string name="settings_libtools_catalog_hot_desc">点击任意关键词即可直接查询莲花街与嵩山路校区实时在馆状态</string>
+    <string name="settings_libtools_catalog_hot_loading">正在同步馆藏热借榜单…</string>
+    <string name="settings_libtools_catalog_hot_books_title">近期热门借阅图书</string>
+    <string name="settings_libtools_catalog_detail_header">书目与馆藏明细</string>
+    <string name="settings_libtools_catalog_back_to_list">返回列表</string>
+    <string name="settings_libtools_catalog_copy_callno">复制索书号</string>
+    <string name="settings_libtools_catalog_holdings_title">纸本单册馆藏分布 (%1$d)</string>
+    <string name="settings_libtools_catalog_holdings_loading">正在读取各校区书库在馆状态…</string>
+    <string name="settings_libtools_catalog_holdings_empty">暂无纸本单册记录</string>
+    <string name="settings_libtools_catalog_description_title">内容简介与文献附注</string>
+
+    <!-- 图书馆选座与三阶段提醒工作台 -->
+    <string name="settings_libtools_seat_title_reminder">图书馆预约提醒</string>
+    <string name="settings_libtools_seat_title_official">图书馆官方选座</string>
+    <string name="settings_libtools_seat_subtitle_reminder">自定义目标时刻 T · T−30 初检 · T−5 复检</string>
+    <string name="settings_libtools_seat_subtitle_official">河南工业大学图书馆官方选座页</string>
+    <string name="settings_libtools_seat_window_hint">允许自定义校方规则窗口（%1$s–%2$s）内任意目标时刻 T，不固定单一开馆时刻</string>
+    <string name="settings_libtools_seat_stage_precheck">T−30 初检</string>
+    <string name="settings_libtools_seat_stage_final_check">T−5 复检</string>
+    <string name="settings_libtools_seat_stage_fire">T 到达提醒</string>
+    <string name="settings_libtools_seat_timeline_title">三阶段持久事件预览（T−30 / T−5 / T）</string>
+    <string name="settings_libtools_seat_notify_boundary_hint">提醒通知仅用于到点提示，不作为后台保活机制；未获校方写授权时请前往学校官方页面手动办理。</string>
+    <string name="settings_libtools_seat_drill_title">本地模拟抢座演练</string>
+    <string name="settings_libtools_seat_drill_desc">使用当前自定义目标时刻 %1$s 在本机演示 T−30 初检 → T−5 复检 → T 到达三阶段状态流转，不向学校服务器发送任何写请求。</string>
+    <string name="settings_libtools_seat_drill_start">开始本地演练</string>
+    <string name="settings_libtools_seat_drill_next">推进下一阶段</string>
+    <string name="settings_libtools_seat_drill_reset">重置演练</string>
+    <string name="settings_libtools_seat_drill_stage_idle">待演练 · 准备按 %1$s 校验三阶段节点</string>
+    <string name="settings_libtools_seat_drill_stage_precheck">演练 1/3 · T−30 初检完成（%1$s）：已核对学校规则窗口与本地偏好</string>
+    <string name="settings_libtools_seat_drill_stage_final">演练 2/3 · T−5 复检完成（%1$s）：已复核提醒通道与账号作用域</string>
+    <string name="settings_libtools_seat_drill_stage_fire">演练 3/3 · T 时刻到达（%1$s）：已触发到点提醒，待人工前往官方入口选座</string>
+
+    <!-- 空教室与无课参考 -->
+    <string name="settings_libtools_classroom_title">自习教室与无课参考</string>
+    <string name="settings_libtools_classroom_source_header">推算与数据边界说明</string>
+    <string name="settings_libtools_classroom_derived_detail">依据本机个人课表自动排除当前节次冲突教室，非全校教务实时占用</string>
+    <string name="settings_libtools_classroom_unverified_detail">尚无本学期完整个人课表，展示公共自习教室名录</string>
+    <string name="settings_libtools_classroom_nav_room_a11y">在校园地图中查看并导航前往 %1$s %2$s 自习</string>
+
+    <!-- 宿舍水电 -->
+    <string name="settings_libtools_dorm_title">宿舍水电</string>
+    <string name="settings_libtools_dorm_subtitle">电费余量、续航估算与手工抄表</string>
+    <string name="settings_libtools_dorm_endurance_label">预计可用约 %1$.1f 天（按近期日均 %2$.2f 度参考估算）</string>
+    <string name="settings_libtools_dorm_endurance_pending">待积累近期日均用电后估算剩余续航</string>
+    <string name="settings_libtools_dorm_manual_provenance_hint">由本机手工录入读数计算区间用量</string>
+    <string name="settings_libtools_dorm_stale_hint">在线刷新未成功，当前显示上次本机缓存读数</string>
+
+    <!-- 学校中心 -->
+    <string name="settings_libtools_school_title_directory">学校与能力</string>
+    <string name="settings_libtools_school_title_detail">学校详情</string>
+    <string name="settings_libtools_school_title_contribute">贡献学校适配</string>
+    <string name="settings_libtools_school_d1_boundary_note">仅依据公开资料与本人账号只读核验；未在真实学校账号验证的数据包与能力统一标注「未核验」，绝不冒充学校官方支持。</string>
+</resources>

@@ -8,33 +8,26 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,47 +40,63 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.edu.haut.campus.core.campusservices.UtilityAccountReadResult
+import cn.edu.haut.campus.core.campusservices.UtilityDailySample
 import cn.edu.haut.campus.core.campusservices.UtilityMeterCategory
 import cn.edu.haut.campus.core.campusservices.UtilitySamplingPolicy
-import cn.edu.haut.campus.feature.settings.dorm.state.DormElectricityUiAction
-import cn.edu.haut.campus.feature.settings.dorm.state.DormElectricityUiState
 import cn.edu.haut.campus.core.database.DormElectricityNotificationSubsystem
 import cn.edu.haut.campus.core.database.LibrarySeatAlarmSubsystem
 import cn.edu.haut.campus.core.database.decodeOnlineDevicesJson
 import cn.edu.haut.campus.core.designsystem.CampusMetricChart
 import cn.edu.haut.campus.core.designsystem.CampusMetricPoint
-import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
-import cn.edu.haut.campus.core.designsystem.XPeachCard
-import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
-import cn.edu.haut.campus.core.designsystem.XPeachIconButton
-import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
-import cn.edu.haut.campus.core.designsystem.XPeachSegmentedTabs
-import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
-import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
 import cn.edu.haut.campus.core.designsystem.XPeachSwitch
-import cn.edu.haut.campus.core.designsystem.XPeachTheme
-import cn.edu.haut.campus.core.designsystem.XPeachTopBar
-import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
+import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.components.XPeachCard
+import cn.edu.haut.campus.core.designsystem.components.XPeachFilterPill
+import cn.edu.haut.campus.core.designsystem.components.XPeachIconButton
+import cn.edu.haut.campus.core.designsystem.components.XPeachInsetDivider
+import cn.edu.haut.campus.core.designsystem.components.XPeachSegmentedTabs
+import cn.edu.haut.campus.core.designsystem.components.XPeachStatusBadge
+import cn.edu.haut.campus.core.designsystem.components.XPeachStatusDotText
+import cn.edu.haut.campus.core.designsystem.components.XPeachTopBar
+import cn.edu.haut.campus.core.designsystem.components.XPeachWell
+import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.UtilityMeterDomain
-import cn.edu.haut.campus.core.model.UtilityReadingDomain
+import cn.edu.haut.campus.core.model.UtilityOnlineRoomDomain
+import cn.edu.haut.campus.feature.settings.R
+import cn.edu.haut.campus.feature.settings.dorm.state.DormElectricityUiAction
+import cn.edu.haut.campus.feature.settings.dorm.state.DormElectricityUiState
+import cn.edu.haut.campus.feature.settings.library.seat.ui.CampusServicesInlineProgress
+import cn.edu.haut.campus.feature.settings.library.seat.ui.CampusServicesMatrixBody
+import cn.edu.haut.campus.feature.settings.library.seat.ui.toCampusServicesViewState
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 
 private val UTILITY_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DormElectricityScreenContent(
     state: DormElectricityUiState,
     actions: DormElectricityUiAction,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialTab: Int = 0
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -98,7 +107,7 @@ internal fun DormElectricityScreenContent(
     val meters = state.meters
     val readings = state.readings
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0: 在线水电, 1: 手工台账
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
     var accountReadState by remember { mutableStateOf(actions.readUtilityAccountResult()) }
     var accountInput by remember { mutableStateOf("") }
     var isQuerying by remember { mutableStateOf(false) }
@@ -128,9 +137,7 @@ internal fun DormElectricityScreenContent(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun requestNotificationPermissionOrSettings() {
@@ -150,680 +157,313 @@ internal fun DormElectricityScreenContent(
         }
     }
 
+    val matrixViewState = state.matrix.toCampusServicesViewState(
+        loadingTitle = "正在读取宿舍水电数据…",
+        emptyTitle = "暂无水电房间或表计记录",
+        emptyDescription = "输入校园卡号同步在线电表，或切换至「手工台账」离线记录读数。",
+        partialProvenance = ProvenanceBadgeKind.ESTIMATED,
+        onRetry = {
+            if (!isQuerying) {
+                scope.launch {
+                    isQuerying = true
+                    actions.setAllowUnverifiedUtilityTransport(true)
+                    actions.saveAndRefreshOnlineUtilities(rawAccount = null, allowUnverified = true)
+                    isQuerying = false
+                }
+            }
+        },
+        onRefresh = {
+            if (!isQuerying) {
+                scope.launch {
+                    isQuerying = true
+                    actions.setAllowUnverifiedUtilityTransport(true)
+                    actions.saveAndRefreshOnlineUtilities(rawAccount = null, allowUnverified = true)
+                    isQuerying = false
+                }
+            }
+        },
+        onGrantPermission = ::requestNotificationPermissionOrSettings
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(XPeachTheme.pageContainerBackground)
+            .imePadding()
     ) {
         XPeachTopBar(
-            title = "宿舍水电",
-            subtitle = "电费余量、每日提醒与手工抄表",
+            title = stringResource(R.string.settings_libtools_dorm_title),
+            subtitle = stringResource(R.string.settings_libtools_dorm_subtitle),
             navigationIcon = {
                 XPeachIconButton(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = stringResource(R.string.settings_libtools_nav_back),
                     onClick = onBack
                 )
             }
         )
 
-        Column(
+        CampusServicesMatrixBody(
+            viewState = matrixViewState,
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .weight(1f)
+                .fillMaxWidth()
         ) {
-            XPeachSegmentedTabs(
-                items = listOf("在线水电", "手工台账"),
-                selectedIndex = selectedTab,
-                onSelect = { selectedTab = it }
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Lg),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
+            ) {
+                XPeachSegmentedTabs(
+                    items = listOf("在线水电", "手工台账"),
+                    selectedIndex = selectedTab,
+                    onSelect = { selectedTab = it }
+                )
 
-            if (statusBanner != null) {
-                XPeachCard(
-                    containerColor = XPeachTheme.secondaryAccentCardColor
-                ) {
-                    Text(
-                        text = statusBanner!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-
-            // 每日电费系统通知配置卡片
-            XPeachCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                if (statusBanner != null) {
+                    XPeachCard(containerColor = XPeachTheme.secondaryAccentCardColor) {
                         Text(
-                            text = "每日电费通知",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "每天弹窗提醒今日用电量与剩余电量",
+                            text = statusBanner!!,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    XPeachSwitch(
-                        checked = prefs.utilityDailyNotifyEnabled,
-                        onCheckedChange = { enabled ->
-                            scope.launch {
-                                actions.updateUtilityNotificationConfig(enabled = enabled)
-                            }
-                            if (enabled && !hasNotifPermission) {
-                                requestNotificationPermissionOrSettings()
-                            }
-                        }
-                    )
                 }
 
-                if (prefs.utilityDailyNotifyEnabled) {
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    if (!hasNotifPermission) {
-                        XPeachWell {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "系统通知权限未开启",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(onClick = { requestNotificationPermissionOrSettings() }) {
-                                    Text("去开启")
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "提醒时间：",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        for ((hour, label) in listOf(
-                            12 to "12:00",
-                            18 to "18:00",
-                            20 to "20:00",
-                            21 to "21:00",
-                            22 to "22:00"
-                        )) {
-                            XPeachFilterPill(
-                                label = label,
-                                selected = prefs.utilityDailyNotifyHour == hour,
-                                compact = true,
-                                onClick = {
-                                    scope.launch {
-                                        actions.updateUtilityNotificationConfig(dailyHour = hour)
-                                    }
-                                }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "低电预警：",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        for ((threshold, label) in listOf(
-                            10f to "10度",
-                            15f to "15度",
-                            20f to "20度",
-                            30f to "30度"
-                        )) {
-                            XPeachFilterPill(
-                                label = label,
-                                selected = prefs.utilityLowBalanceThreshold.toInt() == threshold.toInt(),
-                                compact = true,
-                                onClick = {
-                                    scope.launch {
-                                        actions.updateUtilityNotificationConfig(lowBalanceThreshold = threshold)
-                                    }
-                                }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (!prefs.lastUtilityDailyNotifyDate.isNullOrBlank()) {
-                                "最近提醒：${prefs.lastUtilityDailyNotifyDate}"
-                            } else {
-                                "低于预警线将及时提醒充电费"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                if (!DormElectricityNotificationSubsystem.hasNotificationPermission(context)) {
-                                    requestNotificationPermissionOrSettings()
-                                    statusBanner = "请先允许通知权限后再测试。"
-                                } else {
-                                    scope.launch {
-                                        val ok = actions.sendTestUtilityNotification()
-                                        statusBanner = if (ok) {
-                                            "已发送电费提醒通知。"
-                                        } else {
-                                            "通知未发出，请检查系统通知权限。"
-                                        }
-                                    }
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.NotificationsActive,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.size(4.dp))
-                            Text("测试通知")
-                        }
-                    }
-                }
-            }
-
-            if (selectedTab == 0) {
-                // 1. 校园卡学号绑定与寝室电费查询卡片
+                // 每日电费通知配置卡
                 XPeachCard(modifier = Modifier.fillMaxWidth()) {
-                    val activeAcc = accountReadState as? UtilityAccountReadResult.Active
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "寝室电费在线查询",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        XPeachStatusDotText(
-                            text = if (activeAcc != null) "已绑定" else "未绑定",
-                            dotColor = XPeachTheme.readablePrimary
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "输入学号即可查询完美校园已绑定寝室的剩余电费与当日用电。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    if (activeAcc != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "当前绑定学号：${activeAcc.maskedAccount}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = XPeachTheme.readablePrimary
-                            )
-                            TextButton(
-                                onClick = {
-                                    scope.launch {
-                                        actions.clearUtilityAccountAndOnlineCache()
-                                        accountReadState = actions.readUtilityAccountResult()
-                                        accountInput = ""
-                                        statusBanner = "已解除学号绑定并清除缓存。"
-                                    }
-                                }
-                            ) {
-                                Text("更换或解绑")
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "每日电费通知",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.semantics { heading() }
+                                )
+                                Text(
+                                    text = "每天提醒今日用电量与剩余电量",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = accountInput,
-                        onValueChange = { accountInput = it },
-                        label = {
-                            Text(
-                                if (activeAcc != null) "输入新学号可更换（留空直接刷新）"
-                                else "学号 / 校园卡号"
-                            )
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            enabled = !isQuerying && (accountInput.isNotBlank() || activeAcc != null),
-                            onClick = {
-                                scope.launch {
-                                    isQuerying = true
-                                    statusBanner = "正在查询寝室电费..."
-                                    actions.setAllowUnverifiedUtilityTransport(true)
-                                    val res = actions.saveAndRefreshOnlineUtilities(
-                                        rawAccount = accountInput.takeIf { it.isNotBlank() },
-                                        allowUnverified = true
-                                    )
-                                    accountReadState = actions.readUtilityAccountResult()
-                                    if (accountInput.isNotBlank() && res.isSuccess) {
-                                        accountInput = ""
-                                    }
-                                    isQuerying = false
-                                    res.onSuccess { snapshots ->
-                                        val okCount = snapshots.count { !it.failed }
-                                        statusBanner = "已更新寝室水电（共读取 ${snapshots.size} 个房间，$okCount 个成功）。"
-                                    }.onFailure { err ->
-                                        statusBanner = err.message ?: "查询未成功，请确认已在完美校园绑定宿舍房间"
+                            XPeachSwitch(
+                                checked = prefs.utilityDailyNotifyEnabled,
+                                onCheckedChange = { enabled ->
+                                    scope.launch { actions.updateUtilityNotificationConfig(enabled = enabled) }
+                                    if (enabled && !hasNotifPermission) {
+                                        requestNotificationPermissionOrSettings()
                                     }
                                 }
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Text(if (isQuerying) "查询中..." else "查询电费")
-                        }
-                        if (isQuerying) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp
                             )
                         }
-                    }
-                }
 
-                // 2. 在线房间与每日趋势展示
-                if (onlineRooms.isEmpty()) {
-                    XPeachCard(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "暂无房间数据",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "输入学号即可同步完美校园已绑定的宿舍电表，也可切至「手工台账」记录读数。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else {
-                    for (room in onlineRooms) {
-                        val devices = remember(room.devicesJson) {
-                            decodeOnlineDevicesJson(room.devicesJson)
-                        }
-                        XPeachCard(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = room.roomName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    val timeStr = if (room.updatedAtEpochMs > 0L) {
-                                        Instant.ofEpochMilli(room.updatedAtEpochMs)
-                                            .atZone(HAUT_ZONE_ID)
-                                            .format(UTILITY_TIME_FMT)
-                                    } else {
-                                        "—"
+                        if (prefs.utilityDailyNotifyEnabled) {
+                            if (!hasNotifPermission) {
+                                XPeachWell(modifier = Modifier.fillMaxWidth()) {
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                                    ) {
+                                        Text(
+                                            text = "系统通知权限未开启",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                        CampusTextButton(
+                                            label = "去开启",
+                                            onClick = ::requestNotificationPermissionOrSettings
+                                        )
                                     }
-                                    Text(
-                                        text = if (room.failed) "最近刷新未成功 · 显示上次缓存 ($timeStr)"
-                                        else "更新于 $timeStr",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (room.failed) MaterialTheme.colorScheme.error
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            // 校区手动标记（不自动根据 customercode=43 猜测校区）
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "所属校区：",
+                                    text = "提醒时间：",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                for ((code, label) in listOf(
-                                    "LIANHUA" to "莲花街校区",
-                                    "SONGSHAN" to "嵩山路校区",
-                                    null to "未标记"
+                                for ((hour, label) in listOf(
+                                    12 to "12:00",
+                                    18 to "18:00",
+                                    20 to "20:00",
+                                    21 to "21:00",
+                                    22 to "22:00"
                                 )) {
                                     XPeachFilterPill(
                                         label = label,
-                                        selected = room.campusCode == code,
+                                        selected = prefs.utilityDailyNotifyHour == hour,
+                                        compact = true,
+                                        onClick = {
+                                            scope.launch { actions.updateUtilityNotificationConfig(dailyHour = hour) }
+                                        }
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "低电预警：",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                for ((threshold, label) in listOf(
+                                    10f to "10度",
+                                    15f to "15度",
+                                    20f to "20度",
+                                    30f to "30度"
+                                )) {
+                                    XPeachFilterPill(
+                                        label = label,
+                                        selected = prefs.utilityLowBalanceThreshold.toInt() == threshold.toInt(),
                                         compact = true,
                                         onClick = {
                                             scope.launch {
-                                                actions.updateOnlineRoomCampus(room.roomId, code)
+                                                actions.updateUtilityNotificationConfig(lowBalanceThreshold = threshold)
                                             }
                                         }
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            if (devices.isEmpty()) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                            ) {
                                 Text(
-                                    text = "该房间暂未返回水电表计明细",
+                                    text = if (!prefs.lastUtilityDailyNotifyDate.isNullOrBlank()) {
+                                        "最近提醒：${prefs.lastUtilityDailyNotifyDate}"
+                                    } else {
+                                        "低于预警线将及时提醒充电费"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                CampusOutlinedButton(
+                                    label = "测试通知",
+                                    leadingIcon = Icons.Default.NotificationsActive,
+                                    onClick = {
+                                        if (!DormElectricityNotificationSubsystem.hasNotificationPermission(context)) {
+                                            requestNotificationPermissionOrSettings()
+                                            statusBanner = "请先允许通知权限后再测试。"
+                                        } else {
+                                            scope.launch {
+                                                val ok = actions.sendTestUtilityNotification()
+                                                statusBanner = if (ok) {
+                                                    "已发送电费提醒通知。"
+                                                } else {
+                                                    "通知未发出，请检查系统通知权限。"
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (selectedTab == 0) {
+                    OnlineUtilityAccountCard(
+                        accountReadState = accountReadState,
+                        accountInput = accountInput,
+                        isQuerying = isQuerying,
+                        onAccountInputChange = { accountInput = it },
+                        onClearBinding = {
+                            scope.launch {
+                                actions.clearUtilityAccountAndOnlineCache()
+                                accountReadState = actions.readUtilityAccountResult()
+                                accountInput = ""
+                                statusBanner = "已解除学号绑定并清除缓存。"
+                            }
+                        },
+                        onQuery = {
+                            scope.launch {
+                                isQuerying = true
+                                statusBanner = "正在查询寝室电费…"
+                                actions.setAllowUnverifiedUtilityTransport(true)
+                                val res = actions.saveAndRefreshOnlineUtilities(
+                                    rawAccount = accountInput.takeIf { it.isNotBlank() },
+                                    allowUnverified = true
+                                )
+                                accountReadState = actions.readUtilityAccountResult()
+                                if (accountInput.isNotBlank() && res.isSuccess) {
+                                    accountInput = ""
+                                }
+                                isQuerying = false
+                                res.onSuccess { snapshots ->
+                                    val okCount = snapshots.count { !it.failed }
+                                    statusBanner = "已更新寝室水电（共读取 ${snapshots.size} 个房间，$okCount 个成功）。"
+                                }.onFailure { err ->
+                                    statusBanner = err.message ?: "查询未成功，请确认已在完美校园绑定宿舍房间"
+                                }
+                            }
+                        }
+                    )
+
+                    if (onlineRooms.isEmpty()) {
+                        XPeachCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
+                                Text(
+                                    text = "暂无房间数据",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "输入学号即可同步完美校园已绑定的宿舍电表，也可切至「手工台账」记录读数。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            } else {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    devices.forEachIndexed { idx, dev ->
-                                        if (idx > 0) {
-                                            XPeachInsetDivider(verticalPadding = 10.dp)
-                                        }
-                                        val balanceNum = remember(dev.balanceRaw) {
-                                            DormElectricityNotificationSubsystem.parseBalanceNumber(dev.balanceRaw)
-                                        }
-                                        val isLowElectric = dev.category == UtilityMeterCategory.ELECTRICITY &&
-                                            balanceNum != null && balanceNum <= prefs.utilityLowBalanceThreshold.toDouble()
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "${dev.name} (${dev.category.displayLabel})",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .padding(end = 8.dp)
-                                            )
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                if (isLowElectric) {
-                                                    XPeachStatusBadge(
-                                                        text = "电费偏低",
-                                                        containerColor = XPeachTheme.dangerContainer,
-                                                        contentColor = XPeachTheme.onDangerContainer
-                                                    )
-                                                }
-                                                XPeachStatusDotText(
-                                                    text = dev.statusRaw,
-                                                    dotColor = if (isLowElectric) MaterialTheme.colorScheme.error else XPeachTheme.readablePrimary
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Column {
-                                                Text(
-                                                    text = "当前剩余",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Text(
-                                                    text = dev.balanceRaw,
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isLowElectric) MaterialTheme.colorScheme.error else XPeachTheme.readablePrimary
-                                                )
-                                            }
-                                            Column {
-                                                Text(
-                                                    text = "今日用量",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Text(
-                                                    text = dev.todayUseRaw,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Medium
-                                                )
-                                            }
-                                            Column {
-                                                Text(
-                                                    text = "累计购入",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Text(
-                                                    text = dev.totalBoughtRaw,
-                                                    style = MaterialTheme.typography.bodyMedium
-                                                )
-                                            }
-                                        }
-
-                                        val trendPoints = remember(dailySamples, room.roomId, dev.name) {
-                                            UtilitySamplingPolicy.buildDailyTrendPoints(
-                                                samples = dailySamples,
-                                                roomId = room.roomId,
-                                                deviceName = dev.name
-                                            ).map { pt ->
-                                                CampusMetricPoint(
-                                                    label = pt.label,
-                                                    value = pt.value,
-                                                    unit = pt.unit,
-                                                    subtitle = pt.subtitle,
-                                                    segmentBreakBefore = pt.segmentBreakBefore
-                                                )
-                                            }
-                                        }
-                                        if (trendPoints.isNotEmpty()) {
-                                            Spacer(modifier = Modifier.height(10.dp))
-                                            Text(
-                                                text = "每日用电趋势",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            CampusMetricChart(points = trendPoints)
-                                        }
-                                    }
-                                }
                             }
                         }
-                    }
-                }
-            } else {
-                // 手工水电台账分支
-                XPeachCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "手工水电表计",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "离线记录剩余读数与充值金额，自动计算区间用量",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        for (room in onlineRooms) {
+                            OnlineUtilityRoomCard(
+                                room = room,
+                                dailySamples = dailySamples,
+                                lowBalanceThreshold = prefs.utilityLowBalanceThreshold.toDouble(),
+                                onSelectCampus = { code ->
+                                    scope.launch { actions.updateOnlineRoomCampus(room.roomId, code) }
+                                }
                             )
                         }
-                        FilledTonalButton(
-                            onClick = { showAddMeterDialog = true },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.size(4.dp))
-                            Text("添加表计")
-                        }
-                    }
-                }
-
-                if (meters.isEmpty()) {
-                    XPeachCard(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "尚未添加表计",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "点击右上角「添加表计」建立宿舍水电台账。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 } else {
-                    for (meter in meters) {
-                        val meterReadings = remember(readings, meter.id) {
-                            readings.filter { it.meterId == meter.id }.sortedBy { it.recordedAtEpochMs }
+                    DormElectricityManualMetersSection(
+                        meters = meters,
+                        readings = readings,
+                        onOpenAddMeter = { showAddMeterDialog = true },
+                        onDeleteMeter = { meterId -> scope.launch { actions.deleteUtilityMeter(meterId) } },
+                        onOpenAddReading = { meter -> readingTargetMeter = meter },
+                        onDeleteLatestReading = { readingId ->
+                            scope.launch { actions.deleteUtilityReading(readingId) }
                         }
-                        val latest = meterReadings.lastOrNull()
-                        val isLow = latest != null && latest.value <= meter.lowThreshold
-
-                        XPeachCard(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${meter.name} · ${meter.roomName}",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "${meter.campusName} · 单位：${meter.unit} · 预警线：${meter.lowThreshold} ${meter.unit}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (isLow) {
-                                        XPeachStatusBadge(
-                                            text = "余额偏低",
-                                            containerColor = XPeachTheme.dangerContainer,
-                                            contentColor = XPeachTheme.onDangerContainer
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            scope.launch {
-                                                actions.deleteUtilityMeter(meter.id)
-                                            }
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.DeleteOutline,
-                                            contentDescription = "删除表计",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            if (latest != null) {
-                                Text(
-                                    text = "最新剩余：${"%.2f".format(latest.value)} ${meter.unit}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (isLow) MaterialTheme.colorScheme.error else XPeachTheme.readablePrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            val chartPoints = remember(meterReadings, meter.unit) {
-                                buildManualMeterChartPoints(meterReadings, meter.unit)
-                            }
-                            if (chartPoints.size >= 2) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                CampusMetricChart(points = chartPoints)
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedButton(
-                                    onClick = { readingTargetMeter = meter },
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Text("记录新读数")
-                                }
-                                if (meterReadings.isNotEmpty()) {
-                                    TextButton(
-                                        onClick = {
-                                            scope.launch {
-                                                actions.deleteUtilityReading(meterReadings.last().id)
-                                            }
-                                        }
-                                    ) {
-                                        Text("撤销最近一条")
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    )
                 }
+
+                Spacer(modifier = Modifier.height(SpacingTokens.Xl))
             }
         }
     }
@@ -836,9 +476,7 @@ internal fun DormElectricityScreenContent(
                     runCatching {
                         actions.saveUtilityMeter(name, campus, room, unit, threshold)
                         showAddMeterDialog = false
-                    }.onFailure { err ->
-                        statusBanner = err.message
-                    }
+                    }.onFailure { err -> statusBanner = err.message }
                 }
             }
         )
@@ -854,175 +492,352 @@ internal fun DormElectricityScreenContent(
                     runCatching {
                         actions.addUtilityReading(targetMeter.id, valNum, topUpNum, note)
                         readingTargetMeter = null
-                    }.onFailure { err ->
-                        statusBanner = err.message
-                    }
+                    }.onFailure { err -> statusBanner = err.message }
                 }
             }
         )
     }
 }
 
-private fun buildManualMeterChartPoints(
-    readings: List<UtilityReadingDomain>,
-    unit: String
-): List<CampusMetricPoint> {
-    var previousValue: Double? = null
-    return readings.map { item ->
-        val prev = previousValue
-        // 若当前剩余读数大于上一次剩余读数 + 本次记录的充值量，说明期间发生了未记录的购电，断开折线
-        val unrecordedTopUp = prev != null && item.value > prev + item.topUpValue + 1e-6
-        previousValue = item.value
-        val label = Instant.ofEpochMilli(item.recordedAtEpochMs)
-            .atZone(HAUT_ZONE_ID)
-            .format(DateTimeFormatter.ofPattern("MM-dd"))
-        CampusMetricPoint(
-            label = label,
-            value = item.value,
-            unit = unit,
-            subtitle = "$label · 剩余 ${"%.2f".format(item.value)} $unit" +
-                (if (item.topUpValue > 0.0) "（含购入 ${"%.2f".format(item.topUpValue)}）" else ""),
-            segmentBreakBefore = unrecordedTopUp
-        )
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OnlineUtilityAccountCard(
+    accountReadState: UtilityAccountReadResult,
+    accountInput: String,
+    isQuerying: Boolean,
+    onAccountInputChange: (String) -> Unit,
+    onClearBinding: () -> Unit,
+    onQuery: () -> Unit
+) {
+    val activeAcc = accountReadState as? UtilityAccountReadResult.Active
+    XPeachCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+            ) {
+                Text(
+                    text = "寝室电费在线查询",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() }
+                )
+                XPeachStatusDotText(
+                    text = if (activeAcc != null) "已绑定" else "未绑定",
+                    dotColor = XPeachTheme.readablePrimary
+                )
+            }
+
+            Text(
+                text = "输入学号即可查询完美校园已绑定寝室的剩余电费与当日用电。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (activeAcc != null) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                ) {
+                    Text(
+                        text = "当前绑定学号：${activeAcc.maskedAccount}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = XPeachTheme.readablePrimary
+                    )
+                    CampusTextButton(
+                        label = "更换或解绑",
+                        onClick = onClearBinding
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = accountInput,
+                onValueChange = onAccountInputChange,
+                label = {
+                    Text(
+                        if (activeAcc != null) "输入新学号可更换（留空直接刷新）"
+                        else "学号 / 校园卡号"
+                    )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(RadiusTokens.Control),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CampusPrimaryButton(
+                    label = if (isQuerying) "查询中…" else "查询电费",
+                    leadingIcon = Icons.Default.Refresh,
+                    enabled = !isQuerying && (accountInput.isNotBlank() || activeAcc != null),
+                    onClick = onQuery
+                )
+                if (isQuerying) {
+                    CampusServicesInlineProgress(size = SizeTokens.Size20)
+                }
+            }
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddUtilityMeterDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (name: String, campus: String, room: String, unit: String, threshold: Double) -> Unit
+private fun OnlineUtilityRoomCard(
+    room: UtilityOnlineRoomDomain,
+    dailySamples: List<UtilityDailySample>,
+    lowBalanceThreshold: Double,
+    onSelectCampus: (String?) -> Unit
 ) {
-    var name by remember { mutableStateOf("宿舍电表") }
-    var campus by remember { mutableStateOf("莲花街校区") }
-    var room by remember { mutableStateOf("") }
-    var unit by remember { mutableStateOf("度") }
-    var thresholdText by remember { mutableStateOf("15") }
+    val devices = remember(room.devicesJson) { decodeOnlineDevicesJson(room.devicesJson) }
+    val timeStr = if (room.updatedAtEpochMs > 0L) {
+        Instant.ofEpochMilli(room.updatedAtEpochMs).atZone(HAUT_ZONE_ID).format(UTILITY_TIME_FMT)
+    } else {
+        "—"
+    }
 
-    XPeachAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("添加水电表计") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("表计名称（如：照明电表 / 空调电表）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = campus,
-                    onValueChange = { campus = it },
-                    label = { Text("校区（如：莲花街校区 / 嵩山路校区）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = room,
-                    onValueChange = { room = it },
-                    label = { Text("宿舍楼栋与房间号") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = unit,
-                        onValueChange = { unit = it },
-                        label = { Text("单位(度/元/m³)") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+    XPeachCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
+                    Text(
+                        text = room.roomName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { heading() }
                     )
-                    OutlinedTextField(
-                        value = thresholdText,
-                        onValueChange = { thresholdText = it },
-                        label = { Text("低量预警线") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                    Text(
+                        text = if (room.failed) {
+                            "最近刷新未成功 · 显示上次缓存 ($timeStr)"
+                        } else {
+                            "更新于 $timeStr"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (room.failed) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+                if (room.failed) {
+                    ProvenanceBadge(
+                        kind = ProvenanceBadgeKind.STALE,
+                        compact = true,
+                        detailHint = stringResource(R.string.settings_libtools_dorm_stale_hint)
                     )
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val threshold = thresholdText.trim().toDoubleOrNull() ?: 10.0
-                    if (name.isNotBlank() && room.isNotBlank()) {
-                        onConfirm(name, campus, room, unit, threshold)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "所属校区：",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                for ((code, label) in listOf(
+                    "LIANHUA" to "莲花街校区",
+                    "SONGSHAN" to "嵩山路校区",
+                    null to "未标记"
+                )) {
+                    XPeachFilterPill(
+                        label = label,
+                        selected = room.campusCode == code,
+                        compact = true,
+                        onClick = { onSelectCampus(code) }
+                    )
+                }
+            }
+
+            if (devices.isEmpty()) {
+                Text(
+                    text = "该房间暂未返回水电表计明细",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    devices.forEachIndexed { idx, dev ->
+                        if (idx > 0) {
+                            XPeachInsetDivider(verticalPadding = SpacingTokens.Regular)
+                        }
+                        val balanceNum = remember(dev.balanceRaw) {
+                            DormElectricityNotificationSubsystem.parseBalanceNumber(dev.balanceRaw)
+                        }
+                        val todayUseNum = remember(dev.todayUseRaw) {
+                            DormElectricityNotificationSubsystem.parseBalanceNumber(dev.todayUseRaw)
+                        }
+                        val isLowElectric = dev.category == UtilityMeterCategory.ELECTRICITY &&
+                            balanceNum != null && balanceNum <= lowBalanceThreshold
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                        ) {
+                            Text(
+                                text = "${dev.name} (${dev.category.displayLabel})",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                            ) {
+                                if (isLowElectric) {
+                                    XPeachStatusBadge(
+                                        text = "电费偏低",
+                                        containerColor = XPeachTheme.dangerContainer,
+                                        contentColor = XPeachTheme.onDangerContainer
+                                    )
+                                }
+                                XPeachStatusDotText(
+                                    text = dev.statusRaw,
+                                    dotColor = if (isLowElectric) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        XPeachTheme.readablePrimary
+                                    }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(SpacingTokens.Sm))
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xl),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                        ) {
+                            Column {
+                                Text(
+                                    text = "当前剩余",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = dev.balanceRaw,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isLowElectric) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        XPeachTheme.readablePrimary
+                                    }
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "今日用量",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = dev.todayUseRaw,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "累计购入",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = dev.totalBoughtRaw,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+
+                        val trendPoints = remember(dailySamples, room.roomId, dev.name) {
+                            UtilitySamplingPolicy.buildDailyTrendPoints(
+                                samples = dailySamples,
+                                roomId = room.roomId,
+                                deviceName = dev.name
+                            ).map { pt ->
+                                CampusMetricPoint(
+                                    label = pt.label,
+                                    value = pt.value,
+                                    unit = pt.unit,
+                                    subtitle = pt.subtitle,
+                                    segmentBreakBefore = pt.segmentBreakBefore
+                                )
+                            }
+                        }
+
+                        if (dev.category == UtilityMeterCategory.ELECTRICITY) {
+                            val avgDailyUsage = remember(trendPoints, todayUseNum) {
+                                val positivePoints = trendPoints.map { it.value }.filter { it > 0.0 }
+                                when {
+                                    positivePoints.isNotEmpty() -> positivePoints.average()
+                                    todayUseNum != null && todayUseNum > 0.0 -> todayUseNum
+                                    else -> null
+                                }
+                            }
+                            val estimatedDays = if (balanceNum != null && avgDailyUsage != null && avgDailyUsage > 0.0) {
+                                (balanceNum / avgDailyUsage).coerceAtLeast(0.0)
+                            } else {
+                                null
+                            }
+
+                            Spacer(modifier = Modifier.height(SpacingTokens.Md))
+                            XPeachWell(modifier = Modifier.fillMaxWidth()) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                                ) {
+                                    ProvenanceBadge(
+                                        kind = ProvenanceBadgeKind.ESTIMATED,
+                                        compact = true,
+                                        detailHint = "基于近期日均用电量参考估算，实际续航随空调/季节变化"
+                                    )
+                                    Text(
+                                        text = if (estimatedDays != null && avgDailyUsage != null) {
+                                            stringResource(
+                                                R.string.settings_libtools_dorm_endurance_label,
+                                                estimatedDays,
+                                                avgDailyUsage
+                                            )
+                                        } else {
+                                            stringResource(R.string.settings_libtools_dorm_endurance_pending)
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        if (trendPoints.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(SpacingTokens.Regular))
+                            Text(
+                                text = "每日用电趋势",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(SpacingTokens.Xs))
+                            CampusMetricChart(points = trendPoints)
+                        }
                     }
                 }
-            ) {
-                Text("保存")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
             }
         }
-    )
-}
-
-@Composable
-private fun AddUtilityReadingDialog(
-    meter: UtilityMeterDomain,
-    onDismiss: () -> Unit,
-    onConfirm: (value: Double, topUp: Double, note: String) -> Unit
-) {
-    var valueText by remember { mutableStateOf("") }
-    var topUpText by remember { mutableStateOf("0") }
-    var noteText by remember { mutableStateOf("") }
-
-    XPeachAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("记录读数 · ${meter.name}") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = valueText,
-                    onValueChange = { valueText = it },
-                    label = { Text("当前剩余读数 (${meter.unit})") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = topUpText,
-                    onValueChange = { topUpText = it },
-                    label = { Text("本次新充值/购入量 (${meter.unit}，无则填 0)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = noteText,
-                    onValueChange = { noteText = it },
-                    label = { Text("备注（选填）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val v = valueText.trim().toDoubleOrNull() ?: return@TextButton
-                    val topUp = topUpText.trim().toDoubleOrNull() ?: 0.0
-                    onConfirm(v, topUp, noteText)
-                }
-            ) {
-                Text("保存")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
-        }
-    )
+    }
 }
