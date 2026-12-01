@@ -3,19 +3,21 @@ package cn.edu.haut.campus.feature.map.ui.components
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,20 +25,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.domain.CampusHospitalPharmacyCatalog
 import cn.edu.haut.campus.core.domain.HospitalMedicineCategory
+import cn.edu.haut.campus.feature.map.R
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MapHospitalPharmacyDialog(
     onDismiss: () -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
+    val stackRow = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<HospitalMedicineCategory?>(null) }
     val filteredItems = remember(searchQuery, selectedCategory) {
@@ -45,47 +61,80 @@ internal fun MapHospitalPharmacyDialog(
             categoryFilter = selectedCategory
         )
     }
+    val contributorA11y = stringResource(
+        R.string.cis_map_pharmacy_a11y_contributor,
+        CampusHospitalPharmacyCatalog.CONTRIBUTOR_HANDLE
+    )
+
     XPeachAlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("校医院药品价格公示", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    text = "共 ${CampusHospitalPharmacyCatalog.ITEMS.size} 项公示单价 · 致谢 @${CampusHospitalPharmacyCatalog.CONTRIBUTOR_HANDLE}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = XPeachTheme.readablePrimary,
-                    modifier = Modifier.clickable {
-                        onOpenUrl(CampusHospitalPharmacyCatalog.CONTRIBUTOR_GITHUB_URL)
-                    }
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                ) {
+                    Text(
+                        text = stringResource(R.string.cis_map_pharmacy_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    ProvenanceBadge(
+                        kind = ProvenanceBadgeKind.UNVERIFIED,
+                        compact = true
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = TouchTargetTokens.MinInteractive)
+                        .semantics { contentDescription = contributorA11y }
+                        .clickable(role = Role.Button) {
+                            onOpenUrl(CampusHospitalPharmacyCatalog.CONTRIBUTOR_GITHUB_URL)
+                        },
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.cis_map_pharmacy_subtitle,
+                            CampusHospitalPharmacyCatalog.ITEMS.size,
+                            CampusHospitalPharmacyCatalog.CONTRIBUTOR_HANDLE
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = XPeachTheme.readablePrimary
+                    )
+                }
             }
         },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
             ) {
                 Text(
-                    text = "本表忠实转录自校医院现场价格公示册原图（医保报销前基准单价），部分文号或规格与政府目录存在来源差异，已原样保留并标注待核实，不代表已核验现行医保政策。",
+                    text = stringResource(R.string.cis_map_pharmacy_disclaimer),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                androidx.compose.material3.OutlinedTextField(
+                OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("搜索药名、规格、厂家或准字号") },
+                    placeholder = { Text(stringResource(R.string.cis_map_pharmacy_search_placeholder)) },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(RadiusTokens.Control),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                 ) {
                     XPeachFilterPill(
-                        label = "全部 (${CampusHospitalPharmacyCatalog.ITEMS.size})",
+                        label = stringResource(
+                            R.string.cis_map_pharmacy_all_category,
+                            CampusHospitalPharmacyCatalog.ITEMS.size
+                        ),
                         selected = selectedCategory == null,
                         compact = true,
                         onClick = { selectedCategory = null }
@@ -100,25 +149,34 @@ internal fun MapHospitalPharmacyDialog(
                     }
                 }
                 Text(
-                    text = "匹配结果：共 ${filteredItems.size} 项",
+                    text = stringResource(R.string.cis_map_pharmacy_match_count, filteredItems.size),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 for (item in filteredItems) {
                     XPeachWell(
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        contentPadding = PaddingValues(
+                            horizontal = SpacingTokens.Lg,
+                            vertical = SpacingTokens.Md
+                        )
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        val priceText = "¥${item.disclosedPriceYuan}/${item.unit}"
+                        if (stackRow) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                            ) {
                                 Text(
                                     text = "${item.name} (${item.category.label}) · ${item.provenanceBadgeText}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = priceText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = XPeachTheme.readablePrimary
                                 )
                                 Text(
                                     text = "${item.specification} · ${item.dosageForm} · ${item.manufacturer} · ${item.approvalNumber}",
@@ -133,21 +191,52 @@ internal fun MapHospitalPharmacyDialog(
                                     )
                                 }
                             }
-                            Text(
-                                text = "¥${item.disclosedPriceYuan}/${item.unit}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = XPeachTheme.readablePrimary
-                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = SpacingTokens.Md)
+                                ) {
+                                    Text(
+                                        text = "${item.name} (${item.category.label}) · ${item.provenanceBadgeText}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "${item.specification} · ${item.dosageForm} · ${item.manufacturer} · ${item.approvalNumber}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    item.verificationNote?.let { vNote ->
+                                        Text(
+                                            text = vNote,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = priceText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = XPeachTheme.readablePrimary
+                                )
+                            }
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) {
-                Text("关闭")
-            }
+            CampusTextButton(
+                label = stringResource(R.string.cis_map_action_close),
+                onClick = onDismiss
+            )
         }
     )
 }

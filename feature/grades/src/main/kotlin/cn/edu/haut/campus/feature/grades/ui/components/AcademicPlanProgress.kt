@@ -2,6 +2,8 @@ package cn.edu.haut.campus.feature.grades.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,16 +15,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
 import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.model.CampusCompetitionItem
+import cn.edu.haut.campus.core.model.CampusMajorTrack
 import cn.edu.haut.campus.core.model.CourseCategory
+import cn.edu.haut.campus.core.model.GradeAttempt
 import cn.edu.haut.campus.core.model.OfficialGpaSnapshot
+import cn.edu.haut.campus.core.model.RetakeInclusionStrategy
 import cn.edu.haut.campus.core.plan.AttemptAggregator
 import cn.edu.haut.campus.core.plan.CompletedCourse
 import cn.edu.haut.campus.core.plan.DegreeProgressCalculator
@@ -32,18 +45,21 @@ import cn.edu.haut.campus.core.plan.Provenance
 import cn.edu.haut.campus.core.plan.RequirementGroup
 import cn.edu.haut.campus.core.plan.RequirementKind
 import cn.edu.haut.campus.core.plan.TrainingPlan
+import cn.edu.haut.campus.feature.grades.R
 import java.math.BigDecimal
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AcademicPlanProgressSection(
-    attempts: List<cn.edu.haut.campus.core.model.GradeAttempt>,
-    retakeStrategy: cn.edu.haut.campus.core.model.RetakeInclusionStrategy,
+    attempts: List<GradeAttempt>,
+    retakeStrategy: RetakeInclusionStrategy,
     officialSnapshot: OfficialGpaSnapshot?,
     privacyMasked: Boolean,
     studentMajor: String? = null,
-    competitions: List<cn.edu.haut.campus.core.model.CampusCompetitionItem> = emptyList(),
+    competitions: List<CampusCompetitionItem> = emptyList(),
     navigateToCompetitions: () -> Unit = {}
 ) {
+    val stackRows = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val aggregation = remember(attempts, retakeStrategy) {
         AttemptAggregator.aggregate(attempts, retakeStrategy)
     }
@@ -97,23 +113,25 @@ internal fun AcademicPlanProgressSection(
         DegreeProgressCalculator.evaluate(estimatedPlan, completedCourses)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)) {
         XPeachCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Text(
-                    text = "学分汇总",
+                    text = stringResource(R.string.cis_grades_plan_credits_summary_title),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() }
                 )
-                XPeachStatusDotText(
-                    text = if (officialSnapshot != null) "教务数据" else "本地计算"
+                ProvenanceBadge(
+                    kind = if (officialSnapshot != null) ProvenanceBadgeKind.OFFICIAL else ProvenanceBadgeKind.DERIVED,
+                    compact = true
                 )
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(SpacingTokens.Sm))
             Text(
                 text = buildString {
                     append("已获学分：")
@@ -124,9 +142,9 @@ internal fun AcademicPlanProgressSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (aggregation.multiAttemptCourseCount > 0) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(SpacingTokens.Xs))
                 Text(
-                    text = "重修或补考课程已按最高成绩计入",
+                    text = stringResource(R.string.cis_grades_plan_retake_note),
                     style = MaterialTheme.typography.labelSmall,
                     color = XPeachTheme.readablePrimary
                 )
@@ -134,65 +152,95 @@ internal fun AcademicPlanProgressSection(
         }
 
         XPeachCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column {
                     Text(
-                        text = "学分进度",
+                        text = stringResource(R.string.cis_grades_plan_progress_title),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = "按课程性质统计",
+                        text = stringResource(R.string.cis_grades_plan_progress_sub),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                XPeachStatusDotText(
-                    text = when (degreeProgress.provenance) {
-                        Provenance.OFFICIAL -> "教务数据"
-                        Provenance.DERIVED -> "本地计算"
-                        Provenance.ESTIMATED -> "参考值"
-                    }
+                ProvenanceBadge(
+                    kind = when (degreeProgress.provenance) {
+                        Provenance.OFFICIAL -> ProvenanceBadgeKind.OFFICIAL
+                        Provenance.DERIVED -> ProvenanceBadgeKind.DERIVED
+                        Provenance.ESTIMATED -> ProvenanceBadgeKind.ESTIMATED
+                    },
+                    compact = true
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(SpacingTokens.Md))
             degreeProgress.groups.forEachIndexed { idx, grp ->
                 if (idx > 0) {
-                    XPeachInsetDivider(verticalPadding = 2.dp)
+                    XPeachInsetDivider(verticalPadding = SpacingTokens.Xxs)
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                val earnedLine = "已修 ${if (privacyMasked) "∗∗" else grp.earnedCredits.toPlainString()} / ${grp.requiredCredits.toPlainString()} 学分"
+                val remainLine = if (privacyMasked) "缺 ∗∗" else "差 ${grp.remainingCredits.toPlainString()} 学分"
+
+                if (stackRows) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = SpacingTokens.Sm),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
+                    ) {
                         Text(
                             text = "${grp.title}（${grp.kind.label}）",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "已修 ${if (privacyMasked) "∗∗" else grp.earnedCredits.toPlainString()} / ${grp.requiredCredits.toPlainString()} 学分",
+                            text = earnedLine,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Text(
+                            text = remainLine,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = XPeachTheme.readablePrimary
+                        )
                     }
-                    Text(
-                        text = if (privacyMasked) "缺 ∗∗" else "差 ${grp.remainingCredits.toPlainString()} 学分",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = XPeachTheme.readablePrimary
-                    )
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = SpacingTokens.Sm),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${grp.title}（${grp.kind.label}）",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = earnedLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = remainLine,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = XPeachTheme.readablePrimary
+                        )
+                    }
                 }
             }
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(SpacingTokens.Xs))
             Text(
-                text = "仅供参考，以本专业培养方案为准",
+                text = stringResource(R.string.cis_grades_plan_reference_disclaimer),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -200,8 +248,8 @@ internal fun AcademicPlanProgressSection(
 
         if (competitions.isNotEmpty()) {
             val inferredTrack = remember(studentMajor, attempts) {
-                cn.edu.haut.campus.core.model.CampusMajorTrack.inferFromMajorText(studentMajor)
-                    ?: cn.edu.haut.campus.core.model.CampusMajorTrack.inferFromMajorText(
+                CampusMajorTrack.inferFromMajorText(studentMajor)
+                    ?: CampusMajorTrack.inferFromMajorText(
                         attempts.take(12).joinToString(" ") { it.name }
                     )
             }
@@ -209,7 +257,7 @@ internal fun AcademicPlanProgressSection(
                 competitions
                     .filter { it.matchesMajorTrack(inferredTrack) }
                     .sortedWith(
-                        compareByDescending<cn.edu.haut.campus.core.model.CampusCompetitionItem> {
+                        compareByDescending<CampusCompetitionItem> {
                             it.isCoreForMajorTrack(inferredTrack)
                         }.thenByDescending { it.pinned }.thenBy { it.sortOrder }
                     )
@@ -217,70 +265,66 @@ internal fun AcademicPlanProgressSection(
             }
 
             XPeachCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
                         Text(
-                            text = "推荐赛事",
+                            text = stringResource(R.string.cis_grades_plan_competitions_title),
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.semantics { heading() }
                         )
                         Text(
-                            text = "可申请创新学分与综测加分",
+                            text = stringResource(R.string.cis_grades_plan_competitions_sub),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     XPeachStatusDotText(
-                        text = inferredTrack?.shortLabel ?: "通用",
+                        text = inferredTrack?.shortLabel ?: stringResource(R.string.cis_grades_plan_competitions_general),
                         dotColor = XPeachTheme.readablePrimary
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(SpacingTokens.Md))
 
                 topRecommended.forEachIndexed { idx, comp ->
                     if (idx > 0) {
-                        XPeachInsetDivider(verticalPadding = 4.dp)
+                        XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
                     }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = SpacingTokens.Xs),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(end = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                .padding(end = SpacingTokens.Regular),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                         ) {
                             Text(
                                 text = comp.title,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${comp.tierBadge} · ${comp.registrationWindow}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         XPeachFilterPill(
-                            label = "查看",
+                            label = stringResource(R.string.cis_grades_action_view),
                             selected = true,
                             compact = true,
                             onClick = navigateToCompetitions

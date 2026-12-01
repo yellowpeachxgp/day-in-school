@@ -4,11 +4,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,76 +19,131 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
+import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.model.ExamScheduleItem
 import cn.edu.haut.campus.core.model.TermGpaTrendPoint
+import cn.edu.haut.campus.feature.grades.R
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ExamScheduleRowItem(
-    exam: cn.edu.haut.campus.core.model.ExamScheduleItem,
+    exam: ExamScheduleItem,
     showTermBadge: Boolean,
     navigateToMapWithRoom: (String) -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    val stackAction = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
+    val stageBadge = if (showTermBadge) "${exam.termId} · ${exam.examStageLabel}" else exam.examStageLabel
+    val roomSummary = buildString {
+        append(exam.rawRoom)
+        if (!exam.seatNumber.isNullOrBlank()) {
+            append(" · 座位 ${exam.seatNumber}号")
+        }
+        append(" · ${exam.examFormat}")
+    }
+    val actionLabel = stringResource(R.string.cis_grades_action_go_exam_room)
+
+    if (stackAction) {
         Column(
             modifier = Modifier
-                .weight(1f)
-                .padding(end = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+                .fillMaxWidth()
+                .padding(vertical = SpacingTokens.Lg),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Text(
                     text = exam.courseName,
                     style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-                XPeachStatusDotText(
-                    text = if (showTermBadge) "${exam.termId} · ${exam.examStageLabel}" else exam.examStageLabel
-                )
+                XPeachStatusDotText(text = stageBadge)
             }
             Text(
                 text = exam.rawTimeText,
                 style = MaterialTheme.typography.labelMedium,
                 color = XPeachTheme.readablePrimary,
-                maxLines = 2,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = buildString {
-                    append(exam.rawRoom)
-                    if (!exam.seatNumber.isNullOrBlank()) {
-                        append(" · 座位 ${exam.seatNumber}号")
-                    }
-                    append(" · ${exam.examFormat}")
-                },
+                text = roomSummary,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
+            CampusTonalButton(
+                label = actionLabel,
+                onClick = { navigateToMapWithRoom(exam.rawRoom) }
+            )
         }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = SpacingTokens.Lg),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = SpacingTokens.Regular),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Compact)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+                ) {
+                    Text(
+                        text = exam.courseName,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    XPeachStatusDotText(text = stageBadge)
+                }
+                Text(
+                    text = exam.rawTimeText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = XPeachTheme.readablePrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = roomSummary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
-        XPeachFilterPill(
-            label = "去考场",
-            selected = true,
-            compact = true,
-            onClick = { navigateToMapWithRoom(exam.rawRoom) }
-        )
+            XPeachFilterPill(
+                label = actionLabel,
+                selected = true,
+                compact = true,
+                onClick = { navigateToMapWithRoom(exam.rawRoom) }
+            )
+        }
     }
 }
 
@@ -98,15 +154,16 @@ internal fun GpaCompactStat(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        modifier = modifier.semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
-            softWrap = false
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
         Text(
             text = value,
@@ -114,7 +171,8 @@ internal fun GpaCompactStat(
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
-            softWrap = false
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -136,13 +194,20 @@ internal fun TermTrendChart(
     val maxVal = (values.maxOrNull() ?: 4.0f).coerceAtLeast(1f)
     val minVal = (values.minOrNull() ?: 0f).coerceAtLeast(0f)
     val span = (maxVal - minVal).coerceAtLeast(0.5f)
+    val metricLabel = when (metricIndex) {
+        0 -> stringResource(R.string.cis_grades_metric_gpa)
+        1 -> stringResource(R.string.cis_grades_metric_avg)
+        else -> stringResource(R.string.cis_grades_metric_credits)
+    }
+    val chartA11y = stringResource(R.string.cis_grades_a11y_trend_chart, points.size, metricLabel)
 
     Column {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(88.dp)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .height(SizeTokens.Size96)
+                .padding(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Md)
+                .semantics { contentDescription = chartA11y }
         ) {
             if (values.isEmpty()) return@Canvas
             val stepX = if (values.size > 1) size.width / (values.size - 1) else size.width / 2f
@@ -155,7 +220,7 @@ internal fun TermTrendChart(
                 if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 drawCircle(
                     color = lineColor,
-                    radius = 4.dp.toPx(),
+                    radius = TouchTargetTokens.MetricChartPointRadius.toPx(),
                     center = Offset(x, y)
                 )
             }
@@ -164,7 +229,7 @@ internal fun TermTrendChart(
                 drawPath(
                     path = path,
                     color = lineColor,
-                    style = Stroke(width = 2.dp.toPx())
+                    style = Stroke(width = BorderTokens.Medium.toPx())
                 )
             }
         }
@@ -173,7 +238,7 @@ internal fun TermTrendChart(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xl)
         ) {
             for (pt in points) {
                 val valText = if (privacyMasked) {
@@ -185,7 +250,10 @@ internal fun TermTrendChart(
                         else -> "${pt.earnedCredits}学分"
                     }
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.semantics(mergeDescendants = true) {}
+                ) {
                     Text(
                         text = valText,
                         style = MaterialTheme.typography.labelMedium,
