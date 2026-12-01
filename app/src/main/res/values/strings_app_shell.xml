@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App 宿主壳层与底部导航 -->
+    <string name="cis_shell_loading_preferences">正在加载…</string>
+    <string name="cis_shell_switching_account">正在切换账号…</string>
+    <string name="cis_shell_preparing_data">正在准备数据…</string>
+    <string name="cis_shell_retry">重试</string>
+    <string name="cis_shell_course_sandbox_entry">选课沙盘</string>
+    <string name="cis_shell_course_sandbox_a11y">打开选课沙盘</string>
+    <string name="cis_shell_dock_a11y_group">底部主导航栏</string>
+
+    <!-- 启动版本更新弹窗 -->
+    <string name="cis_shell_update_dialog_title">发现新版本 %1$s</string>
+    <string name="cis_shell_update_version_transition">当前版本 v%1$s → 最新版本 %2$s</string>
+    <string name="cis_shell_update_changelog_heading">本次更新内容：</string>
+    <string name="cis_shell_update_changelog_fallback">常规性能优化与体验改进。</string>
+    <string name="cis_shell_update_progress_a11y">更新包下载进度 %1$d%%</string>
+    <string name="cis_shell_update_status_confirm_install">请在系统弹窗中确认安装</string>
+    <string name="cis_shell_update_status_enable_unknown_sources">请先在设置中允许安装未知应用，再点击安装</string>
+    <string name="cis_shell_update_status_open_installer_failed">打开安装器失败：%1$s</string>
+    <string name="cis_shell_update_status_downloading">正在下载安装包…</string>
+    <string name="cis_shell_update_status_downloading_percent">正在下载 %1$d%% (%2$s / %3$s MB)</string>
+    <string name="cis_shell_update_status_download_done_confirm">下载完成，请确认安装</string>
+    <string name="cis_shell_update_status_download_done_permission">下载完成，开启安装权限后即可安装</string>
+    <string name="cis_shell_update_status_download_failed">下载失败：%1$s</string>
+    <string name="cis_shell_update_status_check_network">请检查网络</string>
+    <string name="cis_shell_update_action_downloading">正在下载…</string>
+    <string name="cis_shell_update_action_install">安装更新</string>
+    <string name="cis_shell_update_action_now">立即更新</string>
+    <string name="cis_shell_update_action_later">稍后</string>
+
+    <!-- 新手引导：公共框架 -->
+    <string name="cis_onboarding_step_badge">步骤 %1$d/%2$d</string>
+    <string name="cis_onboarding_step_pill">%1$d. %2$s</string>
+    <string name="cis_onboarding_progress_a11y">新手引导进度：第 %1$d 步，共 %2$d 步，%3$s</string>
+    <string name="cis_onboarding_skip">跳过引导</string>
+    <string name="cis_onboarding_prev">上一步</string>
+    <string name="cis_onboarding_next_with_title">下一步：%1$s</string>
+    <string name="cis_onboarding_finish">开始使用</string>
+    <string name="cis_onboarding_perm_location_enabled">位置权限已开启</string>
+    <string name="cis_onboarding_perm_notification_enabled">通知权限已开启</string>
+    <string name="cis_onboarding_wallpaper_read_failed">读取相册图片失败，请换一张图片重试</string>
+    <string name="cis_onboarding_widget_pin_confirm">请在弹窗中确认添加小组件</string>
+    <string name="cis_onboarding_widget_pin_fallback">也可在手机桌面长按空白处添加小组件</string>
+    <string name="cis_onboarding_style_switched">已切换为「%1$s」风格</string>
+    <string name="cis_onboarding_desktop_wallpaper_failed">无法读取系统壁纸，请从相册选择图片</string>
+    <string name="cis_onboarding_desktop_color_applied">已应用系统壁纸主题色</string>
+    <string name="cis_onboarding_desktop_color_failed">无法读取系统壁纸颜色，请选择下方预设配色</string>
+    <string name="cis_onboarding_wallpaper_cleared">已移除自定义背景</string>
+    <string name="cis_onboarding_campus_lianhuajie_set">已设为莲花街校区</string>
+    <string name="cis_onboarding_campus_songshanlu_set">已设为嵩山路校区</string>
+    <string name="cis_onboarding_campus_auto_set">已设为自动识别校区</string>
+
+    <!-- 新手引导 Step 1：功能概览与隐私承诺 -->
+    <string name="cis_onboarding_brand_title">日在校园</string>
+    <string name="cis_onboarding_brand_desc">提供课表、校园地图、图书馆预约与取件码管理。</string>
+    <string name="cis_onboarding_feature_timetable_title">课程表</string>
+    <string name="cis_onboarding_feature_timetable_badge">1-10节</string>
+    <string name="cis_onboarding_feature_timetable_desc">查看每日课程、周课表与调休安排</string>
+    <string name="cis_onboarding_feature_map_title">校园地图</string>
+    <string name="cis_onboarding_feature_map_badge">双校区</string>
+    <string name="cis_onboarding_feature_map_desc">教学楼搜索、教室楼层图与步行导航</string>
+    <string name="cis_onboarding_feature_services_title">图书馆与快递</string>
+    <string name="cis_onboarding_feature_services_badge">常用服务</string>
+    <string name="cis_onboarding_feature_services_desc">馆藏检索、座位预约、取件码与宿舍电费</string>
+    <string name="cis_onboarding_feature_theme_title">外观与主题</string>
+    <string name="cis_onboarding_feature_theme_badge">个性化</string>
+    <string name="cis_onboarding_feature_theme_desc">支持多种界面风格、深浅模式与自定义背景</string>
+    <string name="cis_onboarding_widget_title">桌面小组件</string>
+    <string name="cis_onboarding_widget_desc">支持下一节课、今日课程、取件码与周课表小组件</string>
+    <string name="cis_onboarding_widget_action">添加小组件</string>
+    <string name="cis_onboarding_privacy_summary_title">本地存储与隐私边界</string>
+    <string name="cis_onboarding_privacy_summary_desc">无校方官方合作，仅以本人账号只读访问；学号与密码按账号隔离加密保存在本机，课表与成绩支持离线查看，随时可一键清除。</string>
+
+    <!-- 新手引导 Step 2：外观主题工作室 -->
+    <string name="cis_onboarding_theme_style_title">界面风格</string>
+    <string name="cis_onboarding_theme_style_subtitle">切换卡片样式与界面配色</string>
+    <string name="cis_onboarding_theme_style_current">当前使用</string>
+    <string name="cis_onboarding_wallpaper_section_title">背景图片与透明度</string>
+    <string name="cis_onboarding_wallpaper_sync_system">使用系统壁纸</string>
+    <string name="cis_onboarding_wallpaper_extract_colors">提取壁纸颜色</string>
+    <string name="cis_onboarding_wallpaper_change_photo">更换图片</string>
+    <string name="cis_onboarding_wallpaper_pick_photo">从相册选图</string>
+    <string name="cis_onboarding_wallpaper_clear">移除背景</string>
+    <string name="cis_onboarding_wallpaper_card_alpha_label">卡片不透明度</string>
+    <string name="cis_onboarding_wallpaper_card_alpha_value">%1$d%%</string>
+    <string name="cis_onboarding_wallpaper_card_alpha_a11y">卡片不透明度，当前 %1$d%%</string>
+    <string name="cis_onboarding_wallpaper_blur_label">背景模糊度</string>
+    <string name="cis_onboarding_wallpaper_blur_value">%1$d dp</string>
+    <string name="cis_onboarding_wallpaper_blur_a11y">背景模糊度，当前 %1$d dp</string>
+    <string name="cis_onboarding_theme_mode_title">深浅模式与主题色</string>
+    <string name="cis_onboarding_theme_mode_system">跟随系统</string>
+    <string name="cis_onboarding_theme_mode_light">浅色模式</string>
+    <string name="cis_onboarding_theme_mode_dark">深色模式</string>
+    <string name="cis_onboarding_dynamic_color_title">跟随系统动态取色</string>
+    <string name="cis_onboarding_dynamic_color_subtitle">使用系统壁纸主色调</string>
+    <string name="cis_onboarding_course_preview_title">课程预览 · 算法设计与分析</string>
+    <string name="cis_onboarding_course_preview_meta">08:30–10:05 · 莲花街校区 5号教学楼 5204</string>
+    <string name="cis_onboarding_course_preview_badge">第 1-2 节</string>
+
+    <!-- 新手引导 Step 3：学校包、权限与隐私边界 -->
+    <string name="cis_onboarding_school_section_title">当前学校：%1$s</string>
+    <string name="cis_onboarding_school_section_subtitle">支持切换学校包、校区或纯离线使用课表</string>
+    <string name="cis_onboarding_school_switch_action">切换学校</string>
+    <string name="cis_onboarding_school_pack_haut_hint">内置高校配置，仅以本人账号只读同步并支持本地离线缓存</string>
+    <string name="cis_onboarding_school_pack_public_hint">基于公开资料构建，未经校方官方核验，优先支持离线导入与手动维护</string>
+    <string name="cis_onboarding_campus_label">默认校区</string>
+    <string name="cis_onboarding_campus_auto">自动识别</string>
+    <string name="cis_onboarding_campus_lianhuajie">莲花街校区</string>
+    <string name="cis_onboarding_campus_songshanlu">嵩山路校区</string>
+    <string name="cis_onboarding_permissions_title">权限与课前提醒</string>
+    <string name="cis_onboarding_perm_location_title">位置权限</string>
+    <string name="cis_onboarding_perm_location_desc">仅用于本机地图定位与步行导航，不上传位置轨迹</string>
+    <string name="cis_onboarding_perm_location_action">开启定位</string>
+    <string name="cis_onboarding_perm_notification_title">通知权限</string>
+    <string name="cis_onboarding_perm_notification_desc">仅用于课前与考试提醒，不作为后台保活手段</string>
+    <string name="cis_onboarding_perm_notification_action">开启通知</string>
+    <string name="cis_onboarding_perm_exact_alarm_title">精确闹钟权限</string>
+    <string name="cis_onboarding_perm_exact_alarm_desc">用于在锁屏状态下按时触发本地课前提醒</string>
+    <string name="cis_onboarding_perm_exact_alarm_action">前往授权</string>
+    <string name="cis_onboarding_perm_granted">已开启</string>
+    <string name="cis_onboarding_reminder_switch_title">开启课前与考试提醒</string>
+    <string name="cis_onboarding_reminder_switch_subtitle">上课前发送教室与节次通知</string>
+    <string name="cis_onboarding_reminder_lead_label">提前提醒时间</string>
+    <string name="cis_onboarding_reminder_lead_minutes">%1$d分钟</string>
+    <string name="cis_onboarding_privacy_boundary_title">隐私与数据使用边界</string>
+    <string name="cis_onboarding_privacy_boundary_item_permissions">• 各项系统权限均按需开启，拒绝任何权限都不影响离线查看课表与成绩。</string>
+    <string name="cis_onboarding_privacy_boundary_item_isolation">• 课表、成绩与认证凭据按学校与账号隔离保存在本地加密空间，不向第三方共享。</string>
+    <string name="cis_onboarding_privacy_boundary_item_control">• 所有本地与同步数据均可在「我的 → 数据与隐私」随时导出或彻底擦除。</string>
+
+    <!-- 新手引导 Step 4：导入课表与完成引导 -->
+    <string name="cis_onboarding_academic_sync_title">教务系统同步</string>
+    <string name="cis_onboarding_academic_import_title">导入课表</string>
+    <string name="cis_onboarding_academic_direct_badge">教务直连</string>
+    <string name="cis_onboarding_academic_student_id">学号</string>
+    <string name="cis_onboarding_academic_password">统一身份认证密码</string>
+    <string name="cis_onboarding_academic_hide_password">隐藏密码</string>
+    <string name="cis_onboarding_academic_show_password">显示密码</string>
+    <string name="cis_onboarding_academic_year_label">学年</string>
+    <string name="cis_onboarding_academic_term_label">学期</string>
+    <string name="cis_onboarding_academic_term_autumn">第 1 学期 (秋)</string>
+    <string name="cis_onboarding_academic_term_spring">第 2 学期 (春)</string>
+    <string name="cis_onboarding_academic_syncing">正在同步…</string>
+    <string name="cis_onboarding_academic_syncing_status">正在同步课表、考试与成绩…</string>
+    <string name="cis_onboarding_academic_save_failed">保存失败，请重试</string>
+    <string name="cis_onboarding_academic_pwd_save_failed_suffix">\n密码保存失败，已关闭自动同步</string>
+    <string name="cis_onboarding_academic_login_failed">登录或同步失败，请检查学号密码</string>
+    <string name="cis_onboarding_academic_login_sync_action">登录并同步 (%1$s)</string>
+    <string name="cis_onboarding_academic_non_haut_desc">支持通过教务网页、CSV/ICS 文件导入或手动添加课程，所有课程数据保存在当前学校本地账号空间。</string>
+    <string name="cis_onboarding_academic_credential_boundary">凭据仅用于向学校教务只读拉取本人课表与成绩，加密存于本机且不上传第三方。</string>
+    <string name="cis_onboarding_other_import_title">其他导入方式</string>
+    <string name="cis_onboarding_other_import_file_action">网页 / 文件导入</string>
+    <string name="cis_onboarding_other_import_demo_action">加载演示课表</string>
+    <string name="cis_onboarding_other_import_skip_home">暂不导入，直接进入首页 ›</string>
+</resources>
