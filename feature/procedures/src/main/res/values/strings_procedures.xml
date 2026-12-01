@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 顶部栏与导航 -->
+    <string name="cis_procedures_title">办事导航</string>
+    <string name="cis_procedures_subtitle">公开来源草稿 · 均待人工核验 · 不替代官方办事通道</string>
+    <string name="cis_procedures_action_back">返回</string>
+
+    <!-- 状态矩阵默认文案 -->
+    <string name="cis_procedures_state_loading_title">正在载入已验签办事目录</string>
+    <string name="cis_procedures_state_loading_desc">正在读取本机已验签流程数据包与个人进度，请稍候</string>
+    <string name="cis_procedures_state_error_title">办事目录载入失败</string>
+    <string name="cis_procedures_state_error_desc">内置或已安装办事流程包暂时无法读取，请稍后重试或检查数据包状态</string>
+    <string name="cis_procedures_state_unsupported_title">当前学校暂无办事流程数据包</string>
+    <string name="cis_procedures_state_unsupported_desc">当前学校尚未提供可验证的公开办事流程数据包，应用不会编造办理步骤</string>
+    <string name="cis_procedures_state_empty_catalog_title">暂无可展示的办事事项</string>
+    <string name="cis_procedures_state_empty_catalog_desc">当前办事流程数据包中还没有可用事项</string>
+    <string name="cis_procedures_state_empty_filter_title">没有匹配的办事事项</string>
+    <string name="cis_procedures_state_empty_filter_desc">请调整搜索关键词或筛选条件；应用不会用推测结果填充目录</string>
+    <string name="cis_procedures_state_stale_title">部分办事条目已超过复核截止日期</string>
+    <string name="cis_procedures_state_stale_desc">在重新核验公开来源前，以下材料、地点与联系方式仅作历史线索参考</string>
+    <string name="cis_procedures_state_stale_date_format">核验日期 %1$s · 复核截止 %2$s</string>
+
+    <!-- 搜索、筛选与横幅 -->
+    <string name="cis_procedures_search_placeholder">搜索事项、部门、材料、地点或关键词</string>
+    <string name="cis_procedures_filter_tracked_only">只看我的清单</string>
+    <string name="cis_procedures_filter_branch_only">条件分支流程</string>
+    <string name="cis_procedures_filter_clear">清空搜索与筛选</string>
+    <string name="cis_procedures_count_format">显示 %1$d / %2$d 项</string>
+    <string name="cis_procedures_action_got_it">知道了</string>
+    <string name="cis_procedures_outdated_title">有 %1$d 份历史进度因流程定义变化被冻结</string>
+    <string name="cis_procedures_outdated_desc">应用不会把旧答案、材料勾选或提醒静默套用到新流程定义；请人工核对来源后重新开始</string>
+    <string name="cis_procedures_d1_boundary_banner">本页仅整理公开资料并记录个人待办，不代表学校官方办事通道，办理要求以校方部门最新通知为准。</string>
+
+    <!-- 事项卡片与交互 -->
+    <string name="cis_procedures_badge_conditional_branch">条件分支</string>
+    <string name="cis_procedures_verified_date_short">核验日期 %1$s</string>
+    <string name="cis_procedures_review_by_short">复核截止 %1$s</string>
+    <string name="cis_procedures_verified_and_review_format">核验 %1$s · 复核截止 %2$s</string>
+    <string name="cis_procedures_action_start">加入个人清单</string>
+    <string name="cis_procedures_action_processing">处理中…</string>
+    <string name="cis_procedures_path_complete">个人路径已确定</string>
+    <string name="cis_procedures_path_awaiting">等待回答分支问题</string>
+    <string name="cis_procedures_action_map">查看地图</string>
+    <string name="cis_procedures_action_expand">展开详情</string>
+    <string name="cis_procedures_action_collapse">收起详情</string>
+    <string name="cis_procedures_card_toggle_a11y">%1$s，点按%2$s</string>
+
+    <!-- 详情区块 -->
+    <string name="cis_procedures_def_changed_title">流程定义已变化，旧进度已冻结</string>
+    <string name="cis_procedures_def_changed_body">为避免把旧答案、材料勾选或提醒套用到新流程定义，请先人工核对来源，再确认重新开始。</string>
+    <string name="cis_procedures_section_facts">事项信息</string>
+    <string name="cis_procedures_office_hours_format">办公时间（来源原文）：%1$s</string>
+    <string name="cis_procedures_office_hours_missing">公开来源未给出可引用的办公时间；应用不会编造。</string>
+    <string name="cis_procedures_fact_draft_note_format">办理条件与适用范围以公开来源为准；当前条目为「%1$s」资料。</string>
+    <string name="cis_procedures_review_due_title">来源已超过复核截止日期</string>
+    <string name="cis_procedures_review_due_body">该条目必须重新核验后才能视为有效；在此之前所有材料、地点和联系方式都只作历史线索。</string>
+    <string name="cis_procedures_source_liveness_note">来源链接未做实时可访问性检测；若发现失效，请使用底部反馈草稿标记。</string>
+
+    <!-- 条件分支 -->
+    <string name="cis_procedures_section_branches">条件分支</string>
+    <string name="cis_procedures_branches_empty">该事项没有声明分支问题，按顺序步骤执行。</string>
+    <string name="cis_procedures_branches_untracked_hint">加入个人清单后才能保存回答；未回答时路径会在分支处停止，不会猜测后续步骤。</string>
+    <string name="cis_procedures_branch_answered_format">已回答：%1$s</string>
+    <string name="cis_procedures_action_reanswer">重新回答</string>
+    <string name="cis_procedures_branch_wait_order">按流程触发顺序到达后可回答。</string>
+    <string name="cis_procedures_branch_need_track">加入个人清单后可回答。</string>
+
+    <!-- 材料清单 -->
+    <string name="cis_procedures_section_materials_format">个人材料清单 %1$d/%2$d</string>
+    <string name="cis_procedures_materials_empty">公开来源未列出材料；应用不会编造材料要求。</string>
+    <string name="cis_procedures_material_awaiting_branch">按分支确认</string>
+    <string name="cis_procedures_material_required">必需</string>
+    <string name="cis_procedures_material_optional">可选</string>
+    <string name="cis_procedures_material_name_format">%1$s（%2$s）</string>
+    <string name="cis_procedures_material_valid_days_format">来源写明有效期 %1$d 天</string>
+    <string name="cis_procedures_material_completed_at_format">已于 %1$s 勾选</string>
+    <string name="cis_procedures_material_user_note_format">我的备注：%1$s</string>
+    <string name="cis_procedures_material_note_label">材料备注（仅本机个人进度）</string>
+    <string name="cis_procedures_action_save_note">保存备注</string>
+    <string name="cis_procedures_action_cancel">取消</string>
+    <string name="cis_procedures_action_add_note">添加备注</string>
+    <string name="cis_procedures_action_edit_note">修改备注</string>
+    <string name="cis_procedures_material_checkbox_a11y">材料「%1$s」，%2$s，当前%3$s</string>
+    <string name="cis_procedures_material_state_checked">已准备</string>
+    <string name="cis_procedures_material_state_unchecked">未准备</string>
+
+    <!-- 步骤时间线 -->
+    <string name="cis_procedures_section_steps_format">个人步骤清单 %1$d/%2$d</string>
+    <string name="cis_procedures_steps_branch_incomplete">分支问题未答完，后续路径仍未知；下方只展示已确定步骤。</string>
+    <string name="cis_procedures_steps_reminder_disclaimer">提醒只使用你显式登记的时间；数据包没有结构化截止时间时不会自动伪造提醒。</string>
+    <string name="cis_procedures_step_status_completed">已完成</string>
+    <string name="cis_procedures_step_status_current">当前</string>
+    <string name="cis_procedures_step_status_upcoming">待办</string>
+    <string name="cis_procedures_step_estimated_minutes_format">来源估计约 %1$d 分钟</string>
+    <string name="cis_procedures_step_place_format">地点：%1$s</string>
+    <string name="cis_procedures_step_reminder_format">提醒 %1$s</string>
+    <string name="cis_procedures_step_reminder_duration_format">提醒 %1$s · %2$d 分钟</string>
+    <string name="cis_procedures_action_complete_step">完成当前步骤</string>
+    <string name="cis_procedures_action_schedule">登记提醒</string>
+    <string name="cis_procedures_action_reschedule">修改提醒</string>
+    <string name="cis_procedures_action_unschedule">取消提醒</string>
+
+    <!-- 地点与联系方式 -->
+    <string name="cis_procedures_section_contacts">办理地点与联系方式</string>
+    <string name="cis_procedures_place_missing">公开来源未给出可映射的办理地点。</string>
+    <string name="cis_procedures_contacts_missing">公开来源未列出联系方式。</string>
+    <string name="cis_procedures_action_open_map">打开地图</string>
+    <string name="cis_procedures_contact_office">办公室</string>
+    <string name="cis_procedures_contact_phone">电话</string>
+    <string name="cis_procedures_contact_email">邮箱</string>
+    <string name="cis_procedures_contact_website">网站</string>
+
+    <!-- 来源与公开入口 -->
+    <string name="cis_procedures_section_sources">来源与核验记录</string>
+    <string name="cis_procedures_sources_meta_format">可信级别 %1$s · 核验 %2$s · 复核截止 %3$s · 新鲜度 %4$s · 包版本 %5$s · 摘要 %6$s</string>
+    <string name="cis_procedures_sources_d1_hint">以下为公开来源链接，点击将通过系统浏览器打开原始页面核验；本应用不代办、不替代校方官方办事通道。</string>
+    <string name="cis_procedures_source_retrieved_format">%1$s（%2$s 获取）</string>
+    <string name="cis_procedures_action_open_official_source">前往公开来源核验</string>
+    <string name="cis_procedures_source_link_a11y">前往公开来源核验：%1$s，将在系统浏览器打开外部页面，非应用内官方通道</string>
+
+    <!-- 反馈与进度管理 -->
+    <string name="cis_procedures_section_feedback">反馈与进度管理</string>
+    <string name="cis_procedures_action_feedback">反馈数据问题</string>
+    <string name="cis_procedures_action_restart">重新开始</string>
+    <string name="cis_procedures_feedback_disclaimer">反馈不会自动上传或创建 issue/PR；应用只生成带来源证据的纠错草稿，由你手动走贡献流程。</string>
+
+    <!-- 弹窗 -->
+    <string name="cis_procedures_dialog_schedule_title">登记步骤提醒</string>
+    <string name="cis_procedures_dialog_schedule_desc">用于预约时间、提交期限或后续查询日期。只有这里显式登记的时间才会进入今天时间流。</string>
+    <string name="cis_procedures_dialog_schedule_time_label">时间（yyyy-MM-dd HH:mm）</string>
+    <string name="cis_procedures_dialog_schedule_time_placeholder">2026-12-01 14:30</string>
+    <string name="cis_procedures_dialog_schedule_duration_label">可选时长（分钟）</string>
+    <string name="cis_procedures_dialog_schedule_duration_placeholder">留空使用数据包估计或不确定时间</string>
+    <string name="cis_procedures_action_save_schedule">保存提醒</string>
+
+    <string name="cis_procedures_dialog_feedback_title">反馈数据问题</string>
+    <string name="cis_procedures_dialog_feedback_desc">选择问题类型并写明观察。生成的草稿包含数据包摘要与来源证据；不会自动上传。</string>
+    <string name="cis_procedures_dialog_feedback_note_label">你观察到的问题</string>
+    <string name="cis_procedures_dialog_feedback_note_placeholder">例如：窗口已搬到新地点，电话无人接听，来源链接 404</string>
+    <string name="cis_procedures_dialog_feedback_draft_title">反馈草稿</string>
+    <string name="cis_procedures_action_copy_draft">复制草稿</string>
+    <string name="cis_procedures_action_contribution_guide">打开贡献指南</string>
+    <string name="cis_procedures_action_generate_draft">生成草稿</string>
+    <string name="cis_procedures_action_close">关闭</string>
+
+    <string name="cis_procedures_dialog_restart_title">重新开始该事项？</string>
+    <string name="cis_procedures_dialog_restart_body">这会删除已保存的回答、步骤完成、材料勾选/备注与提醒，并创建空进度。该操作需要你的显式确认。</string>
+    <string name="cis_procedures_action_confirm_restart">确认重新开始</string>
+
+    <string name="cis_procedures_dialog_link_guide_title">无法打开贡献指南</string>
+    <string name="cis_procedures_dialog_link_source_title">无法打开来源链接</string>
+    <string name="cis_procedures_dialog_link_body">请检查设备是否有可以打开网页的应用。\n%1$s</string>
+    <string name="cis_procedures_action_feedback_link">填写反馈</string>
+
+    <!-- 枚举中文标签 -->
+    <string name="cis_procedures_verification_unverified">未核验</string>
+    <string name="cis_procedures_verification_source_confirmed">来源已确认</string>
+    <string name="cis_procedures_verification_mock_tested">模拟验证</string>
+    <string name="cis_procedures_verification_device_tested">真机验证</string>
+    <string name="cis_procedures_verification_school_verified">学校验证</string>
+    <string name="cis_procedures_verification_distribution_ready">可分发</string>
+    <string name="cis_procedures_freshness_current">复核期内</string>
+    <string name="cis_procedures_freshness_review_due">待重新核验</string>
+</resources>

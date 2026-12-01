@@ -2,10 +2,18 @@ package cn.edu.haut.campus.feature.opportunities.preview
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.theme.PresetThemePalette
+import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.guide.EligibilityState
 import cn.edu.haut.campus.core.guide.OpportunityApplicationStatus
 import cn.edu.haut.campus.core.guide.RequirementFactSource
 import cn.edu.haut.campus.core.guide.RequirementSatisfaction
+import cn.edu.haut.campus.core.model.CapabilityState
 import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.core.packages.datapack.DataPackSource
@@ -209,6 +217,72 @@ object OpportunitiesPreviewFixtures {
             reason = ""
         )
     )
+
+    /** 阶段 N 增量 10 态展示矩阵（含可重试/不可恢复双错态），不改动既有阶段 S 符号。 */
+    val stageNViewStates: Map<String, CampusViewState> = linkedMapOf(
+        "loading" to CampusViewState.Loading(
+            title = "正在载入已验签机会目录",
+            description = "正在读取本机机会数据包与本地成绩核对依据，请稍候",
+            progress = MotionTokens.ReducedMotionStaticLoadingProgress
+        ),
+        "empty" to CampusViewState.Empty(
+            title = "暂无可展示的校园机会",
+            description = "当前条件下暂无可用奖助学金、竞赛或项目记录；应用不会编造机会信息",
+            primaryAction = CampusStateAction("返回", onClick = {})
+        ),
+        "content" to CampusViewState.Content,
+        "partial" to CampusViewState.Partial(
+            title = "部分资格条件缺少本地成绩依据",
+            description = "仅已完成可计算条件的本地推导，其余非量化条件仍需人工核实",
+            provenanceKind = ProvenanceBadgeKind.ESTIMATED,
+            primaryAction = CampusStateAction("查看依据", onClick = {})
+        ),
+        "stale" to CampusViewState.Stale(
+            title = "部分机会条目已超过复核截止日期",
+            description = "名额、条件与截止时间可能变化，请以主办方最新公开通知为准",
+            lastUpdatedText = "2026-11-28",
+            primaryAction = CampusStateAction("立即刷新", onClick = {})
+        ),
+        "error_retryable" to CampusViewState.Error(
+            title = "机会目录读取暂时失败",
+            description = "读取本地成绩库或机会数据包时发生临时错误，请重试",
+            retryable = true,
+            primaryAction = CampusStateAction("重试", onClick = {}),
+            secondaryAction = CampusStateAction("返回", onClick = {})
+        ),
+        "error_terminal" to CampusViewState.Error(
+            title = "机会数据包签名校验失败",
+            description = "嵌入式机会包完整性未通过验证，目录已停用",
+            retryable = false,
+            errorCode = "OPPORTUNITY_PACK_INVALID",
+            secondaryAction = CampusStateAction("返回", onClick = {})
+        ),
+        "needs_permission" to CampusViewState.NeedsPermission(
+            title = "需要通知权限以提醒申报截止时间",
+            description = "仅用于提醒你主动跟踪且公开来源给出明确截止时间的机会项目",
+            permissionSummary = "未授权时仍可正常查看资格匹配与本地材料清单",
+            primaryAction = CampusStateAction("前往授权", onClick = {}),
+            secondaryAction = CampusStateAction("暂不开启", onClick = {})
+        ),
+        "needs_login" to CampusViewState.NeedsLogin(
+            title = "请先登录校园账号以自动核对本地成绩",
+            description = "登录后将仅在本机当前 Profile 同步成绩，用于本地推导可计算申报条件",
+            primaryAction = CampusStateAction("前往登录", onClick = {}),
+            secondaryAction = CampusStateAction("继续浏览机会列表", onClick = {})
+        ),
+        "offline" to CampusViewState.Offline(
+            title = "当前处于离线状态",
+            description = "正展示本机已缓存的机会数据包与资格核对记录，暂无法核查最新网页通知",
+            primaryAction = CampusStateAction("重试连接", onClick = {}),
+            hasCachedContent = true
+        ),
+        "unsupported" to CampusViewState.Unsupported(
+            title = "当前学校暂未提供机会数据包",
+            description = "内置机会目录按学校作用域隔离，当前学校暂不支持该功能",
+            capabilityState = CapabilityState.UNSUPPORTED,
+            secondaryAction = CampusStateAction("返回", onClick = {})
+        )
+    )
 }
 
 @Preview(showBackground = true, name = "loading")
@@ -275,4 +349,84 @@ private fun OpportunitiesPreviewManualOverride() {
 @Composable
 private fun OpportunitiesPreviewOverrideDialog() {
     OpportunitiesScreen(state = OpportunitiesPreviewFixtures.overrideDialog(), onAction = {}, onBack = {})
+}
+
+@Preview(showBackground = true, name = "stage-n-computed-dark")
+@Composable
+private fun OpportunitiesStageNComputedDarkPreview() {
+    CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+        OpportunitiesScreen(
+            state = OpportunitiesPreviewFixtures.computedButStillNeedsVerification(),
+            onAction = {},
+            onBack = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, fontScale = 2f, name = "stage-n-computed-font200")
+@Composable
+private fun OpportunitiesStageNComputedFont200Preview() {
+    CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+        OpportunitiesScreen(
+            state = OpportunitiesPreviewFixtures.computedButStillNeedsVerification(),
+            onAction = {},
+            onBack = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "stage-n-liquid-glass-dark")
+@Composable
+private fun OpportunitiesStageNLiquidGlassDarkPreview() {
+    CampusPreviewHarness(
+        darkTheme = true,
+        reduceMotion = true,
+        uiDesignStyleKey = UiDesignStyle.LIQUID_GLASS.key,
+        themePaletteKey = PresetThemePalette.LIQUID_GLASS.key
+    ) {
+        OpportunitiesScreen(
+            state = OpportunitiesPreviewFixtures.computedButStillNeedsVerification(),
+            onAction = {},
+            onBack = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "stage-n-state-offline")
+@Composable
+private fun OpportunitiesStageNOfflinePreview() {
+    CampusPreviewHarness(reduceMotion = true) {
+        OpportunitiesScreen(
+            state = OpportunitiesPreviewFixtures.computedButStillNeedsVerification(),
+            onAction = {},
+            onBack = {},
+            stateOverride = OpportunitiesPreviewFixtures.stageNViewStates.getValue("offline")
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "stage-n-state-unsupported")
+@Composable
+private fun OpportunitiesStageNUnsupportedPreview() {
+    CampusPreviewHarness(reduceMotion = true) {
+        OpportunitiesScreen(
+            state = OpportunitiesPreviewFixtures.computedButStillNeedsVerification(),
+            onAction = {},
+            onBack = {},
+            stateOverride = OpportunitiesPreviewFixtures.stageNViewStates.getValue("unsupported")
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "stage-n-state-needs-login")
+@Composable
+private fun OpportunitiesStageNNeedsLoginPreview() {
+    CampusPreviewHarness(reduceMotion = true) {
+        OpportunitiesScreen(
+            state = OpportunitiesPreviewFixtures.computedButStillNeedsVerification(),
+            onAction = {},
+            onBack = {},
+            stateOverride = OpportunitiesPreviewFixtures.stageNViewStates.getValue("needs_login")
+        )
+    }
 }

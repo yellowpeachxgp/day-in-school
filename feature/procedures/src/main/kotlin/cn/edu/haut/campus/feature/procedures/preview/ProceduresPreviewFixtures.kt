@@ -2,8 +2,16 @@ package cn.edu.haut.campus.feature.procedures.preview
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.theme.PresetThemePalette
+import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.guide.GuideRunStatus
 import cn.edu.haut.campus.core.guide.GuideStepStatus
+import cn.edu.haut.campus.core.model.CapabilityState
 import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DataPackContactKind
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
@@ -241,6 +249,72 @@ object ProceduresPreviewFixtures {
         items = listOf(procedure),
         selectedItemId = procedure.id
     )
+
+    /** 阶段 N 增量 10 态展示矩阵（含可重试/不可恢复双错态），绝不修改既有 [matrix] 18 键。 */
+    val stageNViewStates: Map<String, CampusViewState> = linkedMapOf(
+        "loading" to CampusViewState.Loading(
+            title = "正在载入已验签办事目录",
+            description = "正在读取本机公开流程数据包与个人进度，请稍候",
+            progress = MotionTokens.ReducedMotionStaticLoadingProgress
+        ),
+        "empty" to CampusViewState.Empty(
+            title = "暂无可展示的办事事项",
+            description = "当前流程包没有可展示条目；应用不会编造办理流程",
+            primaryAction = CampusStateAction("立即刷新", onClick = {})
+        ),
+        "content" to CampusViewState.Content,
+        "partial" to CampusViewState.Partial(
+            title = "部分办事步骤需回答分支后确定",
+            description = "公开资料包含条件分支，未回答前仅展示已确定的前置步骤",
+            provenanceKind = ProvenanceBadgeKind.UNVERIFIED,
+            primaryAction = CampusStateAction("刷新状态", onClick = {})
+        ),
+        "stale" to CampusViewState.Stale(
+            title = "部分办事条目已超过复核截止日期",
+            description = "请优先前往公开来源页面核验后再按步骤准备材料",
+            lastUpdatedText = "核验日期 2026-11-20 · 复核截止 2026-11-27",
+            primaryAction = CampusStateAction("立即刷新", onClick = {})
+        ),
+        "error_retryable" to CampusViewState.Error(
+            title = "办事目录读取暂时失败",
+            description = "本机数据包校验或读取被中断，请稍后重试",
+            retryable = true,
+            primaryAction = CampusStateAction("重试", onClick = {}),
+            secondaryAction = CampusStateAction("返回", onClick = {})
+        ),
+        "error_terminal" to CampusViewState.Error(
+            title = "办事流程数据包签名校验失败",
+            description = "数据包完整性校验未通过，为保护数据诚实性已停用目录",
+            retryable = false,
+            errorCode = "PACK_SIG_INVALID",
+            secondaryAction = CampusStateAction("返回", onClick = {})
+        ),
+        "needs_permission" to CampusViewState.NeedsPermission(
+            title = "需要提醒或日历权限以同步步骤提醒",
+            description = "仅在当前账号范围内用于你显式登记的办事步骤提醒",
+            permissionSummary = "未授权时仍可正常浏览流程与本地勾选材料",
+            primaryAction = CampusStateAction("前往授权", onClick = {}),
+            secondaryAction = CampusStateAction("暂不开启", onClick = {})
+        ),
+        "needs_login" to CampusViewState.NeedsLogin(
+            title = "登录校园账号以隔离个人办事清单",
+            description = "个人进度与备注按当前账号隔离保存在本机；无需登录也可浏览公开资料",
+            primaryAction = CampusStateAction("前往登录", onClick = {}),
+            secondaryAction = CampusStateAction("继续浏览公开目录", onClick = {})
+        ),
+        "offline" to CampusViewState.Offline(
+            title = "当前处于离线状态",
+            description = "已展示本机已验签办事流程包；前往外部来源链接需恢复网络",
+            primaryAction = CampusStateAction("重试连接", onClick = {}),
+            hasCachedContent = true
+        ),
+        "unsupported" to CampusViewState.Unsupported(
+            title = "当前学校暂无办事流程数据包",
+            description = "内置示例目录按学校作用域隔离，当前学校暂未提供已验签办事数据包",
+            capabilityState = CapabilityState.UNSUPPORTED,
+            secondaryAction = CampusStateAction("返回", onClick = {})
+        )
+    )
 }
 
 @Preview(showBackground = true, name = "loading")
@@ -294,3 +368,71 @@ private fun ProceduresPreviewScheduleDialog() = ProceduresScreen(ProceduresPrevi
 @Preview(showBackground = true, name = "feedback-dialog")
 @Composable
 private fun ProceduresPreviewFeedbackDialog() = ProceduresScreen(ProceduresPreviewFixtures.feedbackDialog(), {}, {})
+
+@Preview(showBackground = true, name = "stage-n-in-progress-dark")
+@Composable
+private fun ProceduresStageNInProgressDarkPreview() {
+    CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+        ProceduresScreen(ProceduresPreviewFixtures.inProgress(), {}, {})
+    }
+}
+
+@Preview(showBackground = true, fontScale = 2f, name = "stage-n-in-progress-font200")
+@Composable
+private fun ProceduresStageNInProgressFont200Preview() {
+    CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+        ProceduresScreen(ProceduresPreviewFixtures.inProgress(), {}, {})
+    }
+}
+
+@Preview(showBackground = true, name = "stage-n-liquid-glass-dark")
+@Composable
+private fun ProceduresStageNLiquidGlassDarkPreview() {
+    CampusPreviewHarness(
+        darkTheme = true,
+        reduceMotion = true,
+        uiDesignStyleKey = UiDesignStyle.LIQUID_GLASS.key,
+        themePaletteKey = PresetThemePalette.LIQUID_GLASS.key
+    ) {
+        ProceduresScreen(ProceduresPreviewFixtures.inProgress(), {}, {})
+    }
+}
+
+@Preview(showBackground = true, name = "stage-n-state-offline")
+@Composable
+private fun ProceduresStageNOfflinePreview() {
+    CampusPreviewHarness(reduceMotion = true) {
+        ProceduresScreen(
+            state = ProceduresPreviewFixtures.inProgress(),
+            onAction = {},
+            onBack = {},
+            stateOverride = ProceduresPreviewFixtures.stageNViewStates.getValue("offline")
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "stage-n-state-needs-permission")
+@Composable
+private fun ProceduresStageNNeedsPermissionPreview() {
+    CampusPreviewHarness(reduceMotion = true) {
+        ProceduresScreen(
+            state = ProceduresPreviewFixtures.inProgress(),
+            onAction = {},
+            onBack = {},
+            stateOverride = ProceduresPreviewFixtures.stageNViewStates.getValue("needs_permission")
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "stage-n-state-needs-login")
+@Composable
+private fun ProceduresStageNNeedsLoginPreview() {
+    CampusPreviewHarness(reduceMotion = true) {
+        ProceduresScreen(
+            state = ProceduresPreviewFixtures.inProgress(),
+            onAction = {},
+            onBack = {},
+            stateOverride = ProceduresPreviewFixtures.stageNViewStates.getValue("needs_login")
+        )
+    }
+}
