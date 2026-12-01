@@ -140,7 +140,12 @@ class ContentPackCatalogRepository internal constructor(
             sessions.withCurrent(identity) { store.recheck(current, clock.millis()) }
             false
         } catch (error: CatalogException) {
-            if (error.failure !in setOf(CatalogFailure.UNAVAILABLE, CatalogFailure.NOT_FOUND)) {
+            if (error.failure !in setOf(
+                    CatalogFailure.UNAVAILABLE,
+                    CatalogFailure.NOT_FOUND,
+                    CatalogFailure.UNSUPPORTED
+                )
+            ) {
                 throw error
             }
             true

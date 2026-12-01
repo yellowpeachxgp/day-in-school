@@ -121,6 +121,35 @@ class CommunityTeamTimeRepositoryTest {
         assertEquals(OPTION_ONE_ID, requestBody?.str("option_id"))
     }
 
+    @Test
+    fun legacyRouteNotFoundAnd501MapToNotEnabledWhileGroupNotFoundRemainsFailure() = runTest {
+        val transport = RecordingTransport(
+            CommunityHttpResponse(
+                404,
+                """{"ok":false,"code":"NOT_FOUND","request_id":"req-legacy","error":{"code":"NOT_FOUND","message":"Route not found: GET /api/v1/groups"}}""",
+            ),
+            CommunityHttpResponse(
+                501,
+                """{"ok":false,"code":"FEATURE_NOT_ENABLED","request_id":"req-501","error":{"code":"FEATURE_NOT_ENABLED","message":"Feature not enabled"}}""",
+            ),
+            CommunityHttpResponse(
+                404,
+                """{"ok":false,"code":"GROUP_NOT_FOUND","request_id":"req-biz","error":{"code":"GROUP_NOT_FOUND","message":"Group not found"}}""",
+            ),
+        )
+        val repository = repository(
+            transport = transport,
+            personalEventStore = RecordingPersonalEventStore(),
+            busyBlocks = emptyList(),
+        )
+
+        assertEquals(CommunityResult.NotEnabled, repository.listGroups())
+        assertEquals(CommunityResult.NotEnabled, repository.listGroups())
+        val businessNotFound = repository.listMembers(GROUP_ID)
+        assertTrue(businessNotFound is CommunityResult.Failure)
+        assertEquals("GROUP_NOT_FOUND", (businessNotFound as CommunityResult.Failure).error.code)
+    }
+
     private fun repository(
         transport: RecordingTransport,
         personalEventStore: RecordingPersonalEventStore,

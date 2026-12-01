@@ -135,6 +135,186 @@ class E2eeSyncClientLifecycleTest {
         assertTrue(api.events.isEmpty())
     }
 
+    @Test
+    fun enableProbesDevicesFirstAndAbortsWithoutKeyStateOrConsentOnLegacy404And501() = runBlocking {
+        val sampleRecoveryKey = InMemoryE2eeSyncKeyStore().createNew()
+        val probeResponses = listOf(
+            E2eeSyncHttpResponse(
+                404,
+                """{"ok":false,"code":"NOT_FOUND","request_id":"req-legacy-sync","error":{"code":"NOT_FOUND","message":"Route not found: GET /api/v1/sync/devices"}}"""
+            ),
+            E2eeSyncHttpResponse(
+                501,
+                """{"ok":false,"code":"FEATURE_NOT_ENABLED","request_id":"req-501-sync","error":{"code":"FEATURE_NOT_ENABLED","message":"Feature not enabled"}}"""
+            )
+        )
+        for (response in probeResponses) {
+            for (mode in E2eeSyncEnableMode.entries) {
+                val requests = mutableListOf<Pair<String, String>>()
+                val transport = object : E2eeSyncHttpTransport {
+                    override suspend fun request(
+                        method: String,
+                        url: String,
+                        body: String?,
+                        headers: Map<String, String>
+                    ): E2eeSyncHttpResponse {
+                        requests += method to url
+                        return response
+                    }
+                }
+                val keyStore = InMemoryE2eeSyncKeyStore()
+                val stateStore = InMemoryE2eeSyncStateStore()
+                val client = E2eeSyncClient(
+                    stateStore = stateStore,
+                    keyStore = keyStore,
+                    backupStore = EmptyBackupStore(),
+                    apiFactory = { deviceProvider ->
+                        HttpE2eeSyncApi(
+                            cloudBaseUrl = "https://cloud.example.test",
+                            tokenProvider = E2eeSyncAccessTokenProvider { _, _ -> "synthetic-token" },
+                            syncDeviceIdProvider = deviceProvider,
+                            transport = transport
+                        )
+                    },
+                    cloudUserIdProvider = { "cloud-user-a" }
+                )
+
+                try {
+                    client.enable(
+                        mode = mode,
+                        deviceLabel = "测试 Android",
+                        recoveryKeyInput = if (mode == E2eeSyncEnableMode.JOIN_EXISTING_SYNC_SPACE) sampleRecoveryKey else null
+                    )
+                    org.junit.Assert.fail("旧版 404/501 探活失败必须立即中止启用")
+                } catch (expected: E2eeSyncUnsupportedException) {
+                    assertEquals("当前云端暂未启用端到端同步", expected.message)
+                    assertFalse(expected.message.orEmpty().contains("Route not found"))
+                }
+
+                assertEquals("探活必须先且仅调用一次 GET /api/v1/sync/devices", 1, requests.size)
+                assertEquals("GET", requests.single().first)
+                assertEquals("https://cloud.example.test/api/v1/sync/devices", requests.single().second)
+                assertEquals(
+                    "探活失败时 POST /api/v1/me/consents 调用次数必须严格为 0",
+                    0,
+                    requests.count { (method, url) -> method == "POST" && url.contains("/api/v1/me/consents") }
+                )
+                assertFalse("探活失败时严禁生成或导入本地密钥", keyStore.exists())
+                val persisted = stateStore.load()
+                assertFalse("探活失败时不得标记 enabled", persisted.enabled)
+                assertNull("探活失败时严禁持久化 deviceId", persisted.deviceId)
+                assertNull("探活失败时严禁持久化 consentId", persisted.consentId)
+            }
+        }
+    }
+
+    @Test
+    fun enableProbePropagates401And500AndIOExceptionWithoutUnsupportedKeyOrConsent() = runBlocking {
+        data class ProbeCase(
+            val name: String,
+            val responder: () -> E2eeSyncHttpResponse,
+            val assertError: (Throwable) -> Unit
+        )
+
+        val cases = listOf(
+            ProbeCase(
+                name = "401",
+                responder = {
+                    E2eeSyncHttpResponse(
+                        401,
+                        """{"ok":false,"code":"UNAUTHORIZED","error":{"code":"UNAUTHORIZED","message":"Token expired"}}"""
+                    )
+                },
+                assertError = { error ->
+                    assertFalse("401 不得误判为 E2eeSyncUnsupportedException", error is E2eeSyncUnsupportedException)
+                    val apiError = error as E2eeSyncApiException
+                    assertEquals(401, apiError.httpStatus)
+                    assertEquals("UNAUTHORIZED", apiError.errorCode)
+                    assertFalse(apiError.isFeatureUnsupported)
+                    assertFalse(apiError.uncertainOutcome)
+                }
+            ),
+            ProbeCase(
+                name = "500",
+                responder = {
+                    E2eeSyncHttpResponse(
+                        500,
+                        """{"ok":false,"code":"INTERNAL_ERROR","error":{"code":"INTERNAL_ERROR","message":"Internal server error"}}"""
+                    )
+                },
+                assertError = { error ->
+                    assertFalse("500 不得误判为 E2eeSyncUnsupportedException", error is E2eeSyncUnsupportedException)
+                    val apiError = error as E2eeSyncApiException
+                    assertEquals(500, apiError.httpStatus)
+                    assertEquals("INTERNAL_ERROR", apiError.errorCode)
+                    assertFalse(apiError.isFeatureUnsupported)
+                    assertTrue(apiError.uncertainOutcome)
+                }
+            ),
+            ProbeCase(
+                name = "IOException",
+                responder = { throw IOException("connect timed out") },
+                assertError = { error ->
+                    assertFalse("IOException 不得误判为 E2eeSyncUnsupportedException", error is E2eeSyncUnsupportedException)
+                    assertTrue("IOException 必须原样透传", error is IOException)
+                }
+            )
+        )
+
+        for (case in cases) {
+            val requests = mutableListOf<Pair<String, String>>()
+            val transport = object : E2eeSyncHttpTransport {
+                override suspend fun request(
+                    method: String,
+                    url: String,
+                    body: String?,
+                    headers: Map<String, String>
+                ): E2eeSyncHttpResponse {
+                    requests += method to url
+                    return case.responder()
+                }
+            }
+            val keyStore = InMemoryE2eeSyncKeyStore()
+            val stateStore = InMemoryE2eeSyncStateStore()
+            val client = E2eeSyncClient(
+                stateStore = stateStore,
+                keyStore = keyStore,
+                backupStore = EmptyBackupStore(),
+                apiFactory = { deviceProvider ->
+                    HttpE2eeSyncApi(
+                        cloudBaseUrl = "https://cloud.example.test",
+                        tokenProvider = E2eeSyncAccessTokenProvider { _, _ -> "synthetic-token" },
+                        syncDeviceIdProvider = deviceProvider,
+                        transport = transport
+                    )
+                },
+                cloudUserIdProvider = { "cloud-user-a" }
+            )
+
+            val thrown = try {
+                client.enable(E2eeSyncEnableMode.CREATE_NEW_SYNC_SPACE, "测试 Android")
+                null
+            } catch (error: Throwable) {
+                error
+            }
+            assertNotNull("探活异常 ${case.name} 必须向上抛出", thrown)
+            case.assertError(thrown!!)
+            assertEquals("探活异常 ${case.name} 时必须仅发起 1 次 GET /api/v1/sync/devices", 1, requests.size)
+            assertEquals("GET", requests.single().first)
+            assertEquals("https://cloud.example.test/api/v1/sync/devices", requests.single().second)
+            assertEquals(
+                "探活异常 ${case.name} 时 POST /api/v1/me/consents 调用次数必须为 0",
+                0,
+                requests.count { (method, url) -> method == "POST" && url.contains("/api/v1/me/consents") }
+            )
+            assertFalse("探活异常 ${case.name} 时严禁生成本地密钥", keyStore.exists())
+            val persisted = stateStore.load()
+            assertFalse("探活异常 ${case.name} 时不得标记 enabled", persisted.enabled)
+            assertNull("探活异常 ${case.name} 时严禁持久化 deviceId", persisted.deviceId)
+            assertNull("探活异常 ${case.name} 时严禁持久化 consentId", persisted.consentId)
+        }
+    }
+
     private class EmptyBackupStore : SyncBackupStore {
         override val schemaVersion: Int = 13
         override suspend fun captureRows(): List<SyncBackupRowSnapshot> = emptyList()

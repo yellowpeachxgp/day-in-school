@@ -25,6 +25,7 @@ enum class CatalogFailure(val messageZh: String) {
     ACCESS_DENIED("当前身份无法访问此学校的内容目录"),
     SESSION_CHANGED("档案或云身份已变化，请重新打开内容包"),
     UNAVAILABLE("暂时无法读取云目录"),
+    UNSUPPORTED("当前云端暂未启用内容包目录"),
     INVALID_RESPONSE("云目录返回的数据不符合内容包契约"),
     NOT_FOUND("该内容包版本暂不可见"),
     RETIRED("该内容包版本已下架"),

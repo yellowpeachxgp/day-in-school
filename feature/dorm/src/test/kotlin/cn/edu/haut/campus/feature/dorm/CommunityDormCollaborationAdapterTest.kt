@@ -24,6 +24,7 @@ import cn.edu.haut.campus.feature.dorm.data.validateBalanceInvariant
 import kotlinx.coroutines.test.runTest
 import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -108,6 +109,57 @@ class CommunityDormCollaborationAdapterTest {
         assertTrue(snapshot.members.isEmpty())
         assertTrue(snapshot.ledgerEntries.isEmpty())
         assertTrue(snapshot.partialWarnings.single().contains("不展示陈旧副本"))
+    }
+
+    @Test
+    fun legacyRouteNotFoundAnd501MapToChineseUnsupportedWhileGroupNotFoundRemainsServerError() = runTest {
+        val unsupportedResponses = listOf(
+            CommunityHttpResponse(
+                404,
+                """{"ok":false,"code":"NOT_FOUND","request_id":"req-legacy-dorm","error":{"code":"NOT_FOUND","message":"Route not found: GET /api/v1/groups"}}""",
+            ),
+            CommunityHttpResponse(
+                501,
+                """{"ok":false,"code":"FEATURE_NOT_ENABLED","request_id":"req-501-dorm","error":{"code":"FEATURE_NOT_ENABLED","message":"Feature not enabled"}}""",
+            ),
+        )
+        for (response in unsupportedResponses) {
+            val cache = MemoryCommunityCacheStore()
+            val transport = QueueTransport(
+                CommunityHttpResponse(200, envelope(jsonGroups())),
+                response,
+            )
+            val communityClient = client(transport, cache)
+            assertTrue(communityClient.listGroups("haut", type = "dorm", limit = 100) is cn.edu.haut.campus.core.community.CommunityResult.Success)
+            assertEquals(1, cache.countEntries())
+
+            val adapter = CommunityDormCollaborationAdapter(communityClient)
+            try {
+                adapter.loadSnapshot("haut", groupId)
+                fail("旧版 404 Route not found 或 501 必须映射为 UNSUPPORTED")
+            } catch (expected: DormCollaborationException) {
+                assertEquals(DormErrorKind.UNSUPPORTED, expected.kind)
+                assertFalse(expected.retryable)
+                assertEquals("当前云端暂未启用宿舍协作能力", expected.message)
+                assertFalse(expected.message.orEmpty().contains("Route not found"))
+                assertFalse(expected.message.orEmpty().contains("listGroups"))
+            }
+            assertEquals(0, cache.countEntries())
+        }
+
+        val businessTransport = QueueTransport(
+            CommunityHttpResponse(
+                404,
+                """{"ok":false,"code":"GROUP_NOT_FOUND","request_id":"req-biz-dorm","error":{"code":"GROUP_NOT_FOUND","message":"Group not found"}}""",
+            ),
+        )
+        val businessAdapter = CommunityDormCollaborationAdapter(client(businessTransport))
+        try {
+            businessAdapter.loadSnapshot("haut", groupId)
+            fail("业务级 GROUP_NOT_FOUND 必须保持失败")
+        } catch (expected: DormCollaborationException) {
+            assertEquals(DormErrorKind.SERVER, expected.kind)
+        }
     }
 
     @Test

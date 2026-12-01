@@ -398,7 +398,7 @@ class CommunityDormCollaborationAdapter(
         )
         CommunityResult.NotEnabled -> throw DormCollaborationException(
             DormErrorKind.UNSUPPORTED,
-            operation + "：群组协作能力未启用",
+            "当前云端暂未启用宿舍协作能力",
             retryable = false,
         )
         is CommunityResult.Failure -> throw error.toDormException(operation)
@@ -415,9 +415,9 @@ class CommunityDormCollaborationAdapter(
         }
         return DormCollaborationException(
             kind = kind,
-            message = operation + "：" + message,
-            retryable = retryable,
-            userAction = userAction,
+            message = if (unsupported) "当前云端暂未启用宿舍协作能力" else operation + "：" + message,
+            retryable = if (unsupported) false else retryable,
+            userAction = if (unsupported) null else userAction,
         )
     }
 }

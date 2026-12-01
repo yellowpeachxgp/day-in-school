@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.core.vault.sync
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.CloudIdentityE2eeAccessTokenProviderRegistry
@@ -36,4 +37,34 @@ object E2eeSyncClientFactory {
             }
         )
     }
+
+    /** 仅用于跨模块确定性单测注入自定义传输与内存 store，不触盘且不含真实备份行。 */
+    @VisibleForTesting(otherwise = VisibleForTesting.NONE)
+    fun createForTesting(
+        cloudBaseUrl: String,
+        cloudUserIdProvider: suspend () -> String?,
+        tokenProvider: E2eeSyncAccessTokenProvider,
+        transport: E2eeSyncHttpTransport,
+        stateStore: E2eeSyncStateStore = InMemoryE2eeSyncStateStore(),
+        keyStore: E2eeSyncKeyStore = InMemoryE2eeSyncKeyStore()
+    ): E2eeSyncClient = E2eeSyncClient(
+        stateStore = stateStore,
+        keyStore = keyStore,
+        backupStore = object : SyncBackupStore {
+            override val schemaVersion: Int = 13
+            override suspend fun captureRows(): List<SyncBackupRowSnapshot> = emptyList()
+            override suspend fun readRow(table: String, rowKey: String): SyncBackupRowSnapshot? = null
+            override suspend fun applyUpserts(rows: List<SyncBackupRowSnapshot>) = Unit
+            override suspend fun applyDeletes(deletes: List<Pair<String, String>>) = Unit
+        },
+        apiFactory = { deviceProvider ->
+            HttpE2eeSyncApi(
+                cloudBaseUrl = cloudBaseUrl,
+                tokenProvider = tokenProvider,
+                syncDeviceIdProvider = deviceProvider,
+                transport = transport
+            )
+        },
+        cloudUserIdProvider = cloudUserIdProvider
+    )
 }

@@ -24,6 +24,7 @@ import cn.edu.haut.campus.core.vault.sync.E2eeSyncConflict
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncConflictResolution
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncEnableMode
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncScheduler
+import cn.edu.haut.campus.core.vault.sync.E2eeSyncUnsupportedException
 import java.io.IOException
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
@@ -244,6 +245,7 @@ class BackupCenterViewModel(
     }
 
     override fun openSyncConsent() {
+        if (!mutableUiState.value.sync.serviceAvailable) return
         mutableUiState.update {
             it.copy(sync = it.sync.copy(consentDialog = it.sync.consentDialog.copy(visible = true, errorMessage = null)))
         }
@@ -294,10 +296,13 @@ class BackupCenterViewModel(
                 }
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
+                val unsupported = isSyncUnsupportedError(error)
                 mutableUiState.update {
                     it.copy(
                         sync = it.sync.copy(
                             matrix = syncMatrixForError(error),
+                            serviceAvailable = if (unsupported) false else it.sync.serviceAvailable,
+                            lastErrorMessage = if (unsupported) syncUserSafeMessage(error) else it.sync.lastErrorMessage,
                             consentDialog = it.sync.consentDialog.copy(
                                 running = false,
                                 errorMessage = syncUserSafeMessage(error)
@@ -320,11 +325,13 @@ class BackupCenterViewModel(
                 refreshSyncStatus()
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
+                val unsupported = isSyncUnsupportedError(error)
                 mutableUiState.update {
                     it.copy(
                         sync = it.sync.copy(
                             running = false,
                             matrix = syncMatrixForError(error),
+                            serviceAvailable = if (unsupported) false else it.sync.serviceAvailable,
                             lastErrorMessage = syncUserSafeMessage(error)
                         )
                     )
@@ -375,11 +382,13 @@ class BackupCenterViewModel(
                 refreshSyncStatus()
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
+                val unsupported = isSyncUnsupportedError(error)
                 mutableUiState.update {
                     it.copy(
                         sync = it.sync.copy(
                             running = false,
                             matrix = syncMatrixForError(error),
+                            serviceAvailable = if (unsupported) false else it.sync.serviceAvailable,
                             lastErrorMessage = syncUserSafeMessage(error)
                         )
                     )
@@ -397,11 +406,13 @@ class BackupCenterViewModel(
                 refreshSyncStatus()
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
+                val unsupported = isSyncUnsupportedError(error)
                 mutableUiState.update {
                     it.copy(
                         sync = it.sync.copy(
                             running = false,
                             matrix = syncMatrixForError(error),
+                            serviceAvailable = if (unsupported) false else it.sync.serviceAvailable,
                             lastErrorMessage = syncUserSafeMessage(error)
                         )
                     )
@@ -444,6 +455,7 @@ class BackupCenterViewModel(
         } else {
             emptyList()
         }
+        val unsupported = deviceListError != null && isSyncUnsupportedError(deviceListError)
         deviceListError?.let { error ->
             matrix = syncMatrixForError(error)
         }
@@ -451,7 +463,7 @@ class BackupCenterViewModel(
             it.copy(
                 sync = it.sync.copy(
                     matrix = matrix,
-                    serviceAvailable = true,
+                    serviceAvailable = !unsupported,
                     enabled = status?.enabled == true,
                     deviceIdShort = status?.deviceId?.take(8),
                     syncSpaceIdShort = status?.syncSpaceId?.take(8),
@@ -460,7 +472,12 @@ class BackupCenterViewModel(
                     lastErrorMessage = deviceListError?.let(::syncUserSafeMessage),
                     running = false,
                     conflicts = status?.conflicts.orEmpty().map(::toConflictSummary),
-                    devices = devices
+                    devices = devices,
+                    consentDialog = if (unsupported && it.sync.consentDialog.generatedRecoveryKey == null) {
+                        E2eeSyncConsentDialogUiState(visible = false)
+                    } else {
+                        it.sync.consentDialog
+                    }
                 )
             )
         }
@@ -482,7 +499,12 @@ class BackupCenterViewModel(
         if (it.length <= 220) it else it.take(220) + "…"
     }
 
+    private fun isSyncUnsupportedError(error: Throwable): Boolean =
+        error is E2eeSyncUnsupportedException ||
+            (error as? E2eeSyncApiException)?.isFeatureUnsupported == true
+
     private fun syncMatrixForError(error: Throwable): SettingsUiMatrix {
+        if (isSyncUnsupportedError(error)) return SettingsUiMatrix.Unsupported
         val api = error as? E2eeSyncApiException
         return when {
             api?.errorCode in setOf("CLOUD_AUTH_REQUIRED", "UNAUTHORIZED", "INVALID_TOKEN") -> SettingsUiMatrix.NeedsLogin
@@ -494,6 +516,7 @@ class BackupCenterViewModel(
     }
 
     private fun syncUserSafeMessage(error: Throwable): String {
+        if (isSyncUnsupportedError(error)) return "当前云端暂未启用端到端同步"
         val api = error as? E2eeSyncApiException
         return when {
             api?.errorCode == "SYNC_CONSENT_REQUIRED" -> "需要重新确认 E2EE_CLOUD_SYNC 同意"

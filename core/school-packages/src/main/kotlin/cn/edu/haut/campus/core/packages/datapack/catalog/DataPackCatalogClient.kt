@@ -149,7 +149,7 @@ class DataPackCatalogClient(
         val failure = when (response.status) {
             401 -> CatalogFailure.AUTH_REQUIRED
             403 -> CatalogFailure.ACCESS_DENIED
-            404 -> CatalogFailure.NOT_FOUND
+            404 -> if (isLegacyRouteNotFound(response)) CatalogFailure.UNSUPPORTED else CatalogFailure.NOT_FOUND
             410 -> {
                 val error = if (isDownload && response.mediaType() == JSON) parseEnvelope(response.bytes) else invalidCatalog()
                 if (error.obj("ok") != JsonValue.Bool(false) ||
@@ -157,10 +157,32 @@ class DataPackCatalogClient(
                 ) invalidCatalog()
                 CatalogFailure.RETIRED
             }
+            501 -> CatalogFailure.UNSUPPORTED
             429, in 500..599 -> CatalogFailure.UNAVAILABLE
             else -> CatalogFailure.INVALID_RESPONSE
         }
         throw CatalogException(failure)
+    }
+
+    /**
+     * UCR-003：仅将旧版 Cloud 缺路由（JSON 404 + code="NOT_FOUND" + message="Route not found: ..."）
+     * 判为 UNSUPPORTED；空体 404、非 JSON 404 或单包缺版本的业务级 404 保持 NOT_FOUND。
+     */
+    private fun isLegacyRouteNotFound(response: DataPackCatalogResponse): Boolean {
+        if (response.bytes.size !in 1..MAX_CATALOG_JSON_BYTES) return false
+        val mediaType = response.mediaType()
+        if (mediaType != null && mediaType != JSON) return false
+        val root = try {
+            Json.parse(Rfc8785Json.strictUtf8Decode(response.bytes), MAX_CATALOG_JSON_BYTES) as? JsonValue.Obj
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: PackageException) {
+            null
+        } ?: return false
+        val detail = root.obj("error")?.asObjOrNull
+        val code = detail?.str("code") ?: root.str("code")
+        val message = detail?.str("message") ?: root.str("message")
+        return code == "NOT_FOUND" && message?.startsWith(LEGACY_ROUTE_NOT_FOUND_PREFIX) == true
     }
 
     private fun versionPath(packId: String, version: PackageVersion): String = "$ROOT/$packId/versions/" + version.value
@@ -202,5 +224,6 @@ class DataPackCatalogClient(
         const val JSON = "application/json"
         const val BINARY = "application/octet-stream"
         const val PAGE_LIMIT = 20
+        const val LEGACY_ROUTE_NOT_FOUND_PREFIX = "Route not found:"
     }
 }

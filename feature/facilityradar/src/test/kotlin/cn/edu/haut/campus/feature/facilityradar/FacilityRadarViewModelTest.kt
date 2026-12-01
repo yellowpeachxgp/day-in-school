@@ -1,7 +1,16 @@
 package cn.edu.haut.campus.feature.facilityradar
 
 import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
+import cn.edu.haut.campus.core.community.CommunityClient
+import cn.edu.haut.campus.core.community.CommunityFeatureGate
+import cn.edu.haut.campus.core.community.CommunityHttpRequest
+import cn.edu.haut.campus.core.community.CommunityHttpResponse
 import cn.edu.haut.campus.core.community.CommunityResult
+import cn.edu.haut.campus.core.community.CommunitySessionSnapshot
+import cn.edu.haut.campus.core.community.CommunityTransport
+import cn.edu.haut.campus.core.facility.FacilityFavoritesStore
+import cn.edu.haut.campus.core.facility.FacilityLocalStores
+import cn.edu.haut.campus.core.facility.FacilityTimerStore
 import cn.edu.haut.campus.core.facility.FacilityCatalogEntry
 import cn.edu.haut.campus.core.facility.FacilityEffectiveState
 import cn.edu.haut.campus.core.facility.FacilityObservationState
@@ -214,6 +223,58 @@ class FacilityRadarViewModelTest {
         val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock, enableExpiryProjection = false)
         advanceUntilIdle()
         assertEquals(FacilityRadarStatus.NEEDS_LOGIN, viewModel.uiState.value.status)
+    }
+
+    @Test
+    fun legacyCloud404RouteNotFoundAnd501RenderChineseUnsupportedState() = runTest {
+        val responses = listOf(
+            CommunityHttpResponse(
+                404,
+                """{"ok":false,"code":"NOT_FOUND","request_id":"req-legacy-place","error":{"code":"NOT_FOUND","message":"Route not found: GET /api/v1/places/status"}}""",
+            ),
+            CommunityHttpResponse(
+                501,
+                """{"ok":false,"code":"FEATURE_NOT_ENABLED","request_id":"req-501-place","error":{"code":"FEATURE_NOT_ENABLED","message":"Feature not enabled"}}""",
+            ),
+        )
+        val sampleCatalog = FakeFacilityRadarRepository().catalogEntries()
+        val memoryStores = FacilityLocalStores(
+            favorites = object : FacilityFavoritesStore {
+                override suspend fun read(): Set<String> = emptySet()
+                override suspend fun write(favorites: Set<String>) = Unit
+            },
+            timers = object : FacilityTimerStore {
+                override suspend fun read(): List<FacilityTimer> = emptyList()
+                override suspend fun write(timers: List<FacilityTimer>) = Unit
+            },
+        )
+        for (response in responses) {
+            val client = CommunityClient(
+                baseUrl = "https://cloud.example.test",
+                scope = scope,
+                sessionSnapshotProvider = { CommunitySessionSnapshot("synthetic-token", null) },
+                featureGate = CommunityFeatureGate.ENABLED,
+                transport = object : CommunityTransport {
+                    override suspend fun execute(request: CommunityHttpRequest): CommunityHttpResponse = response
+                },
+                clock = clock,
+            )
+            val repository = CommunityFacilityRadarRepository(
+                client = client,
+                catalog = sampleCatalog,
+                localStores = memoryStores,
+                scope = scope,
+                zone = zone,
+                timerSync = { FacilityTimerSnapshot(emptyList(), FacilityReminderAvailability.READY) },
+            )
+            val viewModel = FacilityRadarViewModel(repositoryFactory = { repository }, clock = clock, enableExpiryProjection = false)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(FacilityRadarStatus.UNSUPPORTED, state.status)
+            assertEquals("设施状态能力未开启", state.errorMessage)
+            assertFalse(state.errorMessage.orEmpty().contains("Route not found"))
+        }
     }
 
     private class MutableClock(var now: Instant, private val zoneId: ZoneId) : Clock() {

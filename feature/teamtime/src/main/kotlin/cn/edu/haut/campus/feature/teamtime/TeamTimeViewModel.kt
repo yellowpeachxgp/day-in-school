@@ -550,6 +550,7 @@ class TeamTimeViewModel(
 
     private fun pollReadMessage(result: CommunityResult<*>): String = when {
         result == CommunityResult.AuthenticationRequired -> "请登录校园云后刷新投票"
+        result == CommunityResult.NotEnabled -> "当前云端暂未启用群组投票能力"
         pollAccessLost(result) -> "当前无法查看投票，请核对群组成员权限"
         else -> "暂时无法读取投票，请重试"
     }

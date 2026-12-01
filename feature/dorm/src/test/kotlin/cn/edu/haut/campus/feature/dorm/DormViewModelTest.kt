@@ -1,5 +1,16 @@
 package cn.edu.haut.campus.feature.dorm
 
+import cn.edu.haut.campus.core.community.CommunityClient
+import cn.edu.haut.campus.core.community.CommunityFeatureGate
+import cn.edu.haut.campus.core.community.CommunityHttpRequest
+import cn.edu.haut.campus.core.community.CommunityHttpResponse
+import cn.edu.haut.campus.core.community.CommunitySessionSnapshot
+import cn.edu.haut.campus.core.community.CommunityTransport
+import cn.edu.haut.campus.core.model.AccountId
+import cn.edu.haut.campus.core.model.ProfileId
+import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.core.model.SchoolId
+import cn.edu.haut.campus.feature.dorm.data.CommunityDormCollaborationAdapter
 import cn.edu.haut.campus.feature.dorm.preview.DormPreviewFixtures
 import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
 import cn.edu.haut.campus.feature.dorm.state.DormUiAction
@@ -15,6 +26,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -98,6 +110,43 @@ class DormViewModelTest {
         val permissionVm = DormViewModel(permissionPort, FakeUtilityPort, "haut")
         advanceUntilIdle()
         assertEquals(DormScreenStatus.NEEDS_PERMISSION, permissionVm.uiState.value.status)
+    }
+
+    @Test
+    fun legacyCloud404RouteNotFoundAnd501RenderChineseUnsupportedState() = runTest {
+        val responses = listOf(
+            CommunityHttpResponse(
+                404,
+                """{"ok":false,"code":"NOT_FOUND","request_id":"req-legacy","error":{"code":"NOT_FOUND","message":"Route not found: GET /api/v1/groups"}}""",
+            ),
+            CommunityHttpResponse(
+                501,
+                """{"ok":false,"code":"FEATURE_NOT_ENABLED","request_id":"req-501","error":{"code":"FEATURE_NOT_ENABLED","message":"Feature not enabled"}}""",
+            ),
+        )
+        for (response in responses) {
+            val client = CommunityClient(
+                baseUrl = "https://cloud.example.test",
+                scope = SchoolAccountScope(SchoolId("haut"), AccountId("acct-dorm-test"), ProfileId("prof-dorm-test")),
+                sessionSnapshotProvider = { CommunitySessionSnapshot("synthetic-token", null) },
+                featureGate = CommunityFeatureGate.ENABLED,
+                transport = object : CommunityTransport {
+                    override suspend fun execute(request: CommunityHttpRequest): CommunityHttpResponse = response
+                },
+            )
+            val viewModel = DormViewModel(
+                port = CommunityDormCollaborationAdapter(client),
+                utilityStatusPort = FakeUtilityPort,
+                schoolId = "haut",
+            )
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(DormScreenStatus.UNSUPPORTED, state.status)
+            assertEquals("当前云端暂未启用宿舍协作能力", state.statusDetail)
+            assertFalse(state.statusRetryable)
+            assertFalse(state.statusDetail.orEmpty().contains("Route not found"))
+        }
     }
 
     @Test
