@@ -1,7 +1,13 @@
 package cn.edu.haut.campus.feature.settings.root.data.preview
 
-import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.tooling.preview.Preview
+import cn.edu.haut.campus.core.database.AppPreferencesState
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.feature.settings.root.data.state.SettingsDataUiAction
 import cn.edu.haut.campus.feature.settings.root.data.state.SettingsDataUiState
+import cn.edu.haut.campus.feature.settings.root.data.ui.SettingsDataSectionContent
+import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
 /**
  * W0-06c 状态矩阵 fixtures。
@@ -36,4 +42,79 @@ object SettingsDataPreviewFixtures {
         "offline" to offline,
         "unsupported" to unsupported
     )
+
+    // --- 阶段 N 增量富数据夹具（不改动原 W0-06c 符号与 matrixStates） ---
+    val richContent = SettingsDataUiState(
+        matrix = SettingsUiMatrix.Content,
+        prefs = AppPreferencesState(
+            utilitiesEnabled = true,
+            libraryNativeEnabled = true,
+            librarySeatEnabled = true,
+            focusEnabled = true,
+            showTodayFocusQuickPill = true,
+            autoSyncEnabled = true,
+            gpaPrivacyShieldEnabled = true
+        )
+    )
+
+    val previewNoOpActions: SettingsDataUiAction = object : SettingsDataUiAction {
+        override suspend fun setCampusServiceFeatureFlag(
+            utilitiesEnabled: Boolean?,
+            libraryNativeEnabled: Boolean?,
+            librarySeatEnabled: Boolean?,
+            focusEnabled: Boolean?,
+            showTodayFocusQuickPill: Boolean?,
+            timetableInterchangeEnabled: Boolean?
+        ) = Unit
+
+        override suspend fun setAutoSyncEnabled(enabled: Boolean) = Unit
+        override suspend fun setGpaPrivacyShield(enabled: Boolean) = Unit
+        override suspend fun resetOnboardingForGuide() = Unit
+        override suspend fun wipeAllPersonalData() = Unit
+    }
+}
+
+@Preview(showBackground = true, name = "数据隐私-浅色")
+@Composable
+private fun SettingsDataLightPreview() {
+    CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+        SettingsDataSectionContent(
+            state = SettingsDataPreviewFixtures.richContent,
+            actions = SettingsDataPreviewFixtures.previewNoOpActions,
+            onBack = null,
+            isHautCampus = true,
+            onFeedback = {},
+            onRefreshWidgets = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "数据隐私-深色")
+@Composable
+private fun SettingsDataDarkPreview() {
+    CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+        SettingsDataSectionContent(
+            state = SettingsDataPreviewFixtures.richContent,
+            actions = SettingsDataPreviewFixtures.previewNoOpActions,
+            onBack = null,
+            isHautCampus = true,
+            onFeedback = {},
+            onRefreshWidgets = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, fontScale = 2f, name = "数据隐私-200%字号")
+@Composable
+private fun SettingsDataFont200Preview() {
+    CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+        SettingsDataSectionContent(
+            state = SettingsDataPreviewFixtures.richContent,
+            actions = SettingsDataPreviewFixtures.previewNoOpActions,
+            onBack = null,
+            isHautCampus = true,
+            onFeedback = {},
+            onRefreshWidgets = {}
+        )
+    }
 }

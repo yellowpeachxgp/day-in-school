@@ -1,7 +1,14 @@
 package cn.edu.haut.campus.feature.settings.root.theme.preview
 
-import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.tooling.preview.Preview
+import cn.edu.haut.campus.core.database.AppPreferencesState
+import cn.edu.haut.campus.core.designsystem.PresetThemePalette
+import cn.edu.haut.campus.core.designsystem.UiDesignStyle
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.settings.root.theme.state.SettingsThemeUiState
+import cn.edu.haut.campus.feature.settings.root.ui.ThemePaletteAndCardLayoutSection
+import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
 /**
  * W0-06c 状态矩阵 fixtures。
@@ -36,4 +43,102 @@ object SettingsThemePreviewFixtures {
         "offline" to offline,
         "unsupported" to unsupported
     )
+
+    // --- 阶段 N 增量富数据夹具（不改动原 W0-06c 符号与 matrixStates） ---
+    val richHautBlue = SettingsThemeUiState(
+        matrix = SettingsUiMatrix.Content,
+        prefs = AppPreferencesState(
+            themeMode = "LIGHT",
+            uiDesignStyle = UiDesignStyle.FLUTTER_M3.key,
+            themePaletteKey = PresetThemePalette.HAUT_BLUE.key,
+            useDynamicColor = false
+        )
+    )
+
+    val richLiquidGlass = SettingsThemeUiState(
+        matrix = SettingsUiMatrix.Content,
+        prefs = AppPreferencesState(
+            themeMode = "DARK",
+            uiDesignStyle = UiDesignStyle.LIQUID_GLASS.key,
+            themePaletteKey = PresetThemePalette.LIQUID_GLASS.key,
+            useDynamicColor = false,
+            wallpaperCardAlpha = 0.72f,
+            wallpaperBlurDp = 16f,
+            wallpaperAlpha = 0.55f
+        )
+    )
+}
+
+@Preview(showBackground = true, name = "主题配色-工大蓝浅色")
+@Composable
+private fun SettingsThemeLightPreview() {
+    CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+        ThemePaletteAndCardLayoutSection(
+            prefs = SettingsThemePreviewFixtures.richHautBlue.prefs,
+            onSelectThemeMode = {},
+            onSelectUiDesignStyle = {},
+            onApplyCuratedPreset = { _, _, _ -> },
+            onToggleDynamicColor = {},
+            onSelectPalette = { _, _ -> },
+            onSyncDesktopWallpaper = {},
+            onExtractDesktopColors = {},
+            onPickWallpaperImage = {},
+            onUpdateWallpaperParams = { _, _, _ -> },
+            onResetWallpaperParams = {},
+            onClearWallpaper = {},
+            onUpdateCardLayout = { _, _, _ -> },
+            onResetCardLayout = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "主题配色-LiquidGlass深色")
+@Composable
+private fun SettingsThemeDarkLiquidPreview() {
+    CampusPreviewHarness(
+        darkTheme = true,
+        reduceMotion = true,
+        uiDesignStyleKey = UiDesignStyle.LIQUID_GLASS.key,
+        themePaletteKey = PresetThemePalette.LIQUID_GLASS.key
+    ) {
+        ThemePaletteAndCardLayoutSection(
+            prefs = SettingsThemePreviewFixtures.richLiquidGlass.prefs,
+            onSelectThemeMode = {},
+            onSelectUiDesignStyle = {},
+            onApplyCuratedPreset = { _, _, _ -> },
+            onToggleDynamicColor = {},
+            onSelectPalette = { _, _ -> },
+            onSyncDesktopWallpaper = {},
+            onExtractDesktopColors = {},
+            onPickWallpaperImage = {},
+            onUpdateWallpaperParams = { _, _, _ -> },
+            onResetWallpaperParams = {},
+            onClearWallpaper = {},
+            onUpdateCardLayout = { _, _, _ -> },
+            onResetCardLayout = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, fontScale = 2f, name = "主题配色-200%字号")
+@Composable
+private fun SettingsThemeFont200Preview() {
+    CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+        ThemePaletteAndCardLayoutSection(
+            prefs = SettingsThemePreviewFixtures.richHautBlue.prefs,
+            onSelectThemeMode = {},
+            onSelectUiDesignStyle = {},
+            onApplyCuratedPreset = { _, _, _ -> },
+            onToggleDynamicColor = {},
+            onSelectPalette = { _, _ -> },
+            onSyncDesktopWallpaper = {},
+            onExtractDesktopColors = {},
+            onPickWallpaperImage = {},
+            onUpdateWallpaperParams = { _, _, _ -> },
+            onResetWallpaperParams = {},
+            onClearWallpaper = {},
+            onUpdateCardLayout = { _, _, _ -> },
+            onResetCardLayout = {}
+        )
+    }
 }

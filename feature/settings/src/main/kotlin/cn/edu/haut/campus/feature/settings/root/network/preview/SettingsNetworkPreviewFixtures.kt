@@ -1,7 +1,14 @@
 package cn.edu.haut.campus.feature.settings.root.network.preview
 
-import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.tooling.preview.Preview
+import cn.edu.haut.campus.core.database.AppPreferencesState
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.model.NetworkProxyConfig
+import cn.edu.haut.campus.core.model.ProxyMode
 import cn.edu.haut.campus.feature.settings.root.network.state.SettingsNetworkUiState
+import cn.edu.haut.campus.feature.settings.root.ui.NetworkProxyAndCloudConfigSection
+import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
 /**
  * W0-06c 状态矩阵 fixtures。
@@ -36,4 +43,66 @@ object SettingsNetworkPreviewFixtures {
         "offline" to offline,
         "unsupported" to unsupported
     )
+
+    // --- 阶段 N 增量富数据夹具（不改动原 W0-06c 符号与 matrixStates） ---
+    val richContent = SettingsNetworkUiState(
+        matrix = SettingsUiMatrix.Content,
+        prefs = AppPreferencesState(
+            networkProxyConfig = NetworkProxyConfig(
+                mode = ProxyMode.PRESET_MIRROR,
+                autoFallbackMirror = true,
+                customCloudApiBaseUrl = "https://cloud.campus.example"
+            )
+        )
+    )
+
+    val richCustomProxy = SettingsNetworkUiState(
+        matrix = SettingsUiMatrix.Content,
+        prefs = AppPreferencesState(
+            networkProxyConfig = NetworkProxyConfig(
+                mode = ProxyMode.CUSTOM_REVERSE_PROXY,
+                customReverseProxyPrefix = "https://mirror.campus.example/",
+                customCloudApiBaseUrl = "https://cloud.campus.example"
+            )
+        )
+    )
+}
+
+@Preview(showBackground = true, name = "网络线路-浅色")
+@Composable
+private fun SettingsNetworkLightPreview() {
+    CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+        NetworkProxyAndCloudConfigSection(
+            proxyConfig = SettingsNetworkPreviewFixtures.richContent.prefs.networkProxyConfig,
+            onSaveProxyConfig = {},
+            onResetProxyConfig = {},
+            matrix = SettingsNetworkPreviewFixtures.richContent.matrix
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "网络线路-深色")
+@Composable
+private fun SettingsNetworkDarkPreview() {
+    CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+        NetworkProxyAndCloudConfigSection(
+            proxyConfig = SettingsNetworkPreviewFixtures.richContent.prefs.networkProxyConfig,
+            onSaveProxyConfig = {},
+            onResetProxyConfig = {},
+            matrix = SettingsNetworkPreviewFixtures.richContent.matrix
+        )
+    }
+}
+
+@Preview(showBackground = true, fontScale = 2f, name = "网络线路-200%字号")
+@Composable
+private fun SettingsNetworkFont200Preview() {
+    CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
+        NetworkProxyAndCloudConfigSection(
+            proxyConfig = SettingsNetworkPreviewFixtures.richCustomProxy.prefs.networkProxyConfig,
+            onSaveProxyConfig = {},
+            onResetProxyConfig = {},
+            matrix = SettingsNetworkPreviewFixtures.richCustomProxy.matrix
+        )
+    }
 }

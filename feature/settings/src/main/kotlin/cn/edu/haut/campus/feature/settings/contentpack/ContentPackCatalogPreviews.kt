@@ -66,6 +66,12 @@ private fun CatalogEmptyPreview() = PreviewCatalog(
     model = ContentPackCatalogSnapshot(emptyList(), DataPackCatalogPage(emptyList(), null), null)
 )
 
+@Preview(showBackground = true, name = "云端未启用内容包目录")
+@Composable
+private fun CatalogUnsupportedPreview() = PreviewCatalog(
+    model = ContentPackCatalogSnapshot(emptyList(), null, CatalogFailure.UNSUPPORTED)
+)
+
 @Composable
 private fun PreviewCatalog(
     model: ContentPackCatalogSnapshot? = null,
