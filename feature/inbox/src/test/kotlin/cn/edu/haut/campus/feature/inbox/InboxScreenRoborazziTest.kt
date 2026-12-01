@@ -106,8 +106,7 @@ class InboxScreenRoborazziTest {
 
     @Test
     @Config(sdk = [36], qualifiers = DETAIL_QUALIFIERS)
-    fun fieldEditor_dark() = captureScreen(
-        state = InboxPreviewFixtures.fieldEditingDetailState,
+    fun fieldEditor_dark() = captureFieldEditor(
         darkTheme = true,
         fontScale = 1f
     )
