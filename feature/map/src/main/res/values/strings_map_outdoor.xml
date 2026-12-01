@@ -111,7 +111,7 @@
     <string name="cis_map_unsupported_desc">暂未收录该校地图，可通过「+ 自定义校区」添加，或切换到已收录学校。</string>
     <string name="cis_map_needs_permission_title">未开启定位权限</string>
     <string name="cis_map_needs_permission_desc">开启定位后可在室外地图显示当前位置与朝向；未授权时仍可手动选择起点导航。</string>
-    <string name="cis_map_needs_permission_summary">仅本机实时计算校园位置与步行朝向，不上传轨迹</string>
+    <string name="cis_map_needs_permission_summary">不上传保存历史轨迹；莲花街在线算路且未手动指定起点时，会向学校官方 GIS 发送当前起止坐标，离线仅本机估算。</string>
 
     <string name="cis_map_a11y_canvas_base">校园室外交互地图，当前显示 %1$d 处地标</string>
     <string name="cis_map_a11y_canvas_selected">，已选中 %1$s</string>

@@ -73,14 +73,17 @@ internal fun GradesTermMismatchBanner(
                     text = banner.text,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
                 Text(
                     text = naturalDesc,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
-                XPeachStatusDotText(text = actionText)
+                XPeachStatusDotText(
+                    text = actionText,
+                    textColor = MaterialTheme.colorScheme.onSecondaryContainer
+                )
             }
         } else {
             Row(
@@ -98,15 +101,18 @@ internal fun GradesTermMismatchBanner(
                         text = banner.text,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
                         text = naturalDesc,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
-                XPeachStatusDotText(text = actionText)
+                XPeachStatusDotText(
+                    text = actionText,
+                    textColor = MaterialTheme.colorScheme.onSecondaryContainer
+                )
             }
         }
     }

@@ -418,8 +418,8 @@ internal object MapPreviewFixtures {
         ),
         "needs_permission" to CampusViewState.NeedsPermission(
             title = "需要定位权限以显示当前位置",
-            description = "定位仅在本机实时计算校园步行路线与朝向，不上传轨迹。",
-            permissionSummary = "仅本机当前学校账号使用",
+            description = "定位用于校园当前位置与朝向展示；使用莲花街在线算路且未手动指定起点时，会向学校官方 GIS 发送当前起止坐标，不上传保存历史轨迹。",
+            permissionSummary = "不上传历史轨迹；离线仅本机估算，手动指定起点时不发送实时定位",
             primaryAction = CampusStateAction("前往授权", onClick = {}),
             secondaryAction = CampusStateAction("手动选择起点", onClick = {})
         ),
