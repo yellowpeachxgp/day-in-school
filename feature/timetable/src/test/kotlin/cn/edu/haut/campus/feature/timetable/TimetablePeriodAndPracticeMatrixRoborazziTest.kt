@@ -6,7 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.timetable.preview.TimetablePeriodMatrixPreviewFixtures
 import cn.edu.haut.campus.feature.timetable.ui.PeriodScheduleSchemeEditorDialog
-import cn.edu.haut.campus.feature.timetable.ui.PracticeCourseScheduleMatrixDialog
+import cn.edu.haut.campus.feature.timetable.ui.PracticeCourseScheduleMatrixDialogWithSeeds
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
@@ -84,7 +84,7 @@ class TimetablePeriodAndPracticeMatrixRoborazziTest {
 
     @Test
     fun practiceMatrix_light() = captureDialog(darkTheme = false, fontScale = 1f) {
-        PracticeCourseScheduleMatrixDialog(
+        PracticeCourseScheduleMatrixDialogWithSeeds(
             unscheduled = TimetablePeriodMatrixPreviewFixtures.sampleUnscheduledPractice,
             writeCompletions = emptyMap(),
             onDismiss = {},
@@ -95,7 +95,7 @@ class TimetablePeriodAndPracticeMatrixRoborazziTest {
 
     @Test
     fun practiceMatrix_dark_conflict() = captureDialog(darkTheme = true, fontScale = 1f) {
-        PracticeCourseScheduleMatrixDialog(
+        PracticeCourseScheduleMatrixDialogWithSeeds(
             unscheduled = TimetablePeriodMatrixPreviewFixtures.sampleUnscheduledPractice,
             writeCompletions = emptyMap(),
             onDismiss = {},
@@ -107,7 +107,7 @@ class TimetablePeriodAndPracticeMatrixRoborazziTest {
     @Test
     @Config(sdk = [36], qualifiers = FONT_200_QUALIFIERS)
     fun practiceMatrix_font200() = captureDialog(darkTheme = false, fontScale = 2f) {
-        PracticeCourseScheduleMatrixDialog(
+        PracticeCourseScheduleMatrixDialogWithSeeds(
             unscheduled = TimetablePeriodMatrixPreviewFixtures.sampleUnscheduledPractice,
             writeCompletions = emptyMap(),
             onDismiss = {},

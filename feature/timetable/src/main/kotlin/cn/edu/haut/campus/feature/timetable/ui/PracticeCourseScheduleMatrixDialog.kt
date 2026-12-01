@@ -105,9 +105,27 @@ private fun formatWeekSetCompact(weeks: Set<Int>): String {
  * - 增加全局批量平移工具条（星期 ±1 天 / 节次 ±2 节 / 周次 ±1 周）与单组节次步进按钮，满足 TalkBack 无障碍替代操作；
  * - 接入 [PeriodTimeEditor.validateOccurrenceRules] 实时冲突检测与高亮横幅，200% 字号自动纵向折行。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PracticeCourseScheduleMatrixDialog(
+    unscheduled: UnscheduledPracticalCourseUiModel,
+    writeCompletions: Map<String, TimetableWriteCompletion>,
+    onDismiss: () -> Unit,
+    onAction: (TimetableUiAction) -> Unit,
+    snapshotIsCurrent: Boolean = true
+) {
+    PracticeCourseScheduleMatrixDialogWithSeeds(
+        unscheduled = unscheduled,
+        writeCompletions = writeCompletions,
+        onDismiss = onDismiss,
+        onAction = onAction,
+        snapshotIsCurrent = snapshotIsCurrent,
+        initialSeeds = emptyList()
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PracticeCourseScheduleMatrixDialogWithSeeds(
     unscheduled: UnscheduledPracticalCourseUiModel,
     writeCompletions: Map<String, TimetableWriteCompletion>,
     onDismiss: () -> Unit,

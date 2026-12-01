@@ -58,6 +58,7 @@ import cn.edu.haut.campus.core.model.CapabilityState
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.ReminderGlobalConfig
 import cn.edu.haut.campus.core.model.ReminderTaskDomain
+import cn.edu.haut.campus.core.reminder.ReminderPermissionSnapshot
 import cn.edu.haut.campus.core.reminder.ReminderPermissions
 import cn.edu.haut.campus.feature.settings.R
 import cn.edu.haut.campus.feature.settings.root.academic.state.SettingsAcademicUiAction
@@ -224,7 +225,7 @@ internal fun SettingsAcademicSectionContent(
 private fun SettingsReminderConfigCard(
     prefs: AppPreferencesState,
     activeReminderTasks: List<ReminderTaskDomain>,
-    permSnapshot: ReminderPermissions.Snapshot,
+    permSnapshot: ReminderPermissionSnapshot,
     onUpdateConfig: ((ReminderGlobalConfig) -> ReminderGlobalConfig) -> Unit,
     onRequestNotifPerm: () -> Unit,
     onOpenNotifSettings: () -> Unit,

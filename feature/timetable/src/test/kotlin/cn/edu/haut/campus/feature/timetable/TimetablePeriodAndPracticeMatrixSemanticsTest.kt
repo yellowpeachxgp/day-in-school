@@ -13,7 +13,7 @@ import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.feature.timetable.preview.TimetablePeriodMatrixPreviewFixtures
 import cn.edu.haut.campus.feature.timetable.state.TimetableUiAction
 import cn.edu.haut.campus.feature.timetable.ui.PeriodScheduleSchemeEditorDialog
-import cn.edu.haut.campus.feature.timetable.ui.PracticeCourseScheduleMatrixDialog
+import cn.edu.haut.campus.feature.timetable.ui.PracticeCourseScheduleMatrixDialogWithSeeds
 import java.time.DayOfWeek
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
@@ -132,7 +132,7 @@ class TimetablePeriodAndPracticeMatrixSemanticsTest {
         val actions = mutableListOf<TimetableUiAction>()
         composeRule.setContent {
             CampusPreviewHarness(reduceMotion = true) {
-                PracticeCourseScheduleMatrixDialog(
+                PracticeCourseScheduleMatrixDialogWithSeeds(
                     unscheduled = TimetablePeriodMatrixPreviewFixtures.sampleUnscheduledPractice,
                     writeCompletions = emptyMap(),
                     onDismiss = {},
@@ -197,7 +197,7 @@ class TimetablePeriodAndPracticeMatrixSemanticsTest {
     fun practiceMatrixHighlightsOverlappingGroupsInRealTime() {
         composeRule.setContent {
             CampusPreviewHarness(reduceMotion = true) {
-                PracticeCourseScheduleMatrixDialog(
+                PracticeCourseScheduleMatrixDialogWithSeeds(
                     unscheduled = TimetablePeriodMatrixPreviewFixtures.sampleUnscheduledPractice,
                     writeCompletions = emptyMap(),
                     onDismiss = {},

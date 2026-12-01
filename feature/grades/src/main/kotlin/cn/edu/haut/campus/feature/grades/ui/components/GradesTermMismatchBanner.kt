@@ -73,23 +73,35 @@ internal fun GradesTermMismatchBanner(
     )
     val actionText = stringResource(R.string.cis_grades_action_tap_to_switch)
 
-    XPeachCard(
-        modifier = modifier
+    val cardModifier = if (onSyncTerm == null) {
+        modifier
             .fillMaxWidth()
             .heightIn(min = TouchTargetTokens.MinInteractive)
             .testTag("grades_term_mismatch_banner")
-            .semantics(mergeDescendants = onSyncTerm == null) {
+            .semantics(mergeDescendants = true) {
                 isTraversalGroup = true
                 role = Role.Button
                 contentDescription = a11yDescription
-            },
+            }
+    } else {
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = TouchTargetTokens.MinInteractive)
+            .testTag("grades_term_mismatch_banner")
+            .semantics {
+                isTraversalGroup = true
+            }
+    }
+
+    XPeachCard(
+        modifier = cardModifier,
         containerColor = MaterialTheme.colorScheme.secondaryContainer,
         borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = AlphaTokens.ContainerSoft),
         contentPadding = PaddingValues(
             horizontal = SpacingTokens.CardInnerHorizontal,
             vertical = SpacingTokens.Lg
         ),
-        onClick = onSwitchToNaturalTerm
+        onClick = if (onSyncTerm == null) onSwitchToNaturalTerm else null
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),

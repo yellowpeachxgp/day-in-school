@@ -8,7 +8,7 @@ import cn.edu.haut.campus.core.model.PeriodTimeScheme
 import cn.edu.haut.campus.core.model.Term
 import cn.edu.haut.campus.feature.timetable.state.UnscheduledPracticalCourseUiModel
 import cn.edu.haut.campus.feature.timetable.ui.PeriodScheduleSchemeEditorDialog
-import cn.edu.haut.campus.feature.timetable.ui.PracticeCourseScheduleMatrixDialog
+import cn.edu.haut.campus.feature.timetable.ui.PracticeCourseScheduleMatrixDialogWithSeeds
 import cn.edu.haut.campus.feature.timetable.ui.PracticeMatrixGroupSeed
 import java.time.LocalDate
 import java.time.LocalTime
@@ -144,7 +144,7 @@ private fun PeriodSchemeEditorConflictDarkPreview() {
 @Composable
 private fun PracticeMatrixLightPreview() {
     CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
-        PracticeCourseScheduleMatrixDialog(
+        PracticeCourseScheduleMatrixDialogWithSeeds(
             unscheduled = TimetablePeriodMatrixPreviewFixtures.sampleUnscheduledPractice,
             writeCompletions = emptyMap(),
             onDismiss = {},
@@ -158,7 +158,7 @@ private fun PracticeMatrixLightPreview() {
 @Composable
 private fun PracticeMatrixConflictFont200Preview() {
     CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
-        PracticeCourseScheduleMatrixDialog(
+        PracticeCourseScheduleMatrixDialogWithSeeds(
             unscheduled = TimetablePeriodMatrixPreviewFixtures.sampleUnscheduledPractice,
             writeCompletions = emptyMap(),
             onDismiss = {},
