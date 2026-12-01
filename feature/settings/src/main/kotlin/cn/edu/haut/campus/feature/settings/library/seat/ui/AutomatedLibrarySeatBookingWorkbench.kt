@@ -7,123 +7,47 @@
 package cn.edu.haut.campus.feature.settings.library.seat.ui
 
 import android.Manifest
-import android.annotation.SuppressLint
-import android.content.Intent
-import android.net.http.SslError
 import android.os.Build
-import android.webkit.SslErrorHandler
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.DisposableEffect
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import cn.edu.haut.campus.core.database.LibrarySeatAlarmSubsystem
-import cn.edu.haut.campus.core.database.LocalSeatPermissionSnapshot
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
-import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.DualEngineReservationPlanner
-import cn.edu.haut.campus.core.campusservices.LibraryRegionSeatsSnapshot
-import cn.edu.haut.campus.core.campusservices.LibrarySeatBookingRecord
-import cn.edu.haut.campus.core.campusservices.LibrarySeatBookingStatus
-import cn.edu.haut.campus.core.campusservices.LibrarySeatItem
+import cn.edu.haut.campus.core.campusservices.LibraryBookingSchoolWindow
 import cn.edu.haut.campus.core.campusservices.LibrarySeatOverviewSnapshot
 import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.campusservices.LibraryStudyRegionItem
-import cn.edu.haut.campus.core.campusservices.SafeWebNavigationPolicy
-import cn.edu.haut.campus.core.campusservices.SchoolWebSessionManager
-import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
-import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
-import androidx.compose.foundation.verticalScroll
 import cn.edu.haut.campus.core.database.CloudIdentityBindingEntity
+import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
+import cn.edu.haut.campus.core.database.LibrarySeatAlarmSubsystem
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.feature.settings.library.seat.state.BookingSubmissionIdentity
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiAction
-import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
-import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
-import cn.edu.haut.campus.core.designsystem.XPeachCard
-import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
-import cn.edu.haut.campus.core.designsystem.XPeachGlassSurface
-import cn.edu.haut.campus.core.designsystem.XPeachIconButton
-import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
-import cn.edu.haut.campus.core.designsystem.XPeachTheme
-import cn.edu.haut.campus.core.designsystem.XPeachSegmentedTabs
-import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
-import cn.edu.haut.campus.core.designsystem.XPeachTopBar
-import cn.edu.haut.campus.core.designsystem.XPeachWell
-import cn.edu.haut.campus.feature.settings.library.state.BookingDraftParams
-import cn.edu.haut.campus.feature.settings.library.state.BookingDraftSnapshot
+import cn.edu.haut.campus.feature.settings.library.seat.state.verifiedSchoolOwner
 import cn.edu.haut.campus.feature.settings.library.state.BookingIdentityContext
 import cn.edu.haut.campus.feature.settings.library.state.BookingSubmitEvent
 import cn.edu.haut.campus.feature.settings.library.state.BookingSubmitPhase
@@ -132,14 +56,12 @@ import cn.edu.haut.campus.feature.settings.library.state.LibraryBookingPlanSubmi
 import cn.edu.haut.campus.feature.settings.library.state.LibraryBookingSubmitStateMachine
 import cn.edu.haut.campus.feature.settings.library.state.parseLibrarySeatPreferences
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.Clock
 import java.time.LocalDate
-import java.time.ZoneId
-import java.util.UUID
+import java.time.LocalTime
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AutomatedLibrarySeatBookingWorkbench(
     actions: LibrarySeatUiAction,
@@ -153,19 +75,35 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
     onNavigateToXpeachCloud: (() -> Unit)? = null,
     onRefreshSeatOverview: () -> Unit,
     onFeedback: (Boolean, String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    clock: Clock = Clock.system(LibraryBookingSchoolWindow.HAUT.zoneId),
+    initialTargetHour: Int? = null,
+    initialTargetMinute: Int? = null,
+    initialMockDrillStep: Int = 0
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val recentRecord = remember(seatOverview) {
         seatOverview?.currentBooking ?: seatOverview?.recentHistory?.firstOrNull()
     }
+    val schoolWindow = remember(sessionState) {
+        val schoolId = sessionState.verifiedSchoolOwner()?.schoolId.orEmpty()
+        LibraryBookingSchoolWindow.forSchool(schoolId) ?: LibraryBookingSchoolWindow.HAUT
+    }
+    val defaultTargetTime = remember(schoolWindow) {
+        schoolWindow.startsAt.plusHours(1).takeIf { it in schoolWindow } ?: schoolWindow.startsAt
+    }
+
     val selectedMode = BookingExecutionMode.MANUAL_REMINDER
     val submitMachine = remember { LibraryBookingSubmitStateMachine() }
-    // 保存日期选择而非相对天数计算结果；恢复前台后立即依据时钟核验。
     var savedDateSelection by rememberSaveable { mutableStateOf<String?>(null) }
-    val dateState = remember(actions) {
+    val dateState = remember(actions, schoolWindow, clock) {
+        val nowInWindow = LocalTime.now(clock)
+        val autoInitSelection = if (!nowInWindow.isBefore(schoolWindow.startsAt)) "TOMORROW" else "TODAY"
         LibraryBookingDateState(
-            initialSelection = savedDateSelection ?: if (java.time.LocalTime.now(ZoneId.of("Asia/Shanghai")).hour >= 7) "TOMORROW" else "TODAY",
+            clock = clock,
+            initialSelection = savedDateSelection ?: autoInitSelection,
             onDateChanged = { submitMachine.cancelPendingReconfirmation() }
         )
     }
@@ -173,40 +111,36 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
         savedDateSelection = selection
         dateState.choose(selection)
     }
-    val useTomorrow = dateState.selection == "TOMORROW"
-    var selectedHour by rememberSaveable { mutableIntStateOf(7) }
-    var selectedMinute by rememberSaveable { mutableIntStateOf(0) }
+
+    var selectedHour by rememberSaveable(initialTargetHour) {
+        mutableIntStateOf(initialTargetHour ?: defaultTargetTime.hour)
+    }
+    var selectedMinute by rememberSaveable(initialTargetMinute) {
+        mutableIntStateOf(initialTargetMinute ?: defaultTargetTime.minute)
+    }
     var showMoreTimeSlots by rememberSaveable { mutableStateOf(false) }
     var selectedRepeatDays by rememberSaveable { mutableIntStateOf(1) }
-
     val targetTimeText = remember(selectedHour, selectedMinute) {
         "%02d:%02d".format(selectedHour, selectedMinute)
     }
+
     val todayDate = dateState.today
     val tomorrowDate = todayDate.plusDays(1)
     val targetDate = dateState.targetDate
     val layoutDate = dateState.layoutDate
-    val isReferenceLayout = dateState.isReferenceLayout
     val regions = dateState.regions
-    val isLoadingRegions = dateState.isLoadingRegions
-    val regionsLoadError = dateState.regionsLoadError
-    var selectedFloorFilter by remember { mutableStateOf("全部楼层") }
     val selectedRegion = dateState.selectedRegion
     val seatSnapshot = dateState.seatSnapshot
-    val isLoadingSeats = dateState.isLoadingSeats
-    val seatsLoadError = dateState.seatsLoadError
+    var selectedFloorFilter by remember { mutableStateOf("全部楼层") }
     var selectedSeatPage by remember { mutableIntStateOf(0) }
     val selectedSeatNames = dateState.selectedSeatNames
 
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     var permissionSnapshot by remember { mutableStateOf(LibrarySeatAlarmSubsystem.inspectPermissions(context)) }
     var showPermissionActivationDialog by remember { mutableStateOf(false) }
-    // R5-D3 预约提交草稿状态机（EDITING→SUBMITTING→PRICE_CHANGED→USER_CONFIRMED→SUBMITTING→ACCEPTED）：
-    // 待确认记录绑定不可变 BookingDraftSnapshot（身份/学号/世代/base/参数），
-    // 任何上下文变化 → revision++ 并清空 pending；取消绝不重发；确认绑定同一不可变 draft。
-    // 提交接线层：identityProvider 每次复核取最新身份会话（含世代/base/学号），
-    // paramsProvider 每次取最新草稿参数；submitPlan 只消费不可变快照
+    var showKnownSeatEditor by rememberSaveable { mutableStateOf(false) }
+    var knownArea by rememberSaveable { mutableStateOf("") }
+    var knownSeats by rememberSaveable { mutableStateOf("") }
+
     val submitter = remember(actions) {
         LibraryBookingPlanSubmitter(
             machine = submitMachine,
@@ -239,7 +173,11 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
                     repeatDays = snap.repeatDays,
                     acceptedPriceMicropeach = snap.acceptedPriceMicropeach,
                     expectedIdentity = BookingSubmissionIdentity(
-                        snap.profileId, snap.cloudUserId, snap.identityGeneration, snap.normalizedBase, snap.studentNo
+                        snap.profileId,
+                        snap.cloudUserId,
+                        snap.identityGeneration,
+                        snap.normalizedBase,
+                        snap.studentNo
                     )
                 ).map { }
             }
@@ -257,8 +195,6 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             if (event == Lifecycle.Event.ON_RESUME) {
                 permissionSnapshot = LibrarySeatAlarmSubsystem.inspectPermissions(context)
                 scope.launch {
-                    // 回到前台即复核身份会话：跨页切号/换址/换学号后，
-                    // 状态机修订号推进并即时作废旧待确认快照
                     dateState.refreshClock()
                     runCatching { submitter.refreshContext() }
                     runCatching { actions.rescheduleActiveLocalBookingPlans() }
@@ -266,9 +202,7 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun requestNotificationPermissionOrSettings() {
@@ -312,48 +246,34 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
         }
     }
 
-    var showKnownSeatEditor by rememberSaveable { mutableStateOf(false) }
-    var knownArea by rememberSaveable { mutableStateOf("") }
-    var knownSeats by rememberSaveable { mutableStateOf("") }
-    fun openKnownSeatEditor() {
-        knownArea = dateState.selectedRegion?.regionName.orEmpty()
-        knownSeats = dateState.selectedSeatNames.joinToString(", ")
-        showKnownSeatEditor = true
-    }
-    if (showKnownSeatEditor) {
-        val candidates = parseLibrarySeatPreferences(knownSeats)
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showKnownSeatEditor = false },
-            title = { Text("指定已知座位") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("填写学校显示的自习室和座位名称，最多 3 个，按首选、备选排序。收到提醒后到学校官方页面手动预约。")
-                    OutlinedTextField(value = knownArea, onValueChange = { knownArea = it },
-                        label = { Text("自习室名称") }, singleLine = true)
-                    OutlinedTextField(value = knownSeats, onValueChange = { knownSeats = it },
-                        label = { Text("首选和备选座位，用逗号分隔") }, singleLine = true)
-                    if (candidates.size > 3) Text("最多选择 3 个座位")
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = knownArea.isNotBlank() && candidates.size in 1..3, onClick = {
-                    val area = knownArea.trim()
-                    dateState.selectedRegion = regions.firstOrNull { it.regionName == area }
-                        ?: LibraryStudyRegionItem(0, area)
-                    dateState.selectedSeatNames = candidates
-                    showKnownSeatEditor = false
-                }) { Text("使用这些座位") }
-            },
-            dismissButton = { TextButton(onClick = { showKnownSeatEditor = false }) { Text("取消") } }
-        )
+    fun reportSubmitEvent(ev: BookingSubmitEvent) {
+        when (ev) {
+            is BookingSubmitEvent.Accepted -> {
+                val created = ev.snapshot
+                val repeatTag = if (created.repeatDays > 1) "（连续 ${created.repeatDays} 天）" else ""
+                onFeedback(true, "已开启到点提醒：${created.targetDate} ${created.targetTime}$repeatTag · ${created.areaName}")
+            }
+            is BookingSubmitEvent.PriceReconfirmationRequired -> {
+                submitter.cancelPendingReconfirmation()
+                onFeedback(false, "请前往学校官方入口手动选座")
+            }
+            is BookingSubmitEvent.Failed -> onFeedback(false, ev.message)
+            is BookingSubmitEvent.StaleConfirmationRefused ->
+                onFeedback(false, "日期、参数或账号状态已变化，请检查当前选择后重新确认")
+            BookingSubmitEvent.Busy, BookingSubmitEvent.StaleResultIgnored -> Unit
+        }
     }
 
-    // 前台日期可观察；后台暂停轮询，ON_RESUME 和每次查询/提交仍复核时钟。
+    fun saveBookingPlanNow() {
+        if (submitMachine.phase == BookingSubmitPhase.SUBMITTING) return
+        scope.launch { reportSubmitEvent(submitter.submitNewAttempt()) }
+    }
+
     LaunchedEffect(dateState, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 if (dateState.refreshClock()) submitter.refreshContext()
-                delay(1_000)
+                delay(1_000L)
             }
         }
     }
@@ -371,35 +291,26 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
         listOf("全部楼层") + regions.map { it.layerName }.filter { it.isNotBlank() }.distinct()
     }
     val filteredRegions = remember(regions, selectedFloorFilter) {
-        if (selectedFloorFilter == "全部楼层") {
-            regions
-        } else {
-            regions.filter { it.layerName == selectedFloorFilter }
-        }
+        if (selectedFloorFilter == "全部楼层") regions else regions.filter { it.layerName == selectedFloorFilter }
     }
-
     val allSeats = seatSnapshot?.seats.orEmpty()
-    val filteredSeats = allSeats
-    val seatChunks = remember(filteredSeats) {
-        filteredSeats.chunked(60)
-    }
+    val seatChunks = remember(allSeats) { allSeats.chunked(60) }
     val currentSeatPageItems = seatChunks.getOrNull(selectedSeatPage).orEmpty()
 
-    val computedScheduleResult = remember(targetTimeText, targetDate) {
+    val computedScheduleResult = remember(targetTimeText, targetDate, schoolWindow, clock) {
         runCatching {
             DualEngineReservationPlanner.computeSchedule(
                 planId = "preview",
                 targetDate = targetDate,
-                targetTime = DualEngineReservationPlanner.parseTargetLocalTime(targetTimeText)
+                targetTime = DualEngineReservationPlanner.parseTargetLocalTime(targetTimeText),
+                nowEpochMillis = clock.millis(),
+                schoolWindow = schoolWindow
             )
         }
     }
-
     val roomLabel = selectedRegion?.regionName.orEmpty()
     val preferredSeatsText = selectedSeatNames.joinToString(", ")
 
-    // 上下文同步：身份（含世代/base 变更重写绑定行）与全部草稿参数任一变化
-    // → 状态机修订号 +1 并清空 pending（旧确认快照即刻作废）
     LaunchedEffect(
         selectedMode, targetDate, targetTimeText, roomLabel, preferredSeatsText,
         selectedRepeatDays, cloudBinding?.cloudUserId, cloudBinding?.profileId,
@@ -411,1111 +322,202 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .navigationBarsPadding()
+            .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Lg),
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
     ) {
-        XPeachCard(modifier = Modifier.fillMaxWidth()) {
-            Text("到点提醒", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(
-                "预约时间到达后，请在学校官方入口手动选座。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (cloudBinding != null) {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            actions.syncWithCampusCloud().fold(
-                                onSuccess = { onFeedback(true, "已同步已有云端预约记录") },
-                                onFailure = { onFeedback(false, it.message ?: "同步云端记录失败") }
-                            )
-                        }
-                    }
-                ) {
-                    Text("同步已有云端记录")
-                }
-            } else if (onNavigateToXpeachCloud != null) {
-                TextButton(onClick = onNavigateToXpeachCloud) {
-                    Text("连接 XPeach 查看已有云端记录")
-                }
-            }
-        }
-
-        if (sessionState !is LibrarySeatSessionState.Authenticated) {
-            XPeachCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "尚未登录校园学号",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "登录学校账号后可读取实时空座和预约记录",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Button(
-                        onClick = onRequireLogin,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("登录学号")
-                    }
-                }
-            }
-        }
-
-        // 第一步：选择日期与时间（全点选，零手输）
-        XPeachCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "1. 选择日期与时间",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                XPeachFilterPill(
-                    label = "明天 ($tomorrowDate)",
-                    selected = useTomorrow,
-                    onClick = { chooseDate("TOMORROW") }
-                )
-                XPeachFilterPill(
-                    label = "今天 ($todayDate)",
-                    selected = dateState.selection == "TODAY",
-                    onClick = {
-                        chooseDate("TODAY")
-                        val nowSh = java.time.LocalTime.now(ZoneId.of("Asia/Shanghai"))
-                        val picked = java.time.LocalTime.of(selectedHour, selectedMinute)
-                        if (picked.isBefore(nowSh) && nowSh.hour in 7..20) {
-                            val nextMin = ((nowSh.minute / 5) + 1) * 5
-                            if (nextMin < 60) {
-                                selectedHour = nowSh.hour
-                                selectedMinute = nextMin
-                            } else {
-                                selectedHour = (nowSh.hour + 1).coerceAtMost(21)
-                                selectedMinute = 0
-                            }
-                        }
-                    }
-                )
-            }
-
-            TextButton(onClick = {
-                android.app.DatePickerDialog(context, { _, year, month, day ->
-                    chooseDate(LocalDate.of(year, month + 1, day).toString())
-                }, targetDate.year, targetDate.monthValue - 1, targetDate.dayOfMonth).show()
-            }) {
-                Text(if (dateState.selection !in setOf("TODAY", "TOMORROW")) "指定日期：$targetDate" else "选择指定日期")
-            }
-            Text("今天、明天会随日期更新并重新查询；指定日期保持固定。跨日后请核实座位并重新确认。", style = MaterialTheme.typography.labelSmall)
-
-            Text(
-                text = "提醒时间（已选 $targetTimeText）",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val quickPresets = listOf(
-                    Triple(7, 0, "07:00 开馆"),
-                    Triple(7, 30, "07:30"),
-                    Triple(8, 0, "08:00"),
-                    Triple(8, 30, "08:30"),
-                    Triple(9, 0, "09:00"),
-                    Triple(12, 30, "12:30"),
-                    Triple(14, 0, "14:00"),
-                    Triple(20, 59, "20:59")
-                )
-                for ((hh, mm, label) in quickPresets) {
-                    XPeachFilterPill(
-                        label = label,
-                        selected = selectedHour == hh && selectedMinute == mm,
-                        onClick = {
-                            selectedHour = hh
-                            selectedMinute = mm
-                        }
-                    )
-                }
-                XPeachFilterPill(
-                    label = if (showMoreTimeSlots) "收起 ▲" else "自定义时间 ▼",
-                    selected = showMoreTimeSlots,
-                    onClick = { showMoreTimeSlots = !showMoreTimeSlots }
-                )
-            }
-
-            AnimatedVisibility(visible = showMoreTimeSlots) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "选择小时（07:00 起，21:30 前）：",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        for (h in 7..21) {
-                            XPeachFilterPill(
-                                label = "%02d点".format(h),
-                                selected = selectedHour == h,
-                                onClick = {
-                                    selectedHour = h
-                                    if (h == 21 && selectedMinute >= 30) {
-                                        selectedMinute = 25
-                                    }
-                                }
-                            )
-                        }
-                    }
-                    Text(
-                        text = "选择分钟：",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val minuteOptions = if (selectedHour == 21) {
-                            listOf(0, 5, 10, 15, 20, 25)
-                        } else {
-                            listOf(0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 59)
-                        }
-                        for (m in minuteOptions) {
-                            XPeachFilterPill(
-                                label = "%02d分".format(m),
-                                selected = selectedMinute == m,
-                                onClick = { selectedMinute = m }
-                            )
-                        }
-                    }
-                }
-            }
-
-            Text(
-                text = "连续预约周期",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 10.dp)
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val repeatOptions = listOf(
-                    1 to "仅抢 1 天",
-                    3 to "连续 3 天",
-                    7 to "连续 7 天",
-                    14 to "连续 14 天",
-                    30 to "连续 30 天"
-                )
-                for ((days, label) in repeatOptions) {
-                    XPeachFilterPill(
-                        label = label,
-                        selected = selectedRepeatDays == days,
-                        onClick = { selectedRepeatDays = days }
-                    )
-                }
-            }
-            if (selectedRepeatDays > 1) {
-                Text(
-                    text = "${targetDate} 至 ${targetDate.plusDays((selectedRepeatDays - 1).toLong())}，每天 $targetTimeText 提醒你到学校官方页面手动预约。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = XPeachTheme.readablePrimary,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-        }
-
-        // 第二步：自动读取全馆自习室列表，点击即选
-        XPeachCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "2. 选择自习室",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                TextButton(
-                    onClick = { reloadStudyRegions(refresh = true) },
-                    enabled = !isLoadingRegions,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.height(28.dp)
-                ) {
-                    Text(if (isLoadingRegions) "刷新中…" else "刷新", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-
-            Text(
-                "选好座位后按时提醒。目录仅提供座位名称，不代表 $targetDate 的空闲情况。",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-            seatSnapshot?.let { snapshot ->
-                Text("目录来源：${snapshot.bookingDate}${if (snapshot.isCachedLayout) "（已保存）" else ""}",
-                    style = MaterialTheme.typography.labelSmall)
-            }
-            TextButton(onClick = { openKnownSeatEditor() }) { Text("指定已知座位") }
-            val savedPreferences = bookingPlans.map { it.preferredAreaName to it.preferredSeatLabel }
-                .filter { it.first.isNotBlank() && it.second.isNotBlank() }.distinct().take(3)
-            savedPreferences.forEach { (area, seats) ->
-                TextButton(onClick = {
-                    dateState.selectedRegion = regions.firstOrNull { it.regionName == area }
-                        ?: LibraryStudyRegionItem(0, area)
-                    dateState.selectedSeatNames = parseLibrarySeatPreferences(seats)
-                }) { Text("已保存：$area · $seats") }
-            }
-
-            if (recentRecord != null && recentRecord.regionName.isNotBlank()) {
-                FilledTonalButton(
-                    onClick = {
-                        val match = regions.firstOrNull {
-                            it.id == recentRecord.buildingLayerRegionId ||
-                                it.regionName.contains(recentRecord.regionName) ||
-                                recentRecord.regionName.contains(it.regionName)
-                        }
-                        dateState.selectedRegion = match ?: LibraryStudyRegionItem(0, recentRecord.regionName)
-                        if (recentRecord.seatName.isNotBlank()) {
-                            dateState.selectedSeatNames = listOf(recentRecord.seatName)
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp)
-                ) {
-                    Text(
-                        text = "使用上次座位：${recentRecord.regionName} · ${recentRecord.seatName}号",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            }
-
-            if (floorOptions.size > 1) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    for (floor in floorOptions) {
-                        XPeachFilterPill(
-                            label = floor,
-                            selected = selectedFloorFilter == floor,
-                            onClick = { selectedFloorFilter = floor }
-                        )
-                    }
-                }
-            }
-
-            if (isLoadingRegions && regions.isEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Text(
-                        text = "正在加载自习室列表…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else if (regionsLoadError != null && regions.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "暂时无法更新目录，可使用已保存座位或指定已知座位，不影响提前建计划。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
-                            onClick = { reloadStudyRegions(refresh = true) },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("重新加载")
-                        }
-                        OutlinedButton(
-                            onClick = onRequireLogin,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("登录学号")
-                        }
-                    }
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    for (region in filteredRegions) {
-                        val isSelected = selectedRegion?.regionName == region.regionName
-                        val bgColor = if (isSelected) {
-                            XPeachTheme.primaryAccentCardColor
-                        } else {
-                            XPeachTheme.elevatedWellColor.copy(alpha = if (XPeachTheme.isDark) 0.58f else 0.42f)
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(bgColor, RoundedCornerShape(12.dp))
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(
-                                            1.dp,
-                                            XPeachTheme.readablePrimary.copy(alpha = 0.55f),
-                                            RoundedCornerShape(12.dp)
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .clickable {
-                                    if (selectedRegion?.regionName != region.regionName) {
-                                        dateState.selectedSeatNames = emptyList()
-                                        dateState.selectedRegion = region
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                val cleanRegionName = region.regionName.cleanNullLiteral("自习室")
-                                val cleanLayerName = region.layerName.cleanNullLiteral("图书馆")
-                                val cleanOpenTime = region.openTime.cleanNullLiteral("07:30")
-                                val cleanCloseTime = region.closeTime.cleanNullLiteral("22:00")
-                                Text(
-                                    text = if (isSelected) "✓ $cleanRegionName" else cleanRegionName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) XPeachTheme.readablePrimary else MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "$cleanLayerName · 参考开放时间 $cleanOpenTime-$cleanCloseTime",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text("${region.totalSeats} 个座位", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 第三步：自动读取该自习室下属全部座位号，点击即选（最多 3 个）
-        XPeachCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "3. 选择座位（最多 3 个）",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = if (selectedRegion != null) {
-                            "${selectedRegion?.regionName} · 官方页面可按此顺序检查备选座位"
-                        } else {
-                            "请先在上方选择自习室"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (selectedRegion != null) {
-                    TextButton(
-                        onClick = { selectedRegion?.let { reloadSeatsForRegion(it, refresh = true) } },
-                        enabled = !isLoadingSeats,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(28.dp)
-                    ) {
-                        Text(if (isLoadingSeats) "读取中…" else "刷新", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-
-            // 已选座位展示条
-            XPeachInsetDivider(verticalPadding = 8.dp)
-            if (selectedSeatNames.isEmpty()) {
-                Text(
-                    text = "请在下方点击选择座位号（最多 3 个）",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error
-                )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "已选座位（点击取消）：",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    TextButton(
-                        onClick = { dateState.selectedSeatNames = emptyList() },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                        modifier = Modifier.height(24.dp)
-                    ) {
-                        Text("清空", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    selectedSeatNames.forEachIndexed { idx, seatNo ->
-                        val rankLabel = when (idx) {
-                            0 -> "首选"
-                            1 -> "备选1"
-                            else -> "备选2"
-                        }
-                        XPeachFilterPill(
-                            label = "$rankLabel: ${seatNo}号 ✕",
-                            selected = true,
-                            compact = true,
-                            onClick = {
-                                dateState.selectedSeatNames = selectedSeatNames.filterNot { it == seatNo }
-                            }
-                        )
-                    }
-                }
-            }
-
-            if (isLoadingSeats) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Text(
-                        text = "正在加载座位列表…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else if (seatsLoadError != null && allSeats.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "暂时无法更新座位表，已选座位保留；也可以指定已知座位。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
-                            onClick = {
-                                val r = selectedRegion
-                                if (r != null) reloadSeatsForRegion(r) else reloadStudyRegions()
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("重新加载")
-                        }
-                        if (sessionState !is LibrarySeatSessionState.Authenticated) {
-                            OutlinedButton(
-                                onClick = onRequireLogin,
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text("登录学号")
-                            }
-                        }
-                    }
-                }
-            } else if (allSeats.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "还没有座位表，可在上方指定已知座位，或更新目录后点选。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FilledTonalButton(
-                        onClick = {
-                            val r = selectedRegion
-                            if (r != null) reloadSeatsForRegion(r) else reloadStudyRegions()
-                        },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("重新加载座位表")
-                    }
-                }
-            } else if (allSeats.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    XPeachFilterPill(
-                        label = "随机选 3 个",
-                        selected = false,
-                        onClick = {
-                            dateState.selectedSeatNames = allSeats.shuffled().take(3).map { it.seatName }
-                        }
-                    )
-                }
-
-                if (seatChunks.size > 1) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        seatChunks.forEachIndexed { pageIndex, chunk ->
-                            val firstSeat = chunk.firstOrNull()?.seatName.orEmpty()
-                            val lastSeat = chunk.lastOrNull()?.seatName.orEmpty()
-                            XPeachFilterPill(
-                                label = "${firstSeat}-${lastSeat}号",
-                                selected = selectedSeatPage == pageIndex,
-                                onClick = { selectedSeatPage = pageIndex }
-                            )
-                        }
-                    }
-                }
-
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    for (seat in currentSeatPageItems) {
-                        val isPicked = seat.seatName in selectedSeatNames
-                        val pickIndex = selectedSeatNames.indexOf(seat.seatName)
-                        val seatLabel = when {
-                            isPicked && pickIndex == 0 -> "★${seat.seatName}"
-                            isPicked -> "✓${seat.seatName}"
-                            else -> seat.seatName
-                        }
-                        XPeachFilterPill(
-                            label = seatLabel,
-                            selected = isPicked,
-                            onClick = {
-                                dateState.selectedSeatNames = if (isPicked) {
-                                    selectedSeatNames.filterNot { it == seat.seatName }
-                                } else if (selectedSeatNames.size < 3) {
-                                    selectedSeatNames + seat.seatName
-                                } else {
-                                    selectedSeatNames.drop(1) + seat.seatName
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        XPeachCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "确认到点提醒",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            XPeachInsetDivider(verticalPadding = 8.dp)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (permissionSnapshot.allReady) {
-                        "本机预约提醒权限已就绪"
-                    } else {
-                        "本机预约提醒权限（待开启 ${permissionSnapshot.missingCount} 项）"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (permissionSnapshot.allReady) {
-                        XPeachTheme.readablePrimary
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    }
-                )
-                TextButton(
-                    onClick = {
-                        val ok = LibrarySeatAlarmSubsystem.triggerTestWakeupNotification(context)
-                        permissionSnapshot = LibrarySeatAlarmSubsystem.inspectPermissions(context)
-                        if (ok) {
-                            onFeedback(true, "已发送测试通知，请查看状态栏")
-                        } else {
-                            requestNotificationPermissionOrSettings()
-                        }
-                    },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.height(26.dp)
-                ) {
-                    Text("测试通知", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                XPeachFilterPill(
-                    label = if (permissionSnapshot.exactAlarmAllowed) "✓ 精准闹钟" else "开启精准闹钟 →",
-                    selected = permissionSnapshot.exactAlarmAllowed,
-                    compact = true,
-                    onClick = { requestExactAlarmPermission() }
-                )
-                XPeachFilterPill(
-                    label = if (permissionSnapshot.ignoringBatteryOptimizations) "✓ 后台白名单" else "加入后台白名单 →",
-                    selected = permissionSnapshot.ignoringBatteryOptimizations,
-                    compact = true,
-                    onClick = { requestIgnoreBatteryOptimizations() }
-                )
-                XPeachFilterPill(
-                    label = if (permissionSnapshot.notificationGranted) "✓ 结果通知" else "开启结果通知 →",
-                    selected = permissionSnapshot.notificationGranted,
-                    compact = true,
-                    onClick = { requestNotificationPermissionOrSettings() }
-                )
-            }
-            XPeachInsetDivider(verticalPadding = 8.dp)
-            if (isReferenceLayout) {
-                Text(
-                    "已选的是座位偏好，目标日可用性未知。到点请前往学校官方入口查询并预约。",
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
-            }
-            computedScheduleResult.fold(
-                onSuccess = { calc ->
-                    val repeatSummary = if (selectedRepeatDays > 1) " · 连续 $selectedRepeatDays 天" else ""
-                    Text(
-                        text = "已选：$targetDate $targetTimeText$repeatSummary · ${roomLabel.ifBlank { "未选自习室" }} · ${
-                            if (selectedSeatNames.isEmpty()) "未选座位" else "${selectedSeatNames.joinToString("、")}号座"
-                        }",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = XPeachTheme.readablePrimary
-                    )
-                    Text(
-                        text = "将于 ${DualEngineReservationPlanner.formatEpochToShanghaiHms(calc.finalCheckAtEpochMillis)} 复核提醒时间，并在 ${DualEngineReservationPlanner.formatLocalTimeHms(calc.targetLocalTime)} 发送提醒${if (selectedRepeatDays > 1) "（连续 $selectedRepeatDays 天）" else ""}。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                onFailure = { err ->
-                    Text(
-                        text = err.message ?: "所选时间已过，请切换为明天或选择更晚时间",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            )
-
-            fun reportSubmitEvent(ev: BookingSubmitEvent) {
-                when (ev) {
-                    is BookingSubmitEvent.Accepted -> {
-                        val created = ev.snapshot
-                        val repeatTag = if (created.repeatDays > 1) "（连续 ${created.repeatDays} 天）" else ""
-                        onFeedback(true, "已开启到点提醒：${created.targetDate} ${created.targetTime}$repeatTag · ${created.areaName}")
-                    }
-                    is BookingSubmitEvent.PriceReconfirmationRequired -> {
-                        submitter.cancelPendingReconfirmation()
-                        onFeedback(false, "请前往学校官方入口手动选座")
-                    }
-                    is BookingSubmitEvent.Failed -> onFeedback(false, ev.message)
-                    is BookingSubmitEvent.StaleConfirmationRefused ->
-                        onFeedback(false, "日期、参数或账号状态已变化，请检查当前选择后重新确认")
-                    BookingSubmitEvent.Busy, BookingSubmitEvent.StaleResultIgnored -> Unit
-                }
-            }
-
-            fun saveBookingPlanNow() {
-                // 双击/旋转重入守卫：状态机至多一个在途业务尝试，重入被吸收
-                if (submitMachine.phase == BookingSubmitPhase.SUBMITTING) return
+        LibrarySeatWorkbenchIntroCards(
+            sessionState = sessionState,
+            cloudBinding = cloudBinding,
+            onSyncCloudRecords = {
                 scope.launch {
-                    reportSubmitEvent(submitter.submitNewAttempt())
+                    actions.syncWithCampusCloud().fold(
+                        onSuccess = { onFeedback(true, "已同步已有云端预约记录") },
+                        onFailure = { onFeedback(false, it.message ?: "同步云端记录失败") }
+                    )
                 }
-            }
+            },
+            onNavigateToXpeachCloud = onNavigateToXpeachCloud,
+            onRequireLogin = onRequireLogin
+        )
 
-            if (showPermissionActivationDialog) {
-                XPeachAlertDialog(
-                    onDismissRequest = { showPermissionActivationDialog = false },
-                    title = { Text("开启本机预约提醒权限") },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "开启以下权限可在息屏时收到预约提醒。",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            if (!permissionSnapshot.exactAlarmAllowed) {
-                                FilledTonalButton(
-                                    onClick = { requestExactAlarmPermission() },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("1. 开启精准闹钟权限")
-                                }
-                            }
-                            if (!permissionSnapshot.ignoringBatteryOptimizations) {
-                                FilledTonalButton(
-                                    onClick = { requestIgnoreBatteryOptimizations() },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("2. 允许后台无限制运行")
-                                }
-                            }
-                            if (!permissionSnapshot.notificationGranted) {
-                                FilledTonalButton(
-                                    onClick = { requestNotificationPermissionOrSettings() },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("3. 开启预约提醒通知")
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                showPermissionActivationDialog = false
-                                saveBookingPlanNow()
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("继续开启定时提醒")
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showPermissionActivationDialog = false }) {
-                            Text("稍后")
-                        }
-                    }
-                )
-            }
+        LibrarySeatMockDrillSection(
+            targetTimeText = targetTimeText,
+            computedSchedule = computedScheduleResult.getOrNull(),
+            initialDrillStep = initialMockDrillStep
+        )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    enabled = computedScheduleResult.isSuccess && dateState.canCreatePlan,
-                    onClick = {
-                        permissionSnapshot = LibrarySeatAlarmSubsystem.inspectPermissions(context)
-                        if (!permissionSnapshot.allReady) {
-                            showPermissionActivationDialog = true
-                        } else {
-                            saveBookingPlanNow()
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("开启到点提醒")
+        LibrarySeatTaskConfigCard(
+            context = context,
+            schoolWindow = schoolWindow,
+            dateSelection = dateState.selection,
+            todayDate = todayDate,
+            tomorrowDate = tomorrowDate,
+            targetDate = targetDate,
+            selectedHour = selectedHour,
+            selectedMinute = selectedMinute,
+            targetTimeText = targetTimeText,
+            showMoreTimeSlots = showMoreTimeSlots,
+            selectedRepeatDays = selectedRepeatDays,
+            onChooseDate = ::chooseDate,
+            onSelectTime = { h, m ->
+                selectedHour = h
+                selectedMinute = m
+            },
+            onToggleMoreTimeSlots = { showMoreTimeSlots = !showMoreTimeSlots },
+            onSelectRepeatDays = { selectedRepeatDays = it },
+            clock = clock
+        )
+
+        LibrarySeatRegionPickerCard(
+            targetDate = targetDate,
+            seatSnapshot = seatSnapshot,
+            recentRecord = recentRecord,
+            bookingPlans = bookingPlans,
+            regions = regions,
+            filteredRegions = filteredRegions,
+            floorOptions = floorOptions,
+            selectedFloorFilter = selectedFloorFilter,
+            selectedRegion = selectedRegion,
+            isLoadingRegions = dateState.isLoadingRegions,
+            regionsLoadError = dateState.regionsLoadError,
+            onSelectFloor = { selectedFloorFilter = it },
+            onRefreshRegions = { reloadStudyRegions(refresh = true) },
+            onOpenKnownSeatEditor = {
+                knownArea = dateState.selectedRegion?.regionName.orEmpty()
+                knownSeats = dateState.selectedSeatNames.joinToString(", ")
+                showKnownSeatEditor = true
+            },
+            onApplySavedPreference = { area, seats ->
+                dateState.selectedRegion = regions.firstOrNull { it.regionName == area }
+                    ?: LibraryStudyRegionItem(0, area)
+                dateState.selectedSeatNames = parseLibrarySeatPreferences(seats)
+            },
+            onApplyRecentRecord = { rec ->
+                val match = regions.firstOrNull {
+                    it.id == rec.buildingLayerRegionId ||
+                        it.regionName.contains(rec.regionName) ||
+                        rec.regionName.contains(it.regionName)
                 }
-
-                FilledTonalButton(
-                    onClick = onOpenOfficialSelection,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("前往学校选座")
+                dateState.selectedRegion = match ?: LibraryStudyRegionItem(0, rec.regionName)
+                if (rec.seatName.isNotBlank()) {
+                    dateState.selectedSeatNames = listOf(rec.seatName)
                 }
-            }
-        }
-
-        // 定时选座任务列表
-        XPeachCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "定时任务 (${bookingPlans.size})",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            if (bookingPlans.isEmpty()) {
-                Text(
-                    text = "暂无定时任务",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                ) {
-                    bookingPlans.forEachIndexed { idx, plan ->
-                        if (idx > 0) {
-                            XPeachInsetDivider(verticalPadding = 8.dp)
-                        }
-                        val friendlyStatus = when (plan.status) {
-                            "ARMED", "PRECHECK_OK", "FINAL_CHECK_OK" ->
-                                if (plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) "云端排队" else "等待提醒"
-                            "EXECUTING" -> "正在执行"
-                            "CONFIRMED" -> "预约已确认"
-                            "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> "委托已停·预约已成"
-                            "SCHOOL_CANCELLED" -> "已退座释放"
-                            "CANCEL_RESULT_UNKNOWN" -> "退座待核对"
-                            "RESULT_UNKNOWN" -> "结果待核对"
-                            "DELEGATION_STOPPED_RESULT_UNKNOWN" -> "已停委托·待核对"
-                            "NEEDS_RECONFIRMATION" -> "待重确认授权"
-                            "REMINDER_SENT" -> "已发送提醒"
-                            "EXPIRED" -> "已过窗口"
-                            "FAILED" -> "未抢到"
-                            "CANCELLED" -> "已取消"
-                            else -> "状态待核实"
-                        }
-                        val friendlyMode = when (plan.executionMode) {
-                            "CLOUD_HOSTED" -> "既有云端计划"
-                            "NOTIFICATION_ONLY", "MANUAL_REMINDER" -> "到点提醒"
-                            else -> "本机预约提醒"
-                        }
-                        val cleanAreaName = plan.preferredAreaName.cleanNullLiteral("图书馆自习区")
-                        val cleanSeatLabel = plan.preferredSeatLabel.cleanNullLiteral("未指定")
-                        val cleanDiag = plan.lastDiagnosticMessage.cleanNullableLiteral() ?: "等待预约时间"
-                        val repeatBadge = if (plan.repeatDays > 1 && plan.remainingDays > 0) {
-                            " · 连续${plan.repeatDays}天(剩${plan.remainingDays}天)"
-                        } else {
-                            ""
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${plan.targetLocalDate} ${plan.targetLocalTime} · $cleanAreaName$repeatBadge",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f).padding(end = 8.dp)
-                            )
-                            XPeachStatusBadge(
-                                text = friendlyStatus,
-                                containerColor = when (plan.status) {
-                                    "CONFIRMED", "REMINDER_SENT" -> XPeachTheme.successContainer
-                                    "DELEGATION_STOPPED_SCHOOL_CONFIRMED", "NEEDS_RECONFIRMATION",
-                                    "RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN", "CANCEL_RESULT_UNKNOWN" ->
-                                        MaterialTheme.colorScheme.tertiaryContainer
-                                    "FAILED", "CANCELLED", "SCHOOL_CANCELLED", "EXPIRED" -> XPeachTheme.dangerContainer
-                                    else -> MaterialTheme.colorScheme.secondaryContainer
-                                },
-                                contentColor = when (plan.status) {
-                                    "CONFIRMED", "REMINDER_SENT" -> XPeachTheme.onSuccessContainer
-                                    "DELEGATION_STOPPED_SCHOOL_CONFIRMED", "NEEDS_RECONFIRMATION",
-                                    "RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN", "CANCEL_RESULT_UNKNOWN" ->
-                                        MaterialTheme.colorScheme.onTertiaryContainer
-                                    "FAILED", "CANCELLED", "SCHOOL_CANCELLED", "EXPIRED" -> XPeachTheme.onDangerContainer
-                                    else -> MaterialTheme.colorScheme.onSecondaryContainer
-                                }
-                            )
-                        }
-                        Text(
-                            text = "$friendlyMode · 已选座位：$cleanSeatLabel",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = cleanDiag,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = XPeachTheme.readablePrimary
-                        )
-                        val actionPresentation = remember(plan.status, plan.fireStatus, plan.externalBookingId) {
-                            cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper.resolveBookingPlanActions(
-                                status = plan.status,
-                                fireStatus = plan.fireStatus,
-                                hasExternalBookingId = !plan.externalBookingId.isNullOrBlank()
-                            )
-                        }
-                        actionPresentation.cautionCaption?.let { caution ->
-                            Text(
-                                text = caution,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        when {
-                            plan.status in setOf("CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED", "CANCEL_RESULT_UNKNOWN") -> {
-                                Row(
-                                    modifier = Modifier.padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = onOpenOfficialManagement,
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                        modifier = Modifier.height(30.dp)
-                                    ) {
-                                        Text(
-                                            text = "前往学校管理座位",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                    }
-                                }
-                            }
-                            plan.status == "EXECUTING" || plan.fireStatus.startsWith("DISPATCH_INTENT") -> {
-                                Row(
-                                    modifier = Modifier.padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            scope.launch {
-                                                val stopped = actions.stopInFlightOrQueuedDelegation(plan.id)
-                                                onFeedback(
-                                                    true,
-                                                    stopped?.lastDiagnosticMessage ?: "已停止后续尝试与续期；若单次请求已发出请核实学校端记录"
-                                                )
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                        modifier = Modifier.height(30.dp)
-                                    ) {
-                                        Text(
-                                            text = actionPresentation.primaryButtonLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                    }
-                                }
-                            }
-                            plan.status == "NEEDS_RECONFIRMATION" -> {
-                                Row(
-                                    modifier = Modifier.padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    TextButton(
-                                        onClick = {
-                                            scope.launch {
-                                                actions.stopInFlightOrQueuedDelegation(plan.id)
-                                                onFeedback(true, "已取消该待确认任务")
-                                            }
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                        modifier = Modifier.height(30.dp)
-                                    ) {
-                                        Text(
-                                            text = actionPresentation.secondaryButtonLabel ?: "取消排队委托",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                    }
-                                }
-                            }
-                            plan.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK") -> {
-                                Row(
-                                    modifier = Modifier.padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    TextButton(
-                                        onClick = {
-                                            scope.launch {
-                                                actions.stopInFlightOrQueuedDelegation(plan.id)
-                                                onFeedback(true, "已停止该预约计划")
-                                            }
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                        modifier = Modifier.height(30.dp)
-                                    ) {
-                                        Text(
-                                            text = actionPresentation.secondaryButtonLabel ?: "取消排队委托",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                    }
-                                }
-                            }
-                            plan.status in setOf("RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN") -> {
-                                Row(
-                                    modifier = Modifier.padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            onRefreshSeatOverview()
-                                            scope.launch { runCatching { actions.syncWithCampusCloud() } }
-                                            onFeedback(true, "已发起状态核实，请查看当前有效预约与列表状态")
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                        modifier = Modifier.height(30.dp)
-                                    ) {
-                                        Text(actionPresentation.primaryButtonLabel, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                            }
-                        }
-                    }
+            },
+            onSelectRegion = { region ->
+                if (selectedRegion?.regionName != region.regionName) {
+                    dateState.selectedSeatNames = emptyList()
+                    dateState.selectedRegion = region
                 }
+            },
+            onRequireLogin = onRequireLogin
+        )
+
+        LibrarySeatNumberPickerCard(
+            selectedRegion = selectedRegion,
+            sessionState = sessionState,
+            selectedSeatNames = selectedSeatNames,
+            allSeats = allSeats,
+            seatChunks = seatChunks,
+            selectedSeatPage = selectedSeatPage,
+            currentSeatPageItems = currentSeatPageItems,
+            isLoadingSeats = dateState.isLoadingSeats,
+            seatsLoadError = dateState.seatsLoadError,
+            onRefreshSeats = { selectedRegion?.let { reloadSeatsForRegion(it, refresh = true) } },
+            onClearSelectedSeats = { dateState.selectedSeatNames = emptyList() },
+            onRemoveSelectedSeat = { seatNo ->
+                dateState.selectedSeatNames = selectedSeatNames.filterNot { it == seatNo }
+            },
+            onRandomPickThree = {
+                dateState.selectedSeatNames = allSeats.shuffled().take(3).map { it.seatName }
+            },
+            onSelectSeatPage = { selectedSeatPage = it },
+            onToggleSeat = { seat ->
+                val isPicked = seat.seatName in selectedSeatNames
+                dateState.selectedSeatNames = when {
+                    isPicked -> selectedSeatNames.filterNot { it == seat.seatName }
+                    selectedSeatNames.size < 3 -> selectedSeatNames + seat.seatName
+                    else -> selectedSeatNames.drop(1) + seat.seatName
+                }
+            },
+            onReloadFallback = {
+                val r = selectedRegion
+                if (r != null) reloadSeatsForRegion(r) else reloadStudyRegions()
+            },
+            onRequireLogin = onRequireLogin
+        )
+
+        LibrarySeatConfirmAndPermissionsCard(
+            permissionSnapshot = permissionSnapshot,
+            isReferenceLayout = dateState.isReferenceLayout,
+            computedScheduleResult = computedScheduleResult,
+            targetDate = targetDate,
+            targetTimeText = targetTimeText,
+            selectedRepeatDays = selectedRepeatDays,
+            roomLabel = roomLabel,
+            selectedSeatNames = selectedSeatNames,
+            canCreatePlan = dateState.canCreatePlan,
+            showPermissionActivationDialog = showPermissionActivationDialog,
+            onTestNotification = {
+                val ok = LibrarySeatAlarmSubsystem.triggerTestWakeupNotification(context)
+                permissionSnapshot = LibrarySeatAlarmSubsystem.inspectPermissions(context)
+                if (ok) {
+                    onFeedback(true, "已发送测试通知，请查看状态栏")
+                } else {
+                    requestNotificationPermissionOrSettings()
+                }
+            },
+            onRequestExactAlarm = ::requestExactAlarmPermission,
+            onRequestIgnoreBattery = ::requestIgnoreBatteryOptimizations,
+            onRequestNotification = ::requestNotificationPermissionOrSettings,
+            onTriggerCreatePlan = {
+                permissionSnapshot = LibrarySeatAlarmSubsystem.inspectPermissions(context)
+                if (!permissionSnapshot.allReady) {
+                    showPermissionActivationDialog = true
+                } else {
+                    saveBookingPlanNow()
+                }
+            },
+            onOpenOfficialSelection = onOpenOfficialSelection,
+            onConfirmPermissionDialogProceed = {
+                showPermissionActivationDialog = false
+                saveBookingPlanNow()
+            },
+            onDismissPermissionDialog = { showPermissionActivationDialog = false }
+        )
+
+        LibrarySeatScheduledPlansCard(
+            bookingPlans = bookingPlans,
+            onOpenOfficialManagement = onOpenOfficialManagement,
+            onStopPlan = { plan, fallbackMessage ->
+                scope.launch {
+                    val stopped = actions.stopInFlightOrQueuedDelegation(plan.id)
+                    onFeedback(true, stopped?.lastDiagnosticMessage ?: fallbackMessage)
+                }
+            },
+            onVerifyUnknownPlan = {
+                onRefreshSeatOverview()
+                scope.launch { runCatching { actions.syncWithCampusCloud() } }
+                onFeedback(true, "已发起状态核实，请查看当前有效预约与列表状态")
             }
-        }
+        )
+
+        Spacer(modifier = Modifier.height(SpacingTokens.Xl))
+    }
+
+    if (showKnownSeatEditor) {
+        LibrarySeatKnownEditorDialog(
+            knownArea = knownArea,
+            knownSeats = knownSeats,
+            onAreaChange = { knownArea = it },
+            onSeatsChange = { knownSeats = it },
+            onConfirm = { area, candidates ->
+                dateState.selectedRegion = regions.firstOrNull { it.regionName == area }
+                    ?: LibraryStudyRegionItem(0, area)
+                dateState.selectedSeatNames = candidates
+                showKnownSeatEditor = false
+            },
+            onDismiss = { showKnownSeatEditor = false }
+        )
     }
 }
