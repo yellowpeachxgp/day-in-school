@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,7 +103,6 @@ fun InboxScreen(
 internal fun InboxScreenContent(
     state: InboxUiState,
     canReadOriginal: (StoredBlobRef) -> Boolean = { false },
-    initialEditorTarget: InboxFieldEditorTarget? = null,
     onAction: (InboxUiAction) -> Unit
 ) {
     Surface(
@@ -117,7 +117,6 @@ internal fun InboxScreenContent(
                 detail = detail,
                 message = state.message,
                 canReadOriginal = canReadOriginal,
-                initialEditorTarget = initialEditorTarget,
                 onAction = onAction
             )
         } else {
@@ -422,8 +421,7 @@ private fun InboxItemCard(
         else -> stringResource(R.string.cis_inbox_item_pending)
     }
     val provenanceKind = when {
-        item.parseFailed -> ProvenanceBadgeKind.UNVERIFIED
-        item.referenceDateMissing -> ProvenanceBadgeKind.ESTIMATED
+        item.parseFailed || item.referenceDateMissing -> ProvenanceBadgeKind.UNVERIFIED
         item.statusName == "APPLIED" -> ProvenanceBadgeKind.USER_REPORTED
         else -> ProvenanceBadgeKind.PREDICTED
     }
@@ -476,7 +474,12 @@ private fun InboxItemCard(
                 }
                 ProvenanceBadge(
                     kind = provenanceKind,
-                    compact = true
+                    compact = true,
+                    customLabel = if (item.referenceDateMissing) {
+                        stringResource(R.string.cis_inbox_ref_date_required_badge)
+                    } else {
+                        null
+                    }
                 )
                 Text(
                     text = item.receivedAtLabel,
@@ -508,19 +511,52 @@ private fun InboxDetailContent(
     detail: InboxDetailUiModel,
     message: String?,
     canReadOriginal: (StoredBlobRef) -> Boolean,
-    initialEditorTarget: InboxFieldEditorTarget?,
     onAction: (InboxUiAction) -> Unit
 ) {
     var focusedProposalId by remember(detail.itemId) { mutableStateOf<String?>(null) }
     var selectedSegmentNumber by remember(detail.itemId) { mutableStateOf<Int?>(null) }
-    var editorTarget by remember(detail.itemId, initialEditorTarget) { mutableStateOf(initialEditorTarget) }
+    var editorTarget by remember(detail.itemId) { mutableStateOf<InboxFieldEditorTarget?>(null) }
 
-    val segments = remember(detail.extractedText, detail.proposals, focusedProposalId) {
+    val activeFocusedProposalId = focusedProposalId?.takeIf { id ->
+        detail.proposals.any { it.proposalId == id }
+    }
+    val focusInvalidated = focusedProposalId != activeFocusedProposalId
+    val allSegments = remember(detail.extractedText, detail.proposals) {
         buildInboxHighlightSegments(
             extractedText = detail.extractedText,
             proposals = detail.proposals,
-            focusedProposalId = focusedProposalId
+            focusedProposalId = null
         )
+    }
+    val segments = remember(detail.extractedText, detail.proposals, activeFocusedProposalId, allSegments) {
+        if (activeFocusedProposalId == null) {
+            allSegments
+        } else {
+            buildInboxHighlightSegments(
+                extractedText = detail.extractedText,
+                proposals = detail.proposals,
+                focusedProposalId = activeFocusedProposalId
+            )
+        }
+    }
+    val activeSelectedSegmentNumber = if (focusInvalidated) {
+        null
+    } else {
+        selectedSegmentNumber?.takeIf { segNum -> segments.any { it.number == segNum } }
+    }
+    val activeEditorTarget = editorTarget?.takeIf { target ->
+        detail.proposals.any { it.proposalId == target.proposalId }
+    }
+    LaunchedEffect(detail.itemId, focusInvalidated, activeSelectedSegmentNumber, activeEditorTarget) {
+        if (focusInvalidated) {
+            focusedProposalId = null
+            selectedSegmentNumber = null
+        } else if (selectedSegmentNumber != activeSelectedSegmentNumber) {
+            selectedSegmentNumber = activeSelectedSegmentNumber
+        }
+        if (editorTarget != activeEditorTarget) {
+            editorTarget = activeEditorTarget
+        }
     }
     val referenceDateMissingBlocking = isMissingReferenceDateBlocking(detail)
 
@@ -532,7 +568,7 @@ private fun InboxDetailContent(
         )
     }
 
-    editorTarget?.let { target ->
+    activeEditorTarget?.let { target ->
         InboxFieldEditorSheet(
             target = target,
             onApply = { updatedValue ->
@@ -600,13 +636,18 @@ private fun InboxDetailContent(
             InboxSourceHighlightCard(
                 detail = detail,
                 segments = segments,
-                focusedProposalId = focusedProposalId,
-                selectedSegmentNumber = selectedSegmentNumber,
+                focusedProposalId = activeFocusedProposalId,
+                selectedSegmentNumber = activeSelectedSegmentNumber,
                 onSelectFocusedProposal = { proposalId ->
                     focusedProposalId = proposalId
                     selectedSegmentNumber = null
                 },
-                onSelectSegment = { segNum -> selectedSegmentNumber = segNum },
+                onSelectSegment = { segNum ->
+                    if (focusedProposalId != activeFocusedProposalId) {
+                        focusedProposalId = activeFocusedProposalId
+                    }
+                    selectedSegmentNumber = segNum
+                },
                 onOpenOriginal = { blobId -> onAction(InboxUiAction.OpenOriginal(blobId)) }
             )
 
@@ -637,20 +678,40 @@ private fun InboxDetailContent(
                         reparseInFlight = detail.reparseInFlight,
                         referenceDateMissingBlocking = referenceDateMissingBlocking,
                         onFocusProposalSpans = {
-                            focusedProposalId = if (focusedProposalId == proposal.proposalId) null else proposal.proposalId
-                            selectedSegmentNumber = buildInboxHighlightSegments(
-                                extractedText = detail.extractedText,
-                                proposals = detail.proposals,
-                                focusedProposalId = focusedProposalId
-                            ).firstOrNull()?.number
+                            val nextFocusedId = if (activeFocusedProposalId == proposal.proposalId) null else proposal.proposalId
+                            focusedProposalId = nextFocusedId
+                            selectedSegmentNumber = if (nextFocusedId == null) {
+                                null
+                            } else {
+                                buildInboxHighlightSegments(
+                                    extractedText = detail.extractedText,
+                                    proposals = detail.proposals,
+                                    focusedProposalId = nextFocusedId
+                                ).firstOrNull()?.number
+                            }
                         },
-                        onSelectSegment = { segNum -> selectedSegmentNumber = segNum },
-                        onOpenFieldEditor = { field, linkedSegment ->
+                        onSelectSegment = { segNum ->
+                            if (focusedProposalId != activeFocusedProposalId) {
+                                focusedProposalId = activeFocusedProposalId
+                            }
+                            selectedSegmentNumber = segNum
+                        },
+                        onOpenFieldEditor = { field, linkedSegments ->
+                            val resolvedSegments = if (linkedSegments.isNotEmpty()) {
+                                linkedSegments
+                            } else {
+                                val proposalAllSegments = allSegments.filter { it.linkForProposal(proposal.proposalId) != null }
+                                resolveLinkedSegmentsForField(
+                                    field = field,
+                                    proposalId = proposal.proposalId,
+                                    proposalSegments = proposalAllSegments
+                                )
+                            }
                             editorTarget = InboxFieldEditorTarget(
                                 proposalId = proposal.proposalId,
                                 field = field,
                                 initialEditValue = proposal.editValues[field.key].orEmpty(),
-                                relatedSegment = linkedSegment,
+                                relatedSegments = resolvedSegments,
                                 fallbackSourceExcerpt = detail.extractedText
                             )
                         },

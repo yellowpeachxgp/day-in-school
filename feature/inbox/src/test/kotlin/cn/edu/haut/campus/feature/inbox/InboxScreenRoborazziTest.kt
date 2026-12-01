@@ -18,6 +18,7 @@ import cn.edu.haut.campus.feature.inbox.ui.InboxFieldEditorPreviewCard
 import cn.edu.haut.campus.feature.inbox.ui.InboxFieldEditorTarget
 import cn.edu.haut.campus.feature.inbox.ui.InboxScreen
 import cn.edu.haut.campus.feature.inbox.ui.buildInboxHighlightSegments
+import cn.edu.haut.campus.feature.inbox.ui.resolveLinkedSegmentsForField
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
@@ -221,7 +222,11 @@ class InboxScreenRoborazziTest {
             proposalId = proposal.proposalId,
             field = roomField,
             initialEditValue = proposal.editValues[roomField.key].orEmpty(),
-            relatedSegment = segments.firstOrNull { it.matchedFieldKey == roomField.key },
+            relatedSegments = resolveLinkedSegmentsForField(
+                field = roomField,
+                proposalId = proposal.proposalId,
+                proposalSegments = segments
+            ),
             fallbackSourceExcerpt = detail.extractedText
         )
         composeRule.mainClock.autoAdvance = false

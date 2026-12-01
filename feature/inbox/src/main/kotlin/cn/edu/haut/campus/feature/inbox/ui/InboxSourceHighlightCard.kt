@@ -66,6 +66,14 @@ import cn.edu.haut.campus.feature.inbox.state.InboxDetailUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxProposalUiModel
 
 @Immutable
+internal data class InboxSegmentProposalLink(
+    val proposalId: String,
+    val proposalKindLabel: String,
+    val matchedFieldKey: String?,
+    val matchedFieldLabel: String?
+)
+
+@Immutable
 internal data class InboxHighlightSegment(
     val number: Int,
     val startOffset: Int,
@@ -77,8 +85,33 @@ internal data class InboxHighlightSegment(
     val proposalKindLabel: String,
     val matchedFieldKey: String?,
     val matchedFieldLabel: String?,
-    val paletteIndex: Int
+    val paletteIndex: Int,
+    val proposalLinks: List<InboxSegmentProposalLink> = listOf(
+        InboxSegmentProposalLink(
+            proposalId = proposalId,
+            proposalKindLabel = proposalKindLabel,
+            matchedFieldKey = matchedFieldKey,
+            matchedFieldLabel = matchedFieldLabel
+        )
+    )
+) {
+    val proposalIds: Set<String>
+        get() = proposalLinks.mapTo(LinkedHashSet()) { it.proposalId }
+
+    fun linkForProposal(targetProposalId: String): InboxSegmentProposalLink? =
+        proposalLinks.firstOrNull { it.proposalId == targetProposalId }
+
+    fun matchesProposalField(targetProposalId: String, fieldKey: String): Boolean =
+        proposalLinks.any { it.proposalId == targetProposalId && it.matchedFieldKey == fieldKey }
+}
+
+private val periodSnippetRegex = Regex("第?\\d+(?:\\s*[-–—~～到至]\\s*\\d+)?节")
+private val timeSnippetRegex = Regex("\\d{1,2}[:：]\\d{2}|(?:上午|中午|下午|晚上|明早|明晚)?\\d{1,2}点(?:半|\\d{1,2}分?)?")
+private val dateSnippetRegex = Regex(
+    "(?:本|这|下|上)?(?:周|星期|礼拜)[一二三四五六日天末]|今天|明天|后天|大后天|今晚|明晚|" +
+        "\\d{4}[-/.年]\\d{1,2}[-/.月]\\d{1,2}日?|\\d{1,2}月\\d{1,2}[日号]"
 )
+private val roomSnippetRegex = Regex("[A-Za-z]\\d{2,4}|\\d{3,4}\\s*教室")
 
 /**
  * 复用 `:core:designsystem` WCAG AA（>= 4.5:1）成对语义色板为原文高亮片段分配颜色。
@@ -96,6 +129,7 @@ internal fun inboxHighlightPalette(paletteIndex: Int, isDark: Boolean): Semantic
 
 /**
  * 从 `detail.extractedText` 与各候选透传的 `sourceSpans` 构建有序、安全裁剪的高亮对照索引。
+ * 同一原文区间被多候选共享时保留单个视觉锚点，并完整聚合所有贡献候选及各自匹配字段。
  */
 internal fun buildInboxHighlightSegments(
     extractedText: String,
@@ -103,44 +137,76 @@ internal fun buildInboxHighlightSegments(
     focusedProposalId: String? = null
 ): List<InboxHighlightSegment> {
     if (extractedText.isEmpty() || proposals.isEmpty()) return emptyList()
-    val targetProposals = if (focusedProposalId != null) {
-        proposals.filter { it.proposalId == focusedProposalId }
+    val effectiveFocusedId = focusedProposalId?.takeIf { id ->
+        proposals.any { it.proposalId == id }
+    }
+    val targetProposals = if (effectiveFocusedId != null) {
+        proposals.filter { it.proposalId == effectiveFocusedId }
     } else {
         proposals
     }
-    data class RawAnchor(
+    data class RawAnchorGroup(
         val start: Int,
         val end: Int,
-        val span: TextSpan,
-        val proposal: InboxProposalUiModel
+        var lineIndex: Int?,
+        var pageIndex: Int?,
+        val proposals: MutableList<InboxProposalUiModel> = mutableListOf(),
+        val seenProposalIds: MutableSet<String> = LinkedHashSet()
     )
-    val anchors = mutableListOf<RawAnchor>()
-    val seenRange = LinkedHashSet<Pair<Int, Int>>()
+    val grouped = LinkedHashMap<Pair<Int, Int>, RawAnchorGroup>()
     targetProposals.forEach { proposal ->
         proposal.sourceSpans.forEach { span ->
             val safeStart = span.startOffset.coerceIn(0, extractedText.length)
             val safeEnd = span.endOffset.coerceIn(0, extractedText.length)
-            if (safeEnd > safeStart && seenRange.add(safeStart to safeEnd)) {
-                anchors += RawAnchor(safeStart, safeEnd, span, proposal)
+            if (safeEnd > safeStart) {
+                val rangeKey = safeStart to safeEnd
+                val group = grouped.getOrPut(rangeKey) {
+                    RawAnchorGroup(
+                        start = safeStart,
+                        end = safeEnd,
+                        lineIndex = span.lineIndex,
+                        pageIndex = span.pageIndex
+                    )
+                }
+                if (group.lineIndex == null && span.lineIndex != null) {
+                    group.lineIndex = span.lineIndex
+                }
+                if (group.pageIndex == null && span.pageIndex != null) {
+                    group.pageIndex = span.pageIndex
+                }
+                if (group.seenProposalIds.add(proposal.proposalId)) {
+                    group.proposals += proposal
+                }
             }
         }
     }
-    anchors.sortWith(compareBy<RawAnchor> { it.start }.thenBy { it.end })
+    val anchors = grouped.values.sortedWith(compareBy<RawAnchorGroup> { it.start }.thenBy { it.end })
     return anchors.mapIndexed { idx, anchor ->
         val snippet = extractedText.substring(anchor.start, anchor.end).trim()
-        val matchedField = matchFieldForSnippet(snippet, anchor.proposal.fields)
+        val displaySnippet = snippet.ifEmpty { extractedText.substring(anchor.start, anchor.end) }
+        val links = anchor.proposals.map { proposal ->
+            val matchedField = matchFieldForSnippet(displaySnippet, proposal.fields)
+            InboxSegmentProposalLink(
+                proposalId = proposal.proposalId,
+                proposalKindLabel = proposal.kindLabel,
+                matchedFieldKey = matchedField?.key,
+                matchedFieldLabel = matchedField?.label
+            )
+        }
+        val primary = links.first()
         InboxHighlightSegment(
             number = idx + 1,
             startOffset = anchor.start,
             endOffset = anchor.end,
-            snippet = snippet.ifEmpty { extractedText.substring(anchor.start, anchor.end) },
-            lineIndex = anchor.span.lineIndex,
-            pageIndex = anchor.span.pageIndex,
-            proposalId = anchor.proposal.proposalId,
-            proposalKindLabel = anchor.proposal.kindLabel,
-            matchedFieldKey = matchedField?.key,
-            matchedFieldLabel = matchedField?.label,
-            paletteIndex = idx
+            snippet = displaySnippet,
+            lineIndex = anchor.lineIndex,
+            pageIndex = anchor.pageIndex,
+            proposalId = primary.proposalId,
+            proposalKindLabel = primary.proposalKindLabel,
+            matchedFieldKey = primary.matchedFieldKey,
+            matchedFieldLabel = primary.matchedFieldLabel,
+            paletteIndex = idx,
+            proposalLinks = links
         )
     }
 }
@@ -151,37 +217,51 @@ private fun matchFieldForSnippet(
 ): ApplyPreviewField? {
     val clean = snippet.trim()
     if (clean.isEmpty() || fields.isEmpty()) return null
-    fields.firstOrNull { field ->
-        val after = field.after.orEmpty()
-        val before = field.before.orEmpty()
-        (after.isNotBlank() && (after.contains(clean) || clean.contains(after))) ||
-            (before.isNotBlank() && (before.contains(clean) || clean.contains(before)))
-    }?.let { return it }
 
-    val looksLikePeriod = clean.contains("节")
-    if (looksLikePeriod) {
-        fields.firstOrNull { it.key.contains("period") || it.label.contains("节次") }?.let { return it }
+    fun selectStructuredField(predicate: (ApplyPreviewField) -> Boolean): ApplyPreviewField? {
+        val candidates = fields.filter(predicate)
+        if (candidates.isEmpty()) return null
+        return candidates.firstOrNull { field ->
+            val after = field.after.orEmpty()
+            val before = field.before.orEmpty()
+            (after.isNotBlank() && (after.contains(clean) || clean.contains(after))) ||
+                (before.isNotBlank() && (before.contains(clean) || clean.contains(before)))
+        } ?: candidates.first()
     }
-    val looksLikeTime = clean.contains(":") || clean.contains("点")
-    if (looksLikeTime) {
-        fields.firstOrNull { it.key.contains("time") || it.key.contains("start") || it.label.contains("时间") }
-            ?.let { return it }
+
+    if (periodSnippetRegex.containsMatchIn(clean)) {
+        selectStructuredField { it.key.contains("period") || it.label.contains("节次") }?.let { return it }
     }
-    val looksLikeDate = clean.contains("周") || clean.contains("明天") || clean.contains("今天") ||
-        clean.contains("月") || clean.contains("日") || Regex("\\d{4}-\\d{2}-\\d{2}").containsMatchIn(clean)
-    if (looksLikeDate) {
-        fields.firstOrNull { it.key.contains("date") || it.label.contains("日期") || it.label.contains("时间") }
-            ?.let { return it }
+    if (timeSnippetRegex.containsMatchIn(clean)) {
+        selectStructuredField {
+            it.key.contains("time") || it.key.contains("start") || it.key.contains("due") || it.label.contains("时间")
+        }?.let { return it }
     }
-    val looksLikeRoom = clean.contains("教室") || clean.contains("楼") ||
-        Regex("[A-Za-z]\\d{2,4}").containsMatchIn(clean)
+    if (dateSnippetRegex.containsMatchIn(clean)) {
+        selectStructuredField {
+            it.key.contains("date") || it.key.contains("start") || it.key.contains("due") ||
+                it.label.contains("日期") || it.label.contains("时间")
+        }?.let { return it }
+    }
+    val looksLikeRoom = clean.contains("教室") || clean.contains("实验楼") || clean.contains("教学楼") ||
+        clean.contains("报告厅") || roomSnippetRegex.containsMatchIn(clean)
     if (looksLikeRoom) {
-        fields.firstOrNull {
+        selectStructuredField {
             it.key.contains("room") || it.key.contains("place") ||
                 it.label.contains("教室") || it.label.contains("地点")
         }?.let { return it }
     }
-    return null
+
+    fields.firstOrNull { field ->
+        field.after?.trim() == clean || field.before?.trim() == clean
+    }?.let { return it }
+
+    return fields.firstOrNull { field ->
+        val after = field.after.orEmpty()
+        val before = field.before.orEmpty()
+        (after.isNotBlank() && (after.contains(clean) || clean.contains(after))) ||
+            (before.isNotBlank() && (before.contains(clean) || clean.contains(before)))
+    }
 }
 
 /**
@@ -248,8 +328,12 @@ internal fun InboxSourceHighlightCard(
             isDark = isDark
         )
     }
-    val totalSpans = remember(detail.proposals) {
-        detail.proposals.sumOf { it.sourceSpans.size }
+    val allEvidenceCount = remember(detail.extractedText, detail.proposals) {
+        buildInboxHighlightSegments(
+            extractedText = detail.extractedText,
+            proposals = detail.proposals,
+            focusedProposalId = null
+        ).size
     }
     val emptySourceFallback = stringResource(R.string.cis_inbox_source_empty_text)
     val sourceTextA11y = stringResource(
@@ -317,14 +401,14 @@ internal fun InboxSourceHighlightCard(
             )
 
             // 多候选时支持按候选过滤高亮范围
-            if (detail.proposals.size > 1 && totalSpans > 0) {
+            if (detail.proposals.size > 1 && allEvidenceCount > 0) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                 ) {
                     XPeachFilterPill(
-                        label = stringResource(R.string.cis_inbox_source_filter_all, totalSpans),
+                        label = stringResource(R.string.cis_inbox_source_filter_all, allEvidenceCount),
                         selected = focusedProposalId == null,
                         onClick = { onSelectFocusedProposal(null) },
                         modifier = Modifier.defaultMinSize(minHeight = TouchTargetTokens.MinInteractive)
@@ -483,7 +567,19 @@ private fun HighlightLegendChip(
 ) {
     val isDark = XPeachTheme.isDark
     val palette = inboxHighlightPalette(segment.paletteIndex, isDark)
-    val fieldLabel = segment.matchedFieldLabel ?: stringResource(R.string.cis_inbox_source_chip_default_field)
+    val distinctFieldLabels = segment.proposalLinks
+        .mapNotNull { it.matchedFieldLabel }
+        .distinct()
+    val fieldLabel = if (distinctFieldLabels.isEmpty()) {
+        stringResource(R.string.cis_inbox_source_chip_default_field)
+    } else {
+        distinctFieldLabels.joinToString(" / ")
+    }
+    val proposalSummary = segment.proposalLinks
+        .map { it.proposalKindLabel }
+        .distinct()
+        .joinToString(" / ")
+        .ifBlank { segment.proposalKindLabel }
     val locationParts = buildList {
         segment.pageIndex?.let { add(stringResource(R.string.cis_inbox_source_chip_page, it + 1)) }
         segment.lineIndex?.let { add(stringResource(R.string.cis_inbox_source_chip_line, it + 1)) }
@@ -499,7 +595,7 @@ private fun HighlightLegendChip(
         segment.number,
         fieldLabel,
         segment.snippet,
-        locationSuffix.ifBlank { segment.proposalKindLabel }
+        locationSuffix.ifBlank { proposalSummary }
     )
     val shape = RoundedCornerShape(RadiusTokens.Control)
     val containerColor = if (isSelected) palette.onContainer else palette.container

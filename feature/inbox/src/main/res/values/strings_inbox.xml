@@ -57,6 +57,7 @@
     <string name="cis_inbox_source_legend_title">原文证据索引（颜色 + 编号 + 下划线对照）</string>
     <string name="cis_inbox_source_no_spans">本条暂无字符级原文锚点，请直接通读上方抽取文本或查看原件核对</string>
     <string name="cis_inbox_source_chip_label">#%1$d · %2$s</string>
+    <string name="cis_inbox_source_chip_role_label">#%1$d · %2$s：%3$s</string>
     <string name="cis_inbox_source_chip_default_field">抽取依据</string>
     <string name="cis_inbox_source_chip_line">第%1$d行</string>
     <string name="cis_inbox_source_chip_page">第%1$d页</string>
@@ -123,6 +124,9 @@
     <!-- 逐字段专注修正弹窗 -->
     <string name="cis_inbox_editor_title">修正「%1$s」</string>
     <string name="cis_inbox_editor_source_header">关联原文参考</string>
+    <string name="cis_inbox_editor_source_item_label">#%1$d · %2$s</string>
+    <string name="cis_inbox_editor_source_item_role_label">#%1$d（%2$s）：%3$s</string>
+    <string name="cis_inbox_editor_multi_source_change_hint">当前字段关联多处原文片段，手动修正将作用于变更后目标值</string>
     <string name="cis_inbox_editor_preview_header">当前预览值</string>
     <string name="cis_inbox_editor_input_label">手动修正值（留空将沿用预览值）</string>
     <string name="cis_inbox_editor_apply">应用修正</string>

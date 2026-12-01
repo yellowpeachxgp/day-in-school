@@ -82,9 +82,57 @@ internal data class InboxFieldEditorTarget(
     val proposalId: String,
     val field: ApplyPreviewField,
     val initialEditValue: String,
-    val relatedSegment: InboxHighlightSegment?,
+    val relatedSegments: List<InboxHighlightSegment> = emptyList(),
     val fallbackSourceExcerpt: String
 )
+
+internal enum class InboxEvidenceRole {
+    TARGET_VALUE,
+    ORIGINAL_VALUE,
+    GENERAL
+}
+
+internal fun resolveSegmentEvidenceRole(
+    field: ApplyPreviewField,
+    segment: InboxHighlightSegment
+): InboxEvidenceRole {
+    val before = field.before?.trim().orEmpty()
+    val after = field.after?.trim().orEmpty()
+    if (before.isEmpty() || after.isEmpty() || before == after) {
+        return InboxEvidenceRole.GENERAL
+    }
+    val snippet = segment.snippet.trim()
+    if (snippet.isEmpty()) return InboxEvidenceRole.GENERAL
+    val matchesAfter = after.contains(snippet) || snippet.contains(after)
+    val matchesBefore = before.contains(snippet) || snippet.contains(before)
+    return when {
+        matchesAfter && !matchesBefore -> InboxEvidenceRole.TARGET_VALUE
+        matchesBefore && !matchesAfter -> InboxEvidenceRole.ORIGINAL_VALUE
+        else -> InboxEvidenceRole.GENERAL
+    }
+}
+
+internal fun resolveLinkedSegmentsForField(
+    field: ApplyPreviewField,
+    proposalId: String,
+    proposalSegments: List<InboxHighlightSegment>
+): List<InboxHighlightSegment> {
+    val matched = proposalSegments.filter { it.matchesProposalField(proposalId, field.key) }
+    if (matched.size <= 1) return matched
+    val hasExplicitBeforeAfter = !field.before.isNullOrBlank() &&
+        !field.after.isNullOrBlank() &&
+        field.before != field.after
+    if (!hasExplicitBeforeAfter) return matched
+    return matched.sortedWith(
+        compareBy<InboxHighlightSegment> { segment ->
+            when (resolveSegmentEvidenceRole(field, segment)) {
+                InboxEvidenceRole.TARGET_VALUE -> 0
+                InboxEvidenceRole.GENERAL -> 1
+                InboxEvidenceRole.ORIGINAL_VALUE -> 2
+            }
+        }.thenBy { it.number }
+    )
+}
 
 internal fun isMissingReferenceDateBlocking(detail: InboxDetailUiModel): Boolean =
     "MISSING_REFERENCE_DATE" in detail.parseIssueKinds && detail.referenceDateIso.isNullOrBlank()
@@ -105,7 +153,7 @@ internal fun InboxReferenceDateCard(
     val isDark = XPeachTheme.isDark
     val fontScale = LocalDensity.current.fontScale
     val stackControls = fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
-    val needsReferenceDate = isMissingReferenceDateBlocking(detail) || detail.referenceDateIso.isNullOrBlank()
+    val needsReferenceDate = isMissingReferenceDateBlocking(detail)
     val rawInput = detail.referenceDateEdit.trim()
     val isDateValid = isValidIsoDateInput(rawInput)
     val showFormatError = rawInput.isNotEmpty() && !isDateValid
@@ -290,7 +338,7 @@ internal fun InboxProposalCard(
     referenceDateMissingBlocking: Boolean,
     onFocusProposalSpans: () -> Unit,
     onSelectSegment: (Int) -> Unit,
-    onOpenFieldEditor: (ApplyPreviewField, InboxHighlightSegment?) -> Unit,
+    onOpenFieldEditor: (ApplyPreviewField, List<InboxHighlightSegment>) -> Unit,
     onAction: (InboxUiAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -299,7 +347,7 @@ internal fun InboxProposalCard(
     val stackActions = fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val hasManualEdits = proposal.editValues.values.any { it.isNotBlank() }
     val proposalSegments = remember(segments, proposal.proposalId) {
-        segments.filter { it.proposalId == proposal.proposalId }
+        segments.filter { it.linkForProposal(proposal.proposalId) != null }
     }
     val confirmEnabled = proposal.applicable &&
         !proposal.applying &&
@@ -398,18 +446,22 @@ internal fun InboxProposalCard(
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Lg)
                 ) {
                     proposal.fields.forEach { field ->
-                        val linkedSegment = proposalSegments.firstOrNull { it.matchedFieldKey == field.key }
+                        val linkedSegments = resolveLinkedSegmentsForField(
+                            field = field,
+                            proposalId = proposal.proposalId,
+                            proposalSegments = proposalSegments
+                        )
                         InboxPreviewFieldRow(
                             proposalId = proposal.proposalId,
                             field = field,
                             editValue = proposal.editValues[field.key],
-                            linkedSegment = linkedSegment,
+                            linkedSegments = linkedSegments,
                             enabled = !proposal.applying,
                             onSelectSegment = { segNum -> onSelectSegment(segNum) },
                             onEdit = { value ->
                                 onAction(InboxUiAction.UpdateEdit(proposal.proposalId, field.key, value))
                             },
-                            onOpenEditor = { onOpenFieldEditor(field, linkedSegment) }
+                            onOpenEditor = { onOpenFieldEditor(field, linkedSegments) }
                         )
                     }
                 }
@@ -526,7 +578,7 @@ private fun InboxPreviewFieldRow(
     proposalId: String,
     field: ApplyPreviewField,
     editValue: String?,
-    linkedSegment: InboxHighlightSegment?,
+    linkedSegments: List<InboxHighlightSegment>,
     enabled: Boolean,
     onSelectSegment: (Int) -> Unit,
     onEdit: (String) -> Unit,
@@ -598,36 +650,31 @@ private fun InboxPreviewFieldRow(
                 }
             }
 
-            if (linkedSegment != null) {
-                val segPalette = inboxHighlightPalette(linkedSegment.paletteIndex, isDark)
-                val segShape = RoundedCornerShape(RadiusTokens.Sm)
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(
-                            minWidth = TouchTargetTokens.MinInteractive,
-                            minHeight = TouchTargetTokens.MinInteractive
-                        )
-                        .clip(segShape)
-                        .background(segPalette.container)
-                        .border(BorderTokens.Subtle, segPalette.border, segShape)
-                        .clickable(role = Role.Button) { onSelectSegment(linkedSegment.number) }
-                        .padding(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Sm)
-                        .testTag("inbox_field_span_link_${field.key}"),
-                    contentAlignment = Alignment.CenterStart
+            if (linkedSegments.size == 1) {
+                FieldEvidenceLinkChip(
+                    proposalId = proposalId,
+                    field = field,
+                    segment = linkedSegments.single(),
+                    showRolePrefix = false,
+                    isDark = isDark,
+                    onSelectSegment = onSelectSegment
+                )
+            } else if (linkedSegments.size > 1) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                 ) {
-                    Text(
-                        text = stringResource(
-                            R.string.cis_inbox_source_chip_label,
-                            linkedSegment.number,
-                            linkedSegment.snippet
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = segPalette.onContainer,
-                        textDecoration = TextDecoration.Underline,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    linkedSegments.forEach { segment ->
+                        FieldEvidenceLinkChip(
+                            proposalId = proposalId,
+                            field = field,
+                            segment = segment,
+                            showRolePrefix = true,
+                            isDark = isDark,
+                            onSelectSegment = onSelectSegment
+                        )
+                    }
                 }
             }
 
@@ -706,6 +753,66 @@ private fun InboxPreviewFieldRow(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FieldEvidenceLinkChip(
+    proposalId: String,
+    field: ApplyPreviewField,
+    segment: InboxHighlightSegment,
+    showRolePrefix: Boolean,
+    isDark: Boolean,
+    onSelectSegment: (Int) -> Unit
+) {
+    val segPalette = inboxHighlightPalette(segment.paletteIndex, isDark)
+    val segShape = RoundedCornerShape(RadiusTokens.Sm)
+    val roleLabel = if (showRolePrefix) {
+        when (resolveSegmentEvidenceRole(field, segment)) {
+            InboxEvidenceRole.TARGET_VALUE -> stringResource(R.string.cis_inbox_field_after_label)
+            InboxEvidenceRole.ORIGINAL_VALUE -> stringResource(R.string.cis_inbox_field_before_label)
+            InboxEvidenceRole.GENERAL -> null
+        }
+    } else {
+        null
+    }
+    val chipText = if (roleLabel != null) {
+        stringResource(
+            R.string.cis_inbox_source_chip_role_label,
+            segment.number,
+            roleLabel,
+            segment.snippet
+        )
+    } else {
+        stringResource(
+            R.string.cis_inbox_source_chip_label,
+            segment.number,
+            segment.snippet
+        )
+    }
+    Box(
+        modifier = Modifier
+            .defaultMinSize(
+                minWidth = TouchTargetTokens.MinInteractive,
+                minHeight = TouchTargetTokens.MinInteractive
+            )
+            .clip(segShape)
+            .background(segPalette.container)
+            .border(BorderTokens.Subtle, segPalette.border, segShape)
+            .clickable(role = Role.Button) { onSelectSegment(segment.number) }
+            .padding(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Sm)
+            .testTag("inbox_field_span_link_${proposalId}_${field.key}_${segment.number}"),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Text(
+            text = chipText,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = segPalette.onContainer,
+            textDecoration = TextDecoration.Underline,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -821,7 +928,15 @@ private fun InboxFieldEditorBody(
     } else {
         target.field.after ?: target.field.before ?: emptyValue
     }
-    val sourceSnippet = target.relatedSegment?.snippet ?: target.fallbackSourceExcerpt
+    val relatedSegments = target.relatedSegments
+    val singleSourceSnippet = when {
+        relatedSegments.size == 1 -> relatedSegments.single().snippet
+        relatedSegments.isEmpty() -> target.fallbackSourceExcerpt
+        else -> ""
+    }
+    val hasExplicitBeforeAfter = !target.field.before.isNullOrBlank() &&
+        !target.field.after.isNullOrBlank() &&
+        target.field.changed
 
     Column(
         modifier = Modifier
@@ -829,8 +944,67 @@ private fun InboxFieldEditorBody(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(SpacingTokens.Lg)
     ) {
-        if (sourceSnippet.isNotBlank()) {
-            XPeachWell(modifier = Modifier.fillMaxWidth()) {
+        if (relatedSegments.size > 1) {
+            XPeachWell(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("inbox_field_editor_source_well")
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                ) {
+                    Text(
+                        text = stringResource(R.string.cis_inbox_editor_source_header),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = XPeachTheme.readablePrimary
+                    )
+                    relatedSegments.forEach { segment ->
+                        val roleLabel = when (resolveSegmentEvidenceRole(target.field, segment)) {
+                            InboxEvidenceRole.TARGET_VALUE -> stringResource(R.string.cis_inbox_field_after_label)
+                            InboxEvidenceRole.ORIGINAL_VALUE -> stringResource(R.string.cis_inbox_field_before_label)
+                            InboxEvidenceRole.GENERAL -> null
+                        }
+                        val itemText = if (roleLabel != null) {
+                            stringResource(
+                                R.string.cis_inbox_editor_source_item_role_label,
+                                segment.number,
+                                roleLabel,
+                                segment.snippet
+                            )
+                        } else {
+                            stringResource(
+                                R.string.cis_inbox_editor_source_item_label,
+                                segment.number,
+                                segment.snippet
+                            )
+                        }
+                        Text(
+                            text = itemText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("inbox_field_editor_source_item_${segment.number}")
+                        )
+                    }
+                    if (hasExplicitBeforeAfter) {
+                        Text(
+                            text = stringResource(R.string.cis_inbox_editor_multi_source_change_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(top = SpacingTokens.Xxs)
+                                .testTag("inbox_field_editor_multi_source_hint")
+                        )
+                    }
+                }
+            }
+        } else if (singleSourceSnippet.isNotBlank()) {
+            XPeachWell(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("inbox_field_editor_source_well")
+            ) {
                 Text(
                     text = stringResource(R.string.cis_inbox_editor_source_header),
                     style = MaterialTheme.typography.labelMedium,
@@ -838,7 +1012,7 @@ private fun InboxFieldEditorBody(
                     color = XPeachTheme.readablePrimary
                 )
                 Text(
-                    text = sourceSnippet,
+                    text = singleSourceSnippet,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(top = SpacingTokens.Xs)
