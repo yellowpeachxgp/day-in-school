@@ -227,8 +227,7 @@ private fun ExtensionContributionCard(
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                        itemVerticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                     ) {
                         ProvenanceBadge(
                             kind = ProvenanceBadgeKind.UNVERIFIED,
@@ -237,10 +236,12 @@ private fun ExtensionContributionCard(
                             detailHint = stringResource(
                                 R.string.ui_runtime_third_party_badge_detail,
                                 contribution.pluginId
-                            )
+                            ),
+                            modifier = Modifier.align(Alignment.CenterVertically)
                         )
                         Text(
                             text = subtitle,
+                            modifier = Modifier.align(Alignment.CenterVertically),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
