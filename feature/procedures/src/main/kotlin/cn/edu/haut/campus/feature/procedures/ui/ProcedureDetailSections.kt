@@ -1,26 +1,28 @@
 package cn.edu.haut.campus.feature.procedures.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,18 +31,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
+import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.components.XPeachSectionHeader
+import cn.edu.haut.campus.core.designsystem.components.XPeachStatusBadge
+import cn.edu.haut.campus.core.designsystem.components.XPeachWell
+import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.tokens.AlphaTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.guide.GuideStepStatus
+import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DataPackContactKind
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
-import cn.edu.haut.campus.feature.procedures.state.ProcedureFeedbackDraft
-import cn.edu.haut.campus.feature.procedures.state.ProcedureFeedbackKind
+import cn.edu.haut.campus.feature.procedures.R
 import cn.edu.haut.campus.feature.procedures.state.ProcedureItemUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureMaterialUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureQuestionUi
-import cn.edu.haut.campus.feature.procedures.state.ProcedureScheduleDraft
 import cn.edu.haut.campus.feature.procedures.state.ProcedureStepUi
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiAction
 import java.time.ZoneId
@@ -52,11 +74,12 @@ internal fun ProcedureDetail(
     busy: Boolean,
     onAction: (ProceduresUiAction) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Lg)) {
         if (item.definitionChanged) {
-            ProcedureWarning(
-                title = "流程定义已变化，旧进度已冻结",
-                body = "为避免把旧答案、材料勾选或提醒套用到新 artifact，请先人工核对来源，再确认重新开始。"
+            ProcedureWarningWell(
+                title = stringResource(R.string.cis_procedures_def_changed_title),
+                body = stringResource(R.string.cis_procedures_def_changed_body),
+                danger = true
             )
         }
         ProcedureFactSection(item)
@@ -71,28 +94,41 @@ internal fun ProcedureDetail(
 
 @Composable
 private fun ProcedureFactSection(item: ProcedureItemUi) {
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text("事项信息", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        item.officeHours?.let {
-            Text("办公时间（来源原文）：" + it, style = MaterialTheme.typography.bodySmall)
-        } ?: Text(
-            "公开来源未给出可引用的办公时间；应用不会编造。",
+    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+        XPeachSectionHeader(title = stringResource(R.string.cis_procedures_section_facts))
+        Text(
+            text = item.officeHours?.let {
+                stringResource(R.string.cis_procedures_office_hours_format, it)
+            } ?: stringResource(R.string.cis_procedures_office_hours_missing),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (item.officeHours != null) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        )
+        Text(
+            text = stringResource(
+                R.string.cis_procedures_fact_draft_note_format,
+                verificationLabel(item.verificationLevel)
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
-            "办理条件与适用范围以下来源为准；当前条目为 " + verificationLabel(item.verificationLevel) + " 草稿。",
+            text = stringResource(R.string.cis_procedures_d1_boundary_banner),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (item.freshness == DataPackFreshness.REVIEW_DUE) {
-            ProcedureWarning(
-                title = "来源已超过复核截止日期",
-                body = "该条目必须重新核验后才能视为有效；在此之前所有材料、地点和联系方式都只作历史线索。"
+            ProcedureWarningWell(
+                title = stringResource(R.string.cis_procedures_review_due_title),
+                body = stringResource(R.string.cis_procedures_review_due_body),
+                danger = false
             )
         } else {
             Text(
-                "来源链接未做实时可访问性检测；若发现失效，请使用底部反馈草稿标记。",
+                text = stringResource(R.string.cis_procedures_source_liveness_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -106,22 +142,30 @@ private fun ProcedureBranchSection(
     busy: Boolean,
     onAction: (ProceduresUiAction) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("条件分支", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+        XPeachSectionHeader(title = stringResource(R.string.cis_procedures_section_branches))
         if (item.questions.isEmpty()) {
-            Text("该事项没有声明分支问题，按顺序步骤执行。", style = MaterialTheme.typography.bodySmall)
+            Text(
+                text = stringResource(R.string.cis_procedures_branches_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         } else {
             if (!item.tracked) {
                 Text(
-                    "加入个人清单后才能保存回答；未回答时路径会在分支处停止，不会猜测后续步骤。",
+                    text = stringResource(R.string.cis_procedures_branches_untracked_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             item.questions.forEach { question ->
-                QuestionCard(question, item.id, item.tracked && !item.definitionChanged, busy) { action ->
-                    onAction(action)
-                }
+                QuestionCard(
+                    question = question,
+                    itemId = item.id,
+                    interactive = item.tracked && !item.definitionChanged,
+                    busy = busy,
+                    onAction = onAction
+                )
             }
         }
     }
@@ -135,45 +179,56 @@ private fun QuestionCard(
     busy: Boolean,
     onAction: (ProceduresUiAction) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+    XPeachWell(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = XPeachTheme.elevatedWellColor
     ) {
-        Text(question.question, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-        val answeredLabel = question.options.firstOrNull { it.value == question.answeredValue }?.label
-        if (answeredLabel != null) {
-            Text("已回答：" + answeredLabel, style = MaterialTheme.typography.bodySmall)
-            TextButton(
-                enabled = interactive && !busy,
-                onClick = {
-                    onAction(ProceduresUiAction.ClearAnswerFrom(itemId, question.id))
-                }
-            ) { Text("重新回答") }
-        }
-        if (question.actionable) {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                question.options.forEach { option ->
-                    Button(
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+        ) {
+            Text(
+                text = question.question,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            val answeredLabel = question.options.firstOrNull { it.value == question.answeredValue }?.label
+            if (answeredLabel != null) {
+                Text(
+                    text = stringResource(R.string.cis_procedures_branch_answered_format, answeredLabel),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = XPeachTheme.readablePrimary
+                )
+                ProceduresAdaptiveActions { actionMod ->
+                    CampusOutlinedButton(
+                        label = stringResource(R.string.cis_procedures_action_reanswer),
                         enabled = interactive && !busy,
-                        onClick = {
-                            onAction(ProceduresUiAction.Answer(itemId, question.id, option.value))
-                        }
-                    ) { Text(option.label) }
+                        onClick = { onAction(ProceduresUiAction.ClearAnswerFrom(itemId, question.id)) },
+                        modifier = actionMod
+                    )
                 }
             }
-        } else if (answeredLabel == null) {
-            Text(
-                if (interactive) "按流程触发顺序到达后可回答。" else "加入个人清单后可回答。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (question.actionable) {
+                ProceduresAdaptiveActions { actionMod ->
+                    question.options.forEach { option ->
+                        CampusTonalButton(
+                            label = option.label,
+                            enabled = interactive && !busy,
+                            onClick = { onAction(ProceduresUiAction.Answer(itemId, question.id, option.value)) },
+                            modifier = actionMod.testTag("procedure_branch_option_${option.value}")
+                        )
+                    }
+                }
+            } else if (answeredLabel == null) {
+                Text(
+                    text = stringResource(
+                        if (interactive) R.string.cis_procedures_branch_wait_order else R.string.cis_procedures_branch_need_track
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -184,14 +239,20 @@ private fun ProcedureMaterialsSection(
     busy: Boolean,
     onAction: (ProceduresUiAction) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text(
-            "个人材料清单 " + item.completedRequiredMaterialCount + "/" + item.requiredMaterialCount,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
+    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+        XPeachSectionHeader(
+            title = stringResource(
+                R.string.cis_procedures_section_materials_format,
+                item.completedRequiredMaterialCount,
+                item.requiredMaterialCount
+            )
         )
         if (item.materials.isEmpty()) {
-            Text("公开来源未列出材料；应用不会编造材料要求。", style = MaterialTheme.typography.bodySmall)
+            Text(
+                text = stringResource(R.string.cis_procedures_materials_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         } else {
             item.materials.forEach { material ->
                 MaterialRow(
@@ -216,57 +277,117 @@ private fun MaterialRow(
 ) {
     var editing by remember(itemId, material.index, material.userNote) { mutableStateOf(false) }
     var draft by remember(itemId, material.index, material.userNote) { mutableStateOf(material.userNote.orEmpty()) }
-    Row(verticalAlignment = Alignment.Top) {
-        Checkbox(
-            checked = material.completed,
-            enabled = enabled,
-            onCheckedChange = { checked ->
-                onAction(ProceduresUiAction.SetMaterialCompleted(itemId, material.index, checked))
-            }
-        )
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val requirement = when {
-                material.awaitingBranch -> "按分支确认"
-                material.required -> "必需"
-                else -> "可选"
-            }
-            Text(material.name + "（" + requirement + "）", style = MaterialTheme.typography.bodyMedium)
-            val evidence = buildList {
-                material.validDays?.let { add("来源写明有效期 " + it + " 天") }
-                material.sourceNote?.let(::add)
-                material.completedAt?.let { add("已于 " + INSTANT_DISPLAY.withZone(zone).format(it) + " 勾选") }
-            }.joinToString(" · ")
-            if (evidence.isNotEmpty()) {
-                Text(evidence, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            material.userNote?.let {
-                Text("我的备注：" + it, style = MaterialTheme.typography.bodySmall)
-            }
-            if (editing) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it.take(500) },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("材料备注（仅本机个人进度）") }
+    val requirementLabel = when {
+        material.awaitingBranch -> stringResource(R.string.cis_procedures_material_awaiting_branch)
+        material.required -> stringResource(R.string.cis_procedures_material_required)
+        else -> stringResource(R.string.cis_procedures_material_optional)
+    }
+    val stateLabel = stringResource(
+        if (material.completed) R.string.cis_procedures_material_state_checked else R.string.cis_procedures_material_state_unchecked
+    )
+    val checkboxA11y = stringResource(
+        R.string.cis_procedures_material_checkbox_a11y,
+        material.name,
+        requirementLabel,
+        stateLabel
+    )
+
+    XPeachWell(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = XPeachTheme.elevatedWellColor,
+        contentPadding = PaddingValues(SpacingTokens.Md)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+        ) {
+            Checkbox(
+                checked = material.completed,
+                enabled = enabled,
+                onCheckedChange = { checked ->
+                    onAction(ProceduresUiAction.SetMaterialCompleted(itemId, material.index, checked))
+                },
+                modifier = Modifier
+                    .defaultMinSize(
+                        minWidth = TouchTargetTokens.MinInteractive,
+                        minHeight = TouchTargetTokens.MinInteractive
+                    )
+                    .testTag("procedure_material_checkbox_${material.index}")
+                    .semantics { contentDescription = checkboxA11y }
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+            ) {
+                Text(
+                    text = stringResource(R.string.cis_procedures_material_name_format, material.name, requirementLabel),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(
-                        enabled = enabled,
-                        onClick = {
-                            onAction(ProceduresUiAction.SetMaterialNote(itemId, material.index, draft))
-                            editing = false
-                        }
-                    ) { Text("保存备注") }
-                    TextButton(onClick = {
-                        draft = material.userNote.orEmpty()
-                        editing = false
-                    }) { Text("取消") }
+                val validDaysText = material.validDays?.let {
+                    stringResource(R.string.cis_procedures_material_valid_days_format, it)
                 }
-            } else if (enabled) {
-                TextButton(onClick = {
-                    draft = material.userNote.orEmpty()
-                    editing = true
-                }) { Text(if (material.userNote == null) "添加备注" else "修改备注") }
+                val completedText = material.completedAt?.let {
+                    stringResource(R.string.cis_procedures_material_completed_at_format, INSTANT_DISPLAY.withZone(zone).format(it))
+                }
+                val evidence = listOfNotNull(validDaysText, material.sourceNote, completedText).joinToString(" · ")
+                if (evidence.isNotEmpty()) {
+                    Text(
+                        text = evidence,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                material.userNote?.let { note ->
+                    Text(
+                        text = stringResource(R.string.cis_procedures_material_user_note_format, note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                if (editing) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it.take(500) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.cis_procedures_material_note_label)) }
+                    )
+                    ProceduresAdaptiveActions { actionMod ->
+                        CampusTonalButton(
+                            label = stringResource(R.string.cis_procedures_action_save_note),
+                            enabled = enabled,
+                            onClick = {
+                                onAction(ProceduresUiAction.SetMaterialNote(itemId, material.index, draft))
+                                editing = false
+                            },
+                            modifier = actionMod
+                        )
+                        CampusTextButton(
+                            label = stringResource(R.string.cis_procedures_action_cancel),
+                            onClick = {
+                                draft = material.userNote.orEmpty()
+                                editing = false
+                            },
+                            modifier = actionMod
+                        )
+                    }
+                } else if (enabled) {
+                    ProceduresAdaptiveActions { actionMod ->
+                        CampusTextButton(
+                            label = stringResource(
+                                if (material.userNote == null) R.string.cis_procedures_action_add_note
+                                else R.string.cis_procedures_action_edit_note
+                            ),
+                            onClick = {
+                                draft = material.userNote.orEmpty()
+                                editing = true
+                            },
+                            modifier = actionMod
+                        )
+                    }
+                }
             }
         }
     }
@@ -278,148 +399,358 @@ private fun ProcedureStepsSection(
     busy: Boolean,
     onAction: (ProceduresUiAction) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text("个人步骤清单 " + item.completedCount + "/" + item.resolvedStepCount, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+        XPeachSectionHeader(
+            title = stringResource(R.string.cis_procedures_section_steps_format, item.completedCount, item.resolvedStepCount)
+        )
         if (!item.pathComplete) {
             Text(
-                "分支问题未答完，后续路径仍未知；下方只展示已确定步骤。",
+                text = stringResource(R.string.cis_procedures_steps_branch_incomplete),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        item.steps.forEach { step ->
-            StepRow(step = step, item = item, busy = busy, onAction = onAction)
+        item.steps.forEachIndexed { index, step ->
+            StepRow(
+                stepNumber = index + 1,
+                step = step,
+                item = item,
+                busy = busy,
+                onAction = onAction
+            )
         }
         Text(
-            "提醒只使用你显式登记的时间；数据包没有结构化 deadline 时不会自动伪造截止提醒。",
+            text = stringResource(R.string.cis_procedures_steps_reminder_disclaimer),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StepRow(
+    stepNumber: Int,
     step: ProcedureStepUi,
     item: ProcedureItemUi,
     busy: Boolean,
     onAction: (ProceduresUiAction) -> Unit
 ) {
-    Column(
+    val visual = when (step.status) {
+        GuideStepStatus.COMPLETED -> StepVisualTokens(
+            wellBg = XPeachTheme.successContainer,
+            borderColor = XPeachTheme.onSuccessContainer.copy(alpha = AlphaTokens.ContainerSoft),
+            badgeContainer = MaterialTheme.colorScheme.surface,
+            badgeContent = XPeachTheme.onSuccessContainer,
+            textColor = XPeachTheme.onSuccessContainer,
+            metaColor = XPeachTheme.onSuccessContainer,
+            statusLabel = stringResource(R.string.cis_procedures_step_status_completed)
+        )
+        GuideStepStatus.CURRENT -> StepVisualTokens(
+            wellBg = XPeachTheme.primaryAccentCardColor,
+            borderColor = XPeachTheme.readablePrimary.copy(alpha = AlphaTokens.ContainerSoft),
+            badgeContainer = MaterialTheme.colorScheme.surface,
+            badgeContent = XPeachTheme.readablePrimary,
+            textColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            metaColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            statusLabel = stringResource(R.string.cis_procedures_step_status_current)
+        )
+        GuideStepStatus.UPCOMING -> StepVisualTokens(
+            wellBg = XPeachTheme.elevatedWellColor,
+            borderColor = Color.Transparent,
+            badgeContainer = MaterialTheme.colorScheme.surface,
+            badgeContent = MaterialTheme.colorScheme.onSurfaceVariant,
+            textColor = MaterialTheme.colorScheme.onSurface,
+            metaColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            statusLabel = stringResource(R.string.cis_procedures_step_status_upcoming)
+        )
+    }
+
+    XPeachWell(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                when (step.status) {
-                    GuideStepStatus.COMPLETED -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.42f)
-                    GuideStepStatus.CURRENT -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-                    GuideStepStatus.UPCOMING -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
-                }
-            )
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .testTag("procedure_step_${step.id}"),
+        containerColor = visual.wellBg,
+        borderColor = visual.borderColor
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(step.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            ProcedurePill(
-                when (step.status) {
-                    GuideStepStatus.COMPLETED -> "已完成"
-                    GuideStepStatus.CURRENT -> "当前"
-                    GuideStepStatus.UPCOMING -> "待办"
-                },
-                MaterialTheme.colorScheme.surface
-            )
-        }
-        Text(step.instruction, style = MaterialTheme.typography.bodySmall)
-        val meta = buildList {
-            step.estimatedMinutes?.let { add("来源估计约 " + it + " 分钟") }
-            step.mapTarget?.let { add("地点：" + it.label) }
-            step.scheduledStartAt?.let {
-                add("提醒 " + INSTANT_DISPLAY.withZone(item.zone).format(it) + (step.scheduledDurationMinutes?.let { minutes -> " · " + minutes + " 分钟" } ?: ""))
-            }
-        }.joinToString(" · ")
-        if (meta.isNotEmpty()) {
-            Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
         ) {
-            step.mapTarget?.let { target ->
-                TextButton(onClick = { onAction(ProceduresUiAction.OpenMap(target.placeRef)) }) { Text("地图") }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(SizeTokens.Size28)
+                            .clip(CircleShape)
+                            .background(visual.badgeContainer)
+                            .clearAndSetSemantics {},
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (step.status == GuideStepStatus.COMPLETED) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = visual.badgeContent,
+                                modifier = Modifier.size(SizeTokens.IconSm)
+                            )
+                        } else {
+                            Text(
+                                text = stepNumber.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = visual.badgeContent
+                            )
+                        }
+                    }
+                    Text(
+                        text = step.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = visual.textColor
+                    )
+                }
+                XPeachStatusBadge(
+                    text = visual.statusLabel,
+                    containerColor = visual.badgeContainer,
+                    contentColor = visual.badgeContent
+                )
             }
-            if (step.current && item.tracked && !item.definitionChanged) {
-                TextButton(
-                    enabled = !busy,
-                    onClick = { onAction(ProceduresUiAction.CompleteCurrentStep(item.id, step.id)) }
-                ) { Text("完成当前步骤") }
+
+            Text(
+                text = step.instruction,
+                style = MaterialTheme.typography.bodySmall,
+                color = visual.textColor
+            )
+
+            val estText = step.estimatedMinutes?.let {
+                stringResource(R.string.cis_procedures_step_estimated_minutes_format, it)
             }
-            if (item.tracked && !item.definitionChanged) {
-                TextButton(
-                    enabled = !busy,
-                    onClick = { onAction(ProceduresUiAction.OpenSchedule(item.id, step.id)) }
-                ) { Text(if (step.scheduledStartAt == null) "登记提醒" else "改提醒") }
-                if (step.scheduledStartAt != null) {
-                    TextButton(
-                        enabled = !busy,
-                        onClick = { onAction(ProceduresUiAction.UnscheduleStep(item.id, step.id)) }
-                    ) { Text("取消提醒") }
+            val placeText = step.mapTarget?.let {
+                stringResource(R.string.cis_procedures_step_place_format, it.label)
+            }
+            val reminderText = step.scheduledStartAt?.let { instant ->
+                val formatted = INSTANT_DISPLAY.withZone(item.zone).format(instant)
+                val minutes = step.scheduledDurationMinutes
+                if (minutes != null) {
+                    stringResource(R.string.cis_procedures_step_reminder_duration_format, formatted, minutes)
+                } else {
+                    stringResource(R.string.cis_procedures_step_reminder_format, formatted)
+                }
+            }
+            val meta = listOfNotNull(estText, placeText, reminderText).joinToString(" · ")
+            if (meta.isNotEmpty()) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = visual.metaColor
+                )
+            }
+
+            val hasActions = step.mapTarget != null || (item.tracked && !item.definitionChanged)
+            if (hasActions) {
+                ProceduresAdaptiveActions { actionMod ->
+                    if (step.current && item.tracked && !item.definitionChanged) {
+                        CampusPrimaryButton(
+                            label = stringResource(R.string.cis_procedures_action_complete_step),
+                            enabled = !busy,
+                            leadingIcon = Icons.Rounded.Check,
+                            onClick = { onAction(ProceduresUiAction.CompleteCurrentStep(item.id, step.id)) },
+                            modifier = actionMod.testTag("procedure_complete_step_${step.id}")
+                        )
+                    }
+                    if (item.tracked && !item.definitionChanged) {
+                        val scheduleLabel = stringResource(
+                            if (step.scheduledStartAt == null) R.string.cis_procedures_action_schedule
+                            else R.string.cis_procedures_action_reschedule
+                        )
+                        if (step.status == GuideStepStatus.CURRENT) {
+                            CampusOutlinedButton(
+                                label = scheduleLabel,
+                                enabled = !busy,
+                                leadingIcon = Icons.Rounded.NotificationsActive,
+                                onClick = { onAction(ProceduresUiAction.OpenSchedule(item.id, step.id)) },
+                                modifier = actionMod.testTag("procedure_schedule_step_${step.id}")
+                            )
+                        } else {
+                            CampusTonalButton(
+                                label = scheduleLabel,
+                                enabled = !busy,
+                                leadingIcon = Icons.Rounded.NotificationsActive,
+                                onClick = { onAction(ProceduresUiAction.OpenSchedule(item.id, step.id)) },
+                                modifier = actionMod.testTag("procedure_schedule_step_${step.id}")
+                            )
+                        }
+                        if (step.scheduledStartAt != null) {
+                            CampusTextButton(
+                                label = stringResource(R.string.cis_procedures_action_unschedule),
+                                enabled = !busy,
+                                leadingIcon = Icons.Rounded.NotificationsOff,
+                                onClick = { onAction(ProceduresUiAction.UnscheduleStep(item.id, step.id)) },
+                                modifier = actionMod
+                            )
+                        }
+                    }
+                    step.mapTarget?.let { target ->
+                        CampusOutlinedButton(
+                            label = stringResource(R.string.cis_procedures_action_map),
+                            leadingIcon = Icons.Rounded.Map,
+                            onClick = { onAction(ProceduresUiAction.OpenMap(target.placeRef)) },
+                            modifier = actionMod
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+private data class StepVisualTokens(
+    val wellBg: Color,
+    val borderColor: Color,
+    val badgeContainer: Color,
+    val badgeContent: Color,
+    val textColor: Color,
+    val metaColor: Color,
+    val statusLabel: String
+)
 
 @Composable
 private fun ProcedureContactsAndPlaceSection(
     item: ProcedureItemUi,
     onAction: (ProceduresUiAction) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text("办理地点与联系方式", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+        XPeachSectionHeader(title = stringResource(R.string.cis_procedures_section_contacts))
         item.itemMapTarget?.let { target ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(target.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { onAction(ProceduresUiAction.OpenMap(target.placeRef)) }) { Text("打开地图") }
+            XPeachWell(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = XPeachTheme.elevatedWellColor
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                    Text(
+                        text = target.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    ProceduresAdaptiveActions { actionMod ->
+                        CampusOutlinedButton(
+                            label = stringResource(R.string.cis_procedures_action_open_map),
+                            leadingIcon = Icons.Rounded.Map,
+                            onClick = { onAction(ProceduresUiAction.OpenMap(target.placeRef)) },
+                            modifier = actionMod
+                        )
+                    }
+                }
             }
-        } ?: Text("公开来源未给出可映射的办理地点。", style = MaterialTheme.typography.bodySmall)
+        } ?: Text(
+            text = stringResource(R.string.cis_procedures_place_missing),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         if (item.contacts.isEmpty()) {
-            Text("公开来源未列出联系方式。", style = MaterialTheme.typography.bodySmall)
+            Text(
+                text = stringResource(R.string.cis_procedures_contacts_missing),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         } else {
             item.contacts.forEach { contact ->
+                val labelPrefix = contact.label?.let { "$it：" } ?: ""
                 Text(
-                    contactKindLabel(contact.kind) + " · " + (contact.label?.let { it + "：" } ?: "") + contact.value,
-                    style = MaterialTheme.typography.bodySmall
+                    text = "${contactKindLabel(contact.kind)} · $labelPrefix${contact.value}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProcedureSourcesSection(
     item: ProcedureItemUi,
     onAction: (ProceduresUiAction) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text("来源与版本", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+        XPeachSectionHeader(title = stringResource(R.string.cis_procedures_section_sources))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+        ) {
+            ProvenanceBadge(
+                verificationLevel = item.verificationLevel,
+                staleness = Staleness.FRESH,
+                compact = true,
+                detailHint = stringResource(R.string.cis_procedures_verified_date_short, item.verifiedAt)
+            )
+            if (item.freshness == DataPackFreshness.REVIEW_DUE) {
+                ProvenanceBadge(
+                    kind = ProvenanceBadgeKind.STALE,
+                    compact = true,
+                    detailHint = stringResource(R.string.cis_procedures_review_by_short, item.reviewBy)
+                )
+            }
+        }
         Text(
-            "可信级别 " + verificationLabel(item.verificationLevel) +
-                " · 核验 " + item.verifiedAt + " · 复核截止 " + item.reviewBy +
-                " · 新鲜度 " + freshnessLabel(item.freshness) +
-                " · 包版本 " + item.packVersion + " · artifact " + item.artifactSha256Short,
+            text = stringResource(
+                R.string.cis_procedures_sources_meta_format,
+                verificationLabel(item.verificationLevel),
+                item.verifiedAt,
+                item.reviewBy,
+                freshnessLabel(item.freshness),
+                item.packVersion,
+                item.artifactSha256Short
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        item.sources.forEach { source ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onAction(ProceduresUiAction.OpenSource(item.id, source.url)) }
+        Text(
+            text = stringResource(R.string.cis_procedures_sources_d1_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        item.sources.forEachIndexed { index, source ->
+            val sourceA11y = stringResource(R.string.cis_procedures_source_link_a11y, source.title)
+            XPeachWell(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = XPeachTheme.elevatedWellColor
             ) {
-                Text(source.title + "（" + source.retrievedAt + " 获取）", style = MaterialTheme.typography.bodySmall)
-                Text(source.url, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                    Text(
+                        text = stringResource(R.string.cis_procedures_source_retrieved_format, source.title, source.retrievedAt),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        text = source.url,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = XPeachTheme.readablePrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    ProceduresAdaptiveActions { actionMod ->
+                        CampusOutlinedButton(
+                            label = stringResource(R.string.cis_procedures_action_open_official_source),
+                            leadingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = sourceA11y,
+                            onClick = { onAction(ProceduresUiAction.OpenSource(item.id, source.url)) },
+                            modifier = actionMod.testTag("procedure_source_link_$index")
+                        )
+                    }
+                }
             }
         }
     }
@@ -431,19 +762,25 @@ private fun ProcedureFeedbackAndDangerSection(
     busy: Boolean,
     onAction: (ProceduresUiAction) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("反馈与进度管理", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { onAction(ProceduresUiAction.OpenFeedback(item.id)) }) { Text("反馈数据问题") }
+    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+        XPeachSectionHeader(title = stringResource(R.string.cis_procedures_section_feedback))
+        ProceduresAdaptiveActions { actionMod ->
+            CampusOutlinedButton(
+                label = stringResource(R.string.cis_procedures_action_feedback),
+                onClick = { onAction(ProceduresUiAction.OpenFeedback(item.id)) },
+                modifier = actionMod.testTag("procedure_feedback_button_${item.id}")
+            )
             if (item.tracked) {
-                TextButton(
+                CampusTextButton(
+                    label = stringResource(R.string.cis_procedures_action_restart),
                     enabled = !busy,
-                    onClick = { onAction(ProceduresUiAction.RequestRestart(item.id)) }
-                ) { Text("重新开始") }
+                    onClick = { onAction(ProceduresUiAction.RequestRestart(item.id)) },
+                    modifier = actionMod.testTag("procedure_restart_button_${item.id}")
+                )
             }
         }
         Text(
-            "反馈不会自动上传或创建 issue/PR；应用只生成带来源证据的纠错草稿，由你手动走贡献流程。",
+            text = stringResource(R.string.cis_procedures_feedback_disclaimer),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -451,179 +788,33 @@ private fun ProcedureFeedbackAndDangerSection(
 }
 
 @Composable
-internal fun ProcedureScheduleDialog(
-    draft: ProcedureScheduleDraft,
-    onAction: (ProceduresUiAction) -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = { onAction(ProceduresUiAction.CloseSchedule) },
-        title = { Text("登记步骤提醒") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(draft.stepTitle)
-                Text(
-                    "用于预约时间、提交期限或后续查询日期。只有这里显式登记的时间才会进入今天时间流。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = draft.dateTimeInput,
-                    onValueChange = { onAction(ProceduresUiAction.ScheduleDateTimeChanged(it)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("时间（yyyy-MM-dd HH:mm）") },
-                    placeholder = { Text("2026-12-01 14:30") }
-                )
-                OutlinedTextField(
-                    value = draft.durationInput,
-                    onValueChange = { onAction(ProceduresUiAction.ScheduleDurationChanged(it)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("可选时长（分钟）") },
-                    placeholder = { Text("留空使用数据包估计或不确定时间") }
-                )
-                draft.errorMessage?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onAction(ProceduresUiAction.SubmitSchedule) }) { Text("保存提醒") }
-        },
-        dismissButton = {
-            TextButton(onClick = { onAction(ProceduresUiAction.CloseSchedule) }) { Text("取消") }
-        }
-    )
-}
-
-@Composable
-internal fun ProcedureFeedbackDialog(
-    draft: ProcedureFeedbackDraft,
-    onAction: (ProceduresUiAction) -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = { onAction(ProceduresUiAction.CloseFeedback) },
-        title = { Text("反馈数据问题") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(draft.itemTitle)
-                Text(
-                    "选择问题类型并写明观察。生成的草稿包含 artifact 与来源证据；不会自动上传。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ProcedureFeedbackKind.entries.forEach { kind ->
-                        FilterChip(
-                            selected = draft.kind == kind,
-                            onClick = { onAction(ProceduresUiAction.FeedbackKindSelected(kind)) },
-                            label = { Text(kind.label) }
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = draft.note,
-                    onValueChange = { onAction(ProceduresUiAction.FeedbackNoteChanged(it)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("你观察到的问题") },
-                    placeholder = { Text("例如：窗口已搬到新的地点，电话无人接听，来源链接 404") }
-                )
-                draft.generatedText?.let { generated ->
-                    Text("反馈草稿", style = MaterialTheme.typography.titleSmall)
-                    SelectionContainer {
-                        Text(
-                            generated,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .padding(8.dp)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { onAction(ProceduresUiAction.CopyFeedback) }) { Text("复制草稿") }
-                        TextButton(onClick = { onAction(ProceduresUiAction.OpenContributionGuide) }) { Text("打开贡献指南") }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onAction(ProceduresUiAction.GenerateFeedback) }) { Text("生成草稿") }
-        },
-        dismissButton = {
-            TextButton(onClick = { onAction(ProceduresUiAction.CloseFeedback) }) { Text("关闭") }
-        }
-    )
-}
-
-@Composable
-internal fun ProcedureRestartDialog(
-    onAction: (ProceduresUiAction) -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = { onAction(ProceduresUiAction.CancelRestart) },
-        title = { Text("重新开始该事项？") },
-        text = { Text("这会删除已保存的回答、步骤完成、材料勾选/备注与提醒，并创建空进度。该操作需要你的显式确认。") },
-        confirmButton = {
-            TextButton(onClick = { onAction(ProceduresUiAction.ConfirmRestart) }) { Text("确认重新开始") }
-        },
-        dismissButton = {
-            TextButton(onClick = { onAction(ProceduresUiAction.CancelRestart) }) { Text("取消") }
-        }
-    )
-}
-
-@Composable
-private fun ProcedureWarning(title: String, body: String) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.62f))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onErrorContainer)
-        Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+internal fun verificationLabel(level: VerificationLevel): String = stringResource(
+    when (level) {
+        VerificationLevel.UNVERIFIED -> R.string.cis_procedures_verification_unverified
+        VerificationLevel.SOURCE_CONFIRMED -> R.string.cis_procedures_verification_source_confirmed
+        VerificationLevel.MOCK_TESTED -> R.string.cis_procedures_verification_mock_tested
+        VerificationLevel.DEVICE_TESTED -> R.string.cis_procedures_verification_device_tested
+        VerificationLevel.SCHOOL_VERIFIED -> R.string.cis_procedures_verification_school_verified
+        VerificationLevel.DISTRIBUTION_READY -> R.string.cis_procedures_verification_distribution_ready
     }
-}
+)
 
 @Composable
-internal fun ProcedurePill(text: String, container: androidx.compose.ui.graphics.Color) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(container)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
-    )
-}
+internal fun freshnessLabel(freshness: DataPackFreshness): String = stringResource(
+    when (freshness) {
+        DataPackFreshness.CURRENT -> R.string.cis_procedures_freshness_current
+        DataPackFreshness.REVIEW_DUE -> R.string.cis_procedures_freshness_review_due
+    }
+)
 
-internal fun verificationLabel(level: VerificationLevel): String = when (level) {
-    VerificationLevel.UNVERIFIED -> "未核验"
-    VerificationLevel.SOURCE_CONFIRMED -> "来源已确认"
-    VerificationLevel.MOCK_TESTED -> "模拟验证"
-    VerificationLevel.DEVICE_TESTED -> "真机验证"
-    VerificationLevel.SCHOOL_VERIFIED -> "学校验证"
-    VerificationLevel.DISTRIBUTION_READY -> "可分发"
-}
-
-internal fun freshnessLabel(freshness: DataPackFreshness): String = when (freshness) {
-    DataPackFreshness.CURRENT -> "复核期内"
-    DataPackFreshness.REVIEW_DUE -> "待重新核验"
-}
-
-private fun contactKindLabel(kind: DataPackContactKind): String = when (kind) {
-    DataPackContactKind.OFFICE -> "办公室"
-    DataPackContactKind.PHONE -> "电话"
-    DataPackContactKind.EMAIL -> "邮箱"
-    DataPackContactKind.WEBSITE -> "网站"
-}
+@Composable
+private fun contactKindLabel(kind: DataPackContactKind): String = stringResource(
+    when (kind) {
+        DataPackContactKind.OFFICE -> R.string.cis_procedures_contact_office
+        DataPackContactKind.PHONE -> R.string.cis_procedures_contact_phone
+        DataPackContactKind.EMAIL -> R.string.cis_procedures_contact_email
+        DataPackContactKind.WEBSITE -> R.string.cis_procedures_contact_website
+    }
+)
 
 private val INSTANT_DISPLAY: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
