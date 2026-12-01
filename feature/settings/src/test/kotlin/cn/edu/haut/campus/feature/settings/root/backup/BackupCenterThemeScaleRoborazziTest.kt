@@ -5,6 +5,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -64,13 +65,18 @@ class BackupCenterThemeScaleRoborazziTest {
         darkTheme: Boolean,
         fontScale: Float,
     ) {
-        captureRoboImage {
-            BackupCenterStageNPreviewHarness(
-                state = state,
-                darkTheme = darkTheme,
-                fontScale = fontScale,
-                reduceMotion = true,
-            )
+        RuntimeEnvironment.setFontScale(fontScale)
+        try {
+            captureRoboImage {
+                BackupCenterStageNPreviewHarness(
+                    state = state,
+                    darkTheme = darkTheme,
+                    fontScale = fontScale,
+                    reduceMotion = true,
+                )
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
         }
     }
 }

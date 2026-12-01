@@ -200,12 +200,15 @@ private fun E2eeSyncPanel(
         )
 
         if (isUnsupported) {
+            val unsupportedTitle = stringResource(R.string.settings_backup_sync_unsupported_title)
+            val unsupportedDescription = sync.lastErrorMessage
+                ?.takeIf { it.isNotBlank() && it != unsupportedTitle }
+                ?: stringResource(R.string.settings_backup_sync_unsupported_desc)
             Box(modifier = Modifier.fillMaxWidth().testTag("sync-matrix-banner")) {
                 CampusStateView(
                     state = CampusViewState.Unsupported(
-                        title = stringResource(R.string.settings_backup_sync_unsupported_title),
-                        description = sync.lastErrorMessage?.takeIf { it.isNotBlank() }
-                            ?: stringResource(R.string.settings_backup_sync_unsupported_desc),
+                        title = unsupportedTitle,
+                        description = unsupportedDescription,
                         capabilityState = CapabilityState.UNSUPPORTED,
                     ),
                     compact = true,
@@ -419,11 +422,16 @@ private fun SyncMatrixStatusView(
             description = stringResource(R.string.settings_backup_sync_matrix_offline_desc),
             hasCachedContent = true,
         )
-        SettingsUiMatrix.Status.UNSUPPORTED -> CampusViewState.Unsupported(
-            title = stringResource(R.string.settings_backup_sync_unsupported_title),
-            description = lastErrorMessage ?: stringResource(R.string.settings_backup_sync_unsupported_desc),
-            capabilityState = CapabilityState.UNSUPPORTED,
-        )
+        SettingsUiMatrix.Status.UNSUPPORTED -> {
+            val unsupportedTitle = stringResource(R.string.settings_backup_sync_unsupported_title)
+            CampusViewState.Unsupported(
+                title = unsupportedTitle,
+                description = lastErrorMessage
+                    ?.takeIf { it.isNotBlank() && it != unsupportedTitle }
+                    ?: stringResource(R.string.settings_backup_sync_unsupported_desc),
+                capabilityState = CapabilityState.UNSUPPORTED,
+            )
+        }
     }
     if (viewState is CampusViewState.Content) return
     Box(modifier = Modifier.fillMaxWidth().testTag("sync-matrix-banner")) {
