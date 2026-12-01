@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Wrapper for tools/ui-token-check/check.mjs (N-13a).
+set -euo pipefail
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
+
+exec node "$script_dir/check.mjs" --root "$repo_root" "$@"
