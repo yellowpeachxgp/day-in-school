@@ -353,7 +353,8 @@ internal fun BuildingIndoorMapContent(
             }
         }
 
-        if (isFullBodyState && stateOverride != null) {
+        val fullBodyState = stateOverride?.takeIf { isFullBodyState }
+        if (fullBodyState != null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -365,7 +366,7 @@ internal fun BuildingIndoorMapContent(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                CampusStateView(state = stateOverride)
+                CampusStateView(state = fullBodyState)
             }
         }
 

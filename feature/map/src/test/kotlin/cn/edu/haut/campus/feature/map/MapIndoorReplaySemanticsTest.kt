@@ -146,7 +146,7 @@ class MapIndoorReplaySemanticsTest {
             .assertIsDisplayed()
             .fetchSemanticsNode()
         val badgeDesc = badgeNode.config[SemanticsProperties.ContentDescription].joinToString(" ")
-        assertTrue("ProvenanceBadge a11y must describe unverified data", badgeDesc.contains("未核验"))
+        assertTrue("ProvenanceBadge a11y must describe unverified data, actual=$badgeDesc", badgeDesc.contains("未经核验"))
 
         // 标题与未核验徽章不重叠（100% & 200%）
         assertNonOverlapping("pilot_indoor_section_title", "pilot_indoor_provenance_badge")

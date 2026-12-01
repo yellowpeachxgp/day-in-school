@@ -288,12 +288,14 @@ private fun PilotRouteStepRow(
         IndoorRouteStepKind.ELEVATOR -> stringResource(R.string.cis_indoor_pilot_step_kind_elevator)
         IndoorRouteStepKind.ARRIVAL -> stringResource(R.string.cis_indoor_pilot_step_kind_arrival)
     }
+    val unverifiedDisplayLabel = stringResource(cn.edu.haut.campus.core.designsystem.R.string.cis_ds_provenance_unverified_label)
+    val localizedDetail = step.detail.replace("UNVERIFIED", unverifiedDisplayLabel)
     val stepA11y = stringResource(
         R.string.cis_indoor_pilot_a11y_step,
         index,
         kindSpoken,
         step.title,
-        step.detail
+        localizedDetail
     )
     val badgeBg = when (step.kind) {
         IndoorRouteStepKind.STAIRS,
@@ -348,7 +350,7 @@ private fun PilotRouteStepRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = step.detail,
+                text = localizedDetail,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3,
