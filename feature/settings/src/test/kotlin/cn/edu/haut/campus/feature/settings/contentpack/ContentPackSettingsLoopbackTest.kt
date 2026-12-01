@@ -231,7 +231,6 @@ class ContentPackSettingsLoopbackTest {
         override fun createSocket(host: String, port: Int, local: InetAddress, localPort: Int): Socket = rejectDirect()
         override fun createSocket(host: InetAddress, port: Int): Socket = rejectDirect()
         override fun createSocket(host: InetAddress, port: Int, local: InetAddress, localPort: Int): Socket = rejectDirect()
-        override fun createSocket(socket: Socket, consumed: InputStream, autoClose: Boolean): Socket = rejectDirect()
     }
 
     private fun assertDirectTlsIsRejected() {
