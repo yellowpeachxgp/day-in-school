@@ -33,7 +33,7 @@ tools/devbox/cis-c19 main c8021ebf76c599f00a8b5c08edb32cbe5f4bacb1 14c3b233f7605
 
 当前 Android 与 Cloud 主线在回环合成 HTTPS 下执行 `ContentPackSettingsLoopbackTest#installsWithThePackagedPublisherAndRejectsAnotherValidCloudPublisher`，实跑 1/1、零跳过。正常设置入口用打包信任的发布者完成安装，本地仅保留该版本。正确与错误主机名的 TLS 原退出分别为 0 和 1。直连和错目的 CONNECT 被拒绝。共有 10 条 HTTP 200，可信包下载 1 次，不信任发布者在元数据核验时被拒绝，下载 0 次。[本轮 JUnit](campus://artifacts/cis-slot10-stage-29-c8021eb-14c3b23/android/raw/feature/settings/build/test-results/testDebugUnitTest/TEST-cn.edu.haut.campus.feature.settings.contentpack.ContentPackSettingsLoopbackTest.xml) · [TLS 与代理断言](campus://artifacts/cis-c19-c8021ebf76c5-14c3b233f760-android-full.p6lz0es5/fixture-scope.json) · [回环事件原件](campus://artifacts/cis-c19-c8021ebf76c5-14c3b233f760-android-full.p6lz0es5/http-events.txt)。
 
-本轮入口及供应端脚本摘要逐一对齐 #233 作者和独立验证的 `undefined`、列车预合成的 `undefined`。三份旧原件各自有原退出 0、TLS 0/1 和 10 条事件，供对照。[#233 作者全量](campus://artifacts/cis-c19-d0182b64ae10-993c92c4088a-android-full.y4unfa2z/) · [#233 独立](campus://artifacts/cis-c19-d0182b64ae10-993c92c4088a-android.e9w6epqy/) · [列车 043 预合成](campus://artifacts/cis-c19-0368e37c02b2-14c3b233f760-android-full.6u45qndw/)。
+本轮入口及供应端脚本摘要逐一对齐 #233 作者和独立验证的 `d0182b64ae1060de0d563b6ef21cb9cd2ae112c2`、列车预合成的 `0368e37c02b22e2f7ba7dd5fdc703ced5fffcf15`。三份旧原件各自有原退出 0、TLS 0/1 和 10 条事件，供对照。[#233 作者全量](campus://artifacts/cis-c19-d0182b64ae10-993c92c4088a-android-full.y4unfa2z/) · [#233 独立](campus://artifacts/cis-c19-d0182b64ae10-993c92c4088a-android.e9w6epqy/) · [列车 043 预合成](campus://artifacts/cis-c19-0368e37c02b2-14c3b233f760-android-full.6u45qndw/)。
 
 ## Cloud 同 SHA 复用
 
