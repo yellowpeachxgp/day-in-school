@@ -264,9 +264,11 @@
     <string name="settings_sec_contentpack_retired_flag">已下架</string>
     <string name="settings_sec_contentpack_untrusted_flag">发行者公钥不可用</string>
     <string name="settings_sec_contentpack_unverified_exact">内容未核验</string>
+    <string name="settings_sec_contentpack_source_confirmed">来源线索已确认</string>
     <string name="settings_sec_contentpack_mock_tested">仅模拟演练核验</string>
     <string name="settings_sec_contentpack_device_tested">已通过设备实测</string>
     <string name="settings_sec_contentpack_school_verified">已通过校方来源核验</string>
+    <string name="settings_sec_contentpack_distribution_ready">已通过分发核验</string>
     <string name="settings_sec_contentpack_loading_title">正在加载内容包目录</string>
     <string name="settings_sec_contentpack_loading_desc">正在核对本机已安装数据包与云端可信目录</string>
     <string name="settings_sec_contentpack_unsupported_desc">当前云端尚未开启内容包目录接口，本地已保存功能与课表不受影响。</string>

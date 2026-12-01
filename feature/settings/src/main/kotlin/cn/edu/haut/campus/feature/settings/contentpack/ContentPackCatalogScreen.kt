@@ -683,7 +683,9 @@ private fun CatalogEntryCard(
 @Composable
 private fun verificationDetailLabel(level: VerificationLevel): String = when (level) {
     VerificationLevel.UNVERIFIED -> stringResource(R.string.settings_sec_contentpack_unverified_exact)
+    VerificationLevel.SOURCE_CONFIRMED -> stringResource(R.string.settings_sec_contentpack_source_confirmed)
     VerificationLevel.MOCK_TESTED -> stringResource(R.string.settings_sec_contentpack_mock_tested)
     VerificationLevel.DEVICE_TESTED -> stringResource(R.string.settings_sec_contentpack_device_tested)
     VerificationLevel.SCHOOL_VERIFIED -> stringResource(R.string.settings_sec_contentpack_school_verified)
+    VerificationLevel.DISTRIBUTION_READY -> stringResource(R.string.settings_sec_contentpack_distribution_ready)
 }
