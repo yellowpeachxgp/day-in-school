@@ -120,8 +120,7 @@ private fun SyncHistoryAuditRow(audit: ImportAudit) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Text(
                     text = stringResource(
@@ -131,13 +130,16 @@ private fun SyncHistoryAuditRow(audit: ImportAudit) {
                     ),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.align(Alignment.CenterVertically)
                 )
                 ProvenanceBadge(
                     kind = provenanceKind,
                     compact = true,
                     detailHint = sourceDetail,
-                    modifier = Modifier.testTag("sync_history_badge_${audit.id}")
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .testTag("sync_history_badge_${audit.id}")
                 )
             }
             Text(

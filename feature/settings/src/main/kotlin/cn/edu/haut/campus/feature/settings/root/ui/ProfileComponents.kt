@@ -100,11 +100,14 @@ internal fun StudentDigitalIdHeader(
             ) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                    itemVerticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                 ) {
                     StudentAvatarBadge(initial = displayName.take(1))
-                    XPeachStatusDotText(text = statusText, dotColor = statusColor)
+                    XPeachStatusDotText(
+                        text = statusText,
+                        dotColor = statusColor,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
                 }
                 StudentIdentityTextBlock(
                     displayName = displayName,
@@ -187,8 +190,7 @@ internal fun StudentDigitalIdHeader(
                     .fillMaxWidth()
                     .testTag("settings_home_profile_actions_row"),
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
             ) {
                 CampusOutlinedButton(
                     label = stringResource(R.string.settings_home_school_switch_fmt, schoolLabel),
@@ -247,8 +249,7 @@ private fun StudentIdentityTextBlock(
     ) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs),
-            itemVerticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
         ) {
             Text(
                 text = displayName,
@@ -257,12 +258,15 @@ private fun StudentIdentityTextBlock(
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() }
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .semantics { heading() }
             )
             if (!statusText.isNullOrBlank()) {
                 XPeachStatusDotText(
                     text = statusText,
-                    dotColor = statusColor
+                    dotColor = statusColor,
+                    modifier = Modifier.align(Alignment.CenterVertically)
                 )
             }
         }
@@ -300,20 +304,22 @@ internal fun ProfileDisclaimerSection() {
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-            itemVerticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
         ) {
             Text(
                 text = stringResource(R.string.settings_home_disclaimer_title),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() }
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .semantics { heading() }
             )
             XPeachStatusBadge(
                 text = stringResource(R.string.settings_home_disclaimer_badge),
                 containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterVertically)
             )
         }
 

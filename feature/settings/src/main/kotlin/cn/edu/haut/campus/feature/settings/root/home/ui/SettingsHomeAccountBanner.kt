@@ -120,22 +120,25 @@ internal fun SettingsHomeAccountBanner(
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-            itemVerticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
         ) {
             Text(
                 text = stringResource(R.string.settings_home_academic_overview_title),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() }
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .semantics { heading() }
             )
             if (gpaProvenanceKind != null) {
                 ProvenanceBadge(
                     kind = gpaProvenanceKind,
                     compact = true,
                     detailHint = gpaProvenanceDetail,
-                    modifier = Modifier.testTag("settings_home_gpa_provenance_badge")
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .testTag("settings_home_gpa_provenance_badge")
                 )
             }
         }
@@ -166,13 +169,13 @@ internal fun SettingsHomeAccountBanner(
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                            itemVerticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                         ) {
                             Text(
                                 text = metric.label,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.CenterVertically)
                             )
                             Text(
                                 text = metric.value,
@@ -182,7 +185,8 @@ internal fun SettingsHomeAccountBanner(
                                     XPeachTheme.readablePrimary
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
-                                }
+                                },
+                                modifier = Modifier.align(Alignment.CenterVertically)
                             )
                         }
                     }
@@ -257,19 +261,20 @@ internal fun SettingsHomeAccountBanner(
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-            itemVerticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
         ) {
             Text(
                 text = termWeekText + examCountdownSuffix,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.CenterVertically)
             )
             XPeachStatusDotText(
                 text = stringResource(R.string.settings_home_term_progress_fmt, progressPercent),
-                dotColor = XPeachTheme.readablePrimary
+                dotColor = XPeachTheme.readablePrimary,
+                modifier = Modifier.align(Alignment.CenterVertically)
             )
         }
 

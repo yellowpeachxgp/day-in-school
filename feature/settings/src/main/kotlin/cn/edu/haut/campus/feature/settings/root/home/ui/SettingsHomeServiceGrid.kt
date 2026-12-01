@@ -234,8 +234,7 @@ private fun SettingsHomeQuickTileCard(
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                    itemVerticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                 ) {
                     when {
                         !tile.badgeText.isNullOrBlank() -> {
@@ -348,8 +347,7 @@ private fun SettingsHomeEntryRow(
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 EntryTrailingContent(entry = entry)
             }
