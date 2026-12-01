@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 室内平面图与试点室内导航文案（N-11 独占） -->
+    <string name="cis_indoor_action_back_outdoor">室外地图</string>
+    <string name="cis_indoor_a11y_back_outdoor">返回室外校园地图</string>
+    <string name="cis_indoor_floor_room_count">本层共 %1$d 处房间与设施</string>
+    <string name="cis_indoor_floor_plan_fallback">室内平面图</string>
+    <string name="cis_indoor_search_placeholder">搜索房间号（如 201、305）</string>
+    <string name="cis_indoor_action_clear_search">清空搜索词</string>
+    <string name="cis_indoor_loading_floor">正在加载 %1$dF 平面图…</string>
+    <string name="cis_indoor_loading_floor_desc">正在读取本层房间轮廓与楼梯位置。</string>
+
+    <string name="cis_indoor_legend_all">全部房间</string>
+    <string name="cis_indoor_legend_classroom">教室</string>
+    <string name="cis_indoor_legend_lab">实验室</string>
+    <string name="cis_indoor_legend_stairs_elevator">电梯/楼梯</string>
+    <string name="cis_indoor_legend_restroom">卫生间</string>
+    <string name="cis_indoor_legend_office">办公/教研</string>
+    <string name="cis_indoor_a11y_legend_filter">筛选房间类型：%1$s</string>
+
+    <string name="cis_indoor_a11y_floor_tower">楼层切换列表</string>
+    <string name="cis_indoor_a11y_select_floor">切换到 %1$s 楼层</string>
+    <string name="cis_indoor_a11y_zoom_in">放大室内平面图</string>
+    <string name="cis_indoor_a11y_zoom_out">缩小室内平面图</string>
+    <string name="cis_indoor_a11y_reset_view">复位居中显示室内平面图</string>
+
+    <string name="cis_indoor_room_meta_distance"> · 距楼梯/电梯约 %1$dm</string>
+    <string name="cis_indoor_action_go_here">去这里</string>
+    <string name="cis_indoor_a11y_go_here">将 %1$s 设为室外步行路线终点</string>
+    <string name="cis_indoor_empty_selection_hint">点击平面图房间或下方房号查看位置</string>
+    <string name="cis_indoor_action_back_map">返回地图</string>
+    <string name="cis_indoor_floor_rooms_prefix">%1$dF 房间：</string>
+    <string name="cis_indoor_floor_rooms_empty">当前楼层无匹配房间</string>
+    <string name="cis_indoor_default_outdoor_start">当前位置（室外）</string>
+    <string name="cis_indoor_scale_bar_label">%1$d米 · 上北下南</string>
+
+    <string name="cis_indoor_a11y_canvas_base">%1$s %2$s 室内平面图，共 %3$d 处房间与设施</string>
+    <string name="cis_indoor_a11y_canvas_selected">，当前选中 %1$s（%2$s）</string>
+    <string name="cis_indoor_a11y_canvas_stair_guide">，已绘制从最近楼梯或电梯口前往该房间的引导路径</string>
+    <string name="cis_indoor_a11y_canvas_state">缩放 %1$s 倍，房间筛选：%2$s</string>
+    <string name="cis_indoor_a11y_filter_all">全部</string>
+
+    <!-- 试点室内路网区块（W6-03 / D1 未核验标示） -->
+    <string name="cis_indoor_pilot_title">室内路网试点</string>
+    <string name="cis_indoor_pilot_unverified_detail">来源公开 GIS 平面图派生拓扑，尚未现场逐廊核验</string>
+    <string name="cis_indoor_pilot_loading_title">正在加载 5号楼室内路网…</string>
+    <string name="cis_indoor_pilot_loading_desc">正在校验数据包签名与拓扑结构。</string>
+    <string name="cis_indoor_pilot_error_title">室内路网数据包暂不可用</string>
+    <string name="cis_indoor_pilot_disclaimer">来源：河南工业大学官方 GIS 公开平面图；走廊连接与跨楼层成本为派生拓扑，未现场核验。</string>
+    <string name="cis_indoor_pilot_start_outdoor">室外定位</string>
+    <string name="cis_indoor_pilot_action_set_start">设为起点</string>
+    <string name="cis_indoor_pilot_a11y_set_start">将当前选中房间设为室内路线起点</string>
+    <string name="cis_indoor_pilot_unmapped_title">该房间暂未映射到试点路网</string>
+    <string name="cis_indoor_pilot_unmapped_desc">当前房间缺少可靠坐标匹配，不会跨楼或跨坐标猜测路线。</string>
+    <string name="cis_indoor_pilot_route_summary">%1$s · 约 %2$dm / %3$d 分钟</string>
+    <string name="cis_indoor_pilot_route_floor_switches"> · 跨楼层 %1$d 次</string>
+    <string name="cis_indoor_pilot_route_entrance"> · 入口：%1$s</string>
+    <string name="cis_indoor_pilot_step_badge_outdoor">外</string>
+    <string name="cis_indoor_pilot_step_badge_walk">走</string>
+    <string name="cis_indoor_pilot_step_badge_stairs">梯</string>
+    <string name="cis_indoor_pilot_step_badge_elevator">电</string>
+    <string name="cis_indoor_pilot_step_badge_arrival">到</string>
+    <string name="cis_indoor_pilot_step_kind_outdoor">室外接近</string>
+    <string name="cis_indoor_pilot_step_kind_walk">走廊步行</string>
+    <string name="cis_indoor_pilot_step_kind_stairs">楼梯换层</string>
+    <string name="cis_indoor_pilot_step_kind_elevator">电梯换层</string>
+    <string name="cis_indoor_pilot_step_kind_arrival">到达目标</string>
+    <string name="cis_indoor_pilot_a11y_step">第 %1$d 步，%2$s，%3$s，%4$s</string>
+    <string name="cis_indoor_pilot_more_steps_expand">展开其余 %1$d 步（可切换右侧楼层对照）</string>
+    <string name="cis_indoor_pilot_more_steps_collapse">收起额外步骤</string>
+    <string name="cis_indoor_pilot_no_route_title">未找到连通室内路线</string>
+    <string name="cis_indoor_pilot_no_route_desc">当前起点与目标之间无连通路径；派生拓扑可能不完整，已按安全原则停止规划。</string>
+
+    <!-- 一日回放页面文案（N-11 独占） -->
+    <string name="cis_replay_title">一日回放</string>
+    <string name="cis_replay_subtitle">%1$s · 2.5D 底图时间流</string>
+    <string name="cis_replay_action_back">返回</string>
+    <string name="cis_replay_a11y_back">返回校园地图</string>
+    <string name="cis_replay_loading_title">正在读取当日时间流…</string>
+    <string name="cis_replay_loading_desc">正在整理课程、考场与日程地点并估算校园步行路径。</string>
+
+    <string name="cis_replay_action_prev_stop">上一站</string>
+    <string name="cis_replay_action_next_stop">下一站</string>
+    <string name="cis_replay_action_play">播放</string>
+    <string name="cis_replay_action_pause">暂停</string>
+    <string name="cis_replay_a11y_play_state_playing">正在回放</string>
+    <string name="cis_replay_a11y_play_state_paused">已暂停</string>
+    <string name="cis_replay_speed_label">×%1$d</string>
+    <string name="cis_replay_a11y_speed">回放倍速：每秒推进 %1$d 分钟，点按切换倍速</string>
+    <string name="cis_replay_a11y_slider">回放时间轴，当前时刻 %1$s，范围 %2$s 至 %3$s</string>
+    <string name="cis_replay_a11y_map_canvas">一日回放校园路线底图，日期 %1$s，共 %2$d 个日程停靠点，%3$s</string>
+    <string name="cis_replay_a11y_map_state_single">单日路线模式，当前游标 %1$s</string>
+    <string name="cis_replay_a11y_map_state_compare">两套课表对比模式，对比日期 %1$s，当前游标 %2$s</string>
+
+    <string name="cis_replay_section_date_title">回放日期与课表对比</string>
+    <string name="cis_replay_date_primary_label">回放日期</string>
+    <string name="cis_replay_date_alternate_label">对比日期</string>
+    <string name="cis_replay_compare_label">课表对比</string>
+    <string name="cis_replay_compare_on">已开启</string>
+    <string name="cis_replay_compare_off">已关闭</string>
+    <string name="cis_replay_a11y_prev_primary_day">回放日期切换到前一天</string>
+    <string name="cis_replay_a11y_next_primary_day">回放日期切换到后一天</string>
+    <string name="cis_replay_a11y_prev_alternate_day">对比日期切换到前一天</string>
+    <string name="cis_replay_a11y_next_alternate_day">对比日期切换到后一天</string>
+
+    <string name="cis_replay_stats_title">通勤统计</string>
+    <string name="cis_replay_stats_provenance_detail">基于校园参考路网估算步行距离与时长，不含跨校区交通</string>
+    <string name="cis_replay_stats_col_metric">指标</string>
+    <string name="cis_replay_stats_col_primary">当前</string>
+    <string name="cis_replay_stats_col_alternate">对比</string>
+    <string name="cis_replay_stats_col_delta">差异</string>
+    <string name="cis_replay_stats_walk_distance">步行距离</string>
+    <string name="cis_replay_stats_walk_time">通勤时间</string>
+    <string name="cis_replay_stats_crossings">跨楼次数</string>
+    <string name="cis_replay_stats_minutes_value">%1$d 分钟</string>
+    <string name="cis_replay_stats_crossings_value">%1$d 次</string>
+    <string name="cis_replay_stats_caveat_cross_campus">含 %1$d 段跨校区衔接（不计入步行估计）</string>
+    <string name="cis_replay_stats_caveat_unresolved_legs">%1$d 段通勤地点未解析</string>
+    <string name="cis_replay_stats_caveat_unresolved_stops">%1$d 个事件地点未解析</string>
+    <string name="cis_replay_stats_compare_hint">开启「课表对比」后可对比两套课表的步行距离、跨楼次数与通勤时间差异。</string>
+
+    <string name="cis_replay_stops_title">当日时间流</string>
+    <string name="cis_replay_stops_empty_title">这一天暂无可回放事件</string>
+    <string name="cis_replay_stops_empty_desc">当天没有课程、考试或个人日程，可切换前一天或后一天查看其他日期的校园动线。</string>
+    <string name="cis_replay_place_unresolved">地点未解析</string>
+    <string name="cis_replay_place_unresolved_with_room">地点未解析 · %1$s</string>
+    <string name="cis_replay_leg_walk">步行约 %1$d 分钟 · %2$s</string>
+    <string name="cis_replay_leg_same_building">同楼换乘，无需跨楼步行</string>
+    <string name="cis_replay_leg_cross_campus">跨校区衔接（步行不可达，未计入估计）</string>
+    <string name="cis_replay_leg_unresolved">地点未解析，无法估计通勤</string>
+    <string name="cis_replay_a11y_stop_item">第 %1$d 站，%2$s，%3$s，%4$s，%5$s</string>
+
+    <!-- TimelineKind 中文展示映射（禁止裸英文枚举名） -->
+    <string name="cis_replay_kind_course">课程</string>
+    <string name="cis_replay_kind_exam">考试</string>
+    <string name="cis_replay_kind_practice">实践</string>
+    <string name="cis_replay_kind_personal">日程</string>
+    <string name="cis_replay_kind_task_due">截止</string>
+    <string name="cis_replay_kind_group_meeting">协作</string>
+    <string name="cis_replay_kind_review_block">复习</string>
+    <string name="cis_replay_kind_focus">专注</string>
+    <string name="cis_replay_kind_reservation">预约</string>
+    <string name="cis_replay_kind_procedure_step">办事</string>
+    <string name="cis_replay_kind_opportunity_milestone">机会</string>
+    <string name="cis_replay_kind_dorm_duty">值日</string>
+</resources>

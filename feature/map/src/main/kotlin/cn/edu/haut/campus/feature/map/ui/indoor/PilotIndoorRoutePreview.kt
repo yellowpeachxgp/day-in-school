@@ -1,16 +1,15 @@
 package cn.edu.haut.campus.feature.map.ui.indoor
 
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.campusgraph.IndoorGraphEdge
 import cn.edu.haut.campus.core.campusgraph.IndoorGraphLevel
 import cn.edu.haut.campus.core.campusgraph.IndoorGraphNode
 import cn.edu.haut.campus.core.campusgraph.IndoorRouteGraph
-import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DataPackSource
 import cn.edu.haut.campus.core.packages.datapack.IndoorGraphNodeKind
@@ -112,22 +111,26 @@ internal object PilotIndoorRoutePreviewFixtures {
 @Composable
 private fun PilotRoutePreviewScenario(
     load: PilotIndoorGraphLoad,
-    route: PilotRoutePresentation?
+    route: PilotRoutePresentation?,
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f
 ) {
-    HautCampusTheme {
-        Surface {
-            PilotIndoorRouteSection(
-                load = load,
-                selectedRoom = null,
-                targetNode = PilotIndoorRoutePreviewFixtures.targetRoom,
-                manualStartNode = route?.let { PilotIndoorRoutePreviewFixtures.graph.node("node/entrance/south") },
-                route = route,
-                onUseOutdoorStart = {},
-                onUseEntranceStart = {},
-                onSetSelectedRoomAsStart = {},
-                modifier = Modifier.padding(12.dp)
-            )
-        }
+    CampusPreviewHarness(
+        darkTheme = darkTheme,
+        fontScale = fontScale,
+        reduceMotion = true
+    ) {
+        PilotIndoorRouteSection(
+            load = load,
+            selectedRoom = null,
+            targetNode = PilotIndoorRoutePreviewFixtures.targetRoom,
+            manualStartNode = route?.let { PilotIndoorRoutePreviewFixtures.graph.node("node/entrance/south") },
+            route = route,
+            onUseOutdoorStart = {},
+            onUseEntranceStart = {},
+            onSetSelectedRoomAsStart = {},
+            modifier = Modifier.padding(SpacingTokens.Lg)
+        )
     }
 }
 
@@ -153,4 +156,24 @@ internal fun PilotIndoorRouteReadyPreview() {
 @Composable
 internal fun PilotIndoorRouteNoRoutePreview() {
     PilotRoutePreviewScenario(PilotIndoorRoutePreviewFixtures.ready, null)
+}
+
+@Preview(name = "pilot-indoor-ready-dark", widthDp = 412, showBackground = true)
+@Composable
+internal fun PilotIndoorRouteReadyDarkPreview() {
+    PilotRoutePreviewScenario(
+        load = PilotIndoorRoutePreviewFixtures.ready,
+        route = PilotIndoorRoutePreviewFixtures.route,
+        darkTheme = true
+    )
+}
+
+@Preview(name = "pilot-indoor-ready-font200", widthDp = 412, showBackground = true)
+@Composable
+internal fun PilotIndoorRouteReadyFont200Preview() {
+    PilotRoutePreviewScenario(
+        load = PilotIndoorRoutePreviewFixtures.ready,
+        route = PilotIndoorRoutePreviewFixtures.route,
+        fontScale = 2f
+    )
 }
