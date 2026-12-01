@@ -153,11 +153,11 @@ object LibrarySeatPreviewFixtures {
     val previewActions: LibrarySeatUiAction = object : LibrarySeatUiAction {
         private val authState = LibrarySeatSessionState.Authenticated(
             LibrarySeatSessionSnapshot(
-                cookieHeader = "",
-                csrfToken = null,
-                accessToken = null,
+                rawToken = "",
+                casTgcCookie = null,
+                casJsessionId = null,
                 userInfo = LibrarySeatUserInfo(sampleOwner.studentNo, "示例读者", "", "", ""),
-                refreshedAtEpochMillis = 1_773_811_200_000L,
+                updatedAtEpochMs = 1_773_811_200_000L,
                 refreshSource = LibrarySeatRefreshSource.BACKGROUND_PASSWORD_LOGIN,
                 owner = sampleOwner
             )
@@ -178,8 +178,8 @@ object LibrarySeatPreviewFixtures {
                             seatName = "A08",
                             regionName = "莲花街馆 · 三层西阅览室",
                             buildingLayerRegionId = 101L,
-                            startTime = "2026-03-17 08:30",
-                            endTime = "2026-03-17 11:30",
+                            startDate = "2026-03-17 08:30",
+                            endDate = "2026-03-17 11:30",
                             status = LibrarySeatBookingStatus.SIGNED_OUT
                         )
                     ),
@@ -227,7 +227,7 @@ object LibrarySeatPreviewFixtures {
         override suspend fun executeCloudBookingPlanNow(planId: String, nowEpochMillis: Long): Result<LibraryBookingPlanEntity> =
             Result.success(samplePlan)
         override suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity = samplePlan
-        override suspend fun cancelActiveLibrarySeatBooking(planId: String?, bookingId: Long?): Result<String> =
+        override suspend fun cancelActiveLibrarySeatBooking(planId: String?, bookingId: String?): Result<String> =
             Result.success("已取消")
         override suspend fun rescheduleActiveLocalBookingPlans() = Unit
         override suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> =

@@ -56,6 +56,7 @@ import cn.edu.haut.campus.core.database.LibrarySeatAlarmSubsystem
 import cn.edu.haut.campus.core.database.decodeOnlineDevicesJson
 import cn.edu.haut.campus.core.designsystem.CampusMetricChart
 import cn.edu.haut.campus.core.designsystem.CampusMetricPoint
+import cn.edu.haut.campus.core.designsystem.XPeachSwitch
 import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
 import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
 import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
@@ -68,7 +69,6 @@ import cn.edu.haut.campus.core.designsystem.components.XPeachInsetDivider
 import cn.edu.haut.campus.core.designsystem.components.XPeachSegmentedTabs
 import cn.edu.haut.campus.core.designsystem.components.XPeachStatusBadge
 import cn.edu.haut.campus.core.designsystem.components.XPeachStatusDotText
-import cn.edu.haut.campus.core.designsystem.components.XPeachSwitch
 import cn.edu.haut.campus.core.designsystem.components.XPeachTopBar
 import cn.edu.haut.campus.core.designsystem.components.XPeachWell
 import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
