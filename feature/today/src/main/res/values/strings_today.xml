@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cis_today_title">今天</string>
+    <string name="cis_today_section_courses_today">今日课程</string>
+    <string name="cis_today_section_courses_selected">当日课程</string>
+    <string name="cis_today_section_common_features">常用功能</string>
+    <string name="cis_today_action_back_today">回今天</string>
+    <string name="cis_today_action_sync_academic">同步教务</string>
+    <string name="cis_today_action_settings">设置</string>
+    <string name="cis_today_action_edit_cards">编辑</string>
+
+    <string name="cis_today_week_prev">上一周</string>
+    <string name="cis_today_week_next">下一周</string>
+    <string name="cis_today_day_a11y_today">今天</string>
+    <string name="cis_today_day_a11y_has_class">有课</string>
+    <string name="cis_today_day_a11y_no_class">无课</string>
+    <string name="cis_today_day_a11y_format">%1$d月%2$d日 %3$s，%4$s</string>
+    <string name="cis_today_day_a11y_today_format">%1$d月%2$d日 %3$s，今天，%4$s</string>
+
+    <string name="cis_today_card_move_up_a11y">上移 %1$s</string>
+    <string name="cis_today_card_move_down_a11y">下移 %1$s</string>
+    <string name="cis_today_dining_rate_star_a11y">给 %1$s 打 %2$d 星</string>
+    <string name="cis_today_dining_select_star_a11y">选择 %1$d 星</string>
+
+    <!-- 10 态统一状态矩阵文案 -->
+    <string name="cis_today_state_loading_title">正在加载今日数据</string>
+    <string name="cis_today_state_loading_desc">正在读取本地课表、提醒与校园服务缓存。</string>
+    <string name="cis_today_state_error_retryable_title">今日数据暂时不可用</string>
+    <string name="cis_today_state_error_retryable_desc">本地读取或同步失败；可前往同步入口重试。</string>
+    <string name="cis_today_state_error_terminal_title">今日数据不可用</string>
+    <string name="cis_today_state_error_terminal_desc">当前数据无法恢复展示；请稍后重新进入或重新同步。</string>
+    <string name="cis_today_state_needs_permission_title">需要授权后查看</string>
+    <string name="cis_today_state_needs_permission_desc">今日课表与校园服务仅在用户本人授权的本机账号范围内展示。</string>
+    <string name="cis_today_state_needs_permission_summary">仅本机账号范围读取，不上传个人凭据</string>
+    <string name="cis_today_state_needs_login_title">需要登录后查看</string>
+    <string name="cis_today_state_needs_login_desc">请先通过同步入口登录本人教务账号。</string>
+    <string name="cis_today_state_unsupported_title">本校暂不支持今日视图</string>
+    <string name="cis_today_state_unsupported_desc">当前学校数据包未声明可用的课表与校园服务能力。</string>
+    <string name="cis_today_state_unknown_title">今日状态未知</string>
+    <string name="cis_today_state_unknown_desc">该状态只用于预览矩阵占位，不影响现有内容页。</string>
+
+    <string name="cis_today_state_partial_title">部分今日数据可用</string>
+    <string name="cis_today_state_partial_desc">课表、提醒或校园服务数据尚未完整同步，当前内容可能不完整。</string>
+    <string name="cis_today_state_stale_title">今日数据可能过期</string>
+    <string name="cis_today_state_stale_desc">当前展示本地缓存；重新同步后会自动更新。</string>
+    <string name="cis_today_state_offline_title">当前处于离线状态</string>
+    <string name="cis_today_state_offline_desc">正在展示本地缓存；网络恢复后可重新同步。</string>
+
+    <string name="cis_today_state_action_sync">去同步</string>
+    <string name="cis_today_state_action_login">去登录</string>
+    <string name="cis_today_state_action_settings">前往设置</string>
+    <string name="cis_today_state_action_refresh">立即刷新</string>
+</resources>

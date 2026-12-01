@@ -4,6 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.PresetThemePalette
+import cn.edu.haut.campus.core.designsystem.UiDesignStyle
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.Course
 import cn.edu.haut.campus.core.model.CourseScheduleRule
@@ -18,6 +21,7 @@ import cn.edu.haut.campus.core.timeline.CourseScheduleTimelineSnapshot
 import cn.edu.haut.campus.core.timeline.CourseTimelineProjection
 import cn.edu.haut.campus.core.timeline.TimeWindow
 import cn.edu.haut.campus.feature.today.state.TodayScreenStatus
+import cn.edu.haut.campus.feature.today.state.TodayUiAction
 import cn.edu.haut.campus.feature.today.state.TodayUiState
 import cn.edu.haut.campus.feature.today.ui.LocalTodayClock
 import cn.edu.haut.campus.feature.today.ui.TodayClock
@@ -190,4 +194,95 @@ private fun TodayEmptyPreview() {
 @Composable
 private fun TodayErrorPreview() {
     TodayPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.ERROR_RETRYABLE))
+}
+
+/** 阶段 N 统一承载壳：支持深浅色、200% 字号、减少动画与 4 套设计风格（不改动既有 TodayPreviewHarness）。 */
+@Composable
+internal fun TodayStageNPreviewHarness(
+    state: TodayUiState,
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f,
+    reduceMotion: Boolean = true,
+    uiDesignStyleKey: String = UiDesignStyle.FLUTTER_M3.key,
+    themePaletteKey: String = PresetThemePalette.HAUT_BLUE.key,
+    onAction: (TodayUiAction) -> Unit = {}
+) {
+    CompositionLocalProvider(
+        LocalTodayClock provides TodayClock { TodayPreviewFixtures.fixedNow }
+    ) {
+        CampusPreviewHarness(
+            darkTheme = darkTheme,
+            fontScale = fontScale,
+            reduceMotion = reduceMotion,
+            uiDesignStyleKey = uiDesignStyleKey,
+            themePaletteKey = themePaletteKey
+        ) {
+            TodayScreen(state = state, onAction = onAction)
+        }
+    }
+}
+
+@Preview(name = "Today Content Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TodayContentDarkPreview() {
+    TodayStageNPreviewHarness(
+        state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT),
+        darkTheme = true
+    )
+}
+
+@Preview(name = "Today Content 200%", showBackground = true, widthDp = 393, heightDp = 1200)
+@Composable
+private fun TodayContentFont200Preview() {
+    TodayStageNPreviewHarness(
+        state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT),
+        fontScale = 2f
+    )
+}
+
+@Preview(name = "Today Liquid Glass Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TodayLiquidGlassDarkPreview() {
+    TodayStageNPreviewHarness(
+        state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT),
+        darkTheme = true,
+        uiDesignStyleKey = UiDesignStyle.LIQUID_GLASS.key,
+        themePaletteKey = PresetThemePalette.LIQUID_GLASS.key
+    )
+}
+
+@Preview(name = "Today Stale", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TodayStalePreview() {
+    TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.STALE))
+}
+
+@Preview(name = "Today Offline", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TodayOfflinePreview() {
+    TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.OFFLINE))
+}
+
+@Preview(name = "Today Partial", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TodayPartialPreview() {
+    TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.PARTIAL))
+}
+
+@Preview(name = "Today Loading", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TodayLoadingPreview() {
+    TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.LOADING))
+}
+
+@Preview(name = "Today Needs Login", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TodayNeedsLoginPreview() {
+    TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.NEEDS_LOGIN))
+}
+
+@Preview(name = "Today Unsupported", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun TodayUnsupportedPreview() {
+    TodayStageNPreviewHarness(TodayPreviewFixtures.stateFor(TodayScreenStatus.UNSUPPORTED))
 }

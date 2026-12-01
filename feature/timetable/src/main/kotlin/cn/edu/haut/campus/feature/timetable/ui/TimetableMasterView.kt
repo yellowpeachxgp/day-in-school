@@ -7,37 +7,50 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
 import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
+import cn.edu.haut.campus.core.designsystem.tokens.ColorTokens
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TypographyTokens
 import cn.edu.haut.campus.core.domain.ChineseLabel
 import cn.edu.haut.campus.core.domain.WeeksSetParser
 import cn.edu.haut.campus.core.model.Course
@@ -46,6 +59,7 @@ import cn.edu.haut.campus.core.model.CourseSource
 import cn.edu.haut.campus.feature.timetable.state.UnscheduledPracticalCourseUiModel
 import java.time.DayOfWeek
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RawMasterTimetableView(
     termDisplayName: String,
@@ -61,6 +75,7 @@ internal fun RawMasterTimetableView(
     onNavigateToImporter: () -> Unit,
     onNavigateToMapWithRoom: (String) -> Unit
 ) {
+    val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val termRules = remember(rules, termId) {
         if (termId != null) rules.filter { it.termId == termId } else rules
     }
@@ -80,26 +95,25 @@ internal fun RawMasterTimetableView(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Md),
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
     ) {
         // 1. 原始全学期总表概览与课表互通入口
         XPeachCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
             ) {
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    modifier = Modifier.padding(end = SpacingTokens.Regular),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                 ) {
                     Text(
                         text = termDisplayName,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { heading() }
                     )
                     Text(
                         text = "共 $distinctCourseCount 门课 · ${sortedRules.size} 个时段",
@@ -107,31 +121,30 @@ internal fun RawMasterTimetableView(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                FilledTonalButton(
-                    onClick = onNavigateToImporter,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("导入/导出", maxLines = 1, softWrap = false)
-                }
+                CampusTonalButton(
+                    label = "导入/导出",
+                    onClick = onNavigateToImporter
+                )
             }
         }
 
         // 2. 教务原始 7×5 大节全周次总览表（支持横向宽列滑动，多周次课程独立成卡绝不糊字）
         XPeachCard(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
+            contentPadding = PaddingValues(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.CardInnerHorizontal)
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 2.dp),
+                    .padding(horizontal = SpacingTokens.Xxs),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
             ) {
                 Text(
                     text = "全学期课表",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() }
                 )
                 Text(
                     text = "左右滑动 ›",
@@ -139,7 +152,7 @@ internal fun RawMasterTimetableView(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(SpacingTokens.Md))
 
             val bigSlots = remember(sortedRules) {
                 buildList {
@@ -159,21 +172,27 @@ internal fun RawMasterTimetableView(
             val days = remember(hasWeekendRules) {
                 if (hasWeekendRules) DayOfWeek.entries else DayOfWeek.entries.take(5)
             }
-            val colWidth = if (days.size == 5) 86.dp else 70.dp
+            val colWidth = when {
+                isLargeFont && days.size == 5 -> SizeTokens.Size96 + SpacingTokens.Xl
+                isLargeFont -> SizeTokens.Size96
+                days.size == 5 -> SizeTokens.Size80 + SpacingTokens.Sm
+                else -> SizeTokens.Size72
+            }
+            val slotAxisWidth = if (isLargeFont) SizeTokens.Size48 else SizeTokens.Size32
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.width(32.dp))
+                    Box(modifier = Modifier.width(slotAxisWidth))
                     for (d in days) {
                         Box(
                             modifier = Modifier
                                 .width(colWidth)
-                                .padding(horizontal = 2.dp),
+                                .padding(horizontal = SpacingTokens.Xxs),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -190,12 +209,12 @@ internal fun RawMasterTimetableView(
                 for ((sp, ep) in bigSlots) {
                     Row(
                         verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                     ) {
                         Column(
                             modifier = Modifier
-                                .width(32.dp)
-                                .padding(top = 8.dp),
+                                .width(slotAxisWidth)
+                                .padding(top = SpacingTokens.Md),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
@@ -217,7 +236,7 @@ internal fun RawMasterTimetableView(
                             Column(
                                 modifier = Modifier
                                     .width(colWidth)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(RadiusTokens.Sm))
                                     .background(
                                         if (slotRules.isNotEmpty()) {
                                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
@@ -225,35 +244,36 @@ internal fun RawMasterTimetableView(
                                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
                                         }
                                     )
-                                    .padding(3.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    .padding(SpacingTokens.Compact),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                             ) {
                                 if (slotRules.isEmpty()) {
-                                    Spacer(modifier = Modifier.height(36.dp))
+                                    Spacer(modifier = Modifier.height(SizeTokens.Size36))
                                 } else {
                                     for (r in slotRules) {
                                         val c = courseMap[r.courseId]
-                                        val rawArgb = c?.colorArgb ?: 0xFF0072BC
+                                        val rawArgb = c?.colorArgb ?: ColorTokens.HautBlueSeedArgb
                                         val accentColor = XPeachTheme.courseAccent(rawArgb)
                                         val compactRoom = formatCompactGridRoom(r.rawRoom)
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(6.dp))
+                                                .defaultMinSize(minHeight = TouchTargetTokens.MinInteractive)
+                                                .clip(RoundedCornerShape(RadiusTokens.Xs))
                                                 .background(XPeachTheme.courseContainer(rawArgb, active = false))
                                                 .border(
-                                                    0.7.dp,
+                                                    BorderTokens.Subtle,
                                                     XPeachTheme.courseBorder(rawArgb, active = false),
-                                                    RoundedCornerShape(6.dp)
+                                                    RoundedCornerShape(RadiusTokens.Xs)
                                                 )
-                                                .clickable { onEditRule(r) }
-                                                .padding(horizontal = 4.dp, vertical = 3.5.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                .clickable(role = Role.Button) { onEditRule(r) }
+                                                .padding(horizontal = SpacingTokens.Xs, vertical = SpacingTokens.Xs),
+                                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                                         ) {
                                             Text(
                                                 text = c?.name ?: "课程",
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    lineHeight = 13.5.sp,
+                                                    lineHeight = TypographyTokens.CompactLabelLineHeight,
                                                     fontWeight = FontWeight.Bold
                                                 ),
                                                 color = MaterialTheme.colorScheme.onSurface,
@@ -264,7 +284,7 @@ internal fun RawMasterTimetableView(
                                                 Text(
                                                     text = compactRoom,
                                                     style = MaterialTheme.typography.labelSmall.copy(
-                                                        lineHeight = 12.sp,
+                                                        lineHeight = TypographyTokens.MicroTightLineHeight,
                                                         fontWeight = FontWeight.SemiBold
                                                     ),
                                                     color = accentColor,
@@ -275,7 +295,7 @@ internal fun RawMasterTimetableView(
                                             Text(
                                                 text = WeeksSetParser.format(r.weeks),
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    lineHeight = 11.5.sp
+                                                    lineHeight = TypographyTokens.MicroTightLineHeight
                                                 ),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
@@ -291,19 +311,23 @@ internal fun RawMasterTimetableView(
             }
         }
 
-        // 3. 原始排课完整明细清单（含周次、节次、教师、教室、来源、编辑与添加）
+        // 3. 原始排课完整明细清单（含周次、节次、教师、教室、来源徽章、编辑与添加）
         XPeachCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
             ) {
                 Text(
                     text = "课程管理与排课明细 (${sortedRules.size})",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() }
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                ) {
                     if (canceledOverridesCount > 0) {
                         XPeachFilterPill(
                             label = "已停课($canceledOverridesCount)",
@@ -320,7 +344,7 @@ internal fun RawMasterTimetableView(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(SpacingTokens.Sm))
 
             if (sortedRules.isEmpty()) {
                 Text(
@@ -332,47 +356,52 @@ internal fun RawMasterTimetableView(
                 Column {
                     sortedRules.forEachIndexed { idx, rule ->
                         val course = courseMap[rule.courseId]
-                        val rawArgb = course?.colorArgb ?: 0xFF0072BC
-                        val accentColor = XPeachTheme.courseAccent(rawArgb)
                         val weeksText = WeeksSetParser.format(rule.weeks)
+                        val isUserEdited = course?.source == CourseSource.MANUAL ||
+                            course?.userModified == true ||
+                            rule.userModified
                         val sourceLabel = when {
                             course?.source == CourseSource.MANUAL -> "手动添加"
                             course?.userModified == true || rule.userModified -> "已手动调整"
                             else -> "教务同步"
                         }
+                        val sourceKind = if (isUserEdited) {
+                            ProvenanceBadgeKind.USER_REPORTED
+                        } else {
+                            ProvenanceBadgeKind.OFFICIAL
+                        }
 
-                        XPeachInsetDivider(verticalPadding = if (idx == 0) 4.dp else 8.dp)
-                        Row(
+                        XPeachInsetDivider(verticalPadding = if (idx == 0) SpacingTokens.Xs else SpacingTokens.Md)
+                        FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onEditRule(rule) }
-                                .padding(vertical = 2.dp),
+                                .defaultMinSize(minHeight = TouchTargetTokens.MinInteractive)
+                                .clip(RoundedCornerShape(RadiusTokens.Md))
+                                .clickable(role = Role.Button) { onEditRule(rule) }
+                                .padding(vertical = SpacingTokens.Xxs),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                         ) {
                             Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                modifier = Modifier.padding(end = SpacingTokens.Md),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                                 ) {
                                     Text(
                                         text = course?.name ?: "未知课程",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    XPeachStatusDotText(
-                                        text = sourceLabel,
-                                        dotColor = accentColor
+                                    ProvenanceBadge(
+                                        kind = sourceKind,
+                                        compact = true,
+                                        customLabel = sourceLabel
                                     )
                                 }
                                 Text(
@@ -386,7 +415,10 @@ internal fun RawMasterTimetableView(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                            ) {
                                 XPeachFilterPill(
                                     label = "编辑",
                                     selected = false,
@@ -413,38 +445,36 @@ internal fun RawMasterTimetableView(
                 Text(
                     text = "实践课程 (${unscheduledCourses.size})",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() }
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(SpacingTokens.Xs))
                 Text(
                     text = "教务未指定固定节次，点击「设置时间」可排入周课表",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(SpacingTokens.Xs))
                 Column {
                     unscheduledCourses.forEachIndexed { idx, item ->
-                        XPeachInsetDivider(verticalPadding = if (idx == 0) 4.dp else 6.dp)
-                        Row(
+                        XPeachInsetDivider(verticalPadding = if (idx == 0) SpacingTokens.Xs else SpacingTokens.Sm)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                         ) {
                             Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                modifier = Modifier.padding(end = SpacingTokens.Md),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                                 ) {
                                     Text(
                                         text = item.name,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.weight(1f, fill = false)
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                     XPeachStatusDotText(
                                         text = item.category.takeIf { it.isNotBlank() } ?: "实践环节"
@@ -472,6 +502,11 @@ internal fun RawMasterTimetableView(
             }
         }
 
-        Spacer(modifier = Modifier.height(92.dp))
+        Spacer(
+            modifier = Modifier
+                .testTag("timetable_master_dock_clearance")
+                .navigationBarsPadding()
+                .height(SpacingTokens.FloatingDockClearance)
+        )
     }
 }

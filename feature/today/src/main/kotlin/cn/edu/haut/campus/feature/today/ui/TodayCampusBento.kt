@@ -3,20 +3,19 @@ package cn.edu.haut.campus.feature.today.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,20 +23,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.database.decodeOnlineDevicesJson
 import cn.edu.haut.campus.core.database.isPendingPickup
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachInsetDivider
+import cn.edu.haut.campus.core.designsystem.XPeachSectionHeader
 import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
 import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.AlphaTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.domain.CampusStudyRoomCatalog
 import cn.edu.haut.campus.core.domain.ClassEndMealRecommendation
 import cn.edu.haut.campus.core.model.CourseScheduleRule
@@ -45,6 +56,7 @@ import cn.edu.haut.campus.core.model.ExamScheduleItem
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.HomeCardModule
 import cn.edu.haut.campus.core.model.PresetCampusCommunityCatalog
+import cn.edu.haut.campus.feature.today.R
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -56,6 +68,7 @@ internal data class HomeModularCardSpec(
     val badgeText: String,
     val subtitle: String,
     val highlighted: Boolean = false,
+    val provenanceKind: ProvenanceBadgeKind? = null,
     val actionPillText: String? = null,
     val onActionPillClick: (() -> Unit)? = null,
     val onClick: () -> Unit
@@ -103,26 +116,21 @@ internal fun TodayCampusBentoSection(
     onNavigateToMoments: () -> Unit = onNavigateToCommunity,
     onNavigateToParcelHub: () -> Unit
 ) {
-    // 顶部板块栏：左标题 + 右侧「编辑」按钮
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "常用功能",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        XPeachFilterPill(
-            label = "编辑",
-            selected = false,
-            onClick = onOpenCustomizer
-        )
-    }
+    // 大字号（>=150%）强制降级为单列全宽，避免双列磁贴内中文被挤压成 1-2 字竖排。
+    val forceSingleColumn = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
+
+    // 顶部板块栏：左语义标题 + 右侧「编辑」按钮
+    XPeachSectionHeader(
+        title = stringResource(R.string.cis_today_section_common_features),
+        modifier = Modifier.padding(horizontal = SpacingTokens.Xxs),
+        trailing = {
+            XPeachFilterPill(
+                label = stringResource(R.string.cis_today_action_edit_cards),
+                selected = false,
+                onClick = onOpenCustomizer
+            )
+        }
+    )
 
     val currentTermExams = remember(examSchedules, activeTermId) {
         val effectiveTermId = activeTermId?.takeIf { it.isNotBlank() }
@@ -310,6 +318,7 @@ internal fun TodayCampusBentoSection(
             id = "EMPTY_CLASSROOM",
             title = HomeCardModule.EMPTY_CLASSROOM.title,
             badgeText = currentSlotLabel,
+            provenanceKind = if (hasStudyScheduleBasis) ProvenanceBadgeKind.DERIVED else null,
             // 严格依据判定：无本学期可展开排课输入时只显示名录规模，绝不以 N/N 冒充"全部无冲突"；
             // 副标题诚实带原因态（尚无依据 / 作息表不完整 / 依据不完整）
             subtitle = if (hasStudyScheduleBasis) {
@@ -343,6 +352,7 @@ internal fun TodayCampusBentoSection(
             badgeText = mealRecommendation.primaryCandidate.profile.shortName,
             subtitle = mealRecommendation.primaryCandidate.recommendedDishes.take(2).joinToString(" / "),
             highlighted = mealRecommendation.isWithinOneHourBeforeEnd,
+            provenanceKind = ProvenanceBadgeKind.ESTIMATED,
             actionPillText = "去导航",
             onActionPillClick = { onNavigateToMapWithRoom(mealRecommendation.primaryCandidate.profile.name) },
             onClick = onOpenDiningDialog
@@ -357,7 +367,8 @@ internal fun TodayCampusBentoSection(
         XPeachWell(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onOpenCustomizer)
+                .defaultMinSize(minHeight = TouchTargetTokens.MinInteractive)
+                .clickable(role = Role.Button, onClick = onOpenCustomizer)
         ) {
             Text(
                 text = "卡片已全部隐藏，点击恢复",
@@ -366,41 +377,54 @@ internal fun TodayCampusBentoSection(
             )
         }
     } else {
-        // 智能模块化排版：通栏卡片独占一行，相邻双列卡片自动两两配对成双列 Bento 网格
+        // 智能模块化排版：通栏卡片独占一行，相邻双列卡片在常规字号自动两两配对成双列 Bento 网格；
+        // fontScale >= 1.5f 时自动降单列全宽。
         var idx = 0
         while (idx < visibleSpecs.size) {
             val current = visibleSpecs[idx]
-            val isCurrentFull = current.id in fullWidthCards
+            val isCurrentFull = forceSingleColumn || current.id in fullWidthCards
             if (isCurrentFull) {
-                FullWidthModularCard(spec = current)
+                FullWidthModularCard(
+                    spec = current,
+                    modifier = Modifier.testTag("today_bento_item_${current.id}")
+                )
                 idx += 1
             } else {
                 val next = visibleSpecs.getOrNull(idx + 1)
                 if (next != null && next.id !in fullWidthCards) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)
                     ) {
                         BentoModuleTile(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("today_bento_item_${current.id}"),
                             title = current.title,
                             badgeText = current.badgeText,
                             subtitle = current.subtitle,
                             highlighted = current.highlighted,
+                            provenanceKind = current.provenanceKind,
                             onClick = current.onClick
                         )
                         BentoModuleTile(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("today_bento_item_${next.id}"),
                             title = next.title,
                             badgeText = next.badgeText,
                             subtitle = next.subtitle,
                             highlighted = next.highlighted,
+                            provenanceKind = next.provenanceKind,
                             onClick = next.onClick
                         )
                     }
                     idx += 2
                 } else {
-                    FullWidthModularCard(spec = current)
+                    FullWidthModularCard(
+                        spec = current,
+                        modifier = Modifier.testTag("today_bento_item_${current.id}")
+                    )
                     idx += 1
                 }
             }
@@ -408,10 +432,15 @@ internal fun TodayCampusBentoSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun FullWidthModularCard(spec: HomeModularCardSpec) {
+internal fun FullWidthModularCard(
+    spec: HomeModularCardSpec,
+    modifier: Modifier = Modifier
+) {
+    val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     XPeachCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         containerColor = if (spec.highlighted) {
             XPeachTheme.primaryAccentCardColor
         } else {
@@ -420,25 +449,19 @@ internal fun FullWidthModularCard(spec: HomeModularCardSpec) {
         borderColor = if (spec.highlighted) {
             MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
         } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = AlphaTokens.DefaultCardBorder)
         },
         onClick = spec.onClick,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+        contentPadding = PaddingValues(horizontal = SpacingTokens.CardInnerHorizontal, vertical = SpacingTokens.Lg)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        if (isLargeFont) {
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                 ) {
                     if (spec.highlighted) {
                         XPeachStatusBadge(
@@ -452,33 +475,90 @@ internal fun FullWidthModularCard(spec: HomeModularCardSpec) {
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (!spec.highlighted) {
                         XPeachStatusDotText(text = spec.badgeText)
+                    }
+                    if (spec.provenanceKind != null) {
+                        ProvenanceBadge(kind = spec.provenanceKind, compact = true)
                     }
                 }
                 Text(
                     text = spec.subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (spec.actionPillText != null && spec.onActionPillClick != null) {
+                    XPeachFilterPill(
+                        label = spec.actionPillText,
+                        selected = spec.highlighted,
+                        onClick = spec.onActionPillClick
+                    )
+                }
             }
-            if (spec.actionPillText != null && spec.onActionPillClick != null) {
-                XPeachFilterPill(
-                    label = spec.actionPillText,
-                    selected = spec.highlighted,
-                    onClick = spec.onActionPillClick
-                )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = SpacingTokens.Regular),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Compact)
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
+                    ) {
+                        if (spec.highlighted) {
+                            XPeachStatusBadge(
+                                text = spec.badgeText,
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                        Text(
+                            text = spec.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!spec.highlighted) {
+                            XPeachStatusDotText(text = spec.badgeText)
+                        }
+                        if (spec.provenanceKind != null) {
+                            ProvenanceBadge(kind = spec.provenanceKind, compact = true)
+                        }
+                    }
+                    Text(
+                        text = spec.subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (spec.actionPillText != null && spec.onActionPillClick != null) {
+                    XPeachFilterPill(
+                        label = spec.actionPillText,
+                        selected = spec.highlighted,
+                        onClick = spec.onActionPillClick
+                    )
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HomeCardLayoutCustomizerDialog(
     currentOrder: List<String>,
@@ -497,7 +577,7 @@ internal fun HomeCardLayoutCustomizerDialog(
     XPeachAlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
                 Text("卡片管理", style = MaterialTheme.typography.titleLarge)
                 Text(
                     text = "调整顺序、尺寸与显示状态",
@@ -516,20 +596,22 @@ internal fun HomeCardLayoutCustomizerDialog(
                     val title = HomeCardModule.fromId(cardId)?.title ?: cardId
                     val isVisible = cardId !in workingHidden
                     val isFull = cardId in workingFullWidth
+                    val moveUpDesc = stringResource(R.string.cis_today_card_move_up_a11y, title)
+                    val moveDownDesc = stringResource(R.string.cis_today_card_move_down_a11y, title)
 
                     if (index > 0) {
-                        XPeachInsetDivider(verticalPadding = 6.dp)
+                        XPeachInsetDivider(verticalPadding = SpacingTokens.Sm)
                     }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(vertical = SpacingTokens.Xs),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                     ) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                         ) {
                             Text(
                                 text = "${index + 1}. $title",
@@ -540,11 +622,9 @@ internal fun HomeCardLayoutCustomizerDialog(
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp)
+                                modifier = Modifier.padding(end = SpacingTokens.Md)
                             )
                             XPeachStatusDotText(
                                 text = if (!isVisible) {
@@ -562,97 +642,93 @@ internal fun HomeCardLayoutCustomizerDialog(
                             )
                         }
 
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                         ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                XPeachFilterPill(
-                                    label = if (isFull) "小卡" else "大卡",
-                                    selected = isFull,
-                                    compact = true,
-                                    onClick = {
-                                        workingFullWidth = if (isFull) {
-                                            workingFullWidth - cardId
-                                        } else {
-                                            workingFullWidth + cardId
-                                        }
+                            XPeachFilterPill(
+                                label = if (isFull) "小卡" else "大卡",
+                                selected = isFull,
+                                compact = true,
+                                onClick = {
+                                    workingFullWidth = if (isFull) {
+                                        workingFullWidth - cardId
+                                    } else {
+                                        workingFullWidth + cardId
                                     }
-                                )
-                                XPeachFilterPill(
-                                    label = if (isVisible) "显示" else "隐藏",
-                                    selected = isVisible,
-                                    compact = true,
-                                    onClick = {
-                                        workingHidden = if (isVisible) {
-                                            workingHidden + cardId
-                                        } else {
-                                            workingHidden - cardId
-                                        }
+                                }
+                            )
+                            XPeachFilterPill(
+                                label = if (isVisible) "显示" else "隐藏",
+                                selected = isVisible,
+                                compact = true,
+                                onClick = {
+                                    workingHidden = if (isVisible) {
+                                        workingHidden + cardId
+                                    } else {
+                                        workingHidden - cardId
                                     }
-                                )
-                                XPeachFilterPill(
-                                    label = "↑",
-                                    selected = false,
-                                    compact = true,
-                                    onClick = {
-                                        if (index > 0) {
-                                            val mut = workingOrder.toMutableList()
-                                            val tmp = mut[index - 1]
-                                            mut[index - 1] = mut[index]
-                                            mut[index] = tmp
-                                            workingOrder = mut
-                                        }
+                                }
+                            )
+                            XPeachFilterPill(
+                                label = "↑",
+                                selected = false,
+                                compact = true,
+                                modifier = Modifier.semantics { contentDescription = moveUpDesc },
+                                onClick = {
+                                    if (index > 0) {
+                                        val mut = workingOrder.toMutableList()
+                                        val tmp = mut[index - 1]
+                                        mut[index - 1] = mut[index]
+                                        mut[index] = tmp
+                                        workingOrder = mut
                                     }
-                                )
-                                XPeachFilterPill(
-                                    label = "↓",
-                                    selected = false,
-                                    compact = true,
-                                    onClick = {
-                                        if (index < workingOrder.lastIndex) {
-                                            val mut = workingOrder.toMutableList()
-                                            val tmp = mut[index + 1]
-                                            mut[index + 1] = mut[index]
-                                            mut[index] = tmp
-                                            workingOrder = mut
-                                        }
+                                }
+                            )
+                            XPeachFilterPill(
+                                label = "↓",
+                                selected = false,
+                                compact = true,
+                                modifier = Modifier.semantics { contentDescription = moveDownDesc },
+                                onClick = {
+                                    if (index < workingOrder.lastIndex) {
+                                        val mut = workingOrder.toMutableList()
+                                        val tmp = mut[index + 1]
+                                        mut[index + 1] = mut[index]
+                                        mut[index] = tmp
+                                        workingOrder = mut
                                     }
-                                )
-                            }
+                                }
+                            )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
-                TextButton(
+                Spacer(modifier = Modifier.height(SpacingTokens.Sm))
+                CampusTextButton(
+                    label = "恢复默认",
                     onClick = onResetDefault,
                     modifier = Modifier.align(Alignment.End)
-                ) {
-                    Text("恢复默认")
-                }
+                )
             }
         },
         confirmButton = {
-            FilledTonalButton(
-                onClick = { onSave(workingOrder, workingHidden, workingFullWidth) },
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("保存")
-            }
+            CampusTonalButton(
+                label = "保存",
+                onClick = { onSave(workingOrder, workingHidden, workingFullWidth) }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
+            CampusTextButton(
+                label = "取消",
+                onClick = onDismiss
+            )
         }
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BentoModuleTile(
     modifier: Modifier = Modifier,
@@ -660,6 +736,7 @@ internal fun BentoModuleTile(
     badgeText: String,
     subtitle: String,
     highlighted: Boolean = false,
+    provenanceKind: ProvenanceBadgeKind? = null,
     onClick: () -> Unit
 ) {
     XPeachCard(
@@ -672,26 +749,24 @@ internal fun BentoModuleTile(
         borderColor = if (highlighted) {
             MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
         } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = AlphaTokens.DefaultCardBorder)
         },
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Lg),
         onClick = onClick
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
         ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 6.dp)
+                modifier = Modifier.padding(end = SpacingTokens.Sm)
             )
             if (highlighted) {
                 XPeachStatusBadge(
@@ -703,7 +778,11 @@ internal fun BentoModuleTile(
                 XPeachStatusDotText(text = badgeText)
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
+        if (provenanceKind != null) {
+            Spacer(modifier = Modifier.height(SpacingTokens.Xs))
+            ProvenanceBadge(kind = provenanceKind, compact = true)
+        }
+        Spacer(modifier = Modifier.height(SpacingTokens.Sm))
         Text(
             text = subtitle,
             style = MaterialTheme.typography.labelSmall,

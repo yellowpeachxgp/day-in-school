@@ -1,8 +1,6 @@
 package cn.edu.haut.campus.feature.today.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -14,38 +12,42 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -59,19 +61,27 @@ import cn.edu.haut.campus.core.designsystem.XPeachStatusDotText
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachTopBar
 import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedContent
+import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedVisibility
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.domain.CampusDiningRecommender
 import cn.edu.haut.campus.core.domain.CampusStudyRoomCatalog
 import cn.edu.haut.campus.core.domain.ChineseLabel
 import cn.edu.haut.campus.core.domain.ScheduleEngine
 import cn.edu.haut.campus.core.domain.TimelineScheduleAdapter
 import cn.edu.haut.campus.core.model.ClassStatus
-import cn.edu.haut.campus.core.model.TimelineOccurrenceState
 import cn.edu.haut.campus.core.timeline.TimelineKind
-import kotlinx.coroutines.delay
+import cn.edu.haut.campus.feature.today.R
 import cn.edu.haut.campus.feature.today.state.TodayScreenStatus
 import cn.edu.haut.campus.feature.today.state.TodayUiAction
 import cn.edu.haut.campus.feature.today.state.TodayUiState
 import cn.edu.haut.campus.feature.today.state.TodayWriteKind
+import kotlinx.coroutines.delay
 
 @Composable
 fun TodayScreen(
@@ -102,6 +112,7 @@ fun TodayScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TodayLegacyContent(
     state: TodayUiState,
@@ -112,6 +123,8 @@ private fun TodayLegacyContent(
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val scrollState = rememberScrollState()
+    val reducedMotion = XPeachTheme.reducedMotion
+    val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
 
     val terms = state.terms
     val term = state.currentTerm
@@ -193,10 +206,14 @@ private fun TodayLegacyContent(
     val effectiveScale = prefs.timelineZoomScale.coerceIn(1.1f, 2.2f)
     val todayDate = currentNow.toLocalDate()
 
-    LaunchedEffect(resetTrigger) {
+    LaunchedEffect(resetTrigger, reducedMotion) {
         if (resetTrigger > 0) {
             selectedDate = todayDate
-            scrollState.animateScrollTo(0)
+            if (reducedMotion) {
+                scrollState.scrollTo(0)
+            } else {
+                scrollState.animateScrollTo(0)
+            }
         }
     }
 
@@ -280,21 +297,25 @@ private fun TodayLegacyContent(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(XPeachTheme.pageContainerBackground)
     ) {
         XPeachTopBar(
-            title = if (selectedDate == todayDate) "今天" else selectedDate.format(DATE_TITLE_FMT),
+            title = if (selectedDate == todayDate) {
+                stringResource(R.string.cis_today_title)
+            } else {
+                selectedDate.format(DATE_TITLE_FMT)
+            },
             subtitle = "${selectedDate.format(DATE_TITLE_FMT)} ${selectedDate.dayOfWeek.ChineseLabel} · ${term?.displayName ?: "选择学期"}",
             badgeText = snapshot.teachingWeek?.let { "第 ${it} 周" } ?: "非教学周",
             onSubtitleClick = { showTermSwitcherDialog = true },
             actions = {
-                AnimatedVisibility(
+                ReducedAnimatedVisibility(
                     visible = selectedDate != todayDate,
-                    enter = fadeIn(tween(180)),
-                    exit = fadeOut(tween(140))
+                    enter = fadeIn(tween(MotionTokens.ToggleMs)),
+                    exit = fadeOut(tween(MotionTokens.FastMs))
                 ) {
                     XPeachFilterPill(
-                        label = "回今天",
+                        label = stringResource(R.string.cis_today_action_back_today),
                         selected = true,
                         compact = true,
                         onClick = { selectedDate = todayDate }
@@ -302,7 +323,7 @@ private fun TodayLegacyContent(
                 }
                 XPeachIconButton(
                     icon = Icons.Default.CloudDownload,
-                    contentDescription = "同步教务",
+                    contentDescription = stringResource(R.string.cis_today_action_sync_academic),
                     onClick = {
                         if (prefs.hasSavedCredentials && !isDynamicSyncing) {
                             onAction(TodayUiAction.SyncAcademic)
@@ -313,7 +334,7 @@ private fun TodayLegacyContent(
                 )
                 XPeachIconButton(
                     icon = Icons.Default.Settings,
-                    contentDescription = "设置",
+                    contentDescription = stringResource(R.string.cis_today_action_settings),
                     onClick = onNavigateToSettings
                 )
             }
@@ -323,34 +344,34 @@ private fun TodayLegacyContent(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Md),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
         ) {
-            TodayStatusBanner(status = state.status)
-            AnimatedVisibility(
+            TodayStatusBanner(status = state.status, onAction = onAction)
+            ReducedAnimatedVisibility(
                 visible = dynamicSyncBanner != null,
-                enter = expandVertically(tween(220)) + fadeIn(tween(180)),
-                exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+                enter = expandVertically(tween(MotionTokens.MediumMs)) + fadeIn(tween(MotionTokens.ToggleMs)),
+                exit = shrinkVertically(tween(MotionTokens.ToggleMs)) + fadeOut(tween(MotionTokens.FastMs))
             ) {
                 dynamicSyncBanner?.let { bannerText ->
                     XPeachCard(
                         containerColor = XPeachTheme.primaryAccentCardColor,
                         borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
                     ) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                         ) {
                             Text(
                                 text = bannerText,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            TextButton(onClick = { onAction(TodayUiAction.DismissDynamicSyncBanner) }) {
-                                Text("收起", maxLines = 1, softWrap = false)
-                            }
+                            CampusTextButton(
+                                label = "收起",
+                                onClick = { onAction(TodayUiAction.DismissDynamicSyncBanner) }
+                            )
                         }
                     }
                 }
@@ -370,10 +391,10 @@ private fun TodayLegacyContent(
 
             TodayProcedureReminders(date = selectedDate, timelineEvents = timelineEvents)
 
-            AnimatedVisibility(
+            ReducedAnimatedVisibility(
                 visible = !snapshot.calendarNotice.isNullOrBlank(),
-                enter = expandVertically(tween(200)) + fadeIn(tween(160)),
-                exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
+                enter = expandVertically(tween(MotionTokens.TrackMs)) + fadeIn(tween(MotionTokens.FastMs)),
+                exit = shrinkVertically(tween(MotionTokens.FastMs)) + fadeOut(tween(MotionTokens.FastMs))
             ) {
                 snapshot.calendarNotice?.takeIf { it.isNotBlank() }?.let { notice ->
                     XPeachCard(
@@ -393,10 +414,10 @@ private fun TodayLegacyContent(
             val pendingPickups = remember(parcelItems) {
                 parcelItems.filter { it.isPendingPickup() }
             }
-            AnimatedVisibility(
+            ReducedAnimatedVisibility(
                 visible = pendingPickups.isNotEmpty(),
-                enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
-                exit = shrinkVertically(tween(200)) + fadeOut(tween(150))
+                enter = expandVertically(tween(MotionTokens.MediumMs, easing = FastOutSlowInEasing)) + fadeIn(tween(MotionTokens.TrackMs)),
+                exit = shrinkVertically(tween(MotionTokens.TrackMs)) + fadeOut(tween(MotionTokens.FastMs))
             ) {
                 TodayExpressPickupHeroCard(
                     pendingPickups = pendingPickups,
@@ -413,7 +434,7 @@ private fun TodayLegacyContent(
                 )
             }
 
-            // 1.55 已验签插件的 home.cards 贡献槽；宿主只提供公开命令路由， UI 层不接触 Repository/安装器。
+            // 1.55 已验签插件的 home.cards 贡献槽；宿主只提供公开命令路由，UI 层不接触 Repository/安装器。
             extensionSlot()
 
             // 1.6 动态今日图书馆座位 / 自动抢座状态卡（有已约座位或待执行抢座计划时自动展示）
@@ -433,10 +454,10 @@ private fun TodayLegacyContent(
                     )
                 }
             }
-            AnimatedVisibility(
+            ReducedAnimatedVisibility(
                 visible = activeSeatPlans.isNotEmpty(),
-                enter = expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
-                exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+                enter = expandVertically(tween(MotionTokens.MediumMs, easing = FastOutSlowInEasing)) + fadeIn(tween(MotionTokens.ToggleMs)),
+                exit = shrinkVertically(tween(MotionTokens.ToggleMs)) + fadeOut(tween(MotionTokens.FastMs))
             ) {
                 TodayLibrarySeatDynamicCard(
                     activePlans = activeSeatPlans,
@@ -452,10 +473,10 @@ private fun TodayLegacyContent(
                 prefs.mealRecommendEnabled &&
                 mealRecommendation.isWithinOneHourBeforeEnd &&
                 mealRecommendation.block?.blockKey != dismissedMealBlockKey
-            AnimatedVisibility(
+            ReducedAnimatedVisibility(
                 visible = showDiningHero,
-                enter = expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
-                exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+                enter = expandVertically(tween(MotionTokens.MediumMs, easing = FastOutSlowInEasing)) + fadeIn(tween(MotionTokens.ToggleMs)),
+                exit = shrinkVertically(tween(MotionTokens.ToggleMs)) + fadeOut(tween(MotionTokens.FastMs))
             ) {
                 TodayDiningRecommendHeroCard(
                     recommendation = mealRecommendation,
@@ -470,18 +491,23 @@ private fun TodayLegacyContent(
                 )
             }
 
-            // 2. 上半部分：唯一「当天课表卡片」（合并当前/下一节课状态与行内一键去教室，移除顶部重复大卡）
+            // 2. 上半部分：唯一「当天课表卡片」（合并当前/下一节课状态与行内一键去教室）
             XPeachCard(modifier = Modifier.fillMaxWidth()) {
                 val heroItem = snapshot.activeOrNextClass
                 val activeBreak = snapshot.activeBreakInterval
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                 ) {
                     Text(
-                        text = if (selectedDate == todayDate) "今日课程" else "当日课程",
-                        style = MaterialTheme.typography.titleMedium
+                        text = if (selectedDate == todayDate) {
+                            stringResource(R.string.cis_today_section_courses_today)
+                        } else {
+                            stringResource(R.string.cis_today_section_courses_selected)
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }
                     )
                     if (heroItem != null) {
                         val isOngoing = heroItem.status == ClassStatus.IN_PROGRESS
@@ -532,14 +558,14 @@ private fun TodayLegacyContent(
                     }
                 }
 
-                AnimatedVisibility(
+                ReducedAnimatedVisibility(
                     visible = activeBreak != null,
-                    enter = expandVertically(tween(200)) + fadeIn(tween(160)),
-                    exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
+                    enter = expandVertically(tween(MotionTokens.TrackMs)) + fadeIn(tween(MotionTokens.FastMs)),
+                    exit = shrinkVertically(tween(MotionTokens.FastMs)) + fadeOut(tween(MotionTokens.FastMs))
                 ) {
                     activeBreak?.let { brk ->
                         Column {
-                            XPeachInsetDivider(verticalPadding = 8.dp)
+                            XPeachInsetDivider(verticalPadding = SpacingTokens.Md)
                             XPeachStatusDotText(
                                 text = "${brk.label} · ${brk.startTime.format(TIME_FMT)}–${brk.endTime.format(TIME_FMT)}" +
                                     (brk.minutesRemainingInBreak?.let { "（剩 ${it} 分钟）" } ?: ""),
@@ -547,7 +573,7 @@ private fun TodayLegacyContent(
                                 textColor = XPeachTheme.readablePrimary
                             )
                             brk.roomTransferText?.let { transfer ->
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(SpacingTokens.Xxs))
                                 Text(
                                     text = transfer,
                                     style = MaterialTheme.typography.labelSmall,
@@ -558,39 +584,60 @@ private fun TodayLegacyContent(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(SpacingTokens.Lg))
 
                 val pendingPracticalCourses = remember(unscheduledCourses, term?.id) {
                     unscheduledCourses.filter { term == null || it.termId == term?.id }
                 }
                 if (pendingPracticalCourses.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 10.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(XPeachTheme.secondaryAccentCardColor)
-                            .clickable(onClick = onNavigateToTimetable)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${pendingPracticalCourses.size} 门实践课时间待定（可自定义排课时间）",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "去课表设置 ▸",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = XPeachTheme.readablePrimary
-                        )
+                    val bannerModifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = SpacingTokens.Regular)
+                        .defaultMinSize(minHeight = TouchTargetTokens.MinInteractive)
+                        .clip(RoundedCornerShape(RadiusTokens.Control))
+                        .background(XPeachTheme.secondaryAccentCardColor)
+                        .clickable(role = Role.Button, onClick = onNavigateToTimetable)
+                        .padding(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Md)
+                    if (isLargeFont) {
+                        Column(
+                            modifier = bannerModifier,
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                        ) {
+                            Text(
+                                text = "${pendingPracticalCourses.size} 门实践课时间待定（可自定义排课时间）",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "去课表设置 ▸",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = XPeachTheme.readablePrimary
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = bannerModifier,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${pendingPracticalCourses.size} 门实践课时间待定（可自定义排课时间）",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "去课表设置 ▸",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = XPeachTheme.readablePrimary
+                            )
+                        }
                     }
                 }
 
-                AnimatedContent(
+                ReducedAnimatedContent(
                     targetState = selectedDate,
                     transitionSpec = {
                         val direction = if (!targetState.isBefore(initialState)) {
@@ -600,12 +647,12 @@ private fun TodayLegacyContent(
                         }
                         (slideIntoContainer(
                             towards = direction,
-                            animationSpec = tween(220, easing = FastOutSlowInEasing)
-                        ) { it / 10 } + fadeIn(tween(180))) togetherWith
+                            animationSpec = tween(MotionTokens.MediumMs, easing = FastOutSlowInEasing)
+                        ) { it / 10 } + fadeIn(tween(MotionTokens.ToggleMs))) togetherWith
                             (slideOutOfContainer(
                                 towards = direction,
-                                animationSpec = tween(180, easing = FastOutSlowInEasing)
-                            ) { it / 12 } + fadeOut(tween(130)))
+                                animationSpec = tween(MotionTokens.ToggleMs, easing = FastOutSlowInEasing)
+                            ) { it / 12 } + fadeOut(tween(MotionTokens.FastMs)))
                     },
                     label = "dayScheduleTransition",
                     modifier = Modifier.fillMaxWidth()
@@ -671,7 +718,7 @@ private fun TodayLegacyContent(
                             buildings = buildings
                         )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)) {
                         if (daySnapshot.items.isEmpty() && canceledOnDate.isEmpty()) {
                             EmptyDayTimelineBox(
                                 hasAnyCourses = courses.isNotEmpty(),
@@ -696,9 +743,12 @@ private fun TodayLegacyContent(
                         if (canceledOnDate.isNotEmpty()) {
                             XPeachWell(
                                 modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                                contentPadding = PaddingValues(
+                                    horizontal = SpacingTokens.Lg,
+                                    vertical = SpacingTokens.Regular
+                                )
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
                                     Text(
                                         text = "当日已停课 (${canceledOnDate.size} 节) · 可随时恢复上课",
                                         style = MaterialTheme.typography.labelMedium,
@@ -714,30 +764,28 @@ private fun TodayLegacyContent(
                                             }
                                         )
                                         Column(modifier = Modifier.fillMaxWidth()) {
-                                            Row(
+                                            FlowRow(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
+                                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                                             ) {
                                                 Column(
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .padding(end = 8.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                    modifier = Modifier.padding(end = SpacingTokens.Md),
+                                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                                                 ) {
                                                     Text(
                                                         text = canceledOcc.courseName,
                                                         style = MaterialTheme.typography.bodyMedium,
                                                         fontWeight = FontWeight.Medium,
                                                         color = MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 1,
+                                                        maxLines = 2,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     Text(
                                                         text = "${canceledOcc.periodRangeText} · ${canceledOcc.startTime.format(TIME_FMT)}–${canceledOcc.endTime.format(TIME_FMT)} · ${canceledOcc.rawRoom}",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
+                                                        maxLines = 2,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
@@ -824,7 +872,12 @@ private fun TodayLegacyContent(
                 onNavigateToParcelHub = onNavigateToParcelHub
             )
 
-            Spacer(modifier = Modifier.height(92.dp))
+            Spacer(
+                modifier = Modifier
+                    .testTag("today_dock_clearance_spacer")
+                    .navigationBarsPadding()
+                    .height(SpacingTokens.FloatingDockClearance)
+            )
         }
     }
 
@@ -915,7 +968,7 @@ private fun TodayLegacyContent(
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
                 ) {
                     Text(
                         text = "该停课记录来自旧版调课，源时段已恢复。以下调入记录可能与之关联，请逐条确认是否删除；不确定时可保留待核对。",
@@ -932,16 +985,14 @@ private fun TodayLegacyContent(
                             }
                         )
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                             ) {
                                 Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    modifier = Modifier.padding(end = SpacingTokens.Md),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                                 ) {
                                     Text(
                                         text = targetCourse?.name ?: "课程记录",
@@ -990,12 +1041,11 @@ private fun TodayLegacyContent(
                 }
             },
             confirmButton = {
-                TextButton(
+                CampusTextButton(
+                    label = "保留待核对",
                     onClick = { onAction(TodayUiAction.ClearLegacyRestoreTargets) },
                     enabled = !legacyDeletePending
-                ) {
-                    Text("保留待核对")
-                }
+                )
             }
         )
     }
@@ -1016,7 +1066,7 @@ private fun TodayLegacyContent(
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
                 ) {
                     for (t in terms) {
                         val isCurrent = t.id == term?.id
@@ -1024,16 +1074,17 @@ private fun TodayLegacyContent(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .defaultMinSize(minHeight = TouchTargetTokens.MinInteractive)
+                                .clip(RoundedCornerShape(RadiusTokens.Control))
                                 .background(
                                     if (isCurrent) XPeachTheme.primaryAccentCardColor
                                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                                 )
-                                .clickable(enabled = !termWritePending) {
+                                .clickable(enabled = !termWritePending, role = Role.Button) {
                                     val writeToken = termWriteLifecycle.begin(TodayWriteKind.SelectCurrentTerm)
                                     onAction(TodayUiAction.SelectCurrentTerm(t.id, writeToken = writeToken))
                                 }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Regular),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1065,26 +1116,23 @@ private fun TodayLegacyContent(
                             color = MaterialTheme.colorScheme.error
                         )
                     }
-                    FilledTonalButton(
+                    CampusTonalButton(
+                        label = "同步其他学期",
                         onClick = {
                             showTermSwitcherDialog = false
                             onNavigateToImporter()
                         },
                         enabled = !termWritePending,
-                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("同步其他学期", maxLines = 1, softWrap = false)
-                    }
+                    )
                 }
             },
             confirmButton = {
-                TextButton(
+                CampusTextButton(
+                    label = "关闭",
                     onClick = { showTermSwitcherDialog = false },
                     enabled = !termWritePending
-                ) {
-                    Text("关闭")
-                }
+                )
             }
         )
     }

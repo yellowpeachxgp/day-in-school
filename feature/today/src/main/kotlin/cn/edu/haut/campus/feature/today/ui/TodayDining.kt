@@ -4,12 +4,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,11 +39,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
@@ -48,11 +58,22 @@ import cn.edu.haut.campus.core.designsystem.XPeachStatusBadge
 import cn.edu.haut.campus.core.designsystem.XPeachSwitch
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachWell
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.domain.AggregatedDishRating
 import cn.edu.haut.campus.core.domain.CampusDiningRecommender
 import cn.edu.haut.campus.core.domain.CanteenDishReview
 import cn.edu.haut.campus.core.domain.ClassEndMealRecommendation
+import cn.edu.haut.campus.feature.today.R
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TodayDiningRecommendHeroCard(
     recommendation: ClassEndMealRecommendation,
@@ -75,15 +96,14 @@ internal fun TodayDiningRecommendHeroCard(
         borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
         onClick = onOpenAllCanteens
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 XPeachStatusBadge(
                     text = badgeText,
@@ -95,16 +115,19 @@ internal fun TodayDiningRecommendHeroCard(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() }
                 )
+                ProvenanceBadge(kind = ProvenanceBadgeKind.ESTIMATED, compact = true)
             }
-            TextButton(onClick = onDismiss) {
-                Text("收起", style = MaterialTheme.typography.labelSmall)
-            }
+            CampusTextButton(
+                label = "收起",
+                onClick = onDismiss
+            )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(SpacingTokens.Xs))
 
         Text(
             text = primary.reasonTag,
@@ -112,7 +135,7 @@ internal fun TodayDiningRecommendHeroCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(SpacingTokens.Xs))
 
         Text(
             text = "推荐：${primary.recommendedDishes.joinToString(" · ")}",
@@ -121,14 +144,17 @@ internal fun TodayDiningRecommendHeroCard(
             color = MaterialTheme.colorScheme.onSurface
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+            ) {
                 XPeachFilterPill(
                     label = "换一家",
                     selected = false,
@@ -152,6 +178,7 @@ internal fun TodayDiningRecommendHeroCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CampusDiningRecommendationDialog(
     recommendation: ClassEndMealRecommendation,
@@ -173,6 +200,7 @@ internal fun CampusDiningRecommendationDialog(
     onNavigateToCanteen: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val primary = recommendation.primaryCandidate
     val block = recommendation.block
     val minsLeft = recommendation.minutesUntilClassEnd
@@ -192,10 +220,10 @@ internal fun CampusDiningRecommendationDialog(
     XPeachAlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
             ) {
                 Text("食堂推荐与饭菜评价")
                 if (selectedDialogTab == 0) {
@@ -218,7 +246,7 @@ internal fun CampusDiningRecommendationDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)
             ) {
                 XPeachSegmentedTabs(
                     items = listOf("下课推荐", "饭菜打星 (${userReviews.size})"),
@@ -229,10 +257,10 @@ internal fun CampusDiningRecommendationDialog(
                 if (selectedDialogTab == 0) {
                     // 1. 当前首选推荐卡片
                     XPeachWell {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                         ) {
                             Text(
                                 text = "首选 · ${primary.profile.name} ★${primary.averageStars}",
@@ -244,50 +272,75 @@ internal fun CampusDiningRecommendationDialog(
                                 text = if (minsLeft != null && minsLeft > 0) "距下课 ${minsLeft}m" else recommendation.mealSlot.label
                             )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(SpacingTokens.Xs))
                         if (block != null) {
                             Text(
                                 text = "参考课段：${block.courseTitle}（${block.classroomText} · ${block.endTime.format(TIME_FMT)} 下课）",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(SpacingTokens.Xxs))
                         }
                         Text(
                             text = primary.reasonTag,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(SpacingTokens.Sm))
                         Text(
                             text = "推荐档口：${primary.recommendedDishes.joinToString(" / ")}",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(
-                                onClick = { onNavigateToCanteen(primary.profile.name) },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f)
+                        Spacer(modifier = Modifier.height(SpacingTokens.Md))
+                        if (isLargeFont) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Navigation,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                CampusTonalButton(
+                                    label = "导航去${primary.profile.shortName}",
+                                    leadingIcon = Icons.Default.Navigation,
+                                    onClick = { onNavigateToCanteen(primary.profile.name) },
+                                    modifier = Modifier.fillMaxWidth()
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("导航去${primary.profile.shortName}")
+                                CampusOutlinedButton(
+                                    label = "饭菜打星",
+                                    onClick = {
+                                        selectedCanteenFilter = primary.profile.buildingId
+                                        selectedDialogTab = 1
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
-                            OutlinedButton(
-                                onClick = {
-                                    selectedCanteenFilter = primary.profile.buildingId
-                                    selectedDialogTab = 1
-                                },
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text("饭菜打星")
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+                                FilledTonalButton(
+                                    onClick = { onNavigateToCanteen(primary.profile.name) },
+                                    shape = RoundedCornerShape(RadiusTokens.Md),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = TouchTargetTokens.MinInteractive)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Navigation,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SizeTokens.IconSm)
+                                    )
+                                    Spacer(modifier = Modifier.width(SpacingTokens.Xs))
+                                    Text("导航去${primary.profile.shortName}")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        selectedCanteenFilter = primary.profile.buildingId
+                                        selectedDialogTab = 1
+                                    },
+                                    shape = RoundedCornerShape(RadiusTokens.Md),
+                                    modifier = Modifier.heightIn(min = TouchTargetTokens.MinInteractive)
+                                ) {
+                                    Text("饭菜打星")
+                                }
                             }
                         }
                     }
@@ -304,25 +357,26 @@ internal fun CampusDiningRecommendationDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .defaultMinSize(minHeight = TouchTargetTokens.MinInteractive)
+                                .clip(RoundedCornerShape(RadiusTokens.Control))
                                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     selectedCanteenFilter = cand.profile.buildingId
                                     selectedDialogTab = 1
                                 }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Regular),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(end = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    .padding(end = SpacingTokens.Md),
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                             ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                                 ) {
                                     Text(
                                         text = "${cand.profile.name} ★${cand.averageStars}",
@@ -358,7 +412,7 @@ internal fun CampusDiningRecommendationDialog(
                         }
                     }
 
-                    XPeachInsetDivider(verticalPadding = 4.dp)
+                    XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
 
                     // 3. 离下课 1 小时自动通知开关与测试
                     Row(
@@ -386,15 +440,17 @@ internal fun CampusDiningRecommendationDialog(
 
                     OutlinedButton(
                         onClick = onTestNotification,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(RadiusTokens.Md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = TouchTargetTokens.MinInteractive)
                     ) {
                         Icon(
                             imageVector = Icons.Default.NotificationsActive,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(SizeTokens.IconSm)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(SpacingTokens.Sm))
                         Text("发送测试推荐通知")
                     }
                 } else {
@@ -403,7 +459,7 @@ internal fun CampusDiningRecommendationDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         XPeachFilterPill(
@@ -422,11 +478,17 @@ internal fun CampusDiningRecommendationDialog(
                         }
                     }
 
-                    Text(
-                        text = "打 4-5★ 将在下课前优先推荐，打 1-2★ 将自动从你的推荐中剔除",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                    ) {
+                        ProvenanceBadge(kind = ProvenanceBadgeKind.USER_REPORTED, compact = true)
+                        Text(
+                            text = "打 4-5★ 将在下课前优先推荐，打 1-2★ 将自动从你的推荐中剔除",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
                     for (dish in aggregatedDishes) {
                         val myStars = dish.myReview?.stars
@@ -439,11 +501,11 @@ internal fun CampusDiningRecommendationDialog(
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .padding(end = 8.dp)
+                                        .padding(end = SpacingTokens.Md)
                                 ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                                     ) {
                                         Text(
                                             text = dish.dishName,
@@ -482,7 +544,7 @@ internal fun CampusDiningRecommendationDialog(
                             }
 
                             if (dish.tags.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(SpacingTokens.Xs))
                                 Text(
                                     text = dish.tags.joinToString(" · ") { "#$it" },
                                     style = MaterialTheme.typography.labelSmall,
@@ -491,7 +553,7 @@ internal fun CampusDiningRecommendationDialog(
                             }
 
                             if (dish.displayComment.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(3.dp))
+                                Spacer(modifier = Modifier.height(SpacingTokens.Compact))
                                 Text(
                                     text = dish.displayComment,
                                     style = MaterialTheme.typography.bodySmall,
@@ -499,32 +561,39 @@ internal fun CampusDiningRecommendationDialog(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(SpacingTokens.Md))
 
-                            // 快捷 1-5 星打分栏 + 写短评按钮
-                            Row(
+                            // 快捷 1-5 星打分栏 + 写短评按钮（自适应折行，无固定单行高度截断）
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                             ) {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .testTag("today_dining_stars_row_${dish.dishName}")
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     for (star in 1..5) {
                                         val isSelectedStar = myStars != null && star <= myStars
-                                        Text(
-                                            text = if (isSelectedStar) "★" else "☆",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isSelectedStar) {
-                                                if (myStars <= 2) MaterialTheme.colorScheme.error else XPeachTheme.readablePrimary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                                            },
+                                        val starA11y = stringResource(
+                                            R.string.cis_today_dining_rate_star_a11y,
+                                            dish.dishName,
+                                            star
+                                        )
+                                        Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .clickable {
+                                                .defaultMinSize(
+                                                    minWidth = TouchTargetTokens.MinInteractive,
+                                                    minHeight = TouchTargetTokens.MinInteractive
+                                                )
+                                                .clip(RoundedCornerShape(RadiusTokens.Xs))
+                                                .semantics(mergeDescendants = true) {
+                                                    contentDescription = starA11y
+                                                }
+                                                .clickable(role = Role.Button) {
                                                     onSaveReview(
                                                         dish.canteenBuildingId,
                                                         dish.dishName,
@@ -534,9 +603,20 @@ internal fun CampusDiningRecommendationDialog(
                                                         dish.myReview?.tags ?: if (star <= 2) listOf("避雷") else listOf("味道正"),
                                                         dish.myReview?.comment.orEmpty()
                                                     )
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (isSelectedStar) "★" else "☆",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isSelectedStar) {
+                                                    if (myStars <= 2) MaterialTheme.colorScheme.error else XPeachTheme.readablePrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
                                                 }
-                                                .padding(horizontal = 4.dp, vertical = 2.dp)
-                                        )
+                                            )
+                                        }
                                     }
                                     if (myStars != null) {
                                         Text(
@@ -547,14 +627,22 @@ internal fun CampusDiningRecommendationDialog(
                                     }
                                 }
 
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                                ) {
                                     if (dish.myReview != null) {
                                         TextButton(
                                             onClick = { onDeleteReview(dish.canteenBuildingId, dish.dishName) },
-                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                            modifier = Modifier.height(28.dp)
+                                            contentPadding = PaddingValues(
+                                                horizontal = SpacingTokens.Md,
+                                                vertical = SpacingTokens.Xs
+                                            ),
+                                            modifier = Modifier
+                                                .testTag("today_dining_revoke_review_${dish.dishName}")
+                                                .heightIn(min = TouchTargetTokens.MinInteractive)
                                         ) {
-                                            Text("撤销", style = MaterialTheme.typography.labelSmall)
+                                            Text("撤销", style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
                                     XPeachFilterPill(
@@ -571,9 +659,10 @@ internal fun CampusDiningRecommendationDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("关闭")
-            }
+            CampusTextButton(
+                label = "关闭",
+                onClick = onDismiss
+            )
         }
     )
 
@@ -595,6 +684,7 @@ internal fun CampusDiningRecommendationDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DishReviewEditorDialog(
     initialDish: AggregatedDishRating?,
@@ -610,6 +700,7 @@ internal fun DishReviewEditorDialog(
         comment: String
     ) -> Unit
 ) {
+    val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     var canteenId by remember(initialDish, defaultCanteenId) {
         mutableStateOf(initialDish?.canteenBuildingId ?: defaultCanteenId)
     }
@@ -646,14 +737,14 @@ internal fun DishReviewEditorDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
             ) {
                 if (initialDish == null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                     ) {
                         for (canteen in CampusDiningRecommender.CANTEENS) {
                             XPeachFilterPill(
@@ -669,51 +760,84 @@ internal fun DishReviewEditorDialog(
                         onValueChange = { dishName = it },
                         label = { Text("菜品名称（如：二楼黄焖鸡米饭）") },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(RadiusTokens.Control),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isLargeFont) {
                         OutlinedTextField(
                             value = stallLocation,
                             onValueChange = { stallLocation = it },
                             label = { Text("楼层/档口") },
                             singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(RadiusTokens.Control),
+                            modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
                             value = priceText,
                             onValueChange = { priceText = it },
                             label = { Text("价格(元)") },
                             singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(RadiusTokens.Control),
+                            modifier = Modifier.fillMaxWidth()
                         )
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
+                            OutlinedTextField(
+                                value = stallLocation,
+                                onValueChange = { stallLocation = it },
+                                label = { Text("楼层/档口") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(RadiusTokens.Control),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = priceText,
+                                onValueChange = { priceText = it },
+                                label = { Text("价格(元)") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(RadiusTokens.Control),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
 
                 // 1-5 星选择器
                 XPeachWell {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
+                        ) {
                             for (s in 1..5) {
-                                Text(
-                                    text = if (s <= stars) "★" else "☆",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = if (s <= stars) {
-                                        if (stars <= 2) MaterialTheme.colorScheme.error else XPeachTheme.readablePrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                    },
+                                val selectStarA11y = stringResource(R.string.cis_today_dining_select_star_a11y, s)
+                                Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable { stars = s }
-                                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                                )
+                                        .defaultMinSize(
+                                            minWidth = TouchTargetTokens.MinInteractive,
+                                            minHeight = TouchTargetTokens.MinInteractive
+                                        )
+                                        .clip(RoundedCornerShape(RadiusTokens.Xs))
+                                        .semantics(mergeDescendants = true) {
+                                            contentDescription = selectStarA11y
+                                        }
+                                        .clickable(role = Role.Button) { stars = s },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (s <= stars) "★" else "☆",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = if (s <= stars) {
+                                            if (stars <= 2) MaterialTheme.colorScheme.error else XPeachTheme.readablePrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
                             }
                         }
                         Text(
@@ -734,7 +858,7 @@ internal fun DishReviewEditorDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                 ) {
                     for (tag in CampusDiningRecommender.QUICK_REVIEW_TAGS) {
                         val isTagSelected = tag in selectedTags
@@ -754,13 +878,14 @@ internal fun DishReviewEditorDialog(
                     onValueChange = { comment = it },
                     label = { Text("简短评价（选填，如：肉量足、微辣刚好）") },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(RadiusTokens.Control),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
-            TextButton(
+            CampusTextButton(
+                label = "保存评价",
                 onClick = {
                     val finalName = dishName.trim()
                     if (finalName.isNotEmpty()) {
@@ -775,14 +900,13 @@ internal fun DishReviewEditorDialog(
                         )
                     }
                 }
-            ) {
-                Text("保存评价")
-            }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
+            CampusTextButton(
+                label = "取消",
+                onClick = onDismiss
+            )
         }
     )
 }
