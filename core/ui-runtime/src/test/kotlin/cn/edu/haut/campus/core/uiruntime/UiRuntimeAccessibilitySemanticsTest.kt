@@ -2,10 +2,10 @@ package cn.edu.haut.campus.core.uiruntime
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -13,7 +13,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
 import cn.edu.haut.campus.core.designsystem.components.CampusStateContainer
 import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
 import cn.edu.haut.campus.core.uiruntime.preview.ExtensionSlotFixtureState
@@ -267,9 +266,7 @@ class UiRuntimeAccessibilitySemanticsTest {
         }
 
         val button = composeRule.onNodeWithText("打开报名页")
-        button.assertIsDisplayed().assertIsEnabled()
-        val bounds = button.getUnclippedBoundsInRoot()
-        assertTrue("声明式动作按钮高度应 >= 48dp，实际 ${bounds.height}", bounds.height >= 48.dp)
+        button.assertIsDisplayed().assertIsEnabled().assertHeightIsAtLeast(48.dp)
         button.performClick()
         assertEquals(1, invoked.size)
         assertEquals("openSignup", invoked.single().declaration.name)
@@ -317,7 +314,7 @@ class UiRuntimeAccessibilitySemanticsTest {
 
         composeRule.onNodeWithTag("campus_state_error").assertIsDisplayed()
         composeRule.onNodeWithText("节点无法渲染").assertIsDisplayed()
-        composeRule.onNodeWithText("FutureChart", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("错误代码：FutureChart").assertIsDisplayed()
     }
 
     @Test

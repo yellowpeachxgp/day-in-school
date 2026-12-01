@@ -6,8 +6,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -17,7 +17,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
@@ -215,30 +214,17 @@ class PluginManagementThemeScaleSemanticsTest {
             }
         }
 
-        val importBounds = composeRule.onNodeWithText("导入签名插件包").performScrollTo().getUnclippedBoundsInRoot()
-        assertTrue("导入按钮高度应 >= 48dp，实际 ${importBounds.height}", importBounds.height >= 48.dp)
-
-        val revokeBounds = composeRule.onNodeWithTag("revoke-network.request").performScrollTo().getUnclippedBoundsInRoot()
-        assertTrue("撤权按钮高度应 >= 48dp，实际 ${revokeBounds.height}", revokeBounds.height >= 48.dp)
-
-        val toggleBounds = composeRule.onAllNodesWithTag("toggle-plugin")[0].performScrollTo().getUnclippedBoundsInRoot()
-        assertTrue("启停按钮高度应 >= 48dp，实际 ${toggleBounds.height}", toggleBounds.height >= 48.dp)
-
-        val rollbackBounds = composeRule.onAllNodesWithTag("rollback-plugin")[0].performScrollTo().getUnclippedBoundsInRoot()
-        assertTrue("回滚按钮高度应 >= 48dp，实际 ${rollbackBounds.height}", rollbackBounds.height >= 48.dp)
-
-        val uninstallBounds = composeRule.onAllNodesWithTag("uninstall-plugin")[0].performScrollTo().getUnclippedBoundsInRoot()
-        assertTrue("卸载按钮高度应 >= 48dp，实际 ${uninstallBounds.height}", uninstallBounds.height >= 48.dp)
-
-        val upgradeBounds = composeRule.onNodeWithTag("confirm-upgrade").performScrollTo().getUnclippedBoundsInRoot()
-        assertTrue("确认升级按钮高度应 >= 48dp，实际 ${upgradeBounds.height}", upgradeBounds.height >= 48.dp)
+        composeRule.onNodeWithText("导入签名插件包").performScrollTo().assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("revoke-network.request").performScrollTo().assertHeightIsAtLeast(48.dp)
+        composeRule.onAllNodesWithTag("toggle-plugin")[0].performScrollTo().assertHeightIsAtLeast(48.dp)
+        composeRule.onAllNodesWithTag("rollback-plugin")[0].performScrollTo().assertHeightIsAtLeast(48.dp)
+        composeRule.onAllNodesWithTag("uninstall-plugin")[0].performScrollTo().assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("confirm-upgrade").performScrollTo().assertHeightIsAtLeast(48.dp)
 
         // 验证二次确认弹窗内按钮同样满足 >= 48dp
         composeRule.onAllNodesWithTag("uninstall-plugin")[0].performScrollTo().performClick()
-        val cancelBounds = composeRule.onNodeWithTag("cancel-uninstall-dialog").getUnclippedBoundsInRoot()
-        val confirmBounds = composeRule.onNodeWithTag("confirm-uninstall-dialog").getUnclippedBoundsInRoot()
-        assertTrue("弹窗取消按钮高度应 >= 48dp，实际 ${cancelBounds.height}", cancelBounds.height >= 48.dp)
-        assertTrue("弹窗确认按钮高度应 >= 48dp，实际 ${confirmBounds.height}", confirmBounds.height >= 48.dp)
+        composeRule.onNodeWithTag("cancel-uninstall-dialog").assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("confirm-uninstall-dialog").assertHeightIsAtLeast(48.dp)
     }
 
     @Test
