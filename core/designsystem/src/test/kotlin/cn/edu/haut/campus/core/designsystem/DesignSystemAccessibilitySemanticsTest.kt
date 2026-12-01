@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
 import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
@@ -320,10 +322,12 @@ class DesignSystemAccessibilitySemanticsTest {
 
         visible = false
         composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeByFrame()
         composeRule.onNodeWithText("态B").assertIsDisplayed()
 
         reducedFlag = false
         composeRule.mainClock.advanceTimeBy(160L)
+        composeRule.mainClock.advanceTimeByFrame()
         assertTrue(!capturedReducedLocal)
         composeRule.onNodeWithTag("campus_state_loading_indeterminate").assertIsDisplayed()
     }
@@ -405,10 +409,16 @@ class DesignSystemAccessibilitySemanticsTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "已关闭"))
         composeRule.onNodeWithContentDescription("待办")
+            .performScrollTo()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
-            .performClick()
+            .performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         assertEquals(1, tabIdx)
+        composeRule.onNodeWithContentDescription("日程")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, tabIdx)
         composeRule.onNodeWithContentDescription("趋势折线图", substring = true).assertExists()
     }
 
