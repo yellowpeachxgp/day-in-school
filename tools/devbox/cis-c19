@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """在校园开发机上用确切 Android 与 Cloud 提交验证 C19 设置入口。"""
 
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -33,6 +34,25 @@ def stop(signum, _frame):
     raise SystemExit(128 + signum)
 
 
+@contextmanager
+def defer_stop():
+    pending_signal = None
+
+    def remember(signum, _frame):
+        nonlocal pending_signal
+        if pending_signal is None:
+            pending_signal = signum
+
+    original = {sig: signal.signal(sig, remember) for sig in STOP_SIGNALS}
+    try:
+        yield
+    finally:
+        for sig, handler in original.items():
+            signal.signal(sig, handler)
+        if pending_signal is not None:
+            stop(pending_signal, None)
+
+
 def require(condition, message):
     if not condition:
         raise FixtureError(message)
@@ -44,12 +64,12 @@ def git(bare, *args):
     )
 
 
-def capture(command, archive, name, *, env=None, timeout=None, umask=0o077):
+def capture(command, archive, name, *, env=None, timeout=None, umask=0o077, start_new_session=False):
     with (archive / f"{name}.output").open("wb") as output:
         try:
             code = subprocess.run(
                 command, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
-                env=env, timeout=timeout, umask=umask,
+                env=env, timeout=timeout, umask=umask, start_new_session=start_new_session,
             ).returncode
         except subprocess.TimeoutExpired:
             code = 124
@@ -109,19 +129,21 @@ def run_gate(root, bare, branch, android, archive, gate, *, env=None):
     require(git(bare, "rev-parse", "--verify", f"refs/heads/{branch}").decode().strip() == android,
             "Android 分支已偏离指定提交")
     modules = [":feature:settings"] if gate == "quick" else []
-    code = capture(
-        [root / "bin/cis-gate", "day-in-school", branch, gate, *modules],
-        archive, gate, env=env, umask=0o002,
-    )
-    log = root / "logs/day-in-school" / branch / f"{android}-{gate}.log"
-    for suffix in ("", ".summary", ".memstat"):
-        file = Path(str(log) + suffix)
-        if file.is_file():
-            shutil.copyfile(file, archive / f"{gate}.log{suffix}")
-    summary = (archive / f"{gate}.log.summary").read_text().splitlines()
-    require(f"CIS_GATE_SHA={android}" in summary and f"CIS_GATE_EXIT_CODE={code}" in summary,
-            "标准门禁回执与指定提交或实际退出码不一致")
-    print(f"CIS_C19_GATE={gate} EXIT={code}", flush=True)
+    # 门禁父进程负责持锁和清理。包装器收到中断后，让本次门禁自行结束并保留原件。
+    with defer_stop():
+        code = capture(
+            [root / "bin/cis-gate", "day-in-school", branch, gate, *modules],
+            archive, gate, env=env, umask=0o002, start_new_session=True,
+        )
+        log = root / "logs/day-in-school" / branch / f"{android}-{gate}.log"
+        for suffix in ("", ".summary", ".memstat"):
+            file = Path(str(log) + suffix)
+            if file.is_file():
+                shutil.copyfile(file, archive / f"{gate}.log{suffix}")
+        summary = (archive / f"{gate}.log.summary").read_text().splitlines()
+        require(f"CIS_GATE_SHA={android}" in summary and f"CIS_GATE_EXIT_CODE={code}" in summary,
+                "标准门禁回执与指定提交或实际退出码不一致")
+        print(f"CIS_C19_GATE={gate} EXIT={code}", flush=True)
     return code
 
 
@@ -180,27 +202,14 @@ def execute(root, branch, android, cloud, gate, archive):
         events.touch()
         fixture_env = {"PATH": f"{root / 'node/bin'}:/usr/bin:/bin", "LC_ALL": "C"}
         supplier = None
-        pending_signal = None
-
-        def defer_stop(signum, _frame):
-            nonlocal pending_signal
-            pending_signal = signum
-
         try:
-            # 先取得进程句柄，再处理中断，避免子进程刚启动就失去清理机会。
-            for sig in STOP_SIGNALS:
-                signal.signal(sig, defer_stop)
-            try:
-                with (archive / "supplier.log").open("wb") as log:
-                    supplier = subprocess.Popen(
-                        [root / "node/bin/node", launcher, source, runtime], env=fixture_env,
-                        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                    )
-            finally:
-                for sig in STOP_SIGNALS:
-                    signal.signal(sig, stop)
-            if pending_signal is not None:
-                stop(pending_signal, None)
+            # 取得进程句柄后再响应中断，保证新启动的供应端由下方回收。
+            with defer_stop(), (archive / "supplier.log").open("wb") as log:
+                supplier = subprocess.Popen(
+                    [root / "node/bin/node", launcher, source, runtime], env=fixture_env,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
             verify_tls(wait_for_report(supplier, runtime), runtime, archive, fixture_env)
             env = os.environ.copy()
             env.pop("ORG_GRADLE_PROJECT_cisContentPackPublisherKeysFile", None)

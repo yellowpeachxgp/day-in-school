@@ -12,3 +12,5 @@ git --git-dir="$CIS_CAMPUS_ROOT/repos/day-in-school.git" show "$android_sha:tool
 ```
 
 `quick` 使用标准 Settings 模块门禁。改用 `android` 或 `android-full` 先运行 `secrets`，最后执行对应标准 Android 门禁。这使同头检出保留全量 JUnit、Lint、APK 和截图原件，具体检出位置见归档的 `android-checkout.txt`。构建使用校园门禁的资源锁和单个 Gradle worker。入口将合成公钥映射交给 Debug 资产，将短期身份回执交给隔离测试档案，并核验 Settings 回环用例实际执行 1 项且零跳过。每次先验证固定 `.invalid` 主机的实际 TLS 握手和错主机拒绝。入口输出本次受限归档的位置，归档含成对 SHA、脚本摘要、TLS 回执、HTTP 事件、JUnit 和退出码。
+
+收到中断时，已启动的标准门禁先持锁收尾。入口随后归档门禁结果并回收本次合成供应端。
