@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 顶部栏标题与副标题 -->
+    <string name="cis_automation_title_list">自动化</string>
+    <string name="cis_automation_title_editor">编辑规则</string>
+    <string name="cis_automation_title_runs">运行记录</string>
+    <string name="cis_automation_subtitle_list_default">本地确定性规则 · 不调用 AI</string>
+    <string name="cis_automation_subtitle_list_count">已保存 %1$d 条规则 · 本地确定性执行</string>
+    <string name="cis_automation_subtitle_editor">触发器 → 条件 → 本地动作</string>
+    <string name="cis_automation_subtitle_runs_default">可审计运行时间线</string>
+
+    <!-- 无障碍操作描述 -->
+    <string name="cis_automation_a11y_back_page">返回上一页</string>
+    <string name="cis_automation_a11y_back_list">返回规则列表</string>
+    <string name="cis_automation_a11y_new_rule">新建自动化规则</string>
+    <string name="cis_automation_a11y_dry_run_draft">试运行当前规则草稿</string>
+    <string name="cis_automation_a11y_toggle_rule">切换规则 %1$s 的启用状态</string>
+    <string name="cis_automation_a11y_open_runs">查看规则 %1$s 的运行记录</string>
+    <string name="cis_automation_a11y_edit_rule">编辑规则 %1$s</string>
+    <string name="cis_automation_a11y_delete_rule">删除规则 %1$s</string>
+    <string name="cis_automation_a11y_use_template">套用模板 %1$s 创建草稿</string>
+    <string name="cis_automation_a11y_close_dry_run">关闭试运行结果面板</string>
+    <string name="cis_automation_a11y_weekday_toggle">重复星期：周%1$s</string>
+    <string name="cis_automation_a11y_trigger_choice">选择触发器类型：%1$s</string>
+
+    <!-- 通用操作与提示 -->
+    <string name="cis_automation_action_dismiss">知道了</string>
+    <string name="cis_automation_action_new_rule">新建规则</string>
+    <string name="cis_automation_action_create_first">创建第一条规则</string>
+    <string name="cis_automation_action_runs">运行记录</string>
+    <string name="cis_automation_action_edit">编辑</string>
+    <string name="cis_automation_action_delete">删除</string>
+    <string name="cis_automation_action_dry_run">试运行</string>
+    <string name="cis_automation_action_save">保存规则</string>
+    <string name="cis_automation_action_retry">重试</string>
+    <string name="cis_automation_action_recheck">重新检查</string>
+    <string name="cis_automation_action_back">返回上页</string>
+    <string name="cis_automation_action_back_list">返回规则列表</string>
+    <string name="cis_automation_action_apply_template">一键套用为草稿</string>
+    <string name="cis_automation_action_close_dry_run">关闭试运行结果</string>
+
+    <!-- 本地确定性与安全边界声明 -->
+    <string name="cis_automation_guardrail_title">本地确定性规则边界</string>
+    <string name="cis_automation_guardrail_body">所有规则仅在当前账号本机执行，不调用 BYOK AI、不上传校园凭据；证据缺失或数据陈旧时按未知处理，绝不触发确定性结论。</string>
+
+    <!-- 10/11 态状态矩阵文案 -->
+    <string name="cis_automation_state_loading_title">正在读取本地自动化规则</string>
+    <string name="cis_automation_state_loading_desc">仅读取当前账号已保存的规则与模板，不发起云端请求。</string>
+    <string name="cis_automation_state_empty_title">还没有自动化规则</string>
+    <string name="cis_automation_state_empty_desc">可以从下方 4 个内置模板一键套用，或新建定时、课前、水电阈值、校区围栏与领域事件规则；所有动作只在本机执行。</string>
+    <string name="cis_automation_state_partial_title">部分自动化证据暂不可用</string>
+    <string name="cis_automation_state_partial_desc">部分依赖证据不可用；相关条件会保守按未知跳过，不产生误触发。</string>
+    <string name="cis_automation_state_stale_title">依赖证据缓存可能已陈旧</string>
+    <string name="cis_automation_state_stale_desc">陈旧数据不会触发确定性结论；建议刷新课表或水电采样后再评估。</string>
+    <string name="cis_automation_state_error_retryable_title">暂时无法读取自动化规则</string>
+    <string name="cis_automation_state_error_retryable_desc">本地规则存储读取失败，未改动已保存的数据，可以稍后重试。</string>
+    <string name="cis_automation_state_error_terminal_title">无法读取自动化规则</string>
+    <string name="cis_automation_state_error_terminal_desc">发生不可自动恢复的本地存储错误，请返回并检查数据备份或恢复。</string>
+    <string name="cis_automation_state_needs_permission_title">需要授予通知权限</string>
+    <string name="cis_automation_state_needs_permission_desc">本地通知动作需要您的明确授权；未授权时规则不会静默失败。</string>
+    <string name="cis_automation_state_needs_permission_summary">权限仅在当前设备与当前学校账号范围内使用，不上传任何校园凭据。</string>
+    <string name="cis_automation_state_needs_login_title">需要选择或登录学校账号</string>
+    <string name="cis_automation_state_needs_login_desc">自动化规则按学校与账号隔离存储；登录后仅在本机只读评估本地数据。</string>
+    <string name="cis_automation_state_offline_title">当前处于离线状态</string>
+    <string name="cis_automation_state_offline_desc">仍可查看与编辑本地规则；天气等外部证据不可用时按未知保守跳过。</string>
+    <string name="cis_automation_state_unsupported_title">当前学校暂不支持部分自动化能力</string>
+    <string name="cis_automation_state_unsupported_desc">当前学校或校区数据包缺少所需参考坐标或水电读数能力，暂不宣称兼容。</string>
+
+    <!-- 规则列表与模板库 -->
+    <string name="cis_automation_section_rules_title">我的规则</string>
+    <string name="cis_automation_section_rules_subtitle">新规则与模板均默认关闭，启用后才注册本地调度</string>
+    <string name="cis_automation_rules_count_badge">%1$d 条</string>
+    <string name="cis_automation_rules_empty_inline">暂无已保存规则，可先从下方模板套用或新建自定义规则。</string>
+    <string name="cis_automation_rule_enabled">已启用</string>
+    <string name="cis_automation_rule_paused">已暂停</string>
+    <string name="cis_automation_rule_from_template">来自模板：%1$s</string>
+    <string name="cis_automation_rule_meta_counts">条件 %1$d 项 · 动作 %2$d 项</string>
+
+    <string name="cis_automation_section_templates_title">规则模板库</string>
+    <string name="cis_automation_section_templates_subtitle">模板只载入为默认关闭的草稿；检查条件与外部条款后由你显式启用</string>
+    <string name="cis_automation_templates_count_badge">%1$d 个内置模板</string>
+    <string name="cis_automation_template_default_off">默认关闭</string>
+    <string name="cis_automation_template_evidence_label">所需证据</string>
+    <string name="cis_automation_pipeline_trigger">触发</string>
+    <string name="cis_automation_pipeline_condition">条件</string>
+    <string name="cis_automation_pipeline_action">动作</string>
+
+    <!-- 4 个内置模板的触发/条件/动作摘要 -->
+    <string name="cis_automation_tpl_rain_trigger">工作日 07:20 定时</string>
+    <string name="cis_automation_tpl_rain_condition">今天有课 + 未来 3 小时降水（须确认 MET Norway 条款）</string>
+    <string name="cis_automation_tpl_rain_action">发送本地通知 + 刷新首页卡片</string>
+
+    <string name="cis_automation_tpl_commute_trigger">课程/实践课前 60 分钟</string>
+    <string name="cis_automation_tpl_commute_condition">跨校区通勤 1–120 分钟（无路线证据按未知跳过）</string>
+    <string name="cis_automation_tpl_commute_action">发送本地通知 + 刷新首页卡片</string>
+
+    <string name="cis_automation_tpl_utility_trigger">每周五 17:30 定时</string>
+    <string name="cis_automation_tpl_utility_condition">周五 + 7 天内电表余额低于 20 度</string>
+    <string name="cis_automation_tpl_utility_action">发送本地通知 + 刷新首页卡片</string>
+
+    <string name="cis_automation_tpl_cancel_trigger">监听课程变更事件（course.changed）</string>
+    <string name="cis_automation_tpl_cancel_condition">差异中明确包含临时停课语义</string>
+    <string name="cis_automation_tpl_cancel_action">发送本地通知 + 创建 90 分钟自习日程</string>
+
+    <string name="cis_automation_tpl_generic_trigger">按模板内置触发器配置</string>
+    <string name="cis_automation_tpl_generic_condition">证据齐全且新鲜时才通过</string>
+    <string name="cis_automation_tpl_generic_action">仅在本地执行提醒与日程动作</string>
+
+    <!-- 可视化规则编辑器 -->
+    <string name="cis_automation_editor_basic_title">基础配置</string>
+    <string name="cis_automation_editor_basic_subtitle">为规则命名并控制是否参与本机调度</string>
+    <string name="cis_automation_editor_template_notice">模板草稿：%1$s。模板规则默认关闭，启用前请核对触发器与证据条件。</string>
+    <string name="cis_automation_editor_preserved_notice">已保留 %1$d 项高级条件与 %2$d 项高级动作；当前表单未展开的高级配置在保存时不会静默丢弃。</string>
+    <string name="cis_automation_editor_name_label">规则名称</string>
+    <string name="cis_automation_editor_enable_title">启用规则</string>
+    <string name="cis_automation_editor_enable_subtitle">关闭时仅保存本地配置，不会触发后台调度</string>
+
+    <string name="cis_automation_editor_step_trigger_badge">步骤 1 · 触发器</string>
+    <string name="cis_automation_editor_step_trigger_title">何时触发</string>
+    <string name="cis_automation_editor_step_trigger_subtitle">选择驱动该规则的本地时间、事件、阈值或校区围栏</string>
+    <string name="cis_automation_editor_connector_to_condition">满足以下全部条件时继续</string>
+    <string name="cis_automation_editor_step_condition_badge">步骤 2 · 条件</string>
+    <string name="cis_automation_editor_step_condition_title">证据校验</string>
+    <string name="cis_automation_editor_step_condition_subtitle">证据不足、陈旧过期或条款未确认时一律按未知不触发</string>
+    <string name="cis_automation_editor_active_conditions">已选 %1$d 项</string>
+    <string name="cis_automation_editor_connector_to_action">条件全部通过后执行动作</string>
+    <string name="cis_automation_editor_step_action_badge">步骤 3 · 本地动作</string>
+    <string name="cis_automation_editor_step_action_title">执行哪些动作</string>
+    <string name="cis_automation_editor_step_action_subtitle">动作全部在本地完成，不调用 BYOK AI，不执行校方外部写操作</string>
+    <string name="cis_automation_editor_active_actions">已选 %1$d 项</string>
+
+    <!-- 触发器表单项 -->
+    <string name="cis_automation_field_hour">小时（00–23）</string>
+    <string name="cis_automation_field_minute">分钟（00–59）</string>
+    <string name="cis_automation_field_repeat_days">重复星期</string>
+    <string name="cis_automation_field_before_minutes">课程/实践课前多少分钟（1–720）</string>
+    <string name="cis_automation_field_event_type">领域事件类型（lowercase.dot.namespace）</string>
+    <string name="cis_automation_field_event_filter_preserved">该规则包含模板事件过滤器，保存时会原样保留。</string>
+    <string name="cis_automation_field_threshold_value">水电剩余量低于（度/吨）</string>
+    <string name="cis_automation_field_water_meter">按水表统计</string>
+    <string name="cis_automation_field_water_meter_subtitle">关闭时默认按电表剩余度数统计</string>
+    <string name="cis_automation_field_threshold_hysteresis">防抖滞后带（度/吨）</string>
+    <string name="cis_automation_field_threshold_cooldown">触发冷却期（分钟）</string>
+    <string name="cis_automation_field_geofence_enter">进入校区时触发</string>
+    <string name="cis_automation_field_geofence_enter_subtitle">关闭时改为离开校区时触发</string>
+    <string name="cis_automation_field_campus_id">目标校区 ID</string>
+
+    <!-- 条件表单项 -->
+    <string name="cis_automation_cond_has_class_title">今天有课</string>
+    <string name="cis_automation_cond_has_class_sub">依据本地课表时间线判断当日是否有课程</string>
+    <string name="cis_automation_cond_on_campus_title">在校（粗定位）</string>
+    <string name="cis_automation_cond_on_campus_sub">仅检查校区级位置上下文，不采集连续精确轨迹</string>
+    <string name="cis_automation_cond_focus_title">处于专注时段</string>
+    <string name="cis_automation_cond_focus_sub">结合本机专注会话状态过滤干扰</string>
+    <string name="cis_automation_cond_commute_title">跨校区通勤时长</string>
+    <string name="cis_automation_cond_commute_sub">路线证据缺失时按未知跳过，不猜测通勤时间</string>
+    <string name="cis_automation_field_commute_from">起点校区 ID（可留空）</string>
+    <string name="cis_automation_field_commute_min">通勤下限（分钟）</string>
+    <string name="cis_automation_field_commute_max">通勤上限（分钟）</string>
+    <string name="cis_automation_commute_hint">跨校区路线证据不足时按未知处理且不触发；设置非零下限可表达“确需跨校区通勤”。</string>
+    <string name="cis_automation_cond_freshness_title">数据新鲜度门槛</string>
+    <string name="cis_automation_cond_freshness_sub">课表缓存超过上限小时数即视为陈旧并阻止触发</string>
+    <string name="cis_automation_field_freshness_hours">课表允许最大陈旧时长（小时）</string>
+    <string name="cis_automation_cond_weather_title">天气降水条件</string>
+    <string name="cis_automation_cond_weather_sub">基于校区参考坐标查询短期降水预报</string>
+    <string name="cis_automation_field_weather_horizon">预测窗口（分钟）</string>
+    <string name="cis_automation_field_weather_prob">最低降水概率（%）</string>
+    <string name="cis_automation_field_weather_terms_title">我已阅读 MET Norway 条款并接受结果署名</string>
+    <string name="cis_automation_field_weather_terms_sub">未勾选时天气条件一律按未知不触发</string>
+    <string name="cis_automation_weather_hint">天气查询仅使用校区级参考坐标，不上传精确 GPS。条款：https://api.met.no/doc/TermsOfService；署名：Data from MET Norway。网络失败、字段缺失或数据过期时不会触发。</string>
+    <string name="cis_automation_cond_utility_title">水电低余额状态</string>
+    <string name="cis_automation_cond_utility_sub">仅在 7 天内新鲜采样低于阈值时通过</string>
+    <string name="cis_automation_field_utility_value">余额低于（度/吨）</string>
+    <string name="cis_automation_cond_cancel_title">明确临时停课证据</string>
+    <string name="cis_automation_cond_cancel_sub">仅当课程变更差异明确包含停课语义时通过</string>
+    <string name="cis_automation_cancel_hint">普通调课、教室变更或缺少课程事件上下文时不会触发。</string>
+
+    <!-- 动作表单项 -->
+    <string name="cis_automation_act_notify_title">发送本地通知</string>
+    <string name="cis_automation_act_notify_sub">静默时段内自动抑制通知，不打扰休息</string>
+    <string name="cis_automation_field_notify_title">通知标题</string>
+    <string name="cis_automation_field_notify_body">通知内容</string>
+    <string name="cis_automation_act_task_title">创建本地待办</string>
+    <string name="cis_automation_act_task_sub">写入当前账号本地待办时间线</string>
+    <string name="cis_automation_field_task_title">待办标题</string>
+    <string name="cis_automation_field_task_due">多少分钟后截止</string>
+    <string name="cis_automation_act_event_title">创建本地日程</string>
+    <string name="cis_automation_act_event_sub">写入当前账号可编辑个人日程</string>
+    <string name="cis_automation_field_event_title">日程标题</string>
+    <string name="cis_automation_field_event_start">多少分钟后开始</string>
+    <string name="cis_automation_field_event_duration">日程时长（分钟）</string>
+    <string name="cis_automation_act_refresh_title">刷新首页卡片与小组件</string>
+    <string name="cis_automation_act_refresh_sub">静默刷新本地今日概览与桌面小组件</string>
+
+    <!-- UCR-001 试运行结构化结果面板 -->
+    <string name="cis_automation_dry_run_title">试运行结构化结果</string>
+    <string name="cis_automation_dry_run_disclaimer">本次为本地只读模拟推演，未发送真实通知、未写入待办日程，也未调用 BYOK AI。</string>
+    <string name="cis_automation_dry_run_time">评估时间 %1$s · 耗时 %2$d ms</string>
+    <string name="cis_automation_dry_run_eval_header">条件评估（%1$d/%2$d 项通过）</string>
+    <string name="cis_automation_dry_run_eval_empty">该规则未设置附加条件，触发后将直接进入动作预演。</string>
+    <string name="cis_automation_dry_run_evidence_header">命中与参考证据</string>
+    <string name="cis_automation_dry_run_outcomes_header">模拟动作结果（%1$d 项）</string>
+    <string name="cis_automation_dry_run_outcomes_empty">由于条件未全部满足，本次试运行不会执行任何动作。</string>
+
+    <!-- 运行记录时间线 -->
+    <string name="cis_automation_runs_empty_title">暂无运行记录</string>
+    <string name="cis_automation_runs_empty_desc">触发或试运行该规则后，这里会按时间顺序保留每次条件评估、证据来源与动作结果，便于审计排障。</string>
+    <string name="cis_automation_runs_summary_title">可审计运行概览</string>
+    <string name="cis_automation_runs_summary_subtitle">共 %1$d 次记录 · 证据缺失或陈旧时会保守忽略，绝不误触发</string>
+    <string name="cis_automation_runs_stat_hit">命中 %1$d</string>
+    <string name="cis_automation_runs_stat_skipped">跳过/忽略 %1$d</string>
+    <string name="cis_automation_runs_stat_error">异常 %1$d</string>
+    <string name="cis_automation_runs_time_range">触发 %1$s · 记录 %2$s</string>
+    <string name="cis_automation_runs_eval_section">条件评估</string>
+    <string name="cis_automation_runs_outcome_section">动作结果</string>
+
+    <!-- 运行状态 / 条件 / 动作本地化名称 -->
+    <string name="cis_automation_run_status_would_execute">试运行命中（将执行）</string>
+    <string name="cis_automation_run_status_executed">已命中并执行</string>
+    <string name="cis_automation_run_status_partial_failed">部分动作失败</string>
+    <string name="cis_automation_run_status_failed">执行失败</string>
+    <string name="cis_automation_run_status_conditions_not_met">条件未满足</string>
+    <string name="cis_automation_run_status_stale_ignored">陈旧/证据不足已忽略</string>
+    <string name="cis_automation_run_status_disabled">规则已暂停（跳过）</string>
+    <string name="cis_automation_run_status_invalid_rule">规则配置无效</string>
+    <string name="cis_automation_run_status_suppressed">静默时段已跳过</string>
+    <string name="cis_automation_run_status_indeterminate">终局状态待核对</string>
+
+    <string name="cis_automation_eval_passed">通过</string>
+    <string name="cis_automation_eval_unknown">证据不足（未知）</string>
+    <string name="cis_automation_eval_failed">未通过</string>
+
+    <string name="cis_automation_outcome_success">已执行</string>
+    <string name="cis_automation_outcome_failed">执行失败</string>
+    <string name="cis_automation_outcome_dry_run_preview">模拟预演</string>
+    <string name="cis_automation_outcome_blocked_confirm">需用户确认</string>
+    <string name="cis_automation_outcome_skipped_quiet">静默时段跳过</string>
+    <string name="cis_automation_outcome_indeterminate">状态待对账</string>
+
+    <string name="cis_automation_risk_silent">本地静默</string>
+    <string name="cis_automation_risk_notify">本地通知</string>
+    <string name="cis_automation_risk_confirm">需确认</string>
+    <string name="cis_automation_risk_forbidden">禁止外写</string>
+
+    <string name="cis_automation_type_cond_has_class">今天有课</string>
+    <string name="cis_automation_type_cond_on_campus">在校粗定位</string>
+    <string name="cis_automation_type_cond_focus">专注时段</string>
+    <string name="cis_automation_type_cond_commute">跨校区通勤时长</string>
+    <string name="cis_automation_type_cond_freshness">数据新鲜度校验</string>
+    <string name="cis_automation_type_cond_weather">天气降水预报</string>
+    <string name="cis_automation_type_cond_day_of_week">指定星期校验</string>
+    <string name="cis_automation_type_cond_utility">水电余额校验</string>
+    <string name="cis_automation_type_cond_cancellation">明确临时停课证据</string>
+    <string name="cis_automation_type_cond_custom">扩展条件（%1$s）</string>
+
+    <string name="cis_automation_type_act_notify">发送本地通知</string>
+    <string name="cis_automation_type_act_personal_event">创建待办/日程</string>
+    <string name="cis_automation_type_act_refresh_home">刷新首页卡片与小组件</string>
+    <string name="cis_automation_type_act_custom">扩展动作（%1$s）</string>
+
+    <!-- 星期简称 -->
+    <string name="cis_automation_day_mon">一</string>
+    <string name="cis_automation_day_tue">二</string>
+    <string name="cis_automation_day_wed">三</string>
+    <string name="cis_automation_day_thu">四</string>
+    <string name="cis_automation_day_fri">五</string>
+    <string name="cis_automation_day_sat">六</string>
+    <string name="cis_automation_day_sun">日</string>
+</resources>
