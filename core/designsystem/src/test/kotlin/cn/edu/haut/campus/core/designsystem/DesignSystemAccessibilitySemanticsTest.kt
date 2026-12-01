@@ -289,15 +289,14 @@ class DesignSystemAccessibilitySemanticsTest {
     }
 
     @Test
-    fun reducedMotionPropagatesAndControlsLoadingAndVisibilityPrimitives() {
-        var reducedFlag by mutableStateOf(true)
+    fun reducedMotionTruePropagatesAndEliminatesInfiniteLoadingAndTransitions() {
         var visible by mutableStateOf(true)
 
         composeRule.setContent {
             HautCampusTheme(
                 darkTheme = false,
                 themeMode = "LIGHT",
-                userReducedMotion = reducedFlag
+                userReducedMotion = true
             ) {
                 val currentReduced = LocalReducedMotion.current
                 Column {
@@ -313,7 +312,7 @@ class DesignSystemAccessibilitySemanticsTest {
             }
         }
 
-        // 减少动画模式下无无限旋转动画，waitForIdle 可直接收敛
+        // 减少动画模式下无无限旋转动画，默认 autoAdvance=true 的 waitForIdle 可直接收敛
         composeRule.waitForIdle()
         composeRule.onNodeWithText("reduced_state=true").assertIsDisplayed()
         composeRule.onNodeWithTag("campus_state_loading_reduced_motion").assertIsDisplayed()
@@ -324,15 +323,28 @@ class DesignSystemAccessibilitySemanticsTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("减少动画可见区块").assertDoesNotExist()
         composeRule.onNodeWithText("态B").assertIsDisplayed()
+    }
 
-        // 切回常规动效前关闭自动推进，避免无限旋转 CircularProgressIndicator 导致 idle 超时
+    @Test
+    fun reducedMotionFalsePropagatesAndUsesIndeterminateLoadingIndicator() {
+        // 渲染常规无限旋转 CircularProgressIndicator 前关闭自动时钟，手动推进到确定帧
         composeRule.mainClock.autoAdvance = false
-        composeRule.runOnUiThread {
-            reducedFlag = false
+        composeRule.setContent {
+            HautCampusTheme(
+                darkTheme = false,
+                themeMode = "LIGHT",
+                userReducedMotion = false
+            ) {
+                val currentReduced = LocalReducedMotion.current
+                Column {
+                    Text("reduced_state=$currentReduced")
+                    CampusStateView(state = CampusViewState.Loading())
+                }
+            }
         }
+
         composeRule.mainClock.advanceTimeBy(160L)
         composeRule.mainClock.advanceTimeByFrame()
-        composeRule.waitForIdle()
         composeRule.onNodeWithText("reduced_state=false").assertIsDisplayed()
         composeRule.onNodeWithTag("campus_state_loading_indeterminate").assertIsDisplayed()
     }
