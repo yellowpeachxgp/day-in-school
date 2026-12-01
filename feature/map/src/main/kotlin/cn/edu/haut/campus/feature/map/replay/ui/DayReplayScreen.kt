@@ -327,8 +327,7 @@ private fun DayReplayMapArea(state: DayReplayUiState, modifier: Modifier = Modif
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 ReducedAnimatedContent(
                     targetState = statusText,
@@ -380,8 +379,7 @@ private fun DayReplayPlaybackControls(state: DayReplayUiState, onAction: (DayRep
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
             ) {
                 CampusOutlinedButton(
                     label = stringResource(R.string.cis_replay_action_prev_stop),
@@ -479,8 +477,7 @@ private fun DayReplayDateSection(state: DayReplayUiState, onAction: (DayReplayUi
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Text(
                     text = stringResource(R.string.cis_replay_date_primary_label),
@@ -533,8 +530,7 @@ private fun DayReplayDateSection(state: DayReplayUiState, onAction: (DayReplayUi
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
             ) {
                 Text(
                     text = stringResource(R.string.cis_replay_compare_label),
@@ -567,8 +563,7 @@ private fun DayReplayDateSection(state: DayReplayUiState, onAction: (DayReplayUi
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                        itemVerticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                     ) {
                         Text(
                             text = stringResource(R.string.cis_replay_date_alternate_label),
@@ -665,8 +660,7 @@ private fun DayReplayStatsSection(state: DayReplayUiState, isLargeFont: Boolean)
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
             ) {
                 Text(
                     text = stringResource(R.string.cis_replay_stats_title),
@@ -1003,8 +997,7 @@ private fun DayReplayStopRow(index: Int, stop: DayReplayStop) {
         ) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs),
-                itemVerticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
             ) {
                 Text(
                     text = timeRange,

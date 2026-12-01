@@ -494,8 +494,7 @@ private fun IndoorTopNavigationHud(
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
-                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                    itemVerticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(RadiusTokens.Control),
@@ -543,8 +542,7 @@ private fun IndoorTopNavigationHud(
                     ) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs),
-                            itemVerticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                         ) {
                             Text(
                                 text = building.name,
@@ -907,8 +905,7 @@ private fun IndoorBottomRoomDrawer(
                         ) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs),
-                                itemVerticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                             ) {
                                 Text(
                                     text = selectedRoom.name,
