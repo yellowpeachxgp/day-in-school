@@ -1,10 +1,13 @@
 package cn.edu.haut.campus.feature.degree
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -90,7 +93,10 @@ class DegreeThemeScaleAndSemanticsTest {
             }
         }
 
-        composeRule.onNodeWithText("估算参考", substring = true).assertExists()
+        composeRule.onNodeWithTag("degree_summary_provenance_badge")
+            .assertIsDisplayed()
+            .assertTextContains("估算参考")
+        composeRule.onAllNodesWithText("估算参考").assertCountEquals(2)
         composeRule.onNodeWithText("未经核验").assertIsDisplayed()
         composeRule.onNodeWithText("确认方案适用于本人")
             .assertIsDisplayed()

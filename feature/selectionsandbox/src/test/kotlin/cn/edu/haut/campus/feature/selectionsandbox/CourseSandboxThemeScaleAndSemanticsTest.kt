@@ -55,7 +55,7 @@ class CourseSandboxThemeScaleAndSemanticsTest {
             .assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
-            .assertContentDescriptionContains("减少每日最大负担节数")
+            .assertContentDescriptionContains("减少每日最大负担节数，当前 8 节")
             .performClick()
 
         val increaseButton = composeRule.onNodeWithTag("sandbox_daily_limit_increase")
@@ -64,7 +64,7 @@ class CourseSandboxThemeScaleAndSemanticsTest {
             .assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
-            .assertContentDescriptionContains("增加每日最大负担节数")
+            .assertContentDescriptionContains("增加每日最大负担节数，当前 8 节")
             .performClick()
 
         assertEquals(
