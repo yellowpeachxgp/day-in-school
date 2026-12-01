@@ -1254,8 +1254,8 @@ class InboxAccessibilitySemanticsTest {
             resolveLinkedSegmentsForField(pmEndField, afternoonOneProposal.proposalId, afternoonOneSegments).map { it.snippet }
         )
 
-        // 即使同步改动 start=14:00 且补充 end=21:00 或 01:00，原文「下午1：00」仍归属 start，end 绝不误引
-        listOf("2026-12-04 21:00", "2026-12-04 01:00").forEachIndexed { idx, endValue ->
+        // 即使同步改动 start=14:00 且补充 end=21:00 或次日 01:00，原文「下午1：00」仍归属 start，end 绝不误引
+        listOf("2026-12-04 21:00", "2026-12-05 01:00").forEachIndexed { idx, endValue ->
             val (proposal, segments) = buildEditedEventProposal(
                 id = "p-pm-1-start-edited-$idx",
                 notice = afternoonOneNotice,
