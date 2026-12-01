@@ -15,6 +15,8 @@ import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.GradeAttempt
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.core.plan.OverrideAction
+import cn.edu.haut.campus.core.reminder.ReminderCoordinator
+import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
@@ -22,6 +24,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,11 +33,27 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 /** 通过生产 Activity 的学业入口读写两个合成身份的磁盘库。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = DegreeNavigationTestApplication::class, qualifiers = "w393dp-h851dp-xhdpi")
 class DegreeAppNavigationTest {
+    @After
+    fun closeFixture() {
+        try {
+            sessionTask {
+                try {
+                    FocusCoordinator.deactivateCurrent()
+                } finally {
+                    ReminderCoordinator.deactivateCurrent()
+                }
+            }
+        } finally {
+            ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
+        }
+    }
+
     @Test
     fun gradesOpenPersistedDegreeAuditAndDiscardDepartedSession() {
         val sessions = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
@@ -82,17 +101,17 @@ class DegreeAppNavigationTest {
 
             val second = sessionTask { sessions.switchProfile(secondId) }
             app.openDegreeFromGrades()
-            app.requireText("还没有培养方案")
+            app.requireText("还没有培养方案", timeoutMs = 10_000)
             staleSubmit()
             app.importPlan(planJson)
-            app.requireText("已修 0 / 11 学分，剩余缺口 11")
+            app.requireText("已修 0 / 11 学分，剩余缺口 11", timeoutMs = 10_000)
             app.scrollToText("合成身份乙课程")
             app.requireNoText("艺术鉴赏")
             assertStoredAudit(second, expectedOverrideActions = emptySet())
 
             val first = sessionTask { sessions.switchProfile(firstId) }
             app.openDegreeFromGrades()
-            app.requireText("已修 5 / 11 学分，剩余缺口 6")
+            app.requireText("已修 5 / 11 学分，剩余缺口 6", timeoutMs = 10_000)
             app.scrollToText("艺术鉴赏")
             app.requireNoText("合成身份乙课程")
             assertStoredAudit(first, setOf(OverrideAction.ASSIGN, OverrideAction.RETRACT))
@@ -100,13 +119,13 @@ class DegreeAppNavigationTest {
     }
 
     private fun ComposeSemanticsHarness.openDegreeFromGrades() {
-        requireText("学业", timeoutMs = 10_000)
-        tapText("学业")
+        requireTestTag(PrimaryBottomTab.GRADES.dockTestTag, timeoutMs = 10_000)
+        clickTestTag(PrimaryBottomTab.GRADES.dockTestTag)
         requireText("毕业进度", timeoutMs = 10_000)
-        requireText("同步成绩")
-        requireText("导出CSV")
+        requireText("同步成绩", timeoutMs = 10_000)
+        requireText("导出CSV", timeoutMs = 10_000)
         clickExact("毕业进度")
-        requireText("导入方案")
+        requireText("导入方案", timeoutMs = 10_000)
     }
 
     private fun ComposeSemanticsHarness.importPlan(json: String) {
@@ -196,6 +215,21 @@ class DegreeAppNavigationTest {
 class DegreeNavigationTestApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        WorkManager.initialize(this, Configuration.Builder().build())
+        if (!WorkManager.isInitialized()) {
+            WorkManager.initialize(this, Configuration.Builder().build())
+        }
+        // 与 CloudCallbackTestApplication 一致：不依赖同沙箱前序测试残留的协调器实例与挂钩。
+        ReflectionHelpers.setStaticField(AccountSessionCoordinator::class.java, "instance", null)
+        AccountSessionCoordinator.getInstance(this).registerLifecycleHook(
+            key = "degree_navigation_fixture",
+            beforeSwitch = {
+                FocusCoordinator.deactivateCurrent()
+                ReminderCoordinator.deactivateCurrent()
+            },
+            afterSwitch = { active ->
+                FocusCoordinator.bind(this, active)
+                ReminderCoordinator.bind(this, active)
+            }
+        )
     }
 }

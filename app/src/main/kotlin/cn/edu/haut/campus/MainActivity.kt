@@ -89,10 +89,18 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selectableGroup
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
@@ -161,7 +169,9 @@ enum class PrimaryBottomTab(
     TIMETABLE("timetable", "课表", Icons.Default.CalendarViewWeek),
     GRADES("grades", "学业", Icons.Default.Assessment),
     CAMPUS("map", "校园", Icons.Default.Map),
-    PROFILE("profile", "我的", Icons.Default.Person)
+    PROFILE("profile", "我的", Icons.Default.Person);
+
+    val dockTestTag: String get() = "bottom_dock_tab_$route"
 }
 
 class MainActivity : ComponentActivity() {
@@ -433,8 +443,12 @@ fun HautCampusRootApp(
     onConsumeExternalRequest: () -> Unit
 ) {
     val activeSession = readySession.active
-    var currentTab by rememberSaveable { mutableStateOf(PrimaryBottomTab.TODAY) }
-    var overlayScreen by rememberSaveable { mutableStateOf<String?>(null) }
+    var currentTab by rememberSaveable(activeSession.profileId, activeSession.generation) {
+        mutableStateOf(PrimaryBottomTab.TODAY)
+    }
+    var overlayScreen by rememberSaveable(activeSession.profileId, activeSession.generation) {
+        mutableStateOf<String?>(null)
+    }
     var searchReturn by remember(activeSession.profileId, activeSession.generation) {
         mutableStateOf<Pair<PrimaryBottomTab, GlobalSearchInputs>?>(null)
     }
@@ -443,10 +457,16 @@ fun HautCampusRootApp(
         searchReturn = null
         overlayScreen = null
     }
-    var communityInitialTab by rememberSaveable { mutableIntStateOf(0) }
-    var librarySeatsInitialViewMode by rememberSaveable { mutableIntStateOf(1) }
-    var mapRoomQuery by rememberSaveable { mutableStateOf<String?>(null) }
-    var tabResetCounter by remember { mutableIntStateOf(0) }
+    var communityInitialTab by rememberSaveable(activeSession.profileId, activeSession.generation) {
+        mutableIntStateOf(0)
+    }
+    var librarySeatsInitialViewMode by rememberSaveable(activeSession.profileId, activeSession.generation) {
+        mutableIntStateOf(1)
+    }
+    var mapRoomQuery by rememberSaveable(activeSession.profileId, activeSession.generation) {
+        mutableStateOf<String?>(null)
+    }
+    var tabResetCounter by remember(activeSession.profileId, activeSession.generation) { mutableIntStateOf(0) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -456,7 +476,9 @@ fun HautCampusRootApp(
 
     // 启动自动检测 GitHub Release 最新版本状态
     var detectedUpdateRelease by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
-    var hasCheckedStartupRelease by rememberSaveable { mutableStateOf(false) }
+    var hasCheckedStartupRelease by rememberSaveable(activeSession.profileId, activeSession.generation) {
+        mutableStateOf(false)
+    }
     var isDownloadingStartupApk by remember { mutableStateOf(false) }
     var startupDownloadProgress by remember { mutableStateOf(0f) }
     var startupDownloadStatusText by remember { mutableStateOf<String?>(null) }
@@ -1168,7 +1190,7 @@ fun HautCampusRootApp(
  * - 线性马达触觉反馈（Haptics）+ 斜向高光折射边框 + 底部柔和渐隐遮罩（Bottom Scrim）
  */
 @Composable
-private fun XPeachBottomDock(
+internal fun XPeachBottomDock(
     currentTab: PrimaryBottomTab,
     onSelectTab: (PrimaryBottomTab) -> Unit,
     modifier: Modifier = Modifier
@@ -1281,49 +1303,57 @@ private fun XPeachBottomDock(
                                 .toInt()
                                 .coerceIn(0, tabs.lastIndex)
                             var hasDragged = false
+                            var completedAsTap = false
 
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull() ?: break
-                                if (!change.pressed) {
-                                    change.consume()
-                                    break
-                                }
-                                val moveDx = abs(change.position.x - down.position.x)
-                                if (moveDx > viewConfiguration.touchSlop * 0.45f) {
-                                    hasDragged = true
-                                }
-                                if (hasDragged) {
-                                    change.consume()
-                                    val rawFraction = ((change.position.x / slotWidthPx) - 0.5f)
-                                        .coerceIn(0f, (tabs.size - 1).toFloat())
-                                    dragFraction = rawFraction
-                                    val hoveredIndex = rawFraction.roundToInt().coerceIn(0, tabs.lastIndex)
-                                    if (hoveredIndex != lastTriggeredIndex) {
-                                        lastTriggeredIndex = hoveredIndex
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        latestOnSelectTab(tabs[hoveredIndex])
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull()
+                                        ?: break
+                                    if (!change.pressed) {
+                                        if (!hasDragged && change.changedToUp()) {
+                                            completedAsTap = true
+                                        }
+                                        change.consume()
+                                        break
+                                    }
+                                    val moveDx = abs(change.position.x - down.position.x)
+                                    if (moveDx > viewConfiguration.touchSlop * 0.45f) {
+                                        hasDragged = true
+                                    }
+                                    if (hasDragged) {
+                                        change.consume()
+                                        val rawFraction = ((change.position.x / slotWidthPx) - 0.5f)
+                                            .coerceIn(0f, (tabs.size - 1).toFloat())
+                                        dragFraction = rawFraction
+                                        val hoveredIndex = rawFraction.roundToInt().coerceIn(0, tabs.lastIndex)
+                                        if (hoveredIndex != lastTriggeredIndex) {
+                                            lastTriggeredIndex = hoveredIndex
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            latestOnSelectTab(tabs[hoveredIndex])
+                                        }
                                     }
                                 }
-                            }
 
-                            isPressing = false
-                            if (hasDragged) {
-                                val finalIndex = (dragFraction ?: selectedIndex.toFloat())
-                                    .roundToInt()
-                                    .coerceIn(0, tabs.lastIndex)
-                                dragFraction = null
-                                if (tabs[finalIndex] != latestCurrentTab) {
+                                if (hasDragged) {
+                                    val finalIndex = (dragFraction ?: selectedIndex.toFloat())
+                                        .roundToInt()
+                                        .coerceIn(0, tabs.lastIndex)
+                                    if (tabs[finalIndex] != latestCurrentTab) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        latestOnSelectTab(tabs[finalIndex])
+                                    }
+                                } else if (completedAsTap) {
+                                    val tappedIndex = (down.position.x / slotWidthPx)
+                                        .toInt()
+                                        .coerceIn(0, tabs.lastIndex)
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    latestOnSelectTab(tabs[finalIndex])
+                                    latestOnSelectTab(tabs[tappedIndex])
                                 }
-                            } else {
+                            } finally {
+                                isPressing = false
                                 dragFraction = null
-                                val tappedIndex = (down.position.x / slotWidthPx)
-                                    .toInt()
-                                    .coerceIn(0, tabs.lastIndex)
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                latestOnSelectTab(tabs[tappedIndex])
                             }
                         }
                     }
@@ -1386,14 +1416,17 @@ private fun XPeachBottomDock(
 
                 // 5 个导航项（今天 / 课表 / 学业 / 校园 / 我的）
                 Row(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .semantics { selectableGroup() },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     tabs.forEachIndexed { index, tab ->
                         val distance = abs(animatedFraction - index)
-                        val selected = distance < 0.5f
+                        val visuallySelected = distance < 0.5f
+                        val isCurrentTab = tab == currentTab
                         val contentColor by animateColorAsState(
-                            targetValue = if (selected) {
+                            targetValue = if (visuallySelected) {
                                 XPeachTheme.readablePrimary
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -1402,7 +1435,7 @@ private fun XPeachBottomDock(
                             label = "tabColor"
                         )
                         val itemScale by animateFloatAsState(
-                            targetValue = if (selected) 1.06f else 0.95f,
+                            targetValue = if (visuallySelected) 1.06f else 0.95f,
                             animationSpec = spring(
                                 dampingRatio = 0.65f,
                                 stiffness = 420f
@@ -1414,6 +1447,15 @@ private fun XPeachBottomDock(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
+                                .testTag(tab.dockTestTag)
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Tab
+                                    selected = isCurrentTab
+                                    onClick {
+                                        latestOnSelectTab(tab)
+                                        true
+                                    }
+                                }
                                 .graphicsLayer {
                                     scaleX = itemScale
                                     scaleY = itemScale
@@ -1423,7 +1465,7 @@ private fun XPeachBottomDock(
                         ) {
                             Icon(
                                 imageVector = tab.icon,
-                                contentDescription = tab.label,
+                                contentDescription = null,
                                 tint = contentColor,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1431,7 +1473,7 @@ private fun XPeachBottomDock(
                             Text(
                                 text = tab.label,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                fontWeight = if (visuallySelected) FontWeight.SemiBold else FontWeight.Medium,
                                 color = contentColor,
                                 maxLines = 1,
                                 softWrap = false

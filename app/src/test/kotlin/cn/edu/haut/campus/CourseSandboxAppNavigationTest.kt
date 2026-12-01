@@ -2,17 +2,25 @@ package cn.edu.haut.campus
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.click
 import androidx.test.core.app.ActivityScenario
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
@@ -120,8 +128,8 @@ class CourseSandboxAppNavigationTest {
                 awaitText("草稿 1 门")
 
                 compose.onNodeWithText("返回").performClick()
-                awaitText("选课沙盘")
-                compose.onNodeWithText("选课沙盘").performClick()
+                awaitNoText("草稿 1 门")
+                clickSandboxEntryFromTimetable()
                 awaitText("草稿 1 门")
                 awaitText("已保存 3 个本地候选教学班")
                 awaitText("候选方案 1")
@@ -131,6 +139,8 @@ class CourseSandboxAppNavigationTest {
                     val other = sessions.createOfflineProfile(first.school, "离线沙盘隔离档案")
                     prepareProfile(sessions.switchProfile(other.id))
                 }
+                awaitNoText("候选方案 1")
+                awaitNoText("草稿 1 门")
                 openFromTimetable()
                 awaitText("草稿 0 门")
                 awaitText("已保存 0 个本地候选教学班")
@@ -147,10 +157,29 @@ class CourseSandboxAppNavigationTest {
     }
 
     private fun openFromTimetable() {
-        awaitText("课表", substring = false)
-        compose.onNodeWithContentDescription("课表", useUnmergedTree = true).performTouchInput { click() }
-        awaitText("选课沙盘", substring = false)
-        compose.onNodeWithText("选课沙盘").performClick()
+        val todayTab = hasTestTag(PrimaryBottomTab.TODAY.dockTestTag)
+        val timetableTab = hasTestTag(PrimaryBottomTab.TIMETABLE.dockTestTag)
+        compose.waitUntil(timeoutMillis = 15_000) {
+            compose.onAllNodes(timetableTab and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(todayTab).assertIsSelected()
+        compose.onNode(timetableTab)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .assertIsNotSelected()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(timeoutMillis = 15_000) {
+            compose.onAllNodes(hasText("选课沙盘") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(timetableTab).assertIsSelected()
+        clickSandboxEntryFromTimetable()
+    }
+
+    private fun clickSandboxEntryFromTimetable() {
+        val sandboxEntry = hasText("选课沙盘") and hasClickAction()
+        compose.waitUntil(timeoutMillis = 15_000) {
+            compose.onAllNodes(sandboxEntry).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(sandboxEntry).performClick()
     }
 
     private fun editText(label: String, value: String) {
@@ -164,6 +193,12 @@ class CourseSandboxAppNavigationTest {
     private fun awaitText(label: String, substring: Boolean = true) {
         compose.waitUntil(timeoutMillis = 15_000) {
             compose.onAllNodesWithText(label, substring = substring).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun awaitNoText(label: String, substring: Boolean = true) {
+        compose.waitUntil(timeoutMillis = 15_000) {
+            compose.onAllNodesWithText(label, substring = substring).fetchSemanticsNodes().isEmpty()
         }
     }
 
