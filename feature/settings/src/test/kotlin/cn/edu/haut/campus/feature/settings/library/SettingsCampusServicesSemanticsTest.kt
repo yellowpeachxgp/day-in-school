@@ -7,6 +7,8 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.settings.dorm.preview.DormElectricityPreviewFixtures
@@ -109,15 +112,18 @@ class SettingsCampusServicesSemanticsTest {
         composeRule.onNodeWithText("T−5 复检完成", substring = true).assertIsDisplayed()
 
         // 2. 自定义目标时刻 T（绝不写死 07:00）：切换到 14:00 后时间线预览随 T 联动更新
+        composeRule.onNodeWithText("连续预约周期").performScrollTo()
+        composeRule.onNodeWithText("目标提醒时刻 T（当前已选 08:30）").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("连续预约周期").performScrollTo()
         composeRule.onNodeWithText("14:00").performScrollTo().performClick()
-        composeRule.onNodeWithText("目标提醒时刻 T（当前已选 14:00）").assertIsDisplayed()
+        composeRule.onNodeWithText("目标提醒时刻 T（当前已选 14:00）").performScrollTo().assertIsDisplayed()
 
         // 3. T−30 初检与 T−5 复检时间节点必须显式可见
         composeRule.onNodeWithTag("library_seat_triple_timeline_preview")
             .performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithText("T−5 复检 13:55:00", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("T−30 初检 13:30:00", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("T−5 复检 13:55:00", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("T−30 初检 13:30:00", substring = true).performScrollTo().assertIsDisplayed()
 
         // 4. 主/次操作按钮满足 >= 48dp
         composeRule.onNodeWithText("开启到点提醒").performScrollTo().assertHeightIsAtLeast(48.dp)
@@ -137,9 +143,13 @@ class SettingsCampusServicesSemanticsTest {
             }
         }
 
-        // 存在本学期课表依据时展示 DERIVED（本地推算）徽章
+        // 存在本学期课表依据时展示 DERIVED（本地推导）徽章与完整 TalkBack 来源语义
         assertTrue(
-            composeRule.onAllNodesWithText("本地推算").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("本地推导").fetchSemanticsNodes().isNotEmpty()
+        )
+        assertTrue(
+            composeRule.onAllNodes(hasContentDescription("数据来源：本地推导", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
         )
 
         // 可点击教室卡片满足 >= 48dp x 48dp 触控热区并带导航语义描述
@@ -165,8 +175,8 @@ class SettingsCampusServicesSemanticsTest {
             }
         }
 
-        // 在线电费续航估算必须明确标注 ESTIMATED（参考估算）
-        composeRule.onNodeWithText("参考估算").performScrollTo().assertIsDisplayed()
+        // 在线电费续航估算必须明确标注 ESTIMATED（估算参考）
+        composeRule.onNodeWithText("估算参考").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("预计可用约", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("查询电费").performScrollTo().assertHeightIsAtLeast(48.dp)
 
@@ -188,13 +198,20 @@ class SettingsCampusServicesSemanticsTest {
             }
         }
 
-        // D1 红线：未核验学校数据包严禁伪装官方，必须展示 UNVERIFIED（未核验）徽章
+        // D1 红线：未核验学校数据包严禁伪装官方，必须展示 UNVERIFIED（未经核验）徽章
         assertTrue(
-            composeRule.onAllNodesWithText("未核验").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("未经核验").fetchSemanticsNodes().isNotEmpty()
+        )
+        assertTrue(
+            composeRule.onAllNodes(hasContentDescription("数据状态：未经核验", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
         )
         composeRule
+            .onNode(hasScrollAction())
+            .performScrollToNode(hasText("如何适配我的学校"))
+        composeRule
             .onNodeWithText("如何适配我的学校")
-            .performScrollTo()
+            .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
     }
 }
