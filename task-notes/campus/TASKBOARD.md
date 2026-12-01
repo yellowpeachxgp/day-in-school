@@ -8,15 +8,15 @@
 | 槽位 | 子代理 | 当前任务 | 分支或 PR | 开始时间 | 状态 | 阻塞项 |
 |---|---|---|---|---|---|---|
 | 1 | Kuhn | 预约回跳与档案原子待办清除 | PR#187 | 2026-12-01 | 已实际合入 | 同头两独审、现场与 PR 托管齐，推送首败单列 |
-| 2 | Feynman | C19 开发机夹具和正式入口 | fix/cis-c19-fixture-host | 2026-12-01 | 现场验证 | 固定纯合成主机，保留正误主机检验和全量 Android 原件 |
-| 3 | Rawls | INF-00 六请求实证、C19 独立门禁 | qa/cis-c19-fixture-host | 2026-12-01 | 独立验证 | 六请求通过。C19 真正 TLS 正误主机已达预期，标准 Android 继续 |
-| 4 | Carson | PROC-001 内容补审、C19 独立源码审阅 | CT-01 至 CT-05、C19 | 2026-12-01 | 审阅中 | 历史五对补查只发现 CT-01 文本遗漏，原合入时的单审仍待用户核对 |
+| 2 | Feynman | C19 开发机夹具和正式入口 | PR#233 | 2026-12-01 | 已实际合入 | 作者全量 2753 项零失败、零跳过，合并 c8021ebf |
+| 3 | Rawls | INF-00 六请求实证、C19 独立门禁 | qa/cis-c19-fixture-host-d0182b64 | 2026-12-01 | 已交回 | 六请求通过。独立 Android 首轮 385 秒退出 0，C19 1/1、10 条回环、零跳过 |
+| 4 | Carson | PROC-001 内容补审、C19 源码复审 | CT-01 至 CT-05、PR#233 | 2026-12-01 | 已交回 | 两项新修复精确头均独审通过，历史合入单审仍待用户复核 |
 | 5 | Rawls | 037 Cloud 候选和 #187 独立现场 | train/cis-037、PR#187 | 2026-12-01 | 已实际合入 | Cloud 原件按各轮归档，#187 唯一内容包无输入跳过单列 |
-| 6 | Volta | CT-01 本人共享契约对齐 | fix/cis-ct01-sharing-contract | 2026-12-01 | 处理中 | 先实核权限执行，再同步 Cloud 权威与 Android 副本 |
+| 6 | Volta | CT-01 本人共享契约对齐 | Cloud #56、Android #232 | 2026-12-01 | 已实际合入 | Cloud 14c3b233、Android f11349dd，91 份契约一致 |
 | 7 | — | — | — | — | 空闲 | 运行时并发最多六槽，已完成者释放 |
 | 8 | — | — | — | — | 空闲 | 依照热点文件归属按需重开 |
-| 9 | Rawls | 038 云端测试夹具修复列车 | train/cis-038 | 2026-12-01 | 已实际合入 | 候选严格 448＋10、实库 8/8，双契约 91 文件及精确检出托管首轮通过 |
-| 10 | Fermat、Ptolemy | §14 双人终验与阶段 26 | 038 后冻结对 | 2026-12-01 | 双人不通过 | 首验两侧标准门禁各退出 1。二验独立实跑七项并逐项复核 35 项及 I43 28 项。 [第二轮终验](acceptance/1caffe1ff576a68f0f76fb118e4dc7931eed75d2-993c92c4088aa79bf17fbd93d6b0c8cf5bb2dc44/ACCEPTANCE.md) |
+| 9 | Dalton | 042 两仓契约与 043 C19 修复 | train/cis-042、train/cis-043 | 2026-12-01 | 已实际合入 | 042 首轮旧 Cloud 差异照存。补验同头检出新 Cloud，043 现场及托管首轮通过 |
+| 10 | Fermat、Ptolemy | 阶段 28、29 实际主线联调 | 042、043 | 2026-12-01 | 归档中 | 阶段 28 现场两边全量和契约退出 0。阶段 29 正在实际主线复验，正式 §14 仍待 W4-07 修复 |
 
 ## 阶段 S 卡片总表
 
@@ -68,7 +68,7 @@
 | CT-03 | 账本、值日、报修 | 两仓 contracts | CT-01 | — | C16 C28 | 已合并 | m-ct03b 等 | feat/cis-ct-03-dorm-contract | cloud PR#16；Android PR#108 | — | cloud 6808fba；Android 95e6650f | 对应运行时实现见 W4-03。 |
 | CT-04 | 地点状态 | 两仓 contracts | INF-02 | — | C17 C28 | 已合并 | m-ct04b 等 | feat/cis-ct-04-place-status-contract | cloud PR#20；Android PR#115 | — | cloud 53990f9；Android a7a6eaa1 | 9 端点已随 W4-04 翻 active |
 | CT-05 | 论坛与私信保留端点（501） | 两仓 contracts | INF-02 | — | C18 C28 | 已合并 | m-ct05 等 | feat/cis-ct-05-ugc-reserved-contract | cloud PR#22；Android PR#120 | — | cloud fa320ac；Android 55293ada | 12 端点 reserved |
-| CT-01 本人共享补正 | 对齐 AUTO-030 的成员角色管理与本人忙闲共享说明 | 两仓契约 | CT-01、AUTO-030 | — | C14 C15 C28 | 对齐中 | Volta；Carson 历史复核 | fix/cis-ct01-sharing-contract | — | — | — | 补查五对历史契约。CT-01 的现行说明遗漏本人限制，保留原单审记录 |
+| CT-01 本人共享补正 | 对齐 AUTO-030 的角色管理和本人忙闲共享说明 | 两仓契约 | CT-01、AUTO-030 | — | C14 C15 C28 | 已实际成对合入 | Volta；Carson 与 Epicurus 独审 | fix/cis-ct01-sharing-contract | Cloud #56、Android #232 | Cloud f67ab1f9；Android 50b9c420 | Cloud 14c3b233；Android f11349dd | 实际 91 份契约一致，双仓契约门禁与托管首轮通过。 [阶段 28](acceptance/stage-28.md) |
 | CT-06 | 内容包 | 两仓 contracts | INF-02 | — | C19 C28 | 已合并 | m-ct06c 等 | feat/cis-ct-06-content-pack-contract | cloud PR#27；Android PR#134 | — | cloud 7102e2d；Android 1d1eadf1 | 对应运行时实现与 Android 契约同步见 W5-02。 |
 | CT-07 | E2EE 同步块 | 两仓 contracts | INF-02 | — | C07 C28 | 已合并 | m-ct07 等 | feat/cis-ct-07-e2ee-sync-contract | cloud PR#28；Android PR#138 | — | cloud a23357c；Android 530d73d7 | 7 端点已随 W4-11 翻 active |
 | W4-01 | `packages/community` | 云端 | CT-01、W0-08 | SQL 0005 | C14 | 已合并 | m-w401 等 | feat/cis-w4-01-community | cloud PR#15；Android PR#116 | — | cloud 8ce6ae1；Android 3cf03876 | — |
@@ -120,8 +120,8 @@
 | stage-19 | 列车 029 实际双仓联调 | Android 文档 | 列车029 | — | C05 C06 | 已合入 | Fermat | acc/cis-stage-19 | [报告](acceptance/stage-19.md) | — | 334196b1 | 核对实际 Android 4d673bf3、Cloud faefc746 |
 | W6-05 后续 | 第二发布者实际镜像与 Android 停用 CI | 两仓 | W6-05 | — | C22 | 已成对合并 | Feynman、Zeno、Carson、Schrodinger | fix/cis-w6-ac35-plugin-artifact | Cloud PR#45 / Android PR#201 | 4b379fd9 / 6b1bf557 | Cloud 71431684／Android 880354ea | OCI 双产物一致，Android 安装器停用再启用无缓存通过，首轮共享缓存锁回执留存 |
 | W6-05 终验夹具 | AC-35 非 root 容器的合成输入装配 | Cloud | W6-05、037 | — | C22 | 已实际合入 | Volta、Epicurus、Carson、Rawls | fix/cis-ac35-fixture-permissions | [Cloud #55](https://github.com/yellowpeachxgp/cloud-in-school/pull/55) | 3f2f791a | 993c92c4 | 448＋10、实库 8/8，非 root 正反验证均达预期。候选及实际托管首轮通过，阶段 27 双人复核，AC-35 实际两轮均通过 |
-| W4-07 终验阻断 | Cloud 共同空闲投票分页 | Cloud | W4-07 | — | R0-3、C15 | 新冻结对 Cloud 首轮不通过，待定向修复 | 第一验收人已保全量原件 | — | — | `993c92c4` | — | 正常全量 447/448，1 失败、0 跳过。先前自动安全审查以潜在网络安全风险拦截定向返修。 [本轮原件](campus://artifacts/cis-final-s-round2-first.CB1uFhCS/cloud/) |
-| C19 终验阻断 | 内容包设置页合成 HTTPS 回环 | Android | W5-02 | — | R0-1、C19 | 首验退出 1，夹具修复进行中 | Feynman 接续 | fix/cis-c19-fixture-host | — | `1caffe1f` | — | 等待未信任发布者安装入口超时，首验合成证书未通过默认目录主机名离线校验。既有成功配方在二验实跑 1/1。阶段 27 已补预检，首败保留。 [本轮原件](campus://artifacts/cis-final-s-round2-first.CB1uFhCS/android/) |
+| W4-07 终验阻断 | Cloud 共同空闲投票分页 | Cloud | W4-07 | — | R0-3、C15 | 第二轮 Cloud 首验不通过，仍未修复 | 保全原始首验，当前无修复 PR | — | — | `993c92c4` | — | 正常全量 447/448，1 失败、0 跳过。先前自动安全审查以潜在网络安全风险拦截定向返修。 [本轮原件](campus://artifacts/cis-final-s-round2-first.CB1uFhCS/cloud/) |
+| C19 首验夹具修复 | 内容包设置页合成 HTTPS 回环 | Android | W5-02 | — | R0-1、C19 | 夹具修复已实际合入 | Feynman、Carson、Rawls、Dalton | fix/cis-c19-fixture-host | [#233](https://github.com/yellowpeachxgp/day-in-school/pull/233) | d0182b64 | c8021ebf | 原首验超时证据保留。作者和独立现场实跑 1/1，043 用新实际 Cloud，现场与托管首轮通过。阶段 29 正在实际主线复验 |
 
 ## 终验准备
 

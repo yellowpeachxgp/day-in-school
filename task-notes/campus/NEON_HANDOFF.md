@@ -2,7 +2,9 @@
 
 > 供核对。阶段 N 的开工条件是阶段 S 双人终验全部通过并由用户签收。
 
-当前画面索引使用 Android `1caffe1ff576a68f0f76fb118e4dc7931eed75d2`。Cloud 终验配对更新为 `993c92c4088aa79bf17fbd93d6b0c8cf5bb2dc44`，第二轮两位独立验收人均判定不通过。AC-35 已有通过回执，首验仍有 W4-07 分页失败和 C19 设置页超时。 [第二轮双人终验](acceptance/1caffe1ff576a68f0f76fb118e4dc7931eed75d2-993c92c4088aa79bf17fbd93d6b0c8cf5bb2dc44/ACCEPTANCE.md) · [首轮终验报告](acceptance/1caffe1ff576a68f0f76fb118e4dc7931eed75d2-f74fdbaeff7720de6c7648820b64f38942a9d630/ACCEPTANCE.md)
+当前源码索引基线使用 Android c8021ebf76c599f00a8b5c08edb32cbe5f4bacb1 和 Cloud 14c3b233f760535032dac729c45fcaa59c81b26d。C19 夹具与 CT-01 契约说明修复已经合入，W4-07 仍阻断阶段 S 终验。 [晨间报告](MORNING_REPORT.md)
+
+第二轮正式冻结使用 Android `1caffe1ff576a68f0f76fb118e4dc7931eed75d2`。Cloud 正式冻结为 `993c92c4088aa79bf17fbd93d6b0c8cf5bb2dc44`，第二轮两位独立验收人均判定不通过。AC-35 已有通过回执，首验仍有 W4-07 分页失败和 C19 设置页超时。 [第二轮双人终验](acceptance/1caffe1ff576a68f0f76fb118e4dc7931eed75d2-993c92c4088aa79bf17fbd93d6b0c8cf5bb2dc44/ACCEPTANCE.md) · [首轮终验报告](acceptance/1caffe1ff576a68f0f76fb118e4dc7931eed75d2-f74fdbaeff7720de6c7648820b64f38942a9d630/ACCEPTANCE.md)
 
 ## 交接核对
 

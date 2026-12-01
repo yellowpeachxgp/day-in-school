@@ -2,7 +2,15 @@
 
 > 阶段 S 第二轮终验未达到签收条件。本页交付两轮原件和 neon 清单供核对。
 
-## 当前状态
+## 12 月 1 日续办结果
+
+当前产品基线为 Android c8021ebf76c599f00a8b5c08edb32cbe5f4bacb1、Cloud 14c3b233f760535032dac729c45fcaa59c81b26d。CT-01 的 OpenAPI 已补齐既定的本人共享权限。Cloud #56 和 Android #232 经两位独审、独立现场与列车验证合入。两侧实际契约内外层均退出 0，91 个文件一致。阶段 28 的逐用例 Android 证据来自同 SHA 托管原件，开发机 XML 在同分支后置扫描重建时未保全。 [阶段 28](acceptance/stage-28.md)
+
+C19 回环夹具随 Android #233 合入。开发机入口从指定 Android 提交读取预期主机，准确 Cloud 源码提供合成目录，测试 TLS 工厂在拨号前拒绝直连回退。043 对实际 Cloud 首轮验证 10 条回环请求、C19 实跑 1/1、标准 Android 全量和敏感扫描退出 0。切档挂起、合成域名被生产白名单拒绝和 Android SDK 编译的早期失败均有原始回执。 [C19 #233](https://github.com/yellowpeachxgp/day-in-school/pull/233) · [043 现场原件](campus://artifacts/cis-c19-0368e37c02b2-14c3b233f760-android-full.6u45qndw/)
+
+正式 §14 仍以两轮不通过结论为准。W4-07 投票分页仍有未修复的首败。Cloud #56 的改动范围为一份 OpenAPI 权限说明。W4-07 的定向返修此前因潜在网络安全风险被自动安全审查拦截。 [第二轮双人终验](acceptance/1caffe1ff576a68f0f76fb118e4dc7931eed75d2-993c92c4088aa79bf17fbd93d6b0c8cf5bb2dc44/ACCEPTANCE.md)
+
+## 第二轮正式终验
 
 038 已合入。2026-12-01 06:46（Asia/Shanghai）冻结 Android `1caffe1ff576a68f0f76fb118e4dc7931eed75d2` 和 Cloud `993c92c4088aa79bf17fbd93d6b0c8cf5bb2dc44`，按 §14 从 R0 冷回归开始重跑。两位独立验收人均判定不通过。两仓精确提交的托管首轮通过，现场原件及未覆盖项均已归档。接续执行超过一小时目标。 [第二轮双人终验](acceptance/1caffe1ff576a68f0f76fb118e4dc7931eed75d2-993c92c4088aa79bf17fbd93d6b0c8cf5bb2dc44/ACCEPTANCE.md) · [neon 交接清单](NEON_HANDOFF.md) [Android 首轮](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46514737254/attempts/1) · [Cloud 首轮](https://github.com/yellowpeachxgp/cloud-in-school/actions/runs/46530245928/attempts/1)
 
