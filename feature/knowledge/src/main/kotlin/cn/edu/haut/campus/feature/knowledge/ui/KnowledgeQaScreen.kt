@@ -162,6 +162,7 @@ fun KnowledgeQaScreen(
     profileLabel: String = "当前身份"
 ) {
     val resolvedViewState = state.toCampusViewState(onAction)
+    val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
 
     Column(
         modifier = Modifier
@@ -174,7 +175,7 @@ fun KnowledgeQaScreen(
         XPeachTopBar(
             title = stringResource(R.string.cis_knowledge_qa_title),
             subtitle = stringResource(R.string.cis_knowledge_qa_subtitle),
-            badgeText = stringResource(R.string.cis_knowledge_qa_badge),
+            badgeText = if (isLargeFont) null else stringResource(R.string.cis_knowledge_qa_badge),
             navigationIcon = {
                 QaBackIconButton(onClick = onBack)
             },
