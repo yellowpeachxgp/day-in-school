@@ -5,17 +5,18 @@ import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,11 +27,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import cn.edu.haut.campus.core.designsystem.components.CampusStateView
+import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.XPeachAlertDialog
+import cn.edu.haut.campus.core.designsystem.tokens.ColorTokens
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.inbox.InboxIngestDecisions
 import cn.edu.haut.campus.core.model.StoredBlobRef
 import cn.edu.haut.campus.core.vault.StoredBlob
+import cn.edu.haut.campus.feature.inbox.R
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -38,6 +52,7 @@ import kotlinx.coroutines.withContext
 private const val TEXT_PAGE_LENGTH = 4000
 private const val MAX_IMAGE_EDGE = 1600
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun InboxOriginalDialog(
     original: StoredBlob,
@@ -60,34 +75,96 @@ internal fun InboxOriginalDialog(
         data = rendered
         failed = rendered == null
     }
-    AlertDialog(
+    XPeachAlertDialog(
         onDismissRequest = onClose,
-        title = { Text("通知原件") },
+        modifier = Modifier.testTag("inbox_original_dialog"),
+        title = {
+            Text(
+                text = stringResource(R.string.cis_inbox_original_dialog_title),
+                modifier = Modifier.semantics { heading() }
+            )
+        },
         text = {
-            Column {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Lg)
+            ) {
                 val current = data
-                Box(Modifier.fillMaxWidth().heightIn(max = 380.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = TouchTargetTokens.StateCardMaxWidth),
+                    contentAlignment = Alignment.Center
+                ) {
                     when {
-                        failed -> Text("无法显示该原件")
-                        current == null -> CircularProgressIndicator()
+                        failed -> CampusStateView(
+                            state = CampusViewState.Error(
+                                title = stringResource(R.string.cis_inbox_original_failed_title),
+                                description = stringResource(R.string.cis_inbox_original_failed_desc),
+                                retryable = false
+                            ),
+                            compact = true
+                        )
+                        current == null -> CampusStateView(
+                            state = CampusViewState.Loading(
+                                title = stringResource(R.string.cis_inbox_original_loading_title),
+                                description = stringResource(R.string.cis_inbox_original_loading_desc),
+                                progress = MotionTokens.ReducedMotionStaticLoadingProgress
+                            ),
+                            compact = true
+                        )
                         current.bitmap != null -> Image(
                             bitmap = current.bitmap.asImageBitmap(),
-                            contentDescription = "原件第 ${page + 1} 页",
+                            contentDescription = stringResource(R.string.cis_inbox_original_page_a11y, page + 1),
                             modifier = Modifier.fillMaxWidth()
                         )
-                        current.text != null -> Text(current.text, Modifier.verticalScroll(rememberScrollState()))
+                        current.text != null -> Text(
+                            text = current.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                        )
                     }
                 }
                 if (current != null && current.pageCount > 1) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { page-- }, enabled = page > 0) { Text("上一页") }
-                        Text("${page + 1} / ${current.pageCount}")
-                        TextButton(onClick = { page++ }, enabled = page + 1 < current.pageCount) { Text("下一页") }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                    ) {
+                        CampusTextButton(
+                            label = stringResource(R.string.cis_inbox_original_prev_page),
+                            onClick = { page-- },
+                            enabled = page > 0
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.cis_inbox_original_page_indicator,
+                                page + 1,
+                                current.pageCount
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = SpacingTokens.Lg)
+                        )
+                        CampusTextButton(
+                            label = stringResource(R.string.cis_inbox_original_next_page),
+                            onClick = { page++ },
+                            enabled = page + 1 < current.pageCount
+                        )
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("关闭") } }
+        confirmButton = {
+            CampusTextButton(
+                label = stringResource(R.string.cis_inbox_action_close),
+                onClick = onClose,
+                modifier = Modifier.testTag("inbox_original_close_button")
+            )
+        }
     )
 }
 
@@ -130,7 +207,7 @@ private fun readPdfPage(bytes: ByteArray, cache: File, page: Int): OriginalPage 
                         (pdfPage.height * scale).toInt().coerceAtLeast(1),
                         Bitmap.Config.ARGB_8888
                     )
-                    bitmap.eraseColor(android.graphics.Color.WHITE)
+                    bitmap.eraseColor(ColorTokens.CardLight.toArgb())
                     pdfPage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     OriginalPage(renderer.pageCount, bitmap = bitmap)
                 }

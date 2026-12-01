@@ -7,24 +7,29 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
+import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
+import cn.edu.haut.campus.core.designsystem.components.CampusStateView
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.theme.HautCampusTheme
+import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import kotlinx.coroutines.launch
 
@@ -37,20 +42,61 @@ class InboxShareReceiverActivity : ComponentActivity() {
         share.receive(intent, restoredActivity = savedInstanceState != null)
         setContent {
             val state by share.state.collectAsStateWithLifecycle()
-            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+            HautCampusTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = XPeachTheme.pageContainerBackground
                 ) {
-                    if (state is InboxShareState.Processing) {
-                        CircularProgressIndicator()
-                        Spacer(Modifier.height(16.dp))
-                    }
-                    Text(state.message, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(16.dp))
-                    Button(onClick = { finish() }) {
-                        Text(if (state is InboxShareState.Processing) "取消" else "关闭")
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .padding(SpacingTokens.Xxxl),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when (val current = state) {
+                            is InboxShareState.Processing -> {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xl)
+                                ) {
+                                    CampusStateView(
+                                        state = CampusViewState.Loading(
+                                            title = stringResource(R.string.cis_inbox_share_processing_title),
+                                            description = current.message,
+                                            progress = MotionTokens.ReducedMotionStaticLoadingProgress
+                                        )
+                                    )
+                                    CampusOutlinedButton(
+                                        label = stringResource(R.string.cis_inbox_share_cancel),
+                                        onClick = { finish() }
+                                    )
+                                }
+                            }
+                            is InboxShareState.Imported -> {
+                                CampusStateView(
+                                    state = CampusViewState.Loading(
+                                        title = stringResource(R.string.cis_inbox_share_importing_title),
+                                        description = current.message,
+                                        progress = 1f
+                                    )
+                                )
+                            }
+                            is InboxShareState.Closed -> {
+                                CampusStateView(
+                                    state = CampusViewState.Error(
+                                        title = stringResource(R.string.cis_inbox_share_closed_title),
+                                        description = current.message,
+                                        retryable = false,
+                                        primaryAction = CampusStateAction(
+                                            label = stringResource(R.string.cis_inbox_action_close),
+                                            onClick = { finish() }
+                                        )
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
             }

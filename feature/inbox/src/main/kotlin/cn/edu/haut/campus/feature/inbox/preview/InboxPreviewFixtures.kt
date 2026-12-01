@@ -2,8 +2,10 @@ package cn.edu.haut.campus.feature.inbox.preview
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.inbox.ApplyPreviewField
 import cn.edu.haut.campus.core.inbox.Confidence
+import cn.edu.haut.campus.core.inbox.TextSpan
 import cn.edu.haut.campus.feature.inbox.state.InboxDetailUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxItemUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxOriginalUiModel
@@ -157,6 +159,165 @@ object InboxPreviewFixtures {
             )
         )
     )
+
+    // --- 阶段 N 增量夹具（UCR-002 原文高亮 / 逐字段修正 / 补日期防误落盘 / 11 态字典） ---
+
+    private const val highlightNoticeText =
+        "【调课通知】高等数学本周五第3-4节调至下周一第7-8节，教室调整为 3201 教室，请同学们相互转告。"
+
+    private fun spanOf(text: String, keyword: String, lineIndex: Int = 0, pageIndex: Int? = 0): TextSpan {
+        val start = text.indexOf(keyword)
+        require(start >= 0) { "示例原文未找到关键词: $keyword" }
+        return TextSpan(
+            startOffset = start,
+            endOffset = start + keyword.length,
+            lineIndex = lineIndex,
+            pageIndex = pageIndex
+        )
+    }
+
+    private val highlightSourceSpans: List<TextSpan> = listOf(
+        spanOf(highlightNoticeText, "下周一"),
+        spanOf(highlightNoticeText, "第7-8节"),
+        spanOf(highlightNoticeText, "3201 教室")
+    )
+
+    private val highlightRescheduleProposal = InboxProposalUiModel(
+        proposalId = "p-highlight-1",
+        kindLabel = "单次调课",
+        title = "高等数学 2026-11-27 调课",
+        statusName = "PENDING",
+        fields = listOf(
+            ApplyPreviewField("date", "日期", "2026-11-27", "2026-11-30", Confidence.HIGH, editable = true),
+            ApplyPreviewField("period", "节次", "第3-4节", "第7-8节", Confidence.MEDIUM, editable = true),
+            ApplyPreviewField("time", "时间", "10:00–11:40", "15:00–16:40", Confidence.HIGH, editable = false),
+            ApplyPreviewField("room", "教室", "A101", "3201 教室", Confidence.LOW, editable = true)
+        ),
+        warnings = listOf("教室字段置信度较低，请对照原文高亮片段 #3 确认楼栋与室号"),
+        blockingIssues = emptyList(),
+        duplicateNotice = false,
+        editValues = emptyMap(),
+        sourceSpans = highlightSourceSpans
+    )
+
+    val sourceSpanHighlightDetailState = contentState.copy(
+        detail = sampleDetail.copy(
+            itemId = "inbox-preview-highlight",
+            extractedText = highlightNoticeText,
+            originals = listOf(
+                InboxOriginalUiModel("text-highlight", "文本原件"),
+                InboxOriginalUiModel("img-highlight", "图片原件")
+            ),
+            referenceDateIso = "2026-11-25",
+            referenceDateEdit = "2026-11-25",
+            parseIssueKinds = emptyList(),
+            proposals = listOf(highlightRescheduleProposal)
+        )
+    )
+
+    val fieldEditingDetailState = contentState.copy(
+        detail = sourceSpanHighlightDetailState.detail!!.copy(
+            itemId = "inbox-preview-editing",
+            proposals = listOf(
+                highlightRescheduleProposal.copy(
+                    proposalId = "p-editing-1",
+                    editValues = mapOf(
+                        "period" to "7-8",
+                        "room" to "莲花街 3201"
+                    )
+                )
+            )
+        )
+    )
+
+    val missingDateWithPendingProposalBlockedState = contentState.copy(
+        detail = sampleDetail.copy(
+            itemId = "inbox-preview-missing-date-blocked",
+            extractedText = "高等数学明天第3-4节调至 3201 教室，请按时上课。",
+            referenceDateIso = null,
+            referenceDateEdit = "",
+            parseIssueKinds = listOf("MISSING_REFERENCE_DATE"),
+            proposals = listOf(
+                highlightRescheduleProposal.copy(
+                    proposalId = "p-missing-date-1",
+                    sourceSpans = listOf(
+                        spanOf("高等数学明天第3-4节调至 3201 教室，请按时上课。", "明天"),
+                        spanOf("高等数学明天第3-4节调至 3201 教室，请按时上课。", "3201 教室")
+                    )
+                )
+            )
+        )
+    )
+
+    val multiTabContentState = InboxUiState(
+        loading = false,
+        status = InboxScreenStatus.CONTENT,
+        items = listOf(
+            sampleItem,
+            InboxItemUiModel(
+                id = "inbox-preview-2",
+                statusName = "PENDING",
+                previewText = "高等数学明天第3-4节停课，请留意原消息发送日期",
+                originLabel = "截图",
+                receivedAtLabel = "11-25 11:20",
+                proposalCount = 0,
+                pendingCount = 0,
+                referenceDateMissing = true,
+                parseFailed = false,
+                parserErrorKind = "MISSING_REFERENCE_DATE"
+            ),
+            InboxItemUiModel(
+                id = "inbox-preview-3",
+                statusName = "PARSE_FAILED",
+                previewText = "关于本学期实验课分组名单调整的补充说明（仅附件表格）",
+                originLabel = "PDF",
+                receivedAtLabel = "11-24 18:45",
+                proposalCount = 0,
+                pendingCount = 0,
+                referenceDateMissing = false,
+                parseFailed = true,
+                parserErrorKind = "NO_ACTION"
+            ),
+            InboxItemUiModel(
+                id = "inbox-preview-4",
+                statusName = "APPLIED",
+                previewText = "学术讲座 2026-12-04 15:00 在 B202 举行",
+                originLabel = "分享",
+                receivedAtLabel = "11-23 09:15",
+                proposalCount = 1,
+                pendingCount = 0,
+                referenceDateMissing = false,
+                parseFailed = false,
+                parserErrorKind = null
+            ),
+            InboxItemUiModel(
+                id = "inbox-preview-5",
+                statusName = "IGNORED",
+                previewText = "图书馆本周五闭馆盘点提示",
+                originLabel = "剪贴板",
+                receivedAtLabel = "11-22 20:05",
+                proposalCount = 1,
+                pendingCount = 0,
+                referenceDateMissing = false,
+                parseFailed = false,
+                parserErrorKind = null
+            )
+        )
+    )
+
+    val stageNMatrixStates: Map<InboxScreenStatus, InboxUiState> = linkedMapOf(
+        InboxScreenStatus.LOADING to loadingState,
+        InboxScreenStatus.EMPTY to emptyState,
+        InboxScreenStatus.CONTENT to contentState,
+        InboxScreenStatus.PARTIAL to partialState,
+        InboxScreenStatus.STALE to staleState,
+        InboxScreenStatus.ERROR_RETRYABLE to retryableErrorState,
+        InboxScreenStatus.ERROR_NON_RETRYABLE to nonRetryableErrorState,
+        InboxScreenStatus.NEEDS_PERMISSION to needsPermissionState,
+        InboxScreenStatus.NEEDS_LOGIN to needsLoginState,
+        InboxScreenStatus.OFFLINE to offlineState,
+        InboxScreenStatus.UNSUPPORTED to unsupportedState
+    )
 }
 
 @Preview(showBackground = true, name = "loading")
@@ -227,3 +388,47 @@ private fun MissingDatePreview() = InboxScreen(InboxPreviewFixtures.missingDateS
 @Preview(showBackground = true, name = "更新已有事项")
 @Composable
 private fun RevisedEventPreview() = InboxScreen(InboxPreviewFixtures.revisedEventState) {}
+
+@Preview(showBackground = true, name = "原文对照高亮-浅色")
+@Composable
+private fun SourceSpanHighlightLightPreview() = CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+    InboxScreen(state = InboxPreviewFixtures.sourceSpanHighlightDetailState, onAction = {})
+}
+
+@Preview(showBackground = true, name = "原文对照高亮-深色")
+@Composable
+private fun SourceSpanHighlightDarkPreview() = CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+    InboxScreen(state = InboxPreviewFixtures.sourceSpanHighlightDetailState, onAction = {})
+}
+
+@Preview(showBackground = true, name = "原文对照高亮-200%字号")
+@Composable
+private fun SourceSpanHighlightFont200Preview() = CampusPreviewHarness(
+    darkTheme = false,
+    fontScale = 2f,
+    reduceMotion = true
+) {
+    InboxScreen(state = InboxPreviewFixtures.sourceSpanHighlightDetailState, onAction = {})
+}
+
+@Preview(showBackground = true, name = "逐字段修正-深色")
+@Composable
+private fun FieldEditingDarkPreview() = CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+    InboxScreen(state = InboxPreviewFixtures.fieldEditingDetailState, onAction = {})
+}
+
+@Preview(showBackground = true, name = "补充日期引导-200%字号")
+@Composable
+private fun MissingDateFont200Preview() = CampusPreviewHarness(
+    darkTheme = false,
+    fontScale = 2f,
+    reduceMotion = true
+) {
+    InboxScreen(state = InboxPreviewFixtures.missingDateState, onAction = {})
+}
+
+@Preview(showBackground = true, name = "列表内容-深色")
+@Composable
+private fun MultiTabContentDarkPreview() = CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
+    InboxScreen(state = InboxPreviewFixtures.multiTabContentState, onAction = {})
+}
