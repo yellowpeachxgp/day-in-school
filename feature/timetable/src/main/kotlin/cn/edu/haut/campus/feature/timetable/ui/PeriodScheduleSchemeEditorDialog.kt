@@ -4,20 +4,27 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,13 +44,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
+import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachWell
 import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
 import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
 import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.tokens.AlphaTokens
 import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
+import cn.edu.haut.campus.core.designsystem.tokens.ElevationTokens
 import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
@@ -85,7 +95,6 @@ private fun shiftHhMmOrNull(raw: String, deltaMinutes: Int): String? {
  * - 提供批量平移（全天/仅下午晚间）与单节步进/上下调序的无障碍语义按钮替代动作，不依赖拖拽手势；
  * - 接入 [PeriodTimeEditor] 实时冲突检测与高亮横幅，200% 字号自动纵向排布。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PeriodScheduleSchemeEditorDialog(
     term: Term,
@@ -95,6 +104,77 @@ fun PeriodScheduleSchemeEditorDialog(
     onDismiss: () -> Unit,
     onAction: (TimetableUiAction) -> Unit,
     initialTarget: String = "base"
+) {
+    PeriodScheduleSchemeEditorHost(
+        term = term,
+        periodTimes = periodTimes,
+        schemes = schemes,
+        writeCompletions = writeCompletions,
+        onDismiss = onDismiss,
+        onAction = onAction,
+        initialTarget = initialTarget
+    ) { title, body, confirmButton, dismissButton, writePending ->
+        XPeachAlertDialog(
+            onDismissRequest = { if (!writePending) onDismiss() },
+            modifier = Modifier.testTag("period_scheme_editor_dialog"),
+            title = title,
+            text = body,
+            confirmButton = confirmButton,
+            dismissButton = dismissButton
+        )
+    }
+}
+
+/**
+ * 供 Preview 与 Roborazzi 截图复用的 `#22` 节次方案编辑器弹窗卡片壳（与生产 `XPeachAlertDialog`
+ * 共享 100% 业务状态与正文 Composable，仅剥离 Android 原生 `DialogWindow` 避免 Robolectric SDK 36 焦点空闲挂死）。
+ */
+@Composable
+internal fun PeriodScheduleSchemeEditorDialogCard(
+    term: Term,
+    periodTimes: List<PeriodTime>,
+    schemes: List<PeriodTimeScheme>,
+    writeCompletions: Map<String, TimetableWriteCompletion>,
+    onDismiss: () -> Unit,
+    onAction: (TimetableUiAction) -> Unit,
+    initialTarget: String = "base"
+) {
+    PeriodScheduleSchemeEditorHost(
+        term = term,
+        periodTimes = periodTimes,
+        schemes = schemes,
+        writeCompletions = writeCompletions,
+        onDismiss = onDismiss,
+        onAction = onAction,
+        initialTarget = initialTarget
+    ) { title, body, confirmButton, dismissButton, _ ->
+        TimetableDialogCardShell(
+            title = title,
+            body = body,
+            confirmButton = confirmButton,
+            dismissButton = dismissButton,
+            modifier = Modifier.testTag("period_scheme_editor_dialog")
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PeriodScheduleSchemeEditorHost(
+    term: Term,
+    periodTimes: List<PeriodTime>,
+    schemes: List<PeriodTimeScheme>,
+    writeCompletions: Map<String, TimetableWriteCompletion>,
+    onDismiss: () -> Unit,
+    onAction: (TimetableUiAction) -> Unit,
+    initialTarget: String,
+    renderContainer: @Composable (
+        title: @Composable () -> Unit,
+        body: @Composable () -> Unit,
+        confirmButton: @Composable () -> Unit,
+        dismissButton: @Composable () -> Unit,
+        writePending: Boolean
+    ) -> Unit
 ) {
     val stackFields = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val writeLifecycle = rememberTimetableWriteLifecycle(
@@ -229,16 +309,14 @@ fun PeriodScheduleSchemeEditorDialog(
     val conflictedPeriodNos = remember(liveValidationIssues) { liveValidationIssues.mapNotNull { it.periodNo }.toSet() }
     val fieldShape = RoundedCornerShape(RadiusTokens.Control)
 
-    XPeachAlertDialog(
-        onDismissRequest = { if (!writePending) onDismiss() },
-        modifier = Modifier.testTag("period_scheme_editor_dialog"),
-        title = {
+    renderContainer(
+        {
             Text(
                 text = stringResource(R.string.cis_timetable_n03_period_dialog_title),
                 modifier = Modifier.semantics { heading() }
             )
         },
-        text = {
+        {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -438,7 +516,7 @@ fun PeriodScheduleSchemeEditorDialog(
                 }
             }
         },
-        confirmButton = {
+        {
             val invalidMsg = stringResource(R.string.cis_timetable_n03_period_error_invalid)
             val startDateErr = stringResource(R.string.cis_timetable_n03_period_error_start_date)
             val endDateErr = stringResource(R.string.cis_timetable_n03_period_error_end_date)
@@ -480,14 +558,15 @@ fun PeriodScheduleSchemeEditorDialog(
                 modifier = Modifier.testTag("period_scheme_save_button")
             )
         },
-        dismissButton = {
+        {
             CampusTextButton(
                 label = stringResource(R.string.cis_timetable_n03_action_cancel),
                 enabled = !writePending,
                 onClick = { if (!writePending) onDismiss() },
                 modifier = Modifier.testTag("period_scheme_cancel_button")
             )
-        }
+        },
+        writePending
     )
 }
 
@@ -721,5 +800,75 @@ internal fun PeriodConflictBanner(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onErrorContainer
         )
+    }
+}
+
+/**
+ * 供 `#22` Preview 与 Roborazzi 截图复用的弹窗卡片壳（视觉 Token 与 [XPeachAlertDialog] 完全一致，
+ * 避免 Robolectric SDK 36 录制原生 `Dialog` + `OutlinedTextField` 触发空闲循环挂死）。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TimetableDialogCardShell(
+    title: @Composable () -> Unit,
+    body: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(RadiusTokens.Dialog)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = AlphaTokens.Disabled))
+            .padding(horizontal = SpacingTokens.Xl, vertical = SpacingTokens.Xxl),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = modifier
+                .widthIn(min = TouchTargetTokens.DialogMinWidth, max = TouchTargetTokens.DialogMaxWidth)
+                .fillMaxWidth(),
+            shape = shape,
+            color = XPeachTheme.dialogSurfaceColor,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = ElevationTokens.None,
+            shadowElevation = ElevationTokens.Dialog
+        ) {
+            Column(
+                modifier = Modifier.padding(
+                    start = SpacingTokens.DialogContent,
+                    top = SpacingTokens.DialogContent,
+                    end = SpacingTokens.DialogContent,
+                    bottom = SpacingTokens.DialogBottom
+                )
+            ) {
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                    ProvideTextStyle(MaterialTheme.typography.titleLarge) {
+                        Box(modifier = Modifier.padding(bottom = SpacingTokens.Lg)) {
+                            title()
+                        }
+                    }
+                }
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
+                    ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+                        Box(
+                            modifier = Modifier
+                                .weight(weight = 1f, fill = false)
+                                .padding(bottom = SpacingTokens.DialogBottom)
+                        ) {
+                            body()
+                        }
+                    }
+                }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                ) {
+                    dismissButton()
+                    confirmButton()
+                }
+            }
+        }
     }
 }

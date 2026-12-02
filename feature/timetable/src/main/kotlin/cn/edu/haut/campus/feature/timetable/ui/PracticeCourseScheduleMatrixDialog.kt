@@ -124,7 +124,6 @@ fun PracticeCourseScheduleMatrixDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PracticeCourseScheduleMatrixDialogWithSeeds(
     unscheduled: UnscheduledPracticalCourseUiModel,
@@ -133,6 +132,73 @@ internal fun PracticeCourseScheduleMatrixDialogWithSeeds(
     onAction: (TimetableUiAction) -> Unit,
     snapshotIsCurrent: Boolean = true,
     initialSeeds: List<PracticeMatrixGroupSeed> = emptyList()
+) {
+    PracticeCourseScheduleMatrixHost(
+        unscheduled = unscheduled,
+        writeCompletions = writeCompletions,
+        onDismiss = onDismiss,
+        onAction = onAction,
+        snapshotIsCurrent = snapshotIsCurrent,
+        initialSeeds = initialSeeds
+    ) { title, body, confirmButton, dismissButton, writePending ->
+        XPeachAlertDialog(
+            onDismissRequest = { if (!writePending) onDismiss() },
+            modifier = Modifier.testTag("practice_matrix_dialog"),
+            title = title,
+            text = body,
+            confirmButton = confirmButton,
+            dismissButton = dismissButton
+        )
+    }
+}
+
+/**
+ * 供 Preview 与 Roborazzi 截图复用的 `#22` 实践课排课矩阵弹窗卡片壳（与生产 `XPeachAlertDialog`
+ * 共享 100% 业务状态与正文 Composable，仅剥离原生 `DialogWindow` 避免 Robolectric SDK 36 焦点空闲挂死）。
+ */
+@Composable
+internal fun PracticeCourseScheduleMatrixDialogCard(
+    unscheduled: UnscheduledPracticalCourseUiModel,
+    writeCompletions: Map<String, TimetableWriteCompletion>,
+    onDismiss: () -> Unit,
+    onAction: (TimetableUiAction) -> Unit,
+    snapshotIsCurrent: Boolean = true,
+    initialSeeds: List<PracticeMatrixGroupSeed> = emptyList()
+) {
+    PracticeCourseScheduleMatrixHost(
+        unscheduled = unscheduled,
+        writeCompletions = writeCompletions,
+        onDismiss = onDismiss,
+        onAction = onAction,
+        snapshotIsCurrent = snapshotIsCurrent,
+        initialSeeds = initialSeeds
+    ) { title, body, confirmButton, dismissButton, _ ->
+        TimetableDialogCardShell(
+            title = title,
+            body = body,
+            confirmButton = confirmButton,
+            dismissButton = dismissButton,
+            modifier = Modifier.testTag("practice_matrix_dialog")
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PracticeCourseScheduleMatrixHost(
+    unscheduled: UnscheduledPracticalCourseUiModel,
+    writeCompletions: Map<String, TimetableWriteCompletion>,
+    onDismiss: () -> Unit,
+    onAction: (TimetableUiAction) -> Unit,
+    snapshotIsCurrent: Boolean,
+    initialSeeds: List<PracticeMatrixGroupSeed>,
+    renderContainer: @Composable (
+        title: @Composable () -> Unit,
+        body: @Composable () -> Unit,
+        confirmButton: @Composable () -> Unit,
+        dismissButton: @Composable () -> Unit,
+        writePending: Boolean
+    ) -> Unit
 ) {
     val stackFields = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val writeLifecycle = rememberTimetableWriteLifecycle(
@@ -281,16 +347,14 @@ internal fun PracticeCourseScheduleMatrixDialogWithSeeds(
     val hasOverlapOrConflict = liveIssues.isNotEmpty()
     val fieldShape = RoundedCornerShape(RadiusTokens.Control)
 
-    XPeachAlertDialog(
-        onDismissRequest = { if (!writePending) onDismiss() },
-        modifier = Modifier.testTag("practice_matrix_dialog"),
-        title = {
+    renderContainer(
+        {
             Text(
                 text = stringResource(R.string.cis_timetable_n03_practice_dialog_title),
                 modifier = Modifier.semantics { heading() }
             )
         },
-        text = {
+        {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -390,7 +454,7 @@ internal fun PracticeCourseScheduleMatrixDialogWithSeeds(
                 }
             }
         },
-        confirmButton = {
+        {
             val invalidMsg = stringResource(R.string.cis_timetable_n03_practice_error_invalid)
             CampusPrimaryButton(
                 label = stringResource(if (writePending) R.string.cis_timetable_n03_action_saving else R.string.cis_timetable_n03_practice_action_confirm),
@@ -407,14 +471,15 @@ internal fun PracticeCourseScheduleMatrixDialogWithSeeds(
                 modifier = Modifier.testTag("practice_matrix_confirm_button")
             )
         },
-        dismissButton = {
+        {
             CampusTextButton(
                 label = stringResource(if (staleSnapshot) R.string.cis_timetable_n03_practice_action_return else R.string.cis_timetable_n03_action_cancel),
                 enabled = !writePending,
                 onClick = { if (!writePending) onDismiss() },
                 modifier = Modifier.testTag("practice_matrix_dismiss_button")
             )
-        }
+        },
+        writePending
     )
 }
 

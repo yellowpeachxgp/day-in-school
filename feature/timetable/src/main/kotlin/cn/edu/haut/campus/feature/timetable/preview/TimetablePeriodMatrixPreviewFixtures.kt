@@ -7,8 +7,8 @@ import cn.edu.haut.campus.core.model.PeriodTime
 import cn.edu.haut.campus.core.model.PeriodTimeScheme
 import cn.edu.haut.campus.core.model.Term
 import cn.edu.haut.campus.feature.timetable.state.UnscheduledPracticalCourseUiModel
-import cn.edu.haut.campus.feature.timetable.ui.PeriodScheduleSchemeEditorDialog
-import cn.edu.haut.campus.feature.timetable.ui.PracticeCourseScheduleMatrixDialogWithSeeds
+import cn.edu.haut.campus.feature.timetable.ui.PeriodScheduleSchemeEditorDialogCard
+import cn.edu.haut.campus.feature.timetable.ui.PracticeCourseScheduleMatrixDialogCard
 import cn.edu.haut.campus.feature.timetable.ui.PracticeMatrixGroupSeed
 import java.time.LocalDate
 import java.time.LocalTime
@@ -114,7 +114,7 @@ object TimetablePeriodMatrixPreviewFixtures {
 @Composable
 private fun PeriodSchemeEditorLightPreview() {
     CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
-        PeriodScheduleSchemeEditorDialog(
+        PeriodScheduleSchemeEditorDialogCard(
             term = TimetablePeriodMatrixPreviewFixtures.sampleTerm,
             periodTimes = TimetablePeriodMatrixPreviewFixtures.allSamplePeriods,
             schemes = TimetablePeriodMatrixPreviewFixtures.sampleSchemes,
@@ -129,7 +129,7 @@ private fun PeriodSchemeEditorLightPreview() {
 @Composable
 private fun PeriodSchemeEditorConflictDarkPreview() {
     CampusPreviewHarness(darkTheme = true, reduceMotion = true) {
-        PeriodScheduleSchemeEditorDialog(
+        PeriodScheduleSchemeEditorDialogCard(
             term = TimetablePeriodMatrixPreviewFixtures.sampleTerm,
             periodTimes = TimetablePeriodMatrixPreviewFixtures.conflictedBasePeriods,
             schemes = emptyList(),
@@ -144,7 +144,7 @@ private fun PeriodSchemeEditorConflictDarkPreview() {
 @Composable
 private fun PracticeMatrixLightPreview() {
     CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
-        PracticeCourseScheduleMatrixDialogWithSeeds(
+        PracticeCourseScheduleMatrixDialogCard(
             unscheduled = TimetablePeriodMatrixPreviewFixtures.sampleUnscheduledPractice,
             writeCompletions = emptyMap(),
             onDismiss = {},
@@ -158,7 +158,7 @@ private fun PracticeMatrixLightPreview() {
 @Composable
 private fun PracticeMatrixConflictFont200Preview() {
     CampusPreviewHarness(darkTheme = false, fontScale = 2f, reduceMotion = true) {
-        PracticeCourseScheduleMatrixDialogWithSeeds(
+        PracticeCourseScheduleMatrixDialogCard(
             unscheduled = TimetablePeriodMatrixPreviewFixtures.sampleUnscheduledPractice,
             writeCompletions = emptyMap(),
             onDismiss = {},
