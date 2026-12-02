@@ -233,7 +233,7 @@ fun HautCampusTheme(
                 ) {
                     Image(
                         bitmap = activeBmp,
-                        contentDescription = null,
+                        contentDescription = null, // decorative
                         contentScale = ContentScale.Crop,
                         alpha = safeWallpaperAlpha,
                         modifier = Modifier
@@ -352,7 +352,7 @@ private fun LiquidGlassAmbientBackdrop(
     if (sharedBmp != null) {
         Image(
             bitmap = sharedBmp,
-            contentDescription = null,
+            contentDescription = null, // decorative
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()

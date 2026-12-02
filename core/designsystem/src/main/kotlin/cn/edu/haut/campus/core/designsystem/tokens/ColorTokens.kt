@@ -78,6 +78,10 @@ object ColorTokens {
     val InfoContainerDark = Color(0xFF162C40)
     val OnInfoContainerDark = Color(0xFFD6F0FF)
 
+    // --- 通用光学纯色与阴影墨色（供组件层替代裸 Color.White / Color.Black） ---
+    val PureWhite = Color(0xFFFFFFFF)
+    val ElevationShadowInk = Color(0xFF000000)
+
     // --- 浅色中性表面体系 ---
     val BgLight = Color(0xFFF5F7FA)
     val CardLight = Color(0xFFFFFFFF)

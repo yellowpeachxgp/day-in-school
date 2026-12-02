@@ -704,4 +704,64 @@ test("CLI fail-closed, explicit non-ui paths, symlink CLI entry, and tools/ui-to
   }
 });
 
+test("CLI --all-ui preset: covers feature ui + non-/ui/ root screens + app + core/ui-runtime + widget, skips core/designsystem & tests, fails closed on conflict/empty", () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cis-ui-token-check-all-ui-"));
+  const emptyRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cis-ui-token-check-all-ui-empty-"));
+  try {
+    writeFixtureFiles(tmpRoot, {
+      "feature/today/src/main/kotlin/cn/edu/haut/campus/feature/today/ui/TodayScreen.kt":
+        "package cn.edu.haut.campus.feature.today.ui\nval ok = 0.dp\n",
+      "feature/importer/src/main/kotlin/cn/edu/haut/campus/feature/importer/ui/ImporterChild.kt":
+        "package cn.edu.haut.campus.feature.importer.ui\nval ok = 0.dp\n",
+      "feature/importer/src/main/kotlin/cn/edu/haut/campus/feature/importer/ImporterScreen.kt":
+        "package cn.edu.haut.campus.feature.importer\nval leakRoot = 12.dp\n",
+      "app/src/main/kotlin/cn/edu/haut/campus/MainActivity.kt":
+        "package cn.edu.haut.campus\nval leakApp = Color.Red\n",
+      "app/src/main/kotlin/cn/edu/haut/campus/ui/CampusBottomDock.kt":
+        "package cn.edu.haut.campus.ui\nval okDock = 0.dp\n",
+      "core/ui-runtime/src/main/kotlin/cn/edu/haut/campus/core/uiruntime/ExtensionSlotHost.kt":
+        "package cn.edu.haut.campus.core.uiruntime\nval leakRuntime = 14.sp\n",
+      "widget/today/src/main/kotlin/cn/edu/haut/campus/widget/today/TodayAppWidgetProvider.kt":
+        "package cn.edu.haut.campus.widget.today\nval leakWidget = Color(0xFF123456)\n",
+      "feature/settings/src/main/kotlin/cn/edu/haut/campus/feature/settings/root/backup/BackupCenterSection.kt":
+        "package cn.edu.haut.campus.feature.settings.root.backup\nval leakNonUi = 8.dp\n",
+      // Must be excluded by --all-ui:
+      "core/designsystem/src/main/kotlin/cn/edu/haut/campus/core/designsystem/tokens/ColorTokens.kt":
+        "package cn.edu.haut.campus.core.designsystem.tokens\nval brand = Color(0xFF053968)\n",
+      "core/database/src/main/kotlin/cn/edu/haut/campus/core/database/CampusRepository.kt":
+        "package cn.edu.haut.campus.core.database\nval nonUiCore = Color(0xFF000000)\n",
+      "app/src/test/kotlin/cn/edu/haut/campus/MainActivityTest.kt":
+        "package cn.edu.haut.campus\nval testOnly = Color.Red\n"
+    });
+
+    // 1. Default scan only covers feature/*/ui (2 files, misses ImporterScreen.kt & extended UI)
+    const defaultReport = runCheck({ root: tmpRoot, strictA11y: true });
+    assert.equal(defaultReport.scannedFiles, 2);
+    assert.equal(defaultReport.summary.errors, 0);
+
+    // 2. --all-ui catches all 8 UI files and all 5 leaks while excluding designsystem/database/test
+    const allUiCli = runCli(["--root", tmpRoot, "--all-ui", "--strict-a11y", "--format", "json"]);
+    assert.equal(allUiCli.rc, 1, "--all-ui must exit 1 when extended UI leaks exist");
+    const allUiJson = JSON.parse(allUiCli.stdout);
+    assert.equal(allUiJson.options.allUi, true);
+    assert.equal(allUiJson.scannedFiles, 8, "expected 8 UI files across feature/app/ui-runtime/widget");
+    assert.equal(allUiJson.summary.errors, 5, "expected 5 errors (importer root, app, ui-runtime, widget, settings backup)");
+    assert.ok(allUiJson.summary.byModule["core/ui-runtime"], "summary should distinguish core/ui-runtime module");
+    assert.ok(allUiJson.summary.byModule["widget/today"], "summary should distinguish widget/today module");
+
+    // 3. Combining --all-ui and --paths must fail-closed with exit code 2
+    const conflictCli = runCli(["--root", tmpRoot, "--all-ui", "--paths", "today"]);
+    assert.equal(conflictCli.rc, 2, "combining --all-ui and --paths must exit 2");
+    assert.match(conflictCli.stderr, /Cannot combine --all-ui with --paths/);
+
+    // 4. Empty repository under --all-ui must fail-closed with exit code 2
+    const emptyCli = runCli(["--root", emptyRoot, "--all-ui"]);
+    assert.equal(emptyCli.rc, 2, "empty --all-ui root must fail-closed with exit 2");
+    assert.match(emptyCli.stderr, /No Kotlin source files matched --all-ui preset/);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+    fs.rmSync(emptyRoot, { recursive: true, force: true });
+  }
+});
+
 console.log("UI_TOKEN_CHECK_SELFTEST_PASS tests=" + passed);

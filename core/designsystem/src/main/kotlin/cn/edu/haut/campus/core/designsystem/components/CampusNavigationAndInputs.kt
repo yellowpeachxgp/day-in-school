@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -321,29 +322,11 @@ fun XPeachIconButton(
 
     Box(
         modifier = modifier
-            .size(FlutterM3Tokens.IconButtonSize)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(shape)
-            .then(
-                if (isLiquid) {
-                    Modifier.liquidGlassEffect(
-                        enabled = true,
-                        isDark = isDark,
-                        cornerRadius = RadiusTokens.Pill,
-                        baseColor = bgColor,
-                        material = LiquidGlassMaterial.CLEAR,
-                        nested = true,
-                        refractionDp = 16f,
-                        pressProgress = pressProgress
-                    )
-                } else {
-                    Modifier.background(bgColor)
-                }
+            .defaultMinSize(
+                minWidth = TouchTargetTokens.MinInteractive,
+                minHeight = TouchTargetTokens.MinInteractive
             )
-            .then(borderMod)
+            .minimumInteractiveComponentSize()
             .semantics(mergeDescendants = true) {}
             .clickable(
                 interactionSource = interactionSource,
@@ -353,7 +336,35 @@ fun XPeachIconButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        content()
+        Box(
+            modifier = Modifier
+                .size(FlutterM3Tokens.IconButtonSize)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(shape)
+                .then(
+                    if (isLiquid) {
+                        Modifier.liquidGlassEffect(
+                            enabled = true,
+                            isDark = isDark,
+                            cornerRadius = RadiusTokens.Pill,
+                            baseColor = bgColor,
+                            material = LiquidGlassMaterial.CLEAR,
+                            nested = true,
+                            refractionDp = 16f,
+                            pressProgress = pressProgress
+                        )
+                    } else {
+                        Modifier.background(bgColor)
+                    }
+                )
+                .then(borderMod),
+            contentAlignment = Alignment.Center
+        ) {
+            content()
+        }
     }
 }
 
@@ -470,7 +481,7 @@ private fun XPeachFilterPillInternal(
     val border by animateColorAsState(
         targetValue = when {
             selected -> XPeachTheme.readablePrimary.copy(alpha = if (isDark) 0.55f else 0.42f)
-            isLiquid -> if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.68f)
+            isLiquid -> if (isDark) ColorTokens.PureWhite.copy(alpha = 0.18f) else ColorTokens.PureWhite.copy(alpha = 0.68f)
             else -> Color.Transparent
         },
         animationSpec = MotionTokens.tweenOrSnap(MotionTokens.ToggleMs, reducedMotion),
@@ -610,7 +621,7 @@ fun <T> XPeachSegmentedTabs(
     }
     val selectedThumbBg = when {
         isLiquid || hasBackdrop -> {
-            val base = if (isDark) MaterialTheme.colorScheme.surfaceContainerHighest else Color.White
+            val base = if (isDark) MaterialTheme.colorScheme.surfaceContainerHighest else ColorTokens.PureWhite
             base.copy(alpha = (glassAlpha * 0.94f).coerceIn(0.45f, 0.96f))
         }
         isDark -> MaterialTheme.colorScheme.surfaceContainerHighest
@@ -751,7 +762,7 @@ fun <T> XPeachSegmentedTabs(
             val selectedThumbBorder = if (isDark) {
                 XPeachTheme.readablePrimary.copy(alpha = 0.30f)
             } else {
-                Color.Black.copy(alpha = 0.04f)
+                ColorTokens.ElevationShadowInk.copy(alpha = 0.04f)
             }
             Modifier.border(BorderTokens.Hairline, selectedThumbBorder, thumbShape)
         }
@@ -776,8 +787,8 @@ fun <T> XPeachSegmentedTabs(
                             Modifier.shadow(
                                 elevation = ElevationTokens.SegmentedThumb,
                                 shape = thumbShape,
-                                ambientColor = Color.Black.copy(alpha = 0.12f),
-                                spotColor = Color.Black.copy(alpha = 0.16f)
+                                ambientColor = ColorTokens.ElevationShadowInk.copy(alpha = 0.12f),
+                                spotColor = ColorTokens.ElevationShadowInk.copy(alpha = 0.16f)
                             )
                         } else {
                             Modifier
@@ -903,7 +914,7 @@ fun XPeachStatusBadge(
         XPeachTheme.onSuccessContainer,
         XPeachTheme.onWarnContainer,
         XPeachTheme.onDangerContainer,
-        Color.White -> contentColor
+        ColorTokens.PureWhite -> contentColor
         scheme.primary -> XPeachTheme.readablePrimary
         else -> XPeachTheme.readableAccent(contentColor)
     }

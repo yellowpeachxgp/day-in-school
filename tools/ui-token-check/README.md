@@ -10,6 +10,11 @@
 node tools/ui-token-check/check.mjs
 # 或使用包装器：
 tools/ui-token-check/run
+
+# 全站防漏预设（CI 门禁默认模式）：覆盖全部 feature/*/src/main/**/*.kt（含包根 ImporterScreen.kt
+# 及非 /ui/ settings/search/inbox 文件）、app/src/main/**/*.kt（含 MainActivity / OnboardingFlowScreen / ui）、
+# core/ui-runtime/src/main/**/*.kt 与 widget/*/src/main/**/*.kt，同时排除 core/designsystem 定义层与测试代码
+node tools/ui-token-check/check.mjs --strict-a11y --all-ui --format summary
 ```
 
 按模块或指定路径严卡（适用于单张 `N-02`–`N-12` PR）：
@@ -83,7 +88,7 @@ node tools/ui-token-check/check.test.mjs
 期望输出：
 
 ```text
-UI_TOKEN_CHECK_SELFTEST_PASS tests=14
+UI_TOKEN_CHECK_SELFTEST_PASS tests=15
 ```
 
 ## 全仓现状基线盘点（只读快照）

@@ -24,6 +24,8 @@ const SKIP_DIR_NAMES = new Set([
   ".git", ".gradle", ".idea", ".kotlin", ".cxx", "build", "dist", "node_modules", "out"
 ]);
 
+const ALL_UI_SCAN_ROOTS = ["app", "core/ui-runtime", "feature", "widget"];
+
 const COMPOSE_NAMED_COLORS = new Set([
   "Red", "Blue", "Gray", "White", "Black", "Green", "Yellow", "Cyan", "Magenta", "LightGray", "DarkGray"
 ]);
@@ -102,8 +104,12 @@ function usage() {
     "",
     "Options:",
     "  --root <dir>                 Repository root directory (default: repo root)",
+    "  --all-ui                     Scan full UI preset: feature/*/src/main/**/*.kt (incl. non-/ui/",
+    "                               root screens/routes/sections), app/src/main/**/*.kt,",
+    "                               core/ui-runtime/src/main/**/*.kt, and widget/*/src/main/**/*.kt",
     "  --paths <p1,p2,...>          Comma-separated or repeatable paths or feature names",
-    "                               (e.g. --paths today,timetable or --paths feature/today)",
+    "                               (e.g. --paths today,timetable or --paths feature/today;",
+    "                               cannot be combined with --all-ui)",
     "  --format <text|json|summary> Output format (default: text)",
     "  --strict-a11y                Treat accessibility warnings as errors (exit 1)",
     "  --dp-mode <all|layout-only>  Check all non-zero .dp literals (default: all)",
@@ -122,6 +128,7 @@ function usage() {
 export function parseArgs(argv) {
   const options = {
     root: DEFAULT_ROOT,
+    allUi: false,
     paths: [],
     format: "text",
     strictA11y: false,
@@ -134,6 +141,8 @@ export function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") {
       options.help = true;
+    } else if (arg === "--all-ui") {
+      options.allUi = true;
     } else if (arg === "--root") {
       i += 1;
       if (!argv[i]) throw new Error("--root requires a value");
@@ -169,6 +178,9 @@ export function parseArgs(argv) {
     } else {
       throw new Error("Unknown argument: " + arg);
     }
+  }
+  if (options.allUi && options.paths.length > 0) {
+    throw new Error("Cannot combine --all-ui with --paths");
   }
   return options;
 }
@@ -210,9 +222,21 @@ export function isDefaultFeatureUiFile(relPosixPath) {
   return true;
 }
 
+export function isAllUiSourceFile(relPosixPath) {
+  if (!isMainSourceKotlinFile(relPosixPath)) return false;
+  return (
+    /^feature\/[^/]+\/src\/main\/.+\.kt$/.test(relPosixPath) ||
+    /^app\/src\/main\/.+\.kt$/.test(relPosixPath) ||
+    /^core\/ui-runtime\/src\/main\/.+\.kt$/.test(relPosixPath) ||
+    /^widget\/[^/]+\/src\/main\/.+\.kt$/.test(relPosixPath)
+  );
+}
+
 export function extractModuleName(relPosixPath) {
-  const match = relPosixPath.match(/^feature\/([^/]+)\//);
-  if (match) return "feature/" + match[1];
+  const featureMatch = relPosixPath.match(/^feature\/([^/]+)\//);
+  if (featureMatch) return "feature/" + featureMatch[1];
+  const subModuleMatch = relPosixPath.match(/^(core|widget)\/([^/]+)\//);
+  if (subModuleMatch) return subModuleMatch[1] + "/" + subModuleMatch[2];
   const top = relPosixPath.split("/")[0];
   return top || "(root)";
 }
@@ -242,8 +266,9 @@ function walkKotlinFiles(root, relativeDir, predicate, out) {
   }
 }
 
-export function resolveTargetFiles(root, requestedPaths) {
+export function resolveTargetFiles(root, requestedPaths, extraOptions = {}) {
   const resolvedRoot = path.resolve(root);
+  const allUi = Boolean(extraOptions && extraOptions.allUi);
   let realRoot = resolvedRoot;
   try {
     realRoot = fs.realpathSync(resolvedRoot);
@@ -252,6 +277,22 @@ export function resolveTargetFiles(root, requestedPaths) {
   }
 
   const resolved = new Set();
+  if (allUi) {
+    if (requestedPaths && requestedPaths.length > 0) {
+      throw new Error("Cannot combine --all-ui with --paths");
+    }
+    for (const scanRoot of ALL_UI_SCAN_ROOTS) {
+      const candidateDir = path.join(resolvedRoot, scanRoot);
+      if (fs.existsSync(candidateDir) && fs.statSync(candidateDir).isDirectory()) {
+        walkKotlinFiles(resolvedRoot, scanRoot, isAllUiSourceFile, resolved);
+      }
+    }
+    if (resolved.size === 0) {
+      throw new Error("No Kotlin source files matched --all-ui preset");
+    }
+    return [...resolved].sort();
+  }
+
   if (!requestedPaths || requestedPaths.length === 0) {
     const featureDir = path.join(resolvedRoot, "feature");
     if (fs.existsSync(featureDir)) {
@@ -1002,6 +1043,7 @@ function emptyModuleStats() {
 export function runCheck(rawOptions = {}) {
   const options = {
     root: path.resolve(rawOptions.root || DEFAULT_ROOT),
+    allUi: Boolean(rawOptions.allUi),
     paths: rawOptions.paths || [],
     strictA11y: Boolean(rawOptions.strictA11y),
     dpMode: rawOptions.dpMode || "all",
@@ -1011,7 +1053,7 @@ export function runCheck(rawOptions = {}) {
     throw new Error("Root directory does not exist: " + redactPathForOutput(options.root));
   }
 
-  const files = resolveTargetFiles(options.root, options.paths);
+  const files = resolveTargetFiles(options.root, options.paths, { allUi: options.allUi });
   const findings = [];
   const exemptions = [];
   const byModule = {};
@@ -1060,6 +1102,7 @@ export function runCheck(rawOptions = {}) {
     ok: errors === 0,
     root: redactPathForOutput(options.root),
     options: {
+      allUi: options.allUi,
       paths: options.paths,
       strictA11y: options.strictA11y,
       dpMode: options.dpMode,

@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -328,7 +330,13 @@ fun XPeachFeedbackBanner(
                 TextButton(
                     onClick = onAction,
                     contentPadding = PaddingValues(horizontal = SpacingTokens.Md, vertical = SpacingTokens.Xxs),
-                    modifier = Modifier.height(TouchTargetTokens.BannerActionButtonHeight),
+                    modifier = Modifier
+                        .defaultMinSize(
+                            minWidth = TouchTargetTokens.MinInteractive,
+                            minHeight = TouchTargetTokens.MinInteractive,
+                        )
+                        .heightIn(min = TouchTargetTokens.MinInteractive)
+                        .minimumInteractiveComponentSize(),
                 ) {
                     Text(
                         text = actionLabel,
@@ -341,7 +349,12 @@ fun XPeachFeedbackBanner(
             if (onDismiss != null) {
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(TouchTargetTokens.BannerDismissButtonSize),
+                    modifier = Modifier
+                        .defaultMinSize(
+                            minWidth = TouchTargetTokens.MinInteractive,
+                            minHeight = TouchTargetTokens.MinInteractive,
+                        )
+                        .minimumInteractiveComponentSize(),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
@@ -404,7 +417,12 @@ fun XPeachSearchField(
                 if (value.isNotEmpty()) {
                     IconButton(
                         onClick = { onValueChange("") },
-                        modifier = Modifier.size(TouchTargetTokens.SearchClearButtonSize),
+                        modifier = Modifier
+                            .defaultMinSize(
+                                minWidth = TouchTargetTokens.MinInteractive,
+                                minHeight = TouchTargetTokens.MinInteractive,
+                            )
+                            .minimumInteractiveComponentSize(),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -475,7 +493,7 @@ fun XPeachSwitchRow(
                 ) {
                     Icon(
                         imageVector = leadingIcon,
-                        contentDescription = null,
+                        contentDescription = null, // decorative
                         tint = XPeachTheme.readablePrimary,
                         modifier = Modifier.size(TouchTargetTokens.IconRegular),
                     )
@@ -563,7 +581,7 @@ fun XPeachActionRow(
                 ) {
                     Icon(
                         imageVector = leadingIcon,
-                        contentDescription = null,
+                        contentDescription = null, // decorative
                         tint = leadingAccentColor,
                         modifier = Modifier.size(XPeachTokens.Size.LeadingIconGlyph),
                     )
@@ -603,7 +621,7 @@ fun XPeachActionRow(
             if (showChevron) {
                 Icon(
                     imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
+                    contentDescription = null, // decorative
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(TouchTargetTokens.IconRegular),
                 )
@@ -644,7 +662,7 @@ fun XPeachEmptyState(
                 ) {
                     Icon(
                         imageVector = icon,
-                        contentDescription = null,
+                        contentDescription = null, // decorative
                         tint = XPeachTheme.readablePrimary,
                         modifier = Modifier.size(TouchTargetTokens.IconXl),
                     )

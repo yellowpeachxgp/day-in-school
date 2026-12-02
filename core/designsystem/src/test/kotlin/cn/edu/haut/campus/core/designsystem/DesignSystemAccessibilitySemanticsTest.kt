@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.designsystem
 
+import android.graphics.Bitmap
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -15,6 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -50,6 +54,7 @@ import cn.edu.haut.campus.core.designsystem.components.CampusViewState
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
 import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.tokens.ColorTokens
 import cn.edu.haut.campus.core.designsystem.tokens.LocalReducedMotion
 import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedContent
 import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedVisibility
@@ -61,7 +66,11 @@ import cn.edu.haut.campus.core.model.DataProvenance
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.core.model.VerificationLevel
+import java.io.File
+import java.io.FileOutputStream
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -714,5 +723,299 @@ class DesignSystemAccessibilitySemanticsTest {
             "hudSurfaceColor alpha must be >= 0.62f even at minimal glass alpha, actual=$observedHudAlpha",
             observedHudAlpha >= 0.62f
         )
+    }
+
+    @Test
+    fun xPeachIconButtonFeedbackBannerAndSearchClearMeet48dpTargetsAt100And200PercentScale() {
+        var fontScale by mutableStateOf(1f)
+        var styleKey by mutableStateOf(UiDesignStyle.FLUTTER_M3.key)
+        var query by mutableStateOf("高等数学")
+        var iconClicks = 0
+        var bannerActions = 0
+        var bannerDismisses = 0
+
+        composeRule.setContent {
+            CampusPreviewHarness(
+                darkTheme = false,
+                fontScale = fontScale,
+                reduceMotion = true,
+                uiDesignStyleKey = styleKey
+            ) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(SpacingTokens.Xl),
+                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Lg)
+                ) {
+                    XPeachIconButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = "同步课表",
+                        onClick = { iconClicks += 1 },
+                        modifier = Modifier.testTag("n13c_icon_btn")
+                    )
+                    XPeachFeedbackBanner(
+                        message = "当前为缓存快照，建议联网核对最新变更",
+                        tone = XPeachFeedbackTone.WARNING,
+                        actionLabel = "立即同步",
+                        onAction = { bannerActions += 1 },
+                        onDismiss = { bannerDismisses += 1 },
+                        modifier = Modifier.testTag("n13c_feedback_banner")
+                    )
+                    XPeachSearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = "搜索课程或地点",
+                        modifier = Modifier.testTag("n13c_search_field")
+                    )
+                }
+            }
+        }
+
+        // 1. 100% 字号：三类控件触控热区均严格 >= 48dp
+        val iconBtnNode = composeRule.onNodeWithTag("n13c_icon_btn")
+        iconBtnNode.performScrollTo()
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .performClick()
+
+        val bannerActionNode = composeRule.onNodeWithText("立即同步")
+        bannerActionNode.performScrollTo()
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+            .performClick()
+
+        val bannerDismissNode = composeRule.onNodeWithContentDescription("关闭提示")
+        bannerDismissNode.performScrollTo()
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+            .performClick()
+
+        val searchClearNode = composeRule.onNodeWithContentDescription("清空")
+        searchClearNode.performScrollTo()
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+
+        assertEquals(1, iconClicks)
+        assertEquals(1, bannerActions)
+        assertEquals(1, bannerDismisses)
+
+        // 2. 切换 Liquid Glass + 200% 字号：热区仍 >= 48dp，Banner 按钮自由撑高不裁切
+        styleKey = UiDesignStyle.LIQUID_GLASS.key
+        fontScale = 2f
+        composeRule.waitForIdle()
+
+        iconBtnNode.performScrollTo()
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+        bannerActionNode.performScrollTo()
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+        bannerDismissNode.performScrollTo()
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+        searchClearNode.performScrollTo()
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(TouchTargetTokens.MinInteractive)
+            .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+            .performClick()
+
+        composeRule.waitForIdle()
+        assertEquals("", query)
+        composeRule.onNodeWithContentDescription("清空").assertDoesNotExist()
+    }
+
+    @Test
+    fun fourThemesAcrossLightAndDarkComplyWithWcagAaAndReducedMotion() {
+        val context = RuntimeEnvironment.getApplication()
+        val wallpaperFile = File(context.cacheDir, "n13c-a11y-wallpaper-test.png")
+        val sampleBitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.rgb(64, 96, 132))
+        }
+        FileOutputStream(wallpaperFile).use { out ->
+            sampleBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        val preloaded = runBlocking { WallpaperThemeEngine.loadOrDecodeBitmap(wallpaperFile.absolutePath) }
+        assertNotNull("Test wallpaper bitmap must decode and cache deterministically", preloaded)
+
+        data class ThemeProbeCase(
+            val name: String,
+            val dark: Boolean,
+            val uiStyleKey: String,
+            val paletteKey: String,
+            val dynamicColor: Boolean = false,
+            val wallpaperPath: String? = null,
+            val wallpaperCardAlpha: Float = 0.82f,
+            val reducedMotion: Boolean = true
+        )
+
+        data class ThemeSnapshot(
+            val scheme: ColorScheme,
+            val pageBg: Color,
+            val hudSurface: Color,
+            val dialogSurface: Color,
+            val readablePrimary: Color,
+            val hasActiveBackdrop: Boolean,
+            val glassCardAlpha: Float,
+            val reducedMotion: Boolean
+        )
+
+        val cases = listOf(
+            ThemeProbeCase("HautBlue-Light", false, UiDesignStyle.FLUTTER_M3.key, PresetThemePalette.HAUT_BLUE.key, reducedMotion = true),
+            ThemeProbeCase("HautBlue-Dark", true, UiDesignStyle.FLUTTER_M3.key, PresetThemePalette.HAUT_BLUE.key, reducedMotion = false),
+            ThemeProbeCase("LiquidGlass-Light", false, UiDesignStyle.LIQUID_GLASS.key, PresetThemePalette.LIQUID_GLASS.key, wallpaperCardAlpha = 0.18f, reducedMotion = true),
+            ThemeProbeCase("LiquidGlass-Dark", true, UiDesignStyle.LIQUID_GLASS.key, PresetThemePalette.LIQUID_GLASS.key, wallpaperCardAlpha = 0.18f, reducedMotion = true),
+            ThemeProbeCase("DynamicColor-Light", false, UiDesignStyle.FLUTTER_M3.key, PresetThemePalette.HAUT_BLUE.key, dynamicColor = true, reducedMotion = true),
+            ThemeProbeCase("DynamicColor-Dark", true, UiDesignStyle.FLUTTER_M3.key, PresetThemePalette.HAUT_BLUE.key, dynamicColor = true, reducedMotion = false),
+            ThemeProbeCase(
+                name = "CustomWallpaper-0.18-Light",
+                dark = false,
+                uiStyleKey = UiDesignStyle.FLUTTER_M3.key,
+                paletteKey = PresetThemePalette.HAUT_BLUE.key,
+                wallpaperPath = wallpaperFile.absolutePath,
+                wallpaperCardAlpha = 0.18f,
+                reducedMotion = true
+            ),
+            ThemeProbeCase(
+                name = "CustomWallpaper-0.18-Dark",
+                dark = true,
+                uiStyleKey = UiDesignStyle.FLUTTER_M3.key,
+                paletteKey = PresetThemePalette.HAUT_BLUE.key,
+                wallpaperPath = wallpaperFile.absolutePath,
+                wallpaperCardAlpha = 0.18f,
+                reducedMotion = true
+            )
+        )
+
+        var activeCase by mutableStateOf(cases.first())
+        var snapshot: ThemeSnapshot? = null
+
+        try {
+            composeRule.setContent {
+                val probe = activeCase
+                HautCampusTheme(
+                    darkTheme = probe.dark,
+                    themeMode = if (probe.dark) "DARK" else "LIGHT",
+                    uiDesignStyleKey = probe.uiStyleKey,
+                    dynamicColor = probe.dynamicColor,
+                    themePaletteKey = probe.paletteKey,
+                    customWallpaperPath = probe.wallpaperPath,
+                    wallpaperCardAlpha = probe.wallpaperCardAlpha,
+                    userReducedMotion = probe.reducedMotion
+                ) {
+                    snapshot = ThemeSnapshot(
+                        scheme = MaterialTheme.colorScheme,
+                        pageBg = XPeachTheme.pageContainerBackground,
+                        hudSurface = XPeachTheme.hudSurfaceColor,
+                        dialogSurface = XPeachTheme.dialogSurfaceColor,
+                        readablePrimary = XPeachTheme.readablePrimary,
+                        hasActiveBackdrop = XPeachTheme.hasActiveBackdrop,
+                        glassCardAlpha = XPeachTheme.glassCardAlpha,
+                        reducedMotion = LocalReducedMotion.current
+                    )
+                    Text(probe.name)
+                }
+            }
+
+            for (probe in cases) {
+                activeCase = probe
+                composeRule.waitForIdle()
+                val observed = requireNotNull(snapshot) { "Missing theme snapshot for ${probe.name}" }
+                assertEquals("${probe.name} LocalReducedMotion mismatch", probe.reducedMotion, observed.reducedMotion)
+
+                val scheme = observed.scheme
+                val ambientBackdrop = when {
+                    probe.wallpaperPath != null -> if (probe.dark) ColorTokens.WallpaperBackdropDark else ColorTokens.WallpaperBackdropLight
+                    probe.uiStyleKey == UiDesignStyle.LIQUID_GLASS.key -> if (probe.dark) ColorTokens.LiquidAmbientBaseDark else ColorTokens.LiquidAmbientBaseLight
+                    else -> if (probe.dark) ColorTokens.BgDark else ColorTokens.BgLight
+                }
+                val resolvedSurface = scheme.surface.compositeOver(ambientBackdrop)
+                val resolvedHud = observed.hudSurface.compositeOver(ambientBackdrop)
+                val resolvedDialog = observed.dialogSurface.compositeOver(ambientBackdrop)
+                val resolvedPrimaryContainer = scheme.primaryContainer.compositeOver(ambientBackdrop)
+
+                // 正文在卡片 / HUD / 弹窗上的 WCAG AA >= 4.5:1
+                assertContrastAtLeast("${probe.name} onSurface/surface", scheme.onSurface, resolvedSurface, 4.5f)
+                assertContrastAtLeast("${probe.name} onSurface/hudSurface", scheme.onSurface, resolvedHud, 4.5f)
+                assertContrastAtLeast("${probe.name} onSurface/dialogSurface", scheme.onSurface, resolvedDialog, 4.5f)
+                assertContrastAtLeast("${probe.name} onPrimaryContainer/primaryContainer", scheme.onPrimaryContainer, resolvedPrimaryContainer, 4.5f)
+
+                // 次要正文、主色可读前景、主按钮与错误按钮至少满足 AA 大号/图标 >= 3.0:1
+                assertContrastAtLeast("${probe.name} onSurfaceVariant/hudSurface", scheme.onSurfaceVariant, resolvedHud, 3.0f)
+                assertContrastAtLeast("${probe.name} readablePrimary/hudSurface", observed.readablePrimary, resolvedHud, 3.0f)
+                assertContrastAtLeast("${probe.name} onPrimary/primary", scheme.onPrimary, scheme.primary, 3.0f)
+                assertContrastAtLeast("${probe.name} onError/error", scheme.onError, scheme.error, 3.0f)
+
+                if (probe.name == "HautBlue-Light") {
+                    assertEquals("工大蓝浅色主色必须严格锁定 #053968", Color(0xFF053968), scheme.primary)
+                }
+                if (probe.name.startsWith("HautBlue")) {
+                    assertContrastAtLeast("${probe.name} primary CTA AA", scheme.onPrimary, scheme.primary, 4.5f)
+                    assertContrastAtLeast("${probe.name} error CTA AA", scheme.onError, scheme.error, 4.5f)
+                    assertContrastAtLeast("${probe.name} onSurfaceVariant/surface AA", scheme.onSurfaceVariant, resolvedSurface, 4.5f)
+                }
+                if (probe.uiStyleKey == UiDesignStyle.LIQUID_GLASS.key || probe.wallpaperPath != null) {
+                    assertTrue("${probe.name} must enable active backdrop", observed.hasActiveBackdrop)
+                    assertEquals("${probe.name} pageContainerBackground must be transparent", Color.Transparent, observed.pageBg)
+                    assertTrue(
+                        "${probe.name} hudSurfaceColor alpha must be >= 0.62f, actual=${observed.hudSurface.alpha}",
+                        observed.hudSurface.alpha >= 0.62f
+                    )
+                    assertTrue(
+                        "${probe.name} dialogSurfaceColor alpha must be >= 0.56f, actual=${observed.dialogSurface.alpha}",
+                        observed.dialogSurface.alpha >= 0.56f
+                    )
+                    assertEquals(0.18f, observed.glassCardAlpha, 1e-3f)
+                }
+            }
+
+            // 同步守护全部 8 类 ProvenanceBadge 语义色对（深/浅共 16 组）严格 >= 4.5:1
+            val provenancePairs = listOf(
+                "OfficialLight" to ColorTokens.Provenance.OfficialLight,
+                "OfficialDark" to ColorTokens.Provenance.OfficialDark,
+                "DerivedLight" to ColorTokens.Provenance.DerivedLight,
+                "DerivedDark" to ColorTokens.Provenance.DerivedDark,
+                "EstimatedLight" to ColorTokens.Provenance.EstimatedLight,
+                "EstimatedDark" to ColorTokens.Provenance.EstimatedDark,
+                "UserReportedLight" to ColorTokens.Provenance.UserReportedLight,
+                "UserReportedDark" to ColorTokens.Provenance.UserReportedDark,
+                "PredictedLight" to ColorTokens.Provenance.PredictedLight,
+                "PredictedDark" to ColorTokens.Provenance.PredictedDark,
+                "SimulatedLight" to ColorTokens.Provenance.SimulatedLight,
+                "SimulatedDark" to ColorTokens.Provenance.SimulatedDark,
+                "StaleLight" to ColorTokens.Provenance.StaleLight,
+                "StaleDark" to ColorTokens.Provenance.StaleDark,
+                "UnverifiedLight" to ColorTokens.Provenance.UnverifiedLight,
+                "UnverifiedDark" to ColorTokens.Provenance.UnverifiedDark
+            )
+            provenancePairs.forEach { (label, pair) ->
+                assertContrastAtLeast("Provenance.$label", pair.onContainer, pair.container, 4.5f)
+            }
+        } finally {
+            wallpaperFile.delete()
+        }
+    }
+
+    private fun assertContrastAtLeast(label: String, foreground: Color, background: Color, minRatio: Float) {
+        val ratio = wcagContrastRatio(foreground, background)
+        assertTrue(
+            "$label contrast ratio $ratio is below WCAG AA threshold $minRatio",
+            ratio >= minRatio
+        )
+    }
+
+    private fun wcagContrastRatio(foreground: Color, background: Color): Float {
+        val l1 = foreground.luminance()
+        val l2 = background.luminance()
+        val lighter = maxOf(l1, l2)
+        val darker = minOf(l1, l2)
+        return (lighter + 0.05f) / (darker + 0.05f)
     }
 }

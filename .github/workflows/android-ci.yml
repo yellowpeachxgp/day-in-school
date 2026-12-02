@@ -91,7 +91,7 @@ jobs:
           retention-days: 30
 
   architecture-guardrails:
-    name: 架构护栏（依赖方向与文件行数）
+    name: 架构护栏（依赖方向、文件行数与 UI Token/无障碍）
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -102,11 +102,21 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: 配置 Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: 依赖方向与 ui/ 包 import 检查
         run: tools/dep-check/run
 
       - name: 文件行数门禁
         run: tools/file-line-gate/run
+
+      - name: UI 设计 Token 与无障碍静态门禁（含自测与全站 --all-ui）
+        run: |
+          node tools/ui-token-check/check.test.mjs
+          node tools/ui-token-check/check.mjs --strict-a11y --all-ui --format summary
 
   cloud-quote-contract:
     name: 核对 Cloud 实际 handler 报价与错误契约
