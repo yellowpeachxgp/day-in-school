@@ -6,13 +6,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-/** SecureKeyInput 核心语义：片段并入、末尾删除清零、clear 全清零、秘密不以 String 驻留。 */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+/**
+ * SecureKeyInput 核心语义：片段并入、末尾删除清零、clear 全清零、秘密不以 String 驻留。
+ *
+ * 保持纯 JVM 单测（不启用 RobolectricTestRunner）：SecureKeyInput 内部持有 Compose Snapshot 状态
+ * （mutableIntStateOf），若在无 ComposeTestRule 且未排空主 Looper 的 Robolectric 沙箱中写入，
+ * 会触发 GlobalSnapshotManager 派发回调并被 Robolectric post-test reset 丢弃，导致同进程后续
+ * Compose 测试的 AndroidUiDispatcher.Main 永久卡死（60s AppNotIdleException）。
+ */
 class SecureKeyInputTest {
 
     @Test
