@@ -1,21 +1,45 @@
 package cn.edu.haut.campus.feature.settings.ai.ui
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EnhancedEncryption
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.password
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.feature.settings.R
 
 /**
  * Key 输入的安全持有器（D3：Key 不明文回显、保存后即清、不在内存中驻留完整 String）。
@@ -85,8 +109,37 @@ class SecureKeyInput(
 }
 
 /**
+ * 强隐蔽模式变换：仅作用于已经全部为圆点占位符的文本，将其统一折叠为固定 8 位圆点，
+ * 避免旁观者推测密钥长度；绝不读取或回显真实 Key 内容。
+ */
+private object FixedBulletMaskTransformation : VisualTransformation {
+    private const val FIXED_MASK_LENGTH = 8
+    private val FIXED_MASK = SecureKeyInput.MASK_CHAR.toString().repeat(FIXED_MASK_LENGTH)
+
+    override fun filter(text: AnnotatedString): TransformedText {
+        val originalLength = text.text.length
+        if (originalLength == 0) {
+            return TransformedText(AnnotatedString(""), OffsetMapping.Identity)
+        }
+        return TransformedText(
+            text = AnnotatedString(FIXED_MASK),
+            offsetMapping = object : OffsetMapping {
+                override fun originalToTransformed(offset: Int): Int =
+                    ((offset.coerceIn(0, originalLength) * FIXED_MASK_LENGTH) / originalLength)
+                        .coerceIn(0, FIXED_MASK_LENGTH)
+
+                override fun transformedToOriginal(offset: Int): Int =
+                    ((offset.coerceIn(0, FIXED_MASK_LENGTH) * originalLength) / FIXED_MASK_LENGTH)
+                        .coerceIn(0, originalLength)
+            }
+        )
+    }
+}
+
+/**
  * 安全 Key 输入框：不回显明文、不自动填充、不学习拼写。
- * 输入 diff 只按「末尾追加 / 末尾删除」解释；任何变化后光标强制回末尾。
+ * 提供 >=48dp 的密文遮蔽模式切换键（按位圆点 / 隐藏长度，两种模式均绝不显示明文）与清空键；
+ * TalkBack 仅播报安全输入状态，绝不播报真实 Key 内容。
  */
 @Composable
 fun SecureKeyInputField(
@@ -95,13 +148,30 @@ fun SecureKeyInputField(
     testTag: String = "ai-input-key"
 ) {
     // 文本框内容永远只是占位符；真实字符只存在于 holder 的 CharArray 中。
+    val currentLength = holder.length
+    val expectedMask = SecureKeyInput.mask(currentLength)
     var fieldValue by remember(holder) {
         mutableStateOf(
             TextFieldValue(
-                text = SecureKeyInput.mask(holder.length),
-                selection = TextRange(holder.length)
+                text = expectedMask,
+                selection = TextRange(currentLength)
             )
         )
+    }
+    val syncedFieldValue = if (fieldValue.text == expectedMask) {
+        fieldValue
+    } else {
+        TextFieldValue(text = expectedMask, selection = TextRange(expectedMask.length))
+    }
+    var hideLengthMask by remember(holder) { mutableStateOf(false) }
+
+    LaunchedEffect(holder, currentLength) {
+        if (fieldValue.text != expectedMask) {
+            fieldValue = TextFieldValue(
+                text = expectedMask,
+                selection = TextRange(expectedMask.length)
+            )
+        }
     }
 
     DisposableEffect(holder) {
@@ -111,27 +181,112 @@ fun SecureKeyInputField(
         }
     }
 
+    val fieldStateDesc = when {
+        holder.isEmpty -> stringResource(R.string.settings_ai_key_state_empty)
+        hideLengthMask -> stringResource(R.string.settings_ai_key_state_filled_hidden_length)
+        else -> stringResource(R.string.settings_ai_key_state_filled_dots)
+    }
+    val maskToggleCd = stringResource(
+        if (hideLengthMask) R.string.settings_ai_key_mask_show_dots_cd
+        else R.string.settings_ai_key_mask_hide_length_cd
+    )
+    val maskToggleStateDesc = stringResource(
+        if (hideLengthMask) R.string.settings_ai_key_mask_state_hidden_length
+        else R.string.settings_ai_key_mask_state_dots
+    )
+    val clearCd = stringResource(R.string.settings_ai_key_clear_cd)
+
     OutlinedTextField(
-        value = fieldValue,
+        value = syncedFieldValue,
         onValueChange = { incoming ->
             val maskLength = holder.length
-            val newText = incoming.text
+            val newText = incoming.text.replace("\n", "").replace("\r", "")
+            // 绝不把占位符圆点 '•' 写入真实密钥缓冲区，防止外部 clear() 后残留圆点或输入法缓存污染 Key。
+            val addedFragment = newText.filter { it != SecureKeyInput.MASK_CHAR }
+            val maskCharCount = newText.length - addedFragment.length
             when {
-                newText.length > maskLength -> {
-                    // 末尾追加：占位符之外的尾部即新片段（粘贴或逐键输入都走这里）。
-                    holder.appendFragment(newText.substring(maskLength))
+                addedFragment.isNotEmpty() -> {
+                    if (maskCharCount < maskLength) {
+                        holder.deleteLast(maskLength - maskCharCount)
+                    }
+                    holder.appendFragment(addedFragment)
                 }
-                newText.length < maskLength -> {
-                    holder.deleteLast(maskLength - newText.length)
+                maskCharCount < maskLength -> {
+                    holder.deleteLast(maskLength - maskCharCount)
                 }
                 else -> Unit
             }
             val nextMask = SecureKeyInput.mask(holder.length)
             fieldValue = TextFieldValue(text = nextMask, selection = TextRange(nextMask.length))
         },
-        label = { Text("API Key（不回显 · 不进备份/日志/诊断）") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        modifier = modifier.fillMaxWidth().testTag(testTag)
+        label = { Text(stringResource(R.string.settings_ai_key_label)) },
+        supportingText = {
+            Text(
+                text = stringResource(R.string.settings_ai_key_supporting),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        trailingIcon = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { hideLengthMask = !hideLengthMask },
+                    modifier = Modifier
+                        .defaultMinSize(
+                            minWidth = TouchTargetTokens.MinTouchTarget,
+                            minHeight = TouchTargetTokens.MinTouchTarget
+                        )
+                        .semantics { stateDescription = maskToggleStateDesc }
+                        .testTag("$testTag-mask-toggle")
+                ) {
+                    Icon(
+                        imageVector = if (hideLengthMask) {
+                            Icons.Rounded.EnhancedEncryption
+                        } else {
+                            Icons.Rounded.VisibilityOff
+                        },
+                        contentDescription = maskToggleCd,
+                        modifier = Modifier.size(TouchTargetTokens.IconLg)
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        holder.clear()
+                        fieldValue = TextFieldValue(text = "", selection = TextRange.Zero)
+                    },
+                    enabled = !holder.isEmpty,
+                    modifier = Modifier
+                        .defaultMinSize(
+                            minWidth = TouchTargetTokens.MinTouchTarget,
+                            minHeight = TouchTargetTokens.MinTouchTarget
+                        )
+                        .testTag("$testTag-clear")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = clearCd,
+                        modifier = Modifier.size(TouchTargetTokens.IconLg)
+                    )
+                }
+            }
+        },
+        maxLines = 2,
+        shape = RoundedCornerShape(RadiusTokens.Control),
+        visualTransformation = if (hideLengthMask) {
+            FixedBulletMaskTransformation
+        } else {
+            VisualTransformation.None
+        },
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Password,
+            autoCorrectEnabled = false
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                password()
+                stateDescription = fieldStateDesc
+            }
+            .testTag(testTag)
     )
 }

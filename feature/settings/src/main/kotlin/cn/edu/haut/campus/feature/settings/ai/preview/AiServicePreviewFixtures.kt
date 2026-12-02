@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.feature.settings.ai.preview
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.ai.AiKeyStatus
 import cn.edu.haut.campus.core.ai.AiMessage
 import cn.edu.haut.campus.core.ai.AiMessageRole
@@ -8,9 +10,13 @@ import cn.edu.haut.campus.core.ai.AiSendPreview
 import cn.edu.haut.campus.core.ai.AiUsage
 import cn.edu.haut.campus.core.ai.Redaction
 import cn.edu.haut.campus.core.ai.RedactionKind
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
+import cn.edu.haut.campus.core.designsystem.theme.UiDesignStyle
 import cn.edu.haut.campus.feature.settings.ai.state.AiConnectivityStage
 import cn.edu.haut.campus.feature.settings.ai.state.AiConnectivityUiState
+import cn.edu.haut.campus.feature.settings.ai.state.AiServiceUiAction
 import cn.edu.haut.campus.feature.settings.ai.state.AiServiceUiState
+import cn.edu.haut.campus.feature.settings.ai.ui.AiServiceScreenContent
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
 /**
@@ -106,4 +112,149 @@ object AiServicePreviewFixtures {
         "connectivity_success" to connectivitySuccess,
         "connectivity_failed" to connectivityFailed
     )
+
+    // --- 阶段 N 增量夹具（只增不删，严禁改动上述阶段 S 符号与 11 态键） ---
+
+    /** 已配置加密 Key 与 HTTPS endpoint，但保持 BYOK 默认关闭开关态。 */
+    val configuredDisabled = content.copy(
+        enabled = false,
+        statusMessage = "已在本机安全保存 AI 配置；默认开关仍需手动开启。"
+    )
+
+    /** 配置弹窗输入非 HTTPS 地址时的即时拦截态（占位域名 .example，不含任何真实密钥）。 */
+    val editorHttpBlocked = content.copy(
+        editorVisible = true,
+        endpointBaseUrl = "http://provider.example/v1"
+    )
+
+    /** 多条出站消息与多类本地脱敏命中的完整发送预览夹具（用于验证多行可读与 200% 字号不截断）。 */
+    val fullSendPreview = AiSendPreview(
+        endpointHost = "provider.example",
+        model = "chat-vision-test",
+        textChars = 92,
+        attachmentCount = 0,
+        redactions = listOf(
+            Redaction(RedactionKind.STUDENT_ID, 1),
+            Redaction(RedactionKind.PHONE_NUMBER, 1),
+            Redaction(RedactionKind.DORM_ROOM, 1)
+        ),
+        outboundMessages = listOf(
+            AiMessage(
+                AiMessageRole.SYSTEM,
+                "你是校园日程与通知抽取助手，只根据脱敏后的通知文本输出结构化要点。"
+            ),
+            AiMessage(
+                AiMessageRole.USER,
+                "请整理本周实验课调课通知：联系人 [已脱敏:学号]，电话 [已脱敏:手机号]，地点涉及 [已脱敏:宿舍号] 附近实验楼。"
+            )
+        ),
+        estimatedRequestBytes = 1280,
+        purpose = AiPurpose.CONNECTIVITY_TEST,
+        maxTokens = 64,
+        attachmentSha256 = emptyList()
+    )
+
+    /** 完整外发预览弹窗就绪态。 */
+    val fullPreviewReady = content.copy(
+        connectivity = AiConnectivityUiState(
+            stage = AiConnectivityStage.PREVIEW_READY,
+            preview = fullSendPreview
+        )
+    )
 }
+
+private val PreviewNoOpAiActions = object : AiServiceUiAction {
+    override fun openEditor() = Unit
+    override fun closeEditor() = Unit
+    override fun saveConfiguration(baseUrl: String, model: String, supportsVision: Boolean, key: CharArray) {
+        key.fill('\u0000')
+    }
+    override fun setEnabled(enabled: Boolean) = Unit
+    override fun openClearConfirmation() = Unit
+    override fun closeClearConfirmation() = Unit
+    override fun clearConfiguration() = Unit
+    override fun startConnectivityTest() = Unit
+    override fun cancelConnectivityTest() = Unit
+    override fun confirmConnectivitySend(preview: AiSendPreview) = Unit
+}
+
+@Composable
+internal fun AiServicePreviewHarness(
+    state: AiServiceUiState,
+    darkTheme: Boolean = false,
+    fontScale: Float = 1f,
+    reduceMotion: Boolean = true,
+    uiDesignStyleKey: String = UiDesignStyle.FLUTTER_M3.key
+) {
+    CampusPreviewHarness(
+        darkTheme = darkTheme,
+        fontScale = fontScale,
+        reduceMotion = reduceMotion,
+        uiDesignStyleKey = uiDesignStyleKey
+    ) {
+        AiServiceScreenContent(
+            state = state,
+            onBack = {},
+            actions = PreviewNoOpAiActions
+        )
+    }
+}
+
+@Preview(name = "AI 默认关闭（未配置·浅色）", showBackground = true)
+@Composable
+private fun AiServiceEmptyLightPreview() {
+    AiServicePreviewHarness(state = AiServicePreviewFixtures.empty)
+}
+
+@Preview(name = "AI 已配加密 Key 默认关闭（深色）", showBackground = true)
+@Composable
+private fun AiServiceConfiguredDisabledDarkPreview() {
+    AiServicePreviewHarness(state = AiServicePreviewFixtures.configuredDisabled, darkTheme = true)
+}
+
+@Preview(name = "AI 已配加密 Key（浅色）", showBackground = true)
+@Composable
+private fun AiServiceContentLightPreview() {
+    AiServicePreviewHarness(state = AiServicePreviewFixtures.content)
+}
+
+@Preview(name = "AI 已配加密 Key（深色）", showBackground = true)
+@Composable
+private fun AiServiceContentDarkPreview() {
+    AiServicePreviewHarness(state = AiServicePreviewFixtures.content, darkTheme = true)
+}
+
+@Preview(name = "AI 已配加密 Key（200% 字号）", showBackground = true, fontScale = 2f)
+@Composable
+private fun AiServiceContentFont200Preview() {
+    AiServicePreviewHarness(state = AiServicePreviewFixtures.content, fontScale = 2f)
+}
+
+@Preview(name = "AI 非法 HTTP 拦截弹窗（浅色）", showBackground = true)
+@Composable
+private fun AiServiceHttpBlockedLightPreview() {
+    AiServicePreviewHarness(state = AiServicePreviewFixtures.editorHttpBlocked)
+}
+
+@Preview(name = "AI 完整外发预览弹窗（深色）", showBackground = true)
+@Composable
+private fun AiServiceFullSendPreviewDarkPreview() {
+    AiServicePreviewHarness(state = AiServicePreviewFixtures.fullPreviewReady, darkTheme = true)
+}
+
+@Preview(name = "AI 完整外发预览弹窗（200% 字号）", showBackground = true, fontScale = 2f)
+@Composable
+private fun AiServiceFullSendPreviewFont200Preview() {
+    AiServicePreviewHarness(state = AiServicePreviewFixtures.fullPreviewReady, fontScale = 2f)
+}
+
+@Preview(name = "AI 离线横幅（Liquid Glass 深色）", showBackground = true)
+@Composable
+private fun AiServiceOfflineLiquidDarkPreview() {
+    AiServicePreviewHarness(
+        state = AiServicePreviewFixtures.offline,
+        darkTheme = true,
+        uiDesignStyleKey = UiDesignStyle.LIQUID_GLASS.key
+    )
+}
+

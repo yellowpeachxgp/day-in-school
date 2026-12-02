@@ -1,6 +1,5 @@
 package cn.edu.haut.campus.feature.settings.ai
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -14,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import cn.edu.haut.campus.core.ai.AiSendPreview
+import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.settings.ai.preview.AiServicePreviewFixtures
 import cn.edu.haut.campus.feature.settings.ai.state.AiServiceUiAction
 import cn.edu.haut.campus.feature.settings.ai.ui.AiServiceScreenContent
@@ -99,7 +99,7 @@ class AiServiceScreenTest {
     @Config(qualifiers = RobolectricDeviceQualifiers.Pixel5)
     fun aiServiceContentBaseline() {
         composeRule.setContent {
-            MaterialTheme {
+            CampusPreviewHarness(darkTheme = false, fontScale = 1f, reduceMotion = true) {
                 AiServiceScreenContent(state = AiServicePreviewFixtures.content, onBack = {}, actions = RecordingActions())
             }
         }
@@ -112,7 +112,7 @@ class AiServiceScreenTest {
     @Config(qualifiers = RobolectricDeviceQualifiers.Pixel5)
     fun aiSendPreviewBaseline() {
         composeRule.setContent {
-            MaterialTheme {
+            CampusPreviewHarness(darkTheme = false, fontScale = 1f, reduceMotion = true) {
                 AiServiceScreenContent(state = AiServicePreviewFixtures.previewReady, onBack = {}, actions = RecordingActions())
             }
         }
