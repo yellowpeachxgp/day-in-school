@@ -1,4 +1,4 @@
-package cn.edu.haut.campus.feature.settings
+package cn.edu.haut.campus.feature.settings.root.academic
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
