@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- N-03 #12 学期不一致提示条精修 -->
+    <string name="cis_grades_n03_term_badge_historical">历史学期</string>
+    <string name="cis_grades_n03_term_badge_locked">已锁学期</string>
+    <string name="cis_grades_n03_term_mismatch_guide_locked">当前锁定查看历史学期，点按可立即切回当前自然学期 %1$s。</string>
+    <string name="cis_grades_n03_term_mismatch_guide_auto">当前查看学期与自然学期不一致，建议切换回 %1$s 以核对最新成绩与考试。</string>
+    <string name="cis_grades_n03_action_switch_natural">切换到本学期</string>
+    <string name="cis_grades_n03_action_sync_term">同步该学期</string>
+    <string name="cis_grades_n03_a11y_switch_natural_fmt">立即从 %1$s 切换到当前自然学期 %2$s</string>
+    <string name="cis_grades_n03_a11y_sync_term_fmt">同步 %1$s 的成绩与考试安排</string>
+</resources>

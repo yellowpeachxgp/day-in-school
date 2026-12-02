@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- N-03 #24 教务设置项：状态矩阵 -->
+    <string name="cis_settings_academic_state_loading_title">正在读取教务与提醒设置</string>
+    <string name="cis_settings_academic_state_loading_desc">正在加载本机学期、校历调休、作息节次与提醒配置。</string>
+    <string name="cis_settings_academic_state_empty_title">尚未导入学期与课表设置</string>
+    <string name="cis_settings_academic_state_empty_desc">同步教务课表或导入课表文件后，可在此管理学期、调休、作息与课前提醒。</string>
+    <string name="cis_settings_academic_state_partial_title">部分教务配置待补齐</string>
+    <string name="cis_settings_academic_state_partial_desc">当前缺少部分学期或节次记录，已保留本机可编辑项供查看。</string>
+    <string name="cis_settings_academic_state_stale_title">教务设置缓存可能较旧</string>
+    <string name="cis_settings_academic_state_stale_desc">当前展示本机保存的学期与作息配置；建议同步更新最新课表。</string>
+    <string name="cis_settings_academic_state_error_title">教务设置暂时不可用</string>
+    <string name="cis_settings_academic_state_error_retryable_desc">读取本地学期或提醒任务时出现临时异常，请重试或重新同步。</string>
+    <string name="cis_settings_academic_state_error_terminal_desc">当前配置状态异常，无法直接恢复；请前往课表导入入口重新同步。</string>
+    <string name="cis_settings_academic_state_needs_permission_title">需要系统提醒权限</string>
+    <string name="cis_settings_academic_state_needs_permission_desc">授予本机通知与精确闹钟权限后，才能按时触发上课与考试提醒。</string>
+    <string name="cis_settings_academic_state_needs_permission_summary">权限仅用于本机当前档案的课前与考前通知，不上传任何数据</string>
+    <string name="cis_settings_academic_state_needs_login_title">需要登录本人教务账号</string>
+    <string name="cis_settings_academic_state_needs_login_desc">请通过课表导入入口登录本人教务账号以获取学期与作息配置。</string>
+    <string name="cis_settings_academic_state_offline_title">当前处于离线状态</string>
+    <string name="cis_settings_academic_state_offline_desc">正在展示本机保存的学期、作息与提醒设置，联网后可重新同步。</string>
+    <string name="cis_settings_academic_state_unsupported_title">当前学校暂未配置自动同步</string>
+    <string name="cis_settings_academic_state_unsupported_desc">仍可通过课表文件导入或手动管理学期、调休与作息时间。</string>
+    <string name="cis_settings_academic_action_open_importer">前往导入/同步</string>
+    <string name="cis_settings_academic_action_retry_reconcile">重新刷新</string>
+    <string name="cis_settings_academic_action_grant_notification">开启通知权限</string>
+
+    <!-- 卡片 1：学期与调休 -->
+    <string name="cis_settings_academic_semester_title">学期与调休</string>
+    <string name="cis_settings_academic_semester_subtitle">切换学期、节假日调休与课表导入导出</string>
+    <string name="cis_settings_academic_action_interchange">导入/导出</string>
+    <string name="cis_settings_academic_a11y_interchange">打开课表文件导入与导出</string>
+    <string name="cis_settings_academic_current_term_label">当前学期</string>
+    <string name="cis_settings_academic_term_pill_fmt">%1$s (%2$d)</string>
+    <string name="cis_settings_academic_term_switched_fmt">已切换至 %1$s（共 %2$d 门排课）</string>
+    <string name="cis_settings_academic_a11y_term_pill_fmt">切换当前学期至 %1$s，共 %2$d 门排课</string>
+    <string name="cis_settings_academic_overrides_title_fmt">调休与停课 (%1$d)</string>
+    <string name="cis_settings_academic_overrides_empty">暂无自定义调休或停课日期，可点击右侧添加</string>
+    <string name="cis_settings_academic_action_add_override">+ 添加</string>
+    <string name="cis_settings_academic_a11y_add_override">新增校历调休或停课日期</string>
+    <string name="cis_settings_academic_override_item_title_fmt">%1$s · %2$s</string>
+    <string name="cis_settings_academic_override_holiday">全天停课放假</string>
+    <string name="cis_settings_academic_override_makeup_fmt">调休补课（按 %1$s 课表）</string>
+    <string name="cis_settings_academic_override_makeup_fallback">指定日</string>
+    <string name="cis_settings_academic_override_custom_week">自定义教学周</string>
+    <string name="cis_settings_academic_a11y_delete_override_fmt">删除调休项 %1$s</string>
+    <string name="cis_settings_academic_badge_custom_calendar">校历覆写</string>
+
+    <!-- 弹窗：新增调休或停课 -->
+    <string name="cis_settings_academic_override_dialog_title">新增调休或停课日期</string>
+    <string name="cis_settings_academic_override_field_date">目标日期 (YYYY-MM-DD)</string>
+    <string name="cis_settings_academic_override_field_title">事由名称 (如 校运会停课 / 国庆调休)</string>
+    <string name="cis_settings_academic_override_type_holiday">全天停课</string>
+    <string name="cis_settings_academic_override_type_makeup">调休补课</string>
+    <string name="cis_settings_academic_override_field_follow_date">按哪一天的课表上课 (YYYY-MM-DD)</string>
+    <string name="cis_settings_academic_override_error_invalid">请输入合法日期（YYYY-MM-DD）并填写事由名称</string>
+    <string name="cis_settings_academic_override_error_follow_invalid">调休补课必须填写合法的参考课表日期（YYYY-MM-DD）</string>
+    <string name="cis_settings_academic_override_saved_feedback">已添加校历调休/停课项。</string>
+    <string name="cis_settings_academic_action_save">保存</string>
+    <string name="cis_settings_academic_action_cancel">取消</string>
+
+    <!-- 卡片 2：桌面小组件 -->
+    <string name="cis_settings_academic_widget_title">桌面小组件</string>
+    <string name="cis_settings_academic_widget_subtitle">点击卡片添加至桌面</string>
+    <string name="cis_settings_academic_widget_refresh_all">刷新全部</string>
+    <string name="cis_settings_academic_widget_refreshed_feedback">已刷新全部桌面小组件。</string>
+    <string name="cis_settings_academic_widget_pin_ok_fmt">请在系统弹窗中确认添加「%1$s」</string>
+    <string name="cis_settings_academic_widget_pin_fallback">请长按手机桌面空白处添加小组件</string>
+    <string name="cis_settings_academic_widget_next_label">2×2 下一节</string>
+    <string name="cis_settings_academic_widget_next_badge">下一节课</string>
+    <string name="cis_settings_academic_widget_next_size">2×2</string>
+    <string name="cis_settings_academic_widget_next_course">数据结构与算法</string>
+    <string name="cis_settings_academic_widget_next_time">10:10–11:50 · 3-4节</string>
+    <string name="cis_settings_academic_widget_next_room">5教 5204</string>
+    <string name="cis_settings_academic_widget_add_arrow">添加 ›</string>
+    <string name="cis_settings_academic_widget_today_label">4×2 今日课程</string>
+    <string name="cis_settings_academic_widget_today_title">今日课表双栏</string>
+    <string name="cis_settings_academic_widget_today_size_add">4×2 · 添加 ›</string>
+    <string name="cis_settings_academic_widget_today_course_primary">操作系统原理</string>
+    <string name="cis_settings_academic_widget_today_room_primary">6教 6201 · 3-4节</string>
+    <string name="cis_settings_academic_widget_today_course_sub1">14:30 计网 @8教</string>
+    <string name="cis_settings_academic_widget_today_course_sub2">19:00 选修 @钟楼</string>
+    <string name="cis_settings_academic_widget_parcel_label">4×2 快递取件码</string>
+    <string name="cis_settings_academic_widget_parcel_title">驿站取件码</string>
+    <string name="cis_settings_academic_widget_parcel_code">3-2-1048</string>
+    <string name="cis_settings_academic_widget_parcel_station">北苑菜鸟驿站 · 顺丰速运</string>
+    <string name="cis_settings_academic_widget_add_timeline">添加 4×4 时间轴</string>
+    <string name="cis_settings_academic_widget_timeline_label">4×4 时间轴</string>
+    <string name="cis_settings_academic_widget_add_week">添加 4×4 周课表</string>
+    <string name="cis_settings_academic_widget_week_label">4×4 周课表</string>
+    <string name="cis_settings_academic_a11y_pin_widget_fmt">点击将「%1$s」小组件添加到手机桌面</string>
+    <string name="cis_settings_academic_widget_compact_title">小组件紧凑布局</string>
+    <string name="cis_settings_academic_widget_compact_feedback">已更新小组件紧凑布局。</string>
+    <string name="cis_settings_academic_widget_privacy_title">小组件隐藏课程名与教室</string>
+    <string name="cis_settings_academic_widget_privacy_feedback">已更新小组件隐私保护。</string>
+
+    <!-- 卡片 3：作息时间 -->
+    <string name="cis_settings_academic_period_title">作息时间</string>
+    <string name="cis_settings_academic_period_subtitle_fmt">%1$s–%2$s · 共 %3$d 节 · 点击时间可修改</string>
+    <string name="cis_settings_academic_period_subtitle_empty">暂无节次时间配置</string>
+    <string name="cis_settings_academic_action_expand">展开</string>
+    <string name="cis_settings_academic_action_collapse">收起</string>
+    <string name="cis_settings_academic_period_row_fmt">第 %1$d 节 (%2$s)</string>
+    <string name="cis_settings_academic_period_range_fmt">%1$s–%2$s</string>
+    <string name="cis_settings_academic_a11y_edit_period_fmt">编辑第 %1$d 节作息时间，当前为 %2$s 至 %3$s</string>
+    <string name="cis_settings_academic_period_dialog_title_fmt">第 %1$d 节时间</string>
+    <string name="cis_settings_academic_period_field_start">开始 (HH:mm)</string>
+    <string name="cis_settings_academic_period_field_end">结束 (HH:mm)</string>
+    <string name="cis_settings_academic_period_error_invalid">请输入合法且结束晚于开始的 HH:mm 时间</string>
+    <string name="cis_settings_academic_period_error_overlap">节次时间与其他节次重叠或无效</string>
+    <string name="cis_settings_academic_period_updated_fmt">已更新第 %1$d 节时间。</string>
+
+    <!-- 卡片 4：上课与考试提醒 -->
+    <string name="cis_settings_academic_reminder_title">上课与考试提醒</string>
+    <string name="cis_settings_academic_reminder_subtitle">课前与考前自动通知</string>
+    <string name="cis_settings_academic_reminder_status_off">已关闭</string>
+    <string name="cis_settings_academic_reminder_status_no_perm">无通知权限</string>
+    <string name="cis_settings_academic_reminder_status_exact">精确闹钟</string>
+    <string name="cis_settings_academic_reminder_status_inexact">普通提醒</string>
+    <string name="cis_settings_academic_reminder_enable_title">开启上课与考试提醒</string>
+    <string name="cis_settings_academic_reminder_enable_desc">课前和考前自动发送提醒通知</string>
+    <string name="cis_settings_academic_reminder_perm_notif_warn">未开启通知权限，无法弹出提醒</string>
+    <string name="cis_settings_academic_reminder_perm_exact_warn">未开启精确闹钟权限，通知可能延迟几分钟</string>
+    <string name="cis_settings_academic_reminder_action_go_enable">去开启</string>
+    <string name="cis_settings_academic_reminder_lead_title_fmt">课前提前时间（当前：提前 %1$d 分钟）</string>
+    <string name="cis_settings_academic_reminder_lead_pill_fmt">%1$d分钟</string>
+    <string name="cis_settings_academic_reminder_lead_feedback_fmt">已设置课前提前 %1$d 分钟提醒</string>
+    <string name="cis_settings_academic_reminder_snooze_title">单次提醒最多延后次数</string>
+    <string name="cis_settings_academic_reminder_snooze_pill_fmt">%1$d次</string>
+    <string name="cis_settings_academic_reminder_exam_day_title">考试提前 1 天提醒</string>
+    <string name="cis_settings_academic_reminder_exam_day_desc">开考前一天提醒考试时间与考场</string>
+    <string name="cis_settings_academic_reminder_exam_hour_title">考试提前 1 小时提醒</string>
+    <string name="cis_settings_academic_reminder_exam_hour_desc">开考前 1 小时提醒考场与座位号</string>
+    <string name="cis_settings_academic_reminder_precise_title">使用精确闹钟</string>
+    <string name="cis_settings_academic_reminder_precise_desc">避免系统省电策略延迟上课提醒</string>
+    <string name="cis_settings_academic_reminder_lockscreen_title">锁屏隐藏课程与教室名称</string>
+    <string name="cis_settings_academic_reminder_lockscreen_desc">锁屏时只提示有课，解锁后显示详情</string>
+    <string name="cis_settings_academic_reminder_pending_fmt">待触发提醒：%1$d 项</string>
+    <string name="cis_settings_academic_reminder_next_fmt">下次提醒：%1$s（已延后 %2$d/%3$d 次）</string>
+    <string name="cis_settings_academic_reminder_action_refresh">刷新提醒</string>
+    <string name="cis_settings_academic_reminder_refreshed_fmt">已刷新提醒：共安排 %1$d 项</string>
+    <string name="cis_settings_academic_reminder_action_test">测试通知</string>
+    <string name="cis_settings_academic_reminder_test_sent">已发送测试通知</string>
+    <string name="cis_settings_academic_reminder_test_failed">发送失败，请先开启通知权限</string>
+    <string name="cis_settings_academic_reminder_logs_title_fmt">提醒记录 (%1$d)</string>
+    <string name="cis_settings_academic_a11y_switch_on">已开启</string>
+    <string name="cis_settings_academic_a11y_switch_off">已关闭</string>
+</resources>
