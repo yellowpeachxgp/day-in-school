@@ -669,7 +669,7 @@ private fun StateVisualGlyph(
         } else {
             Icon(
                 imageVector = spec.icon,
-                contentDescription = null,
+                contentDescription = null, // decorative
                 tint = spec.colors.onContainer,
                 modifier = Modifier.size(
                     if (compact) TouchTargetTokens.IconCompactState else TouchTargetTokens.IconState

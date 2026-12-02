@@ -496,7 +496,7 @@ fun XPeachInsetDivider(
     val isLiquid = XPeachTheme.isLiquidGlass
     val divColor = if (isLiquid) {
         if (isDark) {
-            Color.White.copy(alpha = AlphaTokens.DividerLiquidDark)
+            ColorTokens.PureWhite.copy(alpha = AlphaTokens.DividerLiquidDark)
         } else {
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = AlphaTokens.DividerLiquidLight)
         }

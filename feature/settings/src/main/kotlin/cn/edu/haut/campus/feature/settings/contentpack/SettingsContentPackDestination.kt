@@ -19,6 +19,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.designsystem.tokens.LocalReducedMotion
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.model.json.JsonValue
@@ -50,7 +52,16 @@ internal fun SettingsContentPackDestination(repository: CampusRepository, onClos
                 }
                 val configuration = pins
                 if (configuration == null) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    val reducedMotion = LocalReducedMotion.current
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (reducedMotion) {
+                            CircularProgressIndicator(
+                                progress = { MotionTokens.ReducedMotionStaticLoadingProgress }
+                            )
+                        } else {
+                            CircularProgressIndicator()
+                        }
+                    }
                 } else {
                     AccountContentPackCatalogRoute(active, sessions, configuration.root, onClose)
                 }
