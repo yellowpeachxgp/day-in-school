@@ -17,6 +17,79 @@
   ],
   "paths": [
     {
+      "path": "app/src/test/roborazzi/debug/cn.edu.haut.campus.AppShellAndOnboardingRoborazziTest.bottomDock_allThemes_dark.png",
+      "events": [
+        ["84aadf2aac427cb675d45b2ac75891882aac0626",1419,"ip-literal-v6",1,"image-data",[[577386,3,557301,590069]]],
+        ["84aadf2aac427cb675d45b2ac75891882aac0626",2208,"ip-literal-v6",1,"image-data",[[936147,3,917881,950649]]]
+      ]
+    },
+    {
+      "path": "app/src/test/roborazzi/debug/cn.edu.haut.campus.AppShellAndOnboardingRoborazziTest.bottomDock_allThemes_font200.png",
+      "events": [
+        ["f56e494c5f1b73cc2098b1b30061017181c44433",1096,"ip-literal-v6",1,"image-data",[[308449,3,295061,327829]]],
+        ["f56e494c5f1b73cc2098b1b30061017181c44433",2009,"ip-literal-v6",1,"image-data",[[599203,3,590081,622849]]]
+      ]
+    },
+    {
+      "path": "app/src/test/roborazzi/debug/cn.edu.haut.campus.AppShellAndOnboardingRoborazziTest.bottomDock_liquidGlass_dark.png",
+      "events": [
+        ["dd77abde9651b3c2d745f03b356683f5d242d15d",2402,"ip-literal-v6",1,"image-data",[[604056,3,590081,616296]]]
+      ]
+    },
+    {
+      "path": "app/src/test/roborazzi/debug/cn.edu.haut.campus.AppShellAndOnboardingRoborazziTest.bottomDock_liquidGlass_light.png",
+      "events": [
+        ["b776f68d118d891c1f44dbf9a6fb5d1070d07a9a",470,"user-at-host",1,"image-data",[[130328,5,98381,131149]]],
+        ["b776f68d118d891c1f44dbf9a6fb5d1070d07a9a",1215,"user-at-host",1,"image-data",[[317475,5,295061,327829]]]
+      ]
+    },
+    {
+      "path": "app/src/test/roborazzi/debug/cn.edu.haut.campus.AppShellAndOnboardingRoborazziTest.onboarding_step2ThemeStudio_dark.png",
+      "events": [
+        ["acb53fa7f707dcd7e3d37eee15d0bb4af6f32ada",585,"ip-literal-v6",1,"image-data",[[154455,4,131161,163929]]],
+        ["acb53fa7f707dcd7e3d37eee15d0bb4af6f32ada",1710,"ip-literal-v6",1,"image-data",[[559053,3,557301,590069]]],
+        ["acb53fa7f707dcd7e3d37eee15d0bb4af6f32ada",2779,"ip-literal-v6",1,"image-data",[[917569,3,885101,917869]]],
+        ["c9a339b6ff5138ffe90e7c359215c0485e3e0e51",585,"ip-literal-v6",1,"image-data",[[154455,4,131161,163929]]],
+        ["c9a339b6ff5138ffe90e7c359215c0485e3e0e51",1707,"ip-literal-v6",1,"image-data",[[559475,3,557301,590069]]],
+        ["c9a339b6ff5138ffe90e7c359215c0485e3e0e51",2506,"ip-literal-v6",1,"image-data",[[814399,3,786761,819529]]]
+      ]
+    },
+    {
+      "path": "app/src/test/roborazzi/debug/cn.edu.haut.campus.AppShellAndOnboardingRoborazziTest.onboarding_step2ThemeStudio_font200.png",
+      "events": [
+        ["543170218165fb2a2b986eb633a90f8e8493253e",1522,"ip-literal-v6",1,"image-data",[[433729,4,426181,458949]]],
+        ["543170218165fb2a2b986eb633a90f8e8493253e",2052,"ip-literal-v6",1,"image-data",[[669951,3,655641,688409]]],
+        ["543170218165fb2a2b986eb633a90f8e8493253e",3488,"ip-literal-v6",1,"image-data",[[1168417,3,1147341,1180109]]],
+        ["eb4a56543fcbebe3ae460294cf85a241bf6ff156",1492,"ip-literal-v6",1,"image-data",[[432413,4,426181,458949]]]
+      ]
+    },
+    {
+      "path": "app/src/test/roborazzi/debug/cn.edu.haut.campus.AppShellAndOnboardingRoborazziTest.onboarding_step2ThemeStudio_light.png",
+      "events": [
+        ["5877c6ac11ec88fb9b2bdb0cb7b402f7b370ee68",3492,"ip-literal-v6",1,"image-data",[[1101991,3,1081781,1114549]]],
+        ["5877c6ac11ec88fb9b2bdb0cb7b402f7b370ee68",3536,"ip-literal-v6",1,"image-data",[[1112363,3,1081781,1114549]]],
+        ["7f6076c9cbc4be363fcab96e3d3827fd916fa431",2401,"ip-literal-v6",1,"image-data",[[756718,3,753981,786749]]]
+      ]
+    },
+    {
+      "path": "app/src/test/roborazzi/debug/cn.edu.haut.campus.AppShellAndOnboardingRoborazziTest.onboarding_step3SchoolPrivacy_font200.png",
+      "events": [
+        ["242efebba4534d98e647221a583e216423875361",739,"ip-literal-v6",1,"image-data",[[213968,3,196721,229489]]]
+      ]
+    },
+    {
+      "path": "app/src/test/roborazzi/debug/cn.edu.haut.campus.AppShellAndOnboardingRoborazziTest.onboarding_step3SchoolPrivacy_light.png",
+      "events": [
+        ["92c9adaf647c49ce10ba2cb8ad4d60b8d1879732",357,"ip-literal-v6",1,"image-data",[[117898,3,98381,131149]]]
+      ]
+    },
+    {
+      "path": "app/src/test/roborazzi/debug/cn.edu.haut.campus.AppShellAndOnboardingRoborazziTest.onboarding_step4AcademicComplete_font200.png",
+      "events": [
+        ["f80e105cf2faf148d4b3d78f32019aa8bab71d3d",108,"ip-literal-v6",1,"image-data",[[25301,3,41,32809]]]
+      ]
+    },
+    {
       "path": "core/ai/src/test/kotlin/cn/edu/haut/campus/core/ai/AiModelsAndRedactorTest.kt",
       "events": [
         ["87885957e99a465c0ef930eb6c4a2c4132981723",14,"uri-with-credentials",1,"uri-example"],
@@ -475,6 +548,75 @@
       ]
     },
     {
+      "path": "core/designsystem/src/test/roborazzi/debug/cn.edu.haut.campus.core.designsystem.DesignSystemRoborazziTest.liquidGlassTheme_dark.png",
+      "events": [
+        ["44c476b938a99b6a955e77180ba408a189562554",2107,"ip-literal-v6",1,"image-data",[[583847,3,557301,590069]]]
+      ]
+    },
+    {
+      "path": "core/designsystem/src/test/roborazzi/debug/cn.edu.haut.campus.core.designsystem.DesignSystemRoborazziTest.liquidGlassTheme_font200.png",
+      "events": [
+        ["2e672f6c3f2044e4295ab25c9eddad591761417b",441,"ip-literal-v6",1,"image-data",[[104580,3,98381,131149]]],
+        ["2e672f6c3f2044e4295ab25c9eddad591761417b",499,"ip-literal-v6",1,"image-data",[[120882,4,98381,131149]]],
+        ["2e672f6c3f2044e4295ab25c9eddad591761417b",2233,"ip-literal-v6",1,"image-data",[[642850,3,622861,655629]]],
+        ["2e672f6c3f2044e4295ab25c9eddad591761417b",3901,"ip-literal-v6",1,"image-data",[[1049528,3,1049001,1081769]]],
+        ["3393a62f4c8dcb97f29a9e727e193ebac2a1986a",441,"ip-literal-v6",1,"image-data",[[104580,3,98381,131149]]],
+        ["3393a62f4c8dcb97f29a9e727e193ebac2a1986a",499,"ip-literal-v6",1,"image-data",[[120882,4,98381,131149]]]
+      ]
+    },
+    {
+      "path": "core/designsystem/src/test/roborazzi/debug/cn.edu.haut.campus.core.designsystem.DesignSystemRoborazziTest.liquidGlassTheme_light.png",
+      "events": [
+        ["4a59dabce72ab09605985ba7a04f2d889c48f094",329,"ip-literal-v6",1,"image-data",[[99296,3,98381,131149]]],
+        ["4a59dabce72ab09605985ba7a04f2d889c48f094",1390,"user-at-host",1,"image-data",[[397437,6,393401,426169]]],
+        ["57fc261dafa5a63f8f0fa35d17c89522f946fbc9",329,"ip-literal-v6",1,"image-data",[[99296,3,98381,131149]]],
+        ["57fc261dafa5a63f8f0fa35d17c89522f946fbc9",1574,"ip-literal-v6",1,"image-data",[[456944,3,426181,458949]]]
+      ]
+    },
+    {
+      "path": "core/designsystem/src/test/roborazzi/debug/cn.edu.haut.campus.core.designsystem.DesignSystemRoborazziTest.provenanceBadges_dark.png",
+      "events": [
+        ["48b97e4ed722ceccf790000f0e923d67d10bde54",264,"ip-literal-v6",1,"image-data",[[73488,4,65601,98369]]]
+      ]
+    },
+    {
+      "path": "core/designsystem/src/test/roborazzi/debug/cn.edu.haut.campus.core.designsystem.DesignSystemRoborazziTest.provenanceBadges_light.png",
+      "events": [
+        ["d7b571c0470668fb3e82cb5ea02527d09050311b",246,"ip-literal-v6",1,"image-data",[[80988,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "core/designsystem/src/test/roborazzi/debug/cn.edu.haut.campus.core.designsystem.DesignSystemRoborazziTest.stateMatrixGroupA_font200.png",
+      "events": [
+        ["4fddbb7c82b9b12a7c8c6fef78cc379f4338dfc8",893,"ip-literal-v6",1,"image-data",[[123714,5,98381,131149]]]
+      ]
+    },
+    {
+      "path": "core/designsystem/src/test/roborazzi/debug/cn.edu.haut.campus.core.designsystem.DesignSystemRoborazziTest.stateMatrixGroupA_light.png",
+      "events": [
+        ["ce53eec43fef2093124615279be3adb439394bfd",559,"ip-literal-v6",1,"image-data",[[60883,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "core/designsystem/src/test/roborazzi/debug/cn.edu.haut.campus.core.designsystem.DesignSystemRoborazziTest.stateMatrixGroupC_dark.png",
+      "events": [
+        ["807c5458958be71bf901392c5f0f49b4f311a2a0",370,"ip-literal-v6",1,"image-data",[[93713,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "core/designsystem/src/test/roborazzi/debug/cn.edu.haut.campus.core.designsystem.DesignSystemRoborazziTest.themeAndComponents_dark.png",
+      "events": [
+        ["01137b0f356df06bbd575da6dcc7c732c7c54479",81,"ip-literal-v6",1,"image-data",[[17784,3,41,32809]]],
+        ["4de47e95cbf8c41e2cf835bbcdd6bc6f6c834332",81,"ip-literal-v6",1,"image-data",[[17784,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "core/designsystem/src/test/roborazzi/debug/cn.edu.haut.campus.core.designsystem.DesignSystemRoborazziTest.themeAndComponents_font200.png",
+      "events": [
+        ["c848de4e9d456402e21230dce73b2b61aeae9b42",511,"ip-literal-v6",1,"image-data",[[107879,3,98381,131149]]]
+      ]
+    },
+    {
       "path": "core/school-packages/src/test/resources/datapack-fixtures/cross-end-vectors.json",
       "events": [
         ["3e142cddad443235c8652c075bad09b15adbedb8",160,"uri-with-credentials",1,"uri-example"],
@@ -666,22 +808,265 @@
       ]
     },
     {
+      "path": "feature/automation/src/test/roborazzi/debug/cn.edu.haut.campus.feature.automation.AutomationScreenRoborazziTest.content_dark.png",
+      "events": [
+        ["c0a1f660c8c8c5d1eb435915a6f76ef8010d15e0",274,"ip-literal-v6",1,"image-data",[[63959,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/automation/src/test/roborazzi/debug/cn.edu.haut.campus.feature.automation.AutomationScreenRoborazziTest.content_font200.png",
+      "events": [
+        ["388d6add8717521edd5c60d26bf4f2be525bfc71",873,"ip-literal-v6",1,"image-data",[[256343,3,229501,262269]]],
+        ["388d6add8717521edd5c60d26bf4f2be525bfc71",1250,"ip-literal-v6",1,"image-data",[[346164,3,327841,360609]]]
+      ]
+    },
+    {
+      "path": "feature/automation/src/test/roborazzi/debug/cn.edu.haut.campus.feature.automation.AutomationScreenRoborazziTest.content_light.png",
+      "events": [
+        ["294cbba2ea8b7de62c22d300ad05cc58882f2b72",72,"ip-literal-v6",1,"image-data",[[18522,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/automation/src/test/roborazzi/debug/cn.edu.haut.campus.feature.automation.AutomationScreenRoborazziTest.dryRunHit_light.png",
+      "events": [
+        ["e037fa9a9d186cba806bb7e895a8d2c4fe7544ff",378,"ip-literal-v6",1,"image-data",[[78571,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/automation/src/test/roborazzi/debug/cn.edu.haut.campus.feature.automation.AutomationScreenRoborazziTest.editor_font200.png",
+      "events": [
+        ["d0f726b7d0c2472ccb779303f34fb1c1ea03317c",392,"ip-literal-v6",1,"image-data",[[115887,3,98381,131149]]],
+        ["d0f726b7d0c2472ccb779303f34fb1c1ea03317c",964,"ip-literal-v6",1,"image-data",[[241379,3,229501,262269]]]
+      ]
+    },
+    {
+      "path": "feature/automation/src/test/roborazzi/debug/cn.edu.haut.campus.feature.automation.AutomationScreenRoborazziTest.editor_light.png",
+      "events": [
+        ["196bda471d6a579b58616070a3ec68f54f040a24",350,"ip-literal-v6",1,"image-data",[[74558,3,65601,98369]]],
+        ["196bda471d6a579b58616070a3ec68f54f040a24",716,"ip-literal-v6",1,"image-data",[[158798,3,131161,163929]]],
+        ["196bda471d6a579b58616070a3ec68f54f040a24",1201,"ip-literal-v6",1,"image-data",[[289505,3,262281,295049]]]
+      ]
+    },
+    {
+      "path": "feature/automation/src/test/roborazzi/debug/cn.edu.haut.campus.feature.automation.AutomationScreenRoborazziTest.errorRetryable_light.png",
+      "events": [
+        ["74947a3ea4c5b455015d79e2090495d42e3789d2",21,"ip-literal-v6",1,"image-data",[[11365,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/automation/src/test/roborazzi/debug/cn.edu.haut.campus.feature.automation.AutomationScreenRoborazziTest.loading_light.png",
+      "events": [
+        ["60655737d61c9ff135af702706d98f444149f48d",21,"ip-literal-v6",1,"image-data",[[11365,3,41,32809]]],
+        ["71916cbbd52f06971e955b08a0078a8feb2de852",54,"ip-literal-v6",1,"image-data",[[21709,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/automation/src/test/roborazzi/debug/cn.edu.haut.campus.feature.automation.AutomationScreenRoborazziTest.needsLogin_light.png",
+      "events": [
+        ["c4e2b1b9697aa91fcddde0fffad37bfceabaa5fb",21,"ip-literal-v6",1,"image-data",[[11365,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/automation/src/test/roborazzi/debug/cn.edu.haut.campus.feature.automation.AutomationScreenRoborazziTest.needsPermission_light.png",
+      "events": [
+        ["77f3af8669e5bc2e8ed51d25ea216882a0a1f3a5",21,"ip-literal-v6",1,"image-data",[[11365,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/automation/src/test/roborazzi/debug/cn.edu.haut.campus.feature.automation.AutomationScreenRoborazziTest.runHistory_light.png",
+      "events": [
+        ["72fe0cbfefe6a8af0820dd1b3f8583119b5b1b96",184,"ip-literal-v6",1,"image-data",[[49772,3,32821,65589]]],
+        ["72fe0cbfefe6a8af0820dd1b3f8583119b5b1b96",664,"ip-literal-v6",1,"image-data",[[170388,3,163941,196709]]],
+        ["72fe0cbfefe6a8af0820dd1b3f8583119b5b1b96",1013,"ip-literal-v6",1,"image-data",[[250357,3,229501,262269]]]
+      ]
+    },
+    {
+      "path": "feature/degree/src/test/roborazzi/debug/cn.edu.haut.campus.feature.degree.DegreeScreenRoborazziTest.readyDerivedGolden.png",
+      "events": [
+        ["c28241e1145653bd5cd6614925e80c8b04c7bb90",94,"user-at-host",1,"image-data",[[17559,5,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/degree/src/test/roborazzi/debug/cn.edu.haut.campus.feature.degree.DegreeScreenRoborazziTest.readyEstimatedGolden.png",
+      "events": [
+        ["d18681f04a005e77ffe789f8e5e8dedbacffd59c",94,"user-at-host",1,"image-data",[[17559,5,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/degree/src/test/roborazzi/debug/cn.edu.haut.campus.feature.degree.DegreeScreenRoborazziTest.readyUnclassifiedGolden.png",
+      "events": [
+        ["fb8c8df09d5db74e416e33b4109b949e7a143f14",94,"user-at-host",1,"image-data",[[17559,5,41,32809]]],
+        ["fb8c8df09d5db74e416e33b4109b949e7a143f14",656,"user-at-host",1,"image-data",[[185247,5,163941,196709]]]
+      ]
+    },
+    {
+      "path": "feature/degree/src/test/roborazzi/debug/cn.edu.haut.campus.feature.degree.DegreeThemeScaleAndSemanticsTest.stageNOfflineGolden.png",
+      "events": [
+        ["1fb16212d892859b76e55db4fe1b587db2df19c1",270,"ip-literal-v6",1,"image-data",[[62657,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/degree/src/test/roborazzi/debug/cn.edu.haut.campus.feature.degree.DegreeThemeScaleAndSemanticsTest.summaryBasisDialogDarkGolden.png",
+      "events": [
+        ["2d10115626799b52a1c5b5fd923c6fe797e1ba28",275,"user-at-host",1,"image-data",[[69931,6,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/dorm/src/test/roborazzi/debug/cn.edu.haut.campus.feature.dorm.DormGroupControlsTest.expiredInviteGolden.png",
+      "events": [
+        ["e1a4581bfc8718feee06ce6b0a571486af8745b1",54,"ip-literal-v6",1,"image-data",[[18245,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/dorm/src/test/roborazzi/debug/cn.edu.haut.campus.feature.dorm.DormScreenRoborazziTest.contentGolden.png",
+      "events": [
+        ["d4ca1aa0711badab2065ae3b0397c4dd773d046e",298,"ip-literal-v6",1,"image-data",[[88130,3,65601,98369]]]
+      ]
+    },
+    {
       "path": "feature/dorm/src/test/roborazzi/debug/cn.edu.haut.campus.feature.dorm.DormScreenRoborazziTest.errorNonRetryableGolden.png",
       "events": [
         ["358c528715343687aa4ade766c0513ddb2101f68",137,"user-at-host",1,"image-data",[[33838,6,32821,50691]]]
       ]
     },
     {
+      "path": "feature/dorm/src/test/roborazzi/debug/cn.edu.haut.campus.feature.dorm.DormScreenRoborazziTest.needsPermissionGolden.png",
+      "events": [
+        ["c46037431b1e91d4c7dbe62a21d44f3e1abfbf02",9,"ip-literal-v6",1,"image-data",[[8470,3,41,32809]]]
+      ]
+    },
+    {
       "path": "feature/dorm/src/test/roborazzi/debug/cn.edu.haut.campus.feature.dorm.DormScreenRoborazziTest.staleGolden.png",
       "events": [
         ["6372dc182943d3d9a49c7747083eba2227ef08ff",604,"ip-literal-v6",1,"image-data",[[177776,3,163941,196709]]],
+        ["9b4efa4a7e062b93f58c604ceb0fea93808fec3c",536,"ip-literal-v6",1,"image-data",[[149786,3,131161,163929]]],
         ["b6dfb085ee4f4cb4ede70a157e173cfb17bdc26e",544,"user-at-host",1,"image-data",[[162649,5,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/dorm/src/test/roborazzi/debug/cn.edu.haut.campus.feature.dorm.DormThemeScaleAndSemanticsTest.contentDarkGolden.png",
+      "events": [
+        ["0e0d06c27d85dc683995f0ae66024ac66f2dfd31",129,"ip-literal-v6",1,"image-data",[[32901,3,32821,65589]]],
+        ["0e0d06c27d85dc683995f0ae66024ac66f2dfd31",265,"ip-literal-v6",1,"image-data",[[58005,3,32821,65589]]],
+        ["0e0d06c27d85dc683995f0ae66024ac66f2dfd31",441,"ip-literal-v6",1,"image-data",[[98958,3,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/dorm/src/test/roborazzi/debug/cn.edu.haut.campus.feature.dorm.DormThemeScaleAndSemanticsTest.dutyTabDarkGolden.png",
+      "events": [
+        ["58a47b3116b73fa19f5e4483acb6d547ea80ecd4",129,"ip-literal-v6",1,"image-data",[[32901,3,32821,65589]]],
+        ["58a47b3116b73fa19f5e4483acb6d547ea80ecd4",265,"ip-literal-v6",1,"image-data",[[58005,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/dorm/src/test/roborazzi/debug/cn.edu.haut.campus.feature.dorm.DormThemeScaleAndSemanticsTest.dutyTabLightGolden.png",
+      "events": [
+        ["0ea7d7dc1ba58df21e59ec9563893f2f0bb3baff",407,"ip-literal-v6",1,"image-data",[[128991,3,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/dorm/src/test/roborazzi/debug/cn.edu.haut.campus.feature.dorm.DormThemeScaleAndSemanticsTest.repairsTabDarkGolden.png",
+      "events": [
+        ["3070971f4ac42b11ec9557e99476a60fcaa882bd",129,"ip-literal-v6",1,"image-data",[[32901,3,32821,65589]]],
+        ["3070971f4ac42b11ec9557e99476a60fcaa882bd",265,"ip-literal-v6",1,"image-data",[[58005,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/facilityradar/src/test/roborazzi/debug/cn.edu.haut.campus.feature.facilityradar.FacilityRadarScreenRoborazziTest.contentGolden.png",
+      "events": [
+        ["5cca322d9b6236cf597b5f04d6282ea5861b20fe",183,"ip-literal-v6",1,"image-data",[[53489,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/facilityradar/src/test/roborazzi/debug/cn.edu.haut.campus.feature.facilityradar.FacilityRadarScreenRoborazziTest.emptyGolden.png",
+      "events": [
+        ["2bd8f4936f6458f2a03976d742cf3d734f9cdb6c",230,"ip-literal-v6",1,"image-data",[[51496,3,32821,65589]]],
+        ["ee5d4cdb25cde7b2b73f95901a0dd37cc562c340",214,"ip-literal-v6",1,"image-data",[[51475,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/facilityradar/src/test/roborazzi/debug/cn.edu.haut.campus.feature.facilityradar.FacilityRadarScreenRoborazziTest.errorTerminalGolden.png",
+      "events": [
+        ["a3773ab94318099a4c54f2a684100346dfa4bbec",694,"ip-literal-v6",1,"image-data",[[186104,3,163941,188937]]],
+        ["c58166a0747848329756e0c832d454045574509b",305,"ip-literal-v6",1,"image-data",[[81786,3,65601,98369]]],
+        ["c58166a0747848329756e0c832d454045574509b",311,"ip-literal-v6",1,"image-data",[[82890,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/facilityradar/src/test/roborazzi/debug/cn.edu.haut.campus.feature.facilityradar.FacilityRadarScreenRoborazziTest.needsLoginGolden.png",
+      "events": [
+        ["15952f2e43028c176cd3ddeeef79c9d8bf483c41",442,"ip-literal-v6",1,"image-data",[[121888,4,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/facilityradar/src/test/roborazzi/debug/cn.edu.haut.campus.feature.facilityradar.FacilityRadarScreenRoborazziTest.needsPermissionGolden.png",
+      "events": [
+        ["b30a0672d7c155dd59192f813242805ea75269de",816,"ip-literal-v6",1,"image-data",[[185133,3,163941,192269]]]
+      ]
+    },
+    {
+      "path": "feature/facilityradar/src/test/roborazzi/debug/cn.edu.haut.campus.feature.facilityradar.FacilityRadarScreenRoborazziTest.offlineGolden.png",
+      "events": [
+        ["8a1cd09af962f2181ee2992ad2a243578b8faabc",352,"ip-literal-v6",1,"image-data",[[87337,3,65601,98369]]],
+        ["8a1cd09af962f2181ee2992ad2a243578b8faabc",687,"ip-literal-v6",1,"image-data",[[181890,3,163941,187201]]],
+        ["8a1cd09af962f2181ee2992ad2a243578b8faabc",699,"ip-literal-v6",1,"image-data",[[184234,3,163941,187201]]]
+      ]
+    },
+    {
+      "path": "feature/facilityradar/src/test/roborazzi/debug/cn.edu.haut.campus.feature.facilityradar.FacilityRadarScreenRoborazziTest.partialGolden.png",
+      "events": [
+        ["3aaeff97662074c66fe0fb9a8af898a52b2ce771",739,"ip-literal-v6",1,"image-data",[[189270,3,163941,190421]]]
+      ]
+    },
+    {
+      "path": "feature/facilityradar/src/test/roborazzi/debug/cn.edu.haut.campus.feature.facilityradar.FacilityRadarScreenRoborazziTest.unsupportedGolden.png",
+      "events": [
+        ["5170ae20c790590379499c107d7756dd046316cd",239,"ip-literal-v6",1,"image-data",[[54131,3,32821,65589]]],
+        ["5170ae20c790590379499c107d7756dd046316cd",315,"ip-literal-v6",1,"image-data",[[65928,3,65601,98369]]],
+        ["5170ae20c790590379499c107d7756dd046316cd",432,"ip-literal-v6",1,"image-data",[[90103,3,65601,98369]]],
+        ["5170ae20c790590379499c107d7756dd046316cd",804,"ip-literal-v6",1,"image-data",[[184575,3,163941,191711]]]
+      ]
+    },
+    {
+      "path": "feature/facilityradar/src/test/roborazzi/debug/cn.edu.haut.campus.feature.facilityradar.FacilityRadarThemeScaleAndSemanticsTest.contentDarkGolden.png",
+      "events": [
+        ["414673dfdf33c80e09009a93a7ed54ba7d135e74",414,"ip-literal-v6",1,"image-data",[[118396,3,98381,131149]]],
+        ["f9ec50ced371f42aa7d612951f32c9dcf165c2b2",81,"ip-literal-v6",1,"image-data",[[21794,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/facilityradar/src/test/roborazzi/debug/cn.edu.haut.campus.feature.facilityradar.FacilityRadarThemeScaleAndSemanticsTest.contestedDetailLightGolden.png",
+      "events": [
+        ["f4be13ec595c1c54cf4939d079e7761e744d17c0",495,"ip-literal-v6",1,"image-data",[[122885,4,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/facilityradar/src/test/roborazzi/debug/cn.edu.haut.campus.feature.facilityradar.FacilityRadarThemeScaleAndSemanticsTest.mapViewDarkGolden.png",
+      "events": [
+        ["66d0ff912de856af9b1475f09c3ea234543da07d",81,"ip-literal-v6",1,"image-data",[[21794,3,41,32809]]],
+        ["66d0ff912de856af9b1475f09c3ea234543da07d",326,"ip-literal-v6",1,"image-data",[[94277,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/facilityradar/src/test/roborazzi/debug/cn.edu.haut.campus.feature.facilityradar.FacilityRadarThemeScaleAndSemanticsTest.mapViewLightGolden.png",
+      "events": [
+        ["21dfcbc38573a9ad410b207f1879fd144815cf2c",259,"ip-literal-v6",1,"image-data",[[62729,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/facilityradar/src/test/roborazzi/debug/cn.edu.haut.campus.feature.facilityradar.FacilityRadarThemeScaleAndSemanticsTest.timerDialogDarkGolden.png",
+      "events": [
+        ["948ba377b1bedf6b511e9edb7ab4d46e5600c985",336,"ip-literal-v6",1,"image-data",[[76681,3,65601,98369]]],
+        ["da808d45f557fd25f532a6bc2df35b21da346186",115,"ip-literal-v6",1,"image-data",[[28394,3,41,32809]]]
       ]
     },
     {
       "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesScreenRoborazziTest.contentGolden.png",
       "events": [
-        ["102c2e50e49fa89ae79c0d22db4aaaac94e611e7",316,"ip-literal-v6",1,"image-data",[[99594,3,98381,131149]]]
+        ["102c2e50e49fa89ae79c0d22db4aaaac94e611e7",316,"ip-literal-v6",1,"image-data",[[99594,3,98381,131149]]],
+        ["8180d9b33d4c66de4a28430d1816c151670a7364",252,"ip-literal-v6",1,"image-data",[[81290,3,65601,98369]]],
+        ["8180d9b33d4c66de4a28430d1816c151670a7364",360,"user-at-host",1,"image-data",[[107878,5,98381,131149]]],
+        ["ed5fb9012e7476a2cde67021b131886098d6ac39",348,"ip-literal-v6",1,"image-data",[[106497,3,98381,131149]]]
       ]
     },
     {
@@ -694,20 +1079,242 @@
     {
       "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesScreenRoborazziTest.offlineGolden.png",
       "events": [
-        ["95eeb2cd82cda894cc3c14449f3deedc5c7385fe",144,"ip-literal-v6",1,"image-data",[[52375,3,32821,65589]]]
+        ["3a94601360fd57dd7b46acc5703a4183b05a75e5",500,"ip-literal-v6",1,"image-data",[[141181,3,131161,163929]]],
+        ["95eeb2cd82cda894cc3c14449f3deedc5c7385fe",144,"ip-literal-v6",1,"image-data",[[52375,3,32821,65589]]],
+        ["f2741a274fe405ee762029dd199481813145ea85",48,"user-at-host",1,"image-data",[[20807,6,41,32809]]],
+        ["f2741a274fe405ee762029dd199481813145ea85",191,"ip-literal-v6",1,"image-data",[[66178,3,65601,98369]]],
+        ["f2741a274fe405ee762029dd199481813145ea85",576,"ip-literal-v6",1,"image-data",[[170658,3,163941,196709]]]
       ]
     },
     {
       "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesScreenRoborazziTest.partialGolden.png",
       "events": [
         ["05b850237d71ecbfae63ef07cf21aa798f7ce982",174,"ip-literal-v6",1,"image-data",[[69615,3,65601,98369]]],
-        ["05b850237d71ecbfae63ef07cf21aa798f7ce982",480,"ip-literal-v6",1,"image-data",[[173073,4,163941,196709]]]
+        ["05b850237d71ecbfae63ef07cf21aa798f7ce982",480,"ip-literal-v6",1,"image-data",[[173073,4,163941,196709]]],
+        ["a9ce49870dfd5f4eecb976b111a105f98b5c2fe3",167,"ip-literal-v6",1,"image-data",[[62387,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesScreenRoborazziTest.staleGolden.png",
+      "events": [
+        ["085258f1d0d48ded62f95a0aaf67d4c5d06300f5",602,"ip-literal-v6",1,"image-data",[[181235,4,163941,196709]]],
+        ["b302885c247fb9068a6d128a54fe8f23674bf36d",300,"ip-literal-v6",1,"image-data",[[73652,3,65601,98369]]]
       ]
     },
     {
       "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesScreenRoborazziTest.termMismatchGolden.png",
       "events": [
-        ["433ffaaaeb285b1f04db3626795db0e28a1a5370",197,"ip-literal-v6",1,"image-data",[[81504,3,65601,98369]]]
+        ["433ffaaaeb285b1f04db3626795db0e28a1a5370",197,"ip-literal-v6",1,"image-data",[[81504,3,65601,98369]]],
+        ["943c715473aae8624b5f170a3099459a8cf0cbda",361,"user-at-host",1,"image-data",[[132484,5,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesThemeScaleRoborazziTest.content_liquidGlass_dark.png",
+      "events": [
+        ["17e6250c77cef86743014fc3f7aad5c08e55f6ef",1175,"ip-literal-v6",1,"image-data",[[432105,3,426181,458949]]],
+        ["17e6250c77cef86743014fc3f7aad5c08e55f6ef",2037,"ip-literal-v6",1,"image-data",[[690048,3,688421,721189]]],
+        ["32482f5e14777d3043f8e6318c8d20b526b38fad",893,"ip-literal-v6",1,"image-data",[[316147,3,295061,327829]]],
+        ["32482f5e14777d3043f8e6318c8d20b526b38fad",1041,"ip-literal-v6",1,"image-data",[[369767,4,360621,393389]]],
+        ["32482f5e14777d3043f8e6318c8d20b526b38fad",1922,"ip-literal-v6",1,"image-data",[[663548,3,655641,688409]]],
+        ["32482f5e14777d3043f8e6318c8d20b526b38fad",1943,"ip-literal-v6",1,"image-data",[[669661,3,655641,688409]]],
+        ["32482f5e14777d3043f8e6318c8d20b526b38fad",2915,"ip-literal-v6",1,"image-data",[[972621,3,950661,983429]]]
+      ]
+    },
+    {
+      "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesThemeScaleRoborazziTest.content_liquidGlass_light.png",
+      "events": [
+        ["a8e2bcd7be4e909110f1466a7a5342a5e27f8a17",2390,"ip-literal-v6",1,"image-data",[[721292,3,721201,753969]]],
+        ["a8e2bcd7be4e909110f1466a7a5342a5e27f8a17",3232,"ip-literal-v6",1,"image-data",[[981854,3,950661,983429]]],
+        ["a8e2bcd7be4e909110f1466a7a5342a5e27f8a17",3786,"ip-literal-v6",1,"image-data",[[1166007,4,1147341,1180109]]],
+        ["fc02a7a99b8b8ff9a88b5a68b39f80dc05277a32",233,"ip-literal-v6",1,"image-data",[[86832,3,65601,98369]]],
+        ["fc02a7a99b8b8ff9a88b5a68b39f80dc05277a32",753,"ip-literal-v6",1,"image-data",[[267325,4,262281,295049]]],
+        ["fc02a7a99b8b8ff9a88b5a68b39f80dc05277a32",1955,"ip-literal-v6",1,"image-data",[[559231,3,557301,590069]]],
+        ["fc02a7a99b8b8ff9a88b5a68b39f80dc05277a32",3791,"ip-literal-v6",1,"image-data",[[1135814,4,1114561,1147329]]],
+        ["fc02a7a99b8b8ff9a88b5a68b39f80dc05277a32",3944,"ip-literal-v6",1,"image-data",[[1181603,3,1180121,1212889]]]
+      ]
+    },
+    {
+      "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesThemeScaleRoborazziTest.offline_font200.png",
+      "events": [
+        ["05cbb086e3aa4561a6ac7c93bfe0ff63d6e27a9e",836,"ip-literal-v6",1,"image-data",[[151647,3,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesThemeScaleRoborazziTest.termMismatch_dark.png",
+      "events": [
+        ["524bf7ff8c5487b8ccfa685bad543757e5b85641",421,"user-at-host",1,"image-data",[[100805,5,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/grades/src/test/roborazzi/debug/cn.edu.haut.campus.feature.grades.GradesThemeScaleRoborazziTest.termMismatch_font200.png",
+      "events": [
+        ["24e90b5901d3672f33a57688fdab316772ae6929",245,"ip-literal-v6",1,"image-data",[[91846,3,65601,98369]]],
+        ["8f108abf5cf105dc49dc8909c5b3cb4143bcccc6",613,"ip-literal-v6",1,"image-data",[[139425,3,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/importer/src/test/roborazzi/debug/cn.edu.haut.campus.feature.importer.ImporterScreenRoborazziTest.accountLogin_font200.png",
+      "events": [
+        ["9971bbeed7b4f666a4e645af962ef563aecadd7d",284,"ip-literal-v6",1,"image-data",[[97054,3,65601,98369]]],
+        ["9971bbeed7b4f666a4e645af962ef563aecadd7d",634,"ip-literal-v6",1,"image-data",[[195162,3,163941,196709]]],
+        ["9ccf0e4c06996c6c5664a4e3b5f9cdfbf99eab9b",306,"ip-literal-v6",1,"image-data",[[96940,3,65601,98369]]],
+        ["9ccf0e4c06996c6c5664a4e3b5f9cdfbf99eab9b",662,"ip-literal-v6",1,"image-data",[[222643,3,196721,229489]]]
+      ]
+    },
+    {
+      "path": "feature/importer/src/test/roborazzi/debug/cn.edu.haut.campus.feature.importer.ImporterScreenRoborazziTest.accountLogin_light.png",
+      "events": [
+        ["50b0c61ca4c78b7c93219074936e28609649d14a",385,"ip-literal-v6",1,"image-data",[[107142,3,98381,131149]]],
+        ["b1dd13cbf72fbeba22e7656df26721052faabf24",372,"ip-literal-v6",1,"image-data",[[108064,3,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/importer/src/test/roborazzi/debug/cn.edu.haut.campus.feature.importer.ImporterScreenRoborazziTest.fileImportDiffPreview_dark.png",
+      "events": [
+        ["041d0fd33493f29e4b25cc3b36a1d44701beebc5",481,"ip-literal-v6",1,"image-data",[[123599,3,98381,131149]]],
+        ["041d0fd33493f29e4b25cc3b36a1d44701beebc5",1004,"ip-literal-v6",1,"image-data",[[294990,3,262281,295049]]]
+      ]
+    },
+    {
+      "path": "feature/importer/src/test/roborazzi/debug/cn.edu.haut.campus.feature.importer.ImporterScreenRoborazziTest.fileImportDiffPreview_font200.png",
+      "events": [
+        ["1cce1c142e62970e3b6b728ce6d4adb1e20a7bb1",175,"ip-literal-v6",1,"image-data",[[63118,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/importer/src/test/roborazzi/debug/cn.edu.haut.campus.feature.importer.ImporterScreenRoborazziTest.fileImportDiffPreview_light.png",
+      "events": [
+        ["7b0efff58ebf73d2cce7383621e1c5e1e15db92c",923,"ip-literal-v6",1,"image-data",[[282580,3,262281,295049]]]
+      ]
+    },
+    {
+      "path": "feature/importer/src/test/roborazzi/debug/cn.edu.haut.campus.feature.importer.ImporterScreenRoborazziTest.statePartialBanner_light.png",
+      "events": [
+        ["7cc409702e1f43b8cbe04defd7476d2b21077bd2",478,"ip-literal-v6",1,"image-data",[[132844,3,131161,163929]]],
+        ["7cc409702e1f43b8cbe04defd7476d2b21077bd2",607,"ip-literal-v6",1,"image-data",[[152699,3,131161,163929]]],
+        ["7cc409702e1f43b8cbe04defd7476d2b21077bd2",701,"ip-literal-v6",1,"image-data",[[174251,3,163941,196709]]]
+      ]
+    },
+    {
+      "path": "feature/importer/src/test/roborazzi/debug/cn.edu.haut.campus.feature.importer.ImporterScreenRoborazziTest.stateUnsupportedLiquidGlass_font200.png",
+      "events": [
+        ["1c4e5aad94e05d2ce8a34b88aff9401224c0e95d",3194,"user-at-host",1,"image-data",[[981426,5,950661,983429]]],
+        ["1c4e5aad94e05d2ce8a34b88aff9401224c0e95d",3238,"user-at-host",1,"image-data",[[993159,5,983441,1016209]]],
+        ["9590f150a1839bba3f763bfdd37c9c098dce441a",587,"ip-literal-v6",1,"image-data",[[185524,3,163941,196709]]]
+      ]
+    },
+    {
+      "path": "feature/importer/src/test/roborazzi/debug/cn.edu.haut.campus.feature.importer.ImporterScreenRoborazziTest.webLogin_font200.png",
+      "events": [
+        ["39eb9c08a04468f7f550b7b208601e91a50dabcb",296,"ip-literal-v6",1,"image-data",[[98441,3,98381,131149]]],
+        ["39eb9c08a04468f7f550b7b208601e91a50dabcb",334,"ip-literal-v6",1,"image-data",[[119768,3,98381,131149]]],
+        ["39eb9c08a04468f7f550b7b208601e91a50dabcb",975,"ip-literal-v6",1,"image-data",[[232426,3,229501,262269]]]
+      ]
+    },
+    {
+      "path": "feature/importer/src/test/roborazzi/debug/cn.edu.haut.campus.feature.importer.ImporterScreenRoborazziTest.webLogin_light.png",
+      "events": [
+        ["b9afd3046dce8a8d74be6f9ab3a8a4312bbab68d",240,"ip-literal-v6",1,"image-data",[[56947,4,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/inbox/src/test/roborazzi/debug/cn.edu.haut.campus.feature.inbox.InboxScreenRoborazziTest.editedReschedule.png",
+      "events": [
+        ["6e318ab2399c3ff119b19d7dd567778ccc56ce6e",461,"ip-literal-v6",1,"image-data",[[123829,3,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/inbox/src/test/roborazzi/debug/cn.edu.haut.campus.feature.inbox.InboxScreenRoborazziTest.fieldEditor_dark.png",
+      "events": [
+        ["51bb95dee7b1c1782f38947a909761dcb00bc62d",8,"ip-literal-v6",1,"image-data",[[2933,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/inbox/src/test/roborazzi/debug/cn.edu.haut.campus.feature.inbox.InboxScreenRoborazziTest.listContent_font200.png",
+      "events": [
+        ["a48fc2665330ab47280c89a9e2d9e34543523074",600,"user-at-host",1,"image-data",[[255991,5,229501,262269]]]
+      ]
+    },
+    {
+      "path": "feature/inbox/src/test/roborazzi/debug/cn.edu.haut.campus.feature.inbox.InboxScreenRoborazziTest.listContent_light.png",
+      "events": [
+        ["b33b30022fd56a8a652e59797652d6d23b9a5566",329,"ip-literal-v6",1,"image-data",[[108346,3,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/inbox/src/test/roborazzi/debug/cn.edu.haut.campus.feature.inbox.InboxScreenRoborazziTest.missingOriginalDate.png",
+      "events": [
+        ["ed7729f5d318b730fbb8302495675b1d61977162",245,"ip-literal-v6",1,"image-data",[[69728,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/inbox/src/test/roborazzi/debug/cn.edu.haut.campus.feature.inbox.InboxScreenRoborazziTest.sourceSpanHighlight_font200.png",
+      "events": [
+        ["d670a67158bfca28397d8e0b69381e40fe463c3d",1179,"ip-literal-v6",1,"image-data",[[278374,3,262281,295049]]]
+      ]
+    },
+    {
+      "path": "feature/knowledge/src/test/roborazzi/debug/cn.edu.haut.campus.feature.knowledge.CourseSpaceAndKnowledgeThemeScaleSemanticsTest.courseSpaceContentSearchGolden.png",
+      "events": [
+        ["9a6086494b13ee319b321c8bb305f5b85fcae503",34,"ip-literal-v6",1,"image-data",[[4875,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/knowledge/src/test/roborazzi/debug/cn.edu.haut.campus.feature.knowledge.CourseSpaceAndKnowledgeThemeScaleSemanticsTest.courseSpaceErrorTerminalGolden.png",
+      "events": [
+        ["efacadf89299fef8b812aed879d633a71bee2aff",135,"ip-literal-v6",1,"image-data",[[25885,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/knowledge/src/test/roborazzi/debug/cn.edu.haut.campus.feature.knowledge.CourseSpaceAndKnowledgeThemeScaleSemanticsTest.courseSpaceNeedsLoginGolden.png",
+      "events": [
+        ["d2f0c6d56bb7a2da0bd685a89599ff6b59cd8a93",120,"ip-literal-v6",1,"image-data",[[21031,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/knowledge/src/test/roborazzi/debug/cn.edu.haut.campus.feature.knowledge.CourseSpaceAndKnowledgeThemeScaleSemanticsTest.courseSpaceNeedsPermissionGolden.png",
+      "events": [
+        ["549392a11ac11213bac43f1c456cd455368b3252",130,"ip-literal-v6",1,"image-data",[[26108,3,41,32809]]],
+        ["549392a11ac11213bac43f1c456cd455368b3252",292,"ip-literal-v6",1,"image-data",[[76128,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/knowledge/src/test/roborazzi/debug/cn.edu.haut.campus.feature.knowledge.CourseSpaceAndKnowledgeThemeScaleSemanticsTest.courseSpaceOfflineGolden.png",
+      "events": [
+        ["4e633fab2109cba03d8b7f0dd5692f5007d3568e",349,"ip-literal-v6",1,"image-data",[[95366,3,65601,98369]]],
+        ["dd7143cf58475a3eb22cf52a8c1643175d8287e6",319,"ip-literal-v6",1,"image-data",[[80258,3,65601,98369]]],
+        ["dd7143cf58475a3eb22cf52a8c1643175d8287e6",366,"ip-literal-v6",1,"image-data",[[96951,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/knowledge/src/test/roborazzi/debug/cn.edu.haut.campus.feature.knowledge.CourseSpaceAndKnowledgeThemeScaleSemanticsTest.courseSpaceStaleGolden.png",
+      "events": [
+        ["163a4d9b6f152e8a0d8c18c09264e9f5f062e4a0",278,"ip-literal-v6",1,"image-data",[[60675,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/knowledge/src/test/roborazzi/debug/cn.edu.haut.campus.feature.knowledge.CourseSpaceAndKnowledgeThemeScaleSemanticsTest.knowledgeQaSendPreviewDarkGolden.png",
+      "events": [
+        ["2007c80a70e1d1ec480e49a2b9d08a3270eae23a",142,"ip-literal-v6",1,"image-data",[[46186,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/knowledge/src/test/roborazzi/debug/cn.edu.haut.campus.feature.knowledge.CourseSpaceAndKnowledgeThemeScaleSemanticsTest.knowledgeQaSendPreviewLargeFontGolden.png",
+      "events": [
+        ["997ceb4eb3baa7e502722c335bbad1fc4f0d1486",336,"ip-literal-v6",1,"image-data",[[86223,3,65601,98369]]],
+        ["997ceb4eb3baa7e502722c335bbad1fc4f0d1486",621,"ip-literal-v6",1,"image-data",[[174524,3,163941,193333]]]
+      ]
+    },
+    {
+      "path": "feature/knowledge/src/test/roborazzi/debug/cn.edu.haut.campus.feature.knowledge.KnowledgeQaScreenRoborazziTest.scanOnlyPageShowsItsOriginalAndTheAbsenceOfIndexableText.png",
+      "events": [
+        ["5b19530d15e40a72243bd849d442e76a743c5a1d",69,"ip-literal-v6",1,"image-data",[[33385,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.CampusMapScreenshotTest.content.png",
+      "events": [
+        ["ddd8e613de262edd39baae8c481a76cd590a5525",93,"ip-literal-v6",1,"image-data",[[23244,6,41,32809]]]
       ]
     },
     {
@@ -732,29 +1339,41 @@
     {
       "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.CampusMapScreenshotTest.needsLocationPermission.png",
       "events": [
+        ["6e10709ab8c6f0be09da8cafdbe372f5ee94b6a7",89,"ip-literal-v6",1,"image-data",[[18862,3,41,32809]]],
         ["9e00362d438647eddf9e2dce4801745d80ade6b4",220,"ip-literal-v6",1,"image-data",[[73168,3,65601,98369],[73553,3,65601,98369]]],
-        ["9e00362d438647eddf9e2dce4801745d80ade6b4",1090,"ip-literal-v6",1,"image-data",[[229271,4,196721,229489]]]
+        ["9e00362d438647eddf9e2dce4801745d80ade6b4",1090,"ip-literal-v6",1,"image-data",[[229271,4,196721,229489]]],
+        ["bf52c8815f65dd48a16261b433d402ce0b529d40",89,"ip-literal-v6",1,"image-data",[[18862,3,41,32809]]]
       ]
     },
     {
       "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.CampusMapScreenshotTest.officialGis.png",
       "events": [
         ["f36f2b458663e35f69a5dc8aa6a1864a197ce5c4",18,"ip-literal-v6",1,"image-data",[[5504,4,41,32809]]],
-        ["f36f2b458663e35f69a5dc8aa6a1864a197ce5c4",243,"ip-literal-v6",1,"image-data",[[54800,3,32821,65589]]]
+        ["f36f2b458663e35f69a5dc8aa6a1864a197ce5c4",243,"ip-literal-v6",1,"image-data",[[54800,3,32821,65589]]],
+        ["f4fcbdf443c4dda6e7f7fb116ac86dc557b70a04",112,"ip-literal-v6",1,"image-data",[[35566,3,32821,65589]]]
       ]
     },
     {
       "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.CampusMapScreenshotTest.searchEmpty.png",
       "events": [
         ["853ed3e83429bb14f6b90aa8994ab85159db01f6",436,"ip-literal-v6",1,"image-data",[[107358,4,98381,131149]]],
+        ["87d6866ec3ba4116f8a1a253da4ce1ebcc13a1fa",93,"ip-literal-v6",1,"image-data",[[23244,6,41,32809]]],
+        ["87d6866ec3ba4116f8a1a253da4ce1ebcc13a1fa",658,"ip-literal-v6",1,"image-data",[[112660,3,98381,131149]]],
         ["e6776c6397d88c3a135200e015fecb3a6e56459d",436,"ip-literal-v6",1,"image-data",[[107358,4,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.CampusMapScreenshotTest.tilesLoading.png",
+      "events": [
+        ["cfc8807c0c72ed961298e0531f02ae0a8c388a2e",186,"ip-literal-v6",1,"image-data",[[71689,4,65601,76053]]]
       ]
     },
     {
       "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.CampusMapScreenshotTest.unresolvedBuilding.png",
       "events": [
         ["47c59fa40a4924db6c89c1fa071c31a6132bae82",389,"ip-literal-v6",1,"image-data",[[107875,3,98381,131149]]],
-        ["47c59fa40a4924db6c89c1fa071c31a6132bae82",1223,"ip-literal-v6",1,"image-data",[[268054,3,262281,291300]]]
+        ["47c59fa40a4924db6c89c1fa071c31a6132bae82",1223,"ip-literal-v6",1,"image-data",[[268054,3,262281,291300]]],
+        ["5258f29bd15a5f949077d480ff5d8d31386ec1fe",42,"ip-literal-v6",1,"image-data",[[13411,3,41,32809]]]
       ]
     },
     {
@@ -764,8 +1383,17 @@
       ]
     },
     {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.DayReplayScreenshotTest.comparison.png",
+      "events": [
+        ["6fd24c971e1b9e5291ab6419a2dbe9f71c238400",251,"ip-literal-v6",1,"image-data",[[63934,3,32821,65589]]]
+      ]
+    },
+    {
       "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.DayReplayScreenshotTest.content.png",
       "events": [
+        ["26f91027a6c40c9d38c1665f343f458e22085c16",165,"ip-literal-v6",1,"image-data",[[29722,3,41,32809]]],
+        ["26f91027a6c40c9d38c1665f343f458e22085c16",214,"ip-literal-v6",1,"image-data",[[41073,3,32821,65589]]],
+        ["68e4ed6477aea34f8bef47ab37e8b3481e39bf51",257,"ip-literal-v6",1,"image-data",[[48279,3,32821,65589]]],
         ["702b97b7013688d65dac9c1b6282a09d8cacf703",211,"ip-literal-v6",1,"image-data",[[32964,3,32821,65589]]]
       ]
     },
@@ -778,14 +1406,605 @@
     {
       "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.DayReplayScreenshotTest.walking.png",
       "events": [
+        ["55348426be77b24d21344d9e6bc1f492fc99b71e",466,"ip-literal-v6",1,"image-data",[[69165,4,65601,98369]]],
+        ["55348426be77b24d21344d9e6bc1f492fc99b71e",572,"ip-literal-v6",1,"image-data",[[110285,3,98381,120859]]],
         ["600330bafa30e1c6fdec87cbd8ad953134248772",393,"ip-literal-v6",1,"image-data",[[67820,3,65601,98369]]],
         ["81b1f94e71ca1afdb049da5fc9abcf8ff25eb940",432,"ip-literal-v6",1,"image-data",[[72487,3,65601,88521]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.DayReplayThemeScaleRoborazziTest.comparison_dark.png",
+      "events": [
+        ["f24c5a824060f60d6f56976d8c896a5fa030c662",117,"user-at-host",1,"image-data",[[34718,6,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.DayReplayThemeScaleRoborazziTest.comparison_font200.png",
+      "events": [
+        ["a176bad340cb89302f4677abc4bf9d45f3360fb6",982,"ip-literal-v6",1,"image-data",[[224404,4,196721,229489]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.DayReplayThemeScaleRoborazziTest.content_dark.png",
+      "events": [
+        ["5084903e860927ffb9639cc4c9816b690b681533",96,"user-at-host",1,"image-data",[[32987,6,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.DayReplayThemeScaleRoborazziTest.content_liquidGlass_dark.png",
+      "events": [
+        ["de0a47023467629dca149684c4b0f489a984663d",1217,"user-at-host",1,"image-data",[[393517,6,393401,426169]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.DayReplayThemeScaleRoborazziTest.state_stale_light.png",
+      "events": [
+        ["e6b963ef456015e0927ca524f4bc19608c2f8457",355,"ip-literal-v6",1,"image-data",[[92438,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.IndoorNavigationThemeScaleRoborazziTest.indoorFloorPlan_dark.png",
+      "events": [
+        ["0af7c2ea2fea7c861645ca8e9f684ca21167dec0",748,"ip-literal-v6",1,"image-data",[[207029,3,196721,229489]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.IndoorNavigationThemeScaleRoborazziTest.indoorFloorPlan_liquidGlass_dark.png",
+      "events": [
+        ["88f2bdd881eb72b042b86542e30c07af3a5a3c36",2002,"user-at-host",1,"image-data",[[600481,6,590081,622849]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.MapOutdoorThemeScaleRoborazziTest.overview_font200.png",
+      "events": [
+        ["0ed9019d5990cf1f2e9025952246599fa740b772",115,"ip-literal-v6",1,"image-data",[[22632,3,41,32809]]],
+        ["0ed9019d5990cf1f2e9025952246599fa740b772",1546,"ip-literal-v6",1,"image-data",[[249891,3,229501,262269]]],
+        ["1866d647f0f1ddebe11b3da92bf38acc2c170823",948,"ip-literal-v6",1,"image-data",[[154674,3,131161,163929]]],
+        ["1866d647f0f1ddebe11b3da92bf38acc2c170823",1847,"ip-literal-v6",1,"image-data",[[269153,3,262281,295049]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.MapOutdoorThemeScaleRoborazziTest.overview_liquidGlass_dark.png",
+      "events": [
+        ["233a71b2796240b39dd1be090cf72b793575cd83",344,"ip-literal-v6",1,"image-data",[[103571,3,98381,131149]]],
+        ["233a71b2796240b39dd1be090cf72b793575cd83",1430,"ip-literal-v6",1,"image-data",[[415596,4,393401,426169]]],
+        ["233a71b2796240b39dd1be090cf72b793575cd83",1792,"ip-literal-v6",1,"image-data",[[526017,3,524521,557289]]],
+        ["233a71b2796240b39dd1be090cf72b793575cd83",1866,"ip-literal-v6",1,"image-data",[[552890,3,524521,557289]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.MapOutdoorThemeScaleRoborazziTest.overview_liquidGlass_light.png",
+      "events": [
+        ["0506e682b2dd80d92ab04ddb6f0574108e9b5d82",134,"user-at-host",1,"image-data",[[40692,5,32821,65589]]],
+        ["0506e682b2dd80d92ab04ddb6f0574108e9b5d82",2321,"ip-literal-v6",1,"image-data",[[732087,4,721201,753969]]],
+        ["0506e682b2dd80d92ab04ddb6f0574108e9b5d82",2948,"ip-literal-v6",1,"image-data",[[929911,3,917881,950649]]],
+        ["9f4f100622e65c4ea0fcc71bd9bec4ece13313f7",663,"user-at-host",1,"image-data",[[220867,5,196721,229489]]],
+        ["9f4f100622e65c4ea0fcc71bd9bec4ece13313f7",1212,"ip-literal-v6",1,"image-data",[[373388,3,360621,393389]]],
+        ["9f4f100622e65c4ea0fcc71bd9bec4ece13313f7",2260,"ip-literal-v6",1,"image-data",[[680733,4,655641,688409]]],
+        ["9f4f100622e65c4ea0fcc71bd9bec4ece13313f7",2330,"ip-literal-v6",1,"image-data",[[713755,4,688421,721189]]],
+        ["9f4f100622e65c4ea0fcc71bd9bec4ece13313f7",2330,"ip-literal-v6",2,"image-data",[[713790,4,688421,721189]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.MapOutdoorThemeScaleRoborazziTest.route_font200.png",
+      "events": [
+        ["afc3850d6ba1ca37a76bed786d7689fb4dd641d2",188,"ip-literal-v6",1,"image-data",[[70279,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.MapOutdoorThemeScaleRoborazziTest.state_offline_light.png",
+      "events": [
+        ["27d4ac36c4ac5c049dd534262396818d4f8dbe45",565,"ip-literal-v6",1,"image-data",[[160624,3,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/map/src/test/roborazzi/debug/cn.edu.haut.campus.feature.map.MapOutdoorThemeScaleRoborazziTest.state_partial_font200.png",
+      "events": [
+        ["17e90021c6328bdafe5528064de288ea6a3b97cf",913,"ip-literal-v6",1,"image-data",[[269856,3,262281,295049]]],
+        ["17e90021c6328bdafe5528064de288ea6a3b97cf",1125,"ip-literal-v6",1,"image-data",[[305447,3,295061,326624]]],
+        ["b5cf2abd24b4c25e8a5c8219a1b88b8046191d31",1387,"ip-literal-v6",1,"image-data",[[320412,3,295061,326694]]]
+      ]
+    },
+    {
+      "path": "feature/opportunities/src/test/roborazzi/debug/cn.edu.haut.campus.feature.opportunities.OpportunitiesScreenRoborazziTest.opportunities_computedEligibility_dark.png",
+      "events": [
+        ["de14e1af03c077dfdcf259da8d6ff29668e45954",81,"ip-literal-v6",1,"image-data",[[20275,3,41,32809]]],
+        ["de14e1af03c077dfdcf259da8d6ff29668e45954",402,"user-at-host",1,"image-data",[[95858,5,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/opportunities/src/test/roborazzi/debug/cn.edu.haut.campus.feature.opportunities.OpportunitiesScreenRoborazziTest.opportunities_errorRetryable_light.png",
+      "events": [
+        ["d4a9407c38ccd5970dba5615207efb4561cbdcfd",128,"ip-literal-v6",1,"image-data",[[64836,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/opportunities/src/test/roborazzi/debug/cn.edu.haut.campus.feature.opportunities.OpportunitiesScreenRoborazziTest.opportunities_manualOverride_dark.png",
+      "events": [
+        ["b81bbf9a0375b0b2068f994a5441398e2fe3b6b7",81,"ip-literal-v6",1,"image-data",[[20275,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/opportunities/src/test/roborazzi/debug/cn.edu.haut.campus.feature.opportunities.OpportunitiesScreenRoborazziTest.opportunities_partial_light.png",
+      "events": [
+        ["c427003d0dbeae1fa59e2fb9ebc53324ac88561b",616,"ip-literal-v6",1,"image-data",[[149024,4,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/opportunities/src/test/roborazzi/debug/cn.edu.haut.campus.feature.opportunities.OpportunitiesScreenRoborazziTest.opportunities_stale_light.png",
+      "events": [
+        ["b896152df1c596f70ebcab9823acbf3cae478298",306,"ip-literal-v6",1,"image-data",[[79075,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/opportunities/src/test/roborazzi/debug/cn.edu.haut.campus.feature.opportunities.OpportunitiesScreenRoborazziTest.opportunities_unsupported_font200.png",
+      "events": [
+        ["0d971007086d2e4211b2324d5735e1e252793fbc",94,"ip-literal-v6",1,"image-data",[[46811,4,32821,65589]]],
+        ["0d971007086d2e4211b2324d5735e1e252793fbc",218,"ip-literal-v6",1,"image-data",[[102439,4,98381,124383]]]
+      ]
+    },
+    {
+      "path": "feature/procedures/src/test/roborazzi/debug/cn.edu.haut.campus.feature.procedures.ProceduresThemeScaleAndSemanticsTest.procedures_errorTerminal_dark.png",
+      "events": [
+        ["0cb6c9f95df3fd2483b33d95433cb1153d48a3ac",155,"ip-literal-v6",1,"image-data",[[54297,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/procedures/src/test/roborazzi/debug/cn.edu.haut.campus.feature.procedures.ProceduresThemeScaleAndSemanticsTest.procedures_inProgress_font200.png",
+      "events": [
+        ["c1d1404a616d98ac1a1f0eedebf08272cf0aff51",742,"ip-literal-v6",1,"image-data",[[233382,3,229501,262269]]]
+      ]
+    },
+    {
+      "path": "feature/procedures/src/test/roborazzi/debug/cn.edu.haut.campus.feature.procedures.ProceduresThemeScaleAndSemanticsTest.procedures_needsLogin_light.png",
+      "events": [
+        ["cc598c44c2d4b62663e6738cd9cd4ad1b83ae4b7",122,"ip-literal-v6",1,"image-data",[[63989,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/procedures/src/test/roborazzi/debug/cn.edu.haut.campus.feature.procedures.ProceduresThemeScaleAndSemanticsTest.procedures_partial_light.png",
+      "events": [
+        ["d93eed2b9c6e683bd5310ef028988c502953e824",289,"ip-literal-v6",1,"image-data",[[61860,3,32821,65589]]],
+        ["d93eed2b9c6e683bd5310ef028988c502953e824",1033,"ip-literal-v6",1,"image-data",[[253017,3,229501,262269]]]
+      ]
+    },
+    {
+      "path": "feature/procedures/src/test/roborazzi/debug/cn.edu.haut.campus.feature.procedures.ProceduresThemeScaleAndSemanticsTest.procedures_stale_dark.png",
+      "events": [
+        ["124f0890e40c313cb8dca2255b3ada9b490293dd",702,"user-at-host",1,"image-data",[[204919,7,196721,229489]]]
+      ]
+    },
+    {
+      "path": "feature/procedures/src/test/roborazzi/debug/cn.edu.haut.campus.feature.procedures.ProceduresThemeScaleAndSemanticsTest.procedures_unsupported_light.png",
+      "events": [
+        ["0a80ceb64af3ca5a255cf3c4d889b87a4ed7e2cd",80,"ip-literal-v6",1,"image-data",[[63646,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/search/src/test/roborazzi/debug/cn.edu.haut.campus.feature.search.GlobalSearchScreenRoborazziTest.emptyGolden.png",
+      "events": [
+        ["f15d454ccd1dcc2831f517e2dfa4cb7b3055b90e",292,"ip-literal-v6",1,"image-data",[[106136,3,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/search/src/test/roborazzi/debug/cn.edu.haut.campus.feature.search.GlobalSearchScreenRoborazziTest.errorRetryableGolden.png",
+      "events": [
+        ["5046300bda8a60b4dbe6fcd3b4fe14c7f5fddd18",331,"ip-literal-v6",1,"image-data",[[106428,3,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/search/src/test/roborazzi/debug/cn.edu.haut.campus.feature.search.GlobalSearchScreenRoborazziTest.loadingGolden.png",
+      "events": [
+        ["8be7da66c0a0b5b99054a27c16fbf7c335dd8eac",214,"ip-literal-v6",1,"image-data",[[79501,4,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/search/src/test/roborazzi/debug/cn.edu.haut.campus.feature.search.GlobalSearchScreenRoborazziTest.materialPageGolden.png",
+      "events": [
+        ["8f48963ce2962c59f6fdf5f6b5386c36065ffadd",223,"ip-literal-v6",1,"image-data",[[73675,4,65601,98369]]],
+        ["8f48963ce2962c59f6fdf5f6b5386c36065ffadd",419,"ip-literal-v6",1,"image-data",[[130784,4,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/search/src/test/roborazzi/debug/cn.edu.haut.campus.feature.search.GlobalSearchScreenRoborazziTest.materialWithoutPageGolden.png",
+      "events": [
+        ["e544c3f5e28af88d3845c72da3c2cbfc0ed9208b",522,"ip-literal-v6",1,"image-data",[[150957,4,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/search/src/test/roborazzi/debug/cn.edu.haut.campus.feature.search.GlobalSearchScreenRoborazziTest.needsLoginGolden.png",
+      "events": [
+        ["128f0f2b10a3e6cb9b8e87c8f3ab9da9adb76606",276,"ip-literal-v6",1,"image-data",[[98452,4,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/search/src/test/roborazzi/debug/cn.edu.haut.campus.feature.search.GlobalSearchScreenRoborazziTest.offlineGolden.png",
+      "events": [
+        ["4f1e2e60da7a120b6d59bf40f5c8994bb1040af4",579,"ip-literal-v6",1,"image-data",[[169030,3,163941,176736]]]
+      ]
+    },
+    {
+      "path": "feature/search/src/test/roborazzi/debug/cn.edu.haut.campus.feature.search.GlobalSearchThemeScaleRoborazziTest.contentFont200Golden.png",
+      "events": [
+        ["bd10da5a525fcdcec980f792dcf172c4d91bbffa",178,"ip-literal-v6",1,"image-data",[[67093,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/search/src/test/roborazzi/debug/cn.edu.haut.campus.feature.search.GlobalSearchThemeScaleRoborazziTest.emptyFont200Golden.png",
+      "events": [
+        ["cb5a8cd150f50046a5e52767faae1565dc2af8e4",269,"ip-literal-v6",1,"image-data",[[77515,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/search/src/test/roborazzi/debug/cn.edu.haut.campus.feature.search.GlobalSearchThemeScaleRoborazziTest.historyDrawerDarkGolden.png",
+      "events": [
+        ["de19fbfd98a751ec477c50fcd54eeda943ff6a29",544,"ip-literal-v6",1,"image-data",[[162930,3,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/selectionsandbox/src/test/roborazzi/debug/cn.edu.haut.campus.feature.selectionsandbox.CourseSandboxScreenRoborazziTest.offlineGolden.png",
+      "events": [
+        ["c347ceb0b94b80293352604fdead77601c0a803f",421,"ip-literal-v6",1,"image-data",[[142065,3,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/selectionsandbox/src/test/roborazzi/debug/cn.edu.haut.campus.feature.selectionsandbox.CourseSandboxScreenRoborazziTest.partialGolden.png",
+      "events": [
+        ["1b4a9066b46b1501f3d53f48d4b3a596f40a3ed2",148,"ip-literal-v6",1,"image-data",[[46645,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/selectionsandbox/src/test/roborazzi/debug/cn.edu.haut.campus.feature.selectionsandbox.CourseSandboxThemeScaleAndSemanticsTest.contentLargeFontGolden.png",
+      "events": [
+        ["91de389b82a4563826ecbf02f700bf4b4bd5215d",99,"ip-literal-v6",1,"image-data",[[25377,3,41,32809]]],
+        ["91de389b82a4563826ecbf02f700bf4b4bd5215d",101,"ip-literal-v6",1,"image-data",[[25814,4,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.ai.AiServiceScreenTest.aiServiceContentBaseline.png",
+      "events": [
+        ["42bfbc911671d94ba8390edb7eaf30a0d6cdc640",578,"user-at-host",1,"image-data",[[158689,6,131161,163929]]],
+        ["da31722aa94dd2695dd0a563f800910e840894d3",629,"user-at-host",1,"image-data",[[158758,6,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.ai.AiServiceThemeScaleRoborazziTest.aiOfflineBannerLiquidGlass_dark.png",
+      "events": [
+        ["b582cde85013bcddcd86df5316e23abbbab9aace",1543,"ip-literal-v6",1,"image-data",[[478504,3,458961,491729]]],
+        ["b9780da60b1559b9eb5dd214373830f1de612ab0",1735,"ip-literal-v6",1,"image-data",[[574461,3,557301,590069]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.hub.SettingsCommunityMomentsRoborazziTest.campusCommunity_dark.png",
+      "events": [
+        ["9914495b514aa58b14dc1f1d17ffc4105749a1e0",387,"ip-literal-v6",1,"image-data",[[85638,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.hub.SettingsCommunityMomentsRoborazziTest.campusCommunity_font200.png",
+      "events": [
+        ["9798ea4d646933eb3097fbeb31064c0fb58ddab7",453,"ip-literal-v6",1,"image-data",[[143868,3,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.hub.SettingsCommunityMomentsRoborazziTest.campusCommunity_light.png",
+      "events": [
+        ["c354c44c1a8d77221d1a01b4afb7fe4192ef68c9",483,"ip-literal-v6",1,"image-data",[[118226,3,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.hub.SettingsCommunityMomentsRoborazziTest.campusMomentsList_dark.png",
+      "events": [
+        ["718e81397a819f03eb6a08ec7156664eebaa0b58",331,"ip-literal-v6",1,"image-data",[[88728,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.hub.SettingsCommunityMomentsRoborazziTest.campusMomentsList_light.png",
+      "events": [
+        ["ccfaacf5433d19786d8031b272ef043e00a7188f",57,"ip-literal-v6",1,"image-data",[[15638,4,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.hub.SettingsCommunityMomentsRoborazziTest.hospitalPharmacyDialog_dark.png",
+      "events": [
+        ["2d06910c2166cc761fe378480294ed4b3bd5b422",58,"ip-literal-v6",1,"image-data",[[10699,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.hub.SettingsCommunityMomentsRoborazziTest.hospitalPharmacyDialog_font200.png",
+      "events": [
+        ["12871a3de75cc1c4d8f16c0f48420bbcb6ece169",728,"ip-literal-v6",1,"image-data",[[188438,3,163941,196709]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.hub.SettingsCommunityMomentsRoborazziTest.hospitalPharmacyDialog_light.png",
+      "events": [
+        ["3f3c8e802b95c701c98de7a48d6f3b11a7f21024",50,"user-at-host",1,"image-data",[[12184,5,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.library.SettingsCampusServicesRoborazziTest.dormElectricity_content_font200.png",
+      "events": [
+        ["1dcd4de5c4b6fe8fabe26c9898795677cf06a055",85,"ip-literal-v6",1,"image-data",[[23313,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.library.SettingsCampusServicesRoborazziTest.dormElectricity_content_light.png",
+      "events": [
+        ["ca97b5a4a6cc5faa33626edfe2366d07e4828381",367,"ip-literal-v6",1,"image-data",[[91133,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.library.SettingsCampusServicesRoborazziTest.dormElectricity_staleBanner_light.png",
+      "events": [
+        ["65c5f99dad0567b4928c28844faab7da2734e070",478,"ip-literal-v6",1,"image-data",[[128892,4,98381,131149]]],
+        ["65c5f99dad0567b4928c28844faab7da2734e070",482,"ip-literal-v6",1,"image-data",[[131136,4,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.library.SettingsCampusServicesRoborazziTest.emptyClassroom_content_light.png",
+      "events": [
+        ["16572d1cde0fabd7b6dff9fe87acdbd5120c6fdd",315,"ip-literal-v6",1,"image-data",[[73928,4,65601,98369]]],
+        ["16572d1cde0fabd7b6dff9fe87acdbd5120c6fdd",394,"ip-literal-v6",1,"image-data",[[105590,3,98381,131149]]],
+        ["16572d1cde0fabd7b6dff9fe87acdbd5120c6fdd",563,"ip-literal-v6",1,"image-data",[[163159,3,131161,163929]]],
+        ["172070034550534f580ba8165bf34048ddddeb51",152,"ip-literal-v6",1,"image-data",[[36628,3,32821,65589]]],
+        ["172070034550534f580ba8165bf34048ddddeb51",341,"ip-literal-v6",1,"image-data",[[105519,3,98381,131149]]],
+        ["172070034550534f580ba8165bf34048ddddeb51",527,"ip-literal-v6",1,"image-data",[[163084,3,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.library.SettingsCampusServicesRoborazziTest.librarySeat_workbench_font200.png",
+      "events": [
+        ["ee8f02f6f7991e276eb9bbc839559f3e8d432da8",302,"ip-literal-v6",1,"image-data",[[87984,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.library.SettingsCampusServicesRoborazziTest.librarySeat_workbench_light.png",
+      "events": [
+        ["efd5a4929513ceb095f48f8a62ec97d2cdfd83d8",376,"ip-literal-v6",1,"image-data",[[83201,4,65601,98369]]],
+        ["efd5a4929513ceb095f48f8a62ec97d2cdfd83d8",376,"ip-literal-v6",2,"image-data",[[83521,4,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.library.SettingsCampusServicesRoborazziTest.schoolCenter_directory_light.png",
+      "events": [
+        ["05023d7f37ac257e8bb0d27375394d425de0bfb0",257,"ip-literal-v6",1,"image-data",[[64466,3,32821,65589]]],
+        ["05023d7f37ac257e8bb0d27375394d425de0bfb0",321,"ip-literal-v6",1,"image-data",[[79894,3,65601,98369]]],
+        ["05023d7f37ac257e8bb0d27375394d425de0bfb0",436,"ip-literal-v6",1,"image-data",[[112431,3,98381,131149]]],
+        ["2dfe62f2b223e512aa0e42edc3613af8573d9a12",445,"ip-literal-v6",1,"image-data",[[110765,4,98381,131149]]]
       ]
     },
     {
       "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.plugin.PluginManagementRoborazziTest.pluginManagementPermissionDiff.png",
       "events": [
         ["2504f572527a9d87c3e4bee07ec38f77bdb0e487",388,"ip-literal-v6",1,"image-data",[[107155,3,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.plugin.PluginManagementThemeScaleSemanticsTest.pluginManagementEmptyFont200.png",
+      "events": [
+        ["3686d6fcbdfb0934c7c95226c531df337387ca95",205,"ip-literal-v6",1,"image-data",[[59222,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.plugin.PluginManagementThemeScaleSemanticsTest.pluginManagementLiquidGlassDark.png",
+      "events": [
+        ["20a45c71311256cc5000b427a22f25fce322ea3b",377,"ip-literal-v6",1,"image-data",[[94538,3,65601,98369]]],
+        ["20a45c71311256cc5000b427a22f25fce322ea3b",479,"user-at-host",1,"image-data",[[133451,6,131161,163929]]],
+        ["20a45c71311256cc5000b427a22f25fce322ea3b",2534,"ip-literal-v6",1,"image-data",[[759078,4,753981,786749]]],
+        ["20a45c71311256cc5000b427a22f25fce322ea3b",2797,"ip-literal-v6",1,"image-data",[[863461,3,852321,885089]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.plugin.PluginManagementThemeScaleSemanticsTest.pluginManagementNeedsPermissionDark.png",
+      "events": [
+        ["d455ba26f647d747e0ba1baa106507154b4492fe",8,"ip-literal-v6",1,"image-data",[[2373,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.plugin.PluginManagementThemeScaleSemanticsTest.pluginManagementPermissionDiffFont200.png",
+      "events": [
+        ["72c6ff1c2835d1a2b6d4f1b984635e8a4c970007",550,"ip-literal-v6",1,"image-data",[[191045,3,163941,196709]]],
+        ["72c6ff1c2835d1a2b6d4f1b984635e8a4c970007",1378,"ip-literal-v6",1,"image-data",[[397312,5,393401,422369]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.plugin.PluginManagementThemeScaleSemanticsTest.pluginManagementRollbackConfirmDialogLight.png",
+      "events": [
+        ["6bf13ca8aa62c1588daebf378179c07993a62605",325,"ip-literal-v6",1,"image-data",[[68892,3,65601,98369]]],
+        ["6bf13ca8aa62c1588daebf378179c07993a62605",836,"ip-literal-v6",1,"image-data",[[193162,4,163941,195958]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.root.academic.SettingsAcademicRoborazziTest.settingsAcademic_content_font200.png",
+      "events": [
+        ["04101f0b95cf69e9a3bff165ec06ded1ba9f24be",377,"ip-literal-v6",1,"image-data",[[133082,3,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.root.academic.SettingsAcademicRoborazziTest.settingsAcademic_content_light.png",
+      "events": [
+        ["c3764e5c077a77bb2d1d530a67bc36c2673d531b",4,"ip-literal-v6",1,"image-data",[[1203,3,41,32809]]],
+        ["c3764e5c077a77bb2d1d530a67bc36c2673d531b",91,"ip-literal-v6",1,"image-data",[[22630,3,41,32809]]],
+        ["c3764e5c077a77bb2d1d530a67bc36c2673d531b",93,"ip-literal-v6",1,"image-data",[[23344,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.root.academic.SettingsAcademicRoborazziTest.settingsAcademic_errorRetryable_light.png",
+      "events": [
+        ["9453fbd7079181eb985a50d42a061ea7710c4be0",66,"ip-literal-v6",1,"image-data",[[10239,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.root.backup.BackupCenterRoborazziTest.backupCenterContent.png",
+      "events": [
+        ["917235e60bb3756931ae7ebe21380129cf1598f8",30,"ip-literal-v6",1,"image-data",[[11897,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.root.backup.BackupCenterRoborazziTest.backupCenterUnsupported.png",
+      "events": [
+        ["5e9935aa2d1eba1de499fd9bdc1be1254b7147fc",30,"ip-literal-v6",1,"image-data",[[11897,3,41,32809]]],
+        ["5e9935aa2d1eba1de499fd9bdc1be1254b7147fc",237,"ip-literal-v6",1,"image-data",[[62743,3,32821,65589]]],
+        ["5e9935aa2d1eba1de499fd9bdc1be1254b7147fc",309,"ip-literal-v6",1,"image-data",[[83067,4,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.root.backup.BackupCenterRoborazziTest.backupRestorePreview.png",
+      "events": [
+        ["60724a470938dee879bbdd54adf2bbeb67498a66",327,"ip-literal-v6",1,"image-data",[[84885,4,65601,98369]]],
+        ["60724a470938dee879bbdd54adf2bbeb67498a66",577,"ip-literal-v6",1,"image-data",[[160874,3,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.root.backup.BackupCenterThemeScaleRoborazziTest.backupSyncCloudUnsupportedLight.png",
+      "events": [
+        ["34a8c780fa963e0fe239669eb6b2536e7976dde2",30,"ip-literal-v6",1,"image-data",[[11897,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.root.home.SettingsRootHomeRoborazziTest.settingsRootHome_content_font200.png",
+      "events": [
+        ["24f02b17880663d0a80182dbb273dc5e9d79a2a8",194,"ip-literal-v6",1,"image-data",[[44575,3,32821,65589]]],
+        ["24f02b17880663d0a80182dbb273dc5e9d79a2a8",792,"ip-literal-v6",1,"image-data",[[178495,3,163941,196709]]],
+        ["4163540f7da0eb9a3bf4dc3e21553f8863588837",953,"ip-literal-v6",1,"image-data",[[223925,5,196721,229489]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.root.home.SettingsRootHomeRoborazziTest.settingsRootHome_content_light.png",
+      "events": [
+        ["804027b7c7da33da060c921c02d693a04acd1381",452,"ip-literal-v6",1,"image-data",[[128128,3,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.root.home.SettingsRootHomeRoborazziTest.settingsRootHome_empty_light.png",
+      "events": [
+        ["4f0c57a4f7b9994033b065b8d184f894fb6623f3",39,"ip-literal-v6",1,"image-data",[[7320,3,41,32809]]],
+        ["4f0c57a4f7b9994033b065b8d184f894fb6623f3",105,"ip-literal-v6",1,"image-data",[[18790,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.root.home.SettingsRootHomeRoborazziTest.settingsRootHome_needsLogin_dark.png",
+      "events": [
+        ["40ee97e32d0114ed0eb1f2caf623436ce7b9f06f",168,"ip-literal-v6",1,"image-data",[[45705,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.root.home.SettingsRootHomeRoborazziTest.settingsRootHome_stale_font200.png",
+      "events": [
+        ["48937a7cc5ac3fc1115da05580b4f01a91d84843",493,"ip-literal-v6",1,"image-data",[[155111,3,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.root.home.SettingsRootHomeRoborazziTest.settingsRootHome_stale_light.png",
+      "events": [
+        ["2a2a00a85e28d1affed5aa3c6ae386072371f9db",469,"ip-literal-v6",1,"image-data",[[150617,3,131161,163929]]],
+        ["49303cb5848992a1435ae602251ada9e0f02aca3",498,"ip-literal-v6",1,"image-data",[[160711,3,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.SettingsPreviewRoborazziTest.studyFocus_content.png",
+      "events": [
+        ["45f4c96aafa4a724ed7bea1a9b74502c6feefe94",372,"ip-literal-v6",1,"image-data",[[70677,3,65601,97472]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.SettingsSecondaryPagesRoborazziTest.cloud_bound_font200.png",
+      "events": [
+        ["10ede9f552cc77970398d08027753291442dbfd4",1018,"ip-literal-v6",1,"image-data",[[311912,3,295061,327829]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.SettingsSecondaryPagesRoborazziTest.focus_font200.png",
+      "events": [
+        ["4554583e2e04be4f54f25072ce92c86ae3eec552",320,"ip-literal-v6",1,"image-data",[[88427,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.SettingsSecondaryPagesRoborazziTest.network_font200.png",
+      "events": [
+        ["acb9eb2ebacddf47777bf2968e1afe80018ddcfe",732,"ip-literal-v6",1,"image-data",[[213093,3,196721,229489]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.SettingsSecondaryPagesRoborazziTest.parcel_list_dark.png",
+      "events": [
+        ["354a73b8e62604b467488488c932d8f111a507ee",401,"user-at-host",1,"image-data",[[108740,6,98381,131149]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.SettingsSecondaryPagesRoborazziTest.parcel_list_font200.png",
+      "events": [
+        ["17c60b73828b251ece640a93ca57cb4c6fb3fde5",1011,"ip-literal-v6",1,"image-data",[[270877,3,262281,295049]]],
+        ["d562e20bfefc7208d8b8fa030ad8eb7cd2646239",1055,"ip-literal-v6",1,"image-data",[[281341,4,262281,295049]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.SettingsSecondaryPagesRoborazziTest.parcel_list_light.png",
+      "events": [
+        ["c234b260a269b5e8b43912bd143d6ff63e692408",180,"ip-literal-v6",1,"image-data",[[56176,3,32821,65589]]],
+        ["d502cab7109a7c5eb8a1ca98c63920c51d7a4fed",275,"ip-literal-v6",1,"image-data",[[66242,3,65601,98369]]],
+        ["d502cab7109a7c5eb8a1ca98c63920c51d7a4fed",610,"ip-literal-v6",1,"image-data",[[147757,6,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/settings/src/test/roborazzi/debug/cn.edu.haut.campus.feature.settings.SettingsSecondaryPagesRoborazziTest.theme_font200.png",
+      "events": [
+        ["d4aa72d3265fdff1a6504ebe250b6a9c0d7e0432",1286,"ip-literal-v6",1,"image-data",[[354247,3,327841,360609]]]
+      ]
+    },
+    {
+      "path": "feature/teamtime/src/test/roborazzi/debug/cn.edu.haut.campus.feature.teamtime.TeamTimeGroupControlsTest.expiredInviteGolden.png",
+      "events": [
+        ["33765003aaa9032513cadc0054c3aa73476d6c83",54,"ip-literal-v6",1,"image-data",[[18245,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/teamtime/src/test/roborazzi/debug/cn.edu.haut.campus.feature.teamtime.TeamTimeThemeScaleAndSemanticsTest.contentDarkGolden.png",
+      "events": [
+        ["4a0caf93de753388c08c8fc9999c396d0f79af61",297,"ip-literal-v6",1,"image-data",[[91084,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/teamtime/src/test/roborazzi/debug/cn.edu.haut.campus.feature.teamtime.TeamTimeThemeScaleAndSemanticsTest.contentGolden.png",
+      "events": [
+        ["71419e0f3c36c53a450539421c1df6abfc7c17f2",338,"ip-literal-v6",1,"image-data",[[87969,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/teamtime/src/test/roborazzi/debug/cn.edu.haut.campus.feature.teamtime.TeamTimeThemeScaleAndSemanticsTest.emptyGolden.png",
+      "events": [
+        ["2907c4c30cb02af524312cb346e60f89b8e8518a",203,"ip-literal-v6",1,"image-data",[[61736,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/teamtime/src/test/roborazzi/debug/cn.edu.haut.campus.feature.teamtime.TeamTimeThemeScaleAndSemanticsTest.errorRetryableGolden.png",
+      "events": [
+        ["4b4a02adea901242773244f1bd6629184995c91e",12,"ip-literal-v6",1,"image-data",[[6763,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/teamtime/src/test/roborazzi/debug/cn.edu.haut.campus.feature.teamtime.TeamTimeThemeScaleAndSemanticsTest.errorTerminalGolden.png",
+      "events": [
+        ["69bf29aa484f3f31a90c62a8019ff0d50f5a6485",12,"ip-literal-v6",1,"image-data",[[6763,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/teamtime/src/test/roborazzi/debug/cn.edu.haut.campus.feature.teamtime.TeamTimeThemeScaleAndSemanticsTest.needsPermissionGolden.png",
+      "events": [
+        ["dfa69fe4a467aa9cffb30825d05fc227086ec796",79,"ip-literal-v6",1,"image-data",[[34175,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/teamtime/src/test/roborazzi/debug/cn.edu.haut.campus.feature.teamtime.TeamTimeThemeScaleAndSemanticsTest.partialGolden.png",
+      "events": [
+        ["99bca5bfb6ee8fd51d61bdb22db1edfd18fb6ec0",639,"ip-literal-v6",1,"image-data",[[131522,3,131161,157334]]]
+      ]
+    },
+    {
+      "path": "feature/teamtime/src/test/roborazzi/debug/cn.edu.haut.campus.feature.teamtime.TeamTimeThemeScaleAndSemanticsTest.unsupportedGolden.png",
+      "events": [
+        ["a9c956c4e4d32e7c61ce2c3a7f7d053f21df9c34",130,"ip-literal-v6",1,"image-data",[[47691,3,32821,63117]]]
       ]
     },
     {
@@ -801,9 +2020,40 @@
       ]
     },
     {
+      "path": "feature/timetable/src/test/roborazzi/debug/cn.edu.haut.campus.feature.timetable.TimetablePeriodAndPracticeMatrixRoborazziTest.practiceMatrix_dark_conflict.png",
+      "events": [
+        ["71f3e9b96c0bcbe7e7a9409e469c1622fd77804c",567,"ip-literal-v6",1,"image-data",[[152315,3,131161,163929]]]
+      ]
+    },
+    {
+      "path": "feature/timetable/src/test/roborazzi/debug/cn.edu.haut.campus.feature.timetable.TimetablePeriodAndPracticeMatrixRoborazziTest.practiceMatrix_font200.png",
+      "events": [
+        ["5a7056ac0a6d3148439dbaeb3eb1ecba45bc2a9f",405,"ip-literal-v6",1,"image-data",[[96218,3,65601,98369]]]
+      ]
+    },
+    {
       "path": "feature/timetable/src/test/roborazzi/debug/cn.edu.haut.campus.feature.timetable.TimetableScreenRoborazziTest.partialGolden.png",
       "events": [
-        ["baeafb56e1cea2c13984acd9406d21bbf5de6f25",291,"ip-literal-v6",1,"image-data",[[67645,3,65601,98369]]]
+        ["ad5c3bf1649ef03ed379e63e36f330127f575ae2",127,"ip-literal-v6",1,"image-data",[[46882,3,32821,65589]]],
+        ["baeafb56e1cea2c13984acd9406d21bbf5de6f25",291,"ip-literal-v6",1,"image-data",[[67645,3,65601,98369]]],
+        ["cbf4ee3c8c2f59dbf4926df50dd1f5782cf5ddcb",243,"ip-literal-v6",1,"image-data",[[81685,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/timetable/src/test/roborazzi/debug/cn.edu.haut.campus.feature.timetable.TimetableThemeScaleRoborazziTest.liquidGlassDarkGolden.png",
+      "events": [
+        ["62de53519fc50ad89fccacada694de5dffd0af24",458,"user-at-host",1,"image-data",[[139851,8,131161,163929]]],
+        ["8fbb7aeea852b5610b0d989917221573fd1bc1b1",1598,"ip-literal-v6",1,"image-data",[[402777,3,393401,426169]]]
+      ]
+    },
+    {
+      "path": "feature/timetable/src/test/roborazzi/debug/cn.edu.haut.campus.feature.timetable.TimetableThemeScaleRoborazziTest.liquidGlassLightGolden.png",
+      "events": [
+        ["1b2fa55368454e4f85b9d7dc448c2e518cfea475",170,"ip-literal-v6",1,"image-data",[[38760,3,32821,65589]]],
+        ["1b2fa55368454e4f85b9d7dc448c2e518cfea475",989,"ip-literal-v6",1,"image-data",[[285873,3,262281,295049]]],
+        ["45d90a02a196165c2764b688fefc2ba25bba1fd8",407,"ip-literal-v6",1,"image-data",[[125122,4,98381,131149]]],
+        ["45d90a02a196165c2764b688fefc2ba25bba1fd8",1511,"user-at-host",1,"image-data",[[412550,5,393401,426169]]],
+        ["45d90a02a196165c2764b688fefc2ba25bba1fd8",1824,"ip-literal-v6",1,"image-data",[[486212,3,458961,491729]]]
       ]
     },
     {
@@ -820,25 +2070,78 @@
     {
       "path": "feature/today/src/test/roborazzi/debug/cn.edu.haut.campus.feature.today.TodayScreenRoborazziTest.contentGolden.png",
       "events": [
-        ["515da06532c547d841d213504b6a44c8ed5c9c29",332,"ip-literal-v6",1,"image-data",[[85433,3,65601,98369]]]
+        ["515da06532c547d841d213504b6a44c8ed5c9c29",332,"ip-literal-v6",1,"image-data",[[85433,3,65601,98369]]],
+        ["c6c6049e476c02cb10ff6e8dc1c9857d5e1e0c17",300,"ip-literal-v6",1,"image-data",[[65814,3,65601,98369]]],
+        ["c6c6049e476c02cb10ff6e8dc1c9857d5e1e0c17",508,"ip-literal-v6",1,"image-data",[[107814,4,98381,131149]]],
+        ["c6c6049e476c02cb10ff6e8dc1c9857d5e1e0c17",658,"ip-literal-v6",1,"image-data",[[168772,3,163941,196709]]]
       ]
     },
     {
       "path": "feature/today/src/test/roborazzi/debug/cn.edu.haut.campus.feature.today.TodayScreenRoborazziTest.emptyGolden.png",
       "events": [
-        ["510ce3df8f7ba6a8d64db37e1ecc9c665c91f5a4",572,"ip-literal-v6",1,"image-data",[[153591,3,131161,163929]]]
+        ["510ce3df8f7ba6a8d64db37e1ecc9c665c91f5a4",572,"ip-literal-v6",1,"image-data",[[153591,3,131161,163929]]],
+        ["95df328aee2f1aafa09c67fa17b77d7eaa4c220e",589,"ip-literal-v6",1,"image-data",[[162268,4,131161,163929]]]
       ]
     },
     {
       "path": "feature/today/src/test/roborazzi/debug/cn.edu.haut.campus.feature.today.TodayScreenRoborazziTest.offlineGolden.png",
       "events": [
+        ["077f35937914a6e42059ffb5bdd9d527a70a12a3",33,"ip-literal-v6",1,"image-data",[[11853,3,41,32809]]],
+        ["077f35937914a6e42059ffb5bdd9d527a70a12a3",497,"ip-literal-v6",1,"image-data",[[100614,3,98381,131149]]],
+        ["077f35937914a6e42059ffb5bdd9d527a70a12a3",811,"ip-literal-v6",1,"image-data",[[191496,3,163941,196396]]],
         ["3fc6b20335f24f5af468a159273682c59f6de629",334,"ip-literal-v6",1,"image-data",[[89287,3,65601,98369]]]
+      ]
+    },
+    {
+      "path": "feature/today/src/test/roborazzi/debug/cn.edu.haut.campus.feature.today.TodayScreenRoborazziTest.partialGolden.png",
+      "events": [
+        ["33622cf68d0da237468d17ddc080656b1330dc0c",254,"ip-literal-v6",1,"image-data",[[58436,3,32821,65589]]],
+        ["33622cf68d0da237468d17ddc080656b1330dc0c",636,"ip-literal-v6",1,"image-data",[[144494,4,131161,163929]]],
+        ["89138f13c931c58e7e32cee1c54b9aae3d6e8924",221,"ip-literal-v6",1,"image-data",[[58439,3,32821,65589]]]
       ]
     },
     {
       "path": "feature/today/src/test/roborazzi/debug/cn.edu.haut.campus.feature.today.TodayScreenRoborazziTest.staleGolden.png",
       "events": [
         ["d2c69957e0ab3c29e7b6af8342d0a75a1a74ecb0",170,"ip-literal-v6",1,"image-data",[[47787,3,32821,65589]]]
+      ]
+    },
+    {
+      "path": "feature/today/src/test/roborazzi/debug/cn.edu.haut.campus.feature.today.TodayThemeScaleRoborazziTest.contentDarkGolden.png",
+      "events": [
+        ["019066e62967cb1eaa91d8fca2002ea70ffc27e3",21,"ip-literal-v6",1,"image-data",[[10847,3,41,32809]]]
+      ]
+    },
+    {
+      "path": "feature/today/src/test/roborazzi/debug/cn.edu.haut.campus.feature.today.TodayThemeScaleRoborazziTest.contentFont200Golden.png",
+      "events": [
+        ["9e1f0b7b03780e67fc765c06d803dd0c4d37020c",701,"ip-literal-v6",1,"image-data",[[164591,4,163941,196709]]]
+      ]
+    },
+    {
+      "path": "feature/today/src/test/roborazzi/debug/cn.edu.haut.campus.feature.today.TodayThemeScaleRoborazziTest.liquidGlassDarkGolden.png",
+      "events": [
+        ["8bb5c80d71ecfe56355e79c2836d5a523369eac5",1198,"ip-literal-v6",1,"image-data",[[409112,3,393401,426169]]],
+        ["8bb5c80d71ecfe56355e79c2836d5a523369eac5",2769,"ip-literal-v6",1,"image-data",[[917743,3,885101,917869]]],
+        ["cb1dbfb983b9ca718a3b485782f2e27a57456f5a",626,"ip-literal-v6",1,"image-data",[[207565,3,196721,229489]]],
+        ["cb1dbfb983b9ca718a3b485782f2e27a57456f5a",1124,"ip-literal-v6",1,"image-data",[[401251,3,393401,426169]]],
+        ["cb1dbfb983b9ca718a3b485782f2e27a57456f5a",1615,"user-at-host",1,"image-data",[[532946,5,524521,557289]]],
+        ["cb1dbfb983b9ca718a3b485782f2e27a57456f5a",2121,"ip-literal-v6",1,"image-data",[[685060,3,655641,688409]]]
+      ]
+    },
+    {
+      "path": "feature/today/src/test/roborazzi/debug/cn.edu.haut.campus.feature.today.TodayThemeScaleRoborazziTest.liquidGlassLightGolden.png",
+      "events": [
+        ["83230aa7cd77095d2ffc13b8cd199fc1e6fd84ec",1296,"ip-literal-v6",1,"image-data",[[456417,4,426181,458949]]],
+        ["83230aa7cd77095d2ffc13b8cd199fc1e6fd84ec",1875,"ip-literal-v6",1,"image-data",[[629973,3,622861,655629]]],
+        ["83230aa7cd77095d2ffc13b8cd199fc1e6fd84ec",2955,"ip-literal-v6",1,"image-data",[[912836,4,885101,917869]]]
+      ]
+    },
+    {
+      "path": "feature/today/src/test/roborazzi/debug/cn.edu.haut.campus.feature.today.TodayThemeScaleRoborazziTest.staleFont200Golden.png",
+      "events": [
+        ["1b340c36250a4f3a3dbd72a487fbae020b42f425",1200,"ip-literal-v6",1,"image-data",[[304501,4,295061,320200]]],
+        ["1b340c36250a4f3a3dbd72a487fbae020b42f425",1213,"ip-literal-v6",1,"image-data",[[309378,4,295061,320200]]]
       ]
     },
     {
