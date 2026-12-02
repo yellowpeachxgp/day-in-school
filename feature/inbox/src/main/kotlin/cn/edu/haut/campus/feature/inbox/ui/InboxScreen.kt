@@ -1,158 +1,507 @@
 package cn.edu.haut.campus.feature.inbox.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import cn.edu.haut.campus.core.inbox.ApplyPreviewField
-import cn.edu.haut.campus.core.inbox.Confidence
+import androidx.compose.ui.text.style.TextOverflow
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
+import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
+import cn.edu.haut.campus.core.designsystem.components.CampusStateActions
+import cn.edu.haut.campus.core.designsystem.components.CampusStateContainer
+import cn.edu.haut.campus.core.designsystem.components.CampusStateView
+import cn.edu.haut.campus.core.designsystem.components.CampusViewState
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadge
+import cn.edu.haut.campus.core.designsystem.components.ProvenanceBadgeKind
+import cn.edu.haut.campus.core.designsystem.components.XPeachCard
+import cn.edu.haut.campus.core.designsystem.components.XPeachSectionHeader
+import cn.edu.haut.campus.core.designsystem.components.XPeachTopBar
+import cn.edu.haut.campus.core.designsystem.components.XPeachWell
+import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
+import cn.edu.haut.campus.core.designsystem.tokens.BorderTokens
+import cn.edu.haut.campus.core.designsystem.tokens.ColorTokens
+import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
+import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.model.CapabilityState
 import cn.edu.haut.campus.core.model.StoredBlobRef
+import cn.edu.haut.campus.feature.inbox.R
 import cn.edu.haut.campus.feature.inbox.state.InboxDetailUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxItemUiModel
-import cn.edu.haut.campus.feature.inbox.state.InboxProposalUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxScreenStatus
 import cn.edu.haut.campus.feature.inbox.state.InboxTab
 import cn.edu.haut.campus.feature.inbox.state.InboxUiAction
 import cn.edu.haut.campus.feature.inbox.state.InboxUiState
 
-/** 收件箱骨架屏：列表三栏（待确认/已应用/已忽略）+ 详情对照与确认页；11 态矩阵由 fixtures 驱动预览。 */
+/** 收件箱主页面：完整消费 11 态矩阵、三栏列表与 UCR-002 原文高亮对照确认页。 */
 @Composable
 fun InboxScreen(
     state: InboxUiState,
     canReadOriginal: (StoredBlobRef) -> Boolean = { false },
     onAction: (InboxUiAction) -> Unit
 ) {
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    InboxScreenContent(
+        state = state,
+        canReadOriginal = canReadOriginal,
+        onAction = onAction
+    )
+}
+
+@Composable
+internal fun InboxScreenContent(
+    state: InboxUiState,
+    canReadOriginal: (StoredBlobRef) -> Boolean = { false },
+    onAction: (InboxUiAction) -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("inbox_screen_root"),
+        color = XPeachTheme.pageContainerBackground
+    ) {
         val detail = state.detail
         if (detail != null) {
-            InboxDetailContent(detail, state.message, onAction, canReadOriginal)
+            InboxDetailContent(
+                detail = detail,
+                message = state.message,
+                canReadOriginal = canReadOriginal,
+                onAction = onAction
+            )
         } else {
-            InboxListContent(state, onAction)
+            InboxListContent(state = state, onAction = onAction)
         }
     }
 }
 
 @Composable
-private fun InboxListContent(state: InboxUiState, onAction: (InboxUiAction) -> Unit) {
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { onAction(InboxUiAction.Back) }) { Text("← 返回") }
-            Spacer(Modifier.weight(1f))
-            Text("通知收件箱", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.widthIn(min = 64.dp))
+internal fun InboxUiState.toCampusViewState(
+    onAction: (InboxUiAction) -> Unit
+): CampusViewState {
+    val recheckAction = CampusStateAction(
+        label = stringResource(R.string.cis_inbox_action_recheck),
+        onClick = { onAction(InboxUiAction.Retry) }
+    )
+    return when {
+        loading || status == InboxScreenStatus.LOADING -> CampusViewState.Loading(
+            title = stringResource(R.string.cis_inbox_state_loading_title),
+            description = stringResource(R.string.cis_inbox_state_loading_desc),
+            progress = MotionTokens.ReducedMotionStaticLoadingProgress
+        )
+        status == InboxScreenStatus.ERROR_RETRYABLE -> CampusViewState.Error(
+            title = stringResource(R.string.cis_inbox_state_error_title),
+            description = statusDetail ?: stringResource(R.string.cis_inbox_state_error_fallback),
+            retryable = true,
+            primaryAction = if (statusRetryable) {
+                CampusStateActions.retry(onClick = { onAction(InboxUiAction.Retry) })
+            } else {
+                null
+            }
+        )
+        status == InboxScreenStatus.ERROR_NON_RETRYABLE -> CampusViewState.Error(
+            title = stringResource(R.string.cis_inbox_state_error_terminal_title),
+            description = statusDetail ?: stringResource(R.string.cis_inbox_state_error_fallback),
+            retryable = false
+        )
+        status == InboxScreenStatus.NEEDS_PERMISSION -> CampusViewState.NeedsPermission(
+            title = stringResource(R.string.cis_inbox_state_permission_title),
+            description = statusDetail ?: stringResource(R.string.cis_inbox_state_permission_desc),
+            permissionSummary = stringResource(R.string.cis_inbox_state_permission_summary),
+            primaryAction = recheckAction
+        )
+        status == InboxScreenStatus.NEEDS_LOGIN -> CampusViewState.NeedsLogin(
+            title = stringResource(R.string.cis_inbox_state_login_title),
+            description = statusDetail ?: stringResource(R.string.cis_inbox_state_login_desc),
+            primaryAction = recheckAction
+        )
+        status == InboxScreenStatus.UNSUPPORTED -> CampusViewState.Unsupported(
+            title = stringResource(R.string.cis_inbox_state_unsupported_title),
+            description = statusDetail ?: stringResource(R.string.cis_inbox_state_unsupported_desc),
+            capabilityState = CapabilityState.UNSUPPORTED,
+            primaryAction = recheckAction
+        )
+        status == InboxScreenStatus.PARTIAL -> CampusViewState.Partial(
+            title = stringResource(R.string.cis_inbox_state_partial_title),
+            description = statusDetail ?: stringResource(R.string.cis_inbox_state_partial_desc),
+            provenanceKind = ProvenanceBadgeKind.ESTIMATED,
+            primaryAction = CampusStateActions.refresh(onClick = { onAction(InboxUiAction.Retry) })
+        )
+        status == InboxScreenStatus.STALE -> CampusViewState.Stale(
+            title = stringResource(R.string.cis_inbox_state_stale_title),
+            description = statusDetail ?: stringResource(R.string.cis_inbox_state_stale_desc),
+            lastUpdatedText = stringResource(R.string.cis_inbox_state_stale_hint),
+            primaryAction = CampusStateActions.refresh(onClick = { onAction(InboxUiAction.Retry) })
+        )
+        status == InboxScreenStatus.OFFLINE -> CampusViewState.Offline(
+            title = stringResource(R.string.cis_inbox_state_offline_title),
+            description = statusDetail ?: stringResource(R.string.cis_inbox_state_offline_desc),
+            hasCachedContent = visibleItems.isNotEmpty(),
+            primaryAction = CampusStateActions.retry(onClick = { onAction(InboxUiAction.Retry) })
+        )
+        status == InboxScreenStatus.EMPTY || visibleItems.isEmpty() -> CampusViewState.Empty(
+            title = stringResource(
+                if (tab == InboxTab.PENDING) R.string.cis_inbox_state_empty_pending_title
+                else R.string.cis_inbox_state_empty_other_title
+            ),
+            description = stringResource(
+                if (tab == InboxTab.PENDING) R.string.cis_inbox_state_empty_pending_desc
+                else R.string.cis_inbox_state_empty_other_desc
+            )
+        )
+        else -> CampusViewState.Content
+    }
+}
+
+@Composable
+private fun InboxListContent(
+    state: InboxUiState,
+    onAction: (InboxUiAction) -> Unit
+) {
+    val viewState = state.toCampusViewState(onAction)
+    val showsContentWithBanner = viewState is CampusViewState.Content ||
+        viewState is CampusViewState.Partial ||
+        viewState is CampusViewState.Stale ||
+        (viewState is CampusViewState.Offline && viewState.hasCachedContent)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .semantics { isTraversalGroup = true }
+    ) {
+        XPeachTopBar(
+            title = stringResource(R.string.cis_inbox_title),
+            subtitle = stringResource(R.string.cis_inbox_subtitle),
+            navigationIcon = {
+                InboxBackIconButton(
+                    contentDescription = stringResource(R.string.cis_inbox_nav_back),
+                    onClick = { onAction(InboxUiAction.Back) },
+                    testTag = "inbox_back_button"
+                )
+            }
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = SpacingTokens.PageHorizontal),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+        ) {
+            InboxTabBar(
+                state = state,
+                onSelectTab = { onAction(InboxUiAction.SelectTab(it)) }
+            )
+            state.message?.takeIf { it.isNotBlank() }?.let { message ->
+                InboxMessageBanner(
+                    message = message,
+                    onDismiss = { onAction(InboxUiAction.ClearMessage) }
+                )
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InboxTab.entries.forEach { tab ->
-                val selected = state.tab == tab
-                val count = when (tab) {
-                    InboxTab.PENDING -> state.items.count { it.statusName == "PENDING" || it.statusName == "PROCESSING" || it.statusName == "PARSE_FAILED" }
-                    InboxTab.APPLIED -> state.items.count { it.statusName == "APPLIED" }
-                    InboxTab.IGNORED -> state.items.count { it.statusName == "IGNORED" }
-                }
-                if (selected) {
-                    Button(onClick = { onAction(InboxUiAction.SelectTab(tab)) }, shape = RoundedCornerShape(10.dp)) {
-                        Text(tab.label + " " + count)
+
+        Spacer(modifier = Modifier.height(SpacingTokens.Md))
+
+        if (showsContentWithBanner) {
+            CampusStateContainer(
+                state = viewState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = SpacingTokens.PageHorizontal),
+                overlayContentOnPartialAndStale = true,
+                overlayContentOnOffline = state.visibleItems.isNotEmpty()
+            ) {
+                if (state.visibleItems.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = SpacingTokens.Xl),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CampusStateView(
+                            state = CampusViewState.Empty(
+                                title = stringResource(
+                                    if (state.tab == InboxTab.PENDING) R.string.cis_inbox_state_empty_pending_title
+                                    else R.string.cis_inbox_state_empty_other_title
+                                ),
+                                description = stringResource(
+                                    if (state.tab == InboxTab.PENDING) R.string.cis_inbox_state_empty_pending_desc
+                                    else R.string.cis_inbox_state_empty_other_desc
+                                )
+                            )
+                        )
                     }
                 } else {
-                    OutlinedButton(onClick = { onAction(InboxUiAction.SelectTab(tab)) }, shape = RoundedCornerShape(10.dp)) {
-                        Text(tab.label + " " + count)
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("inbox_items_list"),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap),
+                        contentPadding = PaddingValues(bottom = SpacingTokens.SectionLg)
+                    ) {
+                        items(state.visibleItems, key = { it.id }) { item ->
+                            InboxItemCard(
+                                item = item,
+                                onClick = { onAction(InboxUiAction.OpenItem(item.id)) }
+                            )
+                        }
+                        item {
+                            Spacer(modifier = Modifier.navigationBarsPadding())
+                        }
                     }
                 }
             }
-        }
-        state.message?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-        }
-        Spacer(Modifier.height(8.dp))
-        when {
-            state.loading || state.status == InboxScreenStatus.LOADING -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            }
-            state.status == InboxScreenStatus.ERROR_RETRYABLE || state.status == InboxScreenStatus.ERROR_NON_RETRYABLE -> {
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(state.statusDetail ?: "加载失败")
-                    Spacer(Modifier.height(12.dp))
-                    if (state.statusRetryable) {
-                        Button(onClick = { onAction(InboxUiAction.Retry) }) { Text("重试") }
-                    }
-                }
-            }
-            state.visibleItems.isEmpty() -> {
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        if (state.tab == InboxTab.PENDING) "暂无待确认通知\n从其他应用分享文本、截图或 PDF 即可导入" else "暂无记录",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            else -> {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(state.visibleItems, key = { it.id }) { item ->
-                        InboxItemRow(item, onClick = { onAction(InboxUiAction.OpenItem(item.id)) })
-                    }
-                    item { Spacer(Modifier.height(80.dp)) }
-                }
+        } else {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(
+                        horizontal = SpacingTokens.PageHorizontal,
+                        vertical = SpacingTokens.Xl
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                CampusStateContainer(
+                    state = viewState,
+                    overlayContentOnPartialAndStale = false,
+                    overlayContentOnOffline = false
+                ) {}
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InboxItemRow(item: InboxItemUiModel, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+private fun InboxTabBar(
+    state: InboxUiState,
+    onSelectTab: (InboxTab) -> Unit
+) {
+    val isDark = XPeachTheme.isDark
+    val selectedState = stringResource(cn.edu.haut.campus.core.designsystem.R.string.cis_ds_a11y_selected)
+    val unselectedState = stringResource(cn.edu.haut.campus.core.designsystem.R.string.cis_ds_a11y_unselected)
+
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("inbox_tab_bar")
+            .semantics { isTraversalGroup = true },
+        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
     ) {
-        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(item.originLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.weight(1f))
-                Text(item.receivedAtLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        InboxTab.entries.forEach { tab ->
+            val isSelected = state.tab == tab
+            val count = when (tab) {
+                InboxTab.PENDING -> state.items.count {
+                    it.statusName == "PENDING" || it.statusName == "PROCESSING" || it.statusName == "PARSE_FAILED"
+                }
+                InboxTab.APPLIED -> state.items.count { it.statusName == "APPLIED" }
+                InboxTab.IGNORED -> state.items.count { it.statusName == "IGNORED" }
             }
-            Spacer(Modifier.height(4.dp))
-            Text(item.previewText, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
-            Spacer(Modifier.height(4.dp))
-            val statusText = when {
-                item.parseFailed -> "未识别出可执行内容 · 点按查看或忽略"
-                item.statusName == "APPLIED" -> "已应用 " + item.proposalCount + " 项"
-                item.statusName == "IGNORED" -> "已忽略"
-                item.pendingCount > 0 -> "待确认 " + item.pendingCount + " 项"
-                else -> "待确认"
+            val label = stringResource(R.string.cis_inbox_tab_with_count, tab.label, count)
+            val tabA11y = stringResource(R.string.cis_inbox_tab_a11y, tab.label, count)
+            val shape = RoundedCornerShape(
+                if (XPeachTheme.isLiquidGlass) RadiusTokens.Pill else RadiusTokens.Control
+            )
+            val containerColor = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else if (isDark) {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
             }
-            Text(statusText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val contentColor = if (isSelected) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+            val borderColor = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(
+                        minWidth = TouchTargetTokens.MinInteractive,
+                        minHeight = TouchTargetTokens.MinInteractive
+                    )
+                    .clip(shape)
+                    .background(containerColor)
+                    .border(BorderTokens.Strong, borderColor, shape)
+                    .testTag("inbox_tab_${tab.name.lowercase()}")
+                    .semantics(mergeDescendants = true) {
+                        selected = isSelected
+                        stateDescription = if (isSelected) selectedState else unselectedState
+                        contentDescription = tabA11y
+                    }
+                    .clickable(role = Role.Tab) { onSelectTab(tab) }
+                    .padding(horizontal = SpacingTokens.Xl, vertical = SpacingTokens.Regular),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = contentColor
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InboxItemCard(
+    item: InboxItemUiModel,
+    onClick: () -> Unit
+) {
+    val isDark = XPeachTheme.isDark
+    val statusText = when {
+        item.referenceDateMissing -> stringResource(R.string.cis_inbox_item_missing_date)
+        item.parseFailed -> stringResource(R.string.cis_inbox_item_parse_failed)
+        item.statusName == "APPLIED" -> stringResource(R.string.cis_inbox_item_applied, item.proposalCount)
+        item.statusName == "IGNORED" -> stringResource(R.string.cis_inbox_item_ignored)
+        item.pendingCount > 0 -> stringResource(R.string.cis_inbox_item_pending_count, item.pendingCount)
+        else -> stringResource(R.string.cis_inbox_item_pending)
+    }
+    val provenanceKind = when {
+        item.parseFailed || item.referenceDateMissing -> ProvenanceBadgeKind.UNVERIFIED
+        item.statusName == "APPLIED" -> ProvenanceBadgeKind.USER_REPORTED
+        else -> ProvenanceBadgeKind.PREDICTED
+    }
+    val cardA11y = stringResource(
+        R.string.cis_inbox_item_a11y,
+        item.originLabel,
+        item.receivedAtLabel,
+        statusText,
+        item.previewText
+    )
+    val needsAttention = item.referenceDateMissing || item.parseFailed
+    val attentionColors = if (isDark) ColorTokens.State.NeedsPermissionDark else ColorTokens.State.NeedsPermissionLight
+
+    XPeachCard(
+        onClick = onClick,
+        borderColor = if (needsAttention) attentionColors.border else MaterialTheme.colorScheme.outlineVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = TouchTargetTokens.MinInteractive)
+            .testTag("inbox_item_card_${item.id}")
+            .semantics(mergeDescendants = true) {
+                contentDescription = cardA11y
+            }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+        ) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsNone,
+                        contentDescription = null,
+                        tint = XPeachTheme.readablePrimary,
+                        modifier = Modifier.size(SizeTokens.IconSm)
+                    )
+                    Text(
+                        text = item.originLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = XPeachTheme.readablePrimary
+                    )
+                }
+                ProvenanceBadge(
+                    kind = provenanceKind,
+                    compact = true,
+                    customLabel = if (item.referenceDateMissing) {
+                        stringResource(R.string.cis_inbox_ref_date_required_badge)
+                    } else {
+                        null
+                    }
+                )
+                Text(
+                    text = item.receivedAtLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Text(
+                text = item.previewText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (needsAttention) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (needsAttention) attentionColors.onContainer else MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -161,230 +510,310 @@ private fun InboxItemRow(item: InboxItemUiModel, onClick: () -> Unit) {
 private fun InboxDetailContent(
     detail: InboxDetailUiModel,
     message: String?,
-    onAction: (InboxUiAction) -> Unit,
-    canReadOriginal: (StoredBlobRef) -> Boolean
+    canReadOriginal: (StoredBlobRef) -> Boolean,
+    onAction: (InboxUiAction) -> Unit
 ) {
+    var focusedProposalId by remember(detail.itemId) { mutableStateOf<String?>(null) }
+    var selectedSegmentNumber by remember(detail.itemId) { mutableStateOf<Int?>(null) }
+    var editorTarget by remember(detail.itemId) { mutableStateOf<InboxFieldEditorTarget?>(null) }
+
+    val activeFocusedProposalId = focusedProposalId?.takeIf { id ->
+        detail.proposals.any { it.proposalId == id }
+    }
+    val focusInvalidated = focusedProposalId != activeFocusedProposalId
+    val allSegments = remember(detail.extractedText, detail.proposals) {
+        buildInboxHighlightSegments(
+            extractedText = detail.extractedText,
+            proposals = detail.proposals,
+            focusedProposalId = null
+        )
+    }
+    val segments = remember(detail.extractedText, detail.proposals, activeFocusedProposalId, allSegments) {
+        if (activeFocusedProposalId == null) {
+            allSegments
+        } else {
+            buildInboxHighlightSegments(
+                extractedText = detail.extractedText,
+                proposals = detail.proposals,
+                focusedProposalId = activeFocusedProposalId
+            )
+        }
+    }
+    val activeSelectedSegmentNumber = if (focusInvalidated) {
+        null
+    } else {
+        selectedSegmentNumber?.takeIf { segNum -> segments.any { it.number == segNum } }
+    }
+    val activeEditorTarget = editorTarget?.takeIf { target ->
+        detail.proposals.any { it.proposalId == target.proposalId }
+    }
+    LaunchedEffect(detail.itemId, focusInvalidated, activeSelectedSegmentNumber, activeEditorTarget) {
+        if (focusInvalidated) {
+            focusedProposalId = null
+            selectedSegmentNumber = null
+        } else if (selectedSegmentNumber != activeSelectedSegmentNumber) {
+            selectedSegmentNumber = activeSelectedSegmentNumber
+        }
+        if (editorTarget != activeEditorTarget) {
+            editorTarget = activeEditorTarget
+        }
+    }
+    val referenceDateMissingBlocking = isMissingReferenceDateBlocking(detail)
+
+    detail.openOriginal?.let { originalBlob ->
+        InboxOriginalDialog(
+            original = originalBlob,
+            canRead = canReadOriginal,
+            onClose = { onAction(InboxUiAction.CloseOriginal) }
+        )
+    }
+
+    activeEditorTarget?.let { target ->
+        InboxFieldEditorSheet(
+            target = target,
+            onApply = { updatedValue ->
+                onAction(InboxUiAction.UpdateEdit(target.proposalId, target.field.key, updatedValue))
+                editorTarget = null
+            },
+            onDismiss = { editorTarget = null }
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
+            .semantics { isTraversalGroup = true }
     ) {
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { onAction(InboxUiAction.BackToList) }) { Text("← 列表") }
-            Spacer(Modifier.weight(1f))
-            Text("原文与候选对照", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.widthIn(min = 64.dp))
-        }
-        message?.let {
-            Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(4.dp))
-        }
+        XPeachTopBar(
+            title = stringResource(R.string.cis_inbox_detail_title),
+            subtitle = stringResource(R.string.cis_inbox_detail_subtitle),
+            navigationIcon = {
+                InboxBackIconButton(
+                    contentDescription = stringResource(R.string.cis_inbox_nav_back_to_list),
+                    onClick = { onAction(InboxUiAction.BackToList) },
+                    testTag = "inbox_detail_back_button"
+                )
+            }
+        )
+
         if (detail.loading) {
-            Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = SpacingTokens.PageHorizontal),
+                contentAlignment = Alignment.Center
+            ) {
+                CampusStateView(
+                    state = CampusViewState.Loading(
+                        title = stringResource(R.string.cis_inbox_state_detail_loading_title),
+                        description = stringResource(R.string.cis_inbox_state_detail_loading_desc),
+                        progress = MotionTokens.ReducedMotionStaticLoadingProgress
+                    )
+                )
+            }
             return@Column
         }
 
-        detail.openOriginal?.let {
-            InboxOriginalDialog(it, canReadOriginal) { onAction(InboxUiAction.CloseOriginal) }
-        }
-        // 原件与抽取结果对照
-        Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-            Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                Text(
-                    "抽取文本",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = SpacingTokens.PageHorizontal)
+                .testTag("inbox_detail_scroll"),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
+        ) {
+            message?.takeIf { it.isNotBlank() }?.let { bannerMessage ->
+                InboxMessageBanner(
+                    message = bannerMessage,
+                    onDismiss = { onAction(InboxUiAction.ClearMessage) }
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    detail.extractedText.ifBlank { "（无抽取文本）" },
-                    style = MaterialTheme.typography.bodySmall
-                )
-                detail.originals.forEach { original ->
-                    TextButton(onClick = { onAction(InboxUiAction.OpenOriginal(original.blobId)) }) {
-                        Text("查看" + original.label)
-                    }
-                }
-                val issues = detail.parseIssueKinds.mapNotNull { kind ->
-                    when (kind) {
-                        "MISSING_REFERENCE_DATE" -> "缺少原消息日期，请补充后重解析"
-                        "MISSING_DATE", "DATE_UNRESOLVED" -> "事项日期待核对"
-                        "UPDATE_TARGET_UNRESOLVED" -> "无法确定原事项，请核对通知编号和原定时间"
-                        "UPDATE_ALREADY_CURRENT" -> "已有事项的时间与地点已一致"
-                        "COURSE_NOT_MATCHED" -> "课程指代待核对"
-                        "TIME_NOT_FOUND" -> "事项钟点待核对"
-                        else -> null
-                    }
-                }.distinct()
-                if (issues.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        issues.joinToString("、"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
             }
-        }
-        Spacer(Modifier.height(10.dp))
 
-        // 参考日期修正（缺少日期依据时要求补充——C09）
-        Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-            Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                Text("原消息日期（「明天」等相对日期的依据）", style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = detail.referenceDateEdit,
-                        onValueChange = { onAction(InboxUiAction.UpdateReferenceDateEdit(it)) },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text("yyyy-MM-dd") },
-                        singleLine = true
-                    )
-                    Spacer(Modifier.widthIn(min = 8.dp))
-                    OutlinedButton(
-                        onClick = { onAction(InboxUiAction.ReparseWithReferenceDate) },
-                        enabled = !detail.reparseInFlight && detail.proposals.none { it.applying }
-                    ) {
-                        Text(if (detail.reparseInFlight) "解析中…" else "重解析")
+            InboxSourceHighlightCard(
+                detail = detail,
+                segments = segments,
+                focusedProposalId = activeFocusedProposalId,
+                selectedSegmentNumber = activeSelectedSegmentNumber,
+                onSelectFocusedProposal = { proposalId ->
+                    focusedProposalId = proposalId
+                    selectedSegmentNumber = null
+                },
+                onSelectSegment = { segNum ->
+                    if (focusedProposalId != activeFocusedProposalId) {
+                        focusedProposalId = activeFocusedProposalId
                     }
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-
-        // 候选列表：预览 diff → 逐字段修正 → 确认/忽略
-        if (detail.proposals.isEmpty()) {
-            Text(
-                "没有可执行候选。可以修正参考日期后重解析，或忽略本条通知。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                    selectedSegmentNumber = segNum
+                },
+                onOpenOriginal = { blobId -> onAction(InboxUiAction.OpenOriginal(blobId)) }
             )
-        }
-        detail.proposals.forEach { proposal ->
-            ProposalCard(proposal, detail.reparseInFlight, onAction)
-            Spacer(Modifier.height(10.dp))
-        }
 
-        OutlinedButton(
-            onClick = { onAction(InboxUiAction.IgnoreItem) },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("忽略整条通知") }
-        Spacer(Modifier.height(80.dp))
-    }
-}
+            InboxReferenceDateCard(
+                detail = detail,
+                onAction = onAction
+            )
 
-@Composable
-private fun ProposalCard(
-    proposal: InboxProposalUiModel,
-    reparseInFlight: Boolean,
-    onAction: (InboxUiAction) -> Unit
-) {
-    Card(shape = RoundedCornerShape(12.dp)) {
-        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(proposal.kindLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.weight(1f))
-                when (proposal.statusName) {
-                    "APPLIED" -> Text("已应用", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    "IGNORED" -> Text("已忽略", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(proposal.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            XPeachSectionHeader(
+                title = stringResource(R.string.cis_inbox_proposals_section_title),
+                modifier = Modifier.padding(top = SpacingTokens.Xs)
+            )
 
-            if (proposal.pending) {
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(8.dp))
-                // 预览 diff：before → after
-                proposal.fields.forEach { field ->
-                    PreviewFieldRow(
-                        field = field,
-                        editValue = proposal.editValues[field.key],
-                        enabled = !proposal.applying,
-                        onEdit = { value -> onAction(InboxUiAction.UpdateEdit(proposal.proposalId, field.key, value)) }
-                    )
-                    Spacer(Modifier.height(6.dp))
-                }
-                proposal.warnings.forEach { warning ->
-                    Text("⚠ " + warning, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-                    Spacer(Modifier.height(2.dp))
-                }
-                proposal.blockingIssues.forEach { issue ->
-                    Text("✕ " + issue, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.height(2.dp))
-                }
-                proposal.applyError?.let {
-                    Text("✕ " + it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.height(2.dp))
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { onAction(InboxUiAction.ConfirmProposal(proposal.proposalId, proposal.confirmation)) },
-                        enabled = proposal.applicable && !proposal.applying && !proposal.previewUpdating && !reparseInFlight,
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text(when {
-                            proposal.applying -> "应用中…"
-                            proposal.previewUpdating -> "更新预览中…"
-                            else -> "确认应用"
-                        })
-                    }
-                    OutlinedButton(
-                        onClick = { onAction(InboxUiAction.IgnoreProposal(proposal.proposalId)) },
-                        enabled = !proposal.applying,
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("忽略")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreviewFieldRow(
-    field: ApplyPreviewField,
-    editValue: String?,
-    enabled: Boolean,
-    onEdit: (String) -> Unit
-) {
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(field.label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.widthIn(min = 56.dp))
-            val confidenceMark = when (field.confidence) {
-                Confidence.HIGH -> ""
-                Confidence.MEDIUM -> "（较可信）"
-                Confidence.LOW -> "（需核对）"
-                null -> ""
-            }
-            if (field.changed) {
-                Text(
-                    (field.before ?: "（无）") + " → " + (field.after ?: "（无）") + confidenceMark,
-                    style = MaterialTheme.typography.bodySmall
+            if (detail.proposals.isEmpty()) {
+                CampusStateView(
+                    state = CampusViewState.Empty(
+                        title = stringResource(R.string.cis_inbox_proposals_empty_title),
+                        description = stringResource(R.string.cis_inbox_proposals_empty_desc)
+                    ),
+                    compact = true,
+                    modifier = Modifier.testTag("inbox_proposals_empty_view")
                 )
             } else {
-                Text((field.after ?: field.before ?: "（无）") + confidenceMark, style = MaterialTheme.typography.bodySmall)
+                detail.proposals.forEach { proposal ->
+                    InboxProposalCard(
+                        proposal = proposal,
+                        segments = segments,
+                        reparseInFlight = detail.reparseInFlight,
+                        referenceDateMissingBlocking = referenceDateMissingBlocking,
+                        onFocusProposalSpans = {
+                            val nextFocusedId = if (activeFocusedProposalId == proposal.proposalId) null else proposal.proposalId
+                            focusedProposalId = nextFocusedId
+                            selectedSegmentNumber = if (nextFocusedId == null) {
+                                null
+                            } else {
+                                buildInboxHighlightSegments(
+                                    extractedText = detail.extractedText,
+                                    proposals = detail.proposals,
+                                    focusedProposalId = nextFocusedId
+                                ).firstOrNull()?.number
+                            }
+                        },
+                        onSelectSegment = { segNum ->
+                            if (focusedProposalId != activeFocusedProposalId) {
+                                focusedProposalId = activeFocusedProposalId
+                            }
+                            selectedSegmentNumber = segNum
+                        },
+                        onOpenFieldEditor = { field, linkedSegments ->
+                            val resolvedSegments = if (linkedSegments.isNotEmpty()) {
+                                linkedSegments
+                            } else {
+                                val proposalAllSegments = allSegments.filter { it.linkForProposal(proposal.proposalId) != null }
+                                resolveLinkedSegmentsForField(
+                                    field = field,
+                                    proposalId = proposal.proposalId,
+                                    proposalSegments = proposalAllSegments
+                                )
+                            }
+                            editorTarget = InboxFieldEditorTarget(
+                                proposalId = proposal.proposalId,
+                                field = field,
+                                initialEditValue = proposal.editValues[field.key].orEmpty(),
+                                relatedSegments = resolvedSegments,
+                                fallbackSourceExcerpt = detail.extractedText
+                            )
+                        },
+                        onAction = onAction
+                    )
+                }
+            }
+
+            CampusOutlinedButton(
+                label = stringResource(R.string.cis_inbox_item_ignore_all),
+                leadingIcon = Icons.Rounded.DeleteOutline,
+                onClick = { onAction(InboxUiAction.IgnoreItem) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("inbox_ignore_item_button")
+            )
+
+            Spacer(modifier = Modifier.height(SpacingTokens.SectionLg))
+        }
+    }
+}
+
+@Composable
+private fun InboxMessageBanner(
+    message: String,
+    onDismiss: () -> Unit
+) {
+    XPeachWell(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("inbox_message_banner")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Info,
+                contentDescription = null,
+                tint = XPeachTheme.readablePrimary,
+                modifier = Modifier.size(SizeTokens.IconMd)
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .defaultMinSize(
+                        minWidth = TouchTargetTokens.MinInteractive,
+                        minHeight = TouchTargetTokens.MinInteractive
+                    )
+                    .testTag("inbox_message_dismiss_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.cis_inbox_action_dismiss_message),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(SizeTokens.IconMd)
+                )
             }
         }
-        if (field.editable) {
-            Spacer(Modifier.height(2.dp))
-            OutlinedTextField(
-                value = editValue ?: "",
-                onValueChange = onEdit,
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = {
-                    Text(if (field.key == "period") "例如 7-8，或填写「原节次」" else "留空保持预览值")
-                },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodySmall
+    }
+}
+
+@Composable
+private fun InboxBackIconButton(
+    contentDescription: String,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val isDark = XPeachTheme.isDark
+    val isLiquid = XPeachTheme.isLiquidGlass
+    val shape = if (isLiquid) CircleShape else RoundedCornerShape(RadiusTokens.IconButton)
+    val bgColor = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface
+
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .defaultMinSize(
+                minWidth = TouchTargetTokens.MinInteractive,
+                minHeight = TouchTargetTokens.MinInteractive
+            )
+            .testTag(testTag)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(TouchTargetTokens.TopBarIconButtonSize)
+                .clip(shape)
+                .background(bgColor)
+                .border(BorderTokens.Hairline, MaterialTheme.colorScheme.outlineVariant, shape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(TouchTargetTokens.IconRegular)
             )
         }
     }
