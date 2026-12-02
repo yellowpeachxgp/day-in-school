@@ -1,8 +1,8 @@
 # 阶段 N 最终晨间交付报告（MORNING_REPORT_N）
 
-> **报告日期**：2026-12-02（Asia/Shanghai）  
-> **最终状态**：**阶段 S R4 双人终验全部通过（自动签收）+ 阶段 N 全量交付与 R2 双人独立终验 100% 一致「全部通过」**；因生产 Cloud 仍停留于 `ee8687d`，依 `NEON_TAKEOVER.md` §5、D12 与 `AUTO-051` **暂停推送 `v0.21.0` 标签与创建 GitHub Release**，停在「待用户签收并决定先部署 Cloud 生产机后放行 `v0.21.0`」状态。  
-> **合规声明**：全程 **零 Cloud 生产部署**（D12）、**零 `v*` 标签推送 / 零 GitHub Release 创建**、**零 GitHub issue 公开回复/关闭/加标签写操作**（D13，36 条均以草稿存放在 [issue-replies.md](issue-replies.md)）、**零真实 `<devbox>` 地址/账号/物理路径/密码/Token/Key 入库**（D16）。
+> **报告日期**：2026-12-03（Asia/Shanghai）  
+> **最终状态**：**阶段 S R4 + 阶段 N R2 双人终验全部通过，生产 Cloud 已升级至 `cdd1b50a`，Android `v0.21.0`（`versionCode 2100`）已正式签名发布并核验 11 项资产与证书一致，Cloud 测试/运维文档收尾已合入；正式停在待用户签收状态**。  
+> **合规声明**：全程严守 [v0.21.0-HANDOFF.md](release/v0.21.0-HANDOFF.md) 交接红线与 D13（**零 GitHub issue 公开回复/关闭/加标签写操作**，36 条均以草稿存放在 [issue-replies.md](issue-replies.md)）、**交接后未再改动生产 Cloud**（生产 Cloud 由 Opus 在用户授权下升级至 `cdd1b50a`，neon 仅执行公网只读复核）、**未推送 `v0.21.0` 以外任何 `v*` 标签**、**零 D16 真实 `<devbox>` 或生产机地址/账号/物理路径/密码/Token/Key 入库**（生产目录均采用 `<prod-backup-dir>` / `<prod-release-dir>` / `<prod-deploy-root>` / `<prod-deploy-tarball>` 脱敏占位符）。
 
 ---
 
@@ -18,32 +18,36 @@
    - 严格按 `MASTER_PLAN.md §15` 与 `AUTO-052` 分四波次推进：完成 Wave 0 设计系统底座 `N-01`、`N-13a`（静态检查脚本）、`N-13b`（五款桌面小组件）、两批 17 模块测试构建对齐、`v0.20.23` Room 10→15 专项迁移测试、JVM 性能基准与 3 项状态层修订 `UCR-001/002/003`；完成 Wave 1 + Wave 2 全部 **17 张业务界面卡**（其中 `N-02a` 按目录拆分为 `N-02a1` / `N-02a2` 落地，合共 18 个业务 UI PR）及 **3 项 CI/测试稳定性根治**（`#265`、`#271`、`#273`）；完成 Wave 3 **`N-13c`**（全站无障碍深度收口、`ui-token-check --all-ui` 接入 Android CI 与 `file-line-gate/baseline.txt` 清零至 5 条阶段 S 非 UI 条目，[#275](https://github.com/yellowpeachxgp/day-in-school/pull/275)）；
    - 阶段 N 第一轮双人终验（`cc144a85` / `cdd1b50a`，[#276](https://github.com/yellowpeachxgp/day-in-school/pull/276)）在所有业务、界面、性能、CI 全绿前提下，按零容错原则诚实拦截唯一阻断 `R0-6`（阶段 N 新增 204 张 Roborazzi PNG 的 `IDAT` 像素区碰撞未登记，0 源码命中 / 0 秘密泄漏）；经 [#277](https://github.com/yellowpeachxgp/day-in-school/pull/277)（合并 SHA `cc2b0ffb`）编程校验 CRC-32 补录 358 条 `image-data` 历史证据后彻底闭环；
    - **阶段 N 第二轮双人独立终验**（冻结对 Android `cc2b0ffb` / Cloud `cdd1b50a`，[#278](https://github.com/yellowpeachxgp/day-in-school/pull/278)，合并 SHA `0a04443e`）由两位独立验收人 **100% 一致判定「全部通过」**（自动 `MOCK_TESTED` 级别下 R0 7/7、C01–C28 28/28、I43 §5 28/28、阶段 N 界面与性能专项 6/6 全量通过，零失败、零错误、零跳过、零缓存放水、零跨提交复用、零重试）。
-3. **`v0.21.0` 发版闸门暂停声明（`AUTO-051`）**：
-   - 于 `2026-12-02T10:00:33Z`（UTC）对生产 Cloud 执行最终公开只读复核（零写入、零部署），确认生产 Cloud 仍停留在 **`ee8687d`**（`/readyz` 仅含 SQL 迁移 `0001..0004`、`/api/v1/boards` 返回 `404`、`openapi_ops = 97`、`has_logout_precond = false`）；
-   - 按 `NEON_TAKEOVER.md` §5（「做不到时，暂停发版，请用户决定是否先部署 Cloud」）、D12（严禁代理部署生产 Cloud）与 `AUTO-051`（严格保留 W0-11 显式全局解绑 fail-closed），**暂停推送 `v0.21.0` 标签与创建 GitHub Release**，已备齐全部发版候选材料，待用户签收并部署新版 Cloud（`cdd1b50a`）后一键放行。
+3. **`v0.21.0` 发版闸门解封、正式签名发布与 Cloud 收尾维护完成**：
+   - **前期暂停脉络（`AUTO-051`）**：于 `2026-12-02T10:00:33Z`（UTC）对生产 Cloud 执行公开只读复核时，生产 Cloud 仍停留在 **`ee8687d`**（`/readyz` 仅含 SQL 迁移 `0001..0004`、`/api/v1/boards` 返回 `404`、`openapi_ops = 97`、`has_logout_precond = false`）；按 `NEON_TAKEOVER.md` §5、D12 与 `AUTO-051`（严格保留 W0-11 显式全局解绑 fail-closed），当时暂停打标并备齐全部发版候选材料（随 PR [#279](https://github.com/yellowpeachxgp/day-in-school/pull/279) `4a48f040` 合入归档），交用户部署新版 Cloud 后放行；
+   - **2026-12-03 生产 Cloud 升级与正式发版完成**：在用户授权下，Opus 于 `2026-12-03 04:57（+08）` 将生产 Cloud 从 `ee8687d` 升级至 `cloud-in-school` `main` `cdd1b50a03d19cd93a4ee88cdab3d82eb996d138`（见 [v0.21.0-HANDOFF.md](release/v0.21.0-HANDOFF.md)）；neon 于 `2026-12-02T21:08:03Z`（UTC）完成公网只读复核，确认 `/readyz` 返回 200 `READY_OK`（`0001_initial_campus_cloud`–`0011_plugin_security_foundation` 共 11 项迁移齐备、`redis_buffer.connected=true`）、`/api/v1/boards` 返回 501 `FEATURE_NOT_ENABLED`、`/api/v1/openapi.json` 显示 `registered_operations=182`（194 操作含 reserved 路由）；
+   - 前置放行条件满足后，按交接步骤合入 Android 发版 PR [#280](https://github.com/yellowpeachxgp/day-in-school/pull/280)（Head `519e54ff` → D8 合并 SHA **`50e8e8ff`**），在 `50e8e8ff` 上创建附注标签 `v0.21.0`（Tag SHA **`36e69ff7`**），首跑 [Run 46975221214](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46975221214) 因 Robolectric Maven Central 瞬态网络 `IOException` 失败后严守红线未删 tag 重打，改用 `workflow_dispatch`（`tag_name=v0.21.0`）触发 [Run 46975933281](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46975933281)（5m48s）正式签名发布 [日在校园 v0.21.0（Android 12–16）](https://github.com/yellowpeachxgp/day-in-school/releases/tag/v0.21.0)，11/11 项资产齐全、双 APK SHA-256 与签名证书（`5fbc46c4...`）相对 `v0.20.23` 逐字节一致；随后完成 Cloud 仓两项零运行代码变更的收尾维护 PR（[Cloud #59](https://github.com/yellowpeachxgp/cloud-in-school/pull/59) `62f9663a` 与 [Cloud #58](https://github.com/yellowpeachxgp/cloud-in-school/pull/58) `1a6524b3`，合入后 `main` CI [Run 46975284852](https://github.com/yellowpeachxgp/cloud-in-school/actions/runs/46975284852) 全绿），全程未再触碰生产 Cloud，正式停在待用户签收状态。
 
 ### 1.2 最终冻结基线对照
 
 | 节点 | Android (`day-in-school`) | Cloud (`cloud-in-school`) | 双仓 `contracts/` 树与清单 |
 |---|---|---|---|
-| 上一正式版基线 | `v0.20.23`（`0ca750f3`，`versionCode 2023`，Room v10） | 生产机当前停留 `ee8687d`（SQL `0001..0004`、`openapi_ops = 97`） | 旧版未同步阶段 S 契约 |
+| 上一正式版基线 | `v0.20.23`（`0ca750f3`，`versionCode 2023`，Room v10） | 升级前生产机停留 `ee8687d`（SQL `0001..0004`、`openapi_ops = 97`） | 旧版未同步阶段 S 契约 |
 | 阶段 S R4 双人终验冻结对（PR `#249`） | `d1bcbf6c410c248017b5cddd64c76ab35518e7e1`（`HEAD^{tree}` `ff2d254fb011fb79bdba083f1c7d5a7121431ec4`） | `cdd1b50a03d19cd93a4ee88cdab3d82eb996d138`（`HEAD^{tree}` `fb71ed2d69aa0e07fd7f0f0ae9d4d67690e3ceaf`） | `c19622a6e25523941948ec102620dc3b1598300c`（91 文件一致） |
 | **阶段 N R2 双人终验冻结产品对（PR `#278`）** | **`cc2b0ffb566f96bc71814529648a4b112a021150`**（`HEAD^{tree}` `75f85f2a20eeeb729f1dc2c4d67f1060a00907b0`，领先 `v0.20.23` 共 **2,128** 提交） | **`cdd1b50a03d19cd93a4ee88cdab3d82eb996d138`**（`HEAD^{tree}` `fb71ed2d69aa0e07fd7f0f0ae9d4d67690e3ceaf`） | `c19622a6e25523941948ec102620dc3b1598300c`（91/91 逐字节一致，带前缀 SHA-256 `1124c9db...` / 去前缀 `8894de9a...`；182 active + 0 planned + 12 reserved） |
-| 报告基线 `origin/main`（含 PR `#278` 文档） | `0a04443e384a256d7eba8fd860d39f3f5f811816`（`HEAD^{tree}` `29484fb98466cb099c49b071e675836aca8a3110`，领先 `v0.20.23` 共 2,131 提交） | `cdd1b50a03d19cd93a4ee88cdab3d82eb996d138` | 同上（91/91 零漂移） |
+| 初版报告基线（含 PR `#278` / `#279`） | `0a04443e384a256d7eba8fd860d39f3f5f811816`（`#278`；随后 `#279` 合并至 `4a48f04063179943740f84b1528a84ea245a22b5`） | `cdd1b50a03d19cd93a4ee88cdab3d82eb996d138` | 同上（91/91 零漂移） |
+| **`v0.21.0` 正式发布与收尾基线（2026-12-03）** | **`50e8e8ff1f93162fe9516790bb85b43fc20d0b3e`**（PR `#280`，`HEAD^{tree}` `87221a6856eee733bf10879b0a1f50514eeace8c`，领先 `v0.20.23` 共 **2,137** 提交；附注标签 `v0.21.0` Tag SHA `36e69ff7d481fe6777a44c8f38318b5bcc23a3d7`，`versionCode 2100`） | 生产机运行 **`cdd1b50a03d19cd93a4ee88cdab3d82eb996d138`**（SQL `0001`–`0011`、194 ops，交接后未再变动）；仓库 `main` 为 **`1a6524b306779311e1c4e6d03a8e9965bf8c151c`**（含纯测试 `#59` + 纯运维文档 `#58`，零运行代码/契约改动） | 同上（`c19622a6e25523941948ec102620dc3b1598300c`，91/91 零漂移） |
 
 ---
 
 ## 2. 全量进度台账（阶段 S 收尾 + 阶段 N Wave 0/1/2/3 + CI 根治 + 验收）
 
-自 2026-12-01 交接 neon 起，全部交付严格采用 D8 双父 merge commit 合入 `main`（无 squash、无 rebase、无 force push），共合入 **Cloud 1 个 PR（`#57`）+ Android 44 个 PR（`#235`–`#278`，无一遗漏）**：
+自 2026-12-01 交接 neon 起，全部交付严格采用 D8 双父 merge commit 合入 `main`（无 squash、无 rebase、无 force push），共合入 **Cloud 3 个 PR（`#57`–`#59`，无一遗漏）+ Android 46 个 PR（`#235`–`#280`，无一遗漏）**（不含本发版归档收口 PR `docs/cis-v0210-release-record`）：
 
 ### 2.1 Cloud 仓（`yellowpeachxgp/cloud-in-school`）
 
 | 阶段 | PR | 卡号/主题 | 分支 | 结果 SHA | 合并 SHA | 关键交付与验证要点 |
 |---|---|---|---|---|---|---|
 | 阶段 S 收尾 | [Cloud #57](https://github.com/yellowpeachxgp/cloud-in-school/pull/57) | W4-07 游标规范编码 | `fix/cis-w4-07-cursor-canonical` | `9028bbbf` | `cdd1b50a` | `packages/availability/src/index.mjs` 拒绝非规范 base64url 游标并补齐填充位确定性单测；不改 `contracts/`；Cloud 严格全量 449/449 + PG 8/8 + 托管 Attempt 1 全绿 |
+| 发版后收尾维护 | [Cloud #59](https://github.com/yellowpeachxgp/cloud-in-school/pull/59) | `future-plan-flow` 时钟冻结 | `test/cis-future-plan-flow-clock-fix` | `3c016ed6` | `62f9663a` | 纯测试修复 `tests/future-plan-flow.test.mjs`（`+12/-8`，冻结模拟时钟避免随真实日期超过 7 天过期，零弱化业务断言、零改动生产代码与契约）；`<devbox>` `CIS_REQUIRE_POSTGRES_MIGRATIONS=1` `cloud` 449/449 + PG 0004–0011 8/8 + `contract:check` 10/10 全绿、`secrets` 0 命中、独立审阅 APPROVE、托管 CI 全绿；未触碰生产 Cloud |
+| 发版后收尾维护 | [Cloud #58](https://github.com/yellowpeachxgp/cloud-in-school/pull/58) | `OPERATIONS.md` 0011 补齐 | `docs/cis-operations-0011-update` | `cbf1bc56` | `1a6524b3` | 补齐 `docs/OPERATIONS.md` 的 0001–0011（22 文件）迁移清单、`/readyz` 核验、`RELEASE_COMMIT`、四服务说明与脱敏升级/回滚红线；`secrets` 0 命中、独立审阅 APPROVE，于 `#59` 合入后以 `--merge` 合入；合后 `main`（`1a6524b3`）托管 CI（[Run 46975284852](https://github.com/yellowpeachxgp/cloud-in-school/actions/runs/46975284852)，1m0s）全绿；生产 Cloud 保持运行 `cdd1b50a` 未再变动 |
 
-### 2.2 Android 仓（`yellowpeachxgp/day-in-school`，PR `#235`–`#278` 全账本）
+### 2.2 Android 仓（`yellowpeachxgp/day-in-school`，PR `#235`–`#280` 全账本）
 
 #### A. 阶段 S 交接、阻断根治与 R3/R4 双人终验（6 PR）
 
@@ -114,6 +118,13 @@
 | 43 | [#277](https://github.com/yellowpeachxgp/day-in-school/pull/277) | `R0-6` PNG 证据补录 | `chore/cis-secret-scan-stage-n-png-evidence` | `a6e09e37` | `cc2b0ffb` | D9 双审；纯证据文件变更（零代码/测试改动），CRC-32 校验补录 204 张 PNG（243 blob）共 358 条 `image-data` 事件（531→889 条），使 `R0-6` 净新增待分类严格归零 |
 | 44 | [#278](https://github.com/yellowpeachxgp/day-in-school/pull/278) | **阶段 N R2 双人终验** | `docs/cis-stage-n-r2-final-acceptance` | `d4085c95` | `0a04443e` | `cc2b0ffb-cdd1b50a` Primary + Secondary **100% 一致「全部通过」**（R0 7/7、C01–C28 28/28、I43 28/28、界面与性能专项 6/6 全过） |
 
+#### F. 晨间交付归档与 `v0.21.0` 正式发版（2 PR）
+
+| 序 | PR | 卡号/主题 | 分支 | 结果 SHA | 合并 SHA | 关键交付与验证要点 |
+|---:|---|---|---|---|---|---|
+| 45 | [#279](https://github.com/yellowpeachxgp/day-in-school/pull/279) | 阶段 N 晨间报告与发版草稿 | `docs/cis-morning-report-n` | `171810fa` | `4a48f040` | 合入初版 `MORNING_REPORT_N.md`、终态 `TASKBOARD.md` 与 `v0.21.0-release-notes-draft.md`，过 `<devbox>` `secrets`（0 findings）后以 D8 `--merge` 合入 |
+| 46 | [#280](https://github.com/yellowpeachxgp/day-in-school/pull/280) | **`v0.21.0` 正式发版** | `release/v0.21.0` | `519e54ff` | `50e8e8ff` | 升级 `version.properties` 至 `0.21.0` / `versionCode 2100`、更新 `RELEASE_NOTES.md` 顶部发版说明、归档并脱敏 `task-notes/campus/release/v0.21.0-HANDOFF.md`（修复 Devin Review 提示的物理路径暴露）；通过 `<devbox>` `android-full`（255s）与 `secrets`（0 findings）、托管 CI 4/4 全绿（[Run 46972906798](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46972906798)）及独立审阅 APPROVE 后以 `--merge` 合入；合后 `main` push CI（[Run 46975092507](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46975092507)）全绿；在 `50e8e8ff` 上创建附注标签 `v0.21.0`（Tag SHA `36e69ff7`）并经 `workflow_dispatch` [Run 46975933281](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46975933281)（5m48s）正式签名发布，11/11 资产与签名证书逐字节一致 |
+
 ---
 
 ## 3. 两次双人终验结论、实测指标与报告路径
@@ -175,7 +186,7 @@
 
 | 编号 | 日期 | 核心结论 | 依据与当前状态 |
 |---|---|---|---|
-| **`AUTO-051`** | 2026-12-02 | 生产 Cloud 仍停留在 `ee8687d`：① 通过 `UCR-003`（PR `#246`）为 W4 社区三端、W5 内容包目录与 W4-12 E2EE 同步实现旧版 `404 Route not found:` / `501` 优雅降级及启用前只读探活（零误写 `consents`）；② **严格保留 W0-11 显式全局解绑 fail-closed（`AUTO-047`）**，不对旧版 Cloud 弱化校验；③ 在阶段 N 双人终验全部通过后**暂停打 `v0.21.0` 标签**，交用户先部署新版 Cloud（`cdd1b50a`，含 SQL `0005`–`0011`）或明确确认后再放行正式发版。 | `NEON_TAKEOVER.md` §5、D12、`AUTO-047`、生产只读核查实据（2026-12-02T01:08:18Z & 10:00:33Z）；**生效中，待用户复核** |
+| **`AUTO-051`** | 2026-12-02 | 生产 Cloud 仍停留在 `ee8687d`：① 通过 `UCR-003`（PR `#246`）为 W4 社区三端、W5 内容包目录与 W4-12 E2EE 同步实现旧版 `404 Route not found:` / `501` 优雅降级及启用前只读探活（零误写 `consents`）；② **严格保留 W0-11 显式全局解绑 fail-closed（`AUTO-047`）**，不对旧版 Cloud 弱化校验；③ 在阶段 N 双人终验全部通过后**暂停打 `v0.21.0` 标签**，交用户先部署新版 Cloud（`cdd1b50a`，含 SQL `0005`–`0011`）或明确确认后再放行正式发版。 | `NEON_TAKEOVER.md` §5、D12、`AUTO-047`、生产只读核查实据（2026-12-02T01:08:18Z & 10:00:33Z）；**已于 2026-12-03 随生产 Cloud 升级至 `cdd1b50a` 放行 `v0.21.0` 正式发版，原决策仍待用户复核** |
 | **`AUTO-052`** | 2026-12-02 | 阶段 N 按「目录/文件级零重叠」切分为四波次（Wave 0–3），将 `N-02`/`N-04`/`N-13` 拆为细粒度零冲突子卡并分两批对齐 17 个 `feature/*` 测试构建依赖；`feature/settings` 8 卡并行各自独占 `strings_settings_*.xml` 与 `*RoborazziTest.kt`；Wave 1/2 禁改 `baseline.txt`（由 Wave 3 `N-13c` 独占清零）；增补 `UCR-001/002/003` 均走 D9 双审；严守 D4 待阶段 S R4 签收后合入 `main`。 | `MASTER_PLAN.md` §12/§15、`tools/ui-token-check` 全仓盘点、`AUTO-011/023/035`；**已全部执行完毕，待用户复核** |
 | **`AUTO-053`** | 2026-12-02 | `<devbox-user>` 暂未加入 `kvm` 组且无模拟器镜像，暂无法跑真机/模拟器 Macrobenchmark；阶段 N 改以独立 `StageNPerformanceBenchmarkTest`（PR `#244`）在 `<devbox>` 实测前后 10 项指标并强制标明 `ENV=devbox-robolectric-jvm (no-kvm-emulator; Macrobenchmark pending kvm group)`，真机/模拟器 Macrobenchmark 诚实单列 `DEVICE_TESTED 待用户`。 | `MASTER_PLAN.md` §14.3/§15/§16、`AGENTS.md` §6、D5/D16；**生效并已完成 R2 双人复跑，待用户复核** |
 
@@ -205,28 +216,37 @@
 
 ---
 
-## 6. `v0.21.0` 发版闸门、未解决问题与风险
+## 6. `v0.21.0` 正式发版完成与资产/证书核验账本、未解决问题与风险
 
-### 6.1 生产 Cloud `ee8687d` 兼容性阻断（`AUTO-051` 暂停打标）
+### 6.1 生产 Cloud 升级至 `cdd1b50a` 就绪复核与 Cloud 收尾维护（`AUTO-051` 阻断解除）
 
-- **最新只读复核实证（`2026-12-02T10:00:33Z` UTC，另前期 `2026-12-02T01:08:18Z` 复核一致）**：
-  - 生产 Cloud 当前仍停留在 **`ee8687d`**；
-  - `/readyz` 显示已应用 SQL 迁移仅为 `0001..0004`（缺阶段 S 新增迁移 `0005`–`0011`）；
-  - `/api/v1/boards` 返回 HTTP `404`（而非阶段 S 保留端点的 `501 FEATURE_NOT_ENABLED`）；
-  - `openapi_ops = 97`（新版为 182 active + 12 reserved），`has_logout_precond = false`。
-- **客户端兼容性边界**：
-  - `UCR-003` 已使新 Android 在连接旧版生产 Cloud 时，对组队找时间、宿舍协作、设施雷达、内容包目录和 E2EE 同步做到零误写、零英文报错并自动优雅降级为纯中文「暂未启用 / 不可用」；
-  - 但 **W0-11 显式全局解绑严格维持 fail-closed（`AUTO-047`）**，不对缺少 `logout_all_precondition` 的旧版 Cloud 做降级跳过；且新版 Cloud 尚未部署时，全部多人协作、内容目录与 E2EE 同步新能力均无法在线可用；
-  - 按 `NEON_TAKEOVER.md` §5 与 `AUTO-051`，代理已暂停推送 `v0.21.0` 标签，**强烈建议用户先将 `cloud-in-school` `main`（`cdd1b50a`，含 SQL `0005`–`0011`，对线上 `v0.20.23` 向后兼容）部署至生产机，再放行 Android `v0.21.0` 正式发版**。
+- **前期暂停脉络（历史留证）**：`2026-12-02T01:08:18Z` 与 `2026-12-02T10:00:33Z`（UTC）公网只读核查确认生产 Cloud 当时仍停留在 `ee8687d`（`/readyz` 仅含迁移 `0001..0004`、`/api/v1/boards` 返回 `404`、`openapi_ops = 97`、`has_logout_precond = false`）；因 W0-11 显式全局解绑严格保持 fail-closed（`AUTO-047`），当时依 `NEON_TAKEOVER.md` §5 与 `AUTO-051` 暂停 `v0.21.0` 打标。
+- **生产 Cloud 升级完成（Opus 执行，交接后全程未再触碰生产 Cloud）**：
+  - 在用户授权下，Opus 于 `2026-12-03 04:57（+08）` 将生产 Cloud 从 `ee8687d` 升级至 `cloud-in-school` `main` **`cdd1b50a03d19cd93a4ee88cdab3d82eb996d138`**（详见 [v0.21.0-HANDOFF.md](release/v0.21.0-HANDOFF.md) §1；停机 68ms 排空持久化并留存成套冷备）。
+- **neon 公网只读复核实证（`2026-12-02T21:08:03Z` UTC，零写入）**：
+  - `GET /readyz`：HTTP `200` `READY_OK`，`migrations_applied` 已齐备 `0001_initial_campus_cloud`–`0011_plugin_security_foundation` 共 **11 项**，`redis_buffer.connected=true`；
+  - `GET /api/v1/boards`：HTTP `501` `FEATURE_NOT_ENABLED`（D2 预留端点生效）；
+  - `GET /api/v1/openapi.json`：`registered_operations=182`（共 194 操作含 reserved 路由）。
+- **脱敏回滚与目录边界（严守 D16，真实路径仅存于生产机不入库）**：
+  - 升级前成套备份目录：`<prod-backup-dir>`（含停机后状态数据快照、旧代码 `ee8687d` 与旧目录树、systemd 单元/环境配置及 `SHA256SUMS`）；
+  - 新版本目录：`<prod-release-dir>`；运行目录：`<prod-deploy-root>`（以 `<prod-deploy-root>/RELEASE_COMMIT` 为准，原 `.git` 已归档至 `<prod-backup-dir>`）；路径映射记录于生产机 `<prod-last-deploy-env>`；本次部署包：`<prod-deploy-tarball>`；
+  - 回滚红线：旧代码不能直接接管含新写入字段的新快照；回滚前先停 API 并备份对账，任何时候只能有一个 API 写者。
+- **Cloud 仓库收尾维护 PR（不触碰生产机，零运行代码/契约变动）**：
+  - [Cloud #59](https://github.com/yellowpeachxgp/cloud-in-school/pull/59)（`test/cis-future-plan-flow-clock-fix`，Head `3c016ed6` → Merge SHA `62f9663a68a07cf22812f1c896844a8f05e3eedf`）：纯测试修复 `tests/future-plan-flow.test.mjs`（`+12/-8`，冻结模拟时钟避免随真实日期超过 7 天过期，零弱化业务断言）；`<devbox>` `CIS_REQUIRE_POSTGRES_MIGRATIONS=1` `cloud` 449/449 + PG 0004–0011 8/8 + `contract:check` 10/10 全绿、`secrets` 0 命中、独立审阅 APPROVE、托管 CI 全绿后合入；
+  - [Cloud #58](https://github.com/yellowpeachxgp/cloud-in-school/pull/58)（`docs/cis-operations-0011-update`，Head `cbf1bc56` → Merge SHA `1a6524b306779311e1c4e6d03a8e9965bf8c151c`）：补齐 `docs/OPERATIONS.md` 的 0001–0011（22 文件）迁移清单、`/readyz` 核验、`RELEASE_COMMIT`、四服务说明与脱敏升级/回滚红线；`secrets` 0 命中、独立审阅 APPROVE，于 `#59` 合入后以 `--merge` 合入；
+  - 合入后 `cloud-in-school` `main`（`1a6524b3`）托管 CI（[Run 46975284852](https://github.com/yellowpeachxgp/cloud-in-school/actions/runs/46975284852)，1m0s）全绿通过；生产 Cloud 保持运行 `cdd1b50a` 未再变动。
 
-### 6.2 已备齐的 `v0.21.0` 发版候选材料
+### 6.2 `v0.21.0` 正式发版完成与资产/证书核验账本
 
-| 材料项 | 当前状态 | 路径 / 参数说明 |
+| 核验项 | 状态 | 实证参数与结果 |
 |---|---|---|
-| 面向用户的发版说明草稿 | **已校准归档就绪** | [task-notes/campus/release/v0.21.0-release-notes-draft.md](release/v0.21.0-release-notes-draft.md)（零内部卡号、与最终 `cc2b0ffb` UI 入口与能力边界 100% 对齐；放行发版 PR 时直接合入 `RELEASE_NOTES.md` 顶部） |
-| `version.properties` 升级参数 | **已确定，暂未改动** | 现行 `0.20.23 / 2023`；发版 PR 升级为 `VERSION_MAJOR=0`、`VERSION_MINOR=21`、`VERSION_PATCH=0`、`VERSION_BUILD=2100` |
-| 线上 `v0.20.23` 覆盖升级无损迁移证明 | **双人 R2 冷跑 10/10 全绿** | PR `#238` `V02023UpgradeToV15MigrationTest`（10/10）+ Room v4→v15 全 6 套件（43/43）、`core/database/schemas` 零漂移 |
-| 正式发版执行顺序 | **待用户拍板放行** | 部署 Cloud `cdd1b50a` → 合入 Android `v0.21.0` 发版 PR（改 `version.properties` + `RELEASE_NOTES.md`）→ 确认发版提交托管 CI 首轮绿 + `<devbox>` `android-full` & `secrets` 全绿 → 打 `v0.21.0` tag 触发 `android-release.yml` → 核验 4 份 Release 资产（`release.apk`/`debug.apk`/`SHA256SUMS.txt`/`APK_SIGNATURE.txt`）及签名证书 SHA-256 与历史正式版一致且无 `CN=Android Debug` |
+| 发版 PR 合入与双门禁 | **已合并全绿** | PR [#280](https://github.com/yellowpeachxgp/day-in-school/pull/280)（`release/v0.21.0`，Head `519e54ff75aa860790c781c6a114d61da36b2668` → D8 Merge SHA **`50e8e8ff1f93162fe9516790bb85b43fc20d0b3e`**）：升级 `version.properties` 至 `0.21.0` / `versionCode 2100`、更新 `RELEASE_NOTES.md` 顶部说明、归档并脱敏 `task-notes/campus/release/v0.21.0-HANDOFF.md`（修复 Devin Review 提示的物理路径暴露）；`<devbox>` `android-full`（255s）与 `secrets`（0 findings）全绿、托管 CI 4/4 全绿（[Run 46972906798](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46972906798)）、独立审阅 APPROVE 后以 `--merge` 合入；合后 `main` push CI（[Run 46975092507](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46975092507)）全绿；线上 `v0.20.23` 覆盖升级 `V02023UpgradeToV15MigrationTest` 10/10 + Room v4→v15 43/43 已于 R2 冷跑全绿 |
+| 附注标签与发版工作流 | **全部步骤成功** | 附注标签 `v0.21.0`（Tag 对象 SHA **`36e69ff7d481fe6777a44c8f38318b5bcc23a3d7`** → 指向合并提交 `50e8e8ff1f93162fe9516790bb85b43fc20d0b3e`）。首推触发 [Run 46975221214](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46975221214) 因 Robolectric 从 Maven Central 下载依赖发生瞬态 `HttpURLConnection` `IOException`（与 PR `#280` 首次 CI 同因）失败；严守交接红线**未删 tag 重打**，改用 `workflow_dispatch`（`tag_name=v0.21.0`）触发 **[Run 46975933281](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46975933281)**（耗时 5m48s），全部步骤成功完成 |
+| GitHub Release 发布状态 | **100% 通过** | 名称：`日在校园 v0.21.0（Android 12–16）`；URL：https://github.com/yellowpeachxgp/day-in-school/releases/tag/v0.21.0 （`isDraft=false`、`isPrerelease=false`、`publishedAt=2026-12-02T21:40:47Z`） |
+| Release 全部资产清单（11/11） | **11 项齐全** | `day-in-school-v0.21.0-release.apk`（`150,746,233` B）、`day-in-school-v0.21.0-debug.apk`（`173,896,588` B）、`SHA256SUMS.txt`、`APK_SIGNATURE.txt`、`VERSION.txt`、`SOURCE_COMMIT.txt`、`SOURCE_ARCHIVE_URL.txt`、`RELEASE_NOTES.txt`、`LICENSE`、`LICENSES.tar.gz`、`THIRD_PARTY_NOTICES.md` |
+| 实下载双 APK 摘要校验 | **两项全 `OK`** | 实下载执行 `shasum -a 256 -c SHA256SUMS.txt` 两项全 `OK`：<br>• `day-in-school-v0.21.0-release.apk`：`6af9d15c1f9d1f1fc4cc0d1264066b5bc92045053dc2f5b852c1004af43dc39a`<br>• `day-in-school-v0.21.0-debug.apk`：`41a2f9b54740e2d786193d92cd0f240d6077ad9b9be7abcffe8b24fac77256e9` |
+| 元数据文件核验 | **一致** | `VERSION.txt`：`VERSION_NAME=0.21.0` / `VERSION_CODE=2100`；`SOURCE_COMMIT.txt`：`50e8e8ff1f93162fe9516790bb85b43fc20d0b3e` |
+| 正式签名证书核验（`APK_SIGNATURE.txt`） | **与 `v0.20.23` 逐字节一致** | APK Signature Scheme v3 验证通过、1 signer、`CN=HAUT Campus Assistant, OU=Mobile, O=HAUT, L=Zhengzhou, ST=Henan, C=CN`（RSA 2048，无 `CN=Android Debug`），证书 SHA-256 为 **`5fbc46c4e19804ccb1b1fc795f29c91dd3fbbc590ed3509d3fb66cac4dcdd7e8`**，与 `v0.20.23` Release `APK_SIGNATURE.txt` **逐字节一致** |
 
 ### 6.3 `DEVICE_TESTED 待用户` 6 大类与未解决问题 / 历史遗留项
 
@@ -251,19 +271,19 @@
 
 ## 7. 用户待办清单（按优先级排列）
 
-1. **【P0】签收阶段 S R4 与阶段 N R2 双人终验结果**：
-   - 审阅并签收 [阶段 S R4 双人终验](acceptance/d1bcbf6c410c248017b5cddd64c76ab35518e7e1-cdd1b50a03d19cd93a4ee88cdab3d82eb996d138/ACCEPTANCE.md)（`d1bcbf6c-cdd1b50a`）与 [阶段 N R2 双人终验](acceptance/cc2b0ffb-cdd1b50a/ACCEPTANCE.md) / [复核报告](acceptance/cc2b0ffb-cdd1b50a/SECOND-REVIEW.md)（`cc2b0ffb-cdd1b50a`）。
-2. **【P0】部署新版 Cloud 至生产机，随后放行 Android `v0.21.0` 发版**：
-   - 将 `cloud-in-school` `main`（`cdd1b50a`，含 SQL 迁移 `0005`–`0011`、W4/W5/W6 端点与 W0-11 前置校验，对线上 `v0.20.23` 向后兼容）部署至生产机，验证 `/readyz` 已应用至 `0011`；
-   - 部署确认后放行 Android `v0.21.0`（`versionCode 2100`）发版 PR（合入 [v0.21.0-release-notes-draft.md](release/v0.21.0-release-notes-draft.md) 至 `RELEASE_NOTES.md` 并更新 `version.properties`）并推送 `v0.21.0` 标签，待 `android-release.yml` 完成正式签名构建后核验全部 Release 资产与签名证书 SHA-256。
-3. **【P1】审阅并批复 `task-notes/campus/issue-replies.md` 全部 36 条 OPEN issue 草稿（D13）**：
+> **已完成（2026-12-03）**：~~原 P0「部署新版 Cloud 至生产机，随后放行 Android `v0.21.0` 发版」~~——生产 Cloud 已由 Opus 在用户授权下升级至 `cdd1b50a` 并经 neon 公网只读复核确认，Android `v0.21.0`（`versionCode 2100`）已随 PR [#280](https://github.com/yellowpeachxgp/day-in-school/pull/280)（`50e8e8ff`）、附注标签 `v0.21.0`（`36e69ff7`）与 [Run 46975933281](https://github.com/yellowpeachxgp/day-in-school/actions/runs/46975933281) 正式签名发布并核验 11/11 资产与签名证书逐字节一致，Cloud 收尾维护 PR `#59`/`#58` 已合入且 `main` CI（Run `46975284852`）全绿。
+
+1. **【P0】签收阶段 S R4、阶段 N R2 双人终验与 `v0.21.0` 正式发版结果**：
+   - 审阅并签收 [阶段 S R4 双人终验](acceptance/d1bcbf6c410c248017b5cddd64c76ab35518e7e1-cdd1b50a03d19cd93a4ee88cdab3d82eb996d138/ACCEPTANCE.md)（`d1bcbf6c-cdd1b50a`）、[阶段 N R2 双人终验](acceptance/cc2b0ffb-cdd1b50a/ACCEPTANCE.md) / [复核报告](acceptance/cc2b0ffb-cdd1b50a/SECOND-REVIEW.md)（`cc2b0ffb-cdd1b50a`），以及生产 Cloud `cdd1b50a` 升级与 [日在校园 v0.21.0 GitHub Release](https://github.com/yellowpeachxgp/day-in-school/releases/tag/v0.21.0)（`50e8e8ff` / `36e69ff7`）发版核验结果。
+2. **【P1】审阅并批复 `task-notes/campus/issue-replies.md` 全部 36 条 OPEN issue 草稿（D13）**：
    - 含 `#12`/`#22`/`#24`/`#43` 等全部 36 条草稿；明确确认哪些 issue 立即回复、加标签或关闭，确认后再由主代理执行公开写操作。
-4. **【P1】复核 `task-notes/campus/DECISIONS.md` 中全部 `AUTO-*` 自主决策**：
+3. **【P1】复核 `task-notes/campus/DECISIONS.md` 中全部 `AUTO-*` 自主决策**：
    - 重点复核阶段 N 新增 `AUTO-051`、`AUTO-052`、`AUTO-053`，及阶段 S `AUTO-001`–`AUTO-050`、`PROC-001`。
-5. **【P2】`<devbox>` 运维与安全收尾**：
+4. **【P2】`<devbox>` 运维与安全收尾**：
    - 在 `<devbox>` 将 `<devbox-user>` 加入 `kvm` 组并安装 Android Emulator 与 system-images，解锁真机级 Macrobenchmark（`AUTO-053`）；
    - 按既定安全提醒更换 `<devbox>` root 密码并关闭 SSH 密码登录。
-6. **【P2】真机与真实学校账号验收**：
-   - 完成 §6.3 所列 `DEVICE_TESTED 待用户` 6 大类真机验证、线上 `v0.20.23` 实机覆盖安装、真实学校账号教务只读同步与三阶段预约实机联调，以及第二所学校接入与 `UNVERIFIED` 校园数据人工核验。
-7. **【P3 / 可选】清理 GitHub Web UI 编辑历史（D16 留痕提示）**：
+5. **【P2】真机与真实学校账号验收**：
+   - 完成 §6.3 所列 `DEVICE_TESTED 待用户` 6 大类真机验证、使用已发布的 `v0.21.0` 正式签名 APK 完成线上 `v0.20.23` 实机覆盖安装、真实学校账号教务只读同步与三阶段预约实机联调，以及第二所学校接入与 `UNVERIFIED` 校园数据人工核验。
+6. **【P3 / 可选】生产机临时部署包与 GitHub Web UI 编辑历史清理（运维与 D16 留痕提示）**：
+   - 生产机确认无需复用本次部署包后，可按 [v0.21.0-HANDOFF.md](release/v0.21.0-HANDOFF.md) §1 清理 `<prod-deploy-tarball>`（其余回滚目录映射见生产机 `<prod-last-deploy-env>`，严守单写者与回滚前先停写备份对账红线）；
    - 如需彻底消除公开编辑历史痕迹，可在 GitHub Web UI 手动删除 PR `#239` 与 `#240` 首版 PR 正文的编辑历史（正文本身在审阅期间已即时脱敏）。
