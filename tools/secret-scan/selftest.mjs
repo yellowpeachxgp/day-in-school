@@ -9,6 +9,7 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SCAN = path.join(SCRIPT_DIR, "scan.mjs");
 
 const join = (...parts) => parts.join("");
+const joinPath = (...parts) => ["", ...parts].join("/");
 const dollar = String.fromCharCode(36);
 const braceOpen = String.fromCharCode(123);
 const braceClose = String.fromCharCode(125);
@@ -41,7 +42,13 @@ const synthetic = {
   pgpHeader: join("-----BEGIN ", "PGP PRIVATE ", "KEY BLOCK-----"),
   pemHeader: join("-----BEGIN ", "PRIVATE KEY-----"),
   argExtra: join("runtime-", "arg-", "extra-value"),
-  envExtra: join("runtime-", "env-", "extra-value")
+  envExtra: join("runtime-", "env-", "extra-value"),
+  serverVarBackupsPath: joinPath("var", "backups", "demo-2026", "dump.sql.gz"),
+  serverRootPath: joinPath("root", "deploy-demo", "run.sh"),
+  serverSrvPath: joinPath("srv", "demo-service", "app"),
+  serverOptPath: joinPath("opt", "demo-service", "current"),
+  homebrewJdkPath: joinPath("opt", "homebrew", "opt", "openjdk@21", "libexec", "openjdk.jdk"),
+  homebrewRootPath: joinPath("opt", "homebrew")
 };
 
 function writeFiles(root, files) {
@@ -127,7 +134,14 @@ const positiveRoot = makeRepo({
   "pgp.asc": synthetic.pgpHeader + "\n",
   "pem.key": synthetic.pemHeader + "\n",
   "extra-arg.txt": "literal=" + synthetic.argExtra + "\n",
-  "extra-env.txt": "literal=" + synthetic.envExtra + "\n"
+  "extra-env.txt": "literal=" + synthetic.envExtra + "\n",
+  "server-paths.md": [
+    "备份归档 `" + synthetic.serverVarBackupsPath + "`，禁止公开。",
+    "DEPLOY_SCRIPT=\"" + synthetic.serverRootPath + "\"",
+    "WORKDIR='" + synthetic.serverSrvPath + "'",
+    "安装目录（" + synthetic.serverOptPath + "）。",
+    ""
+  ].join("\n")
 });
 
 const negativeRoot = makeRepo({
@@ -142,7 +156,15 @@ const negativeRoot = makeRepo({
   "json-auth-negative.json": "{\"Authorization\":\"Bearer " + template("TOKEN_VALUE") + "\"}\n",
   "code.js": "const matchedToken = \"abcdef123456\";\nconst mutationToken = \"abcdef123456\";\nconst mode = hasValidClaimToken ? \"HIGH_ENTROPY_CLAIM_TOKEN\" : \"TRUSTED_UNIQUE_SSO_SUBJECT\";\n",
   ".env.example": "PASSWORD=<example-password>\n",
-  "note.txt": "password and token fields are documented here without assignment. Local worktree /Volumes/example/campus-worktrees/repo/branch is allowed.\n"
+  "note.txt": "password and token fields are documented here without assignment. Local worktree /Volumes/example/campus-worktrees/repo/branch is allowed.\n",
+  "paths.txt": [
+    "HOMEBREW_PREFIX=" + synthetic.homebrewRootPath,
+    "JAVA_HOME=" + synthetic.homebrewJdkPath,
+    "DOCS_URL=https://example.com/opt/demo",
+    "RELATIVE_PATH=./opt/demo",
+    "BACKUP_DIR=<prod-backup-dir>",
+    ""
+  ].join("\n")
 });
 
 {
@@ -171,6 +193,7 @@ try {
   assert((counts.get("authorization-bearer") || 0) === 2, "plain and JSON Authorization Bearer values not detected; got " + (counts.get("authorization-bearer") || 0));
   assert((counts.get("ip-literal") || 0) === 1, "sentence-ending IPv4 not detected");
   assert((counts.get("ip-literal-v6") || 0) === 1, "compressed single-hextet IPv6 not detected");
+  assert((counts.get("server-physical-path") || 0) === 4, "server physical paths (/var/backups, /root, /srv, /opt) not fully detected; got " + (counts.get("server-physical-path") || 0));
   assert((counts.get("pgp-private-key-header") || 0) === 1, "PGP private key header not detected");
   assert((counts.get("private-key-header") || 0) === 1, "PEM private key header not detected");
   assert((counts.get("extra-literal") || 0) === 2, "argument and environment supplied extra literals not detected; got " + (counts.get("extra-literal") || 0));
