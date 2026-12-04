@@ -1,8 +1,10 @@
-# GitHub issue 回复、标签与关闭草稿（v0.21.0 候选基线）
+# GitHub issue 回复、标签与关闭台账及草稿（v0.21.0 已发布）
 
-> 状态：**仅草稿（D13）**。**所有回复、关闭、标签操作均须用户明确确认后，再由主代理按确认结果执行**；在用户明确确认前，严禁对任何 GitHub issue 执行写操作。  
-> 基线：`yellowpeachxgp/day-in-school` **v0.21.0 候选基线**（当前 `origin/main` `3eba3abe`，Wave 2 全部 9 张界面卡合入后、即将进入 Wave 3 `N-13c` 与阶段 N 双人终验；最新已发布正式版为 `v0.20.23 / versionCode 2023`，本草稿按阶段 S 已合入能力与阶段 N 实际合入界面文案逐项校准；**发版状态：按 `AUTO-051` 暂停 `v0.21.0` 打标**——2026-12-02T01:08:18Z 只读核查生产 Cloud 仍停留于 `ee8687d`、仅含 SQL 迁移 `0001..0004`、`registered_operations: 97`、`/api/v1/boards` 返回 404，待生产 Cloud 升级并经用户确认后再解冻打标；实际粘贴前请核对最终发布版本号与云端同步部署状态）。  
-> 覆盖范围：截至 2026-12-02（Asia/Shanghai），`yellowpeachxgp/day-in-school` 全部 **36** 个 OPEN issue（`yellowpeachxgp/cloud-in-school` 当前 **0** 个 OPEN issue）。
+> 状态（**2026-12-05 更新**）：
+> - **前 36 条历史 issue（§0–§6）已按用户确认（`USER-2026-12-05-POST-V0210`）执行完成**：生产 Cloud 已升级至 `cdd1b50a`、Android `v0.21.0` 已正式签名发布后，经用户明确指示「全部继续推进呗」，主代理已完成新建 12 个自定义标签、36 条公开回复与打标，并按保守边界关闭 `#14`、`#17`、`#189`（`completed`）及 `#20`、`#46`（`not planned`）共 5 项，其余 31 项保持开启；完整执行审计摘要与评论链接见 **§6.1**。
+> - **`v0.21.0` 发布后新增的 4 条 issue（`#282`–`#285`，见 §8）目前仅完成源码调研与 D13 草稿，严禁在用户明确确认前执行任何打标、公开回复或关闭操作。**
+>
+> 原草稿脉络留档（2026-12-02）：本文件原基线为 `yellowpeachxgp/day-in-school` **v0.21.0 候选基线**（`origin/main` `3eba3abe`，Wave 2 全部 9 张界面卡合入后；当时最新正式版为 `v0.20.23 / versionCode 2023`，按 `AUTO-051` 暂停 `v0.21.0` 打标待生产 Cloud 由 `ee8687d` 升级）。以下 §0–§7 完整保留原 36 条已审草稿脉络与核对依据（`yellowpeachxgp/cloud-in-school` 仍为 **0** 个 OPEN issue）。
 
 ## 0. 使用规则与 36 条总览索引
 
@@ -685,6 +687,51 @@
 - [ ] `#189` 在首批已修 issue 批量关闭完成后再回复并关闭。
 - [ ] 确认所有拟粘贴正文均不包含内部卡号、工作流代号、任务板、代理、门禁、真实开发机地址、账号或任何秘密信息（D16）。
 
+### 6.1 2026-12-05 前 36 条已审 issue 执行审计摘要（`USER-2026-12-05-POST-V0210`）
+
+- **执行依据**：`v0.21.0` 正式签名发布、生产 Cloud 升级至 `cdd1b50a` 并复核通过后，用户明确指示「全部继续推进呗」（见 `DECISIONS.md` `USER-2026-12-05-POST-V0210`）。
+- **执行汇总**：新建 12 个自定义标签（`data`、`proposal`、`ops`、`needs-device-verify`、`needs-reporter-verify`、`wave:W0`–`wave:W6`，配合既有 `bug`/`enhancement`/`wontfix`）；完成全部 **36** 条已审 issue 的打标与公开回复；按保守边界关闭 **5** 项（`#14`、`#17`、`#189` 为 `completed`；`#20`、`#46` 为 `not planned`），保留 **31** 项 `OPEN`。
+- **排列顺序**：按实际执行顺序排列（`#189` 于其余 35 条与首批关闭完成后最后执行）。
+
+| Issue | 最终状态 | 关闭原因 | 已加标签 | 公开评论链接 |
+|---|---|---|---|---|
+| #5 | OPEN | — | `data`、`needs-reporter-verify`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/5#issuecomment-7420403881 |
+| #6 | OPEN | — | `bug`、`needs-device-verify`、`needs-reporter-verify`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/6#issuecomment-7420406249 |
+| #7 | OPEN | — | `bug`、`needs-device-verify`、`needs-reporter-verify`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/7#issuecomment-7420408751 |
+| #8 | OPEN | — | `enhancement`、`needs-reporter-verify`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/8#issuecomment-7420411081 |
+| #9 | OPEN | — | `proposal`、`wave:W4` | https://github.com/yellowpeachxgp/day-in-school/issues/9#issuecomment-7420413320 |
+| #10 | OPEN | — | `bug`、`data`、`needs-device-verify`、`needs-reporter-verify`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/10#issuecomment-7420416043 |
+| #11 | OPEN | — | `ops` | https://github.com/yellowpeachxgp/day-in-school/issues/11#issuecomment-7420418537 |
+| #12 | OPEN | — | `bug`、`needs-reporter-verify`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/12#issuecomment-7420420924 |
+| #13 | OPEN | — | `data`、`enhancement`、`needs-reporter-verify`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/13#issuecomment-7420423268 |
+| #14 | CLOSED | `completed` | `bug`、`data`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/14#issuecomment-7420425445 |
+| #15 | OPEN | — | `enhancement`、`needs-reporter-verify`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/15#issuecomment-7420428654 |
+| #16 | OPEN | — | `data`、`needs-reporter-verify`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/16#issuecomment-7420430784 |
+| #17 | CLOSED | `completed` | `data`、`enhancement`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/17#issuecomment-7420433069 |
+| #18 | OPEN | — | `enhancement`、`needs-device-verify`、`needs-reporter-verify`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/18#issuecomment-7420436012 |
+| #19 | OPEN | — | `ops`、`enhancement`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/19#issuecomment-7420438776 |
+| #20 | CLOSED | `not planned` | `proposal`、`wontfix`、`ops` | https://github.com/yellowpeachxgp/day-in-school/issues/20#issuecomment-7420441250 |
+| #22 | OPEN | — | `enhancement`、`needs-reporter-verify`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/22#issuecomment-7420463984 |
+| #24 | OPEN | — | `bug`、`needs-device-verify`、`needs-reporter-verify`、`wave:W0` | https://github.com/yellowpeachxgp/day-in-school/issues/24#issuecomment-7420466559 |
+| #29 | OPEN | — | `proposal`、`enhancement`、`wave:W3` | https://github.com/yellowpeachxgp/day-in-school/issues/29#issuecomment-7420469110 |
+| #30 | OPEN | — | `proposal`、`enhancement`、`wave:W3` | https://github.com/yellowpeachxgp/day-in-school/issues/30#issuecomment-7420471466 |
+| #31 | OPEN | — | `proposal`、`enhancement`、`needs-device-verify`、`wave:W2` | https://github.com/yellowpeachxgp/day-in-school/issues/31#issuecomment-7420474462 |
+| #33 | OPEN | — | `proposal`、`enhancement`、`wave:W4` | https://github.com/yellowpeachxgp/day-in-school/issues/33#issuecomment-7420477127 |
+| #34 | OPEN | — | `proposal`、`enhancement`、`wave:W3` | https://github.com/yellowpeachxgp/day-in-school/issues/34#issuecomment-7420479937 |
+| #35 | OPEN | — | `proposal`、`enhancement`、`wave:W6` | https://github.com/yellowpeachxgp/day-in-school/issues/35#issuecomment-7420482638 |
+| #36 | OPEN | — | `proposal`、`enhancement`、`needs-device-verify`、`wave:W2` | https://github.com/yellowpeachxgp/day-in-school/issues/36#issuecomment-7420485243 |
+| #37 | OPEN | — | `proposal`、`enhancement`、`wave:W4` | https://github.com/yellowpeachxgp/day-in-school/issues/37#issuecomment-7420487739 |
+| #38 | OPEN | — | `proposal`、`enhancement`、`data`、`wave:W5` | https://github.com/yellowpeachxgp/day-in-school/issues/38#issuecomment-7420490492 |
+| #39 | OPEN | — | `proposal`、`enhancement`、`needs-device-verify`、`wave:W4` | https://github.com/yellowpeachxgp/day-in-school/issues/39#issuecomment-7420493088 |
+| #41 | OPEN | — | `proposal`、`enhancement`、`data`、`wave:W5` | https://github.com/yellowpeachxgp/day-in-school/issues/41#issuecomment-7420495951 |
+| #42 | OPEN | — | `proposal`、`enhancement`、`needs-device-verify`、`wave:W1` | https://github.com/yellowpeachxgp/day-in-school/issues/42#issuecomment-7420498683 |
+| #43 | OPEN | — | `proposal`、`enhancement`、`wave:W6` | https://github.com/yellowpeachxgp/day-in-school/issues/43#issuecomment-7420501355 |
+| #44 | OPEN | — | `proposal`、`enhancement`、`wave:W6` | https://github.com/yellowpeachxgp/day-in-school/issues/44#issuecomment-7420504145 |
+| #45 | OPEN | — | `proposal`、`wave:W4` | https://github.com/yellowpeachxgp/day-in-school/issues/45#issuecomment-7420506809 |
+| #46 | CLOSED | `not planned` | `proposal`、`wontfix` | https://github.com/yellowpeachxgp/day-in-school/issues/46#issuecomment-7420509276 |
+| #202 | OPEN | — | `proposal`、`wave:W6` | https://github.com/yellowpeachxgp/day-in-school/issues/202#issuecomment-7420512769 |
+| #189 | CLOSED | `completed` | `ops` | https://github.com/yellowpeachxgp/day-in-school/issues/189#issuecomment-7420515342 |
+
 ## 7. 工具链跟踪：feature:map lint「MultipleAwaitPointerEventScopes」抑制复评
 
 > 性质：内部跟踪项，不是 GitHub issue 回复草稿；不执行任何 GitHub 操作。裁决依据 AUTO-031。
@@ -697,3 +744,101 @@
   2. 若均绿则保留移除并关闭本跟踪项；若复现红则恢复抑制并记录升级后版本与证据；
   3. 复评结果记录回本节。
 - **复评记录**：（暂无）
+
+## 8. v0.21.0 发布后新增 issue 调研与 D13 草稿（#282–#285，待用户确认，未执行公开操作）
+
+> 状态：**仅调研与草稿（D13）**。截至 2026-12-05，`v0.21.0` 正式发布后新增以下 **4** 条 OPEN issue（`#282`–`#285`）。目前仅完成双仓源码查证与拟公开回复草稿，**严禁在用户按 D13 明确确认前对这 4 条 issue 执行任何打标、公开回复或关闭操作**；仅代码块内的「可粘贴草稿」面向用户撰写，不含内部卡号、代理、任务板、门禁或开发机信息（D16）。
+
+### 新增 4 条 issue 一览
+
+| Issue | 标题 | 建议动作 | 建议标签 | 核心核查结论 |
+|---|---|---|---|---|
+| #282 | 上课提醒接入小米超级岛 | 回复说明 Android 16 原生实况与小米超级岛差异，保留开启 | `enhancement`、`needs-device-verify` | 缺 `POST_PROMOTED_NOTIFICATIONS` 声明/检查；无小米私有 `miui.focus.param`（需开放平台资质、上架与白名单） |
+| #283 | 删除 2.5D 一日回放功能 | 回复说明入口低打扰现状与保留/下沉权衡，交用户决策，暂不关闭 | `enhancement`、`question` | 全应用仅 1 处静态横幅入口，默认不运行零后台开销；建议下沉为地图二级工具或提供隐藏开关 |
+| #284 | 失物招领管理系统没有账号登录（做好前后端数据库） | 回复诚实确认两处真实短板并纳入后续迭代，保留开启 | `bug`、`enhancement` | 底层已有云账号 Bearer 鉴权但页内缺顶栏登录态与一键跳转；后端仍用 JSON 快照（有条数上限），未迁 PostgreSQL 表且缺管理页 |
+| #285 | 课表太丑（参考 `Illustar0/TeishuCan`） | 回复虚心接受并列出视觉痛点与洁净室改版方向，保留开启 | `enhancement` | 顶部多栏压低首屏、固定行高缺当前时间线、卡片叠加多层描边/顶条/底部胶囊；严禁照抄参考仓代码 |
+
+#### #282 上课提醒接入小米超级岛
+
+- **建议动作**：回复说明 Android 16 原生实况与小米超级岛的真实技术差异，保留开启；建议先在后续版本补齐 Android 16 缺失的 `POST_PROMOTED_NOTIFICATIONS` 权限声明与引导。
+- **建议标签**：`enhancement`、`needs-device-verify`。
+- **内部核对依据**：
+  - `core/reminder/src/main/kotlin/cn/edu/haut/campus/core/reminder/ReminderNotificationFactory.kt`（L191–195、L354–526）已接入 Chronometer + `LiveCourseTicker` + `android.requestPromotedOngoing` / `android.shortCriticalText` + API 36 `Notification.ProgressStyle`（`COMPILE_SDK` / `TARGET_SDK = 36`）；
+  - 源码核查确认两处真实缺口：① `app/src/main/AndroidManifest.xml` 缺失 `android.permission.POST_PROMOTED_NOTIFICATIONS` 声明，运行时亦未调用 `canPostPromotedNotifications()` 引导用户授权；② 全仓无小米私有 `miui.focus.param` 接入代码——小米超级岛 / 焦点通知属于厂商私有协议，需小米开放平台开发者资质认证、应用上架及审核白名单，并非纯开放客户端 API。
+
+```markdown
+感谢建议！关于上课提醒在实况区域与小米澎湃 OS 超级岛的展示，对照目前代码现状如实同步两点：
+
+1. **Android 16 原生实况通知的现状与优先改进**：
+   目前应用已经适配了 Android 16 原生实况通知相关的 `ProgressStyle` 进度样式及持续晋升扩展字段；但经排查，当前版本在清单与引导流程中还缺少 Android 16 必需的 `POST_PROMOTED_NOTIFICATIONS` 权限声明，也未检查系统是否允许晋升展示（`canPostPromotedNotifications`）。我们会在后续版本优先补齐这部分 Android 原生实况权限声明与引导，先改善系统原生实况区域的展示效果。
+2. **小米澎湃 OS 超级岛的客观门槛**：
+   目前应用内尚未接入小米私有的焦点通知 / 超级岛协议（`miui.focus.param`）。该能力并非面向第三方客户端直接开放的标准 API，接入通常需要小米开放平台开发者资质认证、应用上架审核及焦点通知白名单，因此短期内无法仅通过客户端改动直接生效。
+
+本 issue 会保持开启：下一步我们先补齐 Android 16 原生实况权限与引导并邀请真机验证，后续如满足小米开放平台对应资质与白名单条件，再双轨评估澎湃 OS 私有超级岛适配。欢迎补充你的小米机型与澎湃 OS 版本！
+```
+
+#### #283 删除 2.5D 一日回放功能
+
+- **建议动作**：回复说明当前入口低打扰现状与保留/隐藏权衡，**由用户/维护者决定是否保留、下沉隐藏或移除**，暂不关闭。
+- **建议标签**：`enhancement`、`question`。
+- **内部核对依据**：
+  - `feature/map/src/main/kotlin/cn/edu/haut/campus/feature/map/replay/*` 全应用仅 1 处入口（`feature/map/src/main/kotlin/cn/edu/haut/campus/feature/map/ui/components/MapOverviewDirectorySection.kt:145–151` 概览页横幅），默认不运行、无弹窗、无通知、无后台轮询；
+  - 该能力对应 `docs/roadmap/MASTER_PLAN.md` C24 / `#44` 轻量替代方案，覆盖全天路线回放与两套课表通勤对比；直接删除会影响跨楼/跨校区/排课对比场景及既有 6 套测试；更平衡方案是将入口下沉为地图二级工具项或在设置中提供隐藏开关。
+
+```markdown
+感谢这么直白的反馈！如果平时固定在 3 号楼、4 号楼上课、对路线已经非常熟了，2.5D 一日回放确实感知不大，在地图概览页看到入口反而容易觉得多余。
+
+这里先说明一下它目前的实际状态，方便大家一起权衡：
+- **默认完全静默**：目前全应用只在地图概览页有一处静态入口，不主动点开就不会运行，没有弹窗、没有通知，也没有任何后台定位或轮询开销；
+- **覆盖的使用场景**：主要面向新生、跨楼/跨校区上课，以及选课阶段对比两套课表步行距离和赶课压力的同学。
+
+考虑到直接移除会影响有排课通勤对比需求的同学，而继续留在概览页显眼位置又确实会打扰不需要它的同学，一个更折中的方案是：**将入口下沉到地图页的二级工具菜单，或在设置里提供一个隐藏入口开关**（是否彻底移除也仍在评估中）。
+
+本 issue 会先保持开启，欢迎你和其他同学继续补充看法——更希望「下沉/隐藏入口」，还是希望直接彻底删除？
+```
+
+#### #284 失物招领管理系统没有账号登录（做好前后端数据库）
+
+- **建议动作**：回复诚实确认用户指出的两处真实短板（页内缺登录入口与后端尚未迁入 PostgreSQL 表），纳入后续迭代跟踪，保留开启。
+- **建议标签**：`bug`、`enhancement`。
+- **内部核对依据**：
+  - ① 鉴权与页内引导短板：后端与客户端其实已有云账号 OIDC/PKCE 鉴权（`cloud-in-school/apps/api/src/routes/auth.mjs`、`cloud-in-school/apps/api/src/routes/moments.mjs` L535/635/873/916/1257/1321/1426 与 Android `core/database/src/main/kotlin/cn/edu/haut/campus/core/database/MomentsRepository.kt` 均对发帖、私密联系、结案、二手教材与防丢码校验 Bearer），但 `feature/settings/src/main/kotlin/cn/edu/haut/campus/feature/settings/moments/ui/CampusMomentsScreen.kt` 缺少顶栏登录态与一键跳转云账号入口，`feature/settings/src/main/kotlin/cn/edu/haut/campus/feature/settings/moments/ui/MomentsComposerDialogs.kt` 仅失物弹窗有一行不可点红字提示、二手书与防丢码弹窗均无前置登录提示；
+  - ② 数据库与后台短板：后端 `cloud-in-school/packages/db/migrations/0001..0011*.sql` 确实尚无失物招领 / moments SQL 表，目前由 `store.momentsState` 原子写 JSON 快照持久化（上限 200 帖 / 200 书 / 120 防丢码），`cloud-in-school/apps/console` 亦无对应管理页面。
+
+```markdown
+感谢指出这两处非常关键的体验与后端架构问题，核查后完全属实，这里如实同步现状与后续计划：
+
+1. **账号登录与页面入口割裂**：
+   目前客户端与云端底层其实已经为发帖、私密联系、结案、二手教材与防丢码接入了云端账号登录鉴权；但**失物招领页面本身确实缺少顶栏登录状态栏和一键跳转登录入口**（当前需要先到「我的 → 云端账号」登录后再回来），而且除失物发布弹窗有一句不可点击提示外，二手教材和防丢码发布弹窗也没有前置登录引导，体验上非常容易让人误以为没有账号登录体系。
+2. **后端数据库持久化与管理后台缺失**：
+   后端失物招领模块目前确实尚未迁入独立的 PostgreSQL 关系型数据表，仍依赖服务端原子写入的 JSON 快照文件持久化（且带有 200 条动态/失物帖、200 条二手教材、120 个防丢码的容量上限），同时服务端控制台也还缺少失物招领对应的管理后台页面。
+
+我们已将这两项正式列入后续版本迭代计划：
+- **页内登录态与一键引导**：在失物招领页顶栏补齐云账号登录状态显示与一键登录跳转，并在发帖、联系、二手教材、防丢码等需要登录的操作前统一提供可点击的登录引导；
+- **PostgreSQL 建表迁移与管理后台补齐**：为失物招领、联系线索、二手教材和防丢码设计并迁移至 PostgreSQL 关系型表（消除 JSON 快照上限），并同步补齐后台管理页面。
+
+本 issue 会保持开启，后续落地后将在这里继续同步进展！
+```
+
+#### #285 课表太丑（参考 `Illustar0/TeishuCan`）
+
+- **建议动作**：回复虚心接受并列出具体视觉痛点与后续清爽化改版方向（同时守开源协议底线：不照抄代码，只做合规设计参考），保留开启。
+- **建议标签**：`enhancement`。
+- **内部核对依据**：
+  - `feature/timetable/src/main/kotlin/cn/edu/haut/campus/feature/timetable/ui/TimetableScreen.kt` 存在多处可观测视觉痛点：顶部多栏堆叠压缩首屏网格可视高度；网格固定行高且缺少当前时间线指示；课程块同时叠加淡底 + `0.8dp` 描边 + 顶部色条 + 底部嵌套胶囊，导致边框与视觉层级偏繁杂；
+  - 参考仓库 `Illustar0/TeishuCan` 暂未公开检索到仓库页面与明确开源协议，严禁照抄代码或素材，后续仅做洁净室设计参考。
+
+```markdown
+感谢直接吐槽和参考建议，虚心接受！对照当前课表界面复盘，确实有几处比较明显的视觉短板：
+
+1. **首屏网格占比偏低**：顶部标题、周次切换与操作栏多层堆叠，压缩了首屏可见课表区域；
+2. **课程卡片层级偏繁杂**：目前课程块同时叠加了淡色背景、描边边框、顶部色条和底部嵌套小胶囊，课程较多时显得线框密集、不够清爽通透；
+3. **缺少时间参照与简洁预设**：网格为固定行高且缺少当前时间线指示，自定义观感风格的选择还不够丰富。
+
+出于开源协议合规原则，我们不会直接照抄其他项目的代码或素材，但会认真参考更清爽、克制的课表排版思路，在后续版本重点做一轮课表清爽化改版：
+- 压缩顶部工具栏占比，把更多首屏空间留给课表网格；
+- 新增更简洁干净的课表卡片样式预设（减少冗余描边、顶条与嵌套胶囊，优化配色层次与文字留白）；
+- 增加当前时间线指示，并逐步支持更灵活的卡片样式自定义。
+
+本 issue 会保持开启，也欢迎你补充最不满意的具体界面细节或截图，帮我们把下一版课表改得更顺眼！
+```
