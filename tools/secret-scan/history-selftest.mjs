@@ -12,6 +12,7 @@ const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "cis-history-selftest-"
 const repo = path.join(fixtureDir, "repo");
 const rules = "tools/secret-scan/scan.mjs";
 const allowlist = "tools/secret-scan/allowlist.txt";
+const LEGACY_RULES_BLOB = "343ea3bb04800de452063d713016d91b6bf55198";
 const key = randomBytes(32).toString("hex");
 const values = ["root", "side", "merge", "exact", "message", "binary", "link", "old-rules", "topology", "scope-first", "scope-second"]
   .map(label => "cis-history-fixture-" + label + "-" + randomBytes(8).toString("hex"));
@@ -20,12 +21,37 @@ const [rootValue, sideValue, mergeValue, exactValue, messageValue, binaryValue, 
 const pathValue = ["ghp", "_", randomBytes(15).toString("hex")].join("");
 const extraValue = "cis-history-extra-" + randomBytes(8).toString("hex");
 const fixtureVersion = [7, 21, 41, 52].join(".");
+const serverPathValue = ["", "opt", "cis-history-fixture-" + randomBytes(6).toString("hex"), "app"].join("/");
 const gitEnv = { ...process.env, GIT_ALLOW_PROTOCOL: "file", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
 
 function git(directory, ...args) {
   return execFileSync("git", ["-C", directory, ...args], {
     env: gitEnv, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8"
   }).trim();
+}
+
+function blobSha1(bytes) {
+  return createHash("sha1").update("blob " + bytes.length + "\0").update(bytes).digest("hex");
+}
+
+function loadLegacyRulesBlob() {
+  const selfRepo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  try {
+    const bytes = execFileSync("git", ["-C", selfRepo, "cat-file", "blob", LEGACY_RULES_BLOB], {
+      env: gitEnv, stdio: ["ignore", "pipe", "pipe"]
+    });
+    if (blobSha1(bytes) === LEGACY_RULES_BLOB) return bytes;
+  } catch {
+    // 浅克隆或非 Git 环境下由当前 scan.mjs 去除 server-physical-path 增量还原。
+  }
+  const current = fs.readFileSync(new URL("./scan.mjs", import.meta.url), "utf8");
+  const stripped = current
+    .replace(/^const SERVER_PHYSICAL_PATH_RE = .*\n/m, "")
+    .replace(/^function isAllowedLocalToolPath\([\s\S]*?^function addRuntimeNeedle\(/m, "function addRuntimeNeedle(")
+    .replace(/^  scanServerPaths\(context\);\n/m, "");
+  const fallback = Buffer.from(stripped, "utf8");
+  assert.equal(blobSha1(fallback), LEGACY_RULES_BLOB, "无法构造旧冻结规则 blob");
+  return fallback;
 }
 
 function write(file, body) {
@@ -63,7 +89,7 @@ function scan(directory, sha, code, error, evidence) {
   });
   assert.equal(result.status, code, "历史扫描退出码不符");
   assert.equal(result.stderr, "", "历史扫描输出了标准错误");
-  for (const sample of [...values, pathValue, extraValue, fixtureVersion, fixtureDir, "removed-only.txt", "side-only.txt"]) {
+  for (const sample of [...values, pathValue, extraValue, fixtureVersion, serverPathValue, fixtureDir, "removed-only.txt", "side-only.txt"]) {
     assert.ok(!result.stdout.includes(sample), "报告泄露了夹具原文、文件名或路径");
   }
   const json = JSON.parse(result.stdout);
@@ -247,7 +273,35 @@ try {
   fs.writeFileSync(manifest, JSON.stringify(evidence));
   scan(repo, edited, 2, /历史证据格式无效/, manifest);
   verifyPngProof();
-  console.log("R0_6_HISTORY_SELFTEST_PASS cases=14 commits=5 pathObjects=15");
+
+  git(repo, "switch", "--quiet", "-c", "rules-compat", clean);
+  write("deploy-path.txt", "DEPLOY_DIR=\"" + serverPathValue + "\"\n");
+  const currentRulesCommit = commit("当前规则版本引入服务器物理路径");
+  const currentRulesReport = scan(repo, currentRulesCommit, 1);
+  assert.equal(currentRulesReport.status, "需复核");
+  assert.equal(hits(currentRulesReport, "server-physical-path", serverPathValue), 1, "当前规则版本应捕获 server-physical-path");
+  assert.equal(hits(currentRulesReport, "sensitive-assignment", exactValue, "已登记合成夹具"), 1);
+
+  write(rules, loadLegacyRulesBlob());
+  const legacyRulesClean = commit("切换为引入 server-physical-path 之前的冻结规则版本");
+  const legacyCleanReport = scan(repo, legacyRulesClean, 0);
+  assert.equal(legacyCleanReport.status, "通过");
+  assert.equal(legacyCleanReport.rules.source, LEGACY_RULES_BLOB, "报告应记录旧冻结规则对象 ID");
+  assert.equal(hits(legacyCleanReport, "server-physical-path", serverPathValue), 0, "旧规则版本应跳过 server-physical-path");
+  assert.equal(hits(legacyCleanReport, "sensitive-assignment", exactValue, "已登记合成夹具"), 1);
+
+  write("legacy-secret.txt", assignment(oldValue));
+  const legacyWithSecret = commit("旧规则版本仍应捕获既有敏感赋值规则");
+  const legacySecretReport = scan(repo, legacyWithSecret, 1);
+  assert.equal(legacySecretReport.status, "需复核");
+  assert.equal(hits(legacySecretReport, "server-physical-path", serverPathValue), 0, "旧规则版本仍应跳过 server-physical-path");
+  assert.equal(hits(legacySecretReport, "sensitive-assignment", oldValue), 1, "旧规则版本仍应捕获其他既有规则");
+
+  write(rules, "// unknown frozen rules version\n");
+  const unknownRulesCommit = commit("写入未知冻结规则版本");
+  scan(repo, unknownRulesCommit, 2, /冻结规则版本不匹配/);
+
+  console.log("R0_6_HISTORY_SELFTEST_PASS cases=18 commits=5 pathObjects=15");
 } catch (error) {
   const detail = error.code === "ERR_ASSERTION" ? error.message : "合成夹具执行失败";
   console.error("R0_6_HISTORY_SELFTEST_FAIL " + detail);
