@@ -29,7 +29,7 @@ cis-gate 或调用方只能在进程环境/命令行参数中传入这些值，�
 4. 凭据赋值：扫描 JSON/YAML 中带引号或不带引号的 password/passwd/pwd/passphrase/passcode/token/cookie/secret/apiKey/accessKey 类键，覆盖 apiToken/csrfToken/loginToken/privateToken 等 token 后缀、YAML list/block/inline 形态和 shell 风格无空格小写或大写 env 赋值；扫描 plain 或 JSON/quoted Authorization: Bearer <值>。模板变量、尖括号占位符、明显拼接片段、matchedToken/mutationToken 和 HTTP set-cookie 清除头不作为命中；这不构成对 password/token/cookie 的目录级或宽泛忽略。
 5. 私钥头：PEM 私钥 BEGIN 行和 PGP PRIVATE KEY BLOCK 行。
 6. .env：跟踪或未跟踪的 .env、.env.local、.env.production 等文件；.env.example、.env.sample、.env.template 视为安全模板，但其中的真实凭据仍应删除。
-7. 服务器物理路径（`server-physical-path`）：扫描指向服务器真实部署或备份目录的绝对路径（`/var/backups/`、`/root/`、`/srv/`、`/opt/` 下含子路径的绝对路径，支持 ASCII 与 Unicode 路径段），防止运维交接或文档泄露主机物理布局；本机 Homebrew 工具链路径须先经 `path.posix.normalize` 规范化后确认仍位于 `/opt/homebrew` 或其子目录下才放行（拦截含 `..` 穿越逃逸的路径）；非 `file://` URL（含 DNS 主机与方括号 IPv6 主机）路径段、相对路径（含 `./`、`~/` 与非 ASCII 目录前缀）、变量模板前缀（如 `${HOME}`）与尖括号占位符不作为命中。
+7. 服务器物理路径（`server-physical-path`）：扫描指向服务器真实部署或备份目录的绝对路径（`/var/backups/`、`/root/`、`/srv/`、`/opt/` 下含子路径的绝对路径，支持 ASCII 与 Unicode 路径段），防止运维交接或文档泄露主机物理布局；本机 Homebrew 工具链路径须先经 `path.posix.normalize` 规范化后确认仍位于 `/opt/homebrew` 或其子目录下才放行（拦截含 `..` 穿越逃逸的路径）；仅当路径紧接在严格 RFC 3986 `scheme://[userinfo@]host[:port]`（非 `file://`，含 DNS 主机与方括号 IPv6 主机）之后时才按 URL 路径段排除，URL query/fragment 参数与管道符后的服务器路径仍会拦截；相对路径（含 `./`、`~/` 与非 ASCII 目录前缀）、变量模板前缀（如 `${HOME}`）与尖括号占位符不作为命中。
 8. 已知的非网络误报会做语义排除，例如 Chrome User-Agent 中的四位版本号、OpenJDK/JDK 版本号、Kotlin 作用域标签。
 
 这是仓库内容门禁，不替代 Git 历史审计、运行时 secret manager 或人工审阅。压缩包、图片等二进制文件不解析；超过 20 MiB 的文本文件按 1 MiB 块分块扫描并输出 warning，单行超过 1 MiB 会以退出码 2 fail-closed，不能用填充绕过门禁。JSON root 与错误中的 campus 根路径会按 CIS_CAMPUS_ROOT 脱敏。
@@ -57,9 +57,9 @@ fingerprint 是命中值本身的 SHA-256 十六进制摘要；因此白名单�
 
     node tools/secret-scan/selftest.mjs
 
-自测在临时 git 仓库中生成合成正/负例，不使用 node --test，不访问网络，不写入仓库。覆盖：quoted/unquoted JSON/YAML key、YAML list/block/inline、apiToken/csrfToken/loginToken/privateToken、lowercase/uppercase env、plain 与 JSON/quoted Authorization Bearer、句末 IPv4、压缩 IPv6、服务器物理路径（反引号/引号/中文标点上下文、Homebrew `..` 路径穿越、Unicode 路径段及本机 Homebrew/DNS 与 IPv6 URL/`~/` 与变量模板/中文相对前缀/占位符负例）、超过 20 MiB 分块文件、PGP/PEM private key、运行时 extra literal、模板占位符，以及 matchedToken/mutationToken 非凭据负例。期望输出：
+自测在临时 git 仓库中生成合成正/负例，不使用 node --test，不访问网络，不写入仓库。覆盖：quoted/unquoted JSON/YAML key、YAML list/block/inline、apiToken/csrfToken/loginToken/privateToken、lowercase/uppercase env、plain 与 JSON/quoted Authorization Bearer、句末 IPv4、压缩 IPv6、服务器物理路径（反引号/引号/中文标点上下文、Homebrew `..` 路径穿越、Unicode 路径段、URL query 参数与无空格管道符后的服务器路径，以及本机 Homebrew/DNS 与 IPv6 URL/`~/` 与变量模板/中文相对前缀/占位符负例）、超过 20 MiB 分块文件、PGP/PEM private key、运行时 extra literal、模板占位符，以及 matchedToken/mutationToken 非凭据负例。期望输出：
 
-    SECRET_SCAN_SELFTEST_PASS positiveFindings=32 negativeFindings=0
+    SECRET_SCAN_SELFTEST_PASS positiveFindings=34 negativeFindings=0
 
 ## cis-gate 集成
 

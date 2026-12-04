@@ -49,6 +49,8 @@ const synthetic = {
   serverOptPath: joinPath("opt", "demo-service", "current"),
   homebrewTraversalPath: joinPath("opt", "homebrew", "..", "prod-deploy", "run.sh"),
   serverUnicodeOptPath: joinPath("opt", "中文部署", "app"),
+  serverUrlQueryPath: joinPath("var", "backups", "leak"),
+  serverPipeOptPath: joinPath("opt", "prod-tool", "run.sh"),
   homebrewJdkPath: joinPath("opt", "homebrew", "opt", "openjdk@21", "libexec", "openjdk.jdk"),
   homebrewRootPath: joinPath("opt", "homebrew"),
   optDemoSuffix: joinPath("opt", "demo"),
@@ -147,6 +149,8 @@ const positiveRoot = makeRepo({
     "安装目录（" + synthetic.serverOptPath + "）。",
     "TRAVERSAL_SCRIPT=\"" + synthetic.homebrewTraversalPath + "\"",
     "中文目录 `" + synthetic.serverUnicodeOptPath + "`，禁止公开。",
+    "https://example.com/debug?path=" + synthetic.serverUrlQueryPath,
+    "https://example.com|" + synthetic.serverPipeOptPath,
     ""
   ].join("\n")
 });
@@ -205,11 +209,11 @@ try {
   assert((counts.get("authorization-bearer") || 0) === 2, "plain and JSON Authorization Bearer values not detected; got " + (counts.get("authorization-bearer") || 0));
   assert((counts.get("ip-literal") || 0) === 1, "sentence-ending IPv4 not detected");
   assert((counts.get("ip-literal-v6") || 0) === 1, "compressed single-hextet IPv6 not detected");
-  assert((counts.get("server-physical-path") || 0) === 6, "server physical paths (/var/backups, /root, /srv, /opt, traversal, unicode) not fully detected; got " + (counts.get("server-physical-path") || 0));
+  assert((counts.get("server-physical-path") || 0) === 8, "server physical paths (/var/backups, /root, /srv, /opt, traversal, unicode, url-query, pipe) not fully detected; got " + (counts.get("server-physical-path") || 0));
   assert((counts.get("pgp-private-key-header") || 0) === 1, "PGP private key header not detected");
   assert((counts.get("private-key-header") || 0) === 1, "PEM private key header not detected");
   assert((counts.get("extra-literal") || 0) === 2, "argument and environment supplied extra literals not detected; got " + (counts.get("extra-literal") || 0));
-  assert(positive.result.findings.length === 32, "expected 32 positive findings; got " + positive.result.findings.length);
+  assert(positive.result.findings.length === 34, "expected 34 positive findings; got " + positive.result.findings.length);
 
   const negative = runScan(negativeRoot, [], {});
   assert(negative.rc === 0 && negative.result, "negative fixture should exit 0 with JSON result; rc=" + negative.rc + " stderr=" + negative.stderr);
