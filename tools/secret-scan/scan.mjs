@@ -29,6 +29,7 @@ const SKIP_DIR_NAMES = new Set([
 const IPV4_RE = /(?<![0-9A-Za-z_.])((?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3})(?![0-9A-Za-z_])/g;
 const IPV6_CANDIDATE_RE = /(?<![0-9A-Za-z_.])(?:[0-9A-Fa-f]{0,4}:){2,}(?:[0-9A-Fa-f]{0,4}|[0-9]{1,3}(?:\.[0-9]{1,3}){3})?(?![0-9A-Za-z_.])/g;
 const USER_AT_HOST_RE = /(?<![0-9A-Za-z_.+-])([A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z0-9-]+)(?![0-9A-Za-z_.-])/g;
+const SERVER_PHYSICAL_PATH_RE = /(?<![\p{L}\p{N}_.~}$\/-])(\/(?:var\/backups|root|srv|opt)\/[\p{L}\p{N}._~+\/@-]+)/gu;
 const PRIVATE_KEY_RE = /-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----/g;
 const PGP_PRIVATE_KEY_RE = new RegExp("-----BEGIN " + "PGP PRIVATE KEY BLOCK-----", "g");
 const SENSITIVE_KEY_PATTERN = "[A-Za-z0-9_-]*(?:password|passwd|pwd|passphrase|passcode|token|cookie|secret|api[_-]?key|access[_-]?key)[A-Za-z0-9_-]*";
@@ -385,6 +386,39 @@ function isNonNetworkDottedQuad(line, ip) {
   return false;
 }
 
+function isAllowedLocalToolPath(value) {
+  const normalized = path.posix.normalize(value);
+  return normalized === "/opt/homebrew" || normalized.startsWith("/opt/homebrew/");
+}
+
+function isNonFileUrlPath(line, index) {
+  let start = index;
+  while (start > 0 && !/[\s"'`<>()（）【】「」『』,;|&=]/.test(line[start - 1])) {
+    start -= 1;
+  }
+  const prefix = line.slice(start, index);
+  return /^(?!file:\/\/)[a-z][a-z0-9+.-]*:\/\/(?:[A-Za-z0-9._~%+-]+(?::[A-Za-z0-9._~%+-]*)?@)?(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::\d{1,5})?$/i.test(prefix);
+}
+
+function trimTrailingDotsAndSlashes(value) {
+  let end = value.length;
+  while (end > 0 && (value[end - 1] === "." || value[end - 1] === "/")) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
+function scanServerPaths(context) {
+  const { line } = context;
+  for (const match of line.matchAll(SERVER_PHYSICAL_PATH_RE)) {
+    if (isNonFileUrlPath(line, match.index)) continue;
+    const candidate = trimTrailingDotsAndSlashes(match[1]);
+    if (!/^\/(?:var\/backups|root|srv|opt)\/.+/u.test(candidate)) continue;
+    if (isAllowedLocalToolPath(candidate)) continue;
+    recordMatch(context, "server-physical-path", candidate);
+  }
+}
+
 function addRuntimeNeedle(needles, seen, value, rule) {
   const needle = String(value || "").trim();
   if (needle.length < 4) return;
@@ -556,6 +590,7 @@ function scanSensitiveAssignments(context) {
 function scanLineContent(context) {
   const { line } = context;
   scanIpLine(context);
+  scanServerPaths(context);
 
   for (const match of line.matchAll(PRIVATE_KEY_RE)) {
     recordMatch(context, "private-key-header", match[0], false);

@@ -3,12 +3,15 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
+import { scanLines } from "./scan.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SCAN = path.join(SCRIPT_DIR, "scan.mjs");
 
 const join = (...parts) => parts.join("");
+const joinPath = (...parts) => ["", ...parts].join("/");
 const dollar = String.fromCharCode(36);
 const braceOpen = String.fromCharCode(123);
 const braceClose = String.fromCharCode(125);
@@ -41,7 +44,20 @@ const synthetic = {
   pgpHeader: join("-----BEGIN ", "PGP PRIVATE ", "KEY BLOCK-----"),
   pemHeader: join("-----BEGIN ", "PRIVATE KEY-----"),
   argExtra: join("runtime-", "arg-", "extra-value"),
-  envExtra: join("runtime-", "env-", "extra-value")
+  envExtra: join("runtime-", "env-", "extra-value"),
+  serverVarBackupsPath: joinPath("var", "backups", "demo-2026", "dump.sql.gz"),
+  serverRootPath: joinPath("root", "deploy-demo", "run.sh"),
+  serverSrvPath: joinPath("srv", "demo-service", "app"),
+  serverOptPath: joinPath("opt", "demo-service", "current"),
+  homebrewTraversalPath: joinPath("opt", "homebrew", "..", "prod-deploy", "run.sh"),
+  serverUnicodeOptPath: joinPath("opt", "中文部署", "app"),
+  serverUrlQueryPath: joinPath("var", "backups", "leak"),
+  serverPipeOptPath: joinPath("opt", "prod-tool", "run.sh"),
+  homebrewJdkPath: joinPath("opt", "homebrew", "opt", "openjdk@21", "libexec", "openjdk.jdk"),
+  homebrewRootPath: joinPath("opt", "homebrew"),
+  optDemoSuffix: joinPath("opt", "demo"),
+  srvExampleSuffix: joinPath("srv", "example"),
+  srvStatusSuffix: joinPath("srv", "status")
 };
 
 function writeFiles(root, files) {
@@ -127,7 +143,18 @@ const positiveRoot = makeRepo({
   "pgp.asc": synthetic.pgpHeader + "\n",
   "pem.key": synthetic.pemHeader + "\n",
   "extra-arg.txt": "literal=" + synthetic.argExtra + "\n",
-  "extra-env.txt": "literal=" + synthetic.envExtra + "\n"
+  "extra-env.txt": "literal=" + synthetic.envExtra + "\n",
+  "server-paths.md": [
+    "备份归档 `" + synthetic.serverVarBackupsPath + "`，禁止公开。",
+    "DEPLOY_SCRIPT=\"" + synthetic.serverRootPath + "\"",
+    "WORKDIR='" + synthetic.serverSrvPath + "'",
+    "安装目录（" + synthetic.serverOptPath + "）。",
+    "TRAVERSAL_SCRIPT=\"" + synthetic.homebrewTraversalPath + "\"",
+    "中文目录 `" + synthetic.serverUnicodeOptPath + "`，禁止公开。",
+    "https://example.com/debug?path=" + synthetic.serverUrlQueryPath,
+    "https://example.com|" + synthetic.serverPipeOptPath,
+    ""
+  ].join("\n")
 });
 
 const negativeRoot = makeRepo({
@@ -142,7 +169,20 @@ const negativeRoot = makeRepo({
   "json-auth-negative.json": "{\"Authorization\":\"Bearer " + template("TOKEN_VALUE") + "\"}\n",
   "code.js": "const matchedToken = \"abcdef123456\";\nconst mutationToken = \"abcdef123456\";\nconst mode = hasValidClaimToken ? \"HIGH_ENTROPY_CLAIM_TOKEN\" : \"TRUSTED_UNIQUE_SSO_SUBJECT\";\n",
   ".env.example": "PASSWORD=<example-password>\n",
-  "note.txt": "password and token fields are documented here without assignment. Local worktree /Volumes/example/campus-worktrees/repo/branch is allowed.\n"
+  "note.txt": "password and token fields are documented here without assignment. Local worktree /Volumes/example/campus-worktrees/repo/branch is allowed.\n",
+  "paths.txt": [
+    "HOMEBREW_PREFIX=" + synthetic.homebrewRootPath,
+    "JAVA_HOME=" + synthetic.homebrewJdkPath,
+    "DOCS_URL=https://example.com" + synthetic.optDemoSuffix,
+    "IPV6_DOCS_URL=\"https://[2001:db8::1]" + synthetic.optDemoSuffix + "\"",
+    "https://[::1]" + synthetic.srvStatusSuffix,
+    "RELATIVE_PATH=." + synthetic.optDemoSuffix,
+    "TILDE_PATH=~" + synthetic.srvExampleSuffix,
+    "VAR_PATH=" + template("HOME") + synthetic.optDemoSuffix,
+    "CN_PREFIX=构建" + synthetic.optDemoSuffix,
+    "BACKUP_DIR=<prod-backup-dir>",
+    ""
+  ].join("\n")
 });
 
 {
@@ -171,13 +211,35 @@ try {
   assert((counts.get("authorization-bearer") || 0) === 2, "plain and JSON Authorization Bearer values not detected; got " + (counts.get("authorization-bearer") || 0));
   assert((counts.get("ip-literal") || 0) === 1, "sentence-ending IPv4 not detected");
   assert((counts.get("ip-literal-v6") || 0) === 1, "compressed single-hextet IPv6 not detected");
+  assert((counts.get("server-physical-path") || 0) === 8, "server physical paths (/var/backups, /root, /srv, /opt, traversal, unicode, url-query, pipe) not fully detected; got " + (counts.get("server-physical-path") || 0));
   assert((counts.get("pgp-private-key-header") || 0) === 1, "PGP private key header not detected");
   assert((counts.get("private-key-header") || 0) === 1, "PEM private key header not detected");
   assert((counts.get("extra-literal") || 0) === 2, "argument and environment supplied extra literals not detected; got " + (counts.get("extra-literal") || 0));
+  assert(positive.result.findings.length === 34, "expected 34 positive findings; got " + positive.result.findings.length);
 
   const negative = runScan(negativeRoot, [], {});
   assert(negative.rc === 0 && negative.result, "negative fixture should exit 0 with JSON result; rc=" + negative.rc + " stderr=" + negative.stderr);
   assert(negative.result.findings.length === 0, "negative fixture should have zero findings, got " + negative.result.findings.length);
+
+  const redosFindings = [];
+  const redosSeen = new Set();
+  const redosHitLine = joinPath("opt", ".".repeat(100000) + "a");
+  const redosTrimOnlyLine = joinPath("opt", ".".repeat(100000));
+  const redosStart = performance.now();
+  scanLines([redosHitLine, redosTrimOnlyLine], 1, {
+    findings: redosFindings,
+    seen: redosSeen,
+    file: "redos-regression.txt",
+    allowlist: [],
+    runtimeNeedles: [],
+    yamlState: { pending: false, indent: 0 }
+  });
+  const redosElapsedMs = performance.now() - redosStart;
+  assert(redosElapsedMs < 2000, "server-physical-path linear-time regression exceeded 2000ms; got " + redosElapsedMs.toFixed(1) + "ms");
+  assert(
+    redosFindings.length === 1 && redosFindings[0].line === 1 && redosFindings[0].rule === "server-physical-path",
+    "server-physical-path linear-time regression should match line 1 once; got " + JSON.stringify(redosFindings)
+  );
 
   console.log("SECRET_SCAN_SELFTEST_PASS positiveFindings=" + positive.result.findings.length + " negativeFindings=0");
 } finally {

@@ -19,7 +19,7 @@
 - CIS_SECRET_SCAN_EXTRA_LITERALS：按换行分隔的额外字面量；
 - --extra-literal：可重复传入的额外字面量。
 
-cis-gate 或调用方只能在进程环境/命令行参数中传入这些值，不得把真实值写入仓库。没有运行时输入时，扫描器仍执行通用 IP、user@host、Token、私钥、凭据赋值和 .env 检查。/Volumes/... 本机 worktree 路径按 AUTO-007 不属于 D16 秘密，不作为违规扫描目标。
+cis-gate 或调用方只能在进程环境/命令行参数中传入这些值，不得把真实值写入仓库。没有运行时输入时，扫描器仍执行通用 IP、user@host、服务器物理路径、Token、私钥、凭据赋值和 .env 检查。/Volumes/... 本机 worktree 路径按 AUTO-007 不属于 D16 秘密，不作为违规扫描目标。
 
 ## 覆盖规则
 
@@ -29,7 +29,8 @@ cis-gate 或调用方只能在进程环境/命令行参数中传入这些值，�
 4. 凭据赋值：扫描 JSON/YAML 中带引号或不带引号的 password/passwd/pwd/passphrase/passcode/token/cookie/secret/apiKey/accessKey 类键，覆盖 apiToken/csrfToken/loginToken/privateToken 等 token 后缀、YAML list/block/inline 形态和 shell 风格无空格小写或大写 env 赋值；扫描 plain 或 JSON/quoted Authorization: Bearer <值>。模板变量、尖括号占位符、明显拼接片段、matchedToken/mutationToken 和 HTTP set-cookie 清除头不作为命中；这不构成对 password/token/cookie 的目录级或宽泛忽略。
 5. 私钥头：PEM 私钥 BEGIN 行和 PGP PRIVATE KEY BLOCK 行。
 6. .env：跟踪或未跟踪的 .env、.env.local、.env.production 等文件；.env.example、.env.sample、.env.template 视为安全模板，但其中的真实凭据仍应删除。
-7. 已知的非网络误报会做语义排除，例如 Chrome User-Agent 中的四位版本号、OpenJDK/JDK 版本号、Kotlin 作用域标签。
+7. 服务器物理路径（`server-physical-path`）：扫描指向服务器真实部署或备份目录的绝对路径（`/var/backups/`、`/root/`、`/srv/`、`/opt/` 下含子路径的绝对路径，支持 ASCII 与 Unicode 路径段），防止运维交接或文档泄露主机物理布局；本机 Homebrew 工具链路径须先经 `path.posix.normalize` 规范化后确认仍位于 `/opt/homebrew` 或其子目录下才放行（拦截含 `..` 穿越逃逸的路径）；仅当路径紧接在严格 RFC 3986 `scheme://[userinfo@]host[:port]`（非 `file://`，含 DNS 主机与方括号 IPv6 主机）之后时才按 URL 路径段排除，URL query/fragment 参数与管道符后的服务器路径仍会拦截；相对路径（含 `./`、`~/` 与非 ASCII 目录前缀）、变量模板前缀（如 `${HOME}`）与尖括号占位符不作为命中。
+8. 已知的非网络误报会做语义排除，例如 Chrome User-Agent 中的四位版本号、OpenJDK/JDK 版本号、Kotlin 作用域标签。
 
 这是仓库内容门禁，不替代 Git 历史审计、运行时 secret manager 或人工审阅。压缩包、图片等二进制文件不解析；超过 20 MiB 的文本文件按 1 MiB 块分块扫描并输出 warning，单行超过 1 MiB 会以退出码 2 fail-closed，不能用填充绕过门禁。JSON root 与错误中的 campus 根路径会按 CIS_CAMPUS_ROOT 脱敏。
 
@@ -56,9 +57,9 @@ fingerprint 是命中值本身的 SHA-256 十六进制摘要；因此白名单�
 
     node tools/secret-scan/selftest.mjs
 
-自测在临时 git 仓库中生成合成正/负例，不使用 node --test，不访问网络，不写入仓库。覆盖：quoted/unquoted JSON/YAML key、YAML list/block/inline、apiToken/csrfToken/loginToken/privateToken、lowercase/uppercase env、plain 与 JSON/quoted Authorization Bearer、句末 IPv4、压缩 IPv6、超过 20 MiB 分块文件、PGP/PEM private key、运行时 extra literal、模板占位符，以及 matchedToken/mutationToken 非凭据负例。期望输出：
+自测在临时 git 仓库中生成合成正/负例，不使用 node --test，不访问网络，不写入仓库。覆盖：quoted/unquoted JSON/YAML key、YAML list/block/inline、apiToken/csrfToken/loginToken/privateToken、lowercase/uppercase env、plain 与 JSON/quoted Authorization Bearer、句末 IPv4、压缩 IPv6、服务器物理路径（反引号/引号/中文标点上下文、Homebrew `..` 路径穿越、Unicode 路径段、URL query 参数与无空格管道符后的服务器路径，以及本机 Homebrew/DNS 与 IPv6 URL/`~/` 与变量模板/中文相对前缀/占位符负例）、超过 20 MiB 分块文件、PGP/PEM private key、运行时 extra literal、模板占位符，以及 matchedToken/mutationToken 非凭据负例。期望输出：
 
-    SECRET_SCAN_SELFTEST_PASS positiveFindings=26 negativeFindings=0
+    SECRET_SCAN_SELFTEST_PASS positiveFindings=34 negativeFindings=0
 
 ## cis-gate 集成
 
@@ -81,11 +82,11 @@ cis-gate 的 secrets 门禁应在检出待测 SHA 后优先执行可执行包装
 
 工具读取从指定 SHA 可达的全部提交、目录和 blob，校验对象 SHA 与原始父链。覆盖全部根提交、合并的所有父提交、合并时写入的文件、历史路径、符号链接目标字面值和提交说明。文件按路径和 blob 去重，保留文件类型与行级规则。二进制 blob 也读取并匹配可直接解码的字面值，单列其路径对象数。压缩、加密或其他嵌套内容需要另行解析，Git 提交身份头和冻结 SHA 之外的引用不在本卡扫描口径内。
 
-扫描使用指定提交中的各仓白名单。当前两仓共用 INF-01 内容规则，历史入口接受该规则版本或与工具内规则相同的冻结版本。未附历史证据时，只有规则、值摘要、精确路径和行号都吻合的已登记合成夹具才按夹具统计。历史移行、复制到其他路径、待复核拓扑、运行时字面值匹配和其余候选均需复核。浅克隆、缺失或损坏对象、外部子模块引用、规则版本不匹配、范围过宽或过期白名单均使扫描失败。
+扫描使用指定提交中的各仓白名单，并按冻结提交所记录的 `tools/secret-scan/scan.mjs` 对象 ID 执行对应规则口径：历史入口接受与当前工具 `scan.mjs` 相同的规则版本（包含 `server-physical-path`），也兼容引入 `server-physical-path` 之前的两个等价旧冻结规则版本（早期 INF-01 基线 `c6edc33a8218c0b6a5de728e46a08876f7d276c6` 与阶段 N R2 基线 `343ea3bb04800de452063d713016d91b6bf55198`），扫描旧规则冻结快照时自动排除后续新增的 `server-physical-path` 规则，避免以新规则污染旧快照；其余未知规则版本仍以退出码 2 失败。未附历史证据时，只有规则、值摘要、精确路径和行号都吻合的已登记合成夹具才按夹具统计。历史移行、复制到其他路径、待复核拓扑、运行时字面值匹配和其余候选均需复核。浅克隆、缺失或损坏对象、外部子模块引用、规则版本不匹配、范围过宽或过期白名单均使扫描失败。
 
 JSON 报告包含冻结 SHA、规则与白名单对象 ID、根提交及可达提交数、目录与 blob 数、路径对象数、完成扫描的路径对象数，以及按规则、类型和指纹归并的命中次数。每次执行默认生成随机密钥，以 HMAC-SHA-256 截取 16 位十六进制字符作为指纹。需要跨重跑比对时，由验收者在私有进程环境中提供同一随机 32 字节密钥的十六进制值（CIS_SECRET_SCAN_HISTORY_KEY）。报告不含路径、匹配值、原文、密钥或 Git 原始诊断。退出码 0 表示覆盖完成且所有命中均已闭环。退出码 1 表示覆盖完成但存在待复核项。退出码 2 表示输入、覆盖或证据核对失败。
 
-在开发机的本卡分支上，可为 secrets 门禁进程设置 CIS_SECRET_SCAN_HISTORY_SELFTEST=1，由门禁先执行工作树与历史扫描合成自测。自测只创建临时 Git 仓库，覆盖根及合并父链、历史删除、路径与行级白名单、截短指纹、冻结版本、浅克隆与对象缺失。
+在开发机的本卡分支上，可为 secrets 门禁进程设置 CIS_SECRET_SCAN_HISTORY_SELFTEST=1，由门禁先执行工作树与历史扫描合成自测。自测只创建临时 Git 仓库，覆盖根及合并父链、历史删除、路径与行级白名单、截短指纹、多版本冻结规则（当前版本捕获 `server-physical-path`、旧规则版本兼容并跳过 `server-physical-path`、未知规则版本 fail-closed 退出 2）、浅克隆与对象缺失。
 
 ### 审阅过的历史证据
 

@@ -7,8 +7,12 @@ import { isDotEnvName, isProbablyBinary, parseAllowlist, runtimeSensitiveNeedles
 
 const RULES_PATH = "tools/secret-scan/scan.mjs";
 const ALLOWLIST_PATH = "tools/secret-scan/allowlist.txt";
-// 两仓共享的 INF-01 规则版本。工作树入口重构前后的匹配规则相同。
-const INF01_RULES_BLOB = "c6edc33a8218c0b6a5de728e46a08876f7d276c6";
+// 两仓早期共享的 INF-01 规则版本，以及引入 server-physical-path 之前（如阶段 N R2 `cc2b0ffb`）的冻结规则版本。
+// 二者扫描规则等价，均不含后续新增的 server-physical-path 规则。
+const LEGACY_PRE_SERVER_PATH_RULE_BLOBS = new Set([
+  "c6edc33a8218c0b6a5de728e46a08876f7d276c6",
+  "343ea3bb04800de452063d713016d91b6bf55198"
+]);
 const BATCH_BYTES = 16 * 1024 * 1024;
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const PATH_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -212,7 +216,8 @@ function collectBlobPaths(roots, trees, blobIds, inspect, coverage) {
 function readRules(repo, sha, format, report) {
   const rules = gitText(repo, ["rev-parse", "--verify", sha + ":" + RULES_PATH], "冻结规则缺失");
   const localRules = objectHash(format, "blob", readFileSync(new URL("./scan.mjs", import.meta.url)));
-  if (rules !== localRules && rules !== INF01_RULES_BLOB) throw new ScanError("冻结规则版本不匹配");
+  const isLegacyPreServerPath = rules !== localRules && LEGACY_PRE_SERVER_PATH_RULE_BLOBS.has(rules);
+  if (rules !== localRules && !isLegacyPreServerPath) throw new ScanError("冻结规则版本不匹配");
   const allowlistOid = gitText(repo, ["rev-parse", "--verify", sha + ":" + ALLOWLIST_PATH], "冻结白名单缺失");
   report.rules = { source: rules, allowlist: allowlistOid };
   let entries;
@@ -225,14 +230,14 @@ function readRules(repo, sha, format, report) {
   if (entries.some(entry => !entry.line || /[*?]/.test(entry.pathGlob))) {
     throw new ScanError("冻结白名单必须精确到路径和行");
   }
-  return entries;
+  return { entries, excludeServerPhysicalPath: isLegacyPreServerPath };
 }
 
 function verifyRegisteredLine(repo, baseline, format) {
   const sources = new Map();
   let entries;
   return ({ file, line, rule, value, sourceLine, classification }) => {
-    entries ??= readRules(repo, baseline, format, {});
+    entries ??= readRules(repo, baseline, format, {}).entries;
     const hash = createHash("sha256").update(value).digest("hex");
     if (!entries.some(entry => entry.classification === classification &&
         entry.rule === rule && entry.hash === hash && entry.pathGlob === file && entry.line === line)) return false;
@@ -244,7 +249,7 @@ function verifyRegisteredLine(repo, baseline, format) {
   };
 }
 
-function makeInspector(allowlist, findings, evidence, registeredProof) {
+function makeInspector(allowlist, findings, evidence, registeredProof, { excludeServerPhysicalPath = false } = {}) {
   const configuredKey = process.env.CIS_SECRET_SCAN_HISTORY_KEY;
   if (configuredKey !== undefined && !/^[0-9a-fA-F]{64}$/.test(configuredKey)) {
     throw new ScanError("指纹密钥格式无效");
@@ -256,6 +261,7 @@ function makeInspector(allowlist, findings, evidence, registeredProof) {
   return function inspect(file, lines, scope, { dotenv = false, object, body } = {}) {
     const valuesByRuleAndLine = new Map();
     function onMatch(rule, value, line, entry) {
+      if (excludeServerPhysicalPath && rule === "server-physical-path") return;
       const ruleAndLine = rule + "\0" + line;
       if (!valuesByRuleAndLine.has(ruleAndLine)) valuesByRuleAndLine.set(ruleAndLine, new Set());
       const values = valuesByRuleAndLine.get(ruleAndLine);
@@ -297,7 +303,8 @@ function scan(repo, sha, report, findings, evidenceFile) {
   const evidence = evidenceFile ? loadHistoryEvidence(evidenceFile, sha.length) : undefined;
   if (evidence) report.evidence = evidence.summary;
   const registeredProof = evidence && verifyRegisteredLine(repo, evidence.summary.baseline, format);
-  const inspect = makeInspector(readRules(repo, sha, format, report), findings, evidence, registeredProof);
+  const { entries: allowlistEntries, excludeServerPhysicalPath } = readRules(repo, sha, format, report);
+  const inspect = makeInspector(allowlistEntries, findings, evidence, registeredProof, { excludeServerPhysicalPath });
   const entries = listObjects(repo, sha, sha.length);
   const blobs = entries.filter(entry => entry.type === "blob");
   const commits = new Map();
