@@ -3,7 +3,9 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
+import { scanLines } from "./scan.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SCAN = path.join(SCRIPT_DIR, "scan.mjs");
@@ -218,6 +220,26 @@ try {
   const negative = runScan(negativeRoot, [], {});
   assert(negative.rc === 0 && negative.result, "negative fixture should exit 0 with JSON result; rc=" + negative.rc + " stderr=" + negative.stderr);
   assert(negative.result.findings.length === 0, "negative fixture should have zero findings, got " + negative.result.findings.length);
+
+  const redosFindings = [];
+  const redosSeen = new Set();
+  const redosHitLine = joinPath("opt", ".".repeat(100000) + "a");
+  const redosTrimOnlyLine = joinPath("opt", ".".repeat(100000));
+  const redosStart = performance.now();
+  scanLines([redosHitLine, redosTrimOnlyLine], 1, {
+    findings: redosFindings,
+    seen: redosSeen,
+    file: "redos-regression.txt",
+    allowlist: [],
+    runtimeNeedles: [],
+    yamlState: { pending: false, indent: 0 }
+  });
+  const redosElapsedMs = performance.now() - redosStart;
+  assert(redosElapsedMs < 2000, "server-physical-path linear-time regression exceeded 2000ms; got " + redosElapsedMs.toFixed(1) + "ms");
+  assert(
+    redosFindings.length === 1 && redosFindings[0].line === 1 && redosFindings[0].rule === "server-physical-path",
+    "server-physical-path linear-time regression should match line 1 once; got " + JSON.stringify(redosFindings)
+  );
 
   console.log("SECRET_SCAN_SELFTEST_PASS positiveFindings=" + positive.result.findings.length + " negativeFindings=0");
 } finally {
