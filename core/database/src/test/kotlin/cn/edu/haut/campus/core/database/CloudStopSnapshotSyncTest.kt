@@ -1,7 +1,15 @@
 package cn.edu.haut.campus.core.database
 
+import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.CloudSyncSnapshotResult
 import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
+import java.security.Provider
+import java.security.Security
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -22,7 +30,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31])
 class CloudStopSnapshotSyncTest {
-    private val owner = "fixture-c03"
+    private val owner = "fixture-c03-${java.util.UUID.randomUUID()}"
     private val marker = "_stopPersistencePending"
     private lateinit var fixture: RepairTestFixture
     private val repo get() = fixture.repository
@@ -74,8 +82,21 @@ class CloudStopSnapshotSyncTest {
         }
     }
 
+    private val wipeKeys = object : Provider("AndroidKeyStore", 1.0, "同步擦除测试内存密钥端口") {
+        init {
+            put("KeyStore.AndroidKeyStore", CloudSessionUpgradeTest.TestKeyStore::class.java.name)
+            put("KeyGenerator.AES", CloudSessionUpgradeTest.TestKeyGenerator::class.java.name)
+        }
+    }
+
     @After
-    fun close() = fixture.close()
+    fun close() {
+        try {
+            fixture.close()
+        } finally {
+            if (Security.getProvider(wipeKeys.name) === wipeKeys) Security.removeProvider(wipeKeys.name)
+        }
+    }
 
     private suspend fun sync(data: JSONObject): CloudSyncSnapshotResult {
         response = packet(data)
@@ -195,6 +216,177 @@ class CloudStopSnapshotSyncTest {
         assertTrue(snapshot.orders.isEmpty())
         assertFalse(snapshot.jobs.any { it.jobId == "jobOther" })
         assertFalse(snapshot.syncSummaryMessage.contains("other-student"))
+        assertTrue(writes.isEmpty())
+    }
+
+    // 只判定合成账号的键是否存在，不输出键、值或其他账号信息。
+    private fun hasMetadata(student: String): Boolean {
+        val field = CampusCloudOidcHelper::class.java.getDeclaredField("scopedAuthMetadataCache")
+        field.isAccessible = true
+        val cache = field.get(CampusCloudOidcHelper) as Map<*, *>
+        return cache.keys.any { it is String && it.endsWith("|sub:$owner|haut|$student") }
+    }
+
+    private fun metadata(student: String) = packet(snapshot(JSONArray())
+        .put("auth_version", 2).put("school_bindings", JSONArray().put(JSONObject()
+            .put("id", "binding").put("school_id", "haut").put("student_no", student)
+            .put("consent_id", "consent").put("cloud_user_id", owner))))
+
+    private suspend fun enablePrefetch() {
+        val plan = dao.getLibraryBookingPlansSnapshot().single()
+        dao.upsertLibraryBookingPlan(plan.copy(ownerStudentId = null))
+    }
+
+    @Test
+    fun metadataIsPrivateUntilTheCheckedCommit() = runBlocking {
+        enablePrefetch()
+        var prefetched = false
+        repo.cloudHttpTransportForTest = { method, _, _, _, _ ->
+            if (method == "GET") {
+                prefetched = true
+                metadata("prefetch")
+            } else metadata("accepted")
+        }
+        var checked = false
+        repo.syncCommitBarrierHookForTest = {
+            checked = true
+            assertFalse(hasMetadata("prefetch"))
+            assertFalse(hasMetadata("accepted"))
+            assertFalse(hasMetadata("*"))
+        }
+        repo.syncOrchestrator.syncWithCampusCloud().getOrThrow()
+        assertTrue(checked && prefetched)
+        assertTrue(hasMetadata("accepted"))
+        assertTrue(hasMetadata("*"))
+        assertFalse(hasMetadata("prefetch"))
+    }
+
+    private fun lateMetadata(pause: String, wipe: Boolean) = runBlocking {
+        enablePrefetch()
+        val entered = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
+        if (wipe) check(Security.addProvider(wipeKeys) != -1)
+        repo.profileDataWiper.ownsAuthCacheExclusively = { it == owner }
+        repo.cloudHttpTransportForTest = { method, _, _, _, _ ->
+            if (method == pause) {
+                entered.complete(Unit)
+                check(resume.await(20, TimeUnit.SECONDS))
+            }
+            metadata(if (method == "GET") "prefetch" else "late")
+        }
+        val pending = async(Dispatchers.IO) { repo.syncOrchestrator.syncWithCampusCloud() }
+        try {
+            withTimeout(10_000L) {
+                entered.await()
+                if (wipe) repo.profileDataWiper.wipeAllPersonalData()
+                else repo.campusServicesRepository.updateNetworkProxyConfig(
+                    cn.edu.haut.campus.core.model.NetworkProxyConfig(customCloudApiBaseUrl = "https://mirror.example.invalid")
+                )
+            }
+        } finally {
+            resume.countDown()
+        }
+        assertTrue(pending.await().isFailure)
+        assertFalse(hasMetadata("late"))
+        assertFalse(hasMetadata("prefetch"))
+        assertFalse(hasMetadata("*"))
+        if (wipe) assertTrue(dao.getLibraryBookingPlansSnapshot().isEmpty())
+    }
+
+    @Test
+    fun prefetchAfterWipeCannotRestoreMetadata() = lateMetadata("GET", true)
+
+    @Test
+    fun responseAfterWipeCannotRestoreMetadata() = lateMetadata("POST", true)
+
+    @Test
+    fun metadataCannotOutliveCloudIdentity() = lateMetadata("POST", false)
+
+    @Test
+    fun foreignBindingCannotPopulateMetadataOrIdentifyAJob() = runBlocking {
+        val foreign = JSONObject().put("id", "binding").put("student_no", "other-student").put("cloud_user_id", "other-user")
+        val remote = job("unscoped", "unscopedGroup", "ARMED").put("school_binding_id", "binding")
+        remote.remove("student_no")
+        val result = sync(snapshot(JSONArray().put(remote)).put("school_bindings", JSONArray().put(foreign)))
+        assertFalse(hasMetadata("other-student"))
+        assertEquals(null, result.boundStudentNo)
+        assertEquals(null, result.jobs.single().studentNo)
+        assertEquals(null, requireNotNull(dao.getLibraryBookingPlanById("plan_unscoped")).ownerStudentId)
+    }
+
+    private fun cancellation(booking: String = "receipt") =
+        job("jobOne", "groupOne", "SCHOOL_CANCELLED")
+            .put("user_intent_state", "STOP_REQUESTED").put("display_status", "SCHOOL_CANCELLED")
+            .put("school_cancellation_state", "SCHOOL_CANCELLED").put("external_booking_id", booking)
+            .put("external_execution_state", "SCHOOL_CONFIRMED")
+            .put("school_reservation", JSONObject().put("official_status", "SCHOOL_CANCELLED")
+                .put("job_id", "jobOne").put("external_booking_id", booking))
+
+    @Test
+    fun cancellationMustMatchTheOfficialReceiptAndOriginalBooking() = runBlocking {
+        val before = dao.getLibraryBookingPlansSnapshot().single().copy(
+            status = "CONFIRMED", fireStatus = "CONFIRMED", externalBookingId = "receipt", evidenceSha256 = "a".repeat(64))
+        dao.upsertLibraryBookingPlan(before)
+        val invalid = listOf(
+            cancellation().apply { remove("school_reservation") },
+            cancellation().apply { getJSONObject("school_reservation").remove("external_booking_id") },
+            cancellation().apply { getJSONObject("school_reservation").put("official_status", "CONFIRMED") },
+            cancellation().apply { getJSONObject("school_reservation").put("job_id", "other") },
+            cancellation().apply { getJSONObject("school_reservation").put("cloud_user_id", "foreign") },
+            cancellation().apply { getJSONObject("school_reservation").put("plan_id", "different") },
+            cancellation().apply { getJSONObject("school_reservation").put("school_id", "different") },
+            cancellation().apply { getJSONObject("school_reservation").put("school_cancellation_state", "CANCEL_IN_PROGRESS") },
+            cancellation().put("schoolReservation", cancellation("different").getJSONObject("school_reservation")),
+            cancellation().put("booking_local_date", "2099-01-03"),
+            cancellation().put("external_booking_id", "different"),
+            cancellation("different"),
+            cancellation().put("display_status", "CONFIRMED"),
+            cancellation().put("state", "ARMED"),
+            cancellation().put("school_cancellation_state", "CANCEL_RESULT_UNKNOWN"),
+            cancellation().put("parent_plan_enabled", true)
+        )
+        for (row in invalid) {
+            val data = snapshot(JSONArray().put(row).put(job("other", "separate", "ARMED")), JSONArray().put(parent()))
+                .put("orders", JSONArray().put(JSONObject().put("job_id", "jobOne")))
+            val partial = sync(data)
+            assertEquals(before, dao.getLibraryBookingPlanById(before.id))
+            assertFalse(partial.bookingSnapshotComplete)
+            assertEquals("PARTIAL_BOOKINGS", partial.syncStatus)
+            assertEquals(listOf("other"), partial.jobs.map { it.jobId })
+            assertTrue(partial.orders.isEmpty())
+        }
+        val valid = sync(snapshot(JSONArray().put(cancellation()), JSONArray().put(parent())))
+        assertTrue(valid.bookingSnapshotComplete)
+        assertEquals("receipt", valid.jobs.single().externalBookingId)
+        val saved = requireNotNull(dao.getLibraryBookingPlanById(before.id))
+        assertEquals("SCHOOL_CANCELLED", saved.status)
+        assertEquals("receipt", saved.externalBookingId)
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test
+    fun cancellationRequiresAnInactiveConsistentGroupEvenOnFirstSync() = runBlocking {
+        val before = dao.getLibraryBookingPlansSnapshot().single()
+        val late = job("sibling", "groupOne").put("booking_local_date", "2099-01-03")
+        val receipt = cancellation()
+        val invalid = listOf(
+            snapshot(JSONArray().put(receipt)),
+            snapshot(JSONArray().put(receipt), JSONArray().put(parent().put("enabled", true))),
+            snapshot(JSONArray().put(receipt), JSONArray().put(parent()).put(parent())),
+            snapshot(JSONArray().put(receipt).put(receipt), JSONArray().put(parent())),
+            snapshot(JSONArray().put(receipt).put(late.put("external_execution_state", "DISPATCH_INTENT")), JSONArray().put(parent())),
+            snapshot(JSONArray().put(receipt).put(job("another", "groupOne").put("user_intent_state", "ACTIVE")), JSONArray().put(parent()))
+        )
+        for (data in invalid) {
+            val partial = sync(data)
+            assertFalse(partial.bookingSnapshotComplete)
+            assertTrue(partial.jobs.isEmpty())
+            assertEquals(listOf(before), dao.getLibraryBookingPlansSnapshot())
+        }
+        val alias = cancellation().apply { put("schoolReservation", remove("school_reservation")) }
+        val result = sync(snapshot(JSONArray().put(alias), JSONArray().put(parent())))
+        assertTrue(result.bookingSnapshotComplete)
+        assertEquals("SCHOOL_CANCELLED", dao.getLibraryBookingPlansSnapshot().single().status)
         assertTrue(writes.isEmpty())
     }
 }

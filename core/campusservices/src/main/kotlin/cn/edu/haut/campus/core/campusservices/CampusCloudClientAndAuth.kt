@@ -935,19 +935,25 @@ object CampusCloudOidcHelper {
         }
     }
 
-    private fun updateScopedAuthMetadataFromSnapshotData(
-        cloudBaseUrl: String,
-        accessToken: String,
-        data: JSONObject?
-    ) {
-        if (data == null || accessToken.isBlank()) return
-        ensurePersistentAuthStoreLoaded()
+    /** 仅持有当前请求的待提交条目，不把学号键、原始响应或令牌附到同步结果。 */
+    class SnapshotAuthUpdate {
+        internal var entries: Map<String, ScopedCloudAuthMetadata> = emptyMap()
+        fun publish() = synchronized(persistenceLock) {
+            scopedAuthMetadataCache.putAll(entries)
+            entries = emptyMap()
+        }
+    }
+
+    private fun snapshotAuthMetadata(
+        cloudBaseUrl: String, accessToken: String, data: JSONObject
+    ): Map<String, ScopedCloudAuthMetadata> = buildMap {
+        val owner = data.optJSONObject("user")?.optCleanString("cloud_user_id").orEmpty()
         val serverAuthVer = data.optInt("auth_version", 0)
         val consentsArr = data.optJSONArray("consents") ?: JSONArray()
         val latestConsentBySchool = mutableMapOf<String, String>()
         for (i in 0 until consentsArr.length()) {
             val c = consentsArr.optJSONObject(i) ?: continue
-            if (!c.optCleanString("withdrawn_at").isEmpty()) continue
+            if (c.optCleanString("withdrawn_at").isNotEmpty() || (c.has("cloud_user_id") && c.opt("cloud_user_id") != owner)) continue
             val sId = c.optCleanString("school_id", "haut").lowercase()
             val cId = c.optCleanString("id")
             if (cId.isNotEmpty()) {
@@ -958,6 +964,7 @@ object CampusCloudOidcHelper {
         val activeBindingsBySchool = mutableMapOf<String, MutableList<Pair<String, ScopedCloudAuthMetadata>>>()
         for (i in 0 until bindingsArr.length()) {
             val b = bindingsArr.optJSONObject(i) ?: continue
+            if (b.has("cloud_user_id") && b.opt("cloud_user_id") != owner) continue
             val sId = b.optCleanString("school_id", "haut").lowercase()
             val bId = b.optCleanString("id")
             val sno = b.optCleanString("student_no")
@@ -980,9 +987,7 @@ object CampusCloudOidcHelper {
                 consentId = cId.takeIf { it.isNotEmpty() },
                 confirmedByClientAction = keepConfirmed
             )
-            if (bindKey != null) {
-                scopedAuthMetadataCache[bindKey] = meta
-            }
+            if (bindKey != null) put(bindKey, meta)
             activeBindingsBySchool.getOrPut(sId) { mutableListOf() }.add(sno to meta)
         }
         for ((sId, list) in activeBindingsBySchool) {
@@ -990,48 +995,13 @@ object CampusCloudOidcHelper {
             val distinctStudentNos = list.map { it.first }.filter { it.isNotEmpty() && !it.contains("***") }.distinct()
             val isSingleStudentScope =
                 distinctBindIds.size == 1 || (distinctStudentNos.size == 1 && list.all { it.first == distinctStudentNos.first() })
-            val wildcardMeta = if (isSingleStudentScope) {
-                list.last().second
-            } else {
-                ScopedCloudAuthMetadata(
-                    authVersion = serverAuthVer,
-                    bindingId = null,
-                    consentId = latestConsentBySchool[sId],
-                    confirmedByClientAction = false
-                )
-            }
-            scopedAuthMetadataCache[buildAuthScopeKey(cloudBaseUrl, accessToken, sId, null)] = wildcardMeta
+            val wildcardMeta = if (isSingleStudentScope) list.last().second
+                else ScopedCloudAuthMetadata(serverAuthVer, null, latestConsentBySchool[sId])
+            put(buildAuthScopeKey(cloudBaseUrl, accessToken, sId, null), wildcardMeta)
         }
         if (activeBindingsBySchool.isEmpty() && serverAuthVer > 0) {
             val wildcardKey = buildAuthScopeKey(cloudBaseUrl, accessToken, "haut", null)
-            scopedAuthMetadataCache[wildcardKey] = ScopedCloudAuthMetadata(
-                authVersion = serverAuthVer,
-                bindingId = null,
-                consentId = latestConsentBySchool["haut"],
-                confirmedByClientAction = false
-            )
-        }
-    }
-
-    private fun prefetchScopedAuthMetadata(
-        cloudBaseUrl: String,
-        accessToken: String,
-        httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)? = null
-    ) {
-        val transport = httpTransport ?: ::httpJsonRequest
-        runCatching {
-            val cleanBase = cloudBaseUrl.trimEnd('/')
-            val raw = transport(
-                "GET",
-                "$cleanBase/api/v1/sync/snapshot",
-                null,
-                accessToken,
-                emptyMap()
-            )
-            val root = JSONObject(raw)
-            if (root.optBoolean("ok", false)) {
-                updateScopedAuthMetadataFromSnapshotData(cleanBase, accessToken, root.optJSONObject("data"))
-            }
+            put(wildcardKey, ScopedCloudAuthMetadata(serverAuthVer, null, latestConsentBySchool["haut"]))
         }
     }
 
@@ -2728,8 +2698,11 @@ object CampusCloudOidcHelper {
         localActiveCloudPlans: List<CloudUnsyncedPlanUpsertDto> = emptyList(),
         cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL,
         expectedCloudUserId: String? = null,
+        expectedSchoolId: String? = null,
+        authUpdate: SnapshotAuthUpdate? = null,
         httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)? = null
     ): CloudSyncSnapshotResult? {
+        authUpdate?.entries = emptyMap()
         if (accessToken.isBlank()) return null
         val transport = httpTransport ?: ::httpJsonRequest
         return runCatching {
@@ -2739,12 +2712,20 @@ object CampusCloudOidcHelper {
             val cleanStudentNo = studentNo?.trim().orEmpty()
             val hasBindingOrPlanPush = cleanStudentNo.isNotEmpty() || localActiveCloudPlans.isNotEmpty()
             val priorLocalMeta = resolveScopedAuthMetadata(cleanBase, accessToken, "haut", cleanStudentNo.ifEmpty { null })
-            if (hasBindingOrPlanPush &&
-                (priorLocalMeta == null || priorLocalMeta.authVersion <= 0 || priorLocalMeta.bindingId.isNullOrBlank() || priorLocalMeta.consentId.isNullOrBlank())
-            ) {
-                prefetchScopedAuthMetadata(cleanBase, accessToken, httpTransport = transport)
-            }
-            val currentMeta = resolveScopedAuthMetadata(cleanBase, accessToken, "haut", cleanStudentNo.ifEmpty { null })
+            // 预取只供本次上推判断，不向共享缓存发布任何内容。
+            val prefetched = if (hasBindingOrPlanPush && (priorLocalMeta == null || priorLocalMeta.authVersion <= 0 ||
+                    priorLocalMeta.bindingId.isNullOrBlank() || priorLocalMeta.consentId.isNullOrBlank())) {
+                runCatching {
+                    val root = JSONObject(transport("GET", "$cleanBase/api/v1/sync/snapshot", null, accessToken, emptyMap()))
+                    val data = root.getJSONObject("data")
+                    if (!root.optBoolean("ok") || (cleanExpectedUser.isNotEmpty() &&
+                            data.optJSONObject("user")?.optCleanString("cloud_user_id") != cleanExpectedUser)) emptyMap()
+                    else snapshotAuthMetadata(cleanBase, accessToken, data)
+                }.getOrNull().orEmpty()
+            } else emptyMap()
+            fun metadata(student: String) = prefetched[buildAuthScopeKey(cleanBase, accessToken, "haut", student)]
+                ?: resolveScopedAuthMetadata(cleanBase, accessToken, "haut", student)
+            val currentMeta = metadata(cleanStudentNo)
             val knownAuthVer = currentMeta?.authVersion ?: 0
             val knownBindId = currentMeta?.bindingId
             val knownConsentId = currentMeta?.consentId
@@ -2763,13 +2744,7 @@ object CampusCloudOidcHelper {
             }
             if (cleanStudentNo.isNotEmpty()) {
                 if (canPushBinding) {
-                    itemOutcomes.add(
-                        CloudSyncItemOutcome(
-                            itemType = "BINDING",
-                            itemId = cleanStudentNo,
-                            status = "SYNCED"
-                        )
-                    )
+                    itemOutcomes.add(CloudSyncItemOutcome("BINDING", cleanStudentNo, "SYNCED"))
                 } else {
                     needsReconfirmationBindings.add(cleanStudentNo)
                     itemOutcomes.add(
@@ -2787,8 +2762,7 @@ object CampusCloudOidcHelper {
             val eligiblePlanUpserts = mutableListOf<Pair<CloudUnsyncedPlanUpsertDto, ScopedCloudAuthMetadata>>()
             for (lp in localActiveCloudPlans) {
                 val planSno = lp.studentNo?.trim()?.takeIf { it.isNotEmpty() } ?: cleanStudentNo
-                val planScopeMeta = resolveScopedAuthMetadata(cleanBase, accessToken, "haut", planSno.ifEmpty { null })
-                    ?: currentMeta
+                val planScopeMeta = metadata(planSno) ?: currentMeta
                 val serverVer = planScopeMeta?.authVersion ?: knownAuthVer
                 val serverBindId = planScopeMeta?.bindingId
                 val serverConsentId = planScopeMeta?.consentId
@@ -2820,13 +2794,7 @@ object CampusCloudOidcHelper {
                         confirmedByClientAction = true
                     )
                     eligiblePlanUpserts.add(lp to effectiveMeta)
-                    itemOutcomes.add(
-                        CloudSyncItemOutcome(
-                            itemType = "PLAN",
-                            itemId = lp.planId,
-                            status = "SYNCED"
-                        )
-                    )
+                    itemOutcomes.add(CloudSyncItemOutcome("PLAN", lp.planId, "SYNCED"))
                 } else {
                     needsReconfirmationPlans.add(lp.planId)
                     itemOutcomes.add(
@@ -2930,56 +2898,77 @@ object CampusCloudOidcHelper {
                 bodyObj.put("reservation_plan_upserts", planUpsertsArr)
             }
 
-            val raw = transport(
-                "POST",
-                "$cleanBase/api/v1/sync/snapshot",
-                bodyObj.toString(),
-                accessToken,
-                emptyMap()
-            )
+            val raw = transport("POST", "$cleanBase/api/v1/sync/snapshot", bodyObj.toString(), accessToken, emptyMap())
             val root = JSONObject(raw)
             if (!root.optBoolean("ok", false)) return null
             val data = root.getJSONObject("data")
             val userObj = data.optJSONObject("user") ?: JSONObject()
             val responseCloudUserId = userObj.optCleanString("cloud_user_id")
-            if (cleanExpectedUser.isNotEmpty() &&
-                (responseCloudUserId.isEmpty() || responseCloudUserId != cleanExpectedUser)
-            ) {
-                return null
-            }
-            updateScopedAuthMetadataFromSnapshotData(cleanBase, accessToken, data)
+            if (cleanExpectedUser.isNotEmpty() && responseCloudUserId != cleanExpectedUser) return null
             val walletObj = data.optJSONObject("wallet") ?: JSONObject()
-            val bindingsArr = data.optJSONArray("school_bindings") ?: JSONArray()
             val parcelsArr = data.optJSONArray("parcels") ?: JSONArray()
             val syncReportObj = data.optJSONObject("sync_report")
             fun rows(key: String) = data.optJSONArray(key)?.let { array ->
                 (0 until array.length()).mapNotNull { array.optJSONObject(it) }
             }.orEmpty()
-            fun JSONObject.student() = optNullableCleanString("student_no")?.takeUnless { "***" in it }
-            val bindingStudentById = rows("school_bindings").mapNotNull { binding ->
+            fun JSONObject.foreignOwner() = has("cloud_user_id") && opt("cloud_user_id") != responseCloudUserId
+            fun JSONObject.student() = (opt("student_no") as? String).cleanNullableLiteral()?.takeUnless { "***" in it }
+            val bindings = rows("school_bindings").filterNot { it.foreignOwner() }
+            val bindingStudentById = bindings.mapNotNull { binding ->
                 val id = binding.optNullableCleanString("id") ?: return@mapNotNull null
                 binding.student()?.let { id to it }
             }.toMap()
-            val boundStudentNo = bindingsArr.optJSONObject(0)?.student()
+            val boundStudentNo = bindings.firstOrNull()?.student()
 
             // 先扫父计划及全部子任务，后出现的未落盘标记同样阻断整组。仅缺省或布尔 false 可放行。
-            fun JSONObject.foreignOwner() = has("cloud_user_id") && opt("cloud_user_id") != responseCloudUserId
             fun JSONObject.deferBooking() = foreignOwner() ||
                 (has("_stopPersistencePending") && opt("_stopPersistencePending") != false)
+            fun JSONObject.text(key: String) = (opt(key) as? String).cleanNullableLiteral()
             val jobRows = rows("reservation_jobs")
-            val deferredPlans = mutableSetOf<String?>()
-            for (plan in rows("reservation_plans")) {
-                if (plan.deferBooking()) deferredPlans += (plan.opt("id") as? String).cleanNullableLiteral()
+            val parents = rows("reservation_plans")
+            val groups = jobRows.groupBy { it.text("plan_id") }
+            val byId = jobRows.groupBy { it.text("id") }
+            val byPlan = parents.groupBy { it.text("id") }
+            val deferredPlans = parents.filter { it.deferBooking() }.mapTo(mutableSetOf()) { it.text("id") }
+            // 退座必须有同一笔学校回执，且整个计划已停止。单独的状态投影不构成回执。
+            fun JSONObject.hasCancelledReceipt(): Boolean {
+                val id = text("id") ?: return false
+                val plan = text("plan_id") ?: return false
+                val parent = byPlan[plan]?.singleOrNull() ?: return false
+                val intent = parent.text("user_intent_state")
+                if (byId[id]?.size != 1 || parent.opt("enabled") != false || intent !in setOf("REVOKED", "STOP_REQUESTED") ||
+                    text("state") != "SCHOOL_CANCELLED" || text("school_cancellation_state") != "SCHOOL_CANCELLED" ||
+                    (has("display_status") && text("display_status") != "SCHOOL_CANCELLED")) return false
+                if (!isNull("school_reservation") && !isNull("schoolReservation")) return false
+                val receipt = optJSONObject("school_reservation") ?: optJSONObject("schoolReservation") ?: return false
+                val booking = receipt.text("external_booking_id") ?: return false
+                if (receipt.deferBooking() || receipt.text("official_status") != "SCHOOL_CANCELLED" ||
+                    (!receipt.isNull("school_cancellation_state") && receipt.text("school_cancellation_state") != "SCHOOL_CANCELLED") ||
+                    (!receipt.isNull("job_id") && receipt.text("job_id") != id) ||
+                    (!receipt.isNull("plan_id") && receipt.text("plan_id") != plan) ||
+                    (!isNull("external_booking_id") && text("external_booking_id") != booking)) return false
+                val children = groups.getValue(plan)
+                val scope = children + parent + receipt
+                if (scope.mapNotNull { it.student() }.distinct().size > 1 ||
+                    (scope.mapNotNull { it.text("school_id") } + listOfNotNull(expectedSchoolId)).distinct().size > 1) return false
+                return children.all {
+                    it.text("user_intent_state") == intent && (!it.has("parent_plan_enabled") || it.opt("parent_plan_enabled") == false) &&
+                        (!it.has("parent_plan_user_intent_state") || it.opt("parent_plan_user_intent_state") == intent) &&
+                        it.text("state") in setOf("CANCELLED", "EXPIRED", "FAILED", "SCHOOL_CANCELLED", "CONFIRMED") &&
+                        it.text("external_execution_state") !in setOf("DISPATCH_INTENT", "RESULT_UNKNOWN")
+                }
             }
             for (job in jobRows) {
-                if (job.deferBooking()) deferredPlans += (job.opt("plan_id") as? String).cleanNullableLiteral()
+                val cancelled = listOf("state", "display_status", "school_cancellation_state")
+                    .any { job.optCleanString(it) == "SCHOOL_CANCELLED" }
+                if (job.deferBooking() || (cancelled && !job.hasCancelledReceipt())) deferredPlans += job.text("plan_id")
             }
             // 未能辨认待核计划时只暂停预约部分。隔离集合仅在本次响应内使用，不传给界面或日志。
             val partialBookings = deferredPlans.isNotEmpty()
             val unscoped = null in deferredPlans
             fun JSONObject.deferred(): Boolean {
                 if (!partialBookings) return false
-                val planId = (opt("plan_id") as? String).cleanNullableLiteral()
+                val planId = text("plan_id")
                 return unscoped || planId == null || planId in deferredPlans
             }
             val deferredJobs = jobRows.filter { it.deferred() }.mapTo(mutableSetOf()) { it.optCleanString("id") }
@@ -3005,15 +2994,11 @@ object CampusCloudOidcHelper {
                     val repDays = j.optInt("repeat_days", 1).coerceIn(1, 30)
                     val remDays = j.optInt("remaining_days", repDays).coerceIn(0, 30)
                     val norm = normalizeCloudJobConfirmation(jId, j, sr, defaultStateWhenMissing = "ARMED")
-                    val preservePendingCancelBookingId = if (
-                        norm.state == "CANCEL_RESULT_UNKNOWN" ||
-                        norm.schoolCancellationState == "CANCEL_RESULT_UNKNOWN" ||
-                        norm.schoolCancellationState == "MANUAL_ACTION_REQUIRED"
-                    ) {
-                        sr?.optNullableCleanString("external_booking_id")
-                            ?: j.optNullableCleanString("external_booking_id")
-                    } else {
-                        null
+                    val cancellationBookingId = when {
+                        norm.state == "SCHOOL_CANCELLED" -> sr?.text("external_booking_id")
+                        norm.state == "CANCEL_RESULT_UNKNOWN" || norm.schoolCancellationState == "MANUAL_ACTION_REQUIRED" ->
+                            sr?.optNullableCleanString("external_booking_id") ?: j.optNullableCleanString("external_booking_id")
+                        else -> null
                     }
                     add(
                         CloudSyncedReservationJobDto(
@@ -3026,7 +3011,7 @@ object CampusCloudOidcHelper {
                             targetLocalDate = bookingDate,
                             targetLocalTime = j.optCleanString("target_local_time", "07:00:00"),
                             state = norm.state,
-                            externalBookingId = norm.verifiedBookingId.takeIf { it.isNotBlank() } ?: preservePendingCancelBookingId,
+                            externalBookingId = norm.verifiedBookingId.takeIf { it.isNotBlank() } ?: cancellationBookingId,
                             evidenceSha256 = norm.evidenceSha256.takeIf { it.isNotBlank() },
                             bookedSeatAlias = norm.seatAlias.takeIf { it.isNotBlank() },
                             bookedRegionAlias = norm.regionAlias.takeIf { it.isNotBlank() },
@@ -3105,7 +3090,7 @@ object CampusCloudOidcHelper {
                 needsReconfirmationBindingStudentNos = needsReconfirmationBindings.distinct(),
                 needsReconfirmationPlanIds = needsReconfirmationPlans.distinct(),
                 itemOutcomes = itemOutcomes
-            )
+            ).also { authUpdate?.entries = snapshotAuthMetadata(cleanBase, accessToken, data) }
         }.getOrNull()
     }
 
