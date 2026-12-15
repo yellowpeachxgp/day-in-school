@@ -129,125 +129,145 @@ class MainActivity : ComponentActivity() {
         pendingAccountIntent = intent?.let(::Intent)?.takeUnless(::consumeCloudCallbackIntent)
         val sessions = AccountSessionCoordinator.getInstance(applicationContext)
 
-        setContent {
-            val sessionState by sessions.states.collectAsState()
-            LaunchedEffect(sessions) {
-                runCatching { sessions.initialize() }
+        setContent { AccountSessionContent(sessions) }
+    }
+
+    @Composable
+    private fun AccountSessionContent(sessions: AccountSessionCoordinator) {
+        val sessionState by sessions.states.collectAsState()
+        LaunchedEffect(sessions) {
+            runCatching { sessions.initialize() }
+        }
+        when (val state = sessionState) {
+            is AccountSessionState.Ready -> key(state.active.profileId, state.active.generation) {
+                ProfileWipeGate(state, sessions)
             }
-            when (val state = sessionState) {
-                is AccountSessionState.Ready -> key(state.active.profileId, state.active.generation) {
-                    val active = state.active
-                    val wiper = active.repository.profileDataWiper
-                    val wipe by wiper.wipeState.collectAsState()
-                    // 保留已打开设置页的清除协程，避免卸载页面取消正在执行的首次清理。
-                    var mounted by remember(active) { mutableStateOf(false) }
-                    if (!wipe.allowsAccess && (!mounted || wipe.phase != ProfileDataWipePhase.WIPING)) {
-                        SideEffect {
-                            mounted = false
-                            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                            pendingAccountIntent = null
-                            deepLinkTab = null
-                            deepLinkRoomQuery = null
-                            deepLinkOverlayRoute = null
-                            cloudBrowserCallback = null
-                        }
-                        HautCampusTheme {
-                            ProfileWipeRecoveryScreen(wipe) { generation ->
-                                lifecycleScope.launch {
-                                    if ((sessions.states.value as? AccountSessionState.Ready)?.active !== active) return@launch
-                                    try {
-                                        wiper.retryPendingWipe(generation)
-                                    } catch (_: IOException) {
-                                        // 失败已由擦除器登记，保持本页可重试。
-                                    }
-                                }
-                            }
-                        }
-                        return@key
-                    }
-                    val prefs by active.repository.campusServicesRepository.preferencesFlow.collectAsState(initial = null)
-                    val readyPrefs = prefs
-                    SideEffect {
-                        mounted = true
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    }
-                    LaunchedEffect(active.profileId, active.generation) {
-                        pendingAccountIntent?.let { pending ->
-                            extractWidgetIntent(pending, active)
-                            pendingAccountIntent = null
-                        }
-                        FocusCoordinator.getInstance(applicationContext).restoreOrCompleteActiveSessionAsync()
-                    }
-                    if (readyPrefs == null) {
-                        HautCampusTheme {
-                            AccountSessionStatusScreen(
-                                message = stringResource(R.string.cis_shell_loading_preferences)
-                            )
-                        }
-                    } else {
-                        HautCampusTheme(
-                            themeMode = readyPrefs.themeMode,
-                            uiDesignStyleKey = readyPrefs.uiDesignStyle,
-                            dynamicColor = readyPrefs.useDynamicColor,
-                            themePaletteKey = readyPrefs.themePaletteKey,
-                            customSeedArgb = readyPrefs.customThemeSeedArgb,
-                            customWallpaperPath = readyPrefs.customWallpaperPath,
-                            wallpaperAlpha = readyPrefs.wallpaperAlpha,
-                            wallpaperBlurDp = readyPrefs.wallpaperBlurDp,
-                            wallpaperCardAlpha = readyPrefs.wallpaperCardAlpha
-                        ) {
-                            HautCampusRootApp(
-                                repository = active.repository,
-                                prefs = readyPrefs,
-                                readySession = state,
-                                sessions = sessions,
-                                onSwitchProfile = { profileId ->
-                                    pendingAccountIntent = null
-                                    deepLinkTab = null
-                                    deepLinkRoomQuery = null
-                                    deepLinkOverlayRoute = null
-                                    cloudBrowserCallback = null
-                                    lifecycleScope.launch { runCatching { sessions.switchProfile(profileId) } }
-                                },
-                                externalTabRequest = deepLinkTab,
-                                externalRoomQuery = deepLinkRoomQuery,
-                                externalOverlayRequest = deepLinkOverlayRoute,
-                                externalCloudBrowserCallback = cloudBrowserCallback,
-                                onConsumeCloudBrowserCallback = { callback ->
-                                    if (cloudBrowserCallback === callback) cloudBrowserCallback = null
-                                },
-                                onConsumeExternalRequest = {
-                                    deepLinkTab = null
-                                    deepLinkRoomQuery = null
-                                    deepLinkOverlayRoute = null
-                                }
-                            )
-                        }
+            else -> {
+                SideEffect {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    if (state is AccountSessionState.Switching) {
+                        deepLinkTab = null
+                        deepLinkRoomQuery = null
+                        deepLinkOverlayRoute = null
+                        cloudBrowserCallback = null
                     }
                 }
-                else -> {
-                    SideEffect {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                        if (state is AccountSessionState.Switching) {
-                            deepLinkTab = null
-                            deepLinkRoomQuery = null
-                            deepLinkOverlayRoute = null
-                            cloudBrowserCallback = null
-                        }
-                    }
-                    HautCampusTheme {
-                        AccountSessionStatusScreen(
-                            message = when (state) {
-                                is AccountSessionState.Failure -> state.message
-                                is AccountSessionState.Switching -> stringResource(R.string.cis_shell_switching_account)
-                                else -> stringResource(R.string.cis_shell_preparing_data)
-                            },
-                            onRetry = if (state is AccountSessionState.Failure) {
-                                { lifecycleScope.launch { runCatching { sessions.initialize() } }; Unit }
-                            } else null
-                        )
-                    }
+                HautCampusTheme {
+                    AccountSessionStatusScreen(
+                        message = when (state) {
+                            is AccountSessionState.Failure -> state.message
+                            is AccountSessionState.Switching -> stringResource(R.string.cis_shell_switching_account)
+                            else -> stringResource(R.string.cis_shell_preparing_data)
+                        },
+                        onRetry = if (state is AccountSessionState.Failure) {
+                            { lifecycleScope.launch { runCatching { sessions.initialize() } }; Unit }
+                        } else null
+                    )
                 }
+            }
+        }
+    }
+
+    @Composable
+    private fun ProfileWipeGate(state: AccountSessionState.Ready, sessions: AccountSessionCoordinator) {
+        val active = state.active
+        val wipe by active.repository.profileDataWiper.wipeState.collectAsState()
+        // 保留已打开设置页的清除协程，冷启动续清和失败后的重试则只显示恢复页。
+        val mounted = remember(active) { mutableStateOf(false) }
+        val keepSettings = mounted.value && wipe.phase == ProfileDataWipePhase.WIPING
+        if (wipe.allowsAccess || keepSettings) {
+            SideEffect { mounted.value = true }
+            ActiveProfileContent(state, sessions)
+        } else {
+            SideEffect {
+                mounted.value = false
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                pendingAccountIntent = null
+                deepLinkTab = null
+                deepLinkRoomQuery = null
+                deepLinkOverlayRoute = null
+                cloudBrowserCallback = null
+            }
+            HautCampusTheme {
+                ProfileWipeRecoveryScreen(wipe) { generation ->
+                    retryProfileWipe(sessions, active, generation)
+                }
+            }
+        }
+    }
+
+    private fun retryProfileWipe(sessions: AccountSessionCoordinator, active: ActiveSession, generation: Long) {
+        lifecycleScope.launch {
+            val current = (sessions.states.value as? AccountSessionState.Ready)?.active
+            if (current === active) {
+                try {
+                    active.repository.profileDataWiper.retryPendingWipe(generation)
+                } catch (_: IOException) {
+                    // 失败已由擦除器登记，保持本页可重试。
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ActiveProfileContent(state: AccountSessionState.Ready, sessions: AccountSessionCoordinator) {
+        val active = state.active
+        val prefs by active.repository.campusServicesRepository.preferencesFlow.collectAsState(initial = null)
+        val readyPrefs = prefs
+        SideEffect {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        LaunchedEffect(active.profileId, active.generation) {
+            pendingAccountIntent?.let { pending ->
+                extractWidgetIntent(pending, active)
+                pendingAccountIntent = null
+            }
+            FocusCoordinator.getInstance(applicationContext).restoreOrCompleteActiveSessionAsync()
+        }
+        if (readyPrefs == null) {
+            HautCampusTheme {
+                AccountSessionStatusScreen(
+                    message = stringResource(R.string.cis_shell_loading_preferences)
+                )
+            }
+        } else {
+            HautCampusTheme(
+                themeMode = readyPrefs.themeMode,
+                uiDesignStyleKey = readyPrefs.uiDesignStyle,
+                dynamicColor = readyPrefs.useDynamicColor,
+                themePaletteKey = readyPrefs.themePaletteKey,
+                customSeedArgb = readyPrefs.customThemeSeedArgb,
+                customWallpaperPath = readyPrefs.customWallpaperPath,
+                wallpaperAlpha = readyPrefs.wallpaperAlpha,
+                wallpaperBlurDp = readyPrefs.wallpaperBlurDp,
+                wallpaperCardAlpha = readyPrefs.wallpaperCardAlpha
+            ) {
+                HautCampusRootApp(
+                    repository = active.repository,
+                    prefs = readyPrefs,
+                    readySession = state,
+                    sessions = sessions,
+                    onSwitchProfile = { profileId ->
+                        pendingAccountIntent = null
+                        deepLinkTab = null
+                        deepLinkRoomQuery = null
+                        deepLinkOverlayRoute = null
+                        cloudBrowserCallback = null
+                        lifecycleScope.launch { runCatching { sessions.switchProfile(profileId) } }
+                    },
+                    externalTabRequest = deepLinkTab,
+                    externalRoomQuery = deepLinkRoomQuery,
+                    externalOverlayRequest = deepLinkOverlayRoute,
+                    externalCloudBrowserCallback = cloudBrowserCallback,
+                    onConsumeCloudBrowserCallback = { callback ->
+                        if (cloudBrowserCallback === callback) cloudBrowserCallback = null
+                    },
+                    onConsumeExternalRequest = {
+                        deepLinkTab = null
+                        deepLinkRoomQuery = null
+                        deepLinkOverlayRoute = null
+                    }
+                )
             }
         }
     }
