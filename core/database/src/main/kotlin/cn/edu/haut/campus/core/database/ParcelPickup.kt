@@ -1,6 +1,5 @@
 package cn.edu.haut.campus.core.database
 
-import androidx.room.withTransaction
 import cn.edu.haut.campus.core.campusservices.ParcelLifecycleStatus
 import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +34,7 @@ class ParcelPickupUndo internal constructor(internal val changes: List<PickupCha
 
 internal data class PickupChange(val before: ParcelItemEntity, val marked: ParcelItemEntity)
 
-internal class ParcelPickupStore(private val database: HautDatabase) {
+internal class ParcelPickupStore(database: HautDatabase, private val identity: () -> CloudIdentityRepository) {
     private val dao = database.cloudAndParcelDao()
     private val mutex = Mutex()
     private val lastUndo = MutableStateFlow<ParcelPickupUndo?>(null)
@@ -49,9 +48,10 @@ internal class ParcelPickupStore(private val database: HautDatabase) {
         mark(selection.items.associate { it.id to it.trackingNumber }, selection.station)
 
     private suspend fun mark(targets: Map<String, String?>, station: String?): ParcelPickupResult = mutex.withLock {
-        val changes = database.withTransaction {
+        val changes = identity().parcelTransaction { current ->
+            if (current.blocked) return@parcelTransaction emptyList<PickupChange>()
             val now = System.currentTimeMillis()
-            val account = dao.getCloudIdentityBindingSnapshot()?.cloudUserId
+            val account = current.binding?.cloudUserId
             targets.mapNotNull { (id, tracking) ->
                 val row = dao.getParcelById(id) ?: return@mapNotNull null
                 if (!row.visibleToParcelAccount(account) || !row.isPendingPickup()) return@mapNotNull null
@@ -73,8 +73,9 @@ internal class ParcelPickupStore(private val database: HautDatabase) {
 
     suspend fun undo(receipt: ParcelPickupUndo): ParcelPickupResult = mutex.withLock {
         if (lastUndo.value !== receipt) return@withLock ParcelPickupResult(0, receipt.count)
-        val restored = database.withTransaction {
-            val account = dao.getCloudIdentityBindingSnapshot()?.cloudUserId
+        val restored = identity().parcelTransaction { current ->
+            if (current.blocked) return@parcelTransaction 0
+            val account = current.binding?.cloudUserId
             receipt.changes.count { (before, marked) ->
                 // 完整行一致才可恢复，不能覆盖物流同步、更换站点、删除或后续签收。
                 if (!marked.visibleToParcelAccount(account) || dao.getParcelById(marked.id) != marked) return@count false

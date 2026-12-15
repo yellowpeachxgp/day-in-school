@@ -108,14 +108,24 @@ class CloudIdentityRepository internal constructor(
         preferences.data,
         cloudAndParcelDao.observeCloudIdentityBinding()
     ) { _, _ ->
-        cloudIdentityMutex.withLock {
-            val prefs = preferences.data.first()
-            val generation = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
-            val raw = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-            val binding = raw?.takeIf { hasCommittedCloudBinding(it, prefs, generation) }
-            CloudBindingProjection(binding, prefs.hasPendingCloudIdentityChange() || (raw != null && binding == null))
-        }
+        cloudIdentityMutex.withLock { committedBindingLocked() }
     }.distinctUntilChanged()
+
+    private suspend fun committedBindingLocked(): CloudBindingProjection {
+        val prefs = preferences.data.first()
+        val generation = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
+        val raw = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
+        val binding = raw?.takeIf { hasCommittedCloudBinding(it, prefs, generation) }
+        return CloudBindingProjection(binding, prefs.hasPendingCloudIdentityChange() || (raw != null && binding == null))
+    }
+
+    /** 与身份发布使用同一把锁，避免读取到仅写入 Room、尚未提交的绑定。 */
+    internal suspend fun <T> parcelTransaction(block: suspend (CloudBindingProjection) -> T): T =
+        cloudIdentityMutex.withLock {
+            val projection = committedBindingLocked()
+            database.withTransaction { block(projection) }
+        }
+
     val cloudIdentityBindingFlow: Flow<CloudIdentityBindingEntity?> =
         cloudBindingProjection.map { it.binding }.distinctUntilChanged()
 

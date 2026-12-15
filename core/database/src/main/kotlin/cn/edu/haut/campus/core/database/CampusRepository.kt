@@ -128,6 +128,7 @@ class CampusRepository internal constructor(
         runtimePort = campusServicesRuntimePort
     )
     private val parcelHubRuntimePort = object : ParcelHubRuntimePort {
+        override val identity: CloudIdentityRepository get() = cloudIdentityRepository
         override val wiper: ProfileDataWiper get() = profileDataWiper
         override fun launchCloudSync() {
             repoScope.launch { runCatching { syncOrchestrator.syncWithCampusCloud() } }

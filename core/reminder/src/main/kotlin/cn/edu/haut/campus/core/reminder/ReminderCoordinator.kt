@@ -30,7 +30,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -83,6 +85,7 @@ class ReminderCoordinator internal constructor(
     internal fun initializeWithWork(
         enqueue: suspend () -> Unit,
         cancel: suspend () -> Unit,
+        writeDiagnostic: suspend (String) -> Unit = { repository.campusServicesRepository.appendReminderDiagnosticLog(it) },
         waitForRetry: suspend (Long) -> Unit = { delay(it) }
     ) {
         ReminderNotificationFactory.ensureChannels(appContext)
@@ -114,26 +117,26 @@ class ReminderCoordinator internal constructor(
                 val recovered = state.phase == ProfileDataWipePhase.SUCCEEDED
                 var firstAttempt = true
                 var backoffMs = 1_000L
-                while (active && repository.sessionGeneration == accountScope.epoch) {
+                fun currentSession() = active && repository.sessionGeneration == accountScope.epoch
+                while (currentSession()) {
                     val registered = wiper.withProfileDataAccess<Boolean?>(state.generation, requireConfiguration = recovered) {
-                        if (!active || repository.sessionGeneration != accountScope.epoch) return@withProfileDataAccess null
-                        val success = try {
-                            enqueue()
-                            true
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            false
-                        }
-                        // 失败时仍补排本地闹钟。后续只重试同一份唯一周期工作，不重复补排或刷屏。
-                        if (firstAttempt && active && repository.isSessionActive) {
+                        if (!currentSession()) return@withProfileDataAccess null
+                        val success = tryRegistrationStep(enqueue)
+                        if (!currentSession()) return@withProfileDataAccess null
+
+                        // 仅登记结果决定退避。补排可能已经写入部分闹钟，登记重试时不重复执行。
+                        val localFailed = firstAttempt && !tryRegistrationStep {
                             reconcileNow(if (recovered) "重新配置档案" else "APP_STARTUP", forceRescheduleAlarms = true)
                         }
-                        if (firstAttempt && !success) {
-                            repository.campusServicesRepository.appendReminderDiagnosticLog("周期提醒登记失败，正在自动重试")
-                        } else if (!firstAttempt && success) {
-                            repository.campusServicesRepository.appendReminderDiagnosticLog("周期提醒已恢复登记")
+                        if (!currentSession()) return@withProfileDataAccess null
+                        val message = when {
+                            localFailed && !success -> "周期提醒登记失败，正在自动重试；本地提醒补排未完成"
+                            localFailed -> "本地提醒补排未完成"
+                            firstAttempt && !success -> "周期提醒登记失败，正在自动重试"
+                            !firstAttempt && success -> "周期提醒已恢复登记"
+                            else -> null
                         }
+                        if (message != null) tryRegistrationStep { writeDiagnostic(message) }
                         success
                     } ?: return@collectLatest
                     if (registered) return@collectLatest
@@ -144,6 +147,21 @@ class ReminderCoordinator internal constructor(
                 }
             }
         }
+    }
+
+    // 只隔离单步的普通异常。档案屏障、退避和协程取消仍由外层管理。
+    private suspend fun tryRegistrationStep(step: suspend () -> Unit): Boolean {
+        val completed = try {
+            step()
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+        // 底层操作在取消时也可能返回普通的读写错误。
+        currentCoroutineContext().ensureActive()
+        return completed
     }
 
     suspend fun reconcileNow(

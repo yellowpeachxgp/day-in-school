@@ -79,6 +79,44 @@ class ImporterWebAcademicReaderTest {
     }
 
     @Test
+    fun gradeHistoryRejectsTermFiltersOnCountedEmptyOrFinalPage() = runBlocking {
+        for ((field, value) in listOf(
+            "xnm" to "2026", "xqm" to "3", "xnmc" to "2026-2027",
+            "xnmmc" to "2026-2027学年", "xqmmc" to "第1学期"
+        )) {
+            for (nested in listOf(false, true)) {
+                for (total in listOf(0, 2)) {
+                    val result = readWebAcademicSnapshot(term) { query, index ->
+                        if (query != WebAcademicQuery.GRADES) return@readWebAcademicSnapshot empty
+                        val root = JSONObject(page(index, 1, total))
+                        val meta = if (nested) root.getJSONObject("queryModel") else root
+                        if (total == 0 || index == 2) meta.put(field, value)
+                        root.toString()
+                    }
+                    assertEquals("字段 $field，嵌套 $nested，总数 $total", WebAcademicRows.Partial, result.grades)
+                    assertNull(result.grades.rowsOrNull)
+                    assertTrue(result.summaryText().contains("成绩不完整，已保留原数据"))
+                    assertEquals(0, result.targetExams.rowsOrNull?.size)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun blankHistoryFiltersAndGradeRowLabelsKeepBothTerms() = runBlocking {
+        val result = readWebAcademicSnapshot(term) { query, index ->
+            if (query != WebAcademicQuery.GRADES) return@readWebAcademicSnapshot empty
+            val year = 2024 + index
+            val root = JSONObject(page(index, 1, 2, year)).put("xnmc", " ")
+            root.getJSONObject("queryModel").put("xnmmc", "").put("xqmmc", " ")
+            root.getJSONArray("items").getJSONObject(0)
+                .put("xnmc", "$year-${year + 1}").put("xnmmc", "$year-${year + 1}学年").put("xqmmc", "1")
+            root.toString()
+        }
+        assertEquals(setOf("2025-2026-1", term), result.grades.rowsOrNull?.map { it.termId }?.toSet())
+    }
+
+    @Test
     fun onlyCountedEmptyIsCompleteAndWrongTermIsNeverAccepted() = runBlocking {
         for (bad in listOf(
             """{"items":[]}""", """{"items":[],"totalResult":0,"queryModel":{"totalResult":1}}""",

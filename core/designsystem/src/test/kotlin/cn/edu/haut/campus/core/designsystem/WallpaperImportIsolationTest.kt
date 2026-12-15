@@ -1,11 +1,14 @@
 package cn.edu.haut.campus.core.designsystem
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import cn.edu.haut.campus.core.designsystem.theme.WallpaperThemeEngine
 import java.io.File
+import java.util.Base64
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -21,30 +24,38 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36])
 class WallpaperImportIsolationTest {
     @Test
-    fun importsDoNotSweepOtherProfilesOrExposeDeletedImagesFromMemory() = runBlocking {
+    fun abandoningImportBeforePreferenceRegistrationLeavesNoCopyOrCachedImage() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
+        val directory = File(context.filesDir, "wallpapers").apply { mkdirs() }
         val source = File.createTempFile("synthetic", ".png", context.cacheDir)
-        val copies = mutableListOf<File>()
+        val other = File.createTempFile("custom_theme_wallpaper_", ".jpg", directory)
         try {
             val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(0xFF56789A.toInt())
             source.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            source.copyTo(other, overwrite = true)
+            val before = directory.list().orEmpty().toSet()
+            val original = source.readBytes()
+            assertNotNull(WallpaperThemeEngine.loadOrDecodeBitmap(other.absolutePath))
             repeat(2) {
-                val imported = WallpaperThemeEngine.importWallpaperAndExtractPalette(context, Uri.fromFile(source))
+                val draft = WallpaperThemeEngine.importWallpaperAndExtractPalette(context, Uri.fromFile(source))
                     .getOrThrow()
-                copies.add(File(imported.localFilePath))
+                val prefix = "data:image/jpeg;base64,"
+                assertTrue(draft.localFilePath.startsWith(prefix))
+                assertFalse(draft.toString().contains(draft.localFilePath))
+                val jpeg = Base64.getDecoder().decode(draft.localFilePath.removePrefix(prefix))
+                assertNotNull(BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size))
+                assertNull(WallpaperThemeEngine.getCachedBitmap(draft.localFilePath))
+                assertEquals(before, directory.list().orEmpty().toSet())
             }
-            assertNotEquals(copies.first(), copies.last())
-            assertTrue(copies.all { it.isFile && it.name.matches(Regex("""custom_theme_wallpaper_[0-9]+\.jpg""")) })
-            val path = copies.last().absolutePath
-            assertNotNull(WallpaperThemeEngine.getCachedBitmap(path))
-            assertTrue(copies.last().delete())
-            assertNull(WallpaperThemeEngine.getCachedBitmap(path))
-            assertNull(WallpaperThemeEngine.loadOrDecodeBitmap(path))
-            assertTrue(copies.first().isFile)
-            assertTrue(source.isFile)
+            assertTrue(original.contentEquals(source.readBytes()))
+            assertTrue(original.contentEquals(other.readBytes()))
+            assertNotNull(WallpaperThemeEngine.getCachedBitmap(other.absolutePath))
+            assertTrue(other.delete())
+            assertNull(WallpaperThemeEngine.getCachedBitmap(other.absolutePath))
+            assertNull(WallpaperThemeEngine.loadOrDecodeBitmap(other.absolutePath))
         } finally {
-            copies.forEach { it.delete() }
+            other.delete()
             source.delete()
         }
     }

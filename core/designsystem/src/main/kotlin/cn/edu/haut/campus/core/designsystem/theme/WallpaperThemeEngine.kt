@@ -20,19 +20,23 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
 import cn.edu.haut.campus.core.designsystem.tokens.ColorTokens
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class WallpaperImportResult(
+    /** 只在取色与偏好提交之间传递的内存图片。调用方透传给壁纸保存入口，不写入偏好或日志。 */
     val localFilePath: String,
     val primarySeedArgb: Long,
     val extractedSwatches: List<Long>,
     val statusMessage: String = "已应用背景图"
-)
+) {
+    override fun toString(): String = "壁纸导入结果（图片已隐藏）"
+}
 
 /**
  * 自定义背景图导入、系统桌面背景同步、内存缓存与多簇 HSV 智能取色引擎：
@@ -75,6 +79,10 @@ object WallpaperThemeEngine {
             if (!file.exists()) return@runCatching null
             val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: return@runCatching null
             val imageBitmap = bmp.asImageBitmap()
+            // 新版本每次替换都使用新文件名，及时释放已删除的旧图。
+            for ((key, image) in bitmapMemoryCache.entries) {
+                if (!File(key).isFile) bitmapMemoryCache.remove(key, image)
+            }
             bitmapMemoryCache[path] = imageBitmap
             imageBitmap
         }.getOrNull()
@@ -105,8 +113,7 @@ object WallpaperThemeEngine {
                 BitmapFactory.decodeStream(input, null, decodeOpts)
             } ?: throw IllegalStateException("无法读取所选图片内容")
 
-            saveBitmapAndBuildResult(
-                context = context,
+            prepareWallpaper(
                 bitmap = decodedBitmap,
                 extraSwatches = emptyList(),
                 statusMessage = "已应用相册背景"
@@ -127,8 +134,7 @@ object WallpaperThemeEngine {
 
             if (directBitmap != null && directBitmap.width >= 32 && directBitmap.height >= 32) {
                 val scaled = downscaleBitmapIfNeeded(directBitmap, maxEdgeLimit = 1600)
-                saveBitmapAndBuildResult(
-                    context = context,
+                prepareWallpaper(
                     bitmap = scaled,
                     extraSwatches = systemColors,
                     statusMessage = "已同步系统壁纸"
@@ -139,8 +145,7 @@ object WallpaperThemeEngine {
                     width = 1080,
                     height = 2160
                 )
-                saveBitmapAndBuildResult(
-                    context = context,
+                prepareWallpaper(
                     bitmap = synthesized,
                     extraSwatches = systemColors,
                     statusMessage = "已根据系统壁纸生成背景"
@@ -351,35 +356,22 @@ object WallpaperThemeEngine {
         return bitmap
     }
 
-    private fun saveBitmapAndBuildResult(
-        context: Context,
+    private fun prepareWallpaper(
         bitmap: Bitmap,
         extraSwatches: List<Long>,
         statusMessage: String
     ): WallpaperImportResult {
-        val wallpapersDir = File(context.filesDir, "wallpapers").apply { mkdirs() }
-        // 同一目录可以同时存放多个档案的壁纸。替换旧图由持有旧路径的档案负责。
-        check(!java.nio.file.Files.isSymbolicLink(wallpapersDir.toPath())) { "壁纸目录异常" }
-        val targetFile = File.createTempFile("custom_theme_wallpaper_", ".jpg", wallpapersDir)
-        try {
-            FileOutputStream(targetFile).use { out ->
-                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) { "壁纸写入失败" }
-                out.flush()
-            }
-        } catch (failure: Throwable) {
-            targetFile.delete()
-            throw failure
+        // 取色阶段没有档案身份。两条入口都只返回内存中的 JPEG，绝不提前生成无主文件。
+        val jpeg = ByteArrayOutputStream().use { output ->
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)) { "壁纸编码失败" }
+            Base64.getEncoder().encodeToString(output.toByteArray())
         }
-
-        bitmapMemoryCache.clear()
-        bitmapMemoryCache[targetFile.absolutePath] = bitmap.asImageBitmap()
-
         val bitmapSwatches = extractPaletteSwatchesFromBitmap(bitmap)
         val mergedSwatches = mergeDistinctSwatches(extraSwatches + bitmapSwatches).ifEmpty { bitmapSwatches }
         val primarySeed = mergedSwatches.firstOrNull() ?: ColorTokens.FallbackAccentSeedArgb
 
         return WallpaperImportResult(
-            localFilePath = targetFile.absolutePath,
+            localFilePath = "data:image/jpeg;base64,$jpeg",
             primarySeedArgb = primarySeed,
             extractedSwatches = mergedSwatches,
             statusMessage = statusMessage

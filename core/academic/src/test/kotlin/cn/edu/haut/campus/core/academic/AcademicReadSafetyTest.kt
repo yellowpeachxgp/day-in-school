@@ -239,6 +239,37 @@ class AcademicReadSafetyTest {
         }
     }
 
+    @Test fun `直连历年查询拒绝根节点和分页对象限定学期的空页或末页`() = kotlinx.coroutines.runBlocking {
+        for ((field, value) in listOf(
+            "xnm" to "2026", "xqm" to "3", "xnmc" to "2026-2027",
+            "xnmmc" to "2026-2027学年", "xqmmc" to "第1学期"
+        )) {
+            for (nested in listOf(false, true)) {
+                for (total in listOf(0, 2)) {
+                    val error = runCatching {
+                        HautLiveAcademicClient.readScopedPages("", "") { index, _ ->
+                            val root = JSONObject(page(index, index - 1, minOf(1, total), total, size = 1))
+                            val query = JSONObject().put("xnm", "").put("xqm", "")
+                            root.put("queryModel", query)
+                            if (total == 0 || index == 2) (if (nested) query else root).put(field, value)
+                            root.toString()
+                        }
+                    }.exceptionOrNull()
+                    assertEquals("字段 $field，嵌套 $nested，总数 $total", "PARTIAL_RESPONSE", (error as? AcademicReadException)?.code)
+                }
+            }
+        }
+    }
+
+    @Test fun `直连允许历年空白筛选和目标学期匹配的名称`() = kotlinx.coroutines.runBlocking {
+        val empty = """{"items":[],"totalResult":0,"xnmc":" ","queryModel":{"xnmmc":"","xqmmc":" "}}"""
+        val target = """{"items":[],"totalResult":0,"xnmc":"2026-2027","queryModel":{"xnmmc":"2026-2027学年","xqmmc":"第1学期"}}"""
+        val history = HautLiveAcademicClient.readScopedPages("", "") { _, _ -> empty }
+        val current = HautLiveAcademicClient.readScopedPages("2026", "3") { _, _ -> target }
+        assertTrue(HautZfsoftParser.parseGradesJson(history).isEmpty())
+        assertTrue(HautZfsoftParser.parseTermExamsJson("2026-2027-1", current).isEmpty())
+    }
+
     @Test fun `直连分页不得接受业务失败与相互矛盾的总数`() = kotlinx.coroutines.runBlocking {
         for (body in listOf(
             """{"items":[],"totalResult":0,"status":500}""",

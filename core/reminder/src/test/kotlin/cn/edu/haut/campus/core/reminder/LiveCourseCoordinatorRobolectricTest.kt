@@ -13,11 +13,15 @@ import cn.edu.haut.campus.core.model.Course
 import cn.edu.haut.campus.core.model.CourseScheduleRule
 import cn.edu.haut.campus.core.model.CourseSource
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -34,6 +38,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
+import java.io.IOException
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
@@ -41,6 +46,8 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.temporal.TemporalAdjusters
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [32])
@@ -346,13 +353,13 @@ class LiveCourseCoordinatorRobolectricTest {
         val coordinator = createCoordinator(session, repo)
         val wiper = repo.profileDataWiper
         val first = CompletableDeferred<Unit>()
-        val resumed = CompletableDeferred<Unit>()
+        val resumed = CompletableDeferred<Long>()
         val phases = java.util.concurrent.CopyOnWriteArrayList<ProfileDataWipePhase>()
         var reject = true
         coordinator.initializeWithWork(
             enqueue = {
                 phases.add(wiper.wipeState.value.phase)
-                if (phases.size == 1) first.complete(Unit) else resumed.complete(Unit)
+                if (phases.size == 1) first.complete(Unit) else resumed.complete(wiper.wipeState.value.generation)
             },
             cancel = { if (reject) throw java.io.IOException("合成周期任务取消失败") }
         )
@@ -369,10 +376,7 @@ class LiveCourseCoordinatorRobolectricTest {
             assertNull(services.preferencesFlow.first().lastReminderReconcileEpochMillis)
             assertEquals(1, phases.size)
             services.completeOnboarding()
-            withTimeout(10_000L) {
-                resumed.await()
-                services.preferencesFlow.first { it.lastReminderReconcileEpochMillis != null }
-            }
+            assertNotNull(afterRegistrationCommit(repo, resumed).lastReminderReconcileEpochMillis)
             assertEquals(listOf(ProfileDataWipePhase.IDLE, ProfileDataWipePhase.SUCCEEDED), phases)
         } finally {
             coordinator.deactivate()
@@ -387,9 +391,11 @@ class LiveCourseCoordinatorRobolectricTest {
         val attempts = java.util.concurrent.atomic.AtomicInteger()
         val firstWait = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
+        val registered = CompletableDeferred<Long>()
         coordinator.initializeWithWork(
             enqueue = {
                 if (attempts.incrementAndGet() <= 2) throw java.io.IOException("合成周期登记失败")
+                registered.complete(repo.profileDataWiper.wipeState.value.generation)
             },
             cancel = {},
             waitForRetry = { millis ->
@@ -405,11 +411,8 @@ class LiveCourseCoordinatorRobolectricTest {
             assertTrue(before.reminderDiagnosticLogs.any { "周期提醒登记失败" in it })
             assertEquals(1, attempts.get())
             release.complete(Unit)
-            val after = withTimeout(10_000L) {
-                repo.campusServicesRepository.preferencesFlow.first { prefs ->
-                    prefs.reminderDiagnosticLogs.any { "周期提醒已恢复登记" in it }
-                }
-            }
+            val after = afterRegistrationCommit(repo, registered)
+            assertEquals(1, after.reminderDiagnosticLogs.count { "周期提醒已恢复登记" in it })
             assertEquals(listOf(1_000L, 2_000L), delays)
             assertEquals(3, attempts.get())
             assertEquals(before.lastReminderReconcileEpochMillis, after.lastReminderReconcileEpochMillis)
@@ -421,6 +424,161 @@ class LiveCourseCoordinatorRobolectricTest {
     }
 
     @Test
+    fun failedLocalReconciliationDoesNotAbortPeriodicRetry() = withWipeProfile { session ->
+        val repo = session.repository
+        val projections = AtomicInteger()
+        val coordinator = coordinatorWithProjection(session) {
+            projections.incrementAndGet()
+            throw IOException("合成本地补排失败")
+        }
+        val attempts = AtomicInteger()
+        val delays = CopyOnWriteArrayList<Long>()
+        val registered = CompletableDeferred<Long>()
+        coordinator.initializeWithWork(
+            enqueue = {
+                if (attempts.incrementAndGet() == 1) throw IOException("合成周期登记失败")
+                registered.complete(repo.profileDataWiper.wipeState.value.generation)
+            },
+            cancel = {},
+            waitForRetry = { delays.add(it) }
+        )
+        try {
+            val after = afterRegistrationCommit(repo, registered)
+            assertEquals(listOf(1_000L), delays)
+            assertEquals(2, attempts.get())
+            assertEquals(1, projections.get())
+            assertNull(after.lastReminderReconcileEpochMillis)
+            assertEquals(1, after.reminderDiagnosticLogs.count { "周期提醒登记失败" in it && "本地提醒补排未完成" in it })
+            assertEquals(1, after.reminderDiagnosticLogs.count { "周期提醒已恢复登记" in it })
+        } finally {
+            coordinator.deactivate()
+        }
+    }
+
+    @Test
+    fun brokenDiagnosticsPreservePeriodicRetryAndNextGenerationRegistration() = withWipeProfile { session ->
+        val repo = session.repository
+        val wiper = repo.profileDataWiper
+        val coordinator = createCoordinator(session, repo)
+        val original = wiper.wipeState.value.generation
+        val attempts = CopyOnWriteArrayList<Long>()
+        val delays = CopyOnWriteArrayList<Long>()
+        val messages = CopyOnWriteArrayList<String>()
+        val registered = CompletableDeferred<Long>()
+        val resumed = CompletableDeferred<Long>()
+        coordinator.initializeWithWork(
+            enqueue = {
+                val generation = wiper.wipeState.value.generation
+                attempts.add(generation)
+                if (attempts.size == 1) throw IOException("合成周期登记失败")
+                if (generation == original) registered.complete(generation) else resumed.complete(generation)
+            },
+            cancel = {},
+            writeDiagnostic = {
+                messages.add(it)
+                throw IOException("合成诊断写入失败")
+            },
+            waitForRetry = { delays.add(it) }
+        )
+        try {
+            assertNotNull(afterRegistrationCommit(repo, registered).lastReminderReconcileEpochMillis)
+            assertEquals(listOf("周期提醒登记失败，正在自动重试", "周期提醒已恢复登记"), messages)
+            // 恢复日志失败也不能结束档案监听，或把登记成功误判为需要继续重试。
+            wiper.wipeAllPersonalData()
+            val recovered = wiper.wipeState.value.generation
+            assertNotEquals(original, recovered)
+            repo.campusServicesRepository.completeOnboarding()
+            assertNotNull(afterRegistrationCommit(repo, resumed).lastReminderReconcileEpochMillis)
+            assertEquals(listOf(original, original, recovered), attempts)
+            assertEquals(listOf(1_000L), delays)
+            assertEquals(2, messages.size)
+        } finally {
+            coordinator.deactivate()
+        }
+    }
+
+    @Test
+    fun cancellationDuringEnqueueStopsRegistration() = assertRegistrationCancellation("登记")
+
+    @Test
+    fun cancellationDuringLocalReconciliationStopsRegistration() = assertRegistrationCancellation("补排")
+
+    @Test
+    fun cancellationDuringDiagnosticWriteStopsRegistration() = assertRegistrationCancellation("诊断")
+
+    @Test
+    fun deactivationDuringDiagnosticIoDoesNotStartBackoff() = withWipeProfile { session ->
+        val coordinator = createCoordinator(session, session.repository)
+        val writing = CompletableDeferred<Job>()
+        val delays = CopyOnWriteArrayList<Long>()
+        coordinator.initializeWithWork(
+            enqueue = { throw IOException("合成周期登记失败") },
+            cancel = {},
+            writeDiagnostic = {
+                writing.complete(currentCoroutineContext().job)
+                try {
+                    awaitCancellation()
+                } catch (cancelled: CancellationException) {
+                    throw IOException("模拟底层写入在取消时返回普通异常", cancelled)
+                }
+            },
+            waitForRetry = { delays.add(it) }
+        )
+        val job = try {
+            withTimeout(10_000L) { writing.await() }
+        } finally {
+            coordinator.deactivate()
+        }
+        withTimeout(10_000L) { job.join() }
+        assertTrue(job.isCancelled)
+        assertTrue(delays.isEmpty())
+    }
+
+    private fun assertRegistrationCancellation(cancelAt: String) = withWipeProfile { session ->
+        val steps = CopyOnWriteArrayList<String>()
+        val attempt = CompletableDeferred<Job>()
+        fun step(name: String) {
+            steps.add(name)
+            if (name == cancelAt) throw CancellationException("合成取消")
+        }
+        val coordinator = coordinatorWithProjection(session) { step("补排") }
+        coordinator.initializeWithWork(
+            enqueue = {
+                attempt.complete(currentCoroutineContext().job)
+                step("登记")
+                throw IOException("合成周期登记失败")
+            },
+            cancel = {},
+            writeDiagnostic = { step("诊断") },
+            waitForRetry = {
+                steps.add("退避")
+                throw CancellationException("意外进入退避")
+            }
+        )
+        try {
+            // 等待本次登记协程实际退出，避免靠短暂观察推断没有发生重试。
+            withTimeout(10_000L) {
+                val job = attempt.await()
+                job.join()
+                assertTrue(job.isCancelled)
+            }
+            val order = listOf("登记", "补排", "诊断")
+            assertEquals(order.take(order.indexOf(cancelAt) + 1), steps)
+        } finally {
+            coordinator.deactivate()
+        }
+    }
+
+    private fun coordinatorWithProjection(session: ActiveSession, project: () -> Unit): ReminderCoordinator {
+        val scope = AccountBackgroundScope.from(session)
+        val scheduler = AndroidAlarmScheduler(context, scope) { session.repository.isSessionActive }
+        return ReminderCoordinator(context, session.repository, scheduler, scope) { _, _, _ ->
+            project()
+            emptyList()
+        }
+    }
+
+    @Test
     fun wipeCancelsPendingRetryAndOnlyNewOnboardingRestartsRegistration() = withWipeProfile { session ->
         val repo = session.repository
         val wiper = repo.profileDataWiper
@@ -428,12 +586,14 @@ class LiveCourseCoordinatorRobolectricTest {
         val attempts = java.util.concurrent.CopyOnWriteArrayList<Long>()
         val waiting = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
+        val registered = CompletableDeferred<Long>()
         val original = wiper.wipeState.value.generation
         coordinator.initializeWithWork(
             enqueue = {
                 val generation = wiper.wipeState.value.generation
                 attempts.add(generation)
                 if (generation == original || attempts.size == 2) throw java.io.IOException("合成周期登记失败")
+                registered.complete(generation)
             },
             cancel = {},
             waitForRetry = {
@@ -458,18 +618,27 @@ class LiveCourseCoordinatorRobolectricTest {
             assertEquals(listOf(original), attempts)
             assertNull(repo.campusServicesRepository.preferencesFlow.first().lastReminderReconcileEpochMillis)
             repo.campusServicesRepository.completeOnboarding()
-            withTimeout(10_000L) {
-                repo.campusServicesRepository.preferencesFlow.first { prefs ->
-                    prefs.reminderDiagnosticLogs.any { "周期提醒已恢复登记" in it }
-                }
-            }
+            val after = afterRegistrationCommit(repo, registered)
+            assertEquals(1, after.reminderDiagnosticLogs.count { "周期提醒已恢复登记" in it })
             assertEquals(listOf(original, recovered.generation, recovered.generation), attempts)
         } finally {
             coordinator.deactivate()
         }
     }
 
-    // 同一进程会复用已绑定的仓库，擦除成功后也会保留成功状态。两个擦除用例各自使用新档案，
+    // 登记回调在档案屏障内先于对账和诊断写入。先等确实发生的成功回调，再通过同世代屏障，
+    // 最后取一次持久化快照，避免放行重试后才订阅日志流与写入竞争。保留原十秒总预算。
+    private suspend fun afterRegistrationCommit(repo: CampusRepository, registered: CompletableDeferred<Long>) =
+        withTimeout(10_000L) {
+            val generation = registered.await()
+            val wiper = repo.profileDataWiper
+            val recovered = wiper.wipeState.value.phase == ProfileDataWipePhase.SUCCEEDED
+            val completed = wiper.withProfileDataAccess(generation, requireConfiguration = recovered) { true }
+            assertEquals("登记提交前档案已失效", true, completed)
+            repo.campusServicesRepository.preferencesFlow.first()
+        }
+
+    // 同一进程会复用已绑定的仓库，擦除成功后也会保留成功状态。各擦除用例使用独立档案，
     // 即使中途断言失败，也不让待重试的档案阻断其他用例的通知提交。
     private fun withWipeProfile(block: suspend (ActiveSession) -> Unit) = runBlocking {
         val sessions = AccountSessionCoordinator.getInstance(context)
