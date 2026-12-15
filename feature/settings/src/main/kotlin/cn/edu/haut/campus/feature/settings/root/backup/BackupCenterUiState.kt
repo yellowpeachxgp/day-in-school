@@ -2,9 +2,12 @@ package cn.edu.haut.campus.feature.settings.root.backup
 
 import androidx.compose.runtime.Immutable
 import cn.edu.haut.campus.core.vault.BackupConflictResolution
+import cn.edu.haut.campus.core.vault.BackupRestorePlan
 import cn.edu.haut.campus.core.vault.BackupRowConflict
 import cn.edu.haut.campus.core.vault.BackupRowKey
 import cn.edu.haut.campus.core.vault.RestoreMode
+import cn.edu.haut.campus.core.vault.RestoreRefreshStep
+import cn.edu.haut.campus.core.vault.RestoreRowPreview
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
 @Immutable
@@ -19,6 +22,8 @@ data class BackupTableSummary(
 
 @Immutable
 data class RestorePreviewSummary(
+    val version: Long,
+    val rows: List<RestoreRowPreview>,
     val formatVersion: Int,
     val schemaVersion: Int,
     val entryCount: Int,
@@ -46,9 +51,13 @@ data class RestoreWizardUiState(
     val preview: RestorePreviewSummary? = null,
     val mode: RestoreMode = RestoreMode.MERGE,
     val resolutions: Map<BackupRowKey, BackupConflictResolution> = emptyMap(),
+    val sourceChanged: Boolean = false,
     val resultMessage: String? = null,
     val errorMessage: String? = null
-)
+) {
+    val plan = preview?.let { BackupRestorePlan(it.rows, mode, resolutions) }
+    val canConfirm get() = visible && !running && !sourceChanged && plan?.pending == 0
+}
 
 @Immutable
 data class E2eeSyncConflictSummary(
@@ -100,10 +109,19 @@ data class E2eeSyncPanelUiState(
 )
 
 @Immutable
+data class RestoreRefreshUiState(
+    val pending: Set<RestoreRefreshStep> = emptySet(),
+    val running: Boolean = false,
+    val saved: Boolean = true,
+    val commitUncertain: Boolean = false
+)
+
+@Immutable
 data class BackupCenterUiState(
     val matrix: SettingsUiMatrix = SettingsUiMatrix.Content,
     val serviceAvailable: Boolean = true,
     val exportWizard: ExportWizardUiState = ExportWizardUiState(),
     val restoreWizard: RestoreWizardUiState = RestoreWizardUiState(),
+    val restoreRefresh: RestoreRefreshUiState = RestoreRefreshUiState(),
     val sync: E2eeSyncPanelUiState = E2eeSyncPanelUiState()
 )

@@ -80,10 +80,10 @@ class FacilityRadarViewModelTest {
         assertTrue(contested.primaryContested)
         assertTrue(contested.statuses.single().divergenceLabel?.contains("空闲") == true)
         assertTrue(contested.statuses.single().divergenceLabel?.contains("拥挤") == true)
-        assertTrue(contested.statuses.single().divergenceLabel?.contains("云端快照计数") == true)
-        assertTrue(contested.statuses.single().divergenceLabel?.contains("非当前精确值") == true)
-        assertTrue(contested.statuses.single().reportCountLabel.contains("云端快照计数"))
-        assertTrue(contested.statuses.single().reportCountLabel.contains("非当前精确值"))
+        assertTrue(contested.statuses.single().divergenceLabel?.contains("上次云端统计") == true)
+        assertTrue(contested.statuses.single().divergenceLabel?.contains("并非实时数据") == true)
+        assertTrue(contested.statuses.single().reportCountLabel.contains("上次云端统计"))
+        assertTrue(contested.statuses.single().reportCountLabel.contains("并非实时数据"))
         assertTrue(contested.statuses.single().provenanceLabel.contains("非官方实时"))
     }
 

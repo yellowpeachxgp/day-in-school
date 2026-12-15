@@ -2,7 +2,6 @@ package cn.edu.haut.campus.core.vault.sync
 
 import java.security.MessageDigest
 import java.util.UUID
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** 面向 UI/Worker 的高层同步客户端：显式同意、设备登记、手动/后台 runOnce 与冲突解决入口。 */
@@ -15,7 +14,7 @@ class E2eeSyncClient internal constructor(
     private val clock: () -> Long = System::currentTimeMillis,
     private val uuid: () -> String = { UUID.randomUUID().toString() }
 ) {
-    private val lifecycleMutex = Mutex()
+    private val lifecycleMutex = E2eeSyncEngine.mutexFor(stateStore)
 
     suspend fun status(): E2eeSyncStatus = newEngineForCurrentState().status()
 
