@@ -11,8 +11,11 @@ import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SnapshotCompleteness
 import cn.edu.haut.campus.core.model.json.Digests
+import cn.edu.haut.campus.core.model.json.Json
+import cn.edu.haut.campus.core.model.json.JsonValue
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
@@ -197,8 +200,11 @@ class VaultBackupService(
         sourceDigest: ByteArray
     ): RestorePreview {
         val policies = prepared.tables.map { it.policy }
-        val currentTables = database.withTransaction { policies.map { exportTable(it) } }.associateBy { it.policy.table }
-        val fingerprints = currentTables.mapValues { it.value.sha256() }
+        val (current, fingerprints) = database.withTransaction {
+            val tables = policies.map { exportTable(it) }
+            tables to restoreFingerprints(tables)
+        }
+        val currentTables = current.associateBy { it.policy.table }
         val tablePreviews = mutableListOf<BackupTablePreview>()
         val conflicts = mutableListOf<BackupRowConflict>()
         val rows = mutableListOf<RestoreRowPreview>()
@@ -264,13 +270,77 @@ class VaultBackupService(
         )
     }
 
+    /** 同一读事务内按主键顺序补入本机生成列。只留摘要，不改变导出白名单、行预演或备份格式。 */
+    private fun restoreFingerprints(tables: List<BackupTableData>): Map<String, String> = tables.associate { table ->
+        val policy = table.policy
+        val portable = table.sha256()
+        if (policy.generatedColumns.isEmpty()) return@associate policy.table to portable
+
+        val columns = policy.primaryKeys + policy.generatedColumns.keys.sorted()
+        val selection = columns.joinToString(",") { quoteIdentifier(it) }
+        val order = policy.primaryKeys.joinToString(",") { quoteIdentifier(it) }
+        val digest = MessageDigest.getInstance("SHA-256")
+        val length = ByteBuffer.allocate(Int.SIZE_BYTES)
+        sqlite.query("SELECT $selection FROM " + quoteIdentifier(policy.table) + " ORDER BY $order").use { cursor ->
+            while (cursor.moveToNext()) {
+                for (index in columns.indices) {
+                    val type = cursor.getType(index)
+                    digest.update(type.toByte())
+                    if (type == Cursor.FIELD_TYPE_NULL) continue
+                    val bytes = when (type) {
+                        Cursor.FIELD_TYPE_BLOB -> cursor.getBlob(index)
+                        Cursor.FIELD_TYPE_FLOAT -> ByteBuffer.allocate(Long.SIZE_BYTES).putDouble(cursor.getDouble(index)).array()
+                        Cursor.FIELD_TYPE_INTEGER -> ByteBuffer.allocate(Long.SIZE_BYTES).putLong(cursor.getLong(index)).array()
+                        else -> cursor.getString(index).toByteArray(Charsets.UTF_8)
+                    }
+                    length.putInt(0, bytes.size)
+                    digest.update(length.array())
+                    digest.update(bytes)
+                    bytes.fill(0)
+                }
+            }
+        }
+        policy.table to Digests.sha256Hex(portable, Digests.sha256Hex(digest.digest()))
+    }
+
+    /** 收件箱不随备份恢复，必须在提交事务内复查预览后才建立的原件和提取结果引用。 */
+    private fun protectInboxAttachments(local: BackupTableData, plan: BackupRestorePlan) {
+        val affectedIds = local.rows.mapNotNullTo(hashSetOf<String>()) { row ->
+            val key = BackupRowKey(local.policy.table, row.primaryKey(local.policy))
+            when (plan.actions.getValue(key)) {
+                RestoreRowAction.REMOVE, RestoreRowAction.UPDATE -> (row.cells.getValue("blobId") as BackupCell.TextValue).value
+                else -> null
+            }
+        }
+        if (affectedIds.isEmpty()) return
+        fun invalid(): Nothing = throw BackupValidationException("无法核对收件箱附件引用，已停止恢复")
+        fun checkReference(id: String) {
+            if (id.isBlank()) invalid()
+            if (id in affectedIds) {
+                throw BackupValidationException("收件箱仍引用将被移除或覆盖的附件，已停止恢复，请使用合并并保留本机附件")
+            }
+        }
+        sqlite.query("SELECT originalBlobIdsJson, extractionBlobId FROM inbox_items").use { cursor ->
+            while (cursor.moveToNext()) {
+                val originals = try {
+                    Json.parse(cursor.getString(0)) as? JsonValue.Arr ?: invalid()
+                } catch (_: IllegalArgumentException) {
+                    invalid()
+                }
+                originals.items.forEach { checkReference((it as? JsonValue.Str)?.value ?: invalid()) }
+                if (!cursor.isNull(1)) checkReference(cursor.getString(1))
+            }
+        }
+    }
+
     private fun restoreInsideTransaction(preview: RestorePreview, plan: BackupRestorePlan) {
         val prepared = preview.preparedArchive
         val current = prepared.tables.map { exportTable(it.policy) }
-        val fingerprints = current.associate { it.policy.table to it.sha256() }
+        val fingerprints = restoreFingerprints(current)
         if (preview.discarded || fingerprints != preview.currentTableFingerprints) {
             throw BackupRestoreStaleException()
         }
+        current.firstOrNull { it.policy.table == "blob_store" }?.let { protectInboxAttachments(it, plan) }
         val replace = plan.mode == RestoreMode.REPLACE
         if (replace) {
             prepared.tables.asReversed().forEach { table ->
