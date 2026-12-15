@@ -29,7 +29,7 @@ internal fun PlanningCatalogCard(state: CourseSandboxUiState, onAction: (CourseS
     val enabled = !state.working && editor?.hasChanges != true
     var query by remember(state.termLabel) { mutableStateOf("") }
     var form by remember(state.termLabel) { mutableStateOf<List<String>?>(null) }
-    var message by remember(state.termLabel) { mutableStateOf("") }
+    var message by remember(state.termLabel, editor?.appliedText) { mutableStateOf("") }
     var showGaps by remember { mutableStateOf(false) }
     fun start(name: String = "", code: String = "") {
         form = LocalSandboxCandidates.headings.indices.map { when (it) { 0 -> name; 7 -> code; else -> "" } }

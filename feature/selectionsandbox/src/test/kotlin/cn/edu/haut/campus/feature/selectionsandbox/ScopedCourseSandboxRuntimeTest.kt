@@ -46,6 +46,70 @@ class ScopedCourseSandboxRuntimeTest {
     @Test
     fun reopenedDraftUsesEditedCandidateTimesWithoutLosingTheSelectedClass() = runOffline(::exerciseCandidateEdit)
 
+    @Test
+    fun importedClassesReplaceEmptyCatalogUntilCleared() = runOffline { coordinator, phase ->
+        val session = coordinator.initialize()
+        val termId = addTimetableOccupation(session)
+        val imported = LocalSandboxCandidates.fromSheet(
+            """
+            课程名,教学班,学分,星期,起节,止节,周次,课程号
+            算法导论,甲班,3,2,1,1,1,CS201
+            算法导论,甲班,3,3,1,1,1,CS201
+            算法导论,乙班,3,4,1,1,1,CS201
+            """.trimIndent()
+        )
+        fun openModel(): CourseSandboxViewModel {
+            val runtime = ScopedCourseSandboxRuntime(coordinator, session, CourseSandboxCatalogSource.Unavailable, Instant::now)
+            return CourseSandboxViewModel(runtime::loadPage, runtime, runtime::export, saveCandidates = runtime::saveCandidates)
+        }
+        suspend fun loaded(model: CourseSandboxViewModel) =
+            waitFor(model) { !it.working && it.status != CourseSandboxStatus.LOADING }
+
+        fun checkImported(state: CourseSandboxUiState) {
+            assertEquals(termId, state.termLabel)
+            assertEquals(CourseSandboxStatus.PARTIAL, state.status)
+            assertTrue(state.catalogAvailable && state.canSolve)
+            assertFalse(state.showEmptyCatalog)
+            assertEquals(imported, state.localCandidates?.appliedText)
+            assertEquals(2, state.localCandidates?.teachingClassCount)
+            assertEquals(2, state.catalog?.courses?.single()?.classes?.size)
+            // 即使外层空态标记滞后，也不能和已保存的班数同时显示。
+            assertFalse(state.copy(status = CourseSandboxStatus.EMPTY, canSolve = false).showEmptyCatalog)
+        }
+
+        phase.set("空目录导入三行课次并保存两个班")
+        val model = openModel()
+        try {
+            val empty = loaded(model)
+            assertTrue(empty.showEmptyCatalog)
+            assertFalse(empty.canSolve)
+            model.onAction(CourseSandboxUiAction.LocalCandidatesChanged(imported))
+            val pending = model.uiState.value
+            assertFalse(pending.showEmptyCatalog)
+            assertEquals(0, pending.localCandidates?.teachingClassCount)
+            assertFalse(pending.canSolve)
+            model.onAction(CourseSandboxUiAction.SaveLocalCandidatesClicked)
+            checkImported(loaded(model))
+        } finally {
+            model.closeForSessionEnd()
+        }
+
+        phase.set("重新打开已保存目录并清空")
+        val reopened = openModel()
+        try {
+            checkImported(loaded(reopened))
+            reopened.onAction(CourseSandboxUiAction.LocalCandidatesChanged(""))
+            reopened.onAction(CourseSandboxUiAction.SaveLocalCandidatesClicked)
+            val cleared = loaded(reopened)
+            assertTrue(cleared.showEmptyCatalog)
+            assertFalse(cleared.canSolve || cleared.catalogAvailable)
+            assertEquals(0, cleared.localCandidates?.teachingClassCount)
+            assertTrue(cleared.catalog?.courses?.isEmpty() == true)
+        } finally {
+            reopened.closeForSessionEnd()
+        }
+    }
+
     private fun runOffline(exercise: suspend (AccountSessionCoordinator, AtomicReference<String>) -> Unit) {
         val coordinator = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
