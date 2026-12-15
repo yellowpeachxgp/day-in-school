@@ -123,6 +123,16 @@ class BackupCenterSectionTest {
     }
 
     @Test
+    fun interruptedCommitShowsUncertaintyWithoutSuccessMessage() {
+        composeRule.setContent {
+            BackupCenterSection(state = BackupCenterPreviewFixtures.restoreCommitUncertain, actions = RecordingActions())
+        }
+        composeRule.onNodeWithTag("backup-refresh-uncertain").assertExists()
+        composeRule.onNodeWithText("数据已提交", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("backup-refresh-retry").assertIsEnabled()
+    }
+
+    @Test
     fun committedWithPendingRefreshOnlyOffersRefreshAndClose() {
         val actions = RecordingActions()
         composeRule.setContent {

@@ -69,6 +69,7 @@ import cn.edu.haut.campus.core.vault.BackupRestorePlan
 import cn.edu.haut.campus.core.vault.BackupRowConflict
 import cn.edu.haut.campus.core.vault.BackupRowKey
 import cn.edu.haut.campus.core.vault.RestoreMode
+import cn.edu.haut.campus.core.vault.RestoreRefreshStep
 import cn.edu.haut.campus.core.vault.RestoreRowAction
 import cn.edu.haut.campus.core.vault.RestoreRowDifference
 import cn.edu.haut.campus.core.vault.RestoreRowPreview
@@ -313,6 +314,13 @@ internal fun RestoreRefreshBlock(
     actions: BackupCenterUiAction,
     showCompleted: Boolean = false,
 ) {
+    if (refresh.commitUncertain) {
+        XPeachFeedbackBanner(
+            message = stringResource(R.string.settings_backup_refresh_uncertain),
+            tone = XPeachFeedbackTone.WARNING,
+            modifier = Modifier.testTag("backup-refresh-uncertain"),
+        )
+    }
     if (refresh.pending.isNotEmpty()) {
         val names = refresh.pending.map { step ->
             stringResource(when (step) {
@@ -324,7 +332,11 @@ internal fun RestoreRefreshBlock(
         }.joinToString("、")
         XPeachFeedbackBanner(
             message = stringResource(
-                if (refresh.running) R.string.settings_backup_refresh_running else R.string.settings_backup_refresh_pending,
+                when {
+                    refresh.running -> R.string.settings_backup_refresh_running
+                    refresh.commitUncertain -> R.string.settings_backup_refresh_retry_pending
+                    else -> R.string.settings_backup_refresh_pending
+                },
                 names,
             ),
             tone = XPeachFeedbackTone.WARNING,
