@@ -65,6 +65,16 @@ class DormViewModelTest {
     }
 
     @Test
+    fun staleGroupsUseTheScreenExplanationWithoutOverridingIt() = runTest {
+        val snapshot = requireNotNull(DormPreviewFixtures.stateFor(DormScreenStatus.STALE).snapshot)
+        val viewModel = DormViewModel(FakeDormCollaborationPort(snapshot), FakeUtilityPort, "haut")
+        advanceUntilIdle()
+
+        assertEquals(DormScreenStatus.STALE, viewModel.uiState.value.status)
+        assertEquals(null, viewModel.uiState.value.statusDetail)
+    }
+
+    @Test
     fun leavingDormGroupDropsOnlyItsDetailsAndDraft() = runTest {
         val initial = DormPreviewFixtures.contentSnapshot
         val other = initial.groups.first().copy(groupId = "group-other", name = "另一宿舍群")

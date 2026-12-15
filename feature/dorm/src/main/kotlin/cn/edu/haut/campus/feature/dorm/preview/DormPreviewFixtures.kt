@@ -192,7 +192,7 @@ object DormPreviewFixtures {
         selectedGroupId = groupId,
         staleness = Staleness.STALE,
         cachedAtEpochMillis = 1763700000000L,
-        partialWarnings = listOf("群组元数据来自本地缓存；成员、账本、值日和报修明细不可用"),
+        partialWarnings = listOf("仅显示本机保存的群组信息，成员、账本、值日和报修明细暂时无法查看。"),
     )
     private val emptySnapshot = DormSnapshot(groups = emptyList(), selectedGroupId = null)
     private val empty = DormUiState(
@@ -209,7 +209,6 @@ object DormPreviewFixtures {
         DormScreenStatus.PARTIAL to content.copy(status = DormScreenStatus.PARTIAL, statusDetail = "部分协作列表超过首屏分页，已明确标注为不完整"),
         DormScreenStatus.STALE to content.copy(
             status = DormScreenStatus.STALE,
-            statusDetail = "群组元数据来自本地缓存；协作明细未伪装成新数据",
             snapshot = staleSnapshot,
         ),
         DormScreenStatus.ERROR_RETRYABLE to content.copy(status = DormScreenStatus.ERROR_RETRYABLE, statusDetail = "云端暂时不可用，可重试", statusRetryable = true),
