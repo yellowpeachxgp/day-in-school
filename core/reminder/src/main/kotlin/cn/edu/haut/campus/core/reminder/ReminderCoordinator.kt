@@ -30,6 +30,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -78,7 +80,11 @@ class ReminderCoordinator internal constructor(
         cancel = { ReminderReconcileWorker.cancelForWipe(appContext, accountScope) }
     )
 
-    internal fun initializeWithWork(enqueue: suspend () -> Unit, cancel: suspend () -> Unit) {
+    internal fun initializeWithWork(
+        enqueue: suspend () -> Unit,
+        cancel: suspend () -> Unit,
+        waitForRetry: suspend (Long) -> Unit = { delay(it) }
+    ) {
         ReminderNotificationFactory.ensureChannels(appContext)
         val wiper = repository.profileDataWiper
         repository.onScheduleOrPolicyChangedListener = { reason ->
@@ -103,21 +109,38 @@ class ReminderCoordinator internal constructor(
                     ProfileDataWipePhase.SUCCEEDED -> state.takeIf { configured }
                     else -> null
                 }
-            }.distinctUntilChanged().collect { state ->
-                if (state == null) return@collect
+            }.distinctUntilChanged().collectLatest { state ->
+                if (state == null) return@collectLatest
                 val recovered = state.phase == ProfileDataWipePhase.SUCCEEDED
-                wiper.withProfileDataAccess<Unit>(state.generation, requireConfiguration = recovered) {
-                    if (!active || !repository.isSessionActive) return@withProfileDataAccess
-                    try {
-                        enqueue()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        repository.campusServicesRepository.appendReminderDiagnosticLog("周期提醒登记失败，请重新打开应用")
-                    }
-                    if (active && repository.isSessionActive) {
-                        reconcileNow(if (recovered) "重新配置档案" else "APP_STARTUP", forceRescheduleAlarms = true)
-                    }
+                var firstAttempt = true
+                var backoffMs = 1_000L
+                while (active && repository.sessionGeneration == accountScope.epoch) {
+                    val registered = wiper.withProfileDataAccess<Boolean?>(state.generation, requireConfiguration = recovered) {
+                        if (!active || repository.sessionGeneration != accountScope.epoch) return@withProfileDataAccess null
+                        val success = try {
+                            enqueue()
+                            true
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            false
+                        }
+                        // 失败时仍补排本地闹钟。后续只重试同一份唯一周期工作，不重复补排或刷屏。
+                        if (firstAttempt && active && repository.isSessionActive) {
+                            reconcileNow(if (recovered) "重新配置档案" else "APP_STARTUP", forceRescheduleAlarms = true)
+                        }
+                        if (firstAttempt && !success) {
+                            repository.campusServicesRepository.appendReminderDiagnosticLog("周期提醒登记失败，正在自动重试")
+                        } else if (!firstAttempt && success) {
+                            repository.campusServicesRepository.appendReminderDiagnosticLog("周期提醒已恢复登记")
+                        }
+                        success
+                    } ?: return@collectLatest
+                    if (registered) return@collectLatest
+                    // 在擦除屏障外等待。新世代、配置撤回及协调器停用会取消旧重试。
+                    firstAttempt = false
+                    waitForRetry(backoffMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
                 }
             }
         }

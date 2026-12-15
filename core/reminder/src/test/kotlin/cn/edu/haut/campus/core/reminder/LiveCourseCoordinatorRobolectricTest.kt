@@ -15,6 +15,7 @@ import cn.edu.haut.campus.core.model.CourseSource
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -373,6 +374,96 @@ class LiveCourseCoordinatorRobolectricTest {
                 services.preferencesFlow.first { it.lastReminderReconcileEpochMillis != null }
             }
             assertEquals(listOf(ProfileDataWipePhase.IDLE, ProfileDataWipePhase.SUCCEEDED), phases)
+        } finally {
+            coordinator.deactivate()
+        }
+    }
+
+    @Test
+    fun periodicRegistrationRetriesInSameSessionWithoutRepeatingLocalReconciliation() = withWipeProfile { session ->
+        val repo = session.repository
+        val coordinator = createCoordinator(session, repo)
+        val delays = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val attempts = java.util.concurrent.atomic.AtomicInteger()
+        val firstWait = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        coordinator.initializeWithWork(
+            enqueue = {
+                if (attempts.incrementAndGet() <= 2) throw java.io.IOException("合成周期登记失败")
+            },
+            cancel = {},
+            waitForRetry = { millis ->
+                delays.add(millis)
+                firstWait.complete(Unit)
+                release.await()
+            }
+        )
+        try {
+            withTimeout(10_000L) { firstWait.await() }
+            val before = repo.campusServicesRepository.preferencesFlow.first()
+            assertNotNull(before.lastReminderReconcileEpochMillis)
+            assertTrue(before.reminderDiagnosticLogs.any { "周期提醒登记失败" in it })
+            assertEquals(1, attempts.get())
+            release.complete(Unit)
+            val after = withTimeout(10_000L) {
+                repo.campusServicesRepository.preferencesFlow.first { prefs ->
+                    prefs.reminderDiagnosticLogs.any { "周期提醒已恢复登记" in it }
+                }
+            }
+            assertEquals(listOf(1_000L, 2_000L), delays)
+            assertEquals(3, attempts.get())
+            assertEquals(before.lastReminderReconcileEpochMillis, after.lastReminderReconcileEpochMillis)
+            assertEquals(1, after.reminderDiagnosticLogs.count { "周期提醒登记失败" in it })
+            assertTrue(AccountBackgroundScope.from(session).isActive(context))
+        } finally {
+            coordinator.deactivate()
+        }
+    }
+
+    @Test
+    fun wipeCancelsPendingRetryAndOnlyNewOnboardingRestartsRegistration() = withWipeProfile { session ->
+        val repo = session.repository
+        val wiper = repo.profileDataWiper
+        val coordinator = createCoordinator(session, repo)
+        val attempts = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val waiting = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val original = wiper.wipeState.value.generation
+        coordinator.initializeWithWork(
+            enqueue = {
+                val generation = wiper.wipeState.value.generation
+                attempts.add(generation)
+                if (generation == original || attempts.size == 2) throw java.io.IOException("合成周期登记失败")
+            },
+            cancel = {},
+            waitForRetry = {
+                if (waiting.complete(Unit)) {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled.complete(Unit)
+                    }
+                }
+            }
+        )
+        try {
+            withTimeout(10_000L) {
+                waiting.await()
+                wiper.wipeAllPersonalData()
+                cancelled.await()
+            }
+            val recovered = wiper.wipeState.value
+            assertEquals(ProfileDataWipePhase.SUCCEEDED, recovered.phase)
+            assertNotEquals(original, recovered.generation)
+            assertEquals(listOf(original), attempts)
+            assertNull(repo.campusServicesRepository.preferencesFlow.first().lastReminderReconcileEpochMillis)
+            repo.campusServicesRepository.completeOnboarding()
+            withTimeout(10_000L) {
+                repo.campusServicesRepository.preferencesFlow.first { prefs ->
+                    prefs.reminderDiagnosticLogs.any { "周期提醒已恢复登记" in it }
+                }
+            }
+            assertEquals(listOf(original, recovered.generation, recovered.generation), attempts)
         } finally {
             coordinator.deactivate()
         }
