@@ -441,6 +441,9 @@ interface CloudAndParcelDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertParcelSourceConnection(conn: ParcelSourceConnectionEntity)
 
+    @Query("DELETE FROM parcel_source_connections")
+    suspend fun clearParcelSourceConnections()
+
     @Query("DELETE FROM parcel_source_connections WHERE id = :id")
     suspend fun deleteParcelSourceConnection(id: String)
 

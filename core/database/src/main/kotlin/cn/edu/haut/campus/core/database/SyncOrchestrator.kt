@@ -42,6 +42,7 @@ import kotlinx.coroutines.withContext
  * 编排器逐次现读同一实例，保持搬迁前触发与回连时序。
  */
 internal interface SyncOrchestratorRuntimePort {
+    val wiper: ProfileDataWiper
     val preferencesFlow: Flow<AppPreferencesState>
 
     fun cloudHttpTransportForTest(): CloudHttpTransportForTest?
@@ -125,9 +126,14 @@ class SyncOrchestrator internal constructor(
      * 2. 拉取 XPeach 最新 🍑 余额、网页端创建的占座预约计划与快递取件码并落库 Room
      */
     suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = withContext(Dispatchers.IO) {
+        val start = runtimePort.wiper.wipeState.value
+        fun requireCurrentSync() {
+            requireActiveSession()
+            check(start.allowsAccess && runtimePort.wiper.wipeState.value == start) { "已丢弃清除前的同步结果" }
+        }
         cloudSyncMutex.withLock {
             runCatching {
-                requireActiveSession()
+                requireCurrentSync()
                 CampusCloudOidcHelper.configurePersistentAuthStorageDir(
                     java.io.File(appContext.filesDir, "cloud_auth_provenance")
                 )
@@ -218,7 +224,7 @@ class SyncOrchestrator internal constructor(
                     }
                     .mapNotNull { it.cloudJobId?.trim()?.takeIf { id -> id.isNotEmpty() } }
 
-                requireActiveSession()
+                requireCurrentSync()
                 var snapshot = CampusCloudOidcHelper.syncCloudSnapshot(
                     accessToken = token,
                     studentNo = localStudentNo.takeIf { syntheticCloudTransport != null },
@@ -235,7 +241,7 @@ class SyncOrchestrator internal constructor(
                         forceRefresh = true, failedAccessToken = token, expectedIdentity = identitySession
                     )
                     if (token.isNotBlank()) {
-                        requireActiveSession()
+                        requireCurrentSync()
                         snapshot = CampusCloudOidcHelper.syncCloudSnapshot(
                             accessToken = token,
                             studentNo = localStudentNo.takeIf { syntheticCloudTransport != null },
@@ -249,7 +255,7 @@ class SyncOrchestrator internal constructor(
                         )
                     }
                 }
-                requireActiveSession()
+                requireCurrentSync()
                 val verifiedSnapshot = snapshot ?: throw IllegalStateException("同步云端数据失败，请稍后重试")
                 if (verifiedSnapshot.cloudUserId.trim() != expectedCloudUserId) {
                     throw IllegalStateException("云端同步返回账号与当前绑定账号不一致，已拒绝落库")
@@ -278,7 +284,7 @@ class SyncOrchestrator internal constructor(
             // 3) 合并云端图书馆预约任务到本地 Room（严格隔离 ownerCloudUserId + 学号，严禁混并空 owner 旧记录或跨云账号记录）
             var parcelChanged = false
             withBookingCommit { liveStuLocked ->
-                requireActiveSession()
+                requireCurrentSync()
                 val liveBindingLocked = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
                 if (liveBindingLocked == null || liveBindingLocked.cloudUserId.trim() != expectedCloudUserId) {
                     throw IllegalStateException("同步落库前云端账号已切换或解绑，已放弃写入旧会话同步结果")
@@ -292,6 +298,7 @@ class SyncOrchestrator internal constructor(
                 }
                 // 测试闩锁（生产为 null）：确定性覆盖"复核→首写"窗口的身份变更交错
                 syncCommitBarrierHookForTest?.invoke()
+                requireCurrentSync()
                     // 2) 合并云端快递包裹到本地 Room — moved INSIDE the identity-checked lock:
                     // a stale-session merge must never commit account-A parcels after
                     // an account switch that the final recheck would reject.
@@ -661,12 +668,15 @@ class SyncOrchestrator internal constructor(
 
             val rawCampusContent = verifiedSnapshot.campusContentRawJson
             if (!rawCampusContent.isNullOrBlank()) {
-                preferences.edit { prefs ->
-                    prefs[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON] = rawCampusContent
-                    prefs[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_SYNCED_MS] = now
-                }
+                runtimePort.wiper.withProfileDataAccess(start.generation, requireConfiguration = false) {
+                    preferences.edit { prefs ->
+                        prefs[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON] = rawCampusContent
+                        prefs[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_SYNCED_MS] = now
+                    }
+                } ?: error("档案清除期间已停止缓存写回")
             }
 
+            requireCurrentSync()
             if (parcelChanged) {
                 notifyScheduleOrPolicyChanged("PARCEL_CLOUD_SYNCED")
             }

@@ -200,6 +200,7 @@ class CampusRepository internal constructor(
     )
 
     private val syncOrchestratorRuntimePort = object : SyncOrchestratorRuntimePort {
+        override val wiper: ProfileDataWiper get() = profileDataWiper
         override val preferencesFlow: Flow<AppPreferencesState>
             get() = this@CampusRepository.campusServicesRepository.preferencesFlow
 
