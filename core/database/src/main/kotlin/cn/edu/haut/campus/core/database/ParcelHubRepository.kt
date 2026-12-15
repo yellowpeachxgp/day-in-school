@@ -22,6 +22,7 @@ import java.util.UUID
  * 云同步编排仍由兼容外观的 Cloud/Sync 后续批次所有者提供；本批只保留原有异步触发时序。
  */
 internal interface ParcelHubRuntimePort {
+    val wiper: ProfileDataWiper
     fun launchCloudSync()
 }
 
@@ -332,6 +333,8 @@ class ParcelHubRepository internal constructor(
 
     suspend fun syncXiaomiExpressPackages(): Result<XiaomiSyncSummary> = withContext(Dispatchers.IO) {
         runCatching {
+            val wipe = runtimePort.wiper.wipeState.value
+            check(wipe.allowsAccess) { "当前档案清除未完成，已暂停同步" }
             val accounts = xiaomiAccountVault.readAccounts().filter { it.enabled }
             if (accounts.isEmpty()) {
                 throw IllegalStateException("尚未登录小米账号，请先点击「手机号/扫码登录小米账号」")
@@ -344,6 +347,7 @@ class ParcelHubRepository internal constructor(
             var readyCount = 0
             val now = System.currentTimeMillis()
             for (cred in activeWithPhones) {
+                check(runtimePort.wiper.wipeState.value == wipe) { "档案已变化，已暂停同步" }
                 val remoteItems = XiaomiExpressApi.fetchExpressList(appContext, cred)
                 for (dto in remoteItems) {
                     val normalizedTracking = runCatching {
@@ -403,7 +407,9 @@ class ParcelHubRepository internal constructor(
                         createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
                         updatedAtEpochMillis = now
                     )
-                    cloudAndParcelDao.upsertParcelItem(entity)
+                    runtimePort.wiper.withProfileDataAccess(wipe.generation, requireConfiguration = false) {
+                        cloudAndParcelDao.upsertParcelItem(entity)
+                    } ?: error("档案已变化，已停止写入快递")
                     totalFetched++
                 }
             }

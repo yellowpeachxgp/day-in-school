@@ -128,6 +128,7 @@ class CampusRepository internal constructor(
         runtimePort = campusServicesRuntimePort
     )
     private val parcelHubRuntimePort = object : ParcelHubRuntimePort {
+        override val wiper: ProfileDataWiper get() = profileDataWiper
         override fun launchCloudSync() {
             repoScope.launch { runCatching { syncOrchestrator.syncWithCampusCloud() } }
         }
@@ -211,8 +212,10 @@ class CampusRepository internal constructor(
         override fun revokeLibrarySeatSessionLocked() =
             librarySeatRepository.revokeLibrarySeatSessionLocked()
 
-        override fun requireActiveSession() =
+        override fun requireActiveSession() {
             this@CampusRepository.requireActiveSession()
+            check(profileDataWiper.wipeState.value.allowsAccess) { "当前档案清除未完成，已暂停同步" }
+        }
     }
     val syncOrchestrator: SyncOrchestrator = SyncOrchestrator(
         environment = repositoryEnvironment,
@@ -257,6 +260,8 @@ class CampusRepository internal constructor(
 
     internal suspend fun initializeForSession() {
         database.openHelper.writableDatabase
+        profileDataWiper.restoreAccessBarrier()
+        if (!profileDataWiper.wipeState.value.allowsAccess) return
         syncOrchestrator.migrateLegacyAcademicCredentialsIfNeededForFacade()
         termRepository.ensureInitialSeedIfNeeded()
         runCatching { libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans() }
@@ -288,7 +293,7 @@ class CampusRepository internal constructor(
             timetableRepository.occurrenceWriteContext.occurrenceCommandWriteProgressHook = value
         }
 
-    val profileDataWiper = ProfileDataWiper(
+    val profileDataWiper: ProfileDataWiper = ProfileDataWiper(
         appContext = appContext,
         accountProfileId = accountProfile.id,
         database = database,

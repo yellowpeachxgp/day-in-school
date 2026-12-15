@@ -63,6 +63,7 @@ class UtilitySamplingWorker(
             session.repository.profileDataWiper.registerBeforeWipeHook("utility_sampling_worker_hook") {
                 cancelProfileWorkForWipe(appContext, uniqueWorkName(accountScope), LEGACY_UNIQUE_WORK_NAME)
             }
+            if (!session.repository.profileDataWiper.wipeState.value.allowsAccess) return
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()

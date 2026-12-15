@@ -127,6 +127,7 @@ class SyncOrchestrator internal constructor(
     suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = withContext(Dispatchers.IO) {
         cloudSyncMutex.withLock {
             runCatching {
+                requireActiveSession()
                 CampusCloudOidcHelper.configurePersistentAuthStorageDir(
                     java.io.File(appContext.filesDir, "cloud_auth_provenance")
                 )
@@ -217,6 +218,7 @@ class SyncOrchestrator internal constructor(
                     }
                     .mapNotNull { it.cloudJobId?.trim()?.takeIf { id -> id.isNotEmpty() } }
 
+                requireActiveSession()
                 var snapshot = CampusCloudOidcHelper.syncCloudSnapshot(
                     accessToken = token,
                     studentNo = localStudentNo.takeIf { syntheticCloudTransport != null },
@@ -233,6 +235,7 @@ class SyncOrchestrator internal constructor(
                         forceRefresh = true, failedAccessToken = token, expectedIdentity = identitySession
                     )
                     if (token.isNotBlank()) {
+                        requireActiveSession()
                         snapshot = CampusCloudOidcHelper.syncCloudSnapshot(
                             accessToken = token,
                             studentNo = localStudentNo.takeIf { syntheticCloudTransport != null },
@@ -246,6 +249,7 @@ class SyncOrchestrator internal constructor(
                         )
                     }
                 }
+                requireActiveSession()
                 val verifiedSnapshot = snapshot ?: throw IllegalStateException("同步云端数据失败，请稍后重试")
                 if (verifiedSnapshot.cloudUserId.trim() != expectedCloudUserId) {
                     throw IllegalStateException("云端同步返回账号与当前绑定账号不一致，已拒绝落库")
@@ -274,6 +278,7 @@ class SyncOrchestrator internal constructor(
             // 3) 合并云端图书馆预约任务到本地 Room（严格隔离 ownerCloudUserId + 学号，严禁混并空 owner 旧记录或跨云账号记录）
             var parcelChanged = false
             withBookingCommit { liveStuLocked ->
+                requireActiveSession()
                 val liveBindingLocked = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
                 if (liveBindingLocked == null || liveBindingLocked.cloudUserId.trim() != expectedCloudUserId) {
                     throw IllegalStateException("同步落库前云端账号已切换或解绑，已放弃写入旧会话同步结果")
@@ -675,6 +680,7 @@ class SyncOrchestrator internal constructor(
      */
     suspend fun reconfirmAndRestoreCloudBookingPlans(): Result<CloudSyncSnapshotResult> = withContext(Dispatchers.IO) {
         runCatching {
+            requireActiveSession()
             val transport = checkNotNull(cloudHttpTransportForTest) {
                 "请前往学校官方入口手动办理座位预约或管理座位"
             }

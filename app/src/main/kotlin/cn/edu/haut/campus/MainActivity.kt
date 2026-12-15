@@ -47,6 +47,8 @@ import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.ProfileDataWipePhase
+import cn.edu.haut.campus.core.database.ProfileDataWipeState
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
@@ -93,6 +95,7 @@ import cn.edu.haut.campus.ui.campusRootTransitionSpec
 import cn.edu.haut.campus.ui.campusTabTransitionSpec
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -134,9 +137,38 @@ class MainActivity : ComponentActivity() {
             when (val state = sessionState) {
                 is AccountSessionState.Ready -> key(state.active.profileId, state.active.generation) {
                     val active = state.active
+                    val wiper = active.repository.profileDataWiper
+                    val wipe by wiper.wipeState.collectAsState()
+                    // 保留已打开设置页的清除协程，避免卸载页面取消正在执行的首次清理。
+                    var mounted by remember(active) { mutableStateOf(false) }
+                    if (!wipe.allowsAccess && (!mounted || wipe.phase != ProfileDataWipePhase.WIPING)) {
+                        SideEffect {
+                            mounted = false
+                            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            pendingAccountIntent = null
+                            deepLinkTab = null
+                            deepLinkRoomQuery = null
+                            deepLinkOverlayRoute = null
+                            cloudBrowserCallback = null
+                        }
+                        HautCampusTheme {
+                            ProfileWipeRecoveryScreen(wipe) { generation ->
+                                lifecycleScope.launch {
+                                    if ((sessions.states.value as? AccountSessionState.Ready)?.active !== active) return@launch
+                                    try {
+                                        wiper.retryPendingWipe(generation)
+                                    } catch (_: IOException) {
+                                        // 失败已由擦除器登记，保持本页可重试。
+                                    }
+                                }
+                            }
+                        }
+                        return@key
+                    }
                     val prefs by active.repository.campusServicesRepository.preferencesFlow.collectAsState(initial = null)
                     val readyPrefs = prefs
                     SideEffect {
+                        mounted = true
                         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     }
                     LaunchedEffect(active.profileId, active.generation) {
@@ -349,6 +381,15 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+internal fun ProfileWipeRecoveryScreen(wipe: ProfileDataWipeState, retry: (Long) -> Unit) {
+    val busy = wipe.phase == ProfileDataWipePhase.WIPING
+    AccountSessionStatusScreen(
+        message = stringResource(if (busy) R.string.cis_profile_wipe_busy else R.string.cis_profile_wipe_pending),
+        onRetry = if (busy) null else ({ retry(wipe.generation) })
+    )
+}
+
+@Composable
 fun HautCampusRootApp(
     repository: CampusRepository,
     prefs: AppPreferencesState,
@@ -406,8 +447,9 @@ fun HautCampusRootApp(
     var downloadedStartupApkFile by remember { mutableStateOf<File?>(null) }
 
     // 打开应用时若已绑定教务凭据且开启了自动同步，后台自动静默更新最新课表、期初/期中/期末考试与成绩
-    LaunchedEffect(prefs.hasCompletedOnboarding, prefs.autoSyncEnabled, prefs.hasSavedCredentials) {
-        if (isHautCampus && prefs.hasCompletedOnboarding && prefs.autoSyncEnabled && prefs.hasSavedCredentials) {
+    val wipe by repository.profileDataWiper.wipeState.collectAsState()
+    LaunchedEffect(wipe.allowsAccess, prefs.hasCompletedOnboarding, prefs.autoSyncEnabled, prefs.hasSavedCredentials) {
+        if (wipe.allowsAccess && isHautCampus && prefs.hasCompletedOnboarding && prefs.autoSyncEnabled && prefs.hasSavedCredentials) {
             val res = repository.syncOrchestrator.performDynamicAcademicSync(force = false)
             res?.onSuccess {
                 WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
@@ -416,20 +458,22 @@ fun HautCampusRootApp(
     }
 
     // 打开应用时静默双向同步 XPeach 云端快照（🍑 余额、云端抢座、跨端包裹）及已绑定的小米快递取件码
-    LaunchedEffect(repository, prefs.hasCompletedOnboarding) {
-        if (prefs.hasCompletedOnboarding) {
+    LaunchedEffect(repository, wipe.allowsAccess, prefs.hasCompletedOnboarding) {
+        if (wipe.allowsAccess && prefs.hasCompletedOnboarding) {
             runCatching {
                 val xiaomiAccounts = repository.parcelHubRepository.getXiaomiAccounts()
                 if (xiaomiAccounts.any { it.enabled && it.phones.isNotEmpty() }) {
                     repository.parcelHubRepository.syncXiaomiExpressPackages()
                 }
             }
+            if (!repository.profileDataWiper.wipeState.value.allowsAccess) return@LaunchedEffect
             runCatching {
                 repository.campusServicesRepository.refreshCampusCommunityContent()
             }
             runCatching {
                 repository.syncOrchestrator.syncWithCampusCloud()
             }
+            if (!repository.profileDataWiper.wipeState.value.allowsAccess) return@LaunchedEffect
             runCatching {
                 repository.campusServicesRepository.performPeriodicUtilitySampleIfEligible()
             }

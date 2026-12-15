@@ -1114,6 +1114,19 @@ class CampusServicesUnitTest {
     }
 
     @Test
+    fun unreadableSharedAuthStoreCannotBeReportedAsWipedOrRewritten() {
+        val helper = CampusCloudOidcHelper
+        helper.clearScopedAuthMetadataForTest()
+        val file = File(authStorage.root, "haut_campus_cloud_auth_confirmations_v1.json")
+        val damaged = """{"confirmed_auth":{"other":{}},"confirmed_plans":{},"sha256":"damaged"}"""
+        file.writeText(damaged)
+        assertTrue(runCatching {
+            helper.wipeLocalAuthForAccount(authStorage.root, "https://cloud.example.test", "first")
+        }.isFailure)
+        assertEquals(damaged, file.readText())
+    }
+
+    @Test
     fun `persistedAuthConfirmation survives app restart for reauthorized v2 binding and plan`() {
         CampusCloudOidcHelper.clearScopedAuthMetadataForTest()
         val payloadA = java.util.Base64.getUrlEncoder().withoutPadding()
