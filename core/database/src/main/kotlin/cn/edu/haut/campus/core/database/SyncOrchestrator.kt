@@ -122,6 +122,40 @@ class SyncOrchestrator internal constructor(
             bookingPlanStateMutex.withLock { block(studentId) }
         }
 
+    // 与登录和擦除保持同一锁序，网络请求不持有这些锁。
+    private suspend fun withSnapshotCommit(
+        start: ProfileDataWipeState,
+        block: suspend (String?) -> CloudSyncSnapshotResult
+    ) = runtimePort.wiper.withProfileDataAccess(start.generation, requireConfiguration = false) {
+        withBookingCommit(block)
+    } ?: error("已丢弃清除前的同步结果")
+
+    /** 退座不能用同日相似座位猜配。锁内按原任务复核，冲突时连同父计划的其他任务和订单暂缓。 */
+    private fun CloudSyncSnapshotResult.checkCancellationOwners(
+        local: List<LibraryBookingPlanEntity>
+    ): CloudSyncSnapshotResult {
+        val rejected = jobs.filter { job ->
+            job.state == "SCHOOL_CANCELLED" && local.any { row ->
+                row.ownerCloudUserId?.trim() == cloudUserId.trim() &&
+                    (row.cloudJobId == job.jobId || (row.cloudJobId.isNullOrBlank() && row.id == job.planId)) &&
+                    (row.schoolId != schoolId || row.targetLocalDate != job.targetLocalDate ||
+                        (row.externalBookingId != null && row.externalBookingId != job.externalBookingId) ||
+                        (!row.ownerStudentId.isNullOrBlank() && job.studentNo != null && row.ownerStudentId != job.studentNo))
+            }
+        }.mapTo(mutableSetOf()) { it.planId }
+        if (rejected.isEmpty()) return this
+        val rejectedJobs = jobs.filter { it.planId in rejected }.mapTo(mutableSetOf()) { it.jobId }
+        return copy(
+            jobs = jobs.filterNot { it.planId in rejected },
+            orders = orders.filterNot { it.jobId in rejectedJobs },
+            bookingSnapshotComplete = false,
+            syncStatus = if (syncStatus == "FULLY_SYNCED") "PARTIAL_BOOKINGS" else syncStatus,
+            syncSummaryMessage = if (syncStatus == "PARTIAL_NEEDS_RECONFIRMATION") {
+                "部分预约状态待核实，另有授权需要重新确认"
+            } else "部分预约状态待核实，请稍后重新同步"
+        )
+    }
+
     /**
      * 与 https://campus.yellowpeachxgp.com 双向同步：
      * 1. 仅上推归属已核实的运单和已取件状态；普通同步不发起预约或停止请求
@@ -138,9 +172,6 @@ class SyncOrchestrator internal constructor(
         cloudSyncMutex.withLock {
             runCatching {
                 requireCurrentSync()
-                CampusCloudOidcHelper.configurePersistentAuthStorageDir(
-                    java.io.File(appContext.filesDir, "cloud_auth_provenance")
-                )
                 CampusCloudOidcHelper.configurePersistentAuthStorageDir(
                     java.io.File(appContext.filesDir, "cloud_auth_provenance")
                 )
@@ -223,7 +254,8 @@ class SyncOrchestrator internal constructor(
                 }
                 // 停止委托只由显式操作发送。同步不能从本地终态推导新的撤回请求。
                 requireCurrentSync()
-                var snapshot = CampusCloudOidcHelper.syncCloudSnapshot(
+                val authUpdate = CampusCloudOidcHelper.SnapshotAuthUpdate()
+                fun requestSnapshot() = CampusCloudOidcHelper.syncCloudSnapshot(
                     accessToken = token,
                     studentNo = localStudentNo.takeIf { syntheticCloudTransport != null },
                     delegatedSecret = effectiveDelegatedSecret,
@@ -232,30 +264,23 @@ class SyncOrchestrator internal constructor(
                     localActiveCloudPlans = localPlanUpserts,
                     cloudBaseUrl = cloudBaseUrl,
                     expectedCloudUserId = expectedCloudUserId,
+                    expectedSchoolId = schoolId,
+                    authUpdate = authUpdate,
                     httpTransport = syntheticCloudTransport
                 )
+                var snapshot = requestSnapshot()
                 if (snapshot == null) {
                     token = cloudIdentityRepository.resolveValidCloudAccessToken(
                         forceRefresh = true, failedAccessToken = token, expectedIdentity = identitySession
                     )
                     if (token.isNotBlank()) {
                         requireCurrentSync()
-                        snapshot = CampusCloudOidcHelper.syncCloudSnapshot(
-                            accessToken = token,
-                            studentNo = localStudentNo.takeIf { syntheticCloudTransport != null },
-                            delegatedSecret = effectiveDelegatedSecret,
-                            localParcels = localParcels,
-                            cancelledJobOrPlanIds = emptyList(),
-                            localActiveCloudPlans = localPlanUpserts,
-                            cloudBaseUrl = cloudBaseUrl,
-                            expectedCloudUserId = expectedCloudUserId,
-                            httpTransport = syntheticCloudTransport
-                        )
+                        snapshot = requestSnapshot()
                     }
                 }
                 requireCurrentSync()
-                val verifiedSnapshot = snapshot ?: throw IllegalStateException("同步云端数据失败，请稍后重试")
-                if (verifiedSnapshot.cloudUserId.trim() != expectedCloudUserId) {
+                val received = snapshot ?: throw IllegalStateException("同步云端数据失败，请稍后重试")
+                if (received.cloudUserId.trim() != expectedCloudUserId) {
                     throw IllegalStateException("云端同步返回账号与当前绑定账号不一致，已拒绝落库")
                 }
                 // 世代复核：同步期间解绑/换号/同号重登/换 base-url 一律丢弃整份旧会话响应
@@ -268,22 +293,10 @@ class SyncOrchestrator internal constructor(
                 }
                 val now = System.currentTimeMillis()
 
-            // 1) 更新本地 XPeach 通行证与 🍑 余额：身份锁内世代守卫条件 UPDATE（rows=0 即丢弃），
-            //    绝不 upsert 旧快照整行覆盖新账号绑定或复活已解绑行
-            val bindingWritten = cloudIdentityRepository.writeBackCloudBindingIfCurrent(
-                snapshot = identitySession,
-                newPeachBalanceMicropeach = kotlin.math.round(verifiedSnapshot.peachBalance * 10_000.0).toLong(),
-                newDisplayName = verifiedSnapshot.displayName
-            )
-            if (!bindingWritten) {
-                throw IllegalStateException("云端账号已切换或解绑，已忽略旧会话同步结果")
-            }
-
-            // 3) 合并云端图书馆预约任务到本地 Room（严格隔离 ownerCloudUserId + 学号，严禁混并空 owner 旧记录或跨云账号记录）
             var parcelChanged = false
             var addedParcelCount = 0
             var parcelConflict = false
-            withBookingCommit { liveStuLocked ->
+            val committed = withSnapshotCommit(start) { liveStuLocked ->
                 requireCurrentSync()
                 val liveBindingLocked = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
                 if (liveBindingLocked == null || liveBindingLocked.cloudUserId.trim() != expectedCloudUserId) {
@@ -299,6 +312,14 @@ class SyncOrchestrator internal constructor(
                 // 测试闩锁（生产为 null）：确定性覆盖"复核→首写"窗口的身份变更交错
                 syncCommitBarrierHookForTest?.invoke()
                 requireCurrentSync()
+                checkSession()
+                check(cloudIdentityRepository.writeBackCloudBindingIfCurrent(
+                    snapshot = identitySession,
+                    newPeachBalanceMicropeach = kotlin.math.round(received.peachBalance * 10_000.0).toLong(),
+                    newDisplayName = received.displayName
+                )) { "云端账号已切换或解绑，已忽略旧会话同步结果" }
+                val allExistingInLock = cloudAndParcelDao.getLibraryBookingPlansSnapshot()
+                val verifiedSnapshot = received.checkCancellationOwners(allExistingInLock)
                 // 缺失或畸形清单不能当作空列表。只统计本次事务真正新增的运单。
                 if (verifiedSnapshot.parcelSnapshotComplete) database.withTransaction {
                     checkSession()
@@ -363,7 +384,6 @@ class SyncOrchestrator internal constructor(
 
                 val syncedCloudUserId = expectedCloudUserId
                 val activeStuNo = expectedStudentNo.ifEmpty { liveStuLocked }.takeIf { it.isNotEmpty() }
-                val allExistingInLock = cloudAndParcelDao.getLibraryBookingPlansSnapshot()
                 val mutableExistingById = allExistingInLock.associateBy { it.id }.toMutableMap()
                 val claimedLocalPlanIds = HashSet<String>()
                 val authoritativeServerMergedPlanIds = HashSet<String>()
@@ -437,12 +457,12 @@ class SyncOrchestrator internal constructor(
                     }
                     val resolvedJobStudentId: String? = existingImmutableStu ?: verifiedRemoteStu
 
-                    // 3.3 一对一认领同日未绑定（cloudJobId 为空）本地计划：
+                    // 3.3 退座只认精确匹配。其他任务可一对一认领同日未绑定（cloudJobId 为空）本地计划：
                     //     - 已被前序 job 认领或已被精确 jobId/planId 预留的本地行绝不重复匹配；
                     //     - 远端已取消/失败/过期的历史 job 绝不抢占本地排队中的 ARMED 待绑定行；
                     //     - 同日存在多个待绑定本地行时按目标时间、区域、座位相似度最佳一对一配对。
                     val rjIsTerminal = rj.state in terminalRemoteStates || rj.displayStatus in terminalRemoteStates
-                    val matchingLocal = existingByStableJob ?: if (resolvedJobStudentId != null) {
+                    val matchingLocal = existingByStableJob ?: if (resolvedJobStudentId != null && rj.state != "SCHOOL_CANCELLED") {
                         val unboundCandidates = mutableExistingById.values.filter { cand ->
                             cand.id !in claimedLocalPlanIds &&
                                 cand.id !in preReservedExactLocalIds &&
@@ -612,7 +632,7 @@ class SyncOrchestrator internal constructor(
                         allowAlternativeSeat = matchingLocal?.allowAlternativeSeat ?: (rj.candidateSeats.size > 1),
                         cloudJobId = rj.jobId.cleanNullableLiteral(),
                         externalBookingId = when {
-                            isConfirmedOnSchool -> rj.externalBookingId.cleanNullableLiteral()
+                            isConfirmedOnSchool || effectiveStatus == "SCHOOL_CANCELLED" -> rj.externalBookingId.cleanNullableLiteral()
                             effectiveStatus == "CANCEL_RESULT_UNKNOWN" ->
                                 rj.externalBookingId.cleanNullableLiteral() ?: matchingLocal?.externalBookingId.cleanNullableLiteral()
                             else -> null
@@ -675,9 +695,14 @@ class SyncOrchestrator internal constructor(
                         }
                     }
                 }
+                // 上述本地写入和缓存发布共享擦除、学号及云身份屏障，失败或迟到的响应不留学号键。
+                requireCurrentSync()
+                checkSession()
+                authUpdate.publish()
+                verifiedSnapshot
             }
 
-            val rawCampusContent = verifiedSnapshot.campusContentRawJson
+            val rawCampusContent = committed.campusContentRawJson
             if (!rawCampusContent.isNullOrBlank()) {
                 runtimePort.wiper.withProfileDataAccess(start.generation, requireConfiguration = false) {
                     preferences.edit { prefs ->
@@ -691,15 +716,15 @@ class SyncOrchestrator internal constructor(
             if (parcelChanged) {
                 notifyScheduleOrPolicyChanged("PARCEL_CLOUD_SYNCED")
             }
-            if (!verifiedSnapshot.parcelSnapshotComplete || parcelConflict) {
+            if (!committed.parcelSnapshotComplete || parcelConflict) {
                 val message = if (parcelConflict) "部分运单归属无法核实，已保留本机记录" else "云端快递清单不完整，已保留本机记录"
-                val other = verifiedSnapshot.syncSummaryMessage.takeUnless { verifiedSnapshot.syncStatus == "FULLY_SYNCED" }
-                verifiedSnapshot.copy(
+                val other = committed.syncSummaryMessage.takeUnless { committed.syncStatus == "FULLY_SYNCED" }
+                committed.copy(
                     parcelSnapshotComplete = false, addedParcelCount = addedParcelCount,
-                    syncStatus = if (other == null) "PARTIAL_PARCELS" else verifiedSnapshot.syncStatus,
+                    syncStatus = if (other == null) "PARTIAL_PARCELS" else committed.syncStatus,
                     syncSummaryMessage = listOfNotNull(other, message).joinToString("。")
                 )
-            } else verifiedSnapshot.copy(addedParcelCount = addedParcelCount)
+            } else committed.copy(addedParcelCount = addedParcelCount)
             }
         }
     }
