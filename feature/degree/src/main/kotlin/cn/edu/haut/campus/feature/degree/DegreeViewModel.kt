@@ -150,7 +150,7 @@ class DegreeViewModel(
     private fun submitImport() {
         val text = _uiState.value.importText.trim()
         if (text.isEmpty()) {
-            _uiState.update { it.copy(importError = "请粘贴 univ-training-plan/v1 JSON 或扁平 CSV 文本") }
+            _uiState.update { it.copy(importError = "请粘贴完整的培养方案或课程表格。") }
             return
         }
         val input = if (text.startsWith("{")) {
