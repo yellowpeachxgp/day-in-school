@@ -11,10 +11,15 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.ParcelHubRepository
+import cn.edu.haut.campus.core.database.ParcelItemEntity
+import cn.edu.haut.campus.core.database.isInTransitUi
+import cn.edu.haut.campus.core.database.isPendingPickup
 import cn.edu.haut.campus.core.model.WidgetType
 import cn.edu.haut.campus.widget.common.ScheduleSnapshotUseCase
 import cn.edu.haut.campus.widget.common.WidgetDisplayStyle
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -87,29 +92,77 @@ class ParcelAppWidgetProvider : AppWidgetProvider() {
             return cleaned
         }
 
+        private fun failureViews(context: Context, widgetId: Int): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.widget_parcel_pickup_4x2)
+            views.setTextViewText(R.id.tv_parcel_header, "校园快递")
+            views.setTextViewText(R.id.tv_parcel_count_badge, "待重试")
+            views.setTextViewText(R.id.tv_parcel_station, "暂时无法获取包裹")
+            views.setTextViewText(R.id.tv_parcel_code_main, "读取失败")
+            views.setTextViewText(R.id.tv_parcel_meta_main, "点击重新读取")
+            views.setContentDescription(R.id.parcel_widget_root, "快递读取失败，点击重试")
+            views.setContentDescription(R.id.tv_parcel_count_badge, "待重试")
+            views.setContentDescription(R.id.tv_parcel_code_main, "读取失败")
+            // 宿主可能复用旧布局，隐藏前也要清掉原取件码和读屏描述。
+            views.setViewVisibility(R.id.layout_parcel_secondary, View.GONE)
+            views.setContentDescription(R.id.layout_parcel_sub_1, "")
+            views.setContentDescription(R.id.layout_parcel_sub_2, "")
+            views.setTextViewText(R.id.tv_parcel_sub_1_code, "")
+            views.setTextViewText(R.id.tv_parcel_sub_1_desc, "")
+            views.setTextViewText(R.id.tv_parcel_sub_2_code, "")
+            views.setTextViewText(R.id.tv_parcel_sub_2_desc, "")
+            val retry = Intent(context, ParcelAppWidgetProvider::class.java)
+                .setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(widgetId))
+            views.setOnClickPendingIntent(
+                R.id.parcel_widget_root,
+                PendingIntent.getBroadcast(context, widgetId, retry, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            )
+            return views
+        }
+
         suspend fun updateWidget(
             context: Context,
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int,
-            options: Bundle?
+            options: Bundle?,
+            readParcels: suspend (ParcelHubRepository) -> List<ParcelItemEntity> = { it.parcelItemsFlow.first() }
         ) {
-            val snapshot = ScheduleSnapshotUseCase.loadForWidget(
-                context = context,
-                appWidgetId = appWidgetId,
-                defaultType = WidgetType.PARCEL_4X2
-            ) ?: run { WidgetRefreshCoordinator.showSwitching(context, intArrayOf(appWidgetId)); return }
-
-            val active = AccountSessionCoordinator.getInstance(context).currentSnapshot()
-                ?: run { WidgetRefreshCoordinator.showSwitching(context, intArrayOf(appWidgetId)); return }
-            val allParcels = runCatching { active.repository.parcelHubRepository.parcelItemsFlow.first() }.getOrDefault(emptyList())
-            val pending = allParcels.filter {
-                val code = it.pickupCode.cleanWidgetText()
-                val station = it.stationName.cleanWidgetText()
-                val hasArrivalCue = code != null || station != null ||
-                    it.estimatedDeliveryText.contains(Regex("驿站|快递柜|取件|代收|自提"))
-                (it.status == "READY_FOR_PICKUP" && hasArrivalCue) || (code != null && it.status != "PICKED_UP")
+            val coordinator = AccountSessionCoordinator.getInstance(context)
+            val snapshot = try {
+                ScheduleSnapshotUseCase.loadForWidget(
+                    context = context,
+                    appWidgetId = appWidgetId,
+                    defaultType = WidgetType.PARCEL_4X2
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                val owner = coordinator.currentSnapshot()
+                if (owner == null) {
+                    WidgetRefreshCoordinator.showSwitching(context, intArrayOf(appWidgetId))
+                } else {
+                    coordinator.withActiveSession(owner.profileId, owner.generation) {
+                        appWidgetManager.updateAppWidget(appWidgetId, failureViews(context, appWidgetId))
+                    }
+                }
+                return
             }
-
+            val active = coordinator.currentSnapshot()
+            if (snapshot == null || active == null ||
+                snapshot.profileId != active.profileId || snapshot.generation != active.generation
+            ) {
+                WidgetRefreshCoordinator.showSwitching(context, intArrayOf(appWidgetId))
+                return
+            }
+            val allParcels = try {
+                readParcels(active.repository.parcelHubRepository)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                WidgetRefreshCoordinator.publishIfCurrent(context, appWidgetId, snapshot, failureViews(context, appWidgetId))
+                return
+            }
+            val pending = allParcels.filter { it.isPendingPickup() }
             val views = RemoteViews(context.packageName, R.layout.widget_parcel_pickup_4x2)
             val minWidthDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 260) ?: 260
             val minHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
@@ -286,7 +339,7 @@ class ParcelAppWidgetProvider : AppWidgetProvider() {
                     )
                 )
             } else {
-                val inTransitCount = allParcels.count { it.status != "PICKED_UP" }
+                val inTransitCount = allParcels.count { it.isInTransitUi() }
                 val badgeText = if (inTransitCount > 0) "运输中 $inTransitCount" else "无待取"
                 views.setTextViewText(R.id.tv_parcel_header, "校园驿站取件码")
                 views.setTextViewText(R.id.tv_parcel_count_badge, badgeText)

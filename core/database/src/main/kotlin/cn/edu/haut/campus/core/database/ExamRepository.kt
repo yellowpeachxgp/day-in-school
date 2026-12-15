@@ -12,7 +12,7 @@ import java.util.UUID
 
 /**
  * 考试安排、考试学期修复审计与考试快照。
- * 实现从 CampusRepository 兼容门面逐字迁入；事务、证据规则、审计与通知语义保持不变。
+ * 日常同步只处理有来源证据的记录，历史修复独立核对旧行。
  */
 class ExamRepository internal constructor(
     private val environment: CampusRepositoryEnvironment
@@ -215,7 +215,44 @@ class ExamRepository internal constructor(
         row.isRetake.toString()
     ).joinToString("|")
 
+    /** 网页和直连只替换确已读完的学期。无来源行可能是手填考试，不按内容指纹推断其归属。 */
+    internal suspend fun replaceOfficialExams(
+        incoming: List<ExamScheduleItem>,
+        completedTerms: Set<String>,
+        actorDetail: String
+    ): Boolean {
+        if (completedTerms.isEmpty()) return incoming.isEmpty()
+        if (completedTerms.any { it.isBlank() }) return false
+        val rows = incoming.map { item ->
+            if (item.termId !in completedTerms || (item.originTermId != null && item.originTermId != item.termId)) return false
+            item.toEntity().copy(originTermId = item.termId)
+        }
+        val ids = rows.associate { it.id to it.termId }
+        if (ids.size != rows.size) return false
+        val applied = database.withTransaction {
+            val existing = dao.getExamSchedulesSnapshot()
+            if (existing.any { it.id in ids && (it.originTermId != it.termId || it.termId != ids[it.id]) }) {
+                return@withTransaction false
+            }
+            val removed = existing.filter { it.termId in completedTerms && it.originTermId == it.termId && it.id !in ids }
+            environment.academicEntityWritePort.writeMany(
+                refsProvider = {
+                    (removed.map { it.id } + ids.keys).map { environment.academicRef(EntityType.EXAM, it) }
+                },
+                actor = Actor.SYNC,
+                actorDetail = actorDetail,
+                writeGroupId = "$actorDetail:" + UUID.randomUUID().toString()
+            ) {
+                removed.forEach { dao.deleteExamScheduleById(it.id) }
+                dao.upsertExamSchedules(rows)
+            }
+            true
+        }
+        if (applied) notifyScheduleOrPolicyChanged("EXAMS_IMPORTED")
+        return applied
+    }
 
+    /** 旧版显式导入与错标修复入口。学校日常同步使用按来源隔离的 replaceOfficialExams。 */
     suspend fun saveImportedExams(
         exams: List<ExamScheduleItem>,
         replaceExisting: Boolean = true,

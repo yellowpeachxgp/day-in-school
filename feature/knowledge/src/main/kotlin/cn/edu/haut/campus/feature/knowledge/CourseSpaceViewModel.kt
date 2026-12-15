@@ -213,7 +213,7 @@ class CourseSpaceViewModel(
             locationLabel = when {
                 hit.coordinateSpace == KnowledgeCoordinateSpace.IMAGE_PIXEL_TOP_LEFT && hit.bounds != null -> "图片区域"
                 pageIndex != null -> "第 " + (pageIndex + 1) + " 页"
-                else -> "资料元数据"
+                else -> "资料信息"
             },
             needsConfirmation = hit.confirmationState == ExtractionConfirmationState.UNCONFIRMED
         )

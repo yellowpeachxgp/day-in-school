@@ -197,7 +197,9 @@ data class CloudSyncSnapshotResult(
     val syncSummaryMessage: String = "云端数据已完整同步",
     val needsReconfirmationBindingStudentNos: List<String> = emptyList(),
     val needsReconfirmationPlanIds: List<String> = emptyList(),
-    val itemOutcomes: List<CloudSyncItemOutcome> = emptyList()
+    val itemOutcomes: List<CloudSyncItemOutcome> = emptyList(),
+    val parcelSnapshotComplete: Boolean = true,
+    val addedParcelCount: Int = 0
 )
 
 data class PkcePair(
@@ -648,6 +650,41 @@ object CampusCloudOidcHelper {
         }
     }
 
+    /** 清除本机缓存。授权凭据文件跨档案共享，只能按已绑定的服务地址与云用户精确移除。 */
+    fun wipeLocalAuthForAccount(storageDir: java.io.File, cloudBaseUrl: String, cloudUserId: String) {
+        require(cloudUserId.isNotBlank() && '|' !in cloudUserId)
+        val prefix = "${cloudBaseUrl.trim().trimEnd('/').lowercase()}|sub:${cloudUserId.trim()}|"
+        synchronized(persistenceLock) {
+            configurePersistentAuthStorageDir(storageDir)
+            ensurePersistentAuthStoreLoaded()
+            // 直接从磁盘过滤，不能用可能缺行的进程内快照覆盖其他档案。损坏或不可读时保留原件。
+            if (persistentAuthStoreFile.exists()) {
+                val root = JSONObject(persistentAuthStoreFile.readText(StandardCharsets.UTF_8))
+                val auth = root.getJSONObject("confirmed_auth")
+                val plans = root.getJSONObject("confirmed_plans")
+                val digest = root.optCleanString("sha256")
+                check(digest.isEmpty() || digest == computeStorePayloadSha256(auth.toString(), plans.toString())) {
+                    "共享授权缓存校验失败，请重试清除"
+                }
+                var changed = false
+                for (entries in listOf(auth, plans)) {
+                    val owned = entries.keys().asSequence().filter { it.startsWith(prefix) }.toList()
+                    for (key in owned) {
+                        entries.remove(key)
+                        changed = true
+                    }
+                }
+                if (changed) {
+                    root.put("sha256", computeStorePayloadSha256(auth.toString(), plans.toString()))
+                    writeCampusAuthStoreLocked(persistentAuthStoreFile, root)
+                }
+            }
+            scopedAuthMetadataCache.keys.removeAll { it.startsWith(prefix) }
+            confirmedAuthMetadataStore.keys.removeAll { it.startsWith(prefix) }
+            confirmedPlanProvenanceStore.keys.removeAll { it.startsWith(prefix) }
+        }
+    }
+
     private fun flushPersistedAuthStoreStrict() {
         synchronized(persistenceLock) {
             try {
@@ -679,30 +716,7 @@ object CampusCloudOidcHelper {
                     .put("confirmed_auth", confirmedObj)
                     .put("confirmed_plans", plansObj)
                     .put("sha256", sha256)
-                val targetFile = persistentAuthStoreFile
-                val parentDir = targetFile.parentFile
-                if (parentDir != null && !parentDir.exists() && !parentDir.mkdirs()) {
-                    throw java.io.IOException("无法创建授权确认存储目录: ${parentDir.absolutePath}")
-                }
-                val tmpFile = java.io.File(targetFile.parentFile, "${targetFile.name}.tmp")
-                val bytes = root.toString().toByteArray(StandardCharsets.UTF_8)
-                java.io.FileOutputStream(tmpFile).use { fos ->
-                    fos.write(bytes)
-                    fos.flush()
-                    fos.fd.sync()
-                }
-                try {
-                    java.nio.file.Files.move(
-                        tmpFile.toPath(),
-                        targetFile.toPath(),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE
-                    )
-                } catch (_: Exception) {
-                    if (!tmpFile.renameTo(targetFile)) {
-                        throw java.io.IOException("原子重命名授权确认存储文件失败: ${targetFile.absolutePath}")
-                    }
-                }
+                writeCampusAuthStoreLocked(persistentAuthStoreFile, root)
             } catch (e: Exception) {
                 throw IllegalStateException("授权确认信息持久化落盘失败，已拒绝生效", e)
             }
@@ -3049,27 +3063,7 @@ object CampusCloudOidcHelper {
                 }
             }
 
-            val parcels = buildList {
-                for (i in 0 until parcelsArr.length()) {
-                    val p = parcelsArr.optJSONObject(i) ?: continue
-                    val tn = p.optCleanString("tracking_number")
-                    if (tn.isBlank()) continue
-                    add(
-                        CloudSyncedParcelDto(
-                            id = p.optCleanString("id"),
-                            trackingNumber = tn,
-                            carrierCode = p.optCleanString("carrier_code", "cainiao"),
-                            carrierName = p.optCleanString("carrier_name", "校园快递"),
-                            status = p.optCleanString("status", "IN_TRANSIT"),
-                            pickupCode = p.optNullableCleanString("pickup_code"),
-                            stationName = p.optNullableCleanString("station_name"),
-                            itemTitle = p.optNullableCleanString("item_title"),
-                            rawNotificationText = p.optNullableCleanString("raw_notification_text")
-                        )
-                    )
-                }
-            }
-
+            val parcels = parseCloudParcels(parcelsArr)
             val campusContentObj = data.optJSONObject("campus_content")
             val parsedCampusContent = campusContentObj?.let { parseCampusContentJson(it) }
             val serverReconfirmCount = syncReportObj?.optInt("plans_needing_reconfirmation_count", 0) ?: 0
@@ -3098,6 +3092,7 @@ object CampusCloudOidcHelper {
                 jobs = jobs,
                 orders = orders,
                 parcels = parcels,
+                parcelSnapshotComplete = data.optJSONArray("parcels")?.length() == parcels.size,
                 campusContent = parsedCampusContent,
                 campusContentRawJson = campusContentObj?.toString(),
                 authVersion = data.optInt("auth_version", 1).coerceAtLeast(1),

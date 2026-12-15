@@ -88,6 +88,20 @@ object AcademicPageReader {
         maxPages: Int = 100,
         maxRecords: Int = 20_000,
         fetch: (page: Int, pageSize: Int) -> String
+    ): String = readPages(pageSize, maxPages, maxRecords, requireTotal = false, fetch = fetch)
+
+    /** 网页分次回调取页，只有校验过总数的结果才允许替换本地快照。 */
+    suspend fun readCountedPages(
+        pageSize: Int,
+        fetch: suspend (page: Int, pageSize: Int) -> String
+    ): String = readPages(pageSize, 100, 20_000, requireTotal = true) { page, size -> fetch(page, size) }
+
+    private inline fun readPages(
+        pageSize: Int,
+        maxPages: Int,
+        maxRecords: Int,
+        requireTotal: Boolean,
+        fetch: (Int, Int) -> String
     ): String {
         require(pageSize > 0 && maxPages > 0 && maxRecords > 0)
         val rows = JSONArray()
@@ -104,24 +118,12 @@ object AcademicPageReader {
             if (root.has("success") && root.opt("success") == false) {
                 fail("ACCESS_DENIED", "学校未允许本次数据查询，已保留之前的数据")
             }
-            val meta = root.optJSONObject("queryModel")
-            fun number(vararg names: String): Int? {
-                for (name in names) {
-                    val owner = when {
-                        root.has(name) && !root.isNull(name) -> root
-                        meta?.has(name) == true && !meta.isNull(name) -> meta
-                        else -> continue
-                    }
-                    return owner.opt(name)?.toString()?.toIntOrNull()?.takeIf { it >= 0 }
-                        ?: fail("SOURCE_DATA_INVALID", "教务分页信息无效，已保留之前的数据")
-                }
-                return null
-            }
-            val sourcePage = number("currentPage", "page")
+            val sourcePage = root.number(requireTotal, "currentPage", "page")
             if (sourcePage != null && sourcePage != page) fail("PARTIAL_RESPONSE", "教务返回的页码不一致，已保留之前的数据")
-            val total = number("totalResult", "totalCount", "records")
-            val pages = number("totalPage", "totalPages")
-            val effectiveSize = number("showCount", "pageSize") ?: pageSize
+            val total = root.number(requireTotal, "totalResult", "totalCount", "records")
+            if (requireTotal && total == null) fail("PARTIAL_RESPONSE", "教务未提供记录总数，无法确认已读完")
+            val pages = root.number(requireTotal, "totalPage", "totalPages")
+            val effectiveSize = root.number(requireTotal, "showCount", "pageSize") ?: pageSize
             if (effectiveSize <= 0 || items.length() > effectiveSize) fail("SOURCE_DATA_INVALID", "教务分页大小无效")
             if (expectedTotal != null && total != expectedTotal || expectedPages != null && pages != expectedPages) {
                 fail("STALE_SNAPSHOT", "教务数据在读取期间发生变化，请稍后重新同步")
@@ -147,6 +149,7 @@ object AcademicPageReader {
                 pages != null -> page == pages || pages == 0 && rows.length() == 0
                 else -> items.length() < effectiveSize
             }
+            if (requireTotal) checkWebCompleteness(root, terminal)
             if (terminal) {
                 if (pages != null && !(page == pages || pages == 0 && page == 1 && rows.length() == 0)) {
                     fail("PARTIAL_RESPONSE", "教务页数与记录总数不一致")
@@ -156,6 +159,47 @@ object AcademicPageReader {
             if (items.length() == 0 || pages != null && page >= pages) fail("PARTIAL_RESPONSE", "教务分页提前结束，已保留之前的数据")
         }
         fail("PARTIAL_RESPONSE", "教务分页未能完整结束，已保留之前的数据")
+    }
+
+    /** 网页响应在根节点和分页对象上都可能标记失败、截断或后续页。任何一处矛盾都不能覆盖旧快照。 */
+    fun checkWebCompleteness(root: JSONObject, terminal: Boolean) {
+        val query = root.optJSONObject("queryModel")
+        if (root.has("queryModel") && query == null) fail("PAGE_CHANGED", "教务分页结构无效")
+        for (meta in listOfNotNull(root, query)) {
+            if (!meta.isNull("error") && meta.optString("error").isNotBlank() && meta.opt("error") != false) {
+                fail("ACCESS_DENIED", "教务查询未成功")
+            }
+            for (field in listOf("success", "complete", "isComplete")) meta.checkFlag(field, expected = true)
+            for (field in listOf("partial", "isPartial", "truncated", "isTruncated")) meta.checkFlag(field, expected = false)
+            for (field in listOf("hasMore", "hasNext", "hasNextPage")) meta.checkFlag(field, expected = !terminal)
+            meta.checkFlag("isLastPage", expected = terminal)
+        }
+    }
+
+    private fun JSONObject.checkFlag(field: String, expected: Boolean) {
+        if (!has(field)) return
+        val flag = when (optString(field).trim().lowercase()) {
+            "1", "true" -> true
+            "0", "false" -> false
+            else -> fail("SOURCE_DATA_INVALID", "教务完整性标记无法识别")
+        }
+        if (flag != expected) fail("PARTIAL_RESPONSE", "教务完整性标记与读取结果不一致")
+    }
+
+    private fun JSONObject.number(strict: Boolean, vararg names: String): Int? {
+        val meta = optJSONObject("queryModel")
+        var value: Int? = null
+        for (name in names) {
+            for (owner in listOfNotNull(this, meta)) {
+                if (!owner.has(name) || owner.isNull(name)) continue
+                val number = owner.opt(name)?.toString()?.toIntOrNull()?.takeIf { it >= 0 }
+                    ?: fail("SOURCE_DATA_INVALID", "教务分页信息无效，已保留之前的数据")
+                if (!strict) return number
+                if (value != null && value != number) fail("PARTIAL_RESPONSE", "教务分页信息相互矛盾")
+                value = number
+            }
+        }
+        return value
     }
 
     private fun canonical(value: Any?): String = when (value) {

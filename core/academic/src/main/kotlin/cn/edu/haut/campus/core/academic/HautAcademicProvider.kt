@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.core.academic
 
 import android.webkit.CookieManager
+import cn.edu.haut.campus.core.domain.PeriodTimeEditor
 import cn.edu.haut.campus.core.domain.WeeksSetParser
 import cn.edu.haut.campus.core.model.AcademicTermResolver
 import cn.edu.haut.campus.core.model.AttemptType
@@ -84,7 +85,9 @@ data class HautLiveSyncResult(
     val targetTermExamsComplete: Boolean = examsComplete,
     val completedExamTermIds: Set<String> = emptySet(),
     val syncWarnings: List<String> = emptyList(),
-    val unscheduledCourses: List<UnscheduledAcademicCourse> = emptyList()
+    val unscheduledCourses: List<UnscheduledAcademicCourse> = emptyList(),
+    /** 保存后从学期仓库回读。仅拉取到报文时还没有切换学期的事实。 */
+    val viewingTermId: String? = null
 )
 
 fun HautLiveSyncResult.syncSummaryText(): String = buildString {
@@ -92,12 +95,10 @@ fun HautLiveSyncResult.syncSummaryText(): String = buildString {
     if (unscheduledCourses.isNotEmpty()) {
         append(" · ${unscheduledCourses.size} 门实践课时间待定（可在课表页自定义排课时间并开启提醒）")
     }
-    if (timetableCandidates.isEmpty()) {
-        val fallback = additionalTermTimetables.entries.firstOrNull { (sibId, cands) ->
-            sibId != termId && cands.isNotEmpty()
-        }
-        if (fallback != null) {
-            append("\n检测到 $termId 暂未排常规课，已自动同步并切换至 ${fallback.key}（${fallback.value.size} 条排课）")
+    viewingTermId?.let { viewing ->
+        append("\n当前查看 $viewing")
+        if (viewing != termId) {
+            additionalTermTimetables[viewing]?.let { append("（${it.size} 条排课）") }
         }
     }
     append(if (gradesComplete) "\n成绩已完整读取：${gradeAttempts.size} 条" else "\n成绩同步未完成，已保留之前的数据")
@@ -279,7 +280,8 @@ object HautLiveAcademicClient {
                 )
             }.also { if (it.exceptionOrNull() is CancellationException) throw it.exceptionOrNull()!! }
             val targetTermExamsRead = runCatching {
-                HautZfsoftParser.parseExamsJson(
+                HautZfsoftParser.parseTermExamsJson(
+                    targetTermId,
                     fetchPagedItems(
                         path = HautAcademicEndpoints.EXAMS_API_PATH,
                         cookieJar = jwCookies,
@@ -495,6 +497,28 @@ data class UnscheduledAcademicCourse(
  * 独立编写的正方教务 JSON 与 CSV 解析器（基于河南工业大学真实教务接口报文核验）。
  */
 object HautZfsoftParser {
+    private val teachingWeekSegment = Regex(
+        """第? *([0-9]{1,2})(?: *- *([0-9]{1,2}))? *(?:周 *)?(?:[单双]周?|\([单双]周?\)|（[单双]周?）)?"""
+    )
+
+    /** 教务快照会替换已排课程。逐段验证再展开，任一段损坏都不能只保留能识别的几周。 */
+    private fun parseTeachingWeeks(raw: String): Set<Int> {
+        fun invalid(): Nothing = throw AcademicReadException(
+            "SOURCE_DATA_INVALID", "课表周次缺失或无效，已保留之前的数据"
+        )
+        val weeks = sortedSetOf<Int>()
+        for (part in raw.split(',', '，', ';', '；')) {
+            val segment = part.trim()
+            val match = teachingWeekSegment.matchEntire(segment) ?: invalid()
+            val first = match.groupValues[1].toInt()
+            val last = match.groupValues[2].toIntOrNull() ?: first
+            if (first !in 1..PeriodTimeEditor.MAX_WEEK_NO || last !in first..PeriodTimeEditor.MAX_WEEK_NO) invalid()
+            val selected = WeeksSetParser.parse(segment)
+            if (selected.isEmpty()) invalid()
+            weeks.addAll(selected)
+        }
+        return weeks
+    }
 
     /**
      * 解析正方教务 `kbList` 与 `sjkList` 格式的课表 JSON。
@@ -547,10 +571,7 @@ object HautZfsoftParser {
                 throw AcademicReadException("SOURCE_DATA_INVALID", "课表节次范围无效")
             }
 
-            // 周次如 "1-16周"、"1-3周(单),4-6周"、"第11周"
-            val zcd = item.optString("zcd")
-            val weeks = WeeksSetParser.parse(zcd)
-            if (weeks.isEmpty()) throw AcademicReadException("SOURCE_DATA_INVALID", "课表周次缺失或无效，无法安排提醒")
+            val weeks = parseTeachingWeeks(item.optString("zcd"))
 
             result.add(
                 ImportCourseCandidate(
@@ -744,6 +765,14 @@ object HautZfsoftParser {
     }
 
     private val EXAM_TIME_REGEX = Regex("""(\d{4}-\d{2}-\d{2})\s*\((\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\)""")
+
+    /** 目标学期查询返回其他学期时，不能把过滤后的空列表当成完整清空。 */
+    internal fun parseTermExamsJson(termId: String, jsonText: String): List<ExamScheduleItem> =
+        parseExamsJson(jsonText).also { rows ->
+            if (rows.any { it.termId != termId }) {
+                throw AcademicReadException("SOURCE_DATA_INVALID", "考试学期与查询不一致，已保留原考试")
+            }
+        }
 
     /**
      * 解析正方教务 `/jwglxt/kwgl/kscx_cxXsksxxIndex.html` 返回的考试信息 JSON (`items`)。

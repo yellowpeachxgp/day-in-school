@@ -1,6 +1,9 @@
 package cn.edu.haut.campus.core.database
 
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.webkit.CookieManager
 import androidx.datastore.preferences.core.edit
@@ -63,6 +66,7 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
     companion object {
         /** 内存 JCE 密钥端口：只替换 Robolectric 缺失的 AndroidKeyStore Provider，不冒充硬件隔离。 */
         val keys = mutableMapOf<String, Key>()
+        var retainSeatKey = false
     }
 
     class TestKeyStore : KeyStoreSpi() {
@@ -73,7 +77,10 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         override fun engineSetKeyEntry(alias: String, key: Key, password: CharArray?, chain: Array<out Certificate>?) { keys[alias] = key }
         override fun engineSetKeyEntry(alias: String, key: ByteArray, chain: Array<out Certificate>?) { error("不支持字节密钥") }
         override fun engineSetCertificateEntry(alias: String, cert: Certificate) { error("不支持证书写入") }
-        override fun engineDeleteEntry(alias: String) { keys.remove(alias) }
+        override fun engineDeleteEntry(alias: String) {
+            if (retainSeatKey && alias.startsWith("cn.edu.haut.campus.library.seat.session.")) return
+            keys.remove(alias)
+        }
         override fun engineAliases(): Enumeration<String> = Collections.enumeration(keys.keys)
         override fun engineContainsAlias(alias: String) = keys.containsKey(alias)
         override fun engineSize() = keys.size
@@ -118,6 +125,7 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
 
     @After
     fun tearDown() {
+        retainSeatKey = false
         newVault().clear()
         fixture.close()
         Security.removeProvider(provider.name)
@@ -185,6 +193,54 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
 
         repo.librarySeatRepository.clearLibrarySeatSession()
         assertNull(repo.librarySeatRepository.readCachedLibrarySeatSession())
+    }
+
+    @Test
+    fun wipeRejectsSilentLibraryKeyDeletionFailureThenRetries() = runBlocking {
+        val vault = newVault()
+        val saved = sessionSnapshot("synthetic-library-wipe")
+        vault.saveSnapshot(saved)
+        assertEquals(saved, vault.readSnapshot())
+        val wiper = repo.profileDataWiper
+        retainSeatKey = true
+        assertTrue(runCatching { wiper.wipeAllPersonalData() }.exceptionOrNull() is java.io.IOException)
+        assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
+        assertEquals(saved, vault.readSnapshot())
+        retainSeatKey = false
+        assertTrue(wiper.resumePendingWipe())
+        assertNull(vault.readSnapshot())
+        assertTrue(keys.keys.none { it.startsWith("cn.edu.haut.campus.library.seat.session.") })
+    }
+
+    @Test
+    fun libraryClearRejectsFailedPreferenceCommitEvenWhenMemoryLooksEmpty() {
+        val app = RuntimeEnvironment.getApplication()
+        val backing = app.getSharedPreferences("library_clear_failure", Context.MODE_PRIVATE)
+        var rejectCommit = true
+        val wrapped = object : SharedPreferences by backing {
+            override fun edit(): SharedPreferences.Editor {
+                val editor = backing.edit()
+                return object : SharedPreferences.Editor by editor {
+                    override fun clear(): SharedPreferences.Editor {
+                        editor.clear()
+                        return this
+                    }
+                    override fun commit(): Boolean = editor.commit() && !rejectCommit
+                }
+            }
+        }
+        val context = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = wrapped
+        }
+        val vault = LibrarySeatSessionVault(context, fixture.profile.id)
+        assertTrue(backing.edit().putString("synthetic", "合成登记").commit())
+        assertTrue(runCatching { vault.clear() }.isFailure)
+        assertTrue(backing.all.isEmpty())
+        assertTrue(runCatching { vault.clear() }.isFailure)
+        rejectCommit = false
+        vault.clear()
+        assertTrue(backing.all.isEmpty())
     }
 
     @Test
@@ -346,6 +402,86 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         plans.publishLibrarySeatPagePlans(owner, signedOut) { published = it }
         assertEquals(setOf(local.id), published?.plans?.map { it.id }?.toSet())
         assertEquals(setOf(local.id, cloudA.id, cloudB.id), dao.getLibraryBookingPlansSnapshot().map { it.id }.toSet())
+    }
+
+    @Test
+    fun stopUsesTheClickedGenerationThenOnlyReadsTheSameCloudTaskUntilProvenStopped() = runBlocking {
+        val school = subjectSnapshot("fixture-student-a")
+        val seats = repo.librarySeatRepository
+        seats.readTransportForTest = SeatFixtureTransport(school, subjectSnapshot("fixture-student-b"))
+        seats.saveLibrarySeatCredentialsAndLogin(school.userInfo.userNo, "合成读取夹具")
+        val owner = checkNotNull(seats.confirmedSessionOwners.value)
+        val dao = fixture.database.cloudAndParcelDao()
+        val engine = repo.libraryBookingExecutionEngine
+        val plan = storedPagePlan("fixture-plan", owner.studentNo, "fixture-cloud").copy(
+            status = "ARMED", fireStatus = "ARMED", cloudJobId = "fixture-job", remainingDays = 3
+        )
+        val writes = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val response = java.util.concurrent.atomic.AtomicReference("")
+        repo.cloudHttpTransportForTest = { method, url, _, _, _ ->
+            when {
+                url.endsWith("/cancel") || method == "DELETE" || url.endsWith("/cancel-seat") ||
+                    url.endsWith("/execute-now") || url.endsWith("/reservation-plans") -> {
+                    writes.add("$method ${url.substringAfter("/api/v1/")}")
+                    """{"ok":true}"""
+                }
+                method == "GET" && url.endsWith("/sync/snapshot") -> response.get()
+                else -> """{"ok":false}"""
+            }
+        }
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(XpeachCloudAccountProfile(
+            cloudUserId = "fixture-cloud", ssoIssuer = "合成发行方", ssoSubject = "合成主体",
+            displayName = "合成用户", peachBalanceMicropeach = 0, holdSupported = false,
+            accessToken = syntheticCloudBearer("fixture-cloud"), refreshToken = "", linkedAtEpochMillis = 0
+        ))
+        val cloud = repo.libraryBookingPlanRepository.librarySeatPageCloudScopes.first()
+        dao.upsertLibraryBookingPlan(plan)
+        assertEquals(LibraryDelegationState.NOT_SENT, engine.stopBookingDelegation(
+            plan.copy(generation = plan.generation + 1), cloud, owner
+        ).state)
+        assertEquals(LibraryDelegationState.NOT_SENT, engine.stopBookingDelegation(
+            plan, cloud.copy(generation = cloud.generation + 1), owner
+        ).state)
+        assertTrue(writes.isEmpty())
+        assertEquals(plan, dao.getLibraryBookingPlanById(plan.id))
+
+        fun snapshot(job: String, state: String, execution: String, enabled: Boolean) = """
+            {"ok":true,"data":{"user":{"cloud_user_id":"fixture-cloud"},
+             "reservation_plans":[{"id":"fixture-plan","enabled":$enabled}],
+             "reservation_jobs":[{"id":"$job","plan_id":"fixture-plan","booking_local_date":"2041-07-01",
+              "state":"$state","external_execution_state":"$execution","user_intent_state":"STOP_REQUESTED"}]}}
+        """.trimIndent()
+        response.set(snapshot("other-job", "CANCELLED", "NOT_DISPATCHED", false))
+        val ambiguous = engine.stopBookingDelegation(plan, cloud, owner)
+        assertEquals(LibraryDelegationState.RESULT_UNKNOWN, ambiguous.state)
+        val pending = checkNotNull(ambiguous.plan)
+        assertEquals("RESULT_UNKNOWN", pending.status)
+        assertEquals(pending, dao.getLibraryBookingPlanById(plan.id))
+        response.set(snapshot("fixture-job", "CANCELLED", "NOT_DISPATCHED", true))
+        assertEquals(LibraryDelegationState.RESULT_UNKNOWN, engine.verifyBookingDelegation(pending, cloud, owner).state)
+        response.set(snapshot("fixture-job", "EXECUTING", "DISPATCH_INTENT", false))
+        val processing = engine.verifyBookingDelegation(pending, cloud, owner)
+        assertEquals(LibraryDelegationState.PROCESSING, processing.state)
+        response.set(snapshot("fixture-job", "CANCELLED", "NOT_DISPATCHED", false))
+        val stopped = engine.verifyBookingDelegation(checkNotNull(processing.plan), cloud, owner)
+        assertEquals(LibraryDelegationState.STOPPED, stopped.state)
+        assertEquals("CANCELLED", stopped.plan?.status)
+        assertEquals(0, stopped.plan?.remainingDays)
+        assertEquals(stopped.plan, dao.getLibraryBookingPlanById(plan.id))
+        val unknownCancel = pending.copy(
+            status = "CANCEL_RESULT_UNKNOWN", fireStatus = "CANCEL_RESULT_UNKNOWN", externalBookingId = "fixture-seat"
+        )
+        dao.upsertLibraryBookingPlan(unknownCancel)
+        assertEquals(unknownCancel, engine.verifyBookingDelegation(unknownCancel, cloud, owner).plan)
+        response.set("""
+            {"ok":true,"data":{"user":{"cloud_user_id":"fixture-cloud"},
+             "reservation_plans":[{"id":"fixture-plan","enabled":false}],
+             "reservation_jobs":[{"id":"fixture-job","plan_id":"fixture-plan","booking_local_date":"2041-07-01",
+              "state":"SCHOOL_CANCELLED","school_cancellation_state":"SCHOOL_CANCELLED",
+              "school_reservation":{"external_booking_id":"fixture-seat","official_status":"SCHOOL_CANCELLED"}}]}}
+        """.trimIndent())
+        assertEquals("SCHOOL_CANCELLED", engine.verifyBookingDelegation(unknownCancel, cloud, owner).plan?.status)
+        assertEquals(listOf("POST reservation-jobs/fixture-job/cancel"), writes)
     }
 
     private fun storedPagePlan(id: String, student: String, cloud: String? = null) = LibraryBookingPlanEntity(

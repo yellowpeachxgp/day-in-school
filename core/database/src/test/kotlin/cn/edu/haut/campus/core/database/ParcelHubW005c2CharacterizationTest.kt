@@ -2,6 +2,10 @@ package cn.edu.haut.campus.core.database
 
 import android.security.keystore.KeyGenParameterSpec
 import cn.edu.haut.campus.core.campusservices.ParcelLifecycleStatus
+import cn.edu.haut.campus.core.campusservices.XiaomiExpressDetailDto
+import cn.edu.haut.campus.core.campusservices.XiaomiExpressParcelDto
+import cn.edu.haut.campus.core.campusservices.XiaomiTrackPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -153,6 +157,7 @@ class ParcelHubW005c2CharacterizationTest {
 
         val targetA = repo.parcelHubRepository.upsertParcelItemFromInput(
             trackingNumberRaw = "YT00000001",
+            pickupCodeInput = "A-2-2345",
             stationNameInput = "莲花街北苑菜鸟驿站"
         ).getOrThrow()
         val targetB = repo.parcelHubRepository.upsertParcelItemFromInput(
@@ -164,10 +169,12 @@ class ParcelHubW005c2CharacterizationTest {
             stationNameInput = "嵩山路菜鸟驿站"
         ).getOrThrow()
 
-        repo.parcelHubRepository.markAllStationParcelsPickedUp("莲花街北苑菜鸟驿站")
+        val confirmed = requireNotNull(StationPickup.fromVisible("莲花街北苑菜鸟驿站", parcelDao.getParcelItemsSnapshot()))
+        assertEquals(listOf(targetA.id), confirmed.items.map { it.id })
+        assertEquals(ParcelPickupResult(1, 0), repo.parcelHubRepository.markAllStationParcelsPickedUp(confirmed))
         val afterBatch = parcelDao.getParcelItemsSnapshot().associateBy { it.id }
         assertEquals(ParcelLifecycleStatus.PICKED_UP.wireName, afterBatch.getValue(targetA.id).status)
-        assertEquals(ParcelLifecycleStatus.PICKED_UP.wireName, afterBatch.getValue(targetB.id).status)
+        assertEquals(targetB, afterBatch.getValue(targetB.id))
         assertNotEquals(ParcelLifecycleStatus.PICKED_UP.wireName, afterBatch.getValue(otherStation.id).status)
 
         repo.parcelHubRepository.deleteParcelById(otherStation.id)
@@ -186,6 +193,83 @@ class ParcelHubW005c2CharacterizationTest {
             ),
             notifications
         )
+    }
+
+    @Test
+    fun d01_only_confirmed_ready_items_change_and_undo_respects_later_updates() = runBlocking {
+        val hub = repo.parcelHubRepository
+        val base = hub.upsertParcelItemFromInput("SF10000001", pickupCodeInput = "A-3-0001").getOrThrow()
+        assertNull(base.stationName)
+        val station = "北苑驿站"
+        suspend fun seed(id: String, status: String = "READY_FOR_PICKUP", site: String? = station): ParcelItemEntity {
+            val item = base.copy(id = id, trackingNumber = "TEST" + id, status = status, stationName = site)
+            parcelDao.upsertParcelItem(item)
+            return item
+        }
+        val ready = seed("01", site = " 北苑驿站 ")
+        val laterChanged = seed("02")
+        val unselected = seed("03")
+        val moved = seed("04")
+        val deleted = seed("05")
+        val noLongerReady = seed("06")
+        val inTransitWithOldCode = seed("07", "IN_TRANSIT")
+        val signed = seed("08", "PICKED_UP")
+        val other = seed("09", site = "南苑驿站")
+        val absent = seed("10", site = null)
+        val visible = parcelDao.getParcelItemsSnapshot() + ready
+        assertNull(StationPickup.fromVisible(" undefined ", visible))
+        val snapshot = requireNotNull(StationPickup.fromVisible(station, visible))
+        assertEquals(setOf("01", "02", "03", "04", "05", "06"), snapshot.items.map { it.id }.toSet())
+        val confirmed = snapshot.selected(snapshot.items.map { it.id }.toSet() - unselected.id)
+
+        val newArrival = seed("11")
+        parcelDao.upsertParcelItem(moved.copy(stationName = "南苑驿站"))
+        parcelDao.deleteParcelItemById(deleted.id)
+        parcelDao.upsertParcelItem(noLongerReady.copy(status = "IN_TRANSIT"))
+        val before = parcelDao.getParcelItemsSnapshot().associateBy { it.id }
+        val reasons = mutableListOf<String>()
+        repo.onScheduleOrPolicyChangedListener = { reasons += it }
+        assertEquals(ParcelPickupResult(2, 3), hub.markAllStationParcelsPickedUp(confirmed))
+        val after = parcelDao.getParcelItemsSnapshot().associateBy { it.id }
+        assertEquals(before.keys, after.keys)
+        assertEquals(setOf(ready.id, laterChanged.id), before.keys.filter { before[it] != after[it] }.toSet())
+        listOf(inTransitWithOldCode, signed, other, absent, newArrival, unselected).forEach { assertEquals(it, after[it.id]) }
+        assertEquals(ParcelPickupResult(0, 5), hub.markAllStationParcelsPickedUp(confirmed))
+        assertEquals(ParcelPickupResult(0, 1), hub.markParcelPickedUp(inTransitWithOldCode.id))
+
+        val receipt = requireNotNull(hub.pickupUndo.value)
+        val external = after.getValue(laterChanged.id).copy(estimatedDeliveryText = "物流已确认签收")
+        parcelDao.upsertParcelItem(external)
+        assertEquals(ParcelPickupResult(1, 1), hub.undoParcelPickup(receipt))
+        val restored = requireNotNull(parcelDao.getParcelById(ready.id))
+        assertEquals(ready, restored.copy(updatedAtEpochMillis = ready.updatedAtEpochMillis))
+        assertEquals(external, parcelDao.getParcelById(external.id))
+        assertEquals(ParcelPickupResult(0, 2), hub.undoParcelPickup(receipt))
+        assertEquals(listOf("PARCEL_STATION_BATCH_PICKED_UP", "PARCEL_PICKUP_UNDONE"), reasons)
+    }
+
+    @Test
+    fun d01_stale_receipt_cannot_undo_another_operation_or_profile() = runBlocking {
+        val hub = repo.parcelHubRepository
+        val first = hub.upsertParcelItemFromInput("SF10000002", pickupCodeInput = "A-1-0002").getOrThrow()
+        val second = hub.upsertParcelItemFromInput("SF10000003", pickupCodeInput = "A-1-0003").getOrThrow()
+        hub.markParcelPickedUp(first.id)
+        val oldReceipt = requireNotNull(hub.pickupUndo.value)
+        hub.markParcelPickedUp(second.id)
+        val receipt = requireNotNull(hub.pickupUndo.value)
+        assertEquals(ParcelPickupResult(0, 1), hub.undoParcelPickup(oldReceipt))
+        val other = RepairTestFixture.create(RuntimeEnvironment.getApplication(), "prof_d01_other")
+        try {
+            val marked = requireNotNull(parcelDao.getParcelById(second.id))
+            other.database.cloudAndParcelDao().upsertParcelItem(marked)
+            assertEquals(ParcelPickupResult(0, 1), other.repository.parcelHubRepository.undoParcelPickup(receipt))
+            assertEquals(marked, other.database.cloudAndParcelDao().getParcelById(second.id))
+        } finally {
+            other.close()
+        }
+        assertEquals(ParcelPickupResult(1, 0), hub.undoParcelPickup(receipt))
+        assertTrue(requireNotNull(parcelDao.getParcelById(first.id)).isPickedUpUi())
+        assertTrue(requireNotNull(parcelDao.getParcelById(second.id)).isPendingPickup())
     }
 
     @Test
@@ -236,9 +320,129 @@ class ParcelHubW005c2CharacterizationTest {
         assertEquals("ACTIVE", connection.status)
         assertEquals("${saved.label} · ${saved.maskedPhonesSummary}", connection.accountAlias)
 
+        // 复用隔离账号，注入合成清单，实际写 Room。同运单重复返回只算一件新增。
+        val packet = XiaomiExpressParcelDto(
+            mailNo = "SF20000001", cpCode = "SF", companyName = "快递", latestText = "运输中",
+            latestTime = "", stateName = "运输中", stateNum = 1, lifecycleStatus = ParcelLifecycleStatus.IN_TRANSIT,
+            phone = null, provider = "", queryChannel = "", iconUrl = "", pickupCode = null,
+            stationName = null, checkpoints = emptyList()
+        )
+        val hub = repo.parcelHubRepository
+        val firstSync = hub.syncXiaomiParcels({}) { listOf(packet, packet) }.getOrThrow()
+        assertEquals(2, firstSync.fetchedParcelCount)
+        assertEquals(1, firstSync.addedParcelCount)
+        val previous = parcelDao.getParcelItemsSnapshot().single()
+        assertTrue(hub.syncXiaomiParcels({}) { error("合成断网") }.isFailure)
+        assertEquals(previous, parcelDao.getParcelItemsSnapshot().single())
+        assertEquals(0, hub.syncXiaomiParcels({}) { listOf(packet) }.getOrThrow().addedParcelCount)
+        assertEquals(0, hub.syncXiaomiParcels({}) { emptyList() }.getOrThrow().addedParcelCount)
+        assertEquals(1, parcelDao.getParcelItemsSnapshot().size)
+
+        checkXiaomiPickupRace(packet)
         repo.parcelHubRepository.removeXiaomiAccount(saved.accountId)
         assertTrue(repo.parcelHubRepository.getXiaomiAccounts().isEmpty())
         assertTrue(parcelDao.observeParcelSourceConnections().first().isEmpty())
+    }
+
+    private suspend fun checkXiaomiPickupRace(transit: XiaomiExpressParcelDto) {
+        val hub = repo.parcelHubRepository
+        val station = "北苑驿站"
+        val ready = transit.copy(
+            pickupCode = "A-1-2345", stationName = station, lifecycleStatus = ParcelLifecycleStatus.READY_FOR_PICKUP
+        )
+        suspend fun current() = requireNotNull(parcelDao.getParcelByTrackingNumber(transit.mailNo))
+        hub.syncXiaomiParcels({}) { listOf(ready) }.getOrThrow()
+        val confirmed = requireNotNull(StationPickup.fromVisible(station, listOf(current())))
+        val inTransit = hub.syncXiaomiParcels({}) { listOf(transit) }.getOrThrow()
+        assertEquals(0, inTransit.readyPickupCount)
+        assertEquals("IN_TRANSIT", current().status)
+        assertFalse(current().isPendingPickup())
+        assertEquals(ParcelPickupResult(0, 1), hub.markAllStationParcelsPickedUp(confirmed))
+
+        hub.syncXiaomiParcels({}) { listOf(ready) }.getOrThrow()
+        val before = current()
+        val detail = XiaomiExpressDetailDto(
+            transit.mailNo, transit.companyName, 105, false, listOf(XiaomiTrackPoint("驿站取件码 A-1-3456", "合成轨迹"))
+        )
+        // 请求已取得起始快照，在回包之前标记。旧列表和旧详情均不能使撤销回执失效。
+        lateinit var marked: ParcelItemEntity
+        hub.syncXiaomiParcels({}) {
+            assertEquals(ParcelPickupResult(1, 0), hub.markParcelPickedUp(before.id))
+            marked = current()
+            listOf(transit.copy(stationName = "旧站"))
+        }.getOrThrow()
+        hub.applyXiaomiDetail(before, detail)
+        assertEquals(marked, current())
+
+        lateinit var restored: ParcelItemEntity
+        hub.syncXiaomiParcels({}) {
+            assertEquals(ParcelPickupResult(1, 0), hub.undoParcelPickup(requireNotNull(hub.pickupUndo.value)))
+            restored = current()
+            listOf(transit.copy(lifecycleStatus = ParcelLifecycleStatus.PICKED_UP))
+        }.getOrThrow()
+        hub.applyXiaomiDetail(marked, detail.copy(isReceived = true))
+        assertEquals(restored, current())
+        assertTrue(current().isPendingPickup())
+
+        // 同一请求期间标记再撤销，状态恢复原值但版本前进。
+        hub.syncXiaomiParcels({}) {
+            hub.markParcelPickedUp(before.id)
+            hub.undoParcelPickup(requireNotNull(hub.pickupUndo.value))
+            restored = current()
+            listOf(transit)
+        }.getOrThrow()
+        assertEquals(restored, current())
+        assertTrue(current().isPendingPickup())
+        hub.deleteParcelById(before.id)
+        hub.applyXiaomiDetail(restored, detail)
+        assertNull(parcelDao.getParcelById(before.id))
+    }
+
+    @Test
+    fun d02_sourceFailuresKeepIndependentHistoryAndRetryOnlyFailedSource() = runBlocking {
+        val hub = repo.parcelHubRepository
+        val unbound = repo.refreshParcels()
+        assertEquals(listOf(ParcelSyncStatus.UNBOUND, ParcelSyncStatus.UNBOUND), unbound.map { it.status })
+        assertTrue(unbound.all { it.lastSuccessEpochMillis == null && it.addedCount == null })
+        val failed = IllegalStateException("合成异常原文")
+        val first = hub.refresh.run(null, {}, { Result.success(2) }, { Result.failure(failed) })
+        assertEquals(2, first.first().addedCount)
+        val saved = requireNotNull(first.first().lastSuccessEpochMillis)
+        assertTrue(first.last().canRetry)
+        assertFalse(first.last().summary().contains("合成异常原文"))
+        val recovered = hub.refresh.run(ParcelSyncSource.CLOUD, {}, { throw AssertionError("不应重试小米") }, { Result.success(0) })
+        assertEquals(0, recovered.single().addedCount)
+        val cloudSaved = requireNotNull(recovered.single().lastSuccessEpochMillis)
+        val fresh = ParcelRefresh(fixture.dataStore)
+        val bothFailed = fresh.run(null, {}, { throw failed }, { Result.failure(failed) })
+        assertTrue(bothFailed.all { it.canRetry && it.addedCount == null })
+        assertEquals(listOf(saved, cloudSaved), bothFailed.map { it.lastSuccessEpochMillis })
+        val second = fresh.run(null, {}, { Result.failure(failed) }, { Result.success(1) })
+        assertEquals(listOf(ParcelSyncStatus.FAILED, ParcelSyncStatus.SUCCESS), second.map { it.status })
+        val other = RepairTestFixture.create(RuntimeEnvironment.getApplication(), "prof_d02_other")
+        try {
+            assertTrue(other.repository.parcelHubRepository.syncHistory.first().all { it.lastSuccessEpochMillis == null })
+        } finally {
+            other.close()
+        }
+    }
+
+    @Test
+    fun d02_cancellationOrProfileSwitchDoesNotPublishOrStartNextSource() = runBlocking {
+        val refresh = repo.parcelHubRepository.refresh
+        var current = true
+        val result = runCatching {
+            refresh.run(null, { if (!current) throw CancellationException() }, {
+                current = false
+                Result.success(1)
+            }, { throw AssertionError("切档后不能继续同步") })
+        }
+        assertTrue(result.exceptionOrNull() is CancellationException)
+        assertTrue(refresh.history.first().all { it.status == ParcelSyncStatus.IDLE && it.lastSuccessEpochMillis == null })
+        val cancelled = runCatching {
+            refresh.run(null, {}, { Result.failure(CancellationException()) }, { throw AssertionError("取消后不能继续同步") })
+        }
+        assertTrue(cancelled.exceptionOrNull() is CancellationException)
     }
 
     @Test

@@ -427,6 +427,77 @@ class CampusRepositoryW005c5SyncCharacterizationTest {
         assertFalse("hook 必须位于复核后、首写前", hookSawParcel)
         assertNotNull(dao.getParcelByTrackingNumber("trk_c5_sync"))
         repo.syncCommitBarrierHookForTest = null
+        assertEquals(1, result.getOrThrow().addedParcelCount)
+        val repeated = repo.refreshParcels(ParcelSyncSource.CLOUD).single()
+        assertEquals(ParcelSyncStatus.SUCCESS, repeated.status)
+        assertEquals(0, repeated.addedCount)
+        val saved = requireNotNull(repeated.lastSuccessEpochMillis)
+        val cached = dao.getParcelItemsSnapshot()
+        repo.cloudHttpTransportForTest = { _, _, _, _, _ ->
+            syncPayloadWithJobAndParcel(cloudUserId).replace("parcels", "omitted")
+        }
+        val incomplete = repo.refreshParcels(ParcelSyncSource.CLOUD).single()
+        assertTrue(incomplete.canRetry)
+        assertEquals(saved, incomplete.lastSuccessEpochMillis)
+        assertEquals(cached, dao.getParcelItemsSnapshot())
+        checkCloudPickupRace(repo, cloudUserId)
+        val parcel = requireNotNull(dao.getParcelByTrackingNumber("trk_c5_sync"))
+        assertTrue(parcel.belongsToParcelAccount(cloudUserId))
+        for (provenance in listOf("{}", JSONObject().withParcelOwner(null, "other-account"))) {
+            val isolated = parcel.copy(fieldProvenanceJson = provenance)
+            dao.upsertParcelItem(isolated)
+            val uploads = ConcurrentLinkedQueue<String>()
+            repo.cloudHttpTransportForTest = { _, url, body, _, _ ->
+                if (url.endsWith("/sync/snapshot") && body != null) uploads.add(body)
+                syncPayloadWithJobAndParcel(cloudUserId).replace("C5-01", "其他取件码")
+            }
+            val snapshot = repo.syncOrchestrator.syncWithCampusCloud().getOrThrow()
+            assertTrue(!snapshot.parcelSnapshotComplete)
+            assertTrue(snapshot.syncSummaryMessage.contains("归属"))
+            assertTrue(uploads.isNotEmpty())
+            uploads.forEach { assertEquals(0, JSONObject(it).getJSONArray("parcel_upserts").length()) }
+            assertEquals(isolated, dao.getParcelByTrackingNumber("trk_c5_sync"))
+        }
         repo.cloudHttpTransportForTest = null
+    }
+
+    private suspend fun checkCloudPickupRace(repo: CampusRepository, cloudUserId: String) {
+        val store = ParcelPickupStore(database)
+        val ready = syncPayloadWithJobAndParcel(cloudUserId)
+        val inTransit = ready.replace("READY_FOR_PICKUP", "IN_TRANSIT").replace("\"C5-01\"", "null")
+        val reply = AtomicReference(inTransit)
+        repo.cloudHttpTransportForTest = { _, _, _, _, _ -> reply.get() }
+        suspend fun current() = requireNotNull(dao.getParcelByTrackingNumber("trk_c5_sync"))
+        suspend fun sync() = repo.syncOrchestrator.syncWithCampusCloud().getOrThrow()
+        val selected = requireNotNull(StationPickup.fromVisible(current().stationName, listOf(current())))
+        sync()
+        assertEquals("IN_TRANSIT", current().status)
+        assertFalse(current().isPendingPickup())
+        assertEquals(ParcelPickupResult(0, 1), store.markBatch(selected))
+        reply.set(ready)
+        sync()
+        assertTrue(current().isPendingPickup())
+
+        // 在旧请求已经返回、事务尚未写入时交错真实取件事务。
+        lateinit var marked: ParcelItemEntity
+        repo.syncCommitBarrierHookForTest = {
+            store.markBatch(selected)
+            marked = current()
+        }
+        reply.set(inTransit.replace("莲花街北苑菜鸟驿站", "另一个站点"))
+        sync()
+        assertEquals(marked, current())
+        assertTrue(marked.isPickedUpUi())
+
+        lateinit var restored: ParcelItemEntity
+        repo.syncCommitBarrierHookForTest = {
+            store.undo(requireNotNull(store.undo.value))
+            restored = current()
+        }
+        reply.set(ready.replace("READY_FOR_PICKUP", "PICKED_UP"))
+        sync()
+        assertEquals(restored, current())
+        assertTrue(current().isPendingPickup())
+        repo.syncCommitBarrierHookForTest = null
     }
 }

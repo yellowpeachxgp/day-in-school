@@ -83,6 +83,9 @@ interface CampusDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCalendarOverrides(items: List<CalendarOverrideEntity>)
 
+    @Query("DELETE FROM calendar_overrides")
+    suspend fun clearCalendarOverrides()
+
     @Query("DELETE FROM calendar_overrides WHERE id = :id")
     suspend fun deleteCalendarOverrideById(id: String)
 
@@ -191,6 +194,9 @@ interface CampusDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertBuildingAliases(items: List<BuildingAliasEntity>)
+
+    @Query("DELETE FROM building_aliases")
+    suspend fun clearBuildingAliases()
 
     @Query("DELETE FROM building_aliases WHERE id IN (:ids)")
     suspend fun deleteBuildingAliasesByIds(ids: List<String>)

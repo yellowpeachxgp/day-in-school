@@ -597,7 +597,7 @@ internal fun MomentsPostDetailDialog(
                 }
                 Text(
                     text = if (effectiveAudience == ContactComposerAudience.PRIVATE_REQUEST) {
-                        "通过云端受控接口发送认领/联系申请，仅帖子发起人与您本人可见，建立后支持多轮私信沟通（需先登录云端账号）"
+                        "请先登录云端账号。认领或联系申请只对你和发帖人可见，建立联系后可继续私信沟通。"
                     } else {
                         "公开线索留言对所有人可见，请勿在公开留言中填写手机号、微信号等个人敏感隐私"
                     },
@@ -738,9 +738,9 @@ internal fun MomentsPostDetailDialog(
                     XPeachWell(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = if (post.canClaimLegacy) {
-                                "该帖支持凭发帖时签发的原始高熵所有权凭证（32位以上）认领管理权；为防止冒领，已关闭基于联系方式或脱敏学号的自助认领。"
+                                "如果这是你发的帖子，请用发帖时保存的认领码（至少 32 位）认领管理权。联系方式或隐藏部分数字的学号不能代替认领码。遗失认领码时，可在下方申请管理员协助结案。"
                             } else {
-                                "该帖为历史无主发布记录，为防冒领已关闭自助认领；如需结案、删除或核验处理，请点击下方提交由管理员人工核查。"
+                                "这条旧帖暂时无法自助认领。如需结案、删除或核实，请在下方提交申请，交由管理员核查。"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -755,13 +755,13 @@ internal fun MomentsPostDetailDialog(
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
                                 ) {
-                                    Text("凭原始高熵所有权凭证认领旧帖", style = MaterialTheme.typography.labelSmall)
+                                    Text("认领我以前发布的帖子", style = MaterialTheme.typography.labelSmall)
                                 }
                             } else {
                                 OutlinedTextField(
                                     value = legacyProofInput,
                                     onValueChange = { legacyProofInput = it },
-                                    label = { Text("输入 32 位以上原始所有权凭证 (claim_token)") },
+                                    label = { Text("发帖时保存的认领码（至少 32 位）") },
                                     singleLine = true,
                                     shape = RoundedCornerShape(RadiusTokens.Md),
                                     modifier = Modifier.fillMaxWidth()
@@ -779,7 +779,7 @@ internal fun MomentsPostDetailDialog(
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = TouchTargetTokens.MinTouchTarget)
                                 ) {
-                                    Text("提交所有权凭证核验", style = MaterialTheme.typography.labelSmall)
+                                    Text("核验认领码", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }

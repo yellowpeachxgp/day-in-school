@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.room.Room
 import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
+import cn.edu.haut.campus.core.campusservices.CloudTokenSecureVault
 import cn.edu.haut.campus.core.campusservices.HautLibrarySeatAuthClient
 import cn.edu.haut.campus.core.campusservices.LibrarySeatActionType
 import cn.edu.haut.campus.core.campusservices.OfficialServiceRoutePolicy
@@ -16,6 +17,8 @@ import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
 import java.io.File
 import java.io.IOException
+import java.security.Provider
+import java.security.Security
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
@@ -53,6 +56,13 @@ import org.robolectric.annotation.Config
 class LibraryBookingOwnershipRegressionTest {
     private lateinit var fixture: RepairTestFixture
     private lateinit var credentials: AcademicCredentialVault
+    // 仅擦除竞态使用与云端会话升级测试相同的内存密钥端口，密封与撤销仍走真实仓库。
+    private val cloudKeyProvider = object : Provider("AndroidKeyStore", 1.0, "预约擦除隔离测试密钥端口") {
+        init {
+            put("KeyStore.AndroidKeyStore", CloudSessionUpgradeTest.TestKeyStore::class.java.name)
+            put("KeyGenerator.AES", CloudSessionUpgradeTest.TestKeyGenerator::class.java.name)
+        }
+    }
     @Volatile private var interruptCloudPublication = false
     @Volatile private var interruptReminderCleanup = false
     private val context get() = RuntimeEnvironment.getApplication()
@@ -111,8 +121,15 @@ class LibraryBookingOwnershipRegressionTest {
 
     @After
     fun teardown() {
-        shadowOf(notifications).setNotificationsEnabled(true)
-        fixture.close()
+        try {
+            shadowOf(notifications).setNotificationsEnabled(true)
+            fixture.close()
+        } finally {
+            if (Security.getProvider(cloudKeyProvider.name) === cloudKeyProvider) {
+                Security.removeProvider(cloudKeyProvider.name)
+                CloudSessionUpgradeTest.keys.clear()
+            }
+        }
     }
 
     @Test
@@ -243,6 +260,160 @@ class LibraryBookingOwnershipRegressionTest {
     }
 
     @Test
+    fun cancellingTheCallerAfterDispatchLeavesAnUnknownResultWithoutAnotherWrite() = runBlocking {
+        val barrier = ResponseBarrier()
+        val writes = AtomicInteger()
+        bindCloud { method, url ->
+            if (url.endsWith("/cancel") || method == "DELETE") {
+                writes.incrementAndGet()
+                barrier.respond("""{"ok":true}""")
+            } else notFound
+        }
+        val original = createPlan().getOrThrow().copy(
+            executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName,
+            cloudJobId = "fixture-job", ownerCloudUserId = "fixture-cloud-owner"
+        )
+        dao.upsertLibraryBookingPlan(original)
+        val stop = async(Dispatchers.IO) { engine.stopInFlightOrQueuedDelegation(original.id) }
+        try {
+            barrier.awaitRequest()
+            assertEquals("RESULT_UNKNOWN", dao.getLibraryBookingPlanById(original.id)?.status)
+            stop.cancel()
+        } finally {
+            barrier.release()
+        }
+        withTimeout(10_000L) { stop.join() }
+        assertTrue(stop.isCancelled)
+        assertEquals("RESULT_UNKNOWN", engine.stopInFlightOrQueuedDelegation(original.id)?.status)
+        assertEquals(1, writes.get())
+    }
+
+    @Test
+    fun syncPreservesUnknownStopsAgainstStaleQueuesWithoutSendingThemAgain() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val original = createPlan().getOrThrow()
+        val pending = listOf("RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN", "CANCEL_RESULT_UNKNOWN")
+            .mapIndexed { index, status ->
+                original.copy(
+                    id = "pending-$index", executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName,
+                    ownerCloudUserId = "fixture-cloud-owner", cloudJobId = "pending-job-$index",
+                    status = status, fireStatus = if (index == 0) "STOP_PROCESSING" else status,
+                    remainingDays = 0, stateVersion = 12, lastDiagnosticMessage = "保留待核回执"
+                )
+            }
+        pending.forEach { dao.upsertLibraryBookingPlan(it) }
+        val bodies = java.util.concurrent.CopyOnWriteArrayList<JSONObject>()
+        val serverState = java.util.concurrent.atomic.AtomicReference("ARMED")
+        repo.cloudHttpTransportForTest = { method, url, body, _, _ ->
+            if (url.endsWith("/sync/snapshot")) {
+                if (method == "POST") bodies.add(JSONObject(checkNotNull(body)))
+                val jobs = pending.joinToString(",") { row ->
+                    """{"id":"${row.cloudJobId}","plan_id":"${row.id}","booking_local_date":"$day",
+                         "target_local_time":"08:30:00","state":"${serverState.get()}","student_no":"fixture-student-a"}"""
+                }
+                """{"ok":true,"data":{"auth_version":1,"user":{"cloud_user_id":"fixture-cloud-owner"},
+                    "reservation_jobs":[$jobs],"reservation_plans":[],"orders":[],"parcels":[]}}"""
+            } else notFound
+        }
+        for (state in listOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK", "EXECUTING", "NEEDS_RECONFIRMATION")) {
+            serverState.set(state)
+            val snapshot = repo.syncOrchestrator.syncWithCampusCloud().getOrThrow()
+            assertEquals(pending.size, snapshot.jobs.size)
+            assertTrue(snapshot.needsReconfirmationPlanIds.isEmpty())
+            pending.forEach { assertEquals(it, dao.getLibraryBookingPlanById(it.id)) }
+        }
+        assertTrue(bodies.isNotEmpty())
+        bodies.forEach {
+            assertFalse(it.has("reservation_cancellations"))
+            assertFalse(it.has("reservation_plan_upserts"))
+        }
+        serverState.set("CANCELLED")
+        repo.syncOrchestrator.syncWithCampusCloud().getOrThrow()
+        pending.forEach { assertEquals(it, dao.getLibraryBookingPlanById(it.id)) }
+        dao.upsertLibraryBookingPlan(pending.first().copy(status = "CANCELLED", fireStatus = "CANCELLED"))
+        repo.syncOrchestrator.syncWithCampusCloud().getOrThrow()
+        bodies.forEach { assertFalse(it.has("reservation_cancellations")) }
+    }
+
+    @Test
+    fun lostStopReplySurvivesRestartAndCannotLaunchAnotherWrite() = runBlocking {
+        val writes = AtomicInteger()
+        bindCloud { method, url ->
+            if (url.endsWith("/cancel") || url.endsWith("/cancel-seat") || method == "DELETE") {
+                writes.incrementAndGet()
+                throw java.net.SocketTimeoutException("合成停止回执超时")
+            }
+            notFound
+        }
+        val original = createPlan().getOrThrow().copy(
+            executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName,
+            cloudJobId = "fixture-job", ownerCloudUserId = "fixture-cloud-owner"
+        )
+        dao.upsertLibraryBookingPlan(original)
+        val pending = checkNotNull(engine.stopInFlightOrQueuedDelegation(original.id))
+        assertEquals("RESULT_UNKNOWN", pending.status)
+        assertEquals(1, writes.get())
+        reopenRepository { method, _, _, _, _ ->
+            if (method != "GET") writes.incrementAndGet()
+            notFound
+        }
+        engine.rescheduleActiveLocalBookingPlans(beforeBooking)
+        assertEquals(pending, engine.stopInFlightOrQueuedDelegation(original.id))
+        assertEquals(pending, dao.getLibraryBookingPlanById(original.id))
+        assertFalse(hasFireAlarm(pending))
+        assertTrue(createPlan().isFailure)
+        assertEquals(1, writes.get())
+    }
+
+    @Test
+    fun cloudReadbackKeepsTheSchoolReceiptWhenConfirmationWonTheRace() = runBlocking {
+        val stopped = assertConfirmedStop("fixture-booking")
+        assertTrue(stopped.lastDiagnosticMessage.orEmpty().contains("学校已确认"))
+    }
+
+    @Test
+    fun mockCloudConfirmationIsExplicitlyMarkedAsSimulated() = runBlocking {
+        val stopped = assertConfirmedStop("haut_mock_fixture")
+        assertTrue(stopped.lastDiagnosticMessage.orEmpty().contains("模拟"))
+        assertFalse(stopped.lastDiagnosticMessage.orEmpty().contains("学校已确认"))
+    }
+
+    private suspend fun assertConfirmedStop(bookingId: String): LibraryBookingPlanEntity {
+        val seatWrites = AtomicInteger()
+        bindCloud { method, url ->
+            when {
+                url.endsWith("/cancel-seat") || url.endsWith("/execute-now") -> {
+                    seatWrites.incrementAndGet()
+                    notFound
+                }
+                method == "GET" && url.endsWith("/sync/snapshot") -> """
+                    {"ok":true,"data":{"user":{"cloud_user_id":"fixture-cloud-owner"},
+                     "reservation_plans":[{"id":"fixture-parent","enabled":false}],
+                     "reservation_jobs":[{"id":"fixture-job","plan_id":"fixture-parent",
+                      "booking_local_date":"$day","state":"CONFIRMED","user_intent_state":"REVOKED",
+                      "external_execution_state":"SCHOOL_CONFIRMED","school_reservation":{
+                      "external_booking_id":"$bookingId","seat_alias":"合成座位","region_alias":"合成阅览区",
+                      "evidence_sha256":"fixture-evidence"}}]}}
+                """.trimIndent()
+                else -> notFound
+            }
+        }
+        val original = createPlan().getOrThrow().copy(
+            executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName,
+            cloudJobId = "fixture-job", ownerCloudUserId = "fixture-cloud-owner",
+            status = "EXECUTING", fireStatus = "DISPATCH_INTENT"
+        )
+        dao.upsertLibraryBookingPlan(original)
+        val stopped = checkNotNull(engine.stopInFlightOrQueuedDelegation(original.id))
+        assertEquals("DELEGATION_STOPPED_SCHOOL_CONFIRMED", stopped.status)
+        assertEquals(bookingId, stopped.externalBookingId)
+        assertEquals("fixture-evidence", stopped.evidenceSha256)
+        assertEquals(stopped, dao.getLibraryBookingPlanById(original.id))
+        assertEquals(0, seatWrites.get())
+        return stopped
+    }
+
+    @Test
     fun acceptedCloudCreateAfterAcademicSwitchDoesNotInsertOldTask() = runBlocking {
         assertLateCreateIsDiscarded(erase = false)
     }
@@ -254,7 +425,7 @@ class LibraryBookingOwnershipRegressionTest {
 
     private suspend fun assertLateCreateIsDiscarded(erase: Boolean) = coroutineScope {
         val reply = ResponseBarrier()
-        bindCloud { method, url ->
+        bindCloud(forErase = erase) { method, url ->
             if (method == "POST" && url.endsWith("/api/v1/reservation-plans")) reply.respond(accepted) else notFound
         }
         val pending = async(Dispatchers.IO) { createPlan(BookingExecutionMode.CLOUD_HOSTED) }
@@ -283,7 +454,7 @@ class LibraryBookingOwnershipRegressionTest {
 
     private suspend fun assertOldCancelIsDiscarded(erase: Boolean) = coroutineScope {
         val reply = ResponseBarrier()
-        bindCloud { method, url ->
+        bindCloud(forErase = erase) { method, url ->
             if (method == "POST" && url.endsWith("/cancel-seat")) reply.respond(cancelled) else notFound
         }
         val old = oldConfirmedPlan()
@@ -918,7 +1089,11 @@ class LibraryBookingOwnershipRegressionTest {
         repo.syncOrchestrator.saveAuthorizedSyncCredentials(student, "合成夹具", "2026", "1")
     }
 
-    private suspend fun bindCloud(balance: Long = 50_000L, response: (String, String) -> String) {
+    private suspend fun bindCloud(
+        balance: Long = 50_000L,
+        forErase: Boolean = false,
+        response: (String, String) -> String
+    ) {
         saveStudent("fixture-student-a")
         repo.cloudHttpTransportForTest = { method, url, _, _, _ ->
             when {
@@ -928,10 +1103,28 @@ class LibraryBookingOwnershipRegressionTest {
                 else -> response(method, url)
             }
         }
-        loginCloud("fixture-cloud-owner", balance)
+        if (!forErase) {
+            loginCloud("fixture-cloud-owner", balance)
+            return
+        }
+        check(Security.addProvider(cloudKeyProvider) != -1) { "预约擦除测试密钥端口未能独占注册" }
+        CloudSessionUpgradeTest.keys.clear()
+        // 通用合成值已带密文前缀，直接保存会跳过密封，擦除时就没有可撤销的档案密钥。
+        val plain = fixtureAccessToken().removePrefix(CloudTokenSecureVault.SEALED_PREFIX)
+        loginCloud("fixture-cloud-owner", balance, access = plain)
+        val stored = checkNotNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN])
+        val vault = CloudTokenSecureVault(context, scopeId = fixture.profile.id)
+        assertTrue(stored.startsWith(CloudTokenSecureVault.SEALED_PREFIX))
+        assertTrue(vault.unseal(stored) == plain)
     }
 
-    private suspend fun loginCloud(account: String, balance: Long, revision: String = "initial", expected: CloudLoginScope? = null) {
+    private suspend fun loginCloud(
+        account: String,
+        balance: Long,
+        revision: String = "initial",
+        expected: CloudLoginScope? = null,
+        access: String = fixtureAccessToken(account, revision)
+    ) {
         repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(
             XpeachCloudAccountProfile(
                 cloudUserId = account,
@@ -940,7 +1133,7 @@ class LibraryBookingOwnershipRegressionTest {
                 displayName = "合成云账号",
                 peachBalanceMicropeach = balance,
                 holdSupported = false,
-                accessToken = fixtureAccessToken(account, revision),
+                accessToken = access,
                 refreshToken = "",
                 linkedAtEpochMillis = 1_000L
             ),

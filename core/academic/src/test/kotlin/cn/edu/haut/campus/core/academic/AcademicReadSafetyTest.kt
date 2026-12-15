@@ -129,6 +129,13 @@ class AcademicReadSafetyTest {
         val second = HautZfsoftParser.parseGradesJson("{\"items\":[$b,${a.replace("80", "85")}]}").associate { it.courseKey to it.id }
         assertEquals(first, second)
     }
+    @Test fun `直连考试混入其他学期时拒绝目标快照但允许完整空列表`() {
+        val term = "2026-2027-1"
+        val other = """{"items":[{"kcmc":"合成课","xnm":"2026","xqm":"12"}]}"""
+        rejected("SOURCE_DATA_INVALID") { HautZfsoftParser.parseTermExamsJson(term, other) }
+        assertTrue(HautZfsoftParser.parseTermExamsJson(term, """{"items":[]}""").isEmpty())
+    }
+
     @Test fun `没有时间的考试调整时间不改变身份`() {
         val a = JSONObject().put("kch", "A").put("kcmc", "课程甲").put("ksmc", "期末").put("xnm", "2026").put("xqm", "3")
         val first = HautZfsoftParser.parseExamsJson(JSONObject().put("items", JSONArray().put(a)).toString()).single()
@@ -143,6 +150,28 @@ class AcademicReadSafetyTest {
             HautZfsoftParser.parseGradesJson("{\"items\":[{\"kcmc\":\"课程\",\"xnm\":\"2026\",\"xqm\":\"3\",\"cj\":\"80\"},{\"kcmc\":\"课程\",\"xnm\":\"2026\",\"xqm\":\"3\",\"cj\":\"90\"}]}")
         }
     }
+
+    private fun timetableWithWeeks(weeks: String): String =
+        """{"kbList":[{"kcmc":"合成课","xqj":"1","jcs":"1-2","zcd":"$weeks"}]}"""
+
+    @Test fun `周次中任一段缺损或越界都拒绝整份课表`() {
+        for (weeks in listOf(
+            "1-8周,9-X周", "损坏,9-16周", "1-8周,,9-16周", "1-8周，", "1-8周;12-9周", "1-8周,1 2周",
+            "1-8周,0周", "1-8周,9-31周", "1-8周,9-2147483647周", "1-8周,9周(双)", "1-8周,9-16周(未知)"
+        )) {
+            rejected("SOURCE_DATA_INVALID") {
+                HautZfsoftParser.parseTimetableWithBreakdown(timetableWithWeeks(weeks))
+            }
+        }
+    }
+
+    @Test fun `多段周次兼容单双周和中英文分隔符`() {
+        val row = HautZfsoftParser.parseTimetableJson(
+            timetableWithWeeks("1-5周(单)， 6 - 10 周（双）；第11周;13-15单周,16-18双周")
+        ).single()
+        assertEquals(setOf(1, 3, 5, 6, 8, 10, 11, 13, 15, 16, 18), row.weeks)
+    }
+
     @Test fun `实践课程没有时间时保留原文且不制造排课`() {
         val result = HautZfsoftParser.parseTimetableWithBreakdown("{\"kbList\":[],\"sjkList\":[{\"kcmc\":\"实训\",\"qsjsz\":\"第九周\"}]}")
         assertTrue(result.allCandidates.isEmpty())
