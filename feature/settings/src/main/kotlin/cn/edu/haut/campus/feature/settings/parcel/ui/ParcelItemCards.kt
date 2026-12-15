@@ -191,7 +191,7 @@ internal fun ParcelItemCard(
     onOpenTimeline: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val cleanPickupCode = item.pickupCode.cleanNullableLiteral()
+    val cleanPickupCode = item.pickupCode.cleanNullableLiteral()?.takeIf { item.isPendingPickup() }
     val cleanStationName = item.stationName.cleanNullableLiteral()
     val cleanItemTitle = item.itemTitle.cleanNullableLiteral()
     val cleanCarrierName = item.carrierName.cleanNullLiteral("校园快递")
@@ -274,9 +274,7 @@ internal fun ParcelItemCard(
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                 ) {
                     pickupInfo(Modifier.fillMaxWidth())
-                    if (item.isPendingPickup()) {
-                        pickedBtn(Modifier.fillMaxWidth())
-                    }
+                    pickedBtn(Modifier.fillMaxWidth())
                 }
             } else {
                 Row(
@@ -289,9 +287,7 @@ internal fun ParcelItemCard(
                             .weight(1f)
                             .padding(end = SpacingTokens.Md)
                     )
-                    if (item.isPendingPickup()) {
-                        pickedBtn(Modifier)
-                    }
+                    pickedBtn(Modifier)
                 }
             }
         }

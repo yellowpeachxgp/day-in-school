@@ -196,14 +196,15 @@ class SyncOrchestrator internal constructor(
                     )
                 }
 
-                val localParcels = cloudAndParcelDao.getParcelItemsSnapshot().map { p ->
+                val requestedParcels = cloudAndParcelDao.getParcelItemsSnapshot().associateBy { it.trackingNumber }
+                val localParcels = requestedParcels.values.map { p ->
                     CloudSyncedParcelDto(
                         id = p.id,
                         trackingNumber = p.trackingNumber,
                         carrierCode = p.carrierCode,
                         carrierName = p.carrierName,
                         status = p.status,
-                        pickupCode = p.pickupCode,
+                        pickupCode = p.pickupCode.takeIf { p.isPendingPickup() },
                         stationName = p.stationName,
                         itemTitle = p.itemTitle,
                         rawNotificationText = p.estimatedDeliveryText
@@ -297,6 +298,9 @@ class SyncOrchestrator internal constructor(
                         val cleanTracking = rp.trackingNumber.cleanNullLiteral()
                         if (cleanTracking.isBlank()) continue
                         val existing = cloudAndParcelDao.getParcelByTrackingNumber(cleanTracking)
+                        if (existing != requestedParcels[cleanTracking]) continue
+                        // 云端标识不能覆盖另一张本地运单，也不能复活本次请求期间删除的行。
+                        if (existing == null && rp.id.isNotBlank() && cloudAndParcelDao.getParcelById(rp.id) != null) continue
                         val cleanRemotePickup = rp.pickupCode.cleanNullableLiteral()
                         val cleanExistingPickup = existing?.pickupCode.cleanNullableLiteral()
                         val mergedPickup = cleanRemotePickup ?: cleanExistingPickup
@@ -307,15 +311,7 @@ class SyncOrchestrator internal constructor(
                         val mergedCarrier = rp.carrierName.cleanNullLiteral(
                             existing?.carrierName.cleanNullLiteral("校园快递")
                         )
-                        val mergedStatus = when {
-                            existing?.status == ParcelLifecycleStatus.PICKED_UP.wireName || rp.status == ParcelLifecycleStatus.PICKED_UP.wireName ->
-                                ParcelLifecycleStatus.PICKED_UP.wireName
-                            !mergedPickup.isNullOrBlank() ->
-                                ParcelLifecycleStatus.READY_FOR_PICKUP.wireName
-                            rp.status == ParcelLifecycleStatus.READY_FOR_PICKUP.wireName && mergedPickup == null ->
-                                ParcelLifecycleStatus.IN_TRANSIT.wireName
-                            else -> rp.status.cleanNullLiteral(ParcelLifecycleStatus.IN_TRANSIT.wireName)
-                        }
+                        val mergedStatus = existing.mergeParcelStatus(ParcelLifecycleStatus.fromWire(rp.status))
                         if (existing == null ||
                             existing.status != mergedStatus ||
                             existing.pickupCode != mergedPickup ||
@@ -337,7 +333,7 @@ class SyncOrchestrator internal constructor(
                                     estimatedDeliveryText = when (mergedStatus) {
                                         ParcelLifecycleStatus.PICKED_UP.wireName -> "本人已取件签收"
                                         ParcelLifecycleStatus.READY_FOR_PICKUP.wireName -> "已到达驿站/快递柜，请凭取件码取件"
-                                        else -> existing?.estimatedDeliveryText.cleanNullableLiteral() ?: "运输中，预计 1-2 日送达校园驿站"
+                                        else -> ParcelLifecycleStatus.fromWire(mergedStatus).label
                                     },
                                     sourcesJson = existing?.sourcesJson ?: """[{"provider_id":"parcel.cloud-sync","priority":90}]""",
                                     fieldProvenanceJson = existing?.fieldProvenanceJson ?: """{"provider_id":"parcel.cloud-sync","updated_at":$now}""",

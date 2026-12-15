@@ -440,6 +440,47 @@ class CampusRepositoryW005c5SyncCharacterizationTest {
         assertTrue(incomplete.canRetry)
         assertEquals(saved, incomplete.lastSuccessEpochMillis)
         assertEquals(cached, dao.getParcelItemsSnapshot())
+        checkCloudPickupRace(repo, cloudUserId)
         repo.cloudHttpTransportForTest = null
+    }
+
+    private suspend fun checkCloudPickupRace(repo: CampusRepository, cloudUserId: String) {
+        val store = ParcelPickupStore(database)
+        val ready = syncPayloadWithJobAndParcel(cloudUserId)
+        val inTransit = ready.replace("READY_FOR_PICKUP", "IN_TRANSIT").replace("\"C5-01\"", "null")
+        val reply = AtomicReference(inTransit)
+        repo.cloudHttpTransportForTest = { _, _, _, _, _ -> reply.get() }
+        suspend fun current() = requireNotNull(dao.getParcelByTrackingNumber("trk_c5_sync"))
+        suspend fun sync() = repo.syncOrchestrator.syncWithCampusCloud().getOrThrow()
+        val selected = requireNotNull(StationPickup.fromVisible(current().stationName, listOf(current())))
+        sync()
+        assertEquals("IN_TRANSIT", current().status)
+        assertFalse(current().isPendingPickup())
+        assertEquals(ParcelPickupResult(0, 1), store.markBatch(selected))
+        reply.set(ready)
+        sync()
+        assertTrue(current().isPendingPickup())
+
+        // 在旧请求已经返回、事务尚未写入时交错真实取件事务。
+        lateinit var marked: ParcelItemEntity
+        repo.syncCommitBarrierHookForTest = {
+            store.markBatch(selected)
+            marked = current()
+        }
+        reply.set(inTransit.replace("莲花街北苑菜鸟驿站", "另一个站点"))
+        sync()
+        assertEquals(marked, current())
+        assertTrue(marked.isPickedUpUi())
+
+        lateinit var restored: ParcelItemEntity
+        repo.syncCommitBarrierHookForTest = {
+            store.undo(requireNotNull(store.undo.value))
+            restored = current()
+        }
+        reply.set(ready.replace("READY_FOR_PICKUP", "PICKED_UP"))
+        sync()
+        assertEquals(restored, current())
+        assertTrue(current().isPendingPickup())
+        repo.syncCommitBarrierHookForTest = null
     }
 }
