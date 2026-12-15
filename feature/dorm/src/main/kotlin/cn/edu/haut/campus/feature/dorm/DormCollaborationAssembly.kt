@@ -41,6 +41,7 @@ class DormCollaborationRuntime(
     val utilityStatusPort: DormUtilityStatusPort,
     val currentCloudUserId: suspend () -> String?,
     val groupMembership: GroupMembershipPort? = null,
+    internal val initialGroupId: String? = null,
 )
 
 /** W4-08 生产装配：复用 W4-05 文件缓存 client；身份访问只经只读 val 暴露的 CloudIdentityRepository 窄 port。 */
@@ -60,7 +61,8 @@ internal object DormCollaborationAssembly {
         )
         val sessionSnapshotProvider: suspend () -> CommunitySessionSnapshot = {
             val identity = identityPort.snapshot()
-            if (identity == null) {
+            if (identity == null || identity != initialIdentity || sessionGeneration == null ||
+                repository.sessionGeneration != sessionGeneration) {
                 CommunitySessionSnapshot(accessToken = null, cacheIdentity = null)
             } else {
                 val token = identityPort.resolveAccessToken(identity)
@@ -85,7 +87,16 @@ internal object DormCollaborationAssembly {
         return DormCollaborationRuntime(
             collaborationPort = CommunityDormCollaborationAdapter(clientAssembly.client),
             utilityStatusPort = RepositoryDormUtilityStatusPort(repository),
-            currentCloudUserId = { identityPort.snapshot()?.cloudUserId },
+            currentCloudUserId = {
+                val live = identityPort.snapshot()
+                if (live != initialIdentity || repository.sessionGeneration != sessionGeneration) {
+                    throw DormCollaborationException(DormErrorKind.AUTHENTICATION_REQUIRED, "请重新核对当前账号")
+                }
+                live?.cloudUserId
+            },
+            initialGroupId = DormLoginReturn.consume(
+                dormSessionKey(repository.profileId, sessionGeneration), initialIdentity?.cloudUserId, baseUrl,
+            ),
             groupMembership = initialIdentity?.let { initial ->
                 clientAssembly.client.groupMembership(CommunityCacheIdentity(initial.cloudUserId, initial.generation)) {
                     sessionGeneration != null && repository.sessionGeneration == sessionGeneration &&

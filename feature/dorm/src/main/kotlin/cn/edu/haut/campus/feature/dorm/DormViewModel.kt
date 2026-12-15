@@ -239,12 +239,14 @@ class DormViewModel(
         }
         val retry = retryTokenForPayload("dorm-group", schoolId, name)
         runMutation("已创建宿舍群组", retry.payloadKey) {
-            port.createDormGroup(
+            val group = port.createDormGroup(
                 schoolId = schoolId,
                 name = name,
                 description = null,
                 idempotencyKey = retry.idempotencyKey,
             )
+            check(group.schoolId == schoolId)
+            requestedGroupId = group.groupId
         }
     }
 

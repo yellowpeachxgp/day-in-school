@@ -85,6 +85,7 @@ private fun GroupControlContent(
     var receipt by remember { mutableStateOf<GroupInviteReceipt?>(null) }
     var change by remember { mutableStateOf<MemberChange?>(null) }
     var code by remember { mutableStateOf("") }
+    var joinedId by remember { mutableStateOf<String?>(null) }
     var joinKey by remember { mutableStateOf(newGroupRequestKey()) }
     var hours by remember { mutableStateOf(24L) }
     var uses by remember { mutableStateOf("1") }
@@ -99,6 +100,7 @@ private fun GroupControlContent(
         receipt = null
         change = null
         code = ""
+        joinedId = null
         joinKey = newGroupRequestKey()
         pendingInvite = null
     }
@@ -129,6 +131,18 @@ private fun GroupControlContent(
             change = null
         }
         message = groupMembershipMessage(result)
+    }
+
+    suspend fun verifyJoined(id: String) {
+        when (val group = port.joinedGroup(id)) {
+            is CommunityResult.Success -> {
+                close()
+                if (group.value.type == "dorm") onJoined(group.value.id)
+                else message = "已加入「" + group.value.name + "」，请到组队找时间查看"
+            }
+            CommunityResult.AuthenticationRequired -> showFailure(group)
+            else -> message = joinedUnverifiedType
+        }
     }
 
     suspend fun loadMembers(id: String) {
@@ -184,7 +198,7 @@ private fun GroupControlContent(
                     message = null
                 },
                 label = { Text(stringResource(R.string.cis_dorm_group_invite_code_label)) },
-                enabled = !working,
+                enabled = !working && joinedId == null,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -199,26 +213,22 @@ private fun GroupControlContent(
                     onClick = ::close,
                 )
                 CampusPrimaryButton(
-                    label = stringResource(
+                    label = if (joinedId != null) "重新核对已加入的群组" else stringResource(
                         if (working) R.string.cis_dorm_group_action_joining else R.string.cis_dorm_group_action_join,
                     ),
-                    enabled = enabled && !working && code.isNotBlank(),
+                    enabled = enabled && !working && (code.isNotBlank() || joinedId != null),
                     onClick = {
                         submit {
+                            val accepted = joinedId
+                            if (accepted != null) {
+                                verifyJoined(accepted)
+                                return@submit
+                            }
                             when (val joined = port.join(code.trim(), joinKey)) {
                                 is CommunityResult.Success -> {
-                                    close()
-                                    when (val group = port.joinedGroup(joined.value)) {
-                                        is CommunityResult.Success -> {
-                                            if (group.value.type == "dorm") {
-                                                onJoined(group.value.id)
-                                            } else {
-                                                message = "已加入「" + group.value.name + "」，请到组队找时间查看"
-                                            }
-                                        }
-                                        CommunityResult.AuthenticationRequired -> message = groupMembershipMessage(group)
-                                        else -> message = joinedUnverifiedType
-                                    }
+                                    code = ""
+                                    joinedId = joined.value
+                                    verifyJoined(joined.value)
                                 }
                                 else -> showFailure(joined)
                             }
