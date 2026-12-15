@@ -88,6 +88,17 @@ class AutomationEditorDraftTest {
     }
 
     @Test
+    fun quietHoursSurviveEditingAndRejectInvalidIntervals() {
+        val draft = AutomationPreviewFixtures.commuteEditorState.draft.copy(quietEnabled = true)
+        val rule = draft.toRule(AutomationPreviewFixtures.scope)
+        val saved = draftFromRule(rule).toRule(rule.scope)
+        assertTrue(saved.quietHours!!.window.crossesMidnight)
+        assertEquals(rule.quietHours, saved.quietHours)
+        assertTrue(draft.copy(quietEndText = draft.quietStartText).validate() != null)
+        assertTrue(draft.copy(quietStartText = "99:00").validate() != null)
+    }
+
+    @Test
     fun personalEventActionIsAvailableAlongsideTask() {
         val draft = AutomationEditorDraft(createEvent = true, eventDurationMinutesText = "45")
 

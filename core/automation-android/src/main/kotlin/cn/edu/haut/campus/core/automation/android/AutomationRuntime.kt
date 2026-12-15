@@ -78,6 +78,7 @@ class AutomationRuntime internal constructor(
     private val repository: CampusRepository = session.repository
     private val database: HautDatabase = repository.automationDatabase
     val scope: SchoolAccountScope = repository.automationScope
+    val campusZone get() = repository.timeZone
 
     private val ruleStore = RoomAutomationRuleStore(database, scope, clock::instant)
     private val runStore = RoomAutomationRunStore(database)

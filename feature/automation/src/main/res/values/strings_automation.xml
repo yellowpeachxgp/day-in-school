@@ -114,6 +114,14 @@
     <string name="cis_automation_editor_template_notice">模板草稿：%1$s。模板规则默认关闭，启用前请核对触发器与证据条件。</string>
     <string name="cis_automation_editor_preserved_notice">已保留 %1$d 项高级条件与 %2$d 项高级动作；当前表单未展开的高级配置在保存时不会静默丢弃。</string>
     <string name="cis_automation_editor_name_label">规则名称</string>
+    <string name="cis_automation_need_travel_time">尚未填写跨校单程用时。请在条件中填写分钟数。</string>
+    <string name="cis_automation_need_weather_consent">尚未同意天气服务条款，不会查询天气。</string>
+    <string name="cis_automation_editor_recent_runs">最近的运行记录</string>
+    <string name="cis_automation_recent_run">%1$s · %2$s</string>
+    <string name="cis_automation_quiet_title">通知免打扰</string>
+    <string name="cis_automation_quiet_hint">按 %1$s 的当地时间设置。免打扰期间跳过通知，结束后不补发。</string>
+    <string name="cis_automation_quiet_start">开始时间（如 22:00）</string>
+    <string name="cis_automation_quiet_end">结束时间（如 06:00）</string>
     <string name="cis_automation_editor_enable_title">启用规则</string>
     <string name="cis_automation_editor_enable_subtitle">关闭时仅保存本地配置，不会触发后台调度</string>
 

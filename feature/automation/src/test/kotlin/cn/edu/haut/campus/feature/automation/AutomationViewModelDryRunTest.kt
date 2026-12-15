@@ -1064,6 +1064,27 @@ class AutomationViewModelDryRunTest {
     }
 
     @Test
+    fun editingShowsOnlyThisRulesHistoryAndClearsItForNewDrafts() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val first = AutomationPreviewFixtures.sampleRule
+            val second = first.copy(id = "second")
+            val gateway = FakeAutomationRuntimeGateway(listOf(first, second))
+            val viewModel = AutomationViewModel(gateway)
+            val committed = sampleRun("stored", first.id, RunStatus.EXECUTED).copy(dryRun = false)
+            gateway.runsFlow.value = listOf(committed, committed.copy(ruleId = second.id), committed.copy(dryRun = true))
+            viewModel.dispatch(AutomationUiAction.EditRule(first))
+            advanceUntilIdle()
+            assertEquals(listOf(committed), viewModel.uiState.value.runs)
+            viewModel.dispatch(AutomationUiAction.NewRule)
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.runs.isEmpty())
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun clickingAnotherReminderShowsOnlyItsCommittedRun() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
@@ -1128,7 +1149,7 @@ class AutomationViewModelDryRunTest {
         var scopeProvider: () -> SchoolAccountScope = { AutomationPreviewFixtures.scope }
         override val scope: SchoolAccountScope get() = scopeProvider()
         private val rulesFlow = MutableStateFlow(initialRules)
-        private val runsFlow = MutableStateFlow<List<AutomationRun>>(emptyList())
+        val runsFlow = MutableStateFlow<List<AutomationRun>>(emptyList())
         var dryRunHandler: suspend (AutomationRule) -> AutomationRun = {
             error("未配置 dryRunHandler")
         }

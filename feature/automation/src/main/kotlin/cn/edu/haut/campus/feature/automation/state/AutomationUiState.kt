@@ -14,11 +14,13 @@ import cn.edu.haut.campus.core.automation.TriggerSpec
 import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.json.JsonValue
+import cn.edu.haut.campus.core.timeline.LocalTimeWindow
 import cn.edu.haut.campus.core.timeline.TimelineKind
 import java.math.BigDecimal
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalTime
+import java.time.ZoneId
 import java.util.UUID
 
 /** 编辑器内置触发器选择。插件触发器不进入首期骨架表单。 */
@@ -90,7 +92,10 @@ data class AutomationEditorDraft(
     val utilityBalanceWater: Boolean = false,
     val utilityBalanceValueText: String = "20",
     val courseCancellation: Boolean = false,
-    val quietHours: QuietHours? = null,
+    val quietEnabled: Boolean = false,
+    val quietStartText: String = "22:00",
+    val quietEndText: String = "06:00",
+    val quietZone: ZoneId = ZoneId.systemDefault(),
     val notify: Boolean = true,
     val notificationTitle: String = "自动化提醒",
     val notificationBody: String = "规则已触发",
@@ -108,6 +113,9 @@ data class AutomationEditorDraft(
 ) {
     fun validate(): String? {
         if (name.isBlank()) return "请填写规则名称"
+        if (quietEnabled && runCatching { quietWindow() }.isFailure) {
+            return "请填写不同的免打扰起止时间，例如 22:00 和 06:00"
+        }
         val beforeMinutes = beforeMinutesText.toIntOrNull()
         if (triggerChoice == AutomationTriggerChoice.BEFORE_EVENT && (beforeMinutes == null || beforeMinutes !in 1..720)) {
             return "课前提前分钟必须是 1..720"
@@ -167,11 +175,13 @@ data class AutomationEditorDraft(
             conditions = toConditions() + preservedConditions,
             actions = toActions() + preservedActions,
             templateId = templateId,
-            quietHours = quietHours
+            quietHours = if (quietEnabled) QuietHours(quietWindow(), quietZone) else null
         ).also { rule ->
             BuiltinAutomationTemplates.validationError(rule)?.let { throw IllegalArgumentException(it) }
         }
     }
+
+    private fun quietWindow() = LocalTimeWindow(LocalTime.parse(quietStartText), LocalTime.parse(quietEndText))
 
     private fun toTrigger(): TriggerSpec = when (triggerChoice) {
         AutomationTriggerChoice.AT_TIME -> TriggerSpec.AtTime(atTime, days)
