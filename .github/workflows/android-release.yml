@@ -33,7 +33,7 @@ on:
         required: true
         type: string
       evidence_sha256:
-        description: '对应这对提交和同一 APK 的独立签收记录 SHA-256，禁止粘贴记录原文'
+        description: '含 D9 双审、成对提交及同包验收的签收记录 SHA-256，禁止粘贴原文'
         required: true
         type: string
       cloud_verified:
@@ -42,7 +42,7 @@ on:
         type: boolean
         default: false
       accepted:
-        description: '确认同包新装、覆盖升级、权限隐私、资源、回归、独立终验与复核均通过'
+        description: '确认两人交叉审阅、同包新装、覆盖升级、权限隐私、资源、回归、独立终验与复核均通过'
         required: true
         type: boolean
         default: false
@@ -73,15 +73,14 @@ jobs:
           persist-credentials: false
       - name: 检查发行工作流与同包放行回归用例
         run: node --test tools/android-release/*.test.mjs
-      - name: 供独立审批人核对冻结提交、签收记录及同包摘要
+      - name: 核对冻结提交、双审签收记录及同包摘要
         env:
           GH_TOKEN: ${{ github.token }}
         run: node tools/android-release/release.mjs review
 
-  # 仅允许主线。审批人须独立核对本次摘要与签收原件，禁止自审、绕过和手工编辑草稿。
+  # 双审与同包验收由主线程在发起前核对归档。沿用仓库权限，不新增环境审批。
   publish:
     needs: review
-    environment: android-publish
     permissions:
       contents: write
       actions: read

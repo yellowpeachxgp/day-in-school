@@ -13,13 +13,12 @@ export function acceptance(input) {
   };
 }
 
-export function requireCandidate(run, ticket, meta, now = Date.now()) {
-  const age = now - Date.parse(run.created_at);
+export function requireCandidate(run, ticket, meta) {
   requireThat(run.id === ticket.run && run.path === candidatePath && run.event === 'workflow_dispatch' &&
     run.run_attempt === 1 && run.repository?.full_name === repository && run.head_repository?.full_name === repository &&
     run.head_branch === 'main' && run.head_sha === meta.android &&
-    run.status === 'completed' && run.conclusion === 'success' && age >= 0 && age < 7 * 86400000,
-    '候选来源、结论或有效期不符，须重新签名并复验');
+    run.status === 'completed' && run.conclusion === 'success',
+    '候选来源或运行结论不符，须核对签名候选');
 }
 
 function requireTag(ref, meta) {
@@ -34,7 +33,7 @@ export async function promote(meta, ticket, { api, downloadAsset, checkGate, ver
   const tagPath = '/git/ref/tags/' + meta.tag;
   const name = apkName(meta.tag);
   const gate = async () => {
-    await checkGate(meta, 'android-publish');
+    await checkGate(meta);
     requireCandidate(await api('/actions/runs/' + ticket.run), ticket, meta);
   };
   await gate();

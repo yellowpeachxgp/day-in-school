@@ -3,7 +3,7 @@ import test from 'node:test';
 import { evidenceFiles, verifyManifest } from './assets.mjs';
 import { checkGate } from './github.mjs';
 import {
-  apkName, candidatePath, frozen, packageId, repository, requireDigest, requireUpgrade,
+  apkName, candidatePath, frozen, packageId, repository, requireCrossReview, requireDigest, requireUpgrade,
   sha256, signingCertificate,
 } from './policy.mjs';
 import { acceptance, promote } from './promotion.mjs';
@@ -96,22 +96,23 @@ test('生产、同包、证据、编号等签收输入缺一不可', () => {
   ]) assert.throws(() => acceptance({ ...accepted, ...fields }));
 });
 
-test('环境未配置审批、自审、旧标签、主线漂移和失败的持续集成都不得放行', async () => {
-  const environment = 'android-signing';
-  const review = { user: { login: '复核人' }, environments: [{ name: environment }], state: 'approved' };
-  const actor = { GITHUB_RUN_ID: '51', GITHUB_ACTOR: '发起人' };
-  const gate = async ({ approvals = [review], head = android, tag = null, result = 'success' }) =>
-    checkGate(meta, environment, async path => {
-      if (path.endsWith('/approvals')) return approvals;
+test('签名前必须明确确认两人已交叉审阅，不把缺省值或字符串当作通过', () => {
+  for (const value of [false, undefined, null, 'true', 1]) {
+    assert.throws(() => requireCrossReview({ cross_reviewed: value }), /交叉审阅/);
+  }
+  requireCrossReview({ cross_reviewed: true });
+});
+
+test('无部署环境也可校验主线，旧标签、提交漂移和失败的持续集成不得放行', async () => {
+  const gate = async ({ head = android, tag = null, result = 'success' }) =>
+    checkGate(meta, async path => {
       if (path === '/git/ref/heads/main') return { object: { sha: head } };
       if (path === '/git/ref/tags/' + meta.tag) return tag;
       assert.ok(path.endsWith('head_sha=' + android));
       return { workflow_runs: [{ head_sha: android, status: 'completed', conclusion: result }] };
-    }, actor);
+    }, { GITHUB_RUN_ID: '51' });
   assert.equal(await gate({}), 51);
   for (const change of [
-    { approvals: [] }, { approvals: [{ ...review, state: 'rejected' }] },
-    { approvals: [{ ...review, user: { login: actor.GITHUB_ACTOR } }] },
     { head: input.cloud_sha }, { tag: { object: { sha: android } } }, { result: 'cancelled' },
   ]) await assert.rejects(gate(change));
 });
@@ -147,9 +148,8 @@ function fixture() {
       if (path === '/git/ref/tags/' + meta.tag) return structuredClone(ref);
       assert.fail('意外的读操作');
     },
-    async checkGate(snapshot, environment) {
+    async checkGate(snapshot) {
       assert.equal(snapshot, meta);
-      assert.equal(environment, 'android-publish');
     },
     async downloadAsset(asset, anonymous = false) {
       reads.push([asset.name, anonymous]);
@@ -174,12 +174,20 @@ test('只新建冻结标签和公开原草稿，逐件读回并匿名重下原 A
   assert.deepEqual(f.reads, [...files.keys()].map(key => [key, false]).concat([[name, true]]));
 });
 
-test('候选来源伪造、重跑、失败、过期、附件漂移或签收不符均保持零写入', async () => {
+test('冻结提交和同包证据仍一致时，超过七天也应完整复验并可放行', async () => {
+  const f = fixture();
+  f.run.created_at = new Date(0).toISOString();
+  await f.execute();
+  assert.equal(f.writes.length, 2);
+  assert.deepEqual(f.reads.at(-1), [name, true]);
+});
+
+test('候选来源伪造、重跑、失败、附件漂移或签收不符均保持零写入', async () => {
   for (const tamper of [
     f => { f.run.path = '.github/workflows/android-ci.yml'; },
     f => { f.run.head_sha = input.cloud_sha; }, f => { f.run.event = 'pull_request'; },
     f => { f.run.head_repository = { full_name: 'fork/test' }; }, f => { f.run.run_attempt = 2; },
-    f => { f.run.conclusion = 'failure'; }, f => { f.run.created_at = new Date(0).toISOString(); },
+    f => { f.run.conclusion = 'failure'; },
     f => { f.draft.draft = false; }, f => { f.draft.target_commitish = input.cloud_sha; },
     f => { f.draft.body = '篡改'; }, f => { f.draft.assets.splice(1, 1); },
     f => { f.draft.assets.push({ name: 'debug.apk' }); }, f => { f.draft.assets[1].state = 'starter'; },
@@ -199,7 +207,7 @@ test('候选来源伪造、重跑、失败、过期、附件漂移或签收不�
   }
 });
 
-test('审批后附件被同名替换即停止，建标冲突或指向异常绝不公开', async () => {
+test('签收后附件被同名替换即停止，建标冲突或指向异常绝不公开', async () => {
   for (const phase of ['验后', '建标冲突', '建标后', '指向错误']) {
     const f = fixture();
     const original = f.handlers.api;

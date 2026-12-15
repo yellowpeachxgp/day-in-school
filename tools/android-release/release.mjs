@@ -10,12 +10,12 @@ const ticket = acceptance(JSON.parse(process.env.RELEASE_INPUTS));
 if (process.argv[2] === 'review') {
   requireCandidate(await api('/actions/runs/' + ticket.run), ticket, meta);
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
-    '### 待独立审批的同包发行',
+    '### 同包发行签收核对',
     '草稿编号 ' + ticket.draft + '，候选运行编号 ' + ticket.run + '，版本 ' + meta.tag,
     'Android 提交 ' + meta.android, 'Cloud 提交 ' + meta.cloud,
     'APK SHA-256 ' + ticket.apk, '校验清单 SHA-256 ' + ticket.sums,
     '独立签收记录 SHA-256 ' + ticket.evidence,
-    '发起人已勾选同包验收与生产核验。审批前须核对候选运行摘要和签收原件，确认没有未通过项。',
+    '发起人已确认双人交叉审阅、同包验收与生产核验。以下流程将复验草稿和全部附件。',
   ].join('\n\n') + '\n');
 } else if (process.argv[2] === 'publish') {
   await promote(meta, ticket, {

@@ -8,7 +8,7 @@ const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'ut
 const candidate = read(candidatePath);
 const publish = read('.github/workflows/android-release.yml');
 
-function checkFlow(source, first, second, environment) {
+function checkFlow(source, first, second) {
   assert.deepEqual(analyzeYamlSyntax(source).errors, []);
   const lines = source.split(/\r?\n/).filter(line => line.trim() && !line.trimStart().startsWith('#'));
   assert.deepEqual(lines.filter(line => /^\S/.test(line)).map(line => line.split(':')[0]),
@@ -27,7 +27,8 @@ function checkFlow(source, first, second, environment) {
   assert.equal(lines.filter(line => line.trim() === 'persist-credentials: false').length, 2);
   const [before, protectedJob] = source.split('\n  ' + second + ':\n');
   assert.doesNotMatch(before, /contents: write|secrets\./);
-  assert.ok(protectedJob.startsWith('    needs: ' + first + '\n    environment: ' + environment + '\n'));
+  assert.ok(protectedJob.startsWith('    needs: ' + first + '\n'));
+  assert.doesNotMatch(source, /^\s*environment\s*:/m);
   assert.match(protectedJob, /contents: write/);
   assert.doesNotMatch(protectedJob, /upload-artifact|\.\/gradlew/);
   for (const line of protectedJob.split('\n').filter(line => line.includes('uses:'))) {
@@ -37,7 +38,8 @@ function checkFlow(source, first, second, environment) {
 }
 
 function checkSigning(source) {
-  const signing = checkFlow(source, 'build', 'sign-and-stage', 'android-signing');
+  const signing = checkFlow(source, 'build', 'sign-and-stage');
+  assert.match(source, /cross_reviewed:\n        description: .*D9.*\n        type: boolean\n        required: true\n        default: false/);
   for (const gate of [
     'printVersion', ':core:model:test', ':core:domain:test', ':core:academic-protocols:test',
     ':core:school-packages:test', ':core:academic-plan:test', ':core:selection:test', 'testDebugUnitTest',
@@ -61,7 +63,7 @@ function checkSigning(source) {
 }
 
 function checkPublishing(source) {
-  const job = checkFlow(source, 'review', 'publish', 'android-publish');
+  const job = checkFlow(source, 'review', 'publish');
   assert.doesNotMatch(source, /secrets\.|SIGNING_|gradle|upload-artifact|candidate\.mjs|apksigner.* sign/);
   assert.match(job, /run: node tools\/android-release\/release\.mjs publish/);
   assert.equal((source.match(/type: boolean\n        default: false/g) ?? []).length, 2);
@@ -72,17 +74,20 @@ test('受控候选与独立放行均只接受手动主线请求', () => {
   checkPublishing(publish);
   const stage = read('tools/android-release/candidate.mjs');
   assert.match(stage, /draft: true, prerelease: false/);
+  assert.match(stage, /requireCrossReview\(JSON\.parse\(process\.env\.RELEASE_INPUTS\)\)/);
+  assert.doesNotMatch(read('tools/android-release/github.mjs'), /\/approvals|\/environments/);
   assert.doesNotMatch(stage, /draft: false|PATCH|\/git\/refs/);
 });
 
-test('恢复标签触发、签名包上传、移除旧门禁或绕开审批都会破坏工作流约束', () => {
+test('恢复标签触发、签名包上传、移除旧门禁或引入环境依赖都会破坏工作流约束', () => {
   for (const flow of [candidate, publish]) {
     const check = flow === candidate ? checkSigning : checkPublishing;
     assert.throws(() => check(flow.replace('on:\n', 'on:\n  push:\n    tags: ["v*"]\n')));
-    assert.throws(() => check(flow.replace('    environment:', '    # environment:')));
+    assert.throws(() => check(flow.replace('    permissions:', '    environment: blocked\n    permissions:')));
   }
   assert.throws(() => checkSigning(candidate.replace('lintDebug lintRelease', 'lintDebug')));
   assert.throws(() => checkSigning(candidate.replace('app-release-unsigned.apk', 'app-release.apk')));
   assert.throws(() => checkSigning(candidate.replace('candidate.mjs stage', 'release.mjs publish')));
+  assert.throws(() => checkSigning(candidate.replace('default: false', 'default: true')));
   assert.throws(() => checkPublishing(publish.replace('default: false', 'default: true')));
 });

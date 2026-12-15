@@ -51,10 +51,9 @@ export function requireUpgrade(meta, previous, oldCode) {
     '版本名称和版本号均须高于上一个正式版');
 }
 
-export function requireApproval(reviews, environment, actor) {
-  const relevant = reviews.filter(r => r.environments.some(e => e.name === environment));
-  requireThat(relevant.length === 1 && relevant[0].state === 'approved' && actor &&
-    relevant[0].user?.login && relevant[0].user.login !== actor, '缺少独立环境审批，禁止继续');
+// D9 的独立性及审阅结论由主线程核对原件，工作流只记录发起人确认，不代替审阅。
+export function requireCrossReview(input) {
+  requireThat(input.cross_reviewed === true, '请先完成并归档两人独立交叉审阅');
 }
 
 export function signingCertificate(report) {

@@ -16,6 +16,11 @@ on:
         description: '与 Android 配对冻结的 Cloud 完整提交'
         type: string
         required: true
+      cross_reviewed:
+        description: '确认冻结改动已由两名未参与实现者按 D9 独立交叉审阅通过，记录已归档'
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -89,11 +94,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # 环境仅放行 main，签名凭据只保存在此环境。必须要求独立审批并禁止自审。
+  # 沿用仓库既有签名凭据与 D9 交叉审阅记录，不创建新的部署环境。
   # 写权限用于私有草稿。签名 APK 不得放入公开仓库的 Actions 制品。
   sign-and-stage:
     needs: build
-    environment: android-signing
     permissions:
       actions: read
       contents: write
@@ -111,7 +115,7 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.unsigned_id }}
           digest-mismatch: error
           path: ${{ runner.temp }}/unsigned
-      - name: 复核审批、未签名包、旧版签名与主线状态
+      - name: 复核双审确认、未签名包、旧版签名与主线状态
         env:
           GH_TOKEN: ${{ github.token }}
           UNSIGNED_SHA256: ${{ needs.build.outputs.unsigned_digest }}

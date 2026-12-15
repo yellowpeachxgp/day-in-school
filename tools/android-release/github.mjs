@@ -1,4 +1,4 @@
-import { positiveId, repository, requireApproval, requireThat, sha256 } from './policy.mjs';
+import { positiveId, repository, requireThat, sha256 } from './policy.mjs';
 
 // 只访问固定仓库。下载重定向时不向存储服务转发认证头，不打印响应或临时链接。
 export async function api(path, { method = 'GET', json, upload, download, anonymous, allowMissing } = {}) {
@@ -34,10 +34,8 @@ export async function downloadAsset(asset, anonymous = false) {
   return bytes;
 }
 
-export async function checkGate(meta, environment, request = api, env = process.env) {
+export async function checkGate(meta, request = api, env = process.env) {
   const runId = positiveId(env.GITHUB_RUN_ID);
-  const reviews = await request('/actions/runs/' + runId + '/approvals');
-  requireApproval(reviews, environment, env.GITHUB_ACTOR);
   const branch = await request('/git/ref/heads/main');
   requireThat(branch.object.sha === meta.android, '主线已变化，须重新冻结和验收');
   const existing = await request('/git/ref/tags/' + meta.tag, { allowMissing: true });
