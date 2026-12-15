@@ -66,7 +66,7 @@ class CommunityDormCollaborationAdapterTest {
         val rule = checkNotNull(body.obj("split_rule"))
         assertEquals("SELECTED", rule.str("type"))
         assertEquals(JsonValue.Arr(listOf(member1, member2, member3).map { str(it) }),
-            rule.fields["participant_member_ids"])
+            rule.obj("participant_member_ids"))
     }
 
     @Test

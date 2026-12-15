@@ -526,15 +526,14 @@ class DormViewModel(
     }
 
     private fun buildLedgerInput(draft: LedgerEntryDraft, members: List<DormMember>): DormLedgerEntryInput {
-        val activeMembers = members.filter { it.isActive }
-        require(activeMembers.isNotEmpty()) { "当前宿舍群组没有可参与记账的成员" }
-        val amountFen = parseYuanToFen(draft.amountYuan)
-        val payer = draft.paidByMemberId ?: activeMembers.first().memberId
-        require(activeMembers.any { it.memberId == payer }) { "请选择仍在群内的垫付人" }
         val activeIds = members.activeLedgerIds()
+        val amountFen = parseYuanToFen(draft.amountYuan)
         if (draft.splitType == DormSplitRuleType.EQUAL) {
             require(draft.equalMemberIds == activeIds) { ROSTER_REVIEW_NOTICE }
         }
+        require(activeIds.isNotEmpty()) { "当前宿舍群组没有可参与记账的成员" }
+        val payer = draft.paidByMemberId ?: members.first { it.isActive }.memberId
+        require(payer in activeIds) { "请选择仍在群内的垫付人" }
         val selected = when (draft.splitType) {
             DormSplitRuleType.SELECTED -> draft.selectedParticipantIds
             DormSplitRuleType.RATIOS -> draft.ratioWeightTexts.filterValues { it.isNotBlank() && it != "0" }.keys
