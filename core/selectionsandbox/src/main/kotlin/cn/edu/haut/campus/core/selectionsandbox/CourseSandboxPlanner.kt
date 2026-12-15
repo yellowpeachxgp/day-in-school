@@ -2,6 +2,7 @@ package cn.edu.haut.campus.core.selectionsandbox
 
 import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.plan.AuditReport
+import cn.edu.haut.campus.core.plan.DegreeAuditor
 import cn.edu.haut.campus.core.selection.ClassCapacity
 import cn.edu.haut.campus.core.selection.ClassSlot
 import cn.edu.haut.campus.core.selection.ConflictReport
@@ -28,7 +29,6 @@ import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
-import java.util.Locale
 
 /** 选课沙盘领域桥：选课草稿 → 求解器；培养方案缺口 → 候选优先级与覆盖解释。 */
 object CourseSandboxPlanner {
@@ -210,7 +210,11 @@ object CourseSandboxPlanner {
             }
             if (excluded.isNotEmpty()) hard += HardConstraint.TimeExclusion(slots = excluded.distinct())
         }
-        input.constraints.mutuallyExclusiveOfferingGroups.distinct().forEach { group ->
+        // 只读目录可能为同一门课程的不同班次分配独立编号，不能重复计分。
+        val sameCourse = input.offerings.groupBy { DegreeAuditor.normalizedCourseCode(it.courseCode) }
+            .filterKeys { it != null }.values.filter { it.size > 1 }
+            .map { group -> group.map { it.id }.toSet() }
+        (input.constraints.mutuallyExclusiveOfferingGroups + sameCourse).distinct().forEach { group ->
             // 默认 ref 全部同名，多组会触发硬约束 ID 唯一校验崩溃；按组内容派生确定唯一 ref。
             // 简单分隔符拼接非单射（{a+b,c} 与 {a,b+c} 碰撞），逐元素长度前缀编码保证单射；
             // 完全相同的重复组语义等价，distinct 去重后共享同一约束。
@@ -289,7 +293,7 @@ object CourseSandboxPlanner {
     }
 
     /**
-     * 培养方案缺口匹配：复用 [cn.edu.haut.campus.core.plan.DegreeAuditor.matchesCourseRef]
+     * 培养方案缺口匹配：复用 [DegreeAuditor.matchesCourseRef]
      * 的唯一权威身份规则——两侧都有显式课程代码时同名不同码是硬冲突，不得按名称命中；
      * 跨专业/方案外课程不会被猜测归组。
      */
@@ -299,12 +303,12 @@ object CourseSandboxPlanner {
     ): List<OfferingRequirementMatch> {
         if (auditReport == null) return emptyList()
         return offerings.map { offering ->
+            val courseCode = DegreeAuditor.normalizedCourseCode(offering.courseCode)
             val matches = LinkedHashMap<String, RequirementGapMatch>()
             for (gap in auditReport.gaps) {
                 for (pending in gap.pendingCourses) {
-                    if (!cn.edu.haut.campus.core.plan.DegreeAuditor.matchesCourseRef(pending, offering.courseCode.orEmpty(), offering.name)) continue
-                    val codeMatch = normalizeCode(offering.courseCode) != null &&
-                        normalizeCode(offering.courseCode) == normalizeCode(pending.code)
+                    if (!DegreeAuditor.matchesCourseRef(pending, offering.courseCode.orEmpty(), offering.name)) continue
+                    val codeMatch = courseCode != null && courseCode == DegreeAuditor.normalizedCourseCode(pending.code)
                     val key = gap.groupId + "\u001f" + pending.name + "\u001f" + codeMatch
                     matches[key] = RequirementGapMatch(
                         groupId = gap.groupId,
@@ -598,8 +602,4 @@ object CourseSandboxPlanner {
         val digest = Digests.sha256Hex(CourseSandboxScenarioCodec.toCanonicalText(identity))
         return snapshot.copy(id = "scs-" + digest.take(24))
     }
-
-
-    private fun normalizeCode(value: String?): String? =
-        value?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
 }
