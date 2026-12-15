@@ -30,7 +30,8 @@ data class WebAcademicSnapshot(
     val targetExams: WebAcademicRows<ExamScheduleItem>,
     val otherExams: WebAcademicRows<ExamScheduleItem>,
     val calendar: Pair<LocalDate, Int>? = null,
-    val studentProfile: StudentProfile? = null
+    val studentProfile: StudentProfile? = null,
+    val viewingTermId: String? = null
 ) {
     val complete: Boolean
         get() = listOf(timetable, practices, grades, targetExams, otherExams).all { it.rowsOrNull != null }
