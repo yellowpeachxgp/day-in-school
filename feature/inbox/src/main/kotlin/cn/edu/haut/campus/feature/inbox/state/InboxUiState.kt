@@ -2,6 +2,7 @@ package cn.edu.haut.campus.feature.inbox.state
 
 import androidx.compose.runtime.Immutable
 import cn.edu.haut.campus.core.inbox.ApplyPreviewField
+import cn.edu.haut.campus.core.inbox.ExtractedTextLine
 import cn.edu.haut.campus.core.inbox.TextSpan
 import cn.edu.haut.campus.core.inbox.android.InboxConfirmation
 import cn.edu.haut.campus.core.vault.StoredBlob
@@ -77,7 +78,10 @@ data class InboxDetailUiModel(
     val proposals: List<InboxProposalUiModel>,
     val loading: Boolean = false,
     val reparseInFlight: Boolean = false,
-    val openOriginal: StoredBlob? = null
+    val openOriginal: StoredBlob? = null,
+    val sourceLines: List<ExtractedTextLine> = emptyList(),
+    val canRetryOriginal: Boolean = false,
+    val retryingOriginal: Boolean = false
 )
 
 @Immutable
@@ -108,6 +112,7 @@ sealed interface InboxUiAction {
     data class SelectTab(val tab: InboxTab) : InboxUiAction
     data class OpenItem(val itemId: String) : InboxUiAction
     data class OpenOriginal(val blobId: String) : InboxUiAction
+    data object RetryOriginal : InboxUiAction
     data object CloseOriginal : InboxUiAction
     data class UpdateReferenceDateEdit(val text: String) : InboxUiAction
     data object ReparseWithReferenceDate : InboxUiAction

@@ -5,6 +5,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.core.inbox.ApplyPreviewField
 import cn.edu.haut.campus.core.inbox.Confidence
+import cn.edu.haut.campus.core.inbox.ExtractedTextLine
 import cn.edu.haut.campus.core.inbox.TextSpan
 import cn.edu.haut.campus.feature.inbox.state.InboxDetailUiModel
 import cn.edu.haut.campus.feature.inbox.state.InboxItemUiModel
@@ -212,6 +213,26 @@ object InboxPreviewFixtures {
             referenceDateEdit = "2026-11-25",
             parseIssueKinds = emptyList(),
             proposals = listOf(highlightRescheduleProposal)
+        )
+    )
+
+    val failedScan = contentState.copy(
+        detail = sampleDetail.copy(
+            extractedText = "",
+            originals = listOf(InboxOriginalUiModel("scan", "PDF 原件")),
+            canRetryOriginal = true,
+            proposals = emptyList()
+        )
+    )
+
+    val scanEvidence = contentState.copy(
+        detail = sampleDetail.copy(
+            extractedText = highlightNoticeText,
+            originals = listOf(InboxOriginalUiModel("scan", "PDF 原件")),
+            sourceLines = listOf(ExtractedTextLine(0, 2, 0, highlightNoticeText.length, highlightNoticeText)),
+            proposals = listOf(highlightRescheduleProposal.copy(
+                sourceSpans = highlightSourceSpans.map { it.copy(pageIndex = 2) }
+            ))
         )
     )
 

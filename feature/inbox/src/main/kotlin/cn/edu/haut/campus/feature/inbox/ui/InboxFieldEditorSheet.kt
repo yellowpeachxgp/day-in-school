@@ -157,7 +157,7 @@ internal fun InboxReferenceDateCard(
     val rawInput = detail.referenceDateEdit.trim()
     val isDateValid = isValidIsoDateInput(rawInput)
     val showFormatError = rawInput.isNotEmpty() && !isDateValid
-    val canReparse = isDateValid && !detail.reparseInFlight && detail.proposals.none { it.applying }
+    val canReparse = isDateValid && !detail.retryingOriginal && !detail.reparseInFlight && detail.proposals.none { it.applying }
     val warnColors = if (isDark) ColorTokens.State.NeedsPermissionDark else ColorTokens.State.NeedsPermissionLight
     val cardBorder = if (needsReferenceDate) warnColors.border else MaterialTheme.colorScheme.outlineVariant
 

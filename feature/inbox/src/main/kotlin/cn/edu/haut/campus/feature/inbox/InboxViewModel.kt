@@ -188,6 +188,7 @@ class InboxViewModel(
             is InboxUiAction.SelectTab -> mutableState.update { it.copy(tab = action.tab) }
             is InboxUiAction.OpenItem -> openItem(grant, action.itemId)
             is InboxUiAction.OpenOriginal -> openOriginal(grant, action.blobId)
+            InboxUiAction.RetryOriginal -> retryOriginal(grant)
             InboxUiAction.CloseOriginal -> closeOriginal()
             is InboxUiAction.UpdateReferenceDateEdit -> updateReferenceDateEdit(action.text)
             InboxUiAction.ReparseWithReferenceDate -> reparse(grant)
@@ -235,8 +236,9 @@ class InboxViewModel(
                 publish(grant) { it.copy(detail = null, message = "条目不存在或已被清理") }
                 return@launch
             }
-            val extracted = runtime.extractedTextForItem(itemId, grant.generation) ?: ""
-            val originals = runtime.originalsForItem(itemId, grant.generation).map {
+            val extracted = runtime.extractionForItem(itemId, grant.generation)
+            val refs = runtime.originalsForItem(itemId, grant.generation)
+            val originals = refs.map {
                 InboxOriginalUiModel(it.blobId, mimeLabel(it.mimeType))
             }
             val issueKinds = parseIssueKinds(item.parserError)
@@ -244,7 +246,11 @@ class InboxViewModel(
                 state.detail?.takeIf { it.itemId == itemId }?.let { detail ->
                     state.copy(
                         detail = detail.copy(
-                            extractedText = extracted,
+                            extractedText = extracted?.plainText.orEmpty(),
+                            sourceLines = extracted?.lines.orEmpty(),
+                            canRetryOriginal = item.status == "PARSE_FAILED" && refs.any {
+                                it.mimeType == "application/pdf" || it.mimeType.startsWith("image/")
+                            },
                             originals = originals,
                             referenceDateIso = item.referenceDateIso,
                             referenceDateEdit = item.referenceDateIso ?: "",
@@ -255,6 +261,36 @@ class InboxViewModel(
                 } ?: state
             }
             if (published) observeProposals(grant, itemId)
+        }
+    }
+
+    private fun retryOriginal(grant: Access) {
+        val detail = mutableState.value.detail ?: return
+        if (!detail.canRetryOriginal || detail.retryingOriginal || detail.reparseInFlight ||
+            detail.proposals.isNotEmpty()
+        ) return
+        mutableState.update { it.copy(detail = detail.copy(retryingOriginal = true)) }
+        detailJob?.cancel()
+        detailJob = grant.scope.launch {
+            val result = try {
+                runtime.ingest.retryOriginal(detail.itemId, grant.generation)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                InboxIngestOutcome.Rejected("retry-failed")
+            }
+            val message = when (result) {
+                is InboxIngestOutcome.Created -> "已重新识别，请核对候选"
+                is InboxIngestOutcome.ParseFailed -> when (result.reasonKind) {
+                    "date-basis-missing" -> "已识别文字，请补充原消息日期"
+                    "extraction-empty" -> "未找到文字，请检查原件是否清晰"
+                    "extraction-failed" -> "识别失败，请检查原件或稍后重试"
+                    else -> "已识别文字，请核对原文和日期"
+                }
+                else -> "原件不可用或通知已变化，请重新核对"
+            }
+            val published = publish(grant) { it.copy(message = message) }
+            if (published && mutableState.value.detail?.itemId == detail.itemId) openItem(grant, detail.itemId)
         }
     }
 
@@ -328,7 +364,7 @@ class InboxViewModel(
         val detail = mutableState.value.detail ?: return
         val raw = detail.referenceDateEdit.trim()
         val date = runCatching { LocalDate.parse(raw) }.getOrNull()
-        if (detail.reparseInFlight || detail.proposals.any { it.applying }) return
+        if (detail.retryingOriginal || detail.reparseInFlight || detail.proposals.any { it.applying }) return
         if (date == null) {
             mutableState.update { it.copy(message = "参考日期格式应为 yyyy-MM-dd") }
             return
@@ -352,7 +388,7 @@ class InboxViewModel(
                 is InboxIngestOutcome.Rejected -> when (outcome.reasonKind) {
                     "item-final" -> "通知已经应用或忽略"
                     "session-changed" -> "身份已切换，本次重解析已取消"
-                    else -> "无法重新解析：" + outcome.reasonKind
+                    else -> "无法重新解析，请检查原文是否可读"
                 }
             }
             publish(grant) { state ->
@@ -457,7 +493,7 @@ class InboxViewModel(
     private fun parseIssueKinds(parserError: String?): List<String> {
         if (parserError.isNullOrBlank()) return emptyList()
         return runCatching {
-            InboxIngestService.decodeStringList(parserError.substringAfter(':', ""))
+            InboxIngestService.decodeStringList(parserError.substringAfter(':', parserError))
         }.getOrDefault(emptyList())
     }
 
