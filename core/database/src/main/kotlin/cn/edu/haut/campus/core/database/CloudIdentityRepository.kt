@@ -51,6 +51,7 @@ object CloudIdentityE2eeAccessTokenProviderRegistry {
  * 云同步编排仍由兼容外观的 Sync 后续批次所有者提供；本批只保持原有触发与传输读取时序。
  */
 internal interface CloudIdentityRuntimePort {
+    val wiper: ProfileDataWiper
     /** 门面 preferencesFlow 惰性读取（与 MomentsRuntimePort 同一模式），避免构造期属性初始化环。 */
     val preferencesFlow: Flow<AppPreferencesState>
     val activeSessionGeneration: Long?
@@ -107,14 +108,24 @@ class CloudIdentityRepository internal constructor(
         preferences.data,
         cloudAndParcelDao.observeCloudIdentityBinding()
     ) { _, _ ->
-        cloudIdentityMutex.withLock {
-            val prefs = preferences.data.first()
-            val generation = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
-            val raw = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-            val binding = raw?.takeIf { hasCommittedCloudBinding(it, prefs, generation) }
-            CloudBindingProjection(binding, prefs.hasPendingCloudIdentityChange() || (raw != null && binding == null))
-        }
+        cloudIdentityMutex.withLock { committedBindingLocked() }
     }.distinctUntilChanged()
+
+    private suspend fun committedBindingLocked(): CloudBindingProjection {
+        val prefs = preferences.data.first()
+        val generation = prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
+        val raw = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
+        val binding = raw?.takeIf { hasCommittedCloudBinding(it, prefs, generation) }
+        return CloudBindingProjection(binding, prefs.hasPendingCloudIdentityChange() || (raw != null && binding == null))
+    }
+
+    /** 与身份发布使用同一把锁，避免读取到仅写入 Room、尚未提交的绑定。 */
+    internal suspend fun <T> parcelTransaction(block: suspend (CloudBindingProjection) -> T): T =
+        cloudIdentityMutex.withLock {
+            val projection = committedBindingLocked()
+            database.withTransaction { block(projection) }
+        }
+
     val cloudIdentityBindingFlow: Flow<CloudIdentityBindingEntity?> =
         cloudBindingProjection.map { it.binding }.distinctUntilChanged()
 
@@ -156,6 +167,16 @@ class CloudIdentityRepository internal constructor(
         runtimePort.syncWithCampusCloud()
 
     /** 必须在 cloudTokenMutex 内调用：全量擦除路径清零内存令牌缓存，语义与搬迁前门面内联一致。 */
+    internal suspend fun wipeCloudTokensLocked() {
+        clearCachedCloudTokensLocked()
+        val prefs = preferences.data.first()
+        val hasSealedToken = listOf(
+            prefs[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN], prefs[CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN]
+        ).any { it?.startsWith(CloudTokenSecureVault.SEALED_PREFIX) == true }
+        if (hasSealedToken) check(cloudTokenVault.deleteSealingKey()) { "本档案云端密钥未清除" }
+        cloudTokenVault.wipe()
+    }
+
     internal fun clearCachedCloudTokensLocked() {
         cachedCloudAccessToken = ""
         cachedCloudRefreshToken = ""
@@ -210,11 +231,27 @@ class CloudIdentityRepository internal constructor(
         markUnlinkTombstone: Boolean
     ) {
         this[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] = generation
-        if (cloudUserId.isNullOrBlank()) remove(CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION_OWNER)
+        if (markUnlinkTombstone || cloudUserId.isNullOrBlank()) remove(CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION_OWNER)
         else this[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION_OWNER] = cloudUserId.trim()
         if (markUnlinkTombstone) {
             this[CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_TOMBSTONE] =
-                "${cloudUserId.orEmpty().trim()}:$generation:${System.currentTimeMillis()}"
+                ":$generation:${System.currentTimeMillis()}"
+        }
+    }
+
+    /** 旧墓碑末两段仍用于拒绝过期绑定。已重新登录时保留新世代的归属。 */
+    internal suspend fun redactLegacyUnlinkOwner() = cloudIdentityMutex.withLock {
+        val key = CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_TOMBSTONE
+        val previous = preferences.data.first()[key] ?: return@withLock
+        val generation = previous.substringBeforeLast(':').substringAfterLast(':').toLongOrNull() ?: return@withLock
+        val redacted = ":$generation:${previous.substringAfterLast(':')}"
+        if (previous == redacted) return@withLock
+        preferences.edit { prefs ->
+            if (prefs[key] != previous) return@edit
+            prefs[key] = redacted
+            if (prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] == generation) {
+                prefs.remove(CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION_OWNER)
+            }
         }
     }
 
@@ -652,22 +689,41 @@ class CloudIdentityRepository internal constructor(
         CloudUnlinkConfirmation(owner, precondition)
     }
 
-    suspend fun captureCloudLoginScope(): CloudLoginScope = withCloudIdentityChangeLock {
-        reconcileCloudBookingReminderCleanupLocked()
-        cloudLoginScopeLocked() ?: throw CloudLoginSupersededException()
+    // 登录发起、浏览器待办及绑定提交与擦除共用屏障。不能在锁内等待登录或退出的网络回包。
+    private suspend fun <T : Any> withLoginAccess(
+        start: ProfileDataWipeState = runtimePort.wiper.wipeState.value,
+        block: suspend () -> T
+    ): T {
+        val wiper = runtimePort.wiper
+        if (!start.allowsAccess) throw CloudLoginSupersededException()
+        return wiper.withProfileDataAccess(start.generation, requireConfiguration = false, block = block)
+            ?: throw CloudLoginSupersededException()
+    }
+
+    suspend fun captureCloudLoginScope(): CloudLoginScope = withLoginAccess {
+        withCloudIdentityChangeLock {
+            reconcileCloudBookingReminderCleanupLocked()
+            cloudLoginScopeLocked() ?: throw CloudLoginSupersededException()
+        }
     }
 
     /** 浏览器回跳在发布导航前核对世代。回调只提交同步的本机 UI 状态。 */
     suspend fun withCurrentCloudLoginScope(expected: CloudLoginScope, publish: () -> Unit): Boolean =
-        cloudIdentityMutex.withLock {
-            val current = try {
-                cloudLoginScopeLocked()
-            } catch (_: IOException) {
-                return@withLock false
+        try {
+            withLoginAccess {
+                cloudIdentityMutex.withLock {
+                    val current = try {
+                        cloudLoginScopeLocked()
+                    } catch (_: IOException) {
+                        return@withLock false
+                    }
+                    if (current != expected) return@withLock false
+                    publish()
+                    true
+                }
             }
-            if (current != expected) return@withLock false
-            publish()
-            true
+        } catch (_: CloudLoginSupersededException) {
+            false
         }
 
     private suspend fun cloudLoginScopeLocked(): CloudLoginScope? {
@@ -685,14 +741,17 @@ class CloudIdentityRepository internal constructor(
     suspend fun saveVerifiedXpeachCloudAccount(
         profile: XpeachCloudAccountProfile,
         expectedLogin: CloudLoginScope? = null
-    ): CloudIdentityBindingEntity =
-        withContext(Dispatchers.IO) {
-            val before = withCloudIdentityChangeLock {
-                reconcileCloudBookingReminderCleanupLocked()
-                if (expectedLogin != null && cloudLoginScopeLocked() != expectedLogin) throw CloudLoginSupersededException()
-                cloudIdentityChangeOwnerLocked()
+    ): CloudIdentityBindingEntity {
+        val start = runtimePort.wiper.wipeState.value
+        return withContext(Dispatchers.IO) {
+            val (before, saved) = withLoginAccess(start) {
+                val owner = withCloudIdentityChangeLock {
+                    reconcileCloudBookingReminderCleanupLocked()
+                    if (expectedLogin != null && cloudLoginScopeLocked() != expectedLogin) throw CloudLoginSupersededException()
+                    cloudIdentityChangeOwnerLocked()
+                }
+                owner to checkNotNull(commitCloudIdentityChange(owner, profile))
             }
-            val saved = checkNotNull(commitCloudIdentityChange(before, profile))
             runtimePort.launchCloudSync()
             val previous = before.cloud.session
             if (previous != null && previous.cloudUserId != saved.cloudUserId && before.bindingCommitted &&
@@ -702,12 +761,13 @@ class CloudIdentityRepository internal constructor(
                 logoutClient(previous).logoutDevice(before.accessToken, previous.cloudUserId)
             }
             val installed = snapshotCloudIdentitySession()
-            if (runtimePort.activeSessionGeneration != before.profileSessionGeneration ||
+            if (runtimePort.wiper.wipeState.value != start || runtimePort.activeSessionGeneration != before.profileSessionGeneration ||
                 installed == null || installed.generation != before.cloud.generation + 1L || installed.cloudUserId != saved.cloudUserId ||
                 installed.ssoSubject != saved.ssoSubject
             ) throw CloudLoginSupersededException()
             saved
         }
+    }
 
     suspend fun unlinkXpeachCloudAccountAndRevokeCloudPlans(confirmation: CloudUnlinkConfirmation): CloudUnlinkResult =
         withContext(Dispatchers.IO) {

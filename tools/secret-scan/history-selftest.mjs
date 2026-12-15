@@ -12,6 +12,7 @@ const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "cis-history-selftest-"
 const repo = path.join(fixtureDir, "repo");
 const rules = "tools/secret-scan/scan.mjs";
 const allowlist = "tools/secret-scan/allowlist.txt";
+const LOGIN_CONTEXT_BLOB = "d51ae4870bb08f41cff73b33c9fd4da679684fcc";
 const LEGACY_RULES_BLOB = "343ea3bb04800de452063d713016d91b6bf55198";
 const key = randomBytes(32).toString("hex");
 const values = ["root", "side", "merge", "exact", "message", "binary", "link", "old-rules", "topology", "scope-first", "scope-second"]
@@ -34,6 +35,29 @@ function blobSha1(bytes) {
   return createHash("sha1").update("blob " + bytes.length + "\0").update(bytes).digest("hex");
 }
 
+// 不依赖本机有完整父链。合成旧规则只作冻结夹具，使用前严格核对对象摘要。
+function loginContextRules() {
+  const current = fs.readFileSync(new URL("./scan.mjs", import.meta.url), "utf8");
+  const previous = current
+    .replace("hasLoginContext(line, login, file)", "hasLoginContext(line, login)")
+    .replace("hasLoginContext(line, needle.value, context.file)", "hasLoginContext(line, needle.value)")
+    .replace(/^  if \(!needle \|\| \(needle\.length < 4 .*$/m, "  if (needle.length < 4) return;")
+    .replace(/^    if \(!isBusinessLoginOccurrence\(.*\n/m, "")
+    .replace("pos = line.indexOf(login, pos + 1);", "pos = line.indexOf(login, pos + login.length);")
+    .replace(/^\/\/ 自动登录名默认逐字拦截[\s\S]*?^function scanIpLine\(/m, "function scanIpLine(");
+  assert.equal(blobSha1(Buffer.from(previous)), LOGIN_CONTEXT_BLOB, "无法构造旧登录名规则");
+  return previous;
+}
+
+function beforeLoginContext() {
+  const previous = loginContextRules()
+    .replace(/^  add\(process.env.CIS_SCAN_LOCAL_LOGIN, "local-login"\);\n/m, "")
+    .replace(/^\/\/ 自动发现的本机登录名[\s\S]*?^function scanIpLine\(/m, "function scanIpLine(")
+    .replace('needle.rule === "local-login" ? hasLoginContext(line, needle.value) : ', "");
+  assert.equal(blobSha1(Buffer.from(previous)), "dd4cad72c0175a5757fa1685e3a661135658a13f");
+  return previous;
+}
+
 function loadLegacyRulesBlob() {
   const selfRepo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   try {
@@ -44,8 +68,7 @@ function loadLegacyRulesBlob() {
   } catch {
     // 浅克隆或非 Git 环境下由当前 scan.mjs 去除 server-physical-path 增量还原。
   }
-  const current = fs.readFileSync(new URL("./scan.mjs", import.meta.url), "utf8");
-  const stripped = current
+  const stripped = beforeLoginContext()
     .replace(/^const SERVER_PHYSICAL_PATH_RE = .*\n/m, "")
     .replace(/^function isAllowedLocalToolPath\([\s\S]*?^function addRuntimeNeedle\(/m, "function addRuntimeNeedle(")
     .replace(/^  scanServerPaths\(context\);\n/m, "");
@@ -77,14 +100,14 @@ function commit(message) {
   return git(repo, "rev-parse", "HEAD");
 }
 
-function scan(directory, sha, code, error, evidence) {
+function scan(directory, sha, code, error, evidence, login = "") {
   const script = fileURLToPath(new URL("./history.mjs", import.meta.url));
   const args = [script, "--repo", directory, "--sha", sha];
   if (evidence) args.push("--evidence", evidence);
   const result = spawnSync(process.execPath, args, {
     env: {
       ...process.env, CIS_SECRET_SCAN_HISTORY_KEY: key, CIS_SECRET_SCAN_EXTRA_LITERALS: extraValue,
-      CIS_CAMPUS_ROOT: "", CIS_DEVBOX: ""
+      CIS_CAMPUS_ROOT: "", CIS_DEVBOX: "", CIS_SCAN_LOCAL_LOGIN: login
     }, encoding: "utf8"
   });
   assert.equal(result.status, code, "历史扫描退出码不符");
@@ -282,6 +305,17 @@ try {
   assert.equal(hits(currentRulesReport, "server-physical-path", serverPathValue), 1, "当前规则版本应捕获 server-physical-path");
   assert.equal(hits(currentRulesReport, "sensitive-assignment", exactValue, "已登记合成夹具"), 1);
 
+  const login = "orchard";
+  write("launch.conf", "RUN_AS=" + login + "\n");
+  write(rules, loginContextRules());
+  const loginReport = scan(repo, commit("核验旧登录名规则的冻结快照"), 1, null, null, login);
+  assert.equal(loginReport.rules.source, LOGIN_CONTEXT_BLOB);
+  assert.equal(hits(loginReport, "server-physical-path", serverPathValue), 1);
+  assert.equal(hits(loginReport, "local-login", login, "运行时字面值匹配"), 1, "冻结规则不得回退登录名检查");
+
+  write(rules, beforeLoginContext());
+  const previousReport = scan(repo, commit("核验已有物理路径规则的上一版"), 1);
+  assert.equal(hits(previousReport, "server-physical-path", serverPathValue), 1);
   write(rules, loadLegacyRulesBlob());
   const legacyRulesClean = commit("切换为引入 server-physical-path 之前的冻结规则版本");
   const legacyCleanReport = scan(repo, legacyRulesClean, 0);
@@ -301,7 +335,7 @@ try {
   const unknownRulesCommit = commit("写入未知冻结规则版本");
   scan(repo, unknownRulesCommit, 2, /冻结规则版本不匹配/);
 
-  console.log("R0_6_HISTORY_SELFTEST_PASS cases=18 commits=5 pathObjects=15");
+  console.log("R0_6_HISTORY_SELFTEST_PASS cases=20 commits=5 pathObjects=15");
 } catch (error) {
   const detail = error.code === "ERR_ASSERTION" ? error.message : "合成夹具执行失败";
   console.error("R0_6_HISTORY_SELFTEST_FAIL " + detail);

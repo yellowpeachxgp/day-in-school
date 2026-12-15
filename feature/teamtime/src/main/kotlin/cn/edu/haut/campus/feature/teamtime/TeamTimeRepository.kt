@@ -215,7 +215,7 @@ class CommunityTeamTimeRepository(
                         confirmedEvent = event,
                         timelineEventId = write.getOrNull(),
                         timelineWriteError = write.exceptionOrNull()?.message ?: if (personalEventStore == null) {
-                            "本机 Timeline 写入端口不可用"
+                            "本机日程服务暂时不可用。"
                         } else {
                             null
                         },
@@ -250,7 +250,7 @@ class CommunityTeamTimeRepository(
         poll: TeamTimePoll,
         event: ConfirmedGroupEvent,
     ): Result<TimelineEventId> = runCatchingExceptCancellation {
-        val store = personalEventStore ?: error("本机 Timeline 写入端口不可用")
+        val store = personalEventStore ?: error("本机日程服务暂时不可用。")
         val stableId = TimelineEventId(PersonalEventDraft.PERSONAL_TIMELINE_SOURCE + ":group-meeting-" + event.eventId)
         val groupRef = EntityRef(EntityType.GROUP, event.groupId, scope)
         val eventRef = EntityRef(EntityType.GROUP_EVENT, event.eventId, scope)
