@@ -93,7 +93,7 @@ object DeclarativeCommandGate {
             return DeclarativeCommandDecision.Blocked(TARGET_INVALID, "open_host_route route 格式非法")
         }
         if (route !in allowedHostRoutes) {
-            return DeclarativeCommandDecision.Blocked(ROUTE_DENIED, "open_host_route 不在宿主白名单：" + route)
+            return DeclarativeCommandDecision.Blocked(ROUTE_DENIED, ExtensionSlotPolicies.message("route_denied"))
         }
         return DeclarativeCommandDecision.Allowed(
             ResolvedDeclarativeCommand(pluginId, declaration, "open_host_route", route)
@@ -111,7 +111,7 @@ object DeclarativeCommandGate {
         }
         if (!ExtensionSlotPolicies.isDisplayPath(artifactPath)) {
             return DeclarativeCommandDecision.Blocked(
-                TARGET_INVALID, "此扩展只提供了程序文件，请更新为包含校园服务说明的数据包"
+                TARGET_INVALID, ExtensionSlotPolicies.message("program_file")
             )
         }
         return DeclarativeCommandDecision.Allowed(

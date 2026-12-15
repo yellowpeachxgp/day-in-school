@@ -27,13 +27,13 @@ export function simulateAndroidAction({
   signedArtifactPaths = [], cardIndex = 0, card
 }) {
   const slot = matrix.slots.find(row => row.id === slotId);
-  if (!slot) return denied("PLUGIN_SLOT_UNKNOWN", "此处不支持扩展卡片");
-  const unavailable = () => denied("PLUGIN_SLOT_UNAVAILABLE", "当前卡片没有可用的操作按钮");
+  if (!slot) return denied("PLUGIN_SLOT_UNKNOWN", matrix.messages.unknown_slot);
+  const unavailable = () => denied("PLUGIN_SLOT_UNAVAILABLE", matrix.messages.unavailable);
   if (!["ENABLED", "PENDING_PERMISSION_REVIEW"].includes(status) ||
       !Number.isInteger(cardIndex) || cardIndex < 0 || cardIndex >= slot.max_items) return unavailable();
   const declared = manifest.ui_slots.filter(row => row.slot_id === slotId && row.card_id === cardId);
   if (declared.length !== 1) return unavailable();
-  if (!grantedPermissions.includes("ui.slot.render")) return permission();
+  if (!grantedPermissions.includes("ui.slot.render")) return denied("PLUGIN_PERMISSION_DENIED", matrix.messages.missing_render);
   if (card == null) {
     // 仅在没有显式卡片时使用清单回退。无效卡片应由上层解码器报告错误。
     if (declared[0].action_command !== commandName) return unavailable();
@@ -57,17 +57,21 @@ export function simulateAndroidAction({
     const route = command.route;
     if (!route || route.length > 120 || /[ \\\p{Cc}]/u.test(route)) return invalid("站内路由格式非法");
     if (!slot.routes.includes(route) || !boundRoutes.includes(route)) {
-      return denied("PLUGIN_ROUTE_DENIED", "当前页面没有提供这个入口");
+      return denied("PLUGIN_ROUTE_DENIED", matrix.messages.route_denied);
     }
     return { allowed: true, type: command.type, route };
   }
   if (command.type === "show_data") {
     const path = command.artifact_path;
     if (!path || path.length > 240 || path.includes("\\") || path.includes("..") ||
-        path.split("/").some(segment => !segment.trim() || segment === "." || segment.length > 80) ||
-        (path.includes(".") && matrix.non_display_extensions.includes(path.slice(path.lastIndexOf(".") + 1).toLowerCase())) ||
-        !manifest.entry_artifacts?.some(entry => entry.path === path) || !signedArtifactPaths.includes(path)) {
-      return invalid("请更新为包含已签名校园服务说明的数据包");
+        path.split("/").some(segment => !segment.trim() || segment === "." || segment.length > 80)) {
+      return invalid("show_data artifact_path 不安全");
+    }
+    if (path.includes(".") && matrix.non_display_extensions.includes(path.slice(path.lastIndexOf(".") + 1).toLowerCase())) {
+      return invalid(matrix.messages.program_file);
+    }
+    if (!manifest.entry_artifacts?.some(entry => entry.path === path) || !signedArtifactPaths.includes(path)) {
+      return invalid(matrix.messages.missing_data);
     }
     return { allowed: true, type: command.type, artifact_path: path };
   }
