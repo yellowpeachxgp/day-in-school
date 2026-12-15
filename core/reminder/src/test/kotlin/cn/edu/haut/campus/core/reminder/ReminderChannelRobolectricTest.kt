@@ -1,6 +1,6 @@
 package cn.edu.haut.campus.core.reminder
 
-import android.app.AlarmManager
+import org.robolectric.shadows.ShadowAlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -165,8 +165,7 @@ class ReminderChannelRobolectricTest {
         events: List<ReminderEvent> = listOf(course, exam)
     ): Fixture {
         shadowOf(manager).setNotificationsEnabled(true)
-        val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        shadowOf(alarms).setCanScheduleExactAlarms(false)
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
         val session = AccountSessionCoordinator.getInstance(context).initialize()
         val repository = session.repository
         repository.campusServicesRepository.updateReminderGlobalConfig {
