@@ -90,4 +90,7 @@ internal data class MapUiState(
     val mapZoom: Float,
     val defaultCenterLatGcj: Double,
     val defaultCenterLonGcj: Double
-)
+) {
+    val hasCampusMap get() = mapProviderAvailable || customZones.isNotEmpty()
+    val canShowCanvas get() = hasCampusMap || (isDrawingZoneMode && userLocation != null)
+}

@@ -141,15 +141,17 @@ internal fun MapOverviewDirectorySection(
             }
         }
 
-        // 一日回放入口卡
-        MapFeatureBannerCard(
-            title = stringResource(R.string.cis_map_entry_day_replay_title),
-            subtitle = stringResource(R.string.cis_map_entry_day_replay_sub),
-            badge = stringResource(R.string.cis_map_entry_day_replay_badge),
-            stackContent = stackSingleColumn,
-            onClick = { onAction(MapUiAction.OpenDayReplay) }
-        )
+        if (state.mapProviderAvailable) {
+            // 一日回放入口卡
+            MapFeatureBannerCard(
+                title = stringResource(R.string.cis_map_entry_day_replay_title),
+                subtitle = stringResource(R.string.cis_map_entry_day_replay_sub),
+                badge = stringResource(R.string.cis_map_entry_day_replay_badge),
+                stackContent = stackSingleColumn,
+                onClick = { onAction(MapUiAction.OpenDayReplay) }
+            )
 
+        }
         // 校医院药品价格公示入口卡
         if (state.activeSchool.id == SchoolDirectory.HAUT_SCHOOL_ID) {
             MapFeatureBannerCard(
@@ -164,6 +166,8 @@ internal fun MapOverviewDirectorySection(
                 onClick = { onAction(MapUiAction.SetHospitalPharmacyDialogVisible(true)) }
             )
         }
+
+        if (!state.hasCampusMap) return@Column
 
         // 校园地点与建筑目录
         XPeachCard(modifier = Modifier.fillMaxWidth()) {
@@ -228,7 +232,7 @@ internal fun MapOverviewDirectorySection(
             } else {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     state.filteredBuildings.forEachIndexed { idx, b ->
-                        val gisInfo = HautOfficialGisClient.resolveFeatureIdForBuilding(b, state.gisDataset)
+                        val gisInfo = if (state.isLianhuajieActive) HautOfficialGisClient.resolveFeatureIdForBuilding(b, state.gisDataset) else null
                         val hasIndoor = gisInfo != null && gisInfo.second >= 1
                         val accentColor = b.category.markerAccentColor(isDark)
                         if (idx > 0) {

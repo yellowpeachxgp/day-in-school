@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -42,7 +43,7 @@ fun CampusMapScreen(
     onNavigateToHospitalPharmacy: () -> Unit = {},
     activeSchool: SchoolProfile = remember { SchoolDirectory.hautProfile() },
     resetTrigger: Int = 0
-) {
+) = key(repository, activeSchool.id, activeSchool.primaryCampus?.id, initialClassroomQuery) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val assembly = rememberMapScreenAssembly(

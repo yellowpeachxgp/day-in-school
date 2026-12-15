@@ -93,8 +93,9 @@ internal fun MapOverviewHubScreen(
     ) {
         XPeachTopBar(
             title = stringResource(R.string.cis_map_overview_title),
-            subtitle = "${activeSchool.displayName} · ${detectedCampus.campusName}",
-            badgeText = if (isLargeFont) null else detectedCampus.source.label,
+            subtitle = if (state.hasCampusMap) "${activeSchool.displayName} · ${detectedCampus.campusName}"
+                else activeSchool.displayName,
+            badgeText = if (isLargeFont || !state.hasCampusMap) null else detectedCampus.source.label,
             actions = {
                 if (isLianhuajieActive && !isLargeFont) {
                     XPeachFilterPill(
@@ -103,11 +104,13 @@ internal fun MapOverviewHubScreen(
                         onClick = { onAction(MapUiAction.SetOfficialWebGisDialogVisible(true)) }
                     )
                 }
-                XPeachIconButton(
-                    icon = Icons.Default.ZoomOutMap,
-                    contentDescription = stringResource(R.string.cis_map_action_expand_fullscreen),
-                    onClick = { onAction(MapUiAction.SetFullScreenMap(true)) }
-                )
+                if (state.hasCampusMap) {
+                    XPeachIconButton(
+                        icon = Icons.Default.ZoomOutMap,
+                        contentDescription = stringResource(R.string.cis_map_action_expand_fullscreen),
+                        onClick = { onAction(MapUiAction.SetFullScreenMap(true)) }
+                    )
+                }
             }
         )
 
@@ -180,7 +183,7 @@ internal fun MapOverviewHubScreen(
                     // 0. 统一教室/实验室/楼宇搜索与校区切换卡片
                     MapOverviewSearchAndCampusCard(state = state, onAction = onAction)
 
-                    if (!state.mapProviderAvailable && state.customZones.isEmpty()) {
+                    if (!state.hasCampusMap) {
                         CampusStateView(
                             state = CampusViewState.Unsupported(
                                 title = stringResource(R.string.cis_map_unsupported_title),
@@ -195,13 +198,15 @@ internal fun MapOverviewHubScreen(
                         )
                     }
 
-                    // 1. 交互式校园室外地图预览卡片
-                    MapOverviewPreviewMapCard(
-                        state = state,
-                        onAction = onAction,
-                        onTouchActiveChange = { isPreviewMapTouching = it }
-                    )
+                    if (state.hasCampusMap) {
+                        // 1. 交互式校园室外地图预览卡片
+                        MapOverviewPreviewMapCard(
+                            state = state,
+                            onAction = onAction,
+                            onTouchActiveChange = { isPreviewMapTouching = it }
+                        )
 
+                    }
                     // 2 & 3. Bento 矩阵、快捷入口与校园地点目录
                     MapOverviewDirectorySection(state = state, onAction = onAction)
                 }
@@ -227,135 +232,136 @@ private fun MapOverviewSearchAndCampusCard(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(SpacingTokens.CardInnerHorizontal)
     ) {
-        OutlinedTextField(
-            value = state.searchQuery,
-            onValueChange = { onAction(MapUiAction.UpdateSearchQuery(it)) },
-            placeholder = {
-                Text(
-                    text = stringResource(R.string.cis_map_search_placeholder_overview),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = null,
-                    modifier = Modifier.size(SizeTokens.IconMd)
-                )
-            },
-            trailingIcon = {
-                if (state.searchQuery.isNotBlank()) {
-                    IconButton(
-                        onClick = {
-                            onAction(MapUiAction.UpdateSearchQuery(""))
-                            onAction(MapUiAction.SelectIndoorRoom(null))
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.cis_map_action_clear),
-                            modifier = Modifier.size(SizeTokens.IconSm)
-                        )
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(RadiusTokens.LiquidWell),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        if (state.searchQuery.isNotBlank() && state.officialSearchResults.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(SpacingTokens.Md))
-            val displayedSearchResults = state.officialSearchResults.take(6)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = SizeTokens.Size96 * 2 + SpacingTokens.Lg)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                displayedSearchResults.forEachIndexed { idx, item ->
-                    if (idx > 0) {
-                        XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = TouchTargetTokens.MinInteractive)
-                            .clip(RoundedCornerShape(RadiusTokens.Md))
-                            .clickable(role = Role.Button) {
-                                onAction(MapUiAction.SelectGisSearchResult(item, item.isIndoorRoom))
-                                if (!item.isIndoorRoom) {
-                                    onAction(MapUiAction.SetFullScreenMap(true))
-                                }
+        if (state.hasCampusMap) {
+            OutlinedTextField(
+                value = state.searchQuery,
+                onValueChange = { onAction(MapUiAction.UpdateSearchQuery(it)) },
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.cis_map_search_placeholder_overview),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(SizeTokens.IconMd)
+                    )
+                },
+                trailingIcon = {
+                    if (state.searchQuery.isNotBlank()) {
+                        IconButton(
+                            onClick = {
+                                onAction(MapUiAction.UpdateSearchQuery(""))
+                                onAction(MapUiAction.SelectIndoorRoom(null))
                             }
-                            .padding(vertical = SpacingTokens.Sm),
-                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
-                    ) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.cis_map_action_clear),
+                                modifier = Modifier.size(SizeTokens.IconSm)
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(RadiusTokens.LiquidWell),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (state.searchQuery.isNotBlank() && state.officialSearchResults.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(SpacingTokens.Md))
+                val displayedSearchResults = state.officialSearchResults.take(6)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = SizeTokens.Size96 * 2 + SpacingTokens.Lg)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    displayedSearchResults.forEachIndexed { idx, item ->
+                        if (idx > 0) {
+                            XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = TouchTargetTokens.MinInteractive)
+                                .clip(RoundedCornerShape(RadiusTokens.Md))
+                                .clickable(role = Role.Button) {
+                                    onAction(MapUiAction.SelectGisSearchResult(item, item.isIndoorRoom))
+                                    if (!item.isIndoorRoom) {
+                                        onAction(MapUiAction.SetFullScreenMap(true))
+                                    }
+                                }
+                                .padding(vertical = SpacingTokens.Sm),
                             verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                         ) {
                             FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
-                                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
-                            ) {
-                                Text(
-                                    text = item.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                item.floorLabel?.let { floorLabel ->
-                                    XPeachStatusDotText(
-                                        text = floorLabel,
-                                        dotColor = XPeachTheme.readablePrimary
-                                    )
-                                }
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                             ) {
-                                if (item.isIndoorRoom) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
+                                ) {
+                                    Text(
+                                        text = item.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    item.floorLabel?.let { floorLabel ->
+                                        XPeachStatusDotText(
+                                            text = floorLabel,
+                                            dotColor = XPeachTheme.readablePrimary
+                                        )
+                                    }
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                                ) {
+                                    if (item.isIndoorRoom) {
+                                        XPeachFilterPill(
+                                            label = stringResource(R.string.cis_map_action_indoor_plan),
+                                            selected = true,
+                                            compact = true,
+                                            onClick = { onAction(MapUiAction.SelectGisSearchResult(item, true)) }
+                                        )
+                                    }
                                     XPeachFilterPill(
-                                        label = stringResource(R.string.cis_map_action_indoor_plan),
-                                        selected = true,
+                                        label = stringResource(
+                                            if (item.isIndoorRoom) R.string.cis_map_action_outdoor_route
+                                            else R.string.cis_map_action_view_location
+                                        ),
+                                        selected = !item.isIndoorRoom,
                                         compact = true,
-                                        onClick = { onAction(MapUiAction.SelectGisSearchResult(item, true)) }
+                                        onClick = {
+                                            onAction(MapUiAction.SelectGisSearchResult(item, false))
+                                            onAction(MapUiAction.SetFullScreenMap(true))
+                                        }
                                     )
                                 }
-                                XPeachFilterPill(
-                                    label = stringResource(
-                                        if (item.isIndoorRoom) R.string.cis_map_action_outdoor_route
-                                        else R.string.cis_map_action_view_location
-                                    ),
-                                    selected = !item.isIndoorRoom,
-                                    compact = true,
-                                    onClick = {
-                                        onAction(MapUiAction.SelectGisSearchResult(item, false))
-                                        onAction(MapUiAction.SetFullScreenMap(true))
-                                    }
-                                )
                             }
+                            Text(
+                                text = item.subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Text(
-                            text = item.subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(SpacingTokens.Regular))
         }
-
-        Spacer(modifier = Modifier.height(SpacingTokens.Regular))
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -363,21 +369,25 @@ private fun MapOverviewSearchAndCampusCard(
             horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            XPeachFilterPill(
-                label = stringResource(R.string.cis_map_action_auto_detect),
-                selected = state.selectedCampusPreferenceId == "auto",
-                onClick = { onAction(MapUiAction.SelectCampus("auto")) }
-            )
-            XPeachFilterPill(
-                label = stringResource(R.string.cis_map_campus_lianhuajie_full),
-                selected = state.selectedCampusPreferenceId == SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID.value,
-                onClick = { onAction(MapUiAction.SelectCampus(SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID.value)) }
-            )
-            XPeachFilterPill(
-                label = stringResource(R.string.cis_map_campus_songshanlu_full),
-                selected = state.selectedCampusPreferenceId == SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID.value,
-                onClick = { onAction(MapUiAction.SelectCampus(SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID.value)) }
-            )
+            if (state.hasCampusMap) {
+                XPeachFilterPill(
+                    label = stringResource(R.string.cis_map_action_auto_detect),
+                    selected = state.selectedCampusPreferenceId == "auto",
+                    onClick = { onAction(MapUiAction.SelectCampus("auto")) }
+                )
+            }
+            if (state.mapProviderAvailable) {
+                XPeachFilterPill(
+                    label = stringResource(R.string.cis_map_campus_lianhuajie_full),
+                    selected = state.selectedCampusPreferenceId == SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID.value,
+                    onClick = { onAction(MapUiAction.SelectCampus(SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID.value)) }
+                )
+                XPeachFilterPill(
+                    label = stringResource(R.string.cis_map_campus_songshanlu_full),
+                    selected = state.selectedCampusPreferenceId == SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID.value,
+                    onClick = { onAction(MapUiAction.SelectCampus(SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID.value)) }
+                )
+            }
             for (zone in state.customZones) {
                 XPeachFilterPill(
                     label = zone.campusName,
@@ -388,12 +398,7 @@ private fun MapOverviewSearchAndCampusCard(
             XPeachFilterPill(
                 label = stringResource(R.string.cis_map_action_add_custom_zone),
                 selected = state.isDrawingZoneMode,
-                onClick = {
-                    onAction(MapUiAction.SetDrawingZoneMode(true))
-                    onAction(MapUiAction.UpdateDrawingZoneVertices(emptyList()))
-                    onAction(MapUiAction.UpdateDrawingZoneBuildings(emptyList()))
-                    onAction(MapUiAction.SetFullScreenMap(true))
-                }
+                onClick = { onAction(MapUiAction.StartCustomZoneDrawing) }
             )
             XPeachFilterPill(
                 label = stringResource(R.string.cis_map_action_import_share),

@@ -108,7 +108,7 @@
     <string name="cis_map_web_gis_subtitle">gis.haut.edu.cn</string>
 
     <string name="cis_map_unsupported_title">暂未收录该校地图数据</string>
-    <string name="cis_map_unsupported_desc">暂未收录该校地图，可通过「+ 自定义校区」添加，或切换到已收录学校。</string>
+    <string name="cis_map_unsupported_desc">可以导入本校的校区配置，或在校内开启定位后点「+ 自定义校区」绘制。</string>
     <string name="cis_map_needs_permission_title">未开启定位权限</string>
     <string name="cis_map_needs_permission_desc">开启定位后可在室外地图显示当前位置与朝向；未授权时仍可手动选择起点导航。</string>
     <string name="cis_map_needs_permission_summary">不上传历史轨迹；莲花街在线算路未设手动起点时，会向校方 GIS 发送当前起止坐标，离线仅本机估算。</string>

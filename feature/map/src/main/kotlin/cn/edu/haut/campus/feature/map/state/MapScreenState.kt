@@ -15,10 +15,7 @@ import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.decodeOnlineDevicesJson
 import cn.edu.haut.campus.core.domain.ClassroomBuildingResolver
-import cn.edu.haut.campus.core.domain.SchoolDirectory
-import cn.edu.haut.campus.core.location.CampusGeofenceRecognizer
 import cn.edu.haut.campus.core.location.CampusMapNavigator
-import cn.edu.haut.campus.core.location.CampusMapProviderRegistry
 import cn.edu.haut.campus.core.location.CampusMapViewportMath
 import cn.edu.haut.campus.core.location.GisBuildingFootprint
 import cn.edu.haut.campus.core.location.GisCampusVectorDataset
@@ -64,13 +61,6 @@ internal fun rememberMapScreenAssembly(
         pendingEffect = factory(nextEffectId)
     }
 
-    val mapProvider = remember(activeSchool.id, activeSchool.primaryCampus?.id) {
-        CampusMapProviderRegistry.Default.resolve(
-            activeSchool.id,
-            activeSchool.primaryCampus?.id ?: SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID
-        )
-    }
-
     val preferences by repository.campusServicesRepository.preferencesFlow.collectAsState(initial = AppPreferencesState())
     val rules by repository.timetableRepository.rulesFlow.collectAsState(initial = emptyList())
     val exams by repository.examRepository.examSchedulesFlow.collectAsState(initial = emptyList())
@@ -80,9 +70,10 @@ internal fun rememberMapScreenAssembly(
     val utilityMeters by repository.campusServicesRepository.utilityMetersFlow.collectAsState(initial = emptyList())
     val utilityReadings by repository.campusServicesRepository.utilityReadingsFlow.collectAsState(initial = emptyList())
 
-    val customZones = remember(preferences.customCampusZonesJson) {
-        CustomCampusZoneCodec.decodeList(preferences.customCampusZonesJson)
+    val campusScope = remember(activeSchool, preferences.customCampusZonesJson) {
+        MapCampusScope(activeSchool, CustomCampusZoneCodec.decodeList(preferences.customCampusZonesJson))
     }
+    val customZones = campusScope.zones
 
     val initialPlaceTarget = remember(initialClassroomQuery, activeSchool.id) {
         MapPlaceTargetResolver.resolve(initialClassroomQuery, activeSchool.id)
@@ -160,19 +151,15 @@ internal fun rememberMapScreenAssembly(
             }
         }
     }
-    val detectedCampus = remember(placeTarget, userLocation, customZones, classroomHints, preferences.selectedCampusId) {
-        placeTarget?.detectCampus() ?: CampusGeofenceRecognizer.detectActiveCampus(
-            userLocation = userLocation,
-            customZones = customZones,
-            classroomHints = classroomHints,
-            manualCampusId = preferences.selectedCampusId
-        )
+    val detectedCampus = remember(campusScope, placeTarget, userLocation, classroomHints, preferences.selectedCampusId) {
+        campusScope.detect(placeTarget, userLocation, classroomHints, preferences.selectedCampusId)
     }
-
-    val isLianhuajieActive = remember(detectedCampus.campusId) {
-        detectedCampus.customZone == null &&
-            !detectedCampus.campusId.contains("songshan", ignoreCase = true)
-    }
+    val isLianhuajieActive = campusScope.isLianhuajie(detectedCampus)
+    val inActiveCampus = userLocation?.let { fix ->
+        detectedCampus.customZone?.containsWgs84Point(fix.latitude, fix.longitude)
+            ?: (campusScope.hasBuiltInMap &&
+                if (isLianhuajieActive) fix.isInsideLianhuajieCampus else fix.isInsideSongshanluCampus)
+    } == true
 
     // 自动加载官方 GIS 莲花街校区室外矢量 GeoJSON 与 55 处校园服务点位
     LaunchedEffect(isLianhuajieActive) {
@@ -181,42 +168,17 @@ internal fun rememberMapScreenAssembly(
         }
     }
 
-    val activeCampusPolygon = remember(detectedCampus) {
-        val cz = detectedCampus.customZone
-        when {
-            cz != null -> cz.polygonVertices
-            detectedCampus.campusId == SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID.value ||
-                detectedCampus.campusId == "songshanlu" -> ClassroomBuildingResolver.HAUT_SONGSHANLU_POLYGON
-            else -> ClassroomBuildingResolver.HAUT_LIANHUAJIE_POLYGON
-        }
+    val activeCampusPolygon = campusScope.polygon(detectedCampus)
+    val campusBuildings = remember(campusScope, buildings, detectedCampus) {
+        campusScope.buildings(detectedCampus, buildings)
     }
 
-    val campusBuildings = remember(buildings, detectedCampus) {
-        val cz = detectedCampus.customZone
-        when {
-            cz != null -> {
-                cz.buildings.ifEmpty {
-                    buildings.filter { it.campusId == detectedCampus.campusId }
-                }
-            }
-            detectedCampus.campusId == SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID.value ||
-                detectedCampus.campusId == "songshanlu" -> {
-                buildings.filter { it.campusId.contains("songshan", ignoreCase = true) }
-            }
-            else -> {
-                buildings.filter {
-                    it.campusId.isBlank() || it.campusId.contains("lianhuajie", ignoreCase = true)
-                }
-            }
-        }
-    }
-
-    val resolution = remember(searchQuery, buildings, aliases, detectedCampus.campusId) {
-        if (searchQuery.isBlank()) null
+    val resolution = remember(searchQuery, campusBuildings, aliases, detectedCampus.campusId) {
+        if (searchQuery.isBlank() || campusBuildings.isEmpty()) null
         else ClassroomBuildingResolver.resolve(
             rawRoom = searchQuery,
-            buildings = buildings,
-            aliases = aliases,
+            buildings = campusBuildings,
+            aliases = if (detectedCampus.customZone == null) aliases else emptyList(),
             campusContext = detectedCampus.campusId
         )
     }
@@ -225,9 +187,9 @@ internal fun rememberMapScreenAssembly(
     val defaultCenterGcj = remember(detectedCampus.centerLatitude, detectedCampus.centerLongitude) {
         CampusMapNavigator.wgs84ToGcj02(detectedCampus.centerLatitude, detectedCampus.centerLongitude)
     }
-    var mapCenterLatGcj by remember { mutableStateOf(defaultCenterGcj.first) }
-    var mapCenterLonGcj by remember { mutableStateOf(defaultCenterGcj.second) }
-    var mapZoom by remember { mutableFloatStateOf(16.3f) }
+    var mapCenterLatGcj by remember(detectedCampus.campusId) { mutableStateOf(defaultCenterGcj.first) }
+    var mapCenterLonGcj by remember(detectedCampus.campusId) { mutableStateOf(defaultCenterGcj.second) }
+    var mapZoom by remember(detectedCampus.campusId) { mutableFloatStateOf(16.3f) }
 
     // 切换校区（莲花街 / 嵩山路 / 自定义电子区划）时自动平移地图视口至目标校区中心
     LaunchedEffect(detectedCampus.campusId, placeTarget == null) {
@@ -263,12 +225,18 @@ internal fun rememberMapScreenAssembly(
         mapZoom = if (building == null) 16.3f else 17.4f
     }
 
+    LaunchedEffect(campusScope.available, isDrawingZoneMode, userLocation != null) {
+        if (!campusScope.available && isDrawingZoneMode && userLocation != null) {
+            mapCenterLatGcj = defaultCenterGcj.first
+            mapCenterLonGcj = defaultCenterGcj.second
+        }
+    }
+
     // 当处于定位跟随模式时，用户坐标变化即实时同步更新地图视口中心
     LaunchedEffect(userLocation?.latitude, userLocation?.longitude, isFollowingUser) {
         val loc = userLocation
         if (isFollowingUser && loc != null &&
-            (loc.isInsideLianhuajieCampus || loc.isInsideSongshanluCampus ||
-                detectedCampus.customZone?.containsWgs84Point(loc.latitude, loc.longitude) == true)
+            inActiveCampus
         ) {
             val (glat, glon) = CampusMapNavigator.wgs84ToGcj02(loc.latitude, loc.longitude)
             mapCenterLatGcj = glat
@@ -286,7 +254,7 @@ internal fun rememberMapScreenAssembly(
             selectedIndoorRoom = null
             isFollowingUser = true
             locationRefreshEpoch++
-            if (userLocation?.isInsideLianhuajieCampus == true || userLocation?.isInsideSongshanluCampus == true) {
+            if (inActiveCampus) {
                 val (glat, glon) = CampusMapNavigator.wgs84ToGcj02(
                     userLocation!!.latitude,
                     userLocation!!.longitude
@@ -303,7 +271,7 @@ internal fun rememberMapScreenAssembly(
     }
 
     // 当用户输入搜索词时，防抖调用学校官方 GIS 全文检索接口 (/cmgis-server/map/search/v1/keyword)
-    LaunchedEffect(searchQuery, gisDataset, campusBuildings) {
+    LaunchedEffect(searchQuery, gisDataset, campusBuildings, isLianhuajieActive) {
         val q = searchQuery.trim()
         if (q.isBlank() || !isLianhuajieActive) {
             officialSearchResults = emptyList()
@@ -371,7 +339,7 @@ internal fun rememberMapScreenAssembly(
     val targetBuilding = selectedBuilding ?: filteredBuildings.firstOrNull().takeIf { placeTarget == null }
 
     // 当前选中楼宇对应的官方 GIS 建筑轮廓与楼层信息
-    val activeBuildingFootprint: GisBuildingFootprint? = remember(targetBuilding, gisDataset) {
+    val activeBuildingFootprint: GisBuildingFootprint? = remember(targetBuilding, gisDataset, isLianhuajieActive) {
         if (targetBuilding == null || !isLianhuajieActive) null
         else {
             val resolved = HautOfficialGisClient.resolveFeatureIdForBuilding(targetBuilding, gisDataset)
@@ -533,7 +501,7 @@ internal fun rememberMapScreenAssembly(
         }
     }
 
-        val zoneAdaptationExportJson = remember(detectedCampus, customZones, drawingZoneVertices, drawingZoneName, drawingZoneBuildings) {
+        val zoneAdaptationExportJson = remember(detectedCampus, campusBuildings, customZones, drawingZoneVertices, drawingZoneName, drawingZoneBuildings) {
             when {
                 drawingZoneVertices.size >= 3 -> {
                     val avgLat = drawingZoneVertices.map { it.latitude }.average()
@@ -557,6 +525,7 @@ internal fun rememberMapScreenAssembly(
                 customZones.isNotEmpty() -> {
                     CustomCampusZoneCodec.encodeList(customZones, pretty = true)
                 }
+                !campusScope.hasBuiltInMap -> ""
                 else -> {
                     val isSongshan = detectedCampus.campusId.contains("songshan", ignoreCase = true)
                     CustomCampusZoneCodec.encodeZone(
@@ -599,7 +568,7 @@ internal fun rememberMapScreenAssembly(
     val onAction: (MapUiAction) -> Unit = { action ->
         when (action) {
             is MapUiAction.SetFullScreenMap -> isFullScreenMap = action.enabled
-            MapUiAction.OpenDayReplay -> dayReplayActive = true
+            MapUiAction.OpenDayReplay -> dayReplayActive = campusScope.hasBuiltInMap
             MapUiAction.CloseDayReplay -> dayReplayActive = false
             is MapUiAction.SetOfficialWebGisDialogVisible -> showOfficialWebGisDialog = action.visible
             is MapUiAction.SetHospitalPharmacyDialogVisible -> showMapHospitalPharmacyDialog = action.visible
@@ -654,6 +623,10 @@ internal fun rememberMapScreenAssembly(
                 gisStyleMode = action.mode
             }
             MapUiAction.StartCustomZoneDrawing -> {
+                if (!campusScope.available && userLocation == null) {
+                    if (!hasLocationPermission) emitEffect { id -> MapUiEffect.RequestLocationPermission(id) }
+                    else locationRefreshEpoch++
+                }
                 isDrawingZoneMode = true
                 drawingZoneVertices = emptyList()
                 drawingZoneBuildings = emptyList()
@@ -719,7 +692,7 @@ internal fun rememberMapScreenAssembly(
                 val merged = (listOf(newZone) + customZones).distinctBy { it.campusId }
                 scope.launch {
                     repository.campusServicesRepository.saveCustomCampusZonesJson(
-                        CustomCampusZoneCodec.encodeList(merged, pretty = false)
+                        CustomCampusZoneCodec.encodeList(campusScope.replaceZones(merged), pretty = false)
                     )
                     repository.campusServicesRepository.setSelectedCampusId(id)
                     isDrawingZoneMode = false
@@ -745,7 +718,9 @@ internal fun rememberMapScreenAssembly(
             }
             MapUiAction.ClearCustomZones -> {
                 scope.launch {
-                    repository.campusServicesRepository.saveCustomCampusZonesJson("[]")
+                    repository.campusServicesRepository.saveCustomCampusZonesJson(
+                        CustomCampusZoneCodec.encodeList(campusScope.replaceZones(emptyList()), pretty = false)
+                    )
                     repository.campusServicesRepository.setSelectedCampusId("auto")
                     zoneAdaptationFeedback = "已清空自定义校区"
                 }
@@ -753,13 +728,15 @@ internal fun rememberMapScreenAssembly(
             MapUiAction.ImportZoneAdaptationJson -> {
                 val raw = zoneAdaptationJsonInput.ifBlank { zoneAdaptationExportJson }
                 val parsed = CustomCampusZoneCodec.decodeList(raw)
-                if (parsed.isEmpty()) {
+                if (parsed.any { !campusScope.belongsHere(it) }) {
+                    zoneAdaptationFeedback = "请核对校区所属学校和校区编号，再导入当前学校的配置"
+                } else if (parsed.isEmpty()) {
                     zoneAdaptationFeedback = "配置格式无效，请检查后重试"
                 } else {
                     val merged = (parsed + customZones).distinctBy { it.campusId }
                     scope.launch {
                         repository.campusServicesRepository.saveCustomCampusZonesJson(
-                            CustomCampusZoneCodec.encodeList(merged, pretty = false)
+                            CustomCampusZoneCodec.encodeList(campusScope.replaceZones(merged), pretty = false)
                         )
                         repository.campusServicesRepository.setSelectedCampusId(parsed.first().campusId)
                         zoneAdaptationFeedback = "已导入「${parsed.first().campusName}」（${parsed.first().buildings.size} 处建筑）"
@@ -809,8 +786,7 @@ internal fun rememberMapScreenAssembly(
                     manualOriginBuilding = null
                     isFollowingUser = true
                     locationRefreshEpoch++
-                    if (userLocation?.isInsideLianhuajieCampus == true ||
-                        userLocation?.isInsideSongshanluCampus == true
+                    if (inActiveCampus
                     ) {
                         val (glat, glon) = CampusMapNavigator.wgs84ToGcj02(
                             userLocation!!.latitude,
@@ -915,15 +891,15 @@ internal fun rememberMapScreenAssembly(
     val state = MapUiState(
         activeSchool = activeSchool,
         preferences = preferences,
-        mapProviderAvailable = mapProvider != null,
+        mapProviderAvailable = campusScope.hasBuiltInMap,
         selectedCampusPreferenceId = placeTarget?.campusId?.value ?: preferences.selectedCampusId,
         communityClubCount = preferences.campusCommunityCatalog.clubs.size,
         communityCompetitionCount = preferences.campusCommunityCatalog.competitions.size,
         electricityBadge = elecBadge,
         electricitySubtitle = elecSub,
-        isFullScreenMap = isFullScreenMap,
+        isFullScreenMap = isFullScreenMap && (campusScope.available || (isDrawingZoneMode && userLocation != null)),
         dayReplayActive = dayReplayActive,
-        showOfficialWebGisDialog = showOfficialWebGisDialog,
+        showOfficialWebGisDialog = isLianhuajieActive && showOfficialWebGisDialog,
         showMapHospitalPharmacyDialog = showMapHospitalPharmacyDialog,
         searchQuery = searchQuery,
         selectedCategory = selectedCategory,
@@ -932,7 +908,7 @@ internal fun rememberMapScreenAssembly(
         inAppNavigationActive = inAppNavigationActive,
         expandRouteSteps = expandRouteSteps,
         gisStyleMode = gisStyleMode,
-        gisDataset = gisDataset,
+        gisDataset = gisDataset.takeIf { isLianhuajieActive },
         selectedIndoorFloorIndex = selectedIndoorFloorIndex,
         activeIndoorFloorPlan = activeIndoorFloorPlan,
         isLoadingIndoorFloorPlan = isLoadingIndoorFloorPlan,
@@ -959,7 +935,7 @@ internal fun rememberMapScreenAssembly(
         detectedCampus = detectedCampus,
         isLianhuajieActive = isLianhuajieActive,
         activeCampusPolygon = activeCampusPolygon,
-        allBuildings = buildings,
+        allBuildings = campusBuildings,
         campusBuildings = campusBuildings,
         filteredBuildings = filteredBuildings,
         targetBuilding = targetBuilding,

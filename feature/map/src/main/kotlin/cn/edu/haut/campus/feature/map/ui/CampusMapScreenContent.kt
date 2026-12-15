@@ -90,7 +90,7 @@ internal fun CampusMapScreenContent(
         )
     }
 
-    if (!state.isFullScreenMap) {
+    if (!state.isFullScreenMap || !state.canShowCanvas) {
         MapOverviewHubScreen(
             state = state,
             onAction = onAction,

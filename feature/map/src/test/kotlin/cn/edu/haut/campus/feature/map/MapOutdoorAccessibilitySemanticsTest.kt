@@ -68,6 +68,21 @@ class MapOutdoorAccessibilitySemanticsTest {
     }
 
     @Test
+    fun unsupportedSchoolWithFullscreenDeepLinkShowsRecoveryWithoutCanvas() {
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                CampusMapScreenContent(
+                    state = MapPreviewFixtures.unsupportedSchool.copy(isFullScreenMap = true),
+                    onAction = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("campus_state_unsupported").assertIsDisplayed()
+        composeRule.onNodeWithTag("outdoor_map_canvas").assertDoesNotExist()
+        composeRule.onNodeWithTag("map_fullscreen_root").assertDoesNotExist()
+    }
+
+    @Test
     fun outdoorMapCanvasExposesTalkBackContentAndStateDescriptions() {
         composeRule.setContent {
             CampusPreviewHarness(reduceMotion = true) {
