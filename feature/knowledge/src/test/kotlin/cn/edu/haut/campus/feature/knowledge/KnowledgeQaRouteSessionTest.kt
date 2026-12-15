@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -38,9 +39,11 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.textextract.ImageExtractionRequest
 import cn.edu.haut.campus.core.textextract.PdfExtractionRequest
 import cn.edu.haut.campus.core.textextract.TextExtractPort
+import cn.edu.haut.campus.core.textextract.pdf.PdfBoxTextExtractor
 import cn.edu.haut.campus.feature.knowledge.ui.StudyAction
 import cn.edu.haut.campus.feature.knowledge.ui.StudyForm
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -135,6 +138,74 @@ class KnowledgeQaRouteSessionTest {
         waitForText("第 1 行  课程材料仅用于本机合成测试。")
         assertEquals(0, fixture.prepared.get())
         assertEquals(0, fixture.sent.get())
+    }
+
+    @Test
+    fun originalOpensOnlyItsOwnClassAndTermThenRestoresTheSelectedParagraph() {
+        val active = runBlocking { AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication()).initialize() }
+        val scope = active.repository.currentAccountScope
+        val course = CourseAssociation("fixture-class-a", "合成同名课", "甲班", "fixture-term", 4)
+        val source = runBlocking {
+            createRepository(active, scope).use { repository ->
+                suspend fun note(owner: CourseAssociation, title: String) = repository.archiveMaterial(
+                    ArchiveMaterialRequest(scope, owner, CourseMaterialKind.NOTE, title, null, "note.txt", "text/plain",
+                        "第一处闭包\n\n第二处闭包".toByteArray())
+                )
+                note(course.copy(courseId = "fixture-class-b", courseCode = "乙班"), "另一教学班笔记")
+                note(course.copy(termId = "older-term"), "另一学期笔记")
+                note(course, "本期甲班笔记")
+            }
+        }
+        composeRule.setContent {
+            CourseOriginalRoute(active, source.id, 0, courseId = course.courseId, termId = course.termId,
+                revision = source.revision, searchText = "闭包", searchPartIndex = 0, onBack = {})
+        }
+        waitForText("下一处")
+        composeRule.onNodeWithText("下一处").performClick()
+        val selected = "第 1 页 · 第 2 段 · 第 3 行 · 第 2 / 2 处"
+        waitForText(selected)
+        composeRule.onNodeWithText("查看所属课程").performClick()
+        waitForText("写笔记")
+        composeRule.onNodeWithText("另一教学班笔记").assertDoesNotExist()
+        composeRule.onNodeWithText("另一学期笔记").assertDoesNotExist()
+        composeRule.onNodeWithTag("course_space_back").performClick()
+        waitForText(selected)
+        composeRule.onNodeWithText("第 3 行  第二处闭包").assertIsDisplayed()
+    }
+
+    @Test
+    fun confirmedPdfQuoteCanVisitABlankPageAndReturnToItsExactSource() {
+        val context = RuntimeEnvironment.getApplication()
+        val active = runBlocking { AccountSessionCoordinator.getInstance(context).initialize() }
+        val scope = active.repository.currentAccountScope
+        val course = CourseAssociation("pdf-lookup", "课件核对", termId = "term", teachingWeek = 1)
+        val pdf = PdfBoxTextExtractor { PDFBoxResourceLoader.init(context) }
+        val extractor = object : TextExtractPort {
+            override suspend fun extractImage(request: ImageExtractionRequest) = error("仅使用合成课件")
+            override suspend fun extractPdf(request: PdfExtractionRequest) = pdf.extractPdf(request)
+            override fun close() = Unit
+        }
+        val source = runBlocking {
+            KnowledgeRuntimeFactory.create(active.repository.currentAccountDatabase, scope, extractor).use { store ->
+                val archived = store.archiveMaterial(
+                    ArchiveMaterialRequest(scope, course, CourseMaterialKind.PDF, "课件出处", null,
+                        "lecture.pdf", "application/pdf", mixedCoursePdf(blank = true))
+                )
+                store.setExtractionConfirmed(scope, archived.id, true, expectedMaterial = archived)
+                store.searchMaterials(scope, "Matrix", course.courseId).single()
+            }
+        }
+        composeRule.setContent {
+            CourseOriginalRoute(active, source.materialId, source.pageIndex, source.lineIndex, course.courseId,
+                course.termId, source.materialRevision, "Matrix", onBack = {})
+        }
+        waitForText("定位文字")
+        composeRule.onNodeWithText("下一页").performClick()
+        waitForText("2 / 2")
+        composeRule.onNodeWithText("定位文字").assertDoesNotExist()
+        composeRule.onNodeWithText("回到出处").performScrollTo().performClick()
+        waitForText("1 / 2")
+        composeRule.onNodeWithText("定位文字").assertExists()
     }
 
     @Test

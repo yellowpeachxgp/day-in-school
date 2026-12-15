@@ -17,6 +17,7 @@ import cn.edu.haut.campus.feature.knowledge.state.CourseSpaceUiAction
 import cn.edu.haut.campus.feature.knowledge.preview.KnowledgeQaPreviewFixtures
 import cn.edu.haut.campus.feature.knowledge.state.CourseSpaceStatus
 import cn.edu.haut.campus.feature.knowledge.state.CourseSpaceUiState
+import cn.edu.haut.campus.feature.knowledge.state.searchTarget
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaStatus
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiAction
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiState
@@ -84,7 +85,21 @@ class CourseSpaceAndKnowledgeThemeScaleSemanticsTest {
         val hit = content.searchHits.first()
         composeRule.onNodeWithText(hit.snippet).performScrollTo().performClick()
         assertEquals(CourseSpaceUiAction.Reschedule("review-1"), actions.first())
-        assertEquals(CourseSpaceUiAction.MaterialOpened(hit.materialId, 2, 4), actions.last())
+        assertEquals(CourseSpaceUiAction.MaterialOpened(hit.materialId, 2, 4, hit.id), actions.last())
+    }
+
+    @Test
+    fun searchTargetPinsQueryAndRevisionAndRejectsResultsRemovedByFiltering() {
+        val state = CourseSpacePreviewFixtures.stateFor(CourseSpaceStatus.CONTENT)
+        val row = state.searchHits.first().copy(revision = 7L, partIndex = 1)
+        val visible = state.copy(searchHits = listOf(row))
+        val opened = requireNotNull(visible.searchTarget(row.id))
+        assertEquals(state.query, opened.searchText)
+        assertEquals(row.revision, opened.revision)
+        assertEquals(row.partIndex, opened.partIndex)
+        assertEquals(null, visible.copy(searchHits = emptyList()).searchTarget(row.id))
+        val info = state.searchHits.last()
+        assertEquals(null, requireNotNull(state.searchTarget(info.id)).searchText)
     }
 
     @Test

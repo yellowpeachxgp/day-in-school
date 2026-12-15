@@ -20,6 +20,7 @@ import cn.edu.haut.campus.feature.knowledge.state.CourseDeadlineUi
 import cn.edu.haut.campus.feature.knowledge.state.CourseMaterialCardUi
 import cn.edu.haut.campus.feature.knowledge.state.CourseReviewTaskUi
 import cn.edu.haut.campus.feature.knowledge.state.CourseSearchHitUi
+import cn.edu.haut.campus.feature.knowledge.state.searchTarget
 import cn.edu.haut.campus.feature.knowledge.state.CourseSpaceStatus
 import cn.edu.haut.campus.feature.knowledge.state.CourseSpaceUiAction
 import cn.edu.haut.campus.feature.knowledge.state.CourseSpaceUiEffect
@@ -80,7 +81,17 @@ class CourseSpaceViewModel(
         when (action) {
             is CourseSpaceUiAction.QueryChanged -> updateQuery(action.value)
             is CourseSpaceUiAction.WeekSelected -> selectWeek(action.week)
-            is CourseSpaceUiAction.MaterialOpened -> emit(CourseSpaceUiEffect.OpenMaterial(action.materialId, action.pageIndex, action.lineIndex))
+            is CourseSpaceUiAction.MaterialOpened -> {
+                val target = if (action.searchHitId != null) {
+                    _uiState.value.searchTarget(action.searchHitId)
+                } else {
+                    loadedMaterials.singleOrNull { it.id == action.materialId }?.let {
+                        CourseSpaceUiEffect.OpenMaterial(it.id, action.pageIndex, action.lineIndex, it.revision)
+                    }
+                }
+                if (target != null) emit(target)
+                else _uiState.update { it.copy(notice = "资料或筛选已变化，请重新检索。") }
+            }
             is CourseSpaceUiAction.Complete -> emit(CourseSpaceUiEffect.Complete(action.taskId, action.blockId))
             is CourseSpaceUiAction.Reschedule -> emit(CourseSpaceUiEffect.Reschedule(action.taskId))
             CourseSpaceUiAction.ExportClicked -> emit(CourseSpaceUiEffect.ExportCoursePackage(courseId))
@@ -163,7 +174,7 @@ class CourseSpaceViewModel(
                 )
                 _uiState.update {
                     if (it.query == value && it.selectedWeek == week) it.copy(
-                        searchHits = hits.filter { hit -> hit.course.termId == termId }.map(::toSearchHitCard), notice = null
+                        searchHits = hits.filter { hit -> hit.course.courseId == courseId && hit.course.termId == termId }.map(::toSearchHitCard), notice = null
                     ) else it
                 }
             } catch (error: CancellationException) {
@@ -247,7 +258,7 @@ class CourseSpaceViewModel(
     private fun toSearchHitCard(hit: KnowledgeSearchHit): CourseSearchHitUi {
         val pageIndex = hit.pageIndex
         return CourseSearchHitUi(
-            id = hit.materialId + ":" + hit.pageIndex + ":" + hit.lineIndex,
+            id = listOf(hit.materialId, hit.materialRevision, hit.pageIndex, hit.partIndex, hit.lineIndex).joinToString(":"),
             materialId = hit.materialId,
             title = hit.title,
             snippet = hit.snippet,
@@ -257,7 +268,8 @@ class CourseSpaceViewModel(
                 else -> "资料信息"
             },
             needsConfirmation = hit.confirmationState == ExtractionConfirmationState.UNCONFIRMED,
-            pageIndex = pageIndex, lineIndex = hit.lineIndex
+            pageIndex = pageIndex, lineIndex = hit.lineIndex,
+            revision = hit.materialRevision, partIndex = hit.partIndex
         )
     }
 

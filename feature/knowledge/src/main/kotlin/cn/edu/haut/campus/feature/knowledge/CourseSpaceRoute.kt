@@ -321,7 +321,8 @@ private fun StudyDetail(
     original?.let { hit ->
         CourseOriginalRoute(
             active, hit.materialId, hit.pageIndex, hit.lineIndex, courseId, association.termId,
-            searchText = state.query, onConfirm = { material ->
+            revision = hit.revision, searchText = hit.searchText, searchPartIndex = hit.partIndex,
+            onConfirm = { material ->
                 original = null
                 runOperation("原件已变化或无法确认，请重新核对。") { permit ->
                     require(material.course.courseId == courseId && material.course.termId == association.termId)
