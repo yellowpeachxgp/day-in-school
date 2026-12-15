@@ -61,6 +61,7 @@ data class OpportunityItemUi(
     val missingRequirementIds: List<String>,
     val requirements: List<OpportunityRequirementUi>,
     val materials: List<OpportunityMaterialUi>,
+    val definitionChanged: Boolean = false,
     val verifiedAt: String? = null,
     val reviewBy: String? = null
 ) {
@@ -75,6 +76,7 @@ data class ManualOverrideDraft(
 )
 
 data class OpportunitiesUiState(
+    val history: List<String> = emptyList(),
     val status: OpportunitiesStatus = OpportunitiesStatus.LOADING,
     val errorMessage: String? = null,
     val query: String = "",

@@ -27,6 +27,12 @@ class OpportunityEligibilityTest {
     }
 
     @Test
+    fun no_declared_requirements_does_not_prove_eligibility() {
+        val result = OpportunityEligibilityEvaluator.assess(item.copy(requirements = emptyList()))
+        assertEquals(EligibilityState.NEEDS_VERIFICATION, result.baseState)
+    }
+
+    @Test
     fun all_computed_satisfied_requirements_are_eligible() {
         val computableItem = item.copy(
             requirements = listOf(

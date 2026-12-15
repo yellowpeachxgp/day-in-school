@@ -33,7 +33,7 @@ fun OpportunitiesRoute(
         OpportunitiesScreen(
             state = OpportunitiesUiState(
                 status = OpportunitiesStatus.ERROR,
-                errorMessage = "当前身份不是河南工业大学；内置 HAUT 机会目录已按学校作用域停用"
+                errorMessage = "暂未收录这所学校的机会信息。"
             ),
             onAction = {},
             onBack = onBack
@@ -59,11 +59,12 @@ fun OpportunitiesRoute(
     val factory = remember(context, activeSession.profileId, activeSession.generation) {
         OpportunitiesViewModel.factory(
             accountScope = repository.currentAccountScope,
-            guidePackage = guideRuntime.opportunityPackage,
+            guidePackage = guideRuntime.opportunityResult.getOrNull(),
             tracker = guideRuntime.opportunityTracker,
             progressStore = guideRuntime.progressStore,
             gradeAttemptsFlow = repository.gradesRepository.gradeAttemptsFlow,
-            officialGpaFlow = officialGpaFlow
+            officialGpaFlow = officialGpaFlow,
+            clock = java.time.Clock.system(repository.timeZone)
         )
     }
     val viewModel: OpportunitiesViewModel = viewModel(

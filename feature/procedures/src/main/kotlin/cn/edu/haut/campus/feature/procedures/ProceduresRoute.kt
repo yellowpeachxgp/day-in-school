@@ -36,7 +36,7 @@ fun ProceduresRoute(
         ProceduresScreen(
             state = ProceduresUiState(
                 status = ProceduresStatus.UNSUPPORTED,
-                errorMessage = "当前身份不是河南工业大学；内置 HAUT 办事目录已按学校作用域停用"
+                errorMessage = "暂未收录这所学校的办事指南。"
             ),
             onAction = {},
             onBack = onBack
@@ -54,18 +54,6 @@ fun ProceduresRoute(
         )
     }
     val guidePackage = guideRuntime.procedurePackage.getOrNull()
-    if (guidePackage == null) {
-        ProceduresScreen(
-            state = ProceduresUiState(
-                status = ProceduresStatus.ERROR,
-                errorMessage = "内置办事流程包无法读取或验签，办事目录已停用。"
-            ),
-            onAction = {},
-            onBack = onBack
-        )
-        return
-    }
-
     val factory = remember(context, activeSession.profileId, activeSession.generation) {
         ProceduresViewModel.factory(
             accountScope = repository.currentAccountScope,

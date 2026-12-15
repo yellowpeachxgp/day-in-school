@@ -111,6 +111,11 @@ object OpportunitiesPreviewFixtures {
         materials = listOf(material(expiredMaterial, completed = expiredMaterial))
     )
 
+    fun unavailableCatalog() = manualOverride().copy(
+        items = emptyList(), totalCount = 0, selectedItemId = null,
+        history = listOf("示例旧清单 · 来源暂不可用，请重新确认。")
+    )
+
     fun loading() = OpportunitiesUiState(status = OpportunitiesStatus.LOADING)
 
     fun error() = OpportunitiesUiState(

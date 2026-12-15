@@ -153,6 +153,11 @@ object ProceduresPreviewFixtures {
         )
     }
 
+    fun unavailableCatalog() = definitionChanged().copy(
+        items = emptyList(), totalCount = 0, selectedItemId = null,
+        history = listOf("示例旧清单 · 来源暂不可用，请重新确认。")
+    )
+
     fun loading() = ProceduresUiState(status = ProceduresStatus.LOADING)
 
     fun error() = ProceduresUiState(

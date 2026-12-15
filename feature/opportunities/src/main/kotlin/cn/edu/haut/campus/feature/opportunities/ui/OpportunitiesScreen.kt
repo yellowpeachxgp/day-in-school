@@ -201,7 +201,7 @@ internal fun OpportunitiesUiState.toCampusViewState(
     OpportunitiesStatus.READY -> {
         val reviewDueItem = items.firstOrNull { it.freshness == DataPackFreshness.REVIEW_DUE }
         when {
-            totalCount == 0 && items.isEmpty() -> CampusViewState.Empty(
+            totalCount == 0 && items.isEmpty() && history.isEmpty() -> CampusViewState.Empty(
                 title = stringResource(R.string.cis_opportunities_state_empty_catalog_title),
                 description = stringResource(R.string.cis_opportunities_state_empty_catalog_desc),
                 secondaryAction = CampusStateActions.back(onClick = onBack)
@@ -209,7 +209,7 @@ internal fun OpportunitiesUiState.toCampusViewState(
             reviewDueItem != null -> CampusViewState.Stale(
                 title = stringResource(R.string.cis_opportunities_state_stale_title),
                 description = stringResource(R.string.cis_opportunities_state_stale_desc),
-                lastUpdatedText = reviewDueItem.sources.firstOrNull()?.retrievedAt
+                lastUpdatedText = reviewDueItem.verifiedAt ?: reviewDueItem.sources.firstOrNull()?.retrievedAt
             )
             else -> CampusViewState.Content
         }
@@ -241,6 +241,14 @@ private fun OpportunityCatalogContent(
                 )
             }
         }
+        state.history.forEachIndexed { index, text ->
+            item(key = "history:$index") {
+                XPeachWell(modifier = Modifier.fillMaxWidth(), containerColor = XPeachTheme.elevatedWellColor) {
+                    Text(text, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        if (state.totalCount == 0 && state.history.isNotEmpty()) return@LazyColumn
         item(key = "search") {
             XPeachSearchField(
                 value = state.query,
@@ -295,7 +303,7 @@ private fun OpportunityCatalogContent(
                 )
             }
         }
-        if (state.items.isEmpty()) {
+        if (state.items.isEmpty() && state.history.isEmpty()) {
             item(key = "empty") {
                 val hasActiveFilters = state.query.isNotBlank() || state.categoryFilter != null || state.trackedOnly
                 CampusStateView(
@@ -474,7 +482,9 @@ private fun OpportunityCard(
             }
 
             OpportunitiesAdaptiveActions { actionMod ->
-                if (!item.tracked) {
+                if (item.definitionChanged) {
+                    Text(stringResource(R.string.cis_opportunities_review_changed))
+                } else if (!item.tracked) {
                     CampusPrimaryButton(
                         label = stringResource(
                             if (busy) R.string.cis_opportunities_action_processing else R.string.cis_opportunities_action_track

@@ -140,6 +140,7 @@ data class ProcedureFeedbackDraft(
 )
 
 data class ProceduresUiState(
+    val history: List<String> = emptyList(),
     val status: ProceduresStatus = ProceduresStatus.LOADING,
     val errorMessage: String? = null,
     val query: String = "",

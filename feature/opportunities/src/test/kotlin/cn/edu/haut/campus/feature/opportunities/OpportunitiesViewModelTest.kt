@@ -200,13 +200,48 @@ class OpportunitiesViewModelTest {
         }
     }
 
+    @Test
+    fun removedAndUpdatedSourcesKeepOldProgressAndNeverReapplyIt() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val tracker = OpportunityProgressTracker(store, clock)
+        tracker.track(scope, pack, item.id)
+        tracker.setMaterialCompleted(scope, pack, item.id, 0, true)
+        tracker.setOverride(scope, pack, item.id, EligibilityState.ELIGIBLE, "旧依据")
+        val original = tracker.setApplicationStatus(scope, pack, item.id, OpportunityApplicationStatus.SUBMITTED).snapshot
+        val changed = pack.copy(
+            artifactSha256 = "d".repeat(64),
+            items = listOf(item.copy(deadlineAt = null, materials = listOf(DataPackMaterial("新版表格"))))
+        )
+        for (catalog in listOf(null, pack.copy(items = emptyList(), itemMetadata = emptyMap()), changed)) {
+            val vm = createViewModel(store, listOf(passingGrade()), catalog = catalog)
+            try {
+                waitFor { vm.uiState.value.status == OpportunitiesStatus.READY }
+                val state = vm.uiState.value
+                val history = state.history.single()
+                assertTrue(history.contains("申请审批表") && history.contains("已提交") && history.contains("旧依据"))
+                if (catalog == changed) {
+                    assertTrue(history.contains("截止时间") && history.contains("材料"))
+                    val updated = state.items.single()
+                    assertTrue(updated.definitionChanged && !updated.tracked)
+                    assertTrue(!updated.materials.single().effectivelyCompleted && !updated.manuallyOverridden)
+                } else {
+                    assertTrue(state.items.isEmpty())
+                }
+                assertEquals(original, store.loadOpportunityProgress(scope, pack.packId, item.id))
+            } finally {
+                vm.closeForSessionEnd()
+            }
+        }
+    }
+
     private fun createViewModel(
         store: InMemoryGuideProgressStore,
         attempts: List<GradeAttempt>,
-        officialGpa: BigDecimal? = null
+        officialGpa: BigDecimal? = null,
+        catalog: GuidePackage? = pack
     ): OpportunitiesViewModel = OpportunitiesViewModel(
         accountScope = scope,
-        guidePackage = pack,
+        guidePackage = catalog,
         tracker = OpportunityProgressTracker(store, clock),
         progressStore = store,
         gradeAttemptsFlow = MutableStateFlow(attempts),

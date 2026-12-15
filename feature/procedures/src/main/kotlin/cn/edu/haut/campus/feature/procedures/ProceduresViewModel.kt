@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.guide.MaterialApplicability
 import cn.edu.haut.campus.core.guide.materialApplicability
 import cn.edu.haut.campus.core.guide.FlowRunner
 import cn.edu.haut.campus.core.guide.GuideOperationException
+import cn.edu.haut.campus.core.guide.history
 import cn.edu.haut.campus.core.guide.GuidePackage
 import cn.edu.haut.campus.core.guide.GuideProgressStore
 import cn.edu.haut.campus.core.guide.GuideRunStatus
@@ -59,13 +60,15 @@ import kotlinx.coroutines.sync.withLock
 /** 办事导航状态机：目录投影、问答分支、个人进度、地图/提醒/反馈一次性效果。 */
 class ProceduresViewModel internal constructor(
     private val accountScope: SchoolAccountScope,
-    private val guidePackage: GuidePackage,
+    guidePackage: GuidePackage?,
     private val flowRunner: FlowRunner,
     private val progressStore: GuideProgressStore,
     private val zone: ZoneId,
     private val clock: Clock = Clock.systemUTC(),
     dispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
+    private val catalog: GuidePackage? = guidePackage
+    private val guidePackage: GuidePackage get() = checkNotNull(catalog)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val _uiState = MutableStateFlow(ProceduresUiState())
     val uiState = _uiState.asStateFlow()
@@ -353,21 +356,24 @@ class ProceduresViewModel internal constructor(
     private fun render(runs: List<ProcedureRunSnapshot>) {
         try {
             val today = clock.instant().atZone(zone).toLocalDate()
-            val relevantRuns = runs.filter { it.scope == accountScope && it.packId == guidePackage.packId }
-            val projected = guidePackage.items.filterIsInstance<DisDatapackItem.ProcedureGuide>().map { item ->
-                projectItem(item, relevantRuns.firstOrNull { it.itemId == item.id }, today)
+            val relevantRuns = runs.filter { it.scope == accountScope }
+            val projected = catalog?.items.orEmpty().filterIsInstance<DisDatapackItem.ProcedureGuide>().map { item ->
+                projectItem(item, relevantRuns.firstOrNull { it.packId == guidePackage.packId && it.itemId == item.id }, today)
             }
-            val knownItemIds = guidePackage.items.mapTo(hashSetOf()) { it.id }
-            val outdated = relevantRuns.count { run ->
-                run.itemId !in knownItemIds || run.packVersion != guidePackage.version || run.artifactSha256 != guidePackage.artifactSha256
+            val history = relevantRuns.mapNotNull { run ->
+                val current = catalog?.takeIf { it.packId == run.packId }
+                if (current == null || projected.none { it.id == run.itemId && !it.definitionChanged }) {
+                    run.history(current, zone)
+                } else null
             }
             _uiState.update { state ->
                 state.copy(
-                    status = ProceduresStatus.READY,
-                    errorMessage = null,
+                    status = if (catalog == null && history.isEmpty()) ProceduresStatus.ERROR else ProceduresStatus.READY,
+                    errorMessage = if (catalog == null) "暂时无法读取办事指南。" else null,
+                    history = history,
                     totalCount = projected.size,
                     items = applyFilters(projected, state),
-                    outdatedProgressCount = outdated
+                    outdatedProgressCount = history.size
                 )
             }
         } catch (error: CancellationException) {
@@ -578,7 +584,7 @@ class ProceduresViewModel internal constructor(
 
         fun factory(
             accountScope: SchoolAccountScope,
-            guidePackage: GuidePackage,
+            guidePackage: GuidePackage?,
             flowRunner: FlowRunner,
             progressStore: GuideProgressStore,
             zone: ZoneId,

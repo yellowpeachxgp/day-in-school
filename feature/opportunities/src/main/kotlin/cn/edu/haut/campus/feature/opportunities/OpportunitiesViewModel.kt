@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import cn.edu.haut.campus.core.guide.EligibilityState
 import cn.edu.haut.campus.core.guide.GuideOperationException
+import cn.edu.haut.campus.core.guide.history
 import cn.edu.haut.campus.core.guide.GuidePackage
 import cn.edu.haut.campus.core.guide.GuideProgressStore
 import cn.edu.haut.campus.core.guide.OpportunityApplicationStatus
@@ -41,6 +42,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,7 +51,7 @@ import kotlinx.coroutines.launch
 /** 机会中心状态机：目录投影、资格事实同步、材料与申请进度写操作。 */
 class OpportunitiesViewModel internal constructor(
     private val accountScope: SchoolAccountScope,
-    private val guidePackage: GuidePackage,
+    guidePackage: GuidePackage?,
     private val tracker: OpportunityProgressTracker,
     private val progressStore: GuideProgressStore,
     private val gradeAttemptsFlow: Flow<List<GradeAttempt>>,
@@ -62,6 +65,8 @@ class OpportunitiesViewModel internal constructor(
         val officialGpa: BigDecimal?
     )
 
+    private val catalog: GuidePackage? = guidePackage
+    private val guidePackage: GuidePackage get() = checkNotNull(catalog)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val linkEffects = MutableSharedFlow<OpportunityLinkEffect>(extraBufferCapacity = 8)
     val effects = linkEffects.asSharedFlow()
@@ -73,12 +78,21 @@ class OpportunitiesViewModel internal constructor(
 
     init {
         scope.launch {
+            while (true) {
+                delay(60_000)
+                renderLatest()
+            }
+        }
+        scope.launch {
             combine(
                 progressStore.observeOpportunityProgress(accountScope),
-                gradeAttemptsFlow,
-                officialGpaFlow
+                gradeAttemptsFlow.catch { emit(emptyList()) },
+                officialGpaFlow.catch { emit(null) }
             ) { progress, attempts, officialGpa ->
-                Inputs(progress, attempts, officialGpa)
+                Inputs(progress.filter { it.scope == accountScope }, attempts, officialGpa)
+            }.catch { error ->
+                if (error is CancellationException || error !is Exception) throw error
+                _uiState.update { it.copy(status = OpportunitiesStatus.ERROR, errorMessage = "无法读取个人申请记录。") }
             }.collect { inputs ->
                 latestInputs = inputs
                 val syncError = try {
@@ -245,6 +259,13 @@ class OpportunitiesViewModel internal constructor(
         _uiState.update { it.copy(notice = message) }
     }
 
+    private fun isCurrent(snapshot: OpportunityProgressSnapshot): Boolean {
+        val pack = catalog ?: return false
+        return snapshot.scope == accountScope && snapshot.packId == pack.packId &&
+            snapshot.packVersion == pack.version && snapshot.artifactSha256 == pack.artifactSha256 &&
+            pack.opportunityOrNull(snapshot.itemId) != null
+    }
+
     private fun renderLatest() {
         latestInputs?.let { render(it, null) }
     }
@@ -252,13 +273,17 @@ class OpportunitiesViewModel internal constructor(
     private fun render(inputs: Inputs, syncError: Throwable?) {
         try {
             val now = clock.instant()
-            val projected = guidePackage.items.filterIsInstance<DisDatapackItem.OpportunityCatalog>().map { item ->
+            val history = inputs.progress.filterNot(::isCurrent).map { snapshot ->
+                snapshot.history(catalog?.takeIf { it.packId == snapshot.packId }, clock.zone)
+            }
+            val projected = catalog?.items.orEmpty().filterIsInstance<DisDatapackItem.OpportunityCatalog>().map { item ->
                 projectItem(item, inputs, now)
             }
             _uiState.update { state ->
                 state.copy(
-                    status = OpportunitiesStatus.READY,
-                    errorMessage = null,
+                    status = if (catalog == null && history.isEmpty()) OpportunitiesStatus.ERROR else OpportunitiesStatus.READY,
+                    errorMessage = if (catalog == null) "暂时无法读取机会目录。" else null,
+                    history = history,
                     totalCount = projected.size,
                     items = applyFilters(projected, state),
                     notice = syncError?.let { current ->
@@ -283,7 +308,8 @@ class OpportunitiesViewModel internal constructor(
         inputs: Inputs,
         now: Instant
     ): OpportunityItemUi {
-        val snapshot = inputs.progress.firstOrNull { it.packId == guidePackage.packId && it.itemId == item.id }
+        val stored = inputs.progress.firstOrNull { it.packId == guidePackage.packId && it.itemId == item.id }
+        val snapshot = stored?.takeIf(::isCurrent)
         val progressState = snapshot?.let { tracker.evaluate(guidePackage, item.id, it) }
         val computedFacts = factComputer.compute(item, inputs.attempts, inputs.officialGpa, clock)
         // COMPUTED 必须从当前成绩输入重算。持久化里的旧 COMPUTED 只作审计，不在 UI 直接复用；
@@ -308,7 +334,10 @@ class OpportunitiesViewModel internal constructor(
             deadlinePassed = deadlinePassed,
             applicationUrl = item.applicationUrl,
             verificationLevel = metadata.verificationLevel,
-            freshness = metadata.freshness,
+            freshness = if (now.atZone(clock.zone).toLocalDate().isAfter(metadata.reviewBy)) {
+                cn.edu.haut.campus.core.packages.datapack.DataPackFreshness.REVIEW_DUE
+            } else cn.edu.haut.campus.core.packages.datapack.DataPackFreshness.CURRENT,
+            definitionChanged = stored != null && snapshot == null,
             verifiedAt = metadata.verifiedAt.toString(),
             reviewBy = metadata.reviewBy.toString(),
             sources = metadata.sources,
@@ -361,10 +390,10 @@ class OpportunitiesViewModel internal constructor(
     private fun applyFilters(items: List<OpportunityItemUi>, state: OpportunitiesUiState): List<OpportunityItemUi> {
         val query = state.query.trim()
         return items.filter { item ->
-            val queryMatches = query.isEmpty() || listOfNotNull(item.title, item.summary, item.organizer, item.id)
-                .any { it.contains(query, ignoreCase = true) }
+            val queryMatches = query.isEmpty() || (listOfNotNull(item.title, item.summary, item.organizer, item.id) +
+                item.requirements.map { it.text } + item.materials.map { it.name }).any { it.contains(query, ignoreCase = true) }
             val categoryMatches = state.categoryFilter == null || item.category == state.categoryFilter
-            val trackedMatches = !state.trackedOnly || item.tracked
+            val trackedMatches = !state.trackedOnly || item.tracked || item.definitionChanged
             queryMatches && categoryMatches && trackedMatches
         }
     }
@@ -374,7 +403,7 @@ class OpportunitiesViewModel internal constructor(
     }
 
     private suspend fun syncFactsForSnapshot(snapshot: OpportunityProgressSnapshot, inputs: Inputs) {
-        if (snapshot.scope != accountScope || snapshot.packId != guidePackage.packId) return
+        if (!isCurrent(snapshot)) return
         val item = guidePackage.opportunityOrNull(snapshot.itemId) ?: return
         val desiredFacts = factComputer.compute(item, inputs.attempts, inputs.officialGpa, clock)
         val computableIds = item.requirements.filter { it.computable }.map { it.id }.toSet()
@@ -423,7 +452,7 @@ class OpportunitiesViewModel internal constructor(
 
         fun factory(
             accountScope: SchoolAccountScope,
-            guidePackage: GuidePackage,
+            guidePackage: GuidePackage?,
             tracker: OpportunityProgressTracker,
             progressStore: GuideProgressStore,
             gradeAttemptsFlow: Flow<List<GradeAttempt>>,

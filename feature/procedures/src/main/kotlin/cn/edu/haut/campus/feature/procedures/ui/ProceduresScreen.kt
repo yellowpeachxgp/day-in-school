@@ -65,6 +65,7 @@ import cn.edu.haut.campus.core.designsystem.components.XPeachIconButton
 import cn.edu.haut.campus.core.designsystem.components.XPeachInsetDivider
 import cn.edu.haut.campus.core.designsystem.components.XPeachStatusBadge
 import cn.edu.haut.campus.core.designsystem.components.XPeachTopBar
+import cn.edu.haut.campus.core.designsystem.components.XPeachWell
 import cn.edu.haut.campus.core.designsystem.theme.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.MotionTokens
 import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
@@ -196,7 +197,7 @@ internal fun ProceduresUiState.toCampusViewState(
     ProceduresStatus.READY -> {
         val reviewDueItem = items.firstOrNull { it.freshness == DataPackFreshness.REVIEW_DUE }
         when {
-            totalCount == 0 && items.isEmpty() -> CampusViewState.Empty(
+            totalCount == 0 && items.isEmpty() && history.isEmpty() -> CampusViewState.Empty(
                 title = stringResource(R.string.cis_procedures_state_empty_catalog_title),
                 description = stringResource(R.string.cis_procedures_state_empty_catalog_desc),
                 secondaryAction = CampusStateActions.back(onClick = onBack)
@@ -250,6 +251,14 @@ private fun ProcedureCatalogContent(
                 )
             }
         }
+        state.history.forEachIndexed { index, text ->
+            item(key = "history:$index") {
+                XPeachWell(modifier = Modifier.fillMaxWidth(), containerColor = XPeachTheme.elevatedWellColor) {
+                    Text(text, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        if (state.totalCount == 0 && state.history.isNotEmpty()) return@LazyColumn
         item(key = "search") {
             XPeachSearchField(
                 value = state.query,
@@ -288,7 +297,7 @@ private fun ProcedureCatalogContent(
                 )
             }
         }
-        if (state.items.isEmpty()) {
+        if (state.items.isEmpty() && state.history.isEmpty()) {
             item(key = "empty") {
                 val hasActiveFilters = state.query.isNotBlank() || state.trackedOnly || state.branchOnly
                 CampusStateView(

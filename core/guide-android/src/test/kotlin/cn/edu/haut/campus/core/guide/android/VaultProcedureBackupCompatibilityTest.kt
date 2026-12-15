@@ -76,7 +76,8 @@ class VaultProcedureBackupCompatibilityTest {
                 assertEquals(base.ownerEntityId, materials.ownerEntityId)
                 assertEquals(base.scopeProfileId, materials.scopeProfileId)
 
-                val archive = export(source, expectedBlobRows = 2)
+                assertEquals(1, rows.count { it.mimeType == cn.edu.haut.campus.core.guide.GuidePersonalRecordCodec.MIME_TYPE })
+                val archive = export(source, expectedBlobRows = 3)
                 restore(destination, archive)
                 val legacy = readLegacyProcedure(destination, snapshot)
                 assertEquals(mapOf("reimbursement-kind" to "regular-referral"), legacy.answers)

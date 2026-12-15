@@ -54,6 +54,7 @@ class OpportunityProgressTracker(
                 artifactSha256 = guidePackage.artifactSha256,
                 createdAt = now,
                 updatedAt = now,
+                personal = guidePackage.recordFor(item.id),
                 revision = 1
             ).also { store.saveOpportunityProgress(it) }
         } else {

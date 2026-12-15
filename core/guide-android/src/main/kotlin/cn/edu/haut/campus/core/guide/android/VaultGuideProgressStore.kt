@@ -3,6 +3,8 @@ package cn.edu.haut.campus.core.guide.android
 import androidx.room.InvalidationTracker
 import androidx.room.withTransaction
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.guide.GuidePersonalRecord
+import cn.edu.haut.campus.core.guide.GuidePersonalRecordCodec
 import cn.edu.haut.campus.core.guide.GuidePersistenceException
 import cn.edu.haut.campus.core.guide.GuideProgressCodec
 import cn.edu.haut.campus.core.guide.GuideProgressStore
@@ -45,9 +47,10 @@ class VaultGuideProgressStore private constructor(
         val id = ownerId(KIND_PROCEDURE, scope, snapshot.packId, snapshot.itemId)
         val owner = EntityRef(EntityType.PROCEDURE, id, scope)
         val encoded = GuideProgressCodec.encodeProcedureRun(snapshot).toByteArray(Charsets.UTF_8)
-        writeProcedure {
+        writeProgress {
             requireNextRevision(KIND_PROCEDURE, scope, id, snapshot.revision)
             val base = blobStore.put(encoded, MIME_TYPE, scope, owner)
+            writePersonal(KIND_PROCEDURE, scope, id, owner, base.sha256, snapshot.personal)
             val materials = if (snapshot.completedMaterials.isNotEmpty() || snapshot.materialNotes.isNotEmpty()) {
                 val payload = ProcedureMaterialProgressCodec.encode(snapshot, base.sha256).toByteArray(Charsets.UTF_8)
                 blobStore.put(payload, PROCEDURE_MATERIAL_MIME_TYPE, scope, owner)
@@ -70,9 +73,10 @@ class VaultGuideProgressStore private constructor(
 
     override suspend fun deleteProcedureRun(scope: SchoolAccountScope, packId: String, itemId: String) {
         val id = ownerId(KIND_PROCEDURE, scope, packId, itemId)
-        writeProcedure {
+        writeProgress {
             removeOwnedBlobs(KIND_PROCEDURE, scope, id, MIME_TYPE)
             removeOwnedBlobs(KIND_PROCEDURE, scope, id, PROCEDURE_MATERIAL_MIME_TYPE)
+            removeOwnedBlobs(KIND_PROCEDURE, scope, id, GuidePersonalRecordCodec.MIME_TYPE)
         }
     }
 
@@ -86,7 +90,7 @@ class VaultGuideProgressStore private constructor(
             }
         }.distinctUntilChanged()
 
-    private suspend fun writeProcedure(block: suspend () -> Unit) {
+    private suspend fun writeProgress(block: suspend () -> Unit) {
         writeMutex.withLock {
             database.withTransaction(block)
             localRevision.value += 1L
@@ -95,61 +99,69 @@ class VaultGuideProgressStore private constructor(
 
     override suspend fun saveOpportunityProgress(snapshot: OpportunityProgressSnapshot) {
         val encoded = GuideProgressCodec.encodeOpportunityProgress(snapshot).toByteArray(Charsets.UTF_8)
-        saveSnapshot(
-            kind = KIND_OPPORTUNITY,
-            scope = snapshot.scope,
-            packId = snapshot.packId,
-            itemId = snapshot.itemId,
-            encoded = encoded,
-            revision = snapshot.revision
-        )
+        val scope = snapshot.scope
+        val id = ownerId(KIND_OPPORTUNITY, scope, snapshot.packId, snapshot.itemId)
+        val owner = EntityRef(EntityType.OPPORTUNITY, id, scope)
+        writeProgress {
+            requireNextRevision(KIND_OPPORTUNITY, scope, id, snapshot.revision)
+            val base = blobStore.put(encoded, MIME_TYPE, scope, owner)
+            writePersonal(KIND_OPPORTUNITY, scope, id, owner, base.sha256, snapshot.personal)
+            removeOwnedBlobs(KIND_OPPORTUNITY, scope, id, MIME_TYPE, keepBlobId = base.blobId)
+        }
     }
 
     override suspend fun loadOpportunityProgress(
         scope: SchoolAccountScope,
         packId: String,
         itemId: String
-    ): OpportunityProgressSnapshot? {
+    ): OpportunityProgressSnapshot? = database.withTransaction {
         val snapshots = loadOwnedSnapshots<OpportunityProgressSnapshot>(scope, KIND_OPPORTUNITY, ownerId(KIND_OPPORTUNITY, scope, packId, itemId))
-        return snapshots.maxByOrNull { it.revision }
+        snapshots.maxByOrNull { it.revision }
     }
 
     override suspend fun deleteOpportunityProgress(scope: SchoolAccountScope, packId: String, itemId: String) {
-        deleteOwned(KIND_OPPORTUNITY, scope, ownerId(KIND_OPPORTUNITY, scope, packId, itemId))
+        val id = ownerId(KIND_OPPORTUNITY, scope, packId, itemId)
+        writeProgress {
+            removeOwnedBlobs(KIND_OPPORTUNITY, scope, id, MIME_TYPE)
+            removeOwnedBlobs(KIND_OPPORTUNITY, scope, id, GuidePersonalRecordCodec.MIME_TYPE)
+        }
     }
 
     override fun observeOpportunityProgress(scope: SchoolAccountScope): Flow<List<OpportunityProgressSnapshot>> =
         observeChanges().map {
-            loadOwnedSnapshots<OpportunityProgressSnapshot>(scope, KIND_OPPORTUNITY, ownerIdPrefix = null)
-                .groupBy { it.packId to it.itemId }
-                .mapNotNull { (_, versions) -> versions.maxByOrNull { it.revision } }
-                .sortedWith(compareBy<OpportunityProgressSnapshot> { it.packId }.thenBy { it.itemId })
+            database.withTransaction {
+                loadOwnedSnapshots<OpportunityProgressSnapshot>(scope, KIND_OPPORTUNITY, ownerIdPrefix = null)
+                    .groupBy { it.packId to it.itemId }
+                    .mapNotNull { (_, versions) -> versions.maxByOrNull { it.revision } }
+                    .sortedWith(compareBy<OpportunityProgressSnapshot> { it.packId }.thenBy { it.itemId })
+            }
         }.distinctUntilChanged()
 
-    private suspend fun saveSnapshot(
+    private suspend fun writePersonal(
         kind: String,
         scope: SchoolAccountScope,
-        packId: String,
-        itemId: String,
-        encoded: ByteArray,
-        revision: Long
+        id: String,
+        owner: EntityRef,
+        baseSha256: String,
+        record: GuidePersonalRecord?
     ) {
-        val id = ownerId(kind, scope, packId, itemId)
-        val owner = EntityRef(entityType(kind), id, scope)
-        writeMutex.withLock {
-            requireNextRevision(kind, scope, id, revision)
-            val ref = blobStore.put(encoded, MIME_TYPE, scope, owner)
-            removeOwnedBlobs(kind, scope, id, MIME_TYPE, keepBlobId = ref.blobId)
-            localRevision.value += 1L
+        val ref = record?.let {
+            val bytes = GuidePersonalRecordCodec.encode(it, baseSha256).toByteArray(Charsets.UTF_8)
+            blobStore.put(bytes, GuidePersonalRecordCodec.MIME_TYPE, scope, owner)
         }
+        removeOwnedBlobs(kind, scope, id, GuidePersonalRecordCodec.MIME_TYPE, keepBlobId = ref?.blobId)
     }
 
-    private suspend fun deleteOwned(kind: String, scope: SchoolAccountScope, ownerId: String) {
-        writeMutex.withLock {
-            removeOwnedBlobs(kind, scope, ownerId, MIME_TYPE)
-            localRevision.value += 1L
-        }
-    }
+    private suspend fun readPersonal(
+        kind: String,
+        scope: SchoolAccountScope,
+        id: String,
+        baseSha256: String
+    ): GuidePersonalRecord? =
+        ownedBlobs(scope, kind, id, GuidePersonalRecordCodec.MIME_TYPE).mapNotNull { row ->
+            val blob = blobStore.get(row.blobId, scope) ?: return@mapNotNull null
+            GuidePersonalRecordCodec.read(blob.content().toString(Charsets.UTF_8), baseSha256)
+        }.singleOrNull()
 
     private suspend fun removeOwnedBlobs(
         kind: String,
@@ -211,7 +223,12 @@ class VaultGuideProgressStore private constructor(
             @Suppress("UNCHECKED_CAST")
             when (kind) {
                 KIND_PROCEDURE -> readProcedure(scope, row.ownerEntityId, blob.ref.sha256, text) as T?
-                else -> GuideProgressCodec.decodeOpportunityProgress(text) as T
+                else -> {
+                    val base = GuideProgressCodec.decodeOpportunityProgress(text)
+                    val id = ownerId(kind, scope, base.packId, base.itemId)
+                    if (base.scope != scope || row.ownerEntityId != id) return@mapNotNull null
+                    base.copy(personal = readPersonal(kind, scope, id, blob.ref.sha256)) as T
+                }
             }
         }
 
@@ -237,7 +254,7 @@ class VaultGuideProgressStore private constructor(
             payload?.let { ProcedureMaterialProgressCodec.read(base, baseSha256, it) }
         }
         // 恢复合并可能留下旧材料记录。只有唯一一份匹配当前基础摘要的记录可见。
-        return materials.singleOrNull() ?: base
+        return (materials.singleOrNull() ?: base).copy(personal = readPersonal(KIND_PROCEDURE, scope, id, baseSha256))
     }
 
     private suspend fun requireNextRevision(kind: String, scope: SchoolAccountScope, id: String, revision: Long) {

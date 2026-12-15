@@ -34,6 +34,7 @@ class FlowRunner(
                 artifactSha256 = guidePackage.artifactSha256,
                 createdAt = now,
                 updatedAt = now,
+                personal = guidePackage.recordFor(item.id),
                 revision = 1
             ).also { store.saveProcedureRun(it) }
         } else {
