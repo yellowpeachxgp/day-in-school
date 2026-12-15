@@ -6,12 +6,35 @@ import cn.edu.haut.campus.core.campusservices.BookingExecutionMode
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.DualEngineReservationPlanner
 import cn.edu.haut.campus.core.campusservices.LibraryBookingStageGateDecision
+import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionOwner
 import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
+import cn.edu.haut.campus.core.campusservices.readCampusCloudBytes
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class LibraryDelegationState { NOT_SENT, PROCESSING, STOPPED, RESULT_UNKNOWN }
+
+data class LibraryDelegationResult(
+    val state: LibraryDelegationState,
+    val plan: LibraryBookingPlanEntity? = null
+)
+
+private fun delegationResult(plan: LibraryBookingPlanEntity?): LibraryDelegationResult {
+    val state = when (plan?.status) {
+        "CANCELLED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> LibraryDelegationState.STOPPED
+        "RESULT_UNKNOWN" -> if (plan.fireStatus == "STOP_PROCESSING") {
+            LibraryDelegationState.PROCESSING
+        } else LibraryDelegationState.RESULT_UNKNOWN
+        else -> LibraryDelegationState.RESULT_UNKNOWN
+    }
+    return LibraryDelegationResult(state, plan)
+}
 
 internal const val BOOKING_REMINDER_PENDING = "REMINDER_PENDING"
 
@@ -90,11 +113,6 @@ class LibraryBookingExecutionEngine internal constructor(
 
     private val cloudHttpTransportForTest: CloudHttpTransportForTest?
         get() = runtimePort.cloudHttpTransportForTest()
-
-    private val repoScope
-        get() = runtimePort.repoScope
-
-    private suspend fun syncWithCampusCloud() = runtimePort.syncWithCampusCloud()
 
     private val profileId = environment.accountProfile.id
 
@@ -322,37 +340,70 @@ class LibraryBookingExecutionEngine internal constructor(
         return true
     }
 
-    /**
-     * 停止排队中或正在执行中的抢座委托（仅停止后续尝试与多日续期，绝不伪造学校已退座，也不自动取消已确认座位）：
-     * - 若在未向学校发出外部写请求前停止，转入 CANCELLED；
-     * - 若外部请求已发出或处于云端执行/未知状态，转入 DELEGATION_STOPPED_RESULT_UNKNOWN 保留待核对证据。
-     */
-    suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity? {
-        val start = cloudIdentityRepository.withBookingOperationOwner({ runtimePort.activeSessionGeneration }) { owner ->
+    /** 兼容旧入口。页面另传点击时的计划与身份，避免同一编号续期后误停新任务。 */
+    suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity? =
+        stopDelegation(planId).plan
+
+    suspend fun stopBookingDelegation(
+        expected: LibraryBookingPlanEntity,
+        cloud: LibrarySeatCloudScope,
+        school: LibrarySeatSessionOwner?
+    ): LibraryDelegationResult = stopDelegation(expected.id, expected, cloud, school)
+
+    private suspend fun ownedPlan(
+        planId: String,
+        expected: LibraryBookingPlanEntity?,
+        cloud: LibrarySeatCloudScope?,
+        school: LibrarySeatSessionOwner?
+    ): Pair<LibraryBookingOwner, LibraryBookingPlanEntity>? =
+        cloudIdentityRepository.withBookingOperationOwner({ runtimePort.activeSessionGeneration }) { owner ->
             val plan = cloudAndParcelDao.getLibraryBookingPlanById(planId)
-            if (owner == null || plan == null || !owner.owns(plan, environment.accountProfile.schoolId)) null else owner to plan
-        } ?: return null
-        val (owner, current) = start
-        val cloudSession = owner.cloudSession
-        val cloudStopSent = if (current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName && cloudSession != null) {
-            val token = cloudIdentityRepository.resolveValidCloudAccessToken(
-                expectedIdentity = cloudSession,
-                expectedStudentNo = owner.studentId
-            )
-            val stillCurrent = cloudIdentityRepository.withBookingOperationOwner({ runtimePort.activeSessionGeneration }) { live ->
-                live == owner && cloudAndParcelDao.getLibraryBookingPlanById(planId) == current
+            if (owner == null || plan == null || !owner.owns(plan, environment.accountProfile.schoolId) ||
+                (expected != null && expected != plan) ||
+                (cloud != null && (cloud != LibrarySeatCloudScope(owner.profileId, owner.cloudGeneration, owner.cloudSession) ||
+                    school?.studentNo.orEmpty() != owner.studentId || school?.credentialAccountId != owner.credentialAccountId)) ||
+                (school != null && (school.sessionGeneration != owner.sessionGeneration || school.profileId != owner.profileId ||
+                    school.schoolId != plan.schoolId || !cloudIdentityRepository.isLibrarySeatPageSchoolOwnerConfirmed(school)))
+            ) null else owner to plan
+        }
+
+    private suspend fun stopDelegation(
+        planId: String,
+        expected: LibraryBookingPlanEntity? = null,
+        cloud: LibrarySeatCloudScope? = null,
+        school: LibrarySeatSessionOwner? = null
+    ): LibraryDelegationResult {
+        val notSent = LibraryDelegationResult(LibraryDelegationState.NOT_SENT)
+        val (owner, current) = ownedPlan(planId, expected, cloud, school) ?: return notSent
+        if (current.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) {
+            if (!current.isAwaitingBookingStage() && current.status !in setOf("EXECUTING", "NEEDS_RECONFIRMATION")) {
+                return delegationResult(current)
             }
-            if (!stillCurrent) return null
-            token.isNotBlank() && withContext(Dispatchers.IO) {
+            val session = owner.cloudSession ?: return notSent
+            val token = delegationToken(owner) ?: return notSent
+            // 在发出请求前持久化不确定性。通用同步会重发撤回队列，不能把待查行写成已撤回。
+            val pending = current.copy(
+                status = "RESULT_UNKNOWN",
+                fireStatus = "RESULT_UNKNOWN",
+                stateVersion = current.stateVersion + 1,
+                generation = current.generation + 1,
+                remainingDays = 0,
+                lastDiagnosticMessage = "停止委托结果待查，请核实云端任务和学校记录，请勿重复提交",
+                updatedAtEpochMillis = System.currentTimeMillis()
+            )
+            if (replaceOwnedPlan(owner, current, pending, school) == null) return notSent
+            withContext(Dispatchers.IO) {
+                // 两个停止端点中任一受理都可能返回 true，不能作为最终停止的证据。
                 CampusCloudOidcHelper.stopCloudDelegationWithoutLiveSeatCancel(
                     accessToken = token,
                     cloudJobId = current.cloudJobId,
                     planId = current.id,
-                    cloudBaseUrl = cloudSession.apiBaseUrl,
+                    cloudBaseUrl = session.apiBaseUrl,
                     httpTransport = cloudHttpTransportForTest
                 )
             }
-        } else false
+            return readDelegation(owner, pending, token)
+        }
 
         val updated = cloudIdentityRepository.withBookingOperationOwner({ runtimePort.activeSessionGeneration }) { live ->
             if (live != owner) return@withBookingOperationOwner null
@@ -367,29 +418,10 @@ class LibraryBookingExecutionEngine internal constructor(
                     diagnosticMessage = "已停止委托并取消排队中的预约计划",
                     nowEpochMillis = nowMs
                 )
-                if (cancelledQueued > 0) {
-                    val latestAfterCancel = cloudAndParcelDao.getLibraryBookingPlanById(planId)
-                    if (latestAfterCancel != null &&
-                        latestAfterCancel.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName &&
-                        !latestAfterCancel.cloudJobId.isNullOrBlank() &&
-                        !latestAfterCancel.cloudJobId.startsWith("cjob_") &&
-                        !cloudStopSent
-                    ) {
-                        // 离线停止已有云端真实 jobId 的排队任务：不能假定云端已停，转入 DELEGATION_STOPPED_RESULT_UNKNOWN
-                        val guarded = latestAfterCancel.copy(
-                            status = "DELEGATION_STOPPED_RESULT_UNKNOWN",
-                            fireStatus = "DELEGATION_STOPPED_RESULT_UNKNOWN",
-                            lastDiagnosticMessage = "本机已记录停止委托，但当前未联网确认云端任务已停止，结果待核对",
-                            updatedAtEpochMillis = nowMs
-                        )
-                        cloudAndParcelDao.upsertLibraryBookingPlan(guarded)
-                        return@withTransaction guarded
-                    }
-                    return@withTransaction latestAfterCancel
-                }
+                if (cancelledQueued > 0) return@withTransaction cloudAndParcelDao.getLibraryBookingPlanById(planId)
 
                 when {
-                    latest.status in setOf("CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED") -> {
+                    latest.status == "CONFIRMED" -> {
                         // 点击「停止委托」与在途 FIRE 成功返回发生交错竞态：仅停止后续委托与多日续期，严禁越权代调学校退座接口！
                         val stoppedConfirmed = latest.copy(
                             status = "DELEGATION_STOPPED_SCHOOL_CONFIRMED",
@@ -397,7 +429,7 @@ class LibraryBookingExecutionEngine internal constructor(
                             generation = latest.generation + 1,
                             stateVersion = latest.stateVersion + 1,
                             remainingDays = 0,
-                            lastDiagnosticMessage = "已停止后续委托与自动续期；本次在途抢座已在学校端成功锁定座位（未发起退座），如需释放请点击「学校退座」",
+                            lastDiagnosticMessage = "已停止后续委托，学校已确认预约。如需退座，请前往学校官方页面",
                             updatedAtEpochMillis = nowMs
                         )
                         cloudAndParcelDao.upsertLibraryBookingPlan(stoppedConfirmed)
@@ -413,7 +445,7 @@ class LibraryBookingExecutionEngine internal constructor(
                         cloudAndParcelDao.upsertLibraryBookingPlan(preservedUnknownCancel)
                         preservedUnknownCancel
                     }
-                    latest.status in setOf("EXECUTING", "RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN") ||
+                    latest.status in setOf("EXECUTING", "RESULT_UNKNOWN") ||
                         latest.fireStatus.startsWith("DISPATCH_INTENT") -> {
                         val stoppedUnknown = latest.copy(
                             status = "DELEGATION_STOPPED_RESULT_UNKNOWN",
@@ -444,8 +476,83 @@ class LibraryBookingExecutionEngine internal constructor(
                 }
             }
         }
-        if (updated != null) repoScope.launch { runCatching { syncWithCampusCloud() } }
-        return updated
+        return if (updated == null) notSent else delegationResult(updated)
+    }
+
+    private suspend fun delegationToken(owner: LibraryBookingOwner): String? = try {
+        cloudIdentityRepository.resolveValidCloudAccessToken(
+            expectedIdentity = owner.cloudSession,
+            expectedStudentNo = owner.studentId
+        ).takeIf { it.isNotBlank() }
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        null
+    }
+
+    /** 保留并发到达的确认、退座回执或新世代。只向调用方返回锁内重读的同一行。 */
+    private suspend fun replaceOwnedPlan(
+        owner: LibraryBookingOwner,
+        expected: LibraryBookingPlanEntity,
+        updated: LibraryBookingPlanEntity,
+        school: LibrarySeatSessionOwner? = null
+    ): LibraryBookingPlanEntity? =
+        cloudIdentityRepository.withBookingOperationOwner({ runtimePort.activeSessionGeneration }) { live ->
+            if (live != owner || (school != null && !cloudIdentityRepository.isLibrarySeatPageSchoolOwnerConfirmed(school))) {
+                return@withBookingOperationOwner null
+            }
+            database.withTransaction {
+                if (cloudAndParcelDao.getLibraryBookingPlanById(expected.id) != expected) return@withTransaction null
+                if (updated != expected) cloudAndParcelDao.upsertLibraryBookingPlan(updated)
+                cloudAndParcelDao.getLibraryBookingPlanById(expected.id)
+            }
+        }
+
+    /** 用户重新核实只查询原任务，不重发停止、预约或退座。 */
+    suspend fun verifyBookingDelegation(
+        expected: LibraryBookingPlanEntity,
+        cloud: LibrarySeatCloudScope,
+        school: LibrarySeatSessionOwner?
+    ): LibraryDelegationResult {
+        val (owner, current) = ownedPlan(expected.id, expected, cloud, school) ?: return delegationResult(null)
+        if (current.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName ||
+            current.status !in setOf("RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN")
+        ) return delegationResult(current)
+        val token = delegationToken(owner) ?: return delegationResult(null)
+        return readDelegation(owner, current, token)
+    }
+
+    private suspend fun readDelegation(
+        owner: LibraryBookingOwner,
+        pending: LibraryBookingPlanEntity,
+        token: String
+    ): LibraryDelegationResult {
+        val session = owner.cloudSession ?: return delegationResult(null)
+        if (replaceOwnedPlan(owner, pending, pending) == null) return delegationResult(null)
+        val resolved = try {
+            withContext(Dispatchers.IO) {
+                val path = "/api/v1/sync/snapshot"
+                val transport = cloudHttpTransportForTest
+                val raw = if (transport != null) {
+                    transport("GET", session.apiBaseUrl.trimEnd('/') + path, null, token, emptyMap())
+                } else {
+                    val response = readCampusCloudBytes(session.apiBaseUrl, path, token, "application/json", 4 * 1024 * 1024)
+                    check(response.status == 200)
+                    response.bytes.toString(Charsets.UTF_8)
+                }
+                pending.resolveDelegationSnapshot(JSONObject(raw))
+            }
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            null
+        }
+        val next = resolved ?: if (pending.fireStatus == "STOP_PROCESSING") {
+            pending.copy(
+                fireStatus = "RESULT_UNKNOWN", stateVersion = pending.stateVersion + 1,
+                lastDiagnosticMessage = "未能核实云端任务，停止结果待查，请勿重复提交"
+            )
+        } else pending
+        val latest = replaceOwnedPlan(owner, pending, next)
+        return delegationResult(latest)
     }
 
     /**
@@ -517,4 +624,95 @@ class LibraryBookingExecutionEngine internal constructor(
             else -> LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, plan, profileId, sessionGeneration, now)
         }
     }
+}
+
+private fun JSONArray.rows(): List<JSONObject> = List(length()) { getJSONObject(it) }
+
+private fun JSONObject.textValue(name: String): String? =
+    (opt(name) as? String)?.trim()?.takeUnless { it.isEmpty() || it.equals("null", ignoreCase = true) }
+
+/** 只认同一账号、同一子任务和禁用的父计划。缺行、同日别单或只返回受理均不能证明已经停止。 */
+private fun LibraryBookingPlanEntity.resolveDelegationSnapshot(root: JSONObject): LibraryBookingPlanEntity? {
+    if (root.opt("ok") != true) return null
+    val data = root.getJSONObject("data")
+    if (data.getJSONObject("user").textValue("cloud_user_id") != ownerCloudUserId) return null
+    val jobs = data.getJSONArray("reservation_jobs").rows()
+    val parents = data.getJSONArray("reservation_plans").rows()
+    val jobId = cloudJobId?.takeUnless { it.isBlank() || it.startsWith("cjob_") }
+    val parent = if (jobId != null) {
+        val job = jobs.singleOrNull { it.textValue("id") == jobId } ?: return null
+        val parentId = job.textValue("plan_id") ?: return null
+        parents.singleOrNull { it.textValue("id") == parentId }
+    } else {
+        parents.singleOrNull { it.textValue("id") == id || it.textValue("client_plan_id") == id }
+    } ?: return null
+    val parentId = parent.textValue("id") ?: return null
+    val children = jobs.filter { it.textValue("plan_id") == parentId }
+    val job = children.singleOrNull {
+        it.textValue("booking_local_date") == targetLocalDate && (jobId == null || it.textValue("id") == jobId)
+    } ?: return null
+    val remoteId = job.textValue("id") ?: return null
+    for (row in listOf(job, parent)) {
+        if (row.textValue("student_no")?.let { it != ownerStudentId } == true ||
+            row.textValue("school_id")?.let { it != schoolId } == true ||
+            row.textValue("cloud_user_id")?.let { it != ownerCloudUserId } == true
+        ) return null
+    }
+    val state = job.textValue("state") ?: return null
+    val display = job.textValue("display_status") ?: state
+    val execution = job.textValue("external_execution_state")
+    val cancellation = job.textValue("school_cancellation_state")
+    val inactive = parent.opt("enabled") == false && parent.textValue("user_intent_state") != "ACTIVE" &&
+        job.textValue("user_intent_state") != "ACTIVE" &&
+        children.filterNot { it === job }.all {
+            it.textValue("state") in setOf("CANCELLED", "EXPIRED", "FAILED", "SCHOOL_CANCELLED", "CONFIRMED") &&
+                it.textValue("external_execution_state") !in setOf("DISPATCH_INTENT", "RESULT_UNKNOWN")
+        }
+    val updated = copy(
+        cloudJobId = remoteId,
+        remainingDays = 0,
+        stateVersion = stateVersion + 1,
+        updatedAtEpochMillis = System.currentTimeMillis()
+    )
+    if (state == "CANCEL_RESULT_UNKNOWN" || display == "CANCEL_RESULT_UNKNOWN" ||
+        cancellation in setOf("CANCEL_IN_PROGRESS", "CANCEL_RESULT_UNKNOWN")
+    ) return updated.copy(
+        status = "CANCEL_RESULT_UNKNOWN", fireStatus = "CANCEL_RESULT_UNKNOWN",
+        lastDiagnosticMessage = "学校退座结果待查，请前往学校官方页面核实"
+    )
+    val reservation = job.optJSONObject("school_reservation") ?: job.optJSONObject("schoolReservation")
+    if (state in setOf("CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED") && execution == "SCHOOL_CONFIRMED") {
+        val evidence = reservation?.optJSONObject("confirmed_booking_evidence")
+        fun confirmed(field: String) = reservation?.textValue(field) ?: evidence?.textValue(field)
+        val booking = confirmed("external_booking_id") ?: return null
+        val seat = confirmed("seat_alias") ?: return null
+        val area = confirmed("region_alias") ?: return null
+        val hash = confirmed("evidence_sha256") ?: return null
+        if (booking == remoteId || booking == parentId || booking.startsWith("cjob_") ||
+            booking.startsWith("plan_") || booking.startsWith("haut_") || cancellation == "SCHOOL_CANCELLED" ||
+            display !in setOf("CONFIRMED", "SCHOOL_CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED")
+        ) return null
+        val confirmedStatus = if (inactive) "DELEGATION_STOPPED_SCHOOL_CONFIRMED" else "CONFIRMED"
+        return updated.copy(
+            status = confirmedStatus, fireStatus = confirmedStatus, externalBookingId = booking, evidenceSha256 = hash,
+            preferredSeatLabel = seat, preferredAreaName = area,
+            lastDiagnosticMessage = if (inactive) "委托已停止，学校已确认预约，未发起退座"
+                else "学校已确认预约，后续委托是否停止仍待核实"
+        )
+    }
+    if (state == "EXECUTING" || execution == "DISPATCH_INTENT") {
+        return updated.copy(
+            status = "RESULT_UNKNOWN", fireStatus = "STOP_PROCESSING",
+            lastDiagnosticMessage = "云端任务处理中，停止结果待查，请勿重复提交"
+        )
+    }
+    if (!inactive || state != "CANCELLED" || display !in setOf("CANCELLED", "DELEGATION_STOPPED") ||
+        execution != "NOT_DISPATCHED" ||
+        cancellation !in setOf(null, "NOT_REQUESTED") || reservation != null ||
+        job.textValue("external_booking_id") != null || !externalBookingId.isNullOrBlank() || !evidenceSha256.isNullOrBlank()
+    ) return null
+    return updated.copy(
+        status = "CANCELLED", fireStatus = "CANCELLED",
+        lastDiagnosticMessage = "云端委托已停止，本次预约请求未发往学校"
+    )
 }
