@@ -272,6 +272,51 @@ class LibraryBookingOwnershipRegressionTest {
     }
 
     @Test
+    fun syncPreservesUnknownStopsAgainstStaleQueuesWithoutSendingThemAgain() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val original = createPlan().getOrThrow()
+        val pending = listOf("RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN", "CANCEL_RESULT_UNKNOWN")
+            .mapIndexed { index, status ->
+                original.copy(
+                    id = "pending-$index", executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName,
+                    ownerCloudUserId = "fixture-cloud-owner", cloudJobId = "pending-job-$index",
+                    status = status, fireStatus = if (index == 0) "STOP_PROCESSING" else status,
+                    remainingDays = 0, stateVersion = 12, lastDiagnosticMessage = "保留待核回执"
+                )
+            }
+        pending.forEach { dao.upsertLibraryBookingPlan(it) }
+        val bodies = java.util.concurrent.CopyOnWriteArrayList<JSONObject>()
+        val serverState = java.util.concurrent.atomic.AtomicReference("ARMED")
+        repo.cloudHttpTransportForTest = { method, url, body, _, _ ->
+            if (url.endsWith("/sync/snapshot")) {
+                if (method == "POST") bodies.add(JSONObject(checkNotNull(body)))
+                val jobs = pending.joinToString(",") { row ->
+                    """{"id":"${row.cloudJobId}","plan_id":"${row.id}","booking_local_date":"$day",
+                         "target_local_time":"08:30:00","state":"${serverState.get()}","student_no":"fixture-student-a"}"""
+                }
+                """{"ok":true,"data":{"auth_version":1,"user":{"cloud_user_id":"fixture-cloud-owner"},
+                    "reservation_jobs":[$jobs],"reservation_plans":[],"orders":[],"parcels":[]}}"""
+            } else notFound
+        }
+        for (state in listOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK", "EXECUTING", "NEEDS_RECONFIRMATION")) {
+            serverState.set(state)
+            val snapshot = repo.syncOrchestrator.syncWithCampusCloud().getOrThrow()
+            assertEquals(pending.size, snapshot.jobs.size)
+            assertTrue(snapshot.needsReconfirmationPlanIds.isEmpty())
+            pending.forEach { assertEquals(it, dao.getLibraryBookingPlanById(it.id)) }
+        }
+        assertTrue(bodies.isNotEmpty())
+        bodies.forEach {
+            assertFalse(it.has("reservation_cancellations"))
+            assertFalse(it.has("reservation_plan_upserts"))
+        }
+        serverState.set("CANCELLED")
+        repo.syncOrchestrator.syncWithCampusCloud().getOrThrow()
+        assertEquals("CANCELLED", dao.getLibraryBookingPlanById(pending.first().id)?.status)
+        assertEquals(pending.last(), dao.getLibraryBookingPlanById(pending.last().id))
+    }
+
+    @Test
     fun lostStopReplySurvivesRestartAndCannotLaunchAnotherWrite() = runBlocking {
         val writes = AtomicInteger()
         bindCloud { method, url ->

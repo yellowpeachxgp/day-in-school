@@ -345,6 +345,10 @@ class LibraryBookingExecutionEngine internal constructor(
     suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity? =
         stopDelegation(planId).plan
 
+    /** 今日页未建立选座页会话，按已显示行、当前档案、云账号和学号复核。 */
+    suspend fun stopBookingDelegation(expected: LibraryBookingPlanEntity): LibraryDelegationResult =
+        stopDelegation(expected.id, expected)
+
     suspend fun stopBookingDelegation(
         expected: LibraryBookingPlanEntity,
         cloud: LibrarySeatCloudScope,

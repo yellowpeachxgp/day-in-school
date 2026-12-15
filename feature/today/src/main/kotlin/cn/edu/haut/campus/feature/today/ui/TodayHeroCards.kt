@@ -242,7 +242,8 @@ internal fun TodayExpressPickupHeroCard(
 internal fun TodayLibrarySeatDynamicCard(
     activePlans: List<cn.edu.haut.campus.core.database.LibraryBookingPlanEntity>,
     onOpenLibrarySeats: () -> Unit,
-    onStopDelegation: (String) -> Unit
+    stoppingSeatPlanId: String?,
+    onStopDelegation: (cn.edu.haut.campus.core.database.LibraryBookingPlanEntity) -> Unit
 ) {
     val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     XPeachCard(
@@ -263,6 +264,8 @@ internal fun TodayLibrarySeatDynamicCard(
                 ) {
                     XPeachStatusBadge(
                         text = when {
+                            stoppingSeatPlanId != null -> "停止处理中"
+                            activePlans.any { it.externalBookingId?.startsWith("haut_mock_") == true } -> "含模拟记录"
                             activePlans.any { it.status in setOf("CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED") } -> "已预约"
                             activePlans.any { it.status in setOf("RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN", "CANCEL_RESULT_UNKNOWN") } -> "待核实"
                             activePlans.any { it.status == "NEEDS_RECONFIRMATION" } -> "待确认授权"
@@ -293,7 +296,11 @@ internal fun TodayLibrarySeatDynamicCard(
                 val firstSeat = plan.preferredSeatLabel.cleanUiText().orEmpty().split(",")
                     .map { it.trim() }
                     .firstOrNull { it.isNotEmpty() } ?: "自动选座"
-                val statusLabel = when (plan.status) {
+                val statusLabel = if (stoppingSeatPlanId == plan.id || plan.fireStatus == "STOP_PROCESSING") {
+                    "停止处理中"
+                } else if (plan.externalBookingId?.startsWith("haut_mock_") == true) {
+                    "模拟预约记录"
+                } else when (plan.status) {
                     "CONFIRMED" -> "预约成功"
                     "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> "委托已停 · 学校预约已成功"
                     "RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN" -> "结果待核对"
@@ -310,8 +317,8 @@ internal fun TodayLibrarySeatDynamicCard(
                     "本机预约"
                 }
                 val isExecutingInFlight = plan.status == "EXECUTING" || plan.fireStatus.startsWith("DISPATCH_INTENT")
-                val canStopDelegationFromCard = isExecutingInFlight ||
-                    plan.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK", "NEEDS_RECONFIRMATION")
+                val canStopDelegationFromCard = stoppingSeatPlanId == null &&
+                    plan.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK", "EXECUTING", "NEEDS_RECONFIRMATION")
 
                 if (isLargeFont) {
                     Column(
@@ -352,7 +359,7 @@ internal fun TodayLibrarySeatDynamicCard(
                                     label = if (isExecutingInFlight) "停止委托" else "取消委托",
                                     selected = false,
                                     compact = true,
-                                    onClick = { onStopDelegation(plan.id) }
+                                    onClick = { onStopDelegation(plan) }
                                 )
                             }
                         }
@@ -401,7 +408,7 @@ internal fun TodayLibrarySeatDynamicCard(
                                     label = if (isExecutingInFlight) "停止委托" else "取消委托",
                                     selected = false,
                                     compact = true,
-                                    onClick = { onStopDelegation(plan.id) }
+                                    onClick = { onStopDelegation(plan) }
                                 )
                             }
                         }
