@@ -66,6 +66,9 @@ data class DormRepairInput(
 interface DormCollaborationPort {
     suspend fun loadSnapshot(schoolId: String, preferredGroupId: String? = null): DormSnapshot
 
+    suspend fun retryPart(schoolId: String, previous: DormSnapshot, part: DormPart): DormSnapshot =
+        loadSnapshot(schoolId, previous.selectedGroupId)
+
     suspend fun createDormGroup(
         schoolId: String,
         name: String,

@@ -31,6 +31,16 @@ import cn.edu.haut.campus.core.community.createLedgerEntry
 import cn.edu.haut.campus.core.community.createRepairTicket
 import cn.edu.haut.campus.core.community.createSettlement
 import cn.edu.haut.campus.core.community.getDutyRota
+import cn.edu.haut.campus.core.community.UpdateDutyRotaRequest
+import cn.edu.haut.campus.core.community.updateDutyRota
+import cn.edu.haut.campus.feature.dorm.DormRotationReport
+import cn.edu.haut.campus.feature.dorm.RotaChange
+import cn.edu.haut.campus.feature.dorm.dormGroupDigest
+import cn.edu.haut.campus.feature.dorm.plan
+import java.time.Instant
+import java.time.LocalDate
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import cn.edu.haut.campus.core.community.getLedgerBalances
 import cn.edu.haut.campus.core.community.getRepairTicket
 import cn.edu.haut.campus.core.community.getSettlement
@@ -63,6 +73,8 @@ import cn.edu.haut.campus.feature.dorm.DormLedgerEntryInput
 import cn.edu.haut.campus.feature.dorm.DormLedgerEntryKind
 import cn.edu.haut.campus.feature.dorm.DormMember
 import cn.edu.haut.campus.feature.dorm.DormMemberBalance
+import cn.edu.haut.campus.feature.dorm.DormPart
+import kotlinx.coroutines.CancellationException
 import cn.edu.haut.campus.feature.dorm.DormRepairInput
 import cn.edu.haut.campus.feature.dorm.DormRepairTicket
 import cn.edu.haut.campus.feature.dorm.DormSettlement
@@ -86,87 +98,157 @@ class CommunityDormCollaborationAdapter(
     private val client: CommunityClient,
 ) : DormCollaborationPort {
 
-    override suspend fun loadSnapshot(schoolId: String, preferredGroupId: String?): DormSnapshot = coroutineScope {
-        val groupsResult = client.listGroups(schoolId = schoolId, type = "dorm", limit = 100).unwrap("listGroups")
-        val groups = requireArray(groupsResult.value.data, "data").map { parseDormGroup(it.requireObj("group")) }
-        if (groups.any { it.schoolId != schoolId }) {
-            throw DormCollaborationException(DormErrorKind.CONTRACT, "云端群组列表 school scope 不匹配", retryable = false)
-        }
-        if (groups.isEmpty()) {
-            return@coroutineScope DormSnapshot(
-                groups = emptyList(),
-                selectedGroupId = null,
-                staleness = groupsResult.staleness,
-                cachedAtEpochMillis = groupsResult.cachedAtEpochMillis,
-            )
-        }
-        val selected = groups.firstOrNull { it.groupId == preferredGroupId } ?: groups.first()
-        if (groupsResult.staleness == Staleness.STALE) {
-            return@coroutineScope DormSnapshot(
-                groups = groups,
-                selectedGroupId = selected.groupId,
-                staleness = groupsResult.staleness,
-                cachedAtEpochMillis = groupsResult.cachedAtEpochMillis,
-                partialWarnings = listOf("仅显示本机保存的群组信息，成员、账本、值日和报修明细暂时无法查看。"),
-            )
-        }
-        val membersDeferred = async { client.listGroupMembers(selected.groupId, limit = 100).unwrap("listGroupMembers") }
-        val entriesDeferred = async { client.listLedgerEntries(selected.groupId, limit = 100).unwrap("listLedgerEntries") }
-        val balancesDeferred = async { client.getLedgerBalances(selected.groupId).unwrap("getLedgerBalances") }
-        val settlementsDeferred = async { client.listSettlements(selected.groupId, limit = 100).unwrap("listSettlements") }
-        val rotasDeferred = async { client.listDutyRotas(selected.groupId, limit = 100).unwrap("listDutyRotas") }
-        val tasksDeferred = async { client.listDutyTasks(selected.groupId, limit = 100).unwrap("listDutyTasks") }
-        val repairsDeferred = async { client.listRepairTickets(selected.groupId, limit = 100).unwrap("listRepairTickets") }
+    override suspend fun loadSnapshot(schoolId: String, preferredGroupId: String?) =
+        load(schoolId, preferredGroupId, null, null)
 
-        val membersResult = membersDeferred.await()
-        val entriesResult = entriesDeferred.await()
-        val balancesResult = balancesDeferred.await()
-        val settlementsResult = settlementsDeferred.await()
-        val rotasResult = rotasDeferred.await()
-        val tasksResult = tasksDeferred.await()
-        val repairsResult = repairsDeferred.await()
-        val partialWarnings = mutableListOf<String>()
-        fun warnIfTruncated(result: Unwrapped, label: String) {
-            if (result.hasNextCursor()) partialWarnings += label + "超过首 100 条，当前只展示第一页"
-        }
-        warnIfTruncated(groupsResult, "宿舍群组")
-        warnIfTruncated(membersResult, "成员")
-        warnIfTruncated(entriesResult, "账本历史")
-        warnIfTruncated(settlementsResult, "结算记录")
-        warnIfTruncated(rotasResult, "值日轮班")
-        warnIfTruncated(tasksResult, "值日任务")
-        warnIfTruncated(repairsResult, "报修记录")
+    override suspend fun retryPart(schoolId: String, previous: DormSnapshot, part: DormPart) =
+        load(schoolId, previous.selectedGroupId, previous, part)
 
-        val members = requireArray(membersResult.value.data, "data").map { parseDormMember(it.requireObj("member")) }
-        val entries = requireArray(entriesResult.value.data, "data").map {
-            parseDormLedgerEntry(it.requireObj("ledger entry")).also { entry -> validateCloudLedgerEntryInvariants(entry) }
+    /** 页游标仅在本次请求内使用。相同记录跨页重叠只保留一次，冲突或游标循环禁止当作完整历史。 */
+    private suspend fun pages(
+        id: String,
+        first: Unwrapped? = null,
+        group: DormGroupSummary? = null,
+        fetch: suspend (String?) -> Unwrapped,
+    ): List<JsonValue.Obj> {
+        val rows = linkedMapOf<String, JsonValue.Obj>()
+        val seen = hashSetOf<String>()
+        var page = first ?: fetch(null)
+        while (true) {
+            check(page.staleness != Staleness.STALE)
+            for (item in requireArray(page.value.data, "data")) {
+                val row = item.requireObj(id)
+                if (group != null) row.requireScope(group)
+                val previous = rows.put(row.string(id), row)
+                require(previous == null || previous == row)
+            }
+            val cursor = when (val value = page.value.meta.fields["next_cursor"]) {
+                null, JsonValue.Null -> break
+                is JsonValue.Str -> value.value
+                else -> throw DormCollaborationException(DormErrorKind.CONTRACT, "分页标记无法识别")
+            }
+            if (cursor.isBlank() || !seen.add(cursor) || seen.size > 1000) {
+                throw DormCollaborationException(DormErrorKind.CONTRACT, "分页中断，请刷新后重试")
+            }
+            page = fetch(cursor)
         }
-        val balances = parseDormLedgerBalances(balancesResult.value.data.requireObj("ledger balances"))
-        val settlements = requireArray(settlementsResult.value.data, "data").map { parseDormSettlement(it.requireObj("settlement")) }
-        val rotas = requireArray(rotasResult.value.data, "data").map { parseDormDutyRota(it.requireObj("rota")) }
-        val dutyTasks = requireArray(tasksResult.value.data, "data").map { parseDormDutyTask(it.requireObj("duty task")) }
-        val repairs = requireArray(repairsResult.value.data, "data").map { parseDormRepairTicket(it.requireObj("repair")) }
-        val swaps = rotas.flatMap { rota ->
-            val result = client.listDutySwaps(rota.rotaId, limit = 100).unwrap("listDutySwaps")
-            warnIfTruncated(result, "换班请求")
-            requireArray(result.value.data, "data").map { parseDormDutySwap(it.requireObj("duty swap")) }
+        return rows.values.toList()
+    }
+
+    private fun JsonValue.Obj.requireScope(group: DormGroupSummary) {
+        if (string("group_id") != group.groupId || string("school_id") != group.schoolId) {
+            throw DormCollaborationException(DormErrorKind.CONTRACT, "明细不属于当前宿舍")
         }
-        validateBalanceInvariant(balances, expectedGroupId = selected.groupId, expectedSchoolId = schoolId)
-        DormSnapshot(
-            groups = groups,
-            selectedGroupId = selected.groupId,
-            members = members,
-            ledgerEntries = entries.sortedByDescending { it.createdAt },
-            balances = balances,
-            settlements = settlements.sortedByDescending { it.createdAt },
-            rotas = rotas,
-            dutyTasks = dutyTasks.sortedBy { it.dueDate },
-            dutySwaps = swaps,
-            repairs = repairs.sortedByDescending { it.updatedAt },
-            staleness = groupsResult.staleness,
-            cachedAtEpochMillis = groupsResult.cachedAtEpochMillis,
-            partialWarnings = partialWarnings.distinct(),
+    }
+
+    private suspend fun load(
+        schoolId: String,
+        preferredGroupId: String?,
+        previous: DormSnapshot?,
+        retry: DormPart?,
+    ): DormSnapshot = coroutineScope {
+        suspend fun groupsPage(cursor: String?) =
+            client.listGroups(schoolId, type = "dorm", cursor = cursor, limit = 100).unwrap("listGroups")
+        val first = groupsPage(null)
+        val stale = first.staleness == Staleness.STALE
+        val rawGroups = if (stale) {
+            requireArray(first.value.data, "data").map { it.requireObj("group") }
+        } else pages("group_id", first, fetch = ::groupsPage)
+        val groups = rawGroups.map {
+            if (it.string("school_id") != schoolId || it.string("type") != "dorm") {
+                throw DormCollaborationException(DormErrorKind.CONTRACT, "群组身份不匹配")
+            }
+            parseDormGroup(it)
+        }
+        val selected = groups.firstOrNull { it.groupId == preferredGroupId }
+            ?: groups.firstOrNull().takeIf { preferredGroupId == null || !stale }
+        val empty = DormSnapshot(
+            groups, selected?.groupId, staleness = first.staleness, cachedAtEpochMillis = first.cachedAtEpochMillis,
         )
+        if (groups.isEmpty()) return@coroutineScope empty
+        if (stale) return@coroutineScope empty.copy(
+            partialWarnings = listOf("仅显示本机保存的群组信息，成员、账本、值日和报修明细暂时无法查看。"),
+        )
+        val group = checkNotNull(selected)
+        val id = group.groupId
+        // 重试也重新核对群组和成员，成员期变化时所有明细重新读取。
+        val members = try {
+            pages("member_id", group = group) { cursor ->
+                client.listGroupMembers(id, cursor, 100).unwrap("listGroupMembers")
+            }.map(::parseDormMember)
+        } catch (error: Exception) {
+            error.rethrowAccessFailure()
+            null
+        }
+        val reuse = previous?.takeIf {
+            retry != null && retry != DormPart.MEMBERS && it.selectedGroupId == id &&
+                it.staleness == Staleness.FRESH && members != null && it.members == members &&
+                it.groups.firstOrNull { old -> old.groupId == id } == group
+        }
+        val failed = java.util.concurrent.ConcurrentHashMap.newKeySet<DormPart>().apply { addAll(reuse?.failedParts.orEmpty()) }
+        if (members == null) failed += DormPart.MEMBERS
+        fun <T> read(part: DormPart, old: T, fallback: T, block: suspend () -> T) = async {
+            if (reuse != null && part != retry && !(part == DormPart.SWAPS && retry == DormPart.ROTAS)) {
+                return@async old
+            }
+            try {
+                block().also { failed.remove(part) }
+            } catch (error: Exception) {
+                error.rethrowAccessFailure()
+                failed.add(part)
+                fallback
+            }
+        }
+        val entries = read(DormPart.ENTRIES, reuse?.ledgerEntries.orEmpty(), emptyList()) {
+            pages("entry_id", group = group) { cursor ->
+                client.listLedgerEntries(id, cursor = cursor, limit = 100).unwrap("listLedgerEntries")
+            }.map { parseDormLedgerEntry(it).also(::validateCloudLedgerEntryInvariants) }.sortedByDescending { it.createdAt }
+        }
+        val balances = read(DormPart.BALANCES, reuse?.balances, null) {
+            val data = client.getLedgerBalances(id).unwrap("getLedgerBalances").value.data
+            parseDormLedgerBalances(data.requireObj("ledger balances")).also { validateBalanceInvariant(it, id, schoolId) }
+        }
+        val settlements = read(DormPart.SETTLEMENTS, reuse?.settlements.orEmpty(), emptyList()) {
+            pages("settlement_id", group = group) { cursor ->
+                client.listSettlements(id, cursor = cursor, limit = 100).unwrap("listSettlements")
+            }.map(::parseDormSettlement).sortedByDescending { it.createdAt }
+        }
+        val rotas = read(DormPart.ROTAS, reuse?.rotas.orEmpty(), emptyList()) {
+            pages("rota_id", group = group) { cursor ->
+                client.listDutyRotas(id, cursor = cursor, limit = 100).unwrap("listDutyRotas")
+            }.map(::parseDormDutyRota)
+        }
+        val tasks = read(DormPart.TASKS, reuse?.dutyTasks.orEmpty(), emptyList()) {
+            pages("task_id", group = group) { cursor ->
+                client.listDutyTasks(id, cursor = cursor, limit = 100).unwrap("listDutyTasks")
+            }.map(::parseDormDutyTask).sortedBy { it.dueDate }
+        }
+        val repairs = read(DormPart.REPAIRS, reuse?.repairs.orEmpty(), emptyList()) {
+            pages("repair_id", group = group) { cursor ->
+                client.listRepairTickets(id, cursor = cursor, limit = 100).unwrap("listRepairTickets")
+            }.map(::parseDormRepairTicket).sortedByDescending { it.updatedAt }
+        }
+        val swaps = read(DormPart.SWAPS, reuse?.dutySwaps.orEmpty(), emptyList()) {
+            val schedules = rotas.await()
+            check(DormPart.ROTAS !in failed)
+            schedules.flatMap { rota ->
+                pages("swap_id", group = group) { cursor ->
+                    client.listDutySwaps(rota.rotaId, cursor = cursor, limit = 100).unwrap("listDutySwaps")
+                }.map { parseDormDutySwap(it).also { swap -> require(swap.rotaId == rota.rotaId) } }
+            }
+        }
+        empty.copy(
+            members = members.orEmpty(), ledgerEntries = entries.await(), balances = balances.await(),
+            settlements = settlements.await(), rotas = rotas.await(), dutyTasks = tasks.await(),
+            dutySwaps = swaps.await(), repairs = repairs.await(),
+            failedParts = failed.toSet(),
+            partialWarnings = DormPart.entries.filter { it in failed }.map { it.label + "未能完整加载" },
+        )
+    }
+
+    private fun Exception.rethrowAccessFailure() {
+        if (this is CancellationException || (this is DormCollaborationException &&
+                kind in setOf(DormErrorKind.AUTHENTICATION_REQUIRED, DormErrorKind.PERMISSION_DENIED))) throw this
     }
 
     override suspend fun createDormGroup(
@@ -203,6 +285,9 @@ class CommunityDormCollaborationAdapter(
             idempotencyKey = idempotencyKey,
         ).unwrap("createLedgerEntry")
         val entry = parseDormLedgerEntry(result.value.data.requireObj("ledger entry"))
+        if (entry.groupId != groupId || entry.amountFen != input.amountFen || entry.paidByMemberId != input.paidByMemberId) {
+            throw DormCollaborationException(DormErrorKind.CONTRACT, "账本回执与提交不一致，请核对原记录")
+        }
         validateCloudLedgerEntryInvariants(entry)
         validateCloudSharesMatchCoreLedger(input.amountFen, input.splitRule, activeMemberIds, entry.shares)
         if (entry.shares != expectedShares) {
@@ -284,6 +369,66 @@ class CommunityDormCollaborationAdapter(
         return parseDormSettlement(result.value.data.requireObj("settlement"))
     }
 
+    /** 重新授权并重读轮班详情，任何过期列表、已变更名单或无管理权的快照都不能发起续排。 */
+    internal suspend fun renew(
+        schoolId: String,
+        target: String,
+        now: Instant,
+        expected: DormDutyRota?,
+        change: RotaChange,
+    ): DormRotationReport {
+        val group = pages("group_id") { cursor ->
+            client.listGroups(schoolId, type = "dorm", cursor = cursor, limit = 100).unwrap("listGroups")
+        }.singleOrNull {
+            it.string("school_id") == schoolId && it.string("type") == "dorm" && it.string("status") == "ACTIVE" &&
+                dormGroupDigest(it.string("group_id")) == target
+        }?.let(::parseDormGroup)
+        if (group == null || group.myRole !in setOf("OWNER", "ADMIN")) {
+            throw DormCollaborationException(DormErrorKind.PERMISSION_DENIED, "当前账号不能管理此群的轮班")
+        }
+        val active = pages("member_id", group = group) { cursor ->
+            client.listGroupMembers(group.groupId, cursor, 100).unwrap("listGroupMembers")
+        }.map(::parseDormMember).filter { it.isActive }.map { it.memberId }.toSet()
+        val rotas = pages("rota_id", group = group) { cursor ->
+            client.listDutyRotas(group.groupId, cursor = cursor, limit = 100).unwrap("listDutyRotas")
+        }.map(::parseDormDutyRota)
+        if (expected == null) require(change == RotaChange.EXTEND)
+        else check(expected in rotas)
+        var updated = 0
+        var failed = 0
+        var blocked = 0
+        for (rota in expected?.let { listOf(it) } ?: rotas) {
+            try {
+                if (change == RotaChange.EXTEND && rota.status == "ACTIVE" && rota.rotationMemberIds.any { it !in active }) {
+                    blocked++
+                    continue
+                }
+                val patch = rota.plan(active, now, change) ?: continue
+                val current = client.getDutyRota(rota.rotaId).unwrap("getDutyRota").value.data.requireObj("rota")
+                current.requireScope(group)
+                check(parseDormDutyRota(current) == rota)
+                currentCoroutineContext().ensureActive()
+                val result = client.updateDutyRota(
+                    rota.rotaId,
+                    UpdateDutyRotaRequest(
+                        generateWeeksAhead = patch.weeks, rotationMemberIds = patch.members, status = patch.status,
+                    ),
+                    patch.key,
+                ).unwrap("updateDutyRota").value.data.requireObj("rota")
+                result.requireScope(group)
+                val receipt = parseDormDutyRota(result)
+                check(receipt.rotaId == rota.rotaId && receipt.status == (patch.status ?: rota.status))
+                check(receipt.rotationMemberIds == (patch.members ?: rota.rotationMemberIds))
+                patch.expectedThrough?.let { check(LocalDate.parse(checkNotNull(receipt.generatedThroughDate)) >= it) }
+                updated++
+            } catch (error: Exception) {
+                error.rethrowAccessFailure()
+                failed++
+            }
+        }
+        return DormRotationReport(updated, blocked, failed)
+    }
+
     override suspend fun createDutyRota(groupId: String, input: DormDutyRotaInput, idempotencyKey: String): DormDutyRota {
         val result = client.createDutyRota(
             groupId = groupId,
@@ -345,7 +490,9 @@ class CommunityDormCollaborationAdapter(
             request = CreateRepairTicketRequest(input.title, input.category, input.locationText, input.description),
             idempotencyKey = idempotencyKey,
         ).unwrap("createRepairTicket")
-        return parseDormRepairTicket(result.value.data.requireObj("repair"))
+        val row = result.value.data.requireObj("repair")
+        require(row.string("group_id") == groupId)
+        return parseDormRepairTicket(row)
     }
 
     override suspend fun transitionRepairStatus(
@@ -368,9 +515,12 @@ class CommunityDormCollaborationAdapter(
     }
 
     private suspend fun loadActiveMemberIds(groupId: String): List<String> {
-        val result = client.listGroupMembers(groupId, limit = 100).unwrap("listGroupMembers")
-        return requireArray(result.value.data, "data")
-            .map { parseDormMember(it.requireObj("member")) }
+        return pages("member_id") { cursor ->
+            client.listGroupMembers(groupId, cursor, 100).unwrap("listGroupMembers")
+        }.map {
+            require(it.string("group_id") == groupId)
+            parseDormMember(it)
+        }
             .filter { it.isActive }
             .map { it.memberId }
     }
@@ -379,9 +529,7 @@ class CommunityDormCollaborationAdapter(
         val value: CommunityEnvelope,
         val staleness: Staleness,
         val cachedAtEpochMillis: Long?,
-    ) {
-        fun hasNextCursor(): Boolean = value.meta.fields["next_cursor"] is JsonValue.Str
-    }
+    )
 
     private fun CommunityResult<CommunityEnvelope>.unwrap(operation: String): Unwrapped = when (this) {
         is CommunityResult.Success -> Unwrapped(value, staleness, cachedAtEpochMillis)
@@ -408,7 +556,9 @@ class CommunityDormCollaborationAdapter(
         val unsupported = statusCode == 501 || code == "FEATURE_NOT_ENABLED"
         val kind = when {
             unsupported -> DormErrorKind.UNSUPPORTED
-            statusCode == 403 -> DormErrorKind.PERMISSION_DENIED
+            statusCode == 401 -> DormErrorKind.AUTHENTICATION_REQUIRED
+            statusCode == 403 && code !in setOf("REPAIR_PERMISSION_DENIED", "LEDGER_PERMISSION_DENIED", "DUTY_PERMISSION_DENIED") ->
+                DormErrorKind.PERMISSION_DENIED
             this.kind == CommunityErrorKind.NETWORK -> DormErrorKind.NETWORK
             this.kind == CommunityErrorKind.CONTRACT -> DormErrorKind.CONTRACT
             else -> DormErrorKind.SERVER
@@ -556,6 +706,8 @@ private fun parseDormMember(obj: JsonValue.Obj): DormMember = DormMember(
     displayName = obj.nullableString("display_name"),
     role = obj.string("role"),
     status = obj.string("status"),
+    joinedAt = obj.optionalNullableString("joined_at"),
+    leftAt = obj.optionalNullableString("left_at"),
 )
 
 private fun parseSplitRule(obj: JsonValue.Obj): DormSplitRule {
@@ -660,6 +812,8 @@ private fun parseDormDutyRota(obj: JsonValue.Obj): DormDutyRota = DormDutyRota(
     timeZone = obj.string("time_zone"),
     status = requireWireValue(obj.string("status"), setOf("ACTIVE", "PAUSED", "ARCHIVED"), "值日轮班 status"),
     generatedThroughDate = obj.nullableString("generated_through_date"),
+    generateWeeksAhead = obj.int("generate_weeks_ahead").also { require(it in 1..12) },
+    updatedAt = obj.string("updated_at"),
 )
 
 private fun parseDormDutyTask(obj: JsonValue.Obj): DormDutyTask = try {

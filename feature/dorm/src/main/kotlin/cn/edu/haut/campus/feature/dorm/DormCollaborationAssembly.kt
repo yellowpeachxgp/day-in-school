@@ -41,7 +41,14 @@ class DormCollaborationRuntime(
     val utilityStatusPort: DormUtilityStatusPort,
     val currentCloudUserId: suspend () -> String?,
     val groupMembership: GroupMembershipPort? = null,
-)
+    internal val initialGroupId: String? = null,
+    internal val rotationScope: String? = null,
+    internal val servicePartition: String = "",
+) {
+    internal val rotations = (collaborationPort as? CommunityDormCollaborationAdapter)?.let {
+        DormRotationPort(it::renew)
+    }
+}
 
 /** W4-08 生产装配：复用 W4-05 文件缓存 client；身份访问只经只读 val 暴露的 CloudIdentityRepository 窄 port。 */
 internal object DormCollaborationAssembly {
@@ -52,15 +59,19 @@ internal object DormCollaborationAssembly {
         transport: CommunityTransport = OkHttpCommunityTransport(),
         clock: Clock = Clock.systemUTC(),
         identityPort: DormCloudIdentityPort = CloudIdentityDormPort(repository.cloudIdentityRepository),
+        background: Boolean = false,
     ): DormCollaborationRuntime {
         val sessionGeneration = repository.sessionGeneration
+        val wipeGeneration = repository.profileDataWiper.wipeState.value.generation
         val initialIdentity = identityPort.snapshot()
         val baseUrl = initialIdentity?.apiBaseUrl ?: NetworkProxyConfig.normalizeCloudApiBaseUrl(
             repository.campusServicesRepository.preferencesFlow.first().networkProxyConfig.customCloudApiBaseUrl,
         )
         val sessionSnapshotProvider: suspend () -> CommunitySessionSnapshot = {
             val identity = identityPort.snapshot()
-            if (identity == null) {
+            if (identity == null || identity != initialIdentity || sessionGeneration == null ||
+                repository.sessionGeneration != sessionGeneration ||
+                repository.profileDataWiper.isConfiguredForShare(wipeGeneration) != true) {
                 CommunitySessionSnapshot(accessToken = null, cacheIdentity = null)
             } else {
                 val token = identityPort.resolveAccessToken(identity)
@@ -85,7 +96,23 @@ internal object DormCollaborationAssembly {
         return DormCollaborationRuntime(
             collaborationPort = CommunityDormCollaborationAdapter(clientAssembly.client),
             utilityStatusPort = RepositoryDormUtilityStatusPort(repository),
-            currentCloudUserId = { identityPort.snapshot()?.cloudUserId },
+            currentCloudUserId = {
+                val live = identityPort.snapshot()
+                if (live != initialIdentity || repository.sessionGeneration != sessionGeneration) {
+                    throw DormCollaborationException(DormErrorKind.AUTHENTICATION_REQUIRED, "请重新核对当前账号")
+                }
+                live?.cloudUserId
+            },
+            initialGroupId = if (background) null else DormLoginReturn.consume(
+                dormSessionKey(repository.profileId, sessionGeneration), initialIdentity?.cloudUserId, baseUrl,
+            ),
+            servicePartition = cn.edu.haut.campus.core.model.json.Digests.sha256Hex(baseUrl),
+            rotationScope = initialIdentity?.let { identity ->
+                cn.edu.haut.campus.core.model.json.Digests.sha256Hex(
+                    repository.profileId, sessionGeneration.toString(), identity.cloudUserId,
+                    identity.generation.toString(), identity.apiBaseUrl,
+                )
+            },
             groupMembership = initialIdentity?.let { initial ->
                 clientAssembly.client.groupMembership(CommunityCacheIdentity(initial.cloudUserId, initial.generation)) {
                     sessionGeneration != null && repository.sessionGeneration == sessionGeneration &&

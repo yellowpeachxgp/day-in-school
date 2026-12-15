@@ -53,6 +53,54 @@ class DormGroupControlsTest {
     private var updatedRole: GroupMemberRole? = null
 
     @Test
+    fun 登录返回目标只给同档案同云身份和同服务() {
+        val target = DormLoginTarget("first", "self", "service", "room")
+        assertEquals("room", target.groupFor("first", "self", "service"))
+        assertNull(target.groupFor("other", "self", "service"))
+        assertNull(target.groupFor("first", "other", "service"))
+        assertNull(target.groupFor("first", "self", "other"))
+        assertNull(target.groupFor("first", null, "service"))
+    }
+
+    @Test
+    fun 已入群但核对失败只补读不再消耗邀请码() {
+        val port = SyntheticMembership("dorm").apply { verifyFailure = true }
+        launch(port, selected = false)
+        compose.onNodeWithText("邀请码加入").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("邀请码")).performScrollTo().performTextReplacement("Synthetic_84g9xR")
+        compose.onNodeWithText("加入").performScrollTo().performClick()
+        compose.onNodeWithText("重新核对已加入的群组").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(1, port.joinCount)
+            assertEquals(port.id, enteredGroup)
+        }
+    }
+
+    @Test
+    fun 登录卡进入校园云() {
+        val actions = mutableListOf<cn.edu.haut.campus.feature.dorm.state.DormUiAction>()
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                DormScreen(DormPreviewFixtures.loginReturn, onAction = { actions += it })
+            }
+        }
+        compose.onNodeWithText("登录校园云").performScrollTo().performClick()
+        assertEquals(listOf(cn.edu.haut.campus.feature.dorm.state.DormUiAction.OpenLogin), actions)
+    }
+
+    @Test
+    fun 只重试报修并且不误报空记录() {
+        val actions = mutableListOf<cn.edu.haut.campus.feature.dorm.state.DormUiAction>()
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                DormScreen(DormPreviewFixtures.repairUnavailable, onAction = { actions += it })
+            }
+        }
+        compose.onNodeWithText("重新加载报修").performScrollTo().performClick()
+        assertEquals(listOf(cn.edu.haut.campus.feature.dorm.state.DormUiAction.RetryPart(DormPart.REPAIRS)), actions)
+    }
+
+    @Test
     fun expiredInviteGolden() {
         val port = SyntheticMembership("dorm", failFirstJoin = true)
         launch(port, selected = false)
@@ -131,6 +179,8 @@ class DormGroupControlsTest {
     ) : GroupMembershipPort {
         val id = "synthetic-group"
         var removedMembership: String? = null
+        var joinCount = 0
+        var verifyFailure = false
         private var ownRole = GroupMemberRole.OWNER
         private var otherRole = GroupMemberRole.MEMBER
 
@@ -143,6 +193,7 @@ class DormGroupControlsTest {
             success(GroupInviteReceipt("Synthetic_84g9xQ", Instant.parse("2027-01-01T12:00:00Z"), maxUses))
 
         override suspend fun join(code: String, key: String): CommunityResult<String> {
+            joinCount++
             if (failFirstJoin) {
                 failFirstJoin = false
                 return CommunityResult.Failure(CommunityError(CommunityErrorKind.HTTP, "GROUP_INVITE_EXPIRED", "合成过期回执"))
@@ -150,7 +201,13 @@ class DormGroupControlsTest {
             return success(id)
         }
 
-        override suspend fun joinedGroup(groupId: String) = success(JoinedGroupSummary(id, "合成群组", type))
+        override suspend fun joinedGroup(groupId: String): CommunityResult<JoinedGroupSummary> {
+            if (verifyFailure) {
+                verifyFailure = false
+                return CommunityResult.Failure(CommunityError(CommunityErrorKind.NETWORK, "NETWORK_UNAVAILABLE", "合成断网"))
+            }
+            return success(JoinedGroupSummary(id, "合成群组", type))
+        }
 
         override suspend fun changeRole(groupId: String, memberId: String, role: GroupMemberRole, key: String): CommunityResult<Unit> {
             check(memberId == "member")

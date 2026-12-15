@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.feature.dorm.state
 
 import cn.edu.haut.campus.feature.dorm.DormSnapshot
+import cn.edu.haut.campus.feature.dorm.DormPart
 import cn.edu.haut.campus.feature.dorm.DormSplitRuleType
 import cn.edu.haut.campus.feature.dorm.DormUtilityReminder
 
@@ -36,6 +37,7 @@ data class LedgerEntryDraft(
     val stayDayTexts: Map<String, String> = emptyMap(),
     /** 首次提交时冻结；网络结果未知后的同 payload 重试必须使用同一时间戳。 */
     val occurredAtIso: String? = null,
+    val dateText: String = "",
 )
 
 data class DutyRotaDraft(
@@ -54,6 +56,9 @@ data class RepairDraft(
 
 data class DormUiState(
     val loading: Boolean = true,
+    val loginAvailable: Boolean = false,
+    val zone: java.time.ZoneId? = null,
+    val retrying: DormPart? = null,
     val status: DormScreenStatus = DormScreenStatus.LOADING,
     val statusDetail: String? = null,
     val statusRetryable: Boolean = false,
@@ -72,6 +77,8 @@ data class DormUiState(
 
 sealed interface DormUiAction {
     data object Refresh : DormUiAction
+    data object OpenLogin : DormUiAction
+    data class RetryPart(val part: DormPart) : DormUiAction
     data object Back : DormUiAction
     data class SelectTab(val tab: DormTab) : DormUiAction
     data class SelectGroup(val groupId: String) : DormUiAction

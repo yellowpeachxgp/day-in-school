@@ -246,6 +246,22 @@ object DormPreviewFixtures {
         ),
     )
 
+    val repairUnavailable = content.copy(
+        status = DormScreenStatus.PARTIAL,
+        selectedTab = DormTab.REPAIRS,
+        statusDetail = "报修未能完整加载",
+        snapshot = contentSnapshot.copy(
+            repairs = emptyList(),
+            failedParts = setOf(cn.edu.haut.campus.feature.dorm.DormPart.REPAIRS),
+            partialWarnings = listOf("报修未能完整加载"),
+        ),
+    )
+    val loginReturn = DormUiState(
+        loading = false, status = DormScreenStatus.NEEDS_LOGIN, loginAvailable = true,
+        statusDetail = "请登录校园云，回来后会重新核对宿舍成员身份。",
+    )
+    val monthly = content.copy(zone = java.time.ZoneId.of("Asia/Shanghai"))
+
     /** UCR-003 旧版云端 404 Route-not-found / 501 优雅降级预览夹具（纯中文诚实提示）。 */
     val cloudGracefulDegradeUnsupported: DormUiState = content.copy(
         status = DormScreenStatus.UNSUPPORTED,

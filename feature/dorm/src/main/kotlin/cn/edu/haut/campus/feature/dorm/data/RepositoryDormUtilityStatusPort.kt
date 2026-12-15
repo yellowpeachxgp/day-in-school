@@ -31,6 +31,9 @@ class RepositoryDormUtilityStatusPort(
                     .filter { it.roomId == room.roomId && it.deviceName == deviceName && it.usedValue > 0.0 }
                     .sortedByDescending { it.dateText }
                     .take(7)
+                val trend = if (device.category == UtilityMeterCategory.ELECTRICITY) {
+                    usageChange(usage.map { it.usedValue to it.unit })
+                } else ""
                 val estimate = if (balanceNumber != null && usage.isNotEmpty()) {
                     val average = usage.map { it.usedValue }.average()
                     if (average > 0.0) {
@@ -51,7 +54,7 @@ class RepositoryDormUtilityStatusPort(
                     ),
                     lowBalance = balanceNumber != null && balanceNumber <= threshold,
                     observedAtEpochMillis = room.updatedAtEpochMs,
-                    detail = "本机水电缓存；低余额只作为记账/充值提醒，不执行缴费" + estimate,
+                    detail = "本机水电缓存；低余额只作为记账/充值提醒，不执行缴费" + estimate + trend,
                 )
             }
         }
@@ -71,4 +74,17 @@ class RepositoryDormUtilityStatusPort(
             )
         }.sortedBy { it.meterLabel }
     }
+}
+
+
+/** 只比较同一设备、相同单位下最近一个有效采样与前六个采样，阈值和依据一并给出。 */
+internal fun usageChange(samples: List<Pair<Double, String>>): String {
+    val last = samples.firstOrNull() ?: return ""
+    if (!last.first.isFinite() || last.first <= 0 || last.second.isBlank()) return ""
+    val baseline = samples.drop(1).take(6)
+    if (baseline.size < 3 || baseline.any { it.second != last.second || !it.first.isFinite() || it.first <= 0 }) return ""
+    val average = baseline.map { it.first }.average()
+    if (last.first < 2 * average) return ""
+    return "。最近一次用电 " + "%.2f".format(last.first) + last.second +
+        "，达到前 " + baseline.size + " 次有效采样均值 " + "%.2f".format(average) + last.second + " 的两倍或以上，请核对。"
 }
