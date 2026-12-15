@@ -70,6 +70,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.util.Base64
@@ -96,9 +97,16 @@ class PluginManagementImportTest {
     private var previousCoordinator: AccountSessionCoordinator? = null
     private val schoolId get() = session.repository.schoolId
     private val keyPair by lazy { KeyPairGenerator.getInstance("Ed25519").generateKeyPair() }
+    private val directoryKey by lazy { KeyPairGenerator.getInstance("Ed25519").generateKeyPair() }
+    private val contributor by lazy { KeyPairGenerator.getInstance("Ed25519").generateKeyPair() }
     private val installer by lazy {
         val key = ExtensionPublicKeyCodec.spkiBase64ToRaw(Base64.getEncoder().encodeToString(keyPair.public.encoded))
-        ExtensionPluginInstaller(ExtensionPluginFileStore(folder.newFolder().toPath()), PublisherKeyRegistry(mapOf(PUBLISHER to key)))
+        val issuer = ExtensionPublicKeyCodec.spkiBase64ToRaw(Base64.getEncoder().encodeToString(directoryKey.public.encoded))
+        ExtensionPluginInstaller(
+            ExtensionPluginFileStore(folder.newFolder().toPath()),
+            PublisherKeyRegistry(mapOf(PUBLISHER to key)),
+            directoryIssuers = PublisherKeyRegistry(mapOf("host-directory" to issuer))
+        )
     }
 
     @Before
@@ -190,6 +198,104 @@ class PluginManagementImportTest {
         waitForText("暂无已安装插件")
         assertNull(installer.installation(schoolId, PLUGIN))
         assertEquals(0 to 0, installer.scopedStorageCounts(schoolId, PLUGIN))
+    }
+
+    @Test
+    fun 签名目录与独立包分别确认后支持更新和撤销() {
+        showManager()
+        waitForText("可信发布者")
+        tapTag("publisher-directory")
+        waitForText("本校尚未接入独立发布者")
+        choosePublisher(directoryDocument(1))
+        waitForText("审核独立发布者")
+        compose.onNodeWithTag("cancel-publisher-review").performClick()
+        assertTrue(installer.publishers(schoolId).isEmpty())
+        choosePublisher(directoryDocument(1))
+        waitForText("审核独立发布者")
+        compose.onNodeWithTag("confirm-publisher-review").performClick()
+        waitForText("已审核发布者，请另行导入签名插件包")
+        assertEquals(1, installer.publishers(schoolId).single().version)
+        assertTrue(installer.snapshot().isEmpty())
+
+        val zip = signedZip("1.0.0", listOf("ui.slot.render"), INDEPENDENT, contributor)
+        choose(document("before-cancel") { zip.inputStream() })
+        waitForText("审核插件安装")
+        waitForText("声明权限　ui.slot.render")
+        compose.onNodeWithTag("cancel-publisher-review").performClick()
+        assertTrue(installer.snapshot().isEmpty())
+        choose(document("reviewed") { zip.inputStream() })
+        waitForText("审核插件安装")
+        compose.onNodeWithTag("confirm-publisher-review").performClick()
+        waitForText("已导入签名插件包")
+        assertEquals(setOf("ui.slot.render"), installationPermissions())
+        choosePublisher(directoryDocument(2))
+        waitForText("审核发布者更新")
+        waitForText("原目录第 1 版")
+        compose.onNodeWithTag("confirm-publisher-review").performClick()
+        waitForText("已审核发布者，请另行导入签名插件包")
+        assertEquals(2, installer.publishers(schoolId).single().version)
+        tapTag("publisher-revoke-$INDEPENDENT")
+        waitForText("撤销发布者信任")
+        compose.onNodeWithTag("cancel-publisher-review").performClick()
+        assertEquals("ENABLED", installer.snapshot().single().status)
+        tapTag("publisher-revoke-$INDEPENDENT")
+        compose.onNodeWithTag("confirm-publisher-review").performClick()
+        waitForText("已撤销发布者，相关插件已停用")
+        assertTrue(installationPermissions().isEmpty())
+        assertEquals("DISABLED", installer.snapshot().single().status)
+        choosePublisher(directoryDocument(2))
+        waitForText("请选择更高版本的签名目录")
+        assertTrue(installer.publishers(schoolId).single().revoked)
+    }
+
+    @Test
+    fun 自签过大和切档前未确认的目录均不得写入() {
+        showManager()
+        waitForText("可信发布者")
+        tapTag("publisher-directory")
+        choosePublisher(directoryDocument(1, contributor))
+        waitForText("目录签名、发布者或授权状态未通过验证，请重新核对")
+        choosePublisher(ByteArray(MAX_PUBLISHER_BYTES + 1))
+        waitForText("目录文件超过 16 KiB，请选择单条签名记录")
+        choosePublisher(directoryDocument(1))
+        waitForText("审核独立发布者")
+        val originalSchool = schoolId
+        val target = switchToOtherSchool()
+        compose.waitForIdle()
+        compose.onNodeWithTag("confirm-publisher-review").assertDoesNotExist()
+        assertTrue(installer.publishers(originalSchool).isEmpty())
+        assertNoInstallations(target)
+    }
+
+    private var publisherSequence = 0
+
+    private fun choosePublisher(bytes: ByteArray) {
+        tapTag("publisher-import")
+        val intent = checkNotNull(picker.launchIntent)
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, intent.action)
+        assertTrue(intent.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY, false))
+        assertTrue(intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES).orEmpty().contains("application/json"))
+        deliver(document("publisher-${publisherSequence++}") { bytes.inputStream() })
+    }
+
+    private fun directoryDocument(version: Int, signer: KeyPair = directoryKey): ByteArray {
+        val fields = mutableMapOf<String, JsonValue>(
+            "format" to JsonValue.Str("dis-extension-publisher/v1"),
+            "issuer_id" to JsonValue.Str("host-directory"),
+            "publisher_id" to JsonValue.Str(INDEPENDENT),
+            "school_id" to JsonValue.Str(schoolId),
+            "version" to JsonValue.Num(version.toString()),
+            "plugin_ids" to JsonValue.Arr(listOf(JsonValue.Str(PLUGIN))),
+            "public_key_spki_base64" to JsonValue.Str(Base64.getEncoder().encodeToString(contributor.public.encoded)),
+            "status" to JsonValue.Str("ACTIVE")
+        )
+        val signature = Signature.getInstance("Ed25519").run {
+            initSign(signer.private)
+            update(("dis-extension-publisher/v1\n" + Json.canonical(JsonValue.Obj(fields))).toByteArray())
+            Base64.getEncoder().encodeToString(sign())
+        }
+        fields["signature_base64"] = JsonValue.Str(signature)
+        return Json.canonical(JsonValue.Obj(fields)).toByteArray()
     }
 
     @Test
@@ -457,7 +563,12 @@ class PluginManagementImportTest {
     private fun installationPermissions(): Set<String> =
         checkNotNull(installer.installation(schoolId, PLUGIN)).grantedPermissions.toSet()
 
-    private fun signedZip(version: String, permissions: List<String>, publisher: String = PUBLISHER): ByteArray {
+    private fun signedZip(
+        version: String,
+        permissions: List<String>,
+        publisher: String = PUBLISHER,
+        signingPair: KeyPair = keyPair
+    ): ByteArray {
         val fields = mutableMapOf<String, JsonValue>(
             "schema_version" to JsonValue.Str("dis-extension/v2"),
             "plugin_id" to JsonValue.Str(PLUGIN),
@@ -472,7 +583,7 @@ class PluginManagementImportTest {
             "entry_artifacts" to JsonValue.Arr(emptyList())
         )
         val signature = Signature.getInstance("Ed25519").run {
-            initSign(keyPair.private)
+            initSign(signingPair.private)
             update(Json.canonical(JsonValue.Obj(fields)).toByteArray())
             Base64.getEncoder().encodeToString(sign())
         }
@@ -540,6 +651,7 @@ class PluginManagementImportTest {
     private companion object {
         const val IMPORT_LABEL = "导入签名插件包"
         const val PLUGIN = "org.example.plugin-import-test"
+        const val INDEPENDENT = "fixture-independent"
         const val PUBLISHER = "fixture-plugin-import"
     }
 }

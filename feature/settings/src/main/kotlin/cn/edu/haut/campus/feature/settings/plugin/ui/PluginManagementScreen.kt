@@ -48,6 +48,7 @@ import cn.edu.haut.campus.feature.settings.R
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementPluginUi
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiAction
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiState
+import cn.edu.haut.campus.feature.settings.plugin.state.PublisherDirectoryUi
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
 /** 纯 UI 本地互斥破坏性操作二次确认态，禁止回滚与卸载双弹窗并存。 */
@@ -103,7 +104,7 @@ fun PluginManagementScreen(
         PluginMatrixBanner(state = state)
 
         if (state.matrix.status == SettingsUiMatrix.Status.CONTENT || state.matrix.status == SettingsUiMatrix.Status.EMPTY) {
-            SignedZipPicker(enabled = !state.busy, onAction = onAction)
+            SignedDocumentPicker(state.directory, enabled = !state.busy && state.review == null, onAction = onAction)
         }
 
         state.feedback?.let { feedback ->
@@ -201,6 +202,8 @@ fun PluginManagementScreen(
         }
     }
 
+    state.review?.let { PluginReviewDialog(it, enabled = !state.busy, onAction = onAction) }
+
     activeConfirmTarget?.let { (activeConfirm, targetPlugin) ->
         when (activeConfirm) {
             is PendingPluginDestructiveConfirm.Rollback -> PluginRollbackConfirmDialog(
@@ -238,16 +241,37 @@ fun PluginManagementScreen(
 }
 
 @Composable
-private fun SignedZipPicker(enabled: Boolean, onAction: (PluginManagementUiAction) -> Unit) {
+private fun SignedDocumentPicker(
+    directory: PublisherDirectoryUi?,
+    enabled: Boolean,
+    onAction: (PluginManagementUiAction) -> Unit
+) {
     val context = LocalContext.current.applicationContext
     // 选档返回时不得用当时的会话替换发起选档的会话。重建页面后不恢复这个引用。
     var selectingFor by remember { mutableStateOf<ActiveSession?>(null, referentialEqualityPolicy()) }
     var pickerUnavailable by remember { mutableStateOf(false) }
-    val launcher = rememberLauncherForActivityResult(LocalZipDocument) { uri ->
+    var selectingPublisher by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(LocalPluginDocument) { uri ->
         val session = selectingFor
         selectingFor = null
         if (uri != null && session != null) {
-            onAction(PluginManagementUiAction.ImportSignedZip(context, uri, session))
+            if (selectingPublisher) onAction(PluginManagementUiAction.ImportPublisher(context, uri, session))
+            else onAction(PluginManagementUiAction.ImportSignedZip(context, uri, session))
+        }
+    }
+    fun pick(publisher: Boolean) {
+        if (!enabled || selectingFor != null) return
+        selectingFor = AccountSessionCoordinator.getInstance(context).currentSnapshot() ?: return
+        selectingPublisher = publisher
+        pickerUnavailable = false
+        try {
+            launcher.launch(
+                if (publisher) arrayOf("application/json", "text/plain")
+                else arrayOf("application/zip", "application/x-zip-compressed")
+            )
+        } catch (_: ActivityNotFoundException) {
+            selectingFor = null
+            pickerUnavailable = true
         }
     }
     Column(
@@ -258,20 +282,11 @@ private fun SignedZipPicker(enabled: Boolean, onAction: (PluginManagementUiActio
             label = stringResource(R.string.settings_plugin_import_signed_zip),
             enabled = enabled && selectingFor == null,
             leadingIcon = Icons.Rounded.FileUpload,
-            onClick = {
-                val session = AccountSessionCoordinator.getInstance(context).currentSnapshot()
-                if (session != null) {
-                    selectingFor = session
-                    pickerUnavailable = false
-                    try {
-                        launcher.launch(arrayOf("application/zip", "application/x-zip-compressed"))
-                    } catch (_: ActivityNotFoundException) {
-                        selectingFor = null
-                        pickerUnavailable = true
-                    }
-                }
-            }
+            onClick = { pick(false) }
         )
+        if (directory != null) {
+            PublisherDirectoryPanel(directory, enabled && selectingFor == null, { pick(true) }, onAction)
+        }
         Text(
             text = stringResource(R.string.settings_plugin_scope_hint),
             style = MaterialTheme.typography.labelSmall,
@@ -287,7 +302,7 @@ private fun SignedZipPicker(enabled: Boolean, onAction: (PluginManagementUiActio
     }
 }
 
-private object LocalZipDocument : ActivityResultContracts.OpenDocument() {
+private object LocalPluginDocument : ActivityResultContracts.OpenDocument() {
     override fun createIntent(context: Context, input: Array<String>): Intent =
         super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
 }
