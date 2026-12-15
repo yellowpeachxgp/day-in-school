@@ -20,7 +20,8 @@ object ExtensionPublisherTrustRoots {
 
     /** 只在宿主构建时配置目录签发公钥。无配置或配置损坏时，旧版内置包仍可用。 */
     fun directoryIssuers(): PublisherKeyRegistry? = runCatching {
-        val input = javaClass.getResourceAsStream("/extension-publisher-issuers.json") ?: return null
+        val input = ExtensionPublisherTrustRoots::class.java
+            .getResourceAsStream("/extension-publisher-issuers.json") ?: return@runCatching null
         input.use { stream ->
             val buffer = ByteArray(8193)
             var size = 0

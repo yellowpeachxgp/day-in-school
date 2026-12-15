@@ -257,8 +257,7 @@ class PluginManagementViewModel(
     }
 
     private fun loadSnapshot(): List<PluginManagementPluginUi> =
-        installer.snapshot()
-            .filter { it.schoolId == schoolId }
+        installer.snapshot(schoolId)
             .sortedBy { it.pluginId }
             .map(::toUiModel)
 
