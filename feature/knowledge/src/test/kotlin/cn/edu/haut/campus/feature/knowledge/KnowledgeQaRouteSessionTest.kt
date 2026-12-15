@@ -71,6 +71,35 @@ class KnowledgeQaRouteSessionTest {
     private val settings = flowOf(AiSettings(endpoint, AiKeyStatus.CONFIGURED, enabled = true, configurationGeneration = 1))
 
     @Test
+    fun disabledAiStillOpensLocalSpaceAndOriginalFromTheRealRoute() {
+        val coordinator = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
+        val active = runBlocking { coordinator.initialize() }
+        val ready = coordinator.states.value as AccountSessionState.Ready
+        val scope = active.repository.currentAccountScope
+        seedCourse(active, scope)
+        val fixture = Fixture(scope, "不应调用")
+        composeRule.setContent {
+            KnowledgeQaRoute(
+                serviceFactory = { fixture.createService(active) }, scope = scope,
+                aiSettings = flowOf(AiSettings()), issueConsent = { _, _ -> error("不应授权") },
+                coordinator = coordinator, readySession = ready, maxPhotoPixels = 12_000_000,
+                onNavigateToLogin = {}, onBack = {}
+            )
+        }
+        waitForText("合成课程")
+        composeRule.onNodeWithText("合成课程").performScrollTo().performClick()
+        composeRule.onNodeWithText("课程空间 · 资料与复习").performScrollTo().performClick()
+        waitForText("合成课程资料")
+        composeRule.onNodeWithText("写笔记").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("记作业").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("安排一周").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("合成课程资料").performScrollTo().performClick()
+        waitForText("第 1 行  课程材料仅用于本机合成测试。")
+        assertEquals(0, fixture.prepared.get())
+        assertEquals(0, fixture.sent.get())
+    }
+
+    @Test
     fun replacesTheRouteOwnerWhenSameGenerationRecoverySkipsTheIntermediateStates() {
         val coordinator = AccountSessionCoordinator.getInstance(RuntimeEnvironment.getApplication())
         val before = runBlocking { coordinator.initialize() }

@@ -262,7 +262,8 @@ data class ReviewTask(
     val successfulReviewCount: Int = 0,
     val lapseCount: Int = 0,
     val lastReviewedAt: Instant? = null,
-    val schedule: ReviewSchedule? = null
+    val schedule: ReviewSchedule? = null,
+    val quiz: QuizProgress? = null
 ) {
     init {
         requireStableKnowledgeId(id, "review task id")

@@ -92,7 +92,7 @@ class VaultKnowledgeRepository internal constructor(
         extraction: PreparedExtraction?,
         contentSha256: String
     ): CourseMaterial {
-        val materialId = stableMaterialId(
+        val previousId = stableMaterialId(
             listOf(
                 scope.schoolId.value,
                 scope.accountId.value,
@@ -103,7 +103,15 @@ class VaultKnowledgeRepository internal constructor(
                 contentSha256
             ).joinToString("|")
         )
+        // 旧版未编码学期。原学期继续使用旧键，其他学期不得覆盖旧版的原件或截止事件。
+        val term = request.course.termId
+        val materialId = if (getMaterial(scope, previousId)?.course?.termId == term) {
+            previousId
+        } else {
+            stableMaterialId("course-term-v2|$previousId|$term")
+        }
         val existing = getMaterial(scope, materialId)
+        require(existing == null || existing.course.termId == term)
         val now = clock()
         val eventId = request.assignmentDueAt?.let { assignmentEventId(materialId) }
         val ref = EntityRef(EntityType.COURSE_MATERIAL, materialId, scope)
@@ -223,6 +231,25 @@ class VaultKnowledgeRepository internal constructor(
         courseId: String?,
         teachingWeek: Int?,
         limit: Int
+    ): List<KnowledgeSearchHit> = search(scope, text, courseId, teachingWeek, limit, null, false)
+
+    override suspend fun searchWithinCourse(
+        scope: SchoolAccountScope,
+        text: String,
+        courseId: String,
+        termId: String?,
+        teachingWeek: Int?,
+        limit: Int
+    ): List<KnowledgeSearchHit> = search(scope, text, courseId, teachingWeek, limit, termId, true)
+
+    private suspend fun search(
+        scope: SchoolAccountScope,
+        text: String,
+        courseId: String?,
+        teachingWeek: Int?,
+        limit: Int,
+        termId: String?,
+        exactTerm: Boolean
     ): List<KnowledgeSearchHit> {
         requireScope(scope)
         require(limit in 1..50) { "知识搜索 limit 必须在 1..50" }
@@ -238,6 +265,7 @@ class VaultKnowledgeRepository internal constructor(
                 text = text,
                 types = setOf(EntityType.COURSE_MATERIAL, EntityType.COURSE_MATERIAL_PAGE),
                 facetEquals = facetFilters,
+                termId = termId,
                 limit = (limit * 4).coerceAtMost(100)
             )
         )
@@ -246,6 +274,7 @@ class VaultKnowledgeRepository internal constructor(
             val materialId = hit.document.facets["materialId"] ?: continue
             val material = getMaterial(scope, materialId) ?: continue
             if (courseId != null && material.course.courseId != courseId) continue
+            if (exactTerm && material.course.termId != termId) continue
             if (teachingWeek != null && material.course.teachingWeek != teachingWeek) continue
             val indexedPageIndex = hit.document.facets["pageIndex"]?.toIntOrNull()
                 ?.takeIf { hit.document.type == EntityType.COURSE_MATERIAL_PAGE }
@@ -358,6 +387,7 @@ class VaultKnowledgeRepository internal constructor(
             actorDetail = "knowledge-review-task-upsert",
             writeGroupId = writeGroupId
         ) {
+            check(reviewDocuments.readDocument(task.id) == existingDocument) { "复习任务已变更，请刷新再试" }
             reviewDocuments.writeDocument(task.id, encodeReviewTaskDocument(task))
             reconcileReviewSchedule(existing, task, actor, writeGroupId)
             task
@@ -380,6 +410,24 @@ class VaultKnowledgeRepository internal constructor(
     ): KnowledgeExportSummary {
         requireScope(scope)
         val materials = listMaterials(scope, courseId).filter { teachingWeeks.isEmpty() || it.course.teachingWeek in teachingWeeks }
+        return writePackage(courseId, output, teachingWeeks, materials)
+    }
+
+    override suspend fun exportTermPackage(
+        scope: SchoolAccountScope,
+        course: CourseAssociation,
+        output: OutputStream
+    ): KnowledgeExportSummary {
+        val materials = listMaterials(scope, course.courseId).filter { it.course.termId == course.termId }
+        return writePackage(course.courseId, output, emptySet(), materials)
+    }
+
+    private suspend fun writePackage(
+        courseId: String,
+        output: OutputStream,
+        teachingWeeks: Set<Int>,
+        materials: List<CourseMaterial>
+    ): KnowledgeExportSummary {
         var fileCount = 0
         ZipOutputStream(BufferedOutputStream(output)).use { zip ->
             val manifest = jsonObjectOf(
@@ -393,10 +441,15 @@ class VaultKnowledgeRepository internal constructor(
             zip.write(canonicalJson(manifest).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
             materials.forEach { material ->
-                val content = blobStore.get(material.contentBlobId, scope)
+                currentCoroutineContext().ensureActive()
+                val content = readVerifiedOriginal(material)
                     ?: throw IllegalStateException("导出中止：资料原文 blob 缺失: " + material.id)
                 zip.putNextEntry(ZipEntry("materials/" + material.id + "/" + safeExportFileName(material.fileName, "material.bin")))
-                zip.write(content.content())
+                try {
+                    zip.write(content)
+                } finally {
+                    content.fill(0)
+                }
                 zip.closeEntry()
                 fileCount++
                 material.extraction?.let { extraction ->

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.knowledge.preview.CourseSpacePreviewFixtures
+import cn.edu.haut.campus.feature.knowledge.state.CourseSpaceUiAction
 import cn.edu.haut.campus.feature.knowledge.preview.KnowledgeQaPreviewFixtures
 import cn.edu.haut.campus.feature.knowledge.state.CourseSpaceStatus
 import cn.edu.haut.campus.feature.knowledge.state.CourseSpaceUiState
@@ -68,6 +69,22 @@ class CourseSpaceAndKnowledgeThemeScaleSemanticsTest {
         composeRule.onNodeWithText("抽取待确认")
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun searchAndRescheduleKeepTheSelectedLineAndTask() {
+        val content = CourseSpacePreviewFixtures.stateFor(CourseSpaceStatus.CONTENT)
+        val actions = mutableListOf<CourseSpaceUiAction>()
+        composeRule.setContent {
+            CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+                CourseSpaceScreen(state = content, onAction = { actions += it })
+            }
+        }
+        composeRule.onNodeWithText("重新安排").performScrollTo().performClick()
+        val hit = content.searchHits.first()
+        composeRule.onNodeWithText(hit.snippet).performScrollTo().performClick()
+        assertEquals(CourseSpaceUiAction.Reschedule("review-1"), actions.first())
+        assertEquals(CourseSpaceUiAction.MaterialOpened(hit.materialId, 2, 4), actions.last())
     }
 
     @Test

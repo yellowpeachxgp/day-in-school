@@ -25,6 +25,7 @@ import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.knowledge.KnowledgeQaService
 import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaEvidenceUi
 import cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiEffect
 import cn.edu.haut.campus.feature.knowledge.ui.CourseMaterialImportDialog
 import cn.edu.haut.campus.feature.knowledge.ui.ExtractionReviewDialog
@@ -101,7 +102,25 @@ fun KnowledgeQaRoute(
         }
     }
 
-    KnowledgeQaScreen(state = state, onAction = viewModel::onAction, onBack = onBack, profileLabel = activeSession.label)
+    var studying by remember(viewModel) { mutableStateOf(false) }
+    if (studying) {
+        CourseSpaceRoute(activeSession, state.selectedCourseId, state.selectedTermId) {
+            studying = false
+            viewModel.onAction(cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiAction.RetryClicked)
+        }
+        return@key
+    }
+    var source by remember(viewModel, state.answer, state.preview?.id) { mutableStateOf<KnowledgeQaEvidenceUi?>(null) }
+    KnowledgeQaScreen(
+        state = state, onAction = viewModel::onAction, onBack = onBack,
+        profileLabel = activeSession.label, onOpenSource = { source = it }, onStudy = { studying = true }
+    )
+    source?.let { hit ->
+        CourseOriginalRoute(
+            activeSession, hit.materialId, hit.pageIndex, hit.lineIndex,
+            hit.courseId, hit.termId, hit.revision, hit.excerpt, onBack = { source = null }
+        )
+    }
 
     state.extractionReview?.let { review ->
         val pageIndex = review.position

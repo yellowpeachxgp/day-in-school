@@ -90,7 +90,7 @@ class TimelineReviewScheduler(
         }
 
         val specs = candidates.map { task ->
-            val deadline = resolveDeadline(task, timelineEvents, now)
+            val deadline = resolveDeadline(task, timelineEvents, now, request.examIds)
             val schedulingEnd = minInstant(deadline.deadlineAt ?: window.end, window.end)
             ReviewTaskSchedulingSpec(
                 task = task,
@@ -189,6 +189,18 @@ class TimelineReviewScheduler(
         }
 
         val selectedPlans = chosen?.selectedPlans.orEmpty()
+        // 未来排程在求解时按可替换处理。若无法安置旧任务，其他方案也可能占用它的时段。
+        if (specs.any { it.task.id !in selectedPlans && it.task.futurePlannedBlocks(now).isNotEmpty() }) {
+            return ReviewScheduleResult(
+                status = ReviewScheduleResultStatus.INFEASIBLE,
+                scheduledTasks = emptyList(),
+                unscheduledTasks = initialUnscheduled.values + specs.map {
+                    UnscheduledReviewTask(it.task, "新时段不足，保留原计划。请扩大可用时段后重试")
+                },
+                placements = emptyList(),
+                warnings = warnings
+            )
+        }
         val scheduledTasks = ArrayList<ReviewTask>()
         val unscheduled = initialUnscheduled.values.toMutableList()
         val placements = ArrayList<ReviewBlockPlacement>()
@@ -297,14 +309,14 @@ class TimelineReviewScheduler(
         return repository.upsertReviewTask(updated, actor) to missed
     }
 
-    private fun resolveDeadline(task: ReviewTask, events: List<TimelineEvent>, now: Instant): DeadlineResolution {
+    private fun resolveDeadline(task: ReviewTask, events: List<TimelineEvent>, now: Instant, examIds: Set<String>?): DeadlineResolution {
         val futureDeadlines = ArrayList<Instant>()
         var overdue = false
         task.dueAt?.let { due ->
             if (due.isAfter(now)) futureDeadlines += due else overdue = true
         }
         val relatedExams = events.filter { event ->
-            event.kind == TimelineKind.EXAM && event.isRelatedTo(task)
+            event.kind == TimelineKind.EXAM && if (examIds != null) event.source.entity.id in examIds else event.isRelatedTo(task)
         }
         relatedExams.forEach { exam ->
             if (exam.start.isAfter(now)) {
@@ -349,7 +361,7 @@ class TimelineReviewScheduler(
         val planned: List<ReviewBlock>
         val planRevision: Long
         val generatedAt: Instant
-        val algorithm = existing?.algorithm ?: SpacedRepetitionPolicy.ALGORITHM_ID
+        val algorithm = SpacedRepetitionPolicy.ALGORITHM_ID
         if (generated != null && existing != null && futurePlanned.sameTimingAs(generated) && existing.deadlineAt == spec.deadlineAt) {
             val byRepetition = futurePlanned.associateBy { it.repetitionIndex }
             planned = generated.blocks.map { block -> byRepetition.getValue(block.repetitionIndex) }

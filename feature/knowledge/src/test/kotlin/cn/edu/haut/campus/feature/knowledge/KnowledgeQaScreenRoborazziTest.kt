@@ -78,6 +78,16 @@ class KnowledgeQaScreenRoborazziTest {
     }
 
     @Test
+    fun productionAnswerActionPassesTheOriginalAnchorInsteadOfParsingTheLabel() {
+        val answer = requireNotNull(KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.CONTENT).answer)
+        val source = answer.evidence.single().copy(pageIndex = 2, lineIndex = 9, revision = 4L)
+        var opened: cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaEvidenceUi? = null
+        show { QaAnswerBlock(answer.copy(evidence = listOf(source))) { opened = it } }
+        composeRule.onNodeWithText("${source.id} · ${source.title} · ${source.locationLabel}").performClick()
+        assertEquals(source, opened)
+    }
+
+    @Test
     fun opensLocalSource() {
         val answer = requireNotNull(KnowledgeQaPreviewFixtures.stateFor(KnowledgeQaStatus.CONTENT).answer)
         show { QaAnswerBlock(answer) }
