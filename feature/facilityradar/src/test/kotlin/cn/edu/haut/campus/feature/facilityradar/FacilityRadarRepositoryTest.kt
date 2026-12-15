@@ -8,6 +8,8 @@ import cn.edu.haut.campus.core.community.CommunityHttpResponse
 import cn.edu.haut.campus.core.community.CommunityResult
 import cn.edu.haut.campus.core.community.CommunitySessionSnapshot
 import cn.edu.haut.campus.core.community.CommunityTransport
+import cn.edu.haut.campus.core.facility.FacilityStatusMetric
+import cn.edu.haut.campus.core.facility.FacilityObservationState
 import cn.edu.haut.campus.core.facility.FacilityCatalogEntry
 import cn.edu.haut.campus.core.facility.FacilityEffectiveState
 import cn.edu.haut.campus.core.facility.FacilityFavoritesStore
@@ -96,6 +98,31 @@ class FacilityRadarRepositoryTest {
             assertEquals(CommunityResult.NotEnabled, result)
             assertEquals("未启用或旧版 404 Route not found 不得再发起 bbox 回退请求", 1, transport.requests.size)
         }
+    }
+
+    @Test
+    fun directResponseMissingRowsCannotAuthorizeSubscriptionOrReport() = runTest {
+        val transport = ScriptedTransport(CommunityHttpResponse(200, successBody("[" + unknownStatusJson(washerRef) + "]")))
+        val repository = repository(transport)
+        val page = repository.queryStatuses(listOf(washerRef, studyRef)) as CommunityResult.Success
+        assertEquals(setOf(studyRef), page.value.unverifiablePlaceRefs)
+        assertTrue(repository.subscribe(studyRef, setOf(FacilityStatusMetric.OPERATION), "operation-1") is CommunityResult.Failure)
+        assertTrue(repository.submitReport(
+            studyRef, FacilityStatusMetric.OPERATION, FacilityObservationState.WORKING, Instant.EPOCH, null, null
+        ) is CommunityResult.Failure)
+        assertEquals(1, transport.requests.size)
+    }
+
+    @Test
+    fun mismatchedCampusAndUnrelatedRefsDoNotAuthorizeWrites() = runTest {
+        val forged = unknownStatusJson(washerRef).replace("\"campus_id\":\"lianhuajie\"", "\"campus_id\":\"other\"")
+        val transport = ScriptedTransport(CommunityHttpResponse(200, successBody("[$forged]")))
+        val repo = repository(transport)
+        assertTrue(repo.queryStatuses(listOf(washerRef)) is CommunityResult.Failure)
+        val foreign = "other/lianhuajie/facility/washer-a"
+        val page = repo.queryStatuses(listOf(foreign)) as CommunityResult.Success
+        assertTrue(foreign in page.value.unverifiablePlaceRefs)
+        assertEquals(1, transport.requests.size)
     }
 
     private fun repository(transport: ScriptedTransport): CommunityFacilityRadarRepository {
