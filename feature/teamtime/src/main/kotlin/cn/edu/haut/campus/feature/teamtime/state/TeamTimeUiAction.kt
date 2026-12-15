@@ -12,6 +12,8 @@ sealed interface TeamTimeUiAction {
     data object CreateGroupClicked : TeamTimeUiAction
     data object ShareBusyBlocksClicked : TeamTimeUiAction
     data object WithdrawSharingClicked : TeamTimeUiAction
+    data class RangeSelected(val range: TeamTimeRange) : TeamTimeUiAction
+    data class CandidatePageChanged(val page: Int) : TeamTimeUiAction
     data class DurationSelected(val minutes: Int) : TeamTimeUiAction
     data class MinAttendeesChanged(val value: Int) : TeamTimeUiAction
     data object QueryAvailabilityClicked : TeamTimeUiAction

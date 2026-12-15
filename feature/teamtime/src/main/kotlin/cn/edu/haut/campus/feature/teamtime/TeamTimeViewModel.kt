@@ -16,13 +16,16 @@ import cn.edu.haut.campus.feature.teamtime.state.TeamTimeGroupUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimePollOptionUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimePollSummaryUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimePollUi
+import cn.edu.haut.campus.feature.teamtime.state.TeamTimeRange
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeShareUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeStatus
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeUiAction
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeUiEffect
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeUiState
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.temporal.TemporalAdjusters
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
@@ -60,7 +63,8 @@ class TeamTimeViewModel(
     private var selfAvailabilityStatus: TeamTimeAvailabilityStatus? = null
     private var cloudUserId: String? = null
     private var repositoryZone: ZoneId? = null
-    private var queryWindow: TimeWindow = computeDefaultWindow()
+    private var queryWindow: TimeWindow = computeWindow()
+    private var localComparisonAvailable = true
 
     init {
         viewModelScope.launch {
@@ -78,7 +82,7 @@ class TeamTimeViewModel(
                     it.copy(
                         status = TeamTimeStatus.ERROR_TERMINAL,
                         working = false,
-                        errorMessage = "组队找时间装配失败：" + (error.message ?: error::class.simpleName),
+                        errorMessage = "暂时无法打开组队找时间，请重新进入。",
                     )
                 }
             }
@@ -103,11 +107,19 @@ class TeamTimeViewModel(
             TeamTimeUiAction.CreateGroupClicked -> createGroup()
             TeamTimeUiAction.ShareBusyBlocksClicked -> shareBusyBlocks()
             TeamTimeUiAction.WithdrawSharingClicked -> withdrawSharing()
-            is TeamTimeUiAction.DurationSelected -> mutableState.update {
-                it.copy(durationMinutes = action.minutes.coerceIn(30, 240), errorMessage = null)
+            is TeamTimeUiAction.RangeSelected -> selectRange(action.range)
+            is TeamTimeUiAction.CandidatePageChanged -> mutableState.update {
+                if (action.page in 0 until it.pageCount) it.copy(candidatePage = action.page) else it
             }
-            is TeamTimeUiAction.MinAttendeesChanged -> mutableState.update {
-                it.copy(minAttendees = action.value.coerceAtLeast(1), errorMessage = null)
+            is TeamTimeUiAction.DurationSelected -> if (!mutableState.value.working && action.minutes in 30..240 step 30) {
+                clearCandidates()
+                mutableState.update { it.copy(durationMinutes = action.minutes, errorMessage = null) }
+            }
+            is TeamTimeUiAction.MinAttendeesChanged -> if (!mutableState.value.working) {
+                clearCandidates()
+                mutableState.update {
+                    it.copy(minAttendees = action.value.coerceIn(1, it.activeMemberCount.coerceAtLeast(1)), errorMessage = null)
+                }
             }
             TeamTimeUiAction.QueryAvailabilityClicked -> queryAvailability()
             is TeamTimeUiAction.CandidateToggled -> toggleCandidate(action.key)
@@ -227,15 +239,11 @@ class TeamTimeViewModel(
                                 }
                             }
                         }
-                        queryWindow = computeDefaultWindow()
-                        personalBusyBlocks = try {
-                            repository.myBusyBlocks(queryWindow)
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (error: Throwable) {
+                        queryWindow = computeWindow()
+                        updatePersonalBusyBlocks(repository)
+                        if (!localComparisonAvailable) {
                             degraded = true
-                            degradedMessage = "个人课表对照不可用：" + (error.message ?: error::class.simpleName)
-                            emptyList()
+                            degradedMessage = "暂时无法读取你的课表和日程，请稍后刷新。"
                         }
                         val baseStatus = when {
                             groups.isEmpty() -> TeamTimeStatus.EMPTY
@@ -263,7 +271,7 @@ class TeamTimeViewModel(
                     it.copy(
                         status = TeamTimeStatus.ERROR_RETRYABLE,
                         working = false,
-                        errorMessage = "组队找时间加载失败：" + (error.message ?: error::class.simpleName),
+                        errorMessage = "暂时无法加载组队信息，请稍后刷新。",
                     )
                 }
             }
@@ -313,18 +321,49 @@ class TeamTimeViewModel(
         }
     }
 
+    private fun clearCandidates() {
+        candidateDomain = emptyList()
+        mutableState.update { it.copy(candidates = emptyList(), candidatePage = 0) }
+    }
+
+    private fun selectRange(range: TeamTimeRange) {
+        if (mutableState.value.working || range == mutableState.value.range) return
+        clearCandidates()
+        mutableState.update { it.copy(range = range) }
+        runCloudAction {
+            queryWindow = computeWindow()
+            updatePersonalBusyBlocks(repository())
+            publishContent(status = mutableState.value.status, notice = "已更改查询范围。需要同步忙闲时，请重新共享。")
+        }
+    }
+
+    private suspend fun updatePersonalBusyBlocks(repository: TeamTimeRepository) {
+        localComparisonAvailable = true
+        personalBusyBlocks = try {
+            repository.myBusyBlocks(shareWindow())
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            localComparisonAvailable = false
+            emptyList()
+        }
+    }
+
     private fun shareBusyBlocks() {
         val groupId = mutableState.value.selectedGroupId ?: return
         runCloudAction {
             val repository = repository()
-            queryWindow = computeDefaultWindow()
-            val ttlSeconds = shareTtlSecondsFor(queryWindow)
-            when (val result = repository.shareMyBusyBlocks(groupId, queryWindow, ttlSeconds)) {
+            clearCandidates()
+            queryWindow = computeWindow()
+            val window = shareWindow()
+            val ttlSeconds = shareTtlSecondsFor(window)
+            when (val result = repository.shareMyBusyBlocks(groupId, window, ttlSeconds)) {
                 is CommunityResult.Success -> {
                     shareSummary = result.value
                     selfAvailabilityStatus = null
+                    if (!reloadMembersBestEffort(repository, groupId)) return@runCloudAction
                     projectOwnSharingLevel(shared = true)
-                    reloadMembersBestEffort(repository, groupId)
+                    updatePersonalBusyBlocks(repository)
                     publishContent(
                         status = TeamTimeStatus.CONTENT,
                         selectedGroupId = groupId,
@@ -340,17 +379,40 @@ class TeamTimeViewModel(
         val groupId = mutableState.value.selectedGroupId ?: return
         runCloudAction {
             val repository = repository()
+            clearCandidates()
             when (val result = repository.withdrawMyBusyBlocks(groupId)) {
                 is CommunityResult.Success -> {
                     shareSummary = null
                     selfAvailabilityStatus = TeamTimeAvailabilityStatus.UNKNOWN
+                    if (!reloadMembersBestEffort(repository, groupId)) return@runCloudAction
                     projectOwnSharingLevel(shared = false)
-                    reloadMembersBestEffort(repository, groupId)
                     publishContent(
                         status = TeamTimeStatus.CONTENT,
                         selectedGroupId = groupId,
-                        notice = "已撤回本群忙闲共享；后续交集查询会把你视为未知而不是空闲",
+                        notice = "已撤回本群忙闲共享。你暂不计入可参加人数，请重新查询候选时段。",
                     )
+                }
+                is CommunityResult.Failure -> {
+                    if (result.error.kind == CommunityErrorKind.NETWORK || result.error.retryable ||
+                        result.error.code == "STORAGE_COMMIT_UNKNOWN"
+                    ) {
+                        val check = repository.listMembers(groupId)
+                        if (check is CommunityResult.Success && check.staleness == Staleness.FRESH) {
+                            members = check.value
+                            val self = members.singleOrNull { it.isActive && it.cloudUserId == cloudUserId }
+                            if (self?.sharingLevel == "NONE") {
+                                shareSummary = null
+                                selfAvailabilityStatus = TeamTimeAvailabilityStatus.UNKNOWN
+                                publishContent(TeamTimeStatus.CONTENT, notice = "已核对，你当前未共享忙闲。")
+                                return@runCloudAction
+                            }
+                        }
+                        if (pollAccessLost(check)) {
+                            applyCloudFailure(check, "请重新核对群组成员身份")
+                            return@runCloudAction
+                        }
+                    }
+                    applyCloudFailure(result, "未能确认撤回结果")
                 }
                 else -> applyCloudFailure(result, "撤回共享失败")
             }
@@ -361,14 +423,9 @@ class TeamTimeViewModel(
         val groupId = mutableState.value.selectedGroupId ?: return
         runCloudAction {
             val repository = repository()
-            queryWindow = computeDefaultWindow()
-            personalBusyBlocks = try {
-                repository.myBusyBlocks(queryWindow)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Throwable) {
-                personalBusyBlocks
-            }
+            clearCandidates()
+            queryWindow = computeWindow()
+            updatePersonalBusyBlocks(repository)
             when (val result = repository.queryAvailability(
                 groupId = groupId,
                 window = queryWindow,
@@ -386,12 +443,12 @@ class TeamTimeViewModel(
                         }
                     }
                     publishContent(
-                        status = if (result.value.isEmpty()) TeamTimeStatus.CONTENT else TeamTimeStatus.CONTENT,
+                        status = TeamTimeStatus.CONTENT,
                         selectedGroupId = groupId,
                         notice = if (result.value.isEmpty()) {
                             "没有满足人数与时长要求的候选时段；未知成员不会被当作空闲"
                         } else {
-                            "交集结果只含成员忙/闲/未知状态与聚合计数，不包含他人原始时间块"
+                            "已找到 ${result.value.size} 个时段，未共享或已过期的成员不计入可参加人数。"
                         },
                     )
                 }
@@ -427,6 +484,21 @@ class TeamTimeViewModel(
         }
         runCloudAction {
             val repository = repository()
+            // 其他成员可能在选择候选后撤回共享。以原窗口和人数重查，失效时不发起投票。
+            val check = repository.queryAvailability(
+                groupId, queryWindow, mutableState.value.durationMinutes, mutableState.value.minAttendees,
+            )
+            if (check !is CommunityResult.Success) {
+                clearCandidates()
+                applyCloudFailure(check, "无法核对候选时段")
+                return@runCloudAction
+            }
+            val valid = check.value.mapTo(mutableSetOf()) { it.key }
+            if (selectedCandidates.any { it.key !in valid || it.startAt <= clock.instant() }) {
+                clearCandidates()
+                publishContent(TeamTimeStatus.CONTENT, notice = "成员忙闲或时段已变化，请重新查询后再投票。")
+                return@runCloudAction
+            }
             val deadline = votingDeadlineFor(selectedCandidates)
             when (val result = repository.createPoll(groupId, title, selectedCandidates, deadline)) {
                 is CommunityResult.Success -> {
@@ -434,7 +506,8 @@ class TeamTimeViewModel(
                     publishContent(
                         status = TeamTimeStatus.CONTENT,
                         selectedGroupId = groupId,
-                        notice = "投票已创建；确认前不会写入个人时间流",
+                        notice = "投票已创建。确认前不会添加到日程。",
+                        clearCandidates = true,
                     )
                 }
                 else -> applyCloudFailure(result, "创建投票失败")
@@ -648,18 +721,21 @@ class TeamTimeViewModel(
                     it.copy(
                         status = TeamTimeStatus.ERROR_RETRYABLE,
                         working = false,
-                        errorMessage = error.message ?: error::class.simpleName,
+                        errorMessage = "暂时无法核对操作结果，请刷新后重试。",
                     )
                 }
             }
         }
     }
 
-    private suspend fun reloadMembersBestEffort(repository: TeamTimeRepository, groupId: String) {
-        when (val result = repository.listMembers(groupId)) {
-            is CommunityResult.Success -> members = result.value
-            else -> Unit
+    private suspend fun reloadMembersBestEffort(repository: TeamTimeRepository, groupId: String): Boolean {
+        val result = repository.listMembers(groupId)
+        if (result is CommunityResult.Success) members = result.value
+        if (pollAccessLost(result)) {
+            applyCloudFailure(result, "请重新核对群组成员身份")
+            return false
         }
+        return true
     }
 
     private fun projectOwnSharingLevel(shared: Boolean) {
@@ -684,7 +760,7 @@ class TeamTimeViewModel(
         if (clearCandidates) candidateDomain = emptyList()
         val self = members.firstOrNull { it.cloudUserId == cloudUserId }
         val activeMembers = members.filter { it.isActive }
-        val sharingCount = activeMembers.count { it.sharesBusyBlocks }
+        val otherSharingCount = activeMembers.count { it != self && it.sharesBusyBlocks }
         val summary = shareSummary
         val now = clock.instant()
         val summaryActive = summary != null && summary.expiresAt.isAfter(now)
@@ -701,6 +777,7 @@ class TeamTimeViewModel(
             summary != null -> summaryActive
             else -> self?.sharesBusyBlocks == true
         }
+        val sharingCount = otherSharingCount + if (shared && self?.isActive == true) 1 else 0
         val shareStatusLabel = when {
             shared -> "已共享 30 分钟粒度忙闲"
             summaryExpired -> "共享已过期"
@@ -709,8 +786,8 @@ class TeamTimeViewModel(
         }
         val shareDetailLabel = when {
             shared -> "群内 " + sharingCount + "/" + activeMembers.size + " 名成员已共享；查询只返回忙/闲/未知状态"
-            summaryExpired -> "已在云端过期；你在后续交集中是 UNKNOWN，不会被当成空闲"
-            selfAvailabilityStatus == TeamTimeAvailabilityStatus.UNKNOWN -> "云端交集已将你标记为 UNKNOWN；不会被当成空闲"
+            summaryExpired -> "你的共享已过期，暂不计入可参加人数。可重新共享。"
+            selfAvailabilityStatus == TeamTimeAvailabilityStatus.UNKNOWN -> "你的忙闲状态为未知，暂不计入可参加人数。可重新共享。"
             else -> "未共享时你在交集中显示为未知；绝不会被当成空闲"
         }
         val shareUi = TeamTimeShareUi(
@@ -719,8 +796,10 @@ class TeamTimeViewModel(
             detailLabel = shareDetailLabel,
             blockCount = summary?.blockCount ?: personalBusyBlocks.size,
             expiresLabel = summary?.expiresAt?.let { formatInstant(it, repositoryZone) },
+            canWithdraw = shared || self?.sharesBusyBlocks == true,
         )
         mutableState.update { state ->
+            val selectedKeys = state.candidates.filter { it.selected }.mapTo(mutableSetOf()) { it.key }
             state.copy(
                 status = status,
                 groups = groups.map(::toGroupUi),
@@ -730,9 +809,12 @@ class TeamTimeViewModel(
                 sharingMemberCount = sharingCount,
                 share = shareUi,
                 localBusyBlockCount = personalBusyBlocks.size,
+                localComparisonAvailable = localComparisonAvailable,
                 queryWindowLabel = formatWindow(queryWindow, repositoryZone),
+                shareWindowLabel = formatWindow(shareWindow(), repositoryZone),
+                candidatePage = if (candidateDomain.isEmpty()) 0 else state.candidatePage,
                 candidates = candidateDomain.map { candidate ->
-                    toCandidateUi(candidate, repositoryZone, state.candidates.firstOrNull { it.key == candidate.key }?.selected == true)
+                    toCandidateUi(candidate, repositoryZone, candidate.key in selectedKeys)
                 },
                 poll = pollDomain?.takeIf { it.groupId == selectedGroupId }?.let { toPollUi(it, repositoryZone) },
                 polls = pollSummaries.map { poll ->
@@ -775,7 +857,11 @@ class TeamTimeViewModel(
             timeLabel = formatRange(candidate.startAt, candidate.endAt, zone),
             quorumLabel = "可参加 " + candidate.availableMemberCount + "/" + candidate.totalMemberCount + " · 忙碌 " + candidate.busyMemberCount,
             unknownLabel = candidate.unknownMemberCount.takeIf { it > 0 }?.let { "未知 " + it + " 人（不计入可参加）" },
-            personalLabel = if (conflicts) "与本机课表/日程冲突" else "本机课表/日程无冲突",
+            personalLabel = when {
+                !localComparisonAvailable -> "暂时无法核对本机课表和日程"
+                conflicts -> "与本机课表或日程冲突"
+                else -> "本机课表和日程无冲突"
+            },
             personalConflicts = conflicts,
             selected = selected,
         )
@@ -838,8 +924,14 @@ class TeamTimeViewModel(
     private fun resultMessage(result: CommunityResult<*>, prefix: String): String = when (result) {
         CommunityResult.AuthenticationRequired -> "需要登录校园云账号后才能使用组队找时间"
         CommunityResult.NotEnabled -> "社区协作能力尚未启用；组队找时间不可用"
-        is CommunityResult.Disabled -> "当前群组云能力未开启：" + result.reason
-        is CommunityResult.Failure -> prefix + "：" + result.error.message + "（" + result.error.code + "）"
+        is CommunityResult.Disabled -> "当前云端尚未开启群组功能"
+        is CommunityResult.Failure -> when {
+            result.error.statusCode == 403 -> "请核对你在群组中的身份和操作权限。"
+            result.error.statusCode == 404 -> "找不到对应群组或投票，请刷新后核对。"
+            result.error.kind == CommunityErrorKind.NETWORK -> "暂时无法连接校园云，请联网后刷新核对。"
+            result.error.code == "STORAGE_COMMIT_UNKNOWN" -> "暂时无法确认是否已保存，请先刷新核对。"
+            else -> "$prefix，请刷新后重试。"
+        }
         is CommunityResult.Success -> prefix
     }
 
@@ -849,12 +941,27 @@ class TeamTimeViewModel(
         check(mutableEffects.tryEmit(effect)) { "组队找时间事件缓冲已满" }
     }
 
-    private fun computeDefaultWindow(): TimeWindow {
+    private fun computeWindow(): TimeWindow {
         val step = 1_800L
         val now = clock.instant().epochSecond
         val aligned = Math.floorDiv(now, step) * step
         val start = Instant.ofEpochSecond(aligned + step)
-        return TimeWindow(start, start.plusSeconds(7L * 24L * 3600L))
+        return when (mutableState.value.range) {
+            TeamTimeRange.NEXT_DAY -> TimeWindow(start, start.plusSeconds(24L * 3600L))
+            TeamTimeRange.NEXT_SEVEN_DAYS -> TimeWindow(start, start.plusSeconds(7L * 24L * 3600L))
+            TeamTimeRange.NEXT_WEEK -> {
+                val zone = zoneOrDefault()
+                val monday = clock.instant().atZone(zone).toLocalDate().with(TemporalAdjusters.next(DayOfWeek.MONDAY))
+                TimeWindow(monday.atStartOfDay(zone).toInstant(), monday.plusWeeks(1).atStartOfDay(zone).toInstant())
+            }
+        }
+    }
+
+    // 云端以到期时间控制整份共享。查询下周时也需覆盖到下周开始前的忙碌，避免本周被误报为空闲。
+    private fun shareWindow(): TimeWindow {
+        if (mutableState.value.range != TeamTimeRange.NEXT_WEEK) return queryWindow
+        val start = Instant.ofEpochSecond((Math.floorDiv(clock.instant().epochSecond, 1800L) + 1) * 1800L)
+        return TimeWindow(minOf(start, queryWindow.start), queryWindow.end)
     }
 
     /** TTL 以本次上传时刻到查询窗终点的真实秒数计算，保证窗口末端不越出分享生命周期。 */

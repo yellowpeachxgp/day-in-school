@@ -19,6 +19,8 @@ enum class TeamTimeStatus {
     UNSUPPORTED,
 }
 
+enum class TeamTimeRange { NEXT_DAY, NEXT_SEVEN_DAYS, NEXT_WEEK }
+
 @Immutable
 data class TeamTimeGroupUi(
     val id: String,
@@ -36,6 +38,7 @@ data class TeamTimeShareUi(
     val detailLabel: String = "只有你显式点击共享后，才会上传 30 分钟粒度时间块",
     val blockCount: Int = 0,
     val expiresLabel: String? = null,
+    val canWithdraw: Boolean = shared,
 )
 
 @Immutable
@@ -98,7 +101,11 @@ data class TeamTimeUiState(
     val sharingMemberCount: Int = 0,
     val share: TeamTimeShareUi = TeamTimeShareUi(),
     val localBusyBlockCount: Int = 0,
+    val localComparisonAvailable: Boolean = true,
+    val range: TeamTimeRange = TeamTimeRange.NEXT_SEVEN_DAYS,
     val queryWindowLabel: String = "",
+    val shareWindowLabel: String = "",
+    val candidatePage: Int = 0,
     val candidates: List<TeamTimeCandidateUi> = emptyList(),
     val poll: TeamTimePollUi? = null,
     val working: Boolean = false,
@@ -108,6 +115,12 @@ data class TeamTimeUiState(
     val hasMorePolls: Boolean = false,
     val pollReadError: String? = null,
 ) {
+    val pageCount: Int get() = (candidates.size + PAGE_SIZE - 1) / PAGE_SIZE
+    val visibleCandidates: List<TeamTimeCandidateUi> get() = candidates.drop(candidatePage * PAGE_SIZE).take(PAGE_SIZE)
     val selectedCandidateCount: Int get() = candidates.count { it.selected }
     val canCreatePoll: Boolean get() = selectedCandidateCount in 2..10 && pollTitleInput.isNotBlank() && !working
+
+    private companion object {
+        const val PAGE_SIZE = 8
+    }
 }

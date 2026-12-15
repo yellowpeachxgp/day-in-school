@@ -18,7 +18,7 @@
     <string name="cis_teamtime_state_empty_desc">创建学习、项目或社团群组，或用邀请码加入已有群组。</string>
     <string name="cis_teamtime_state_partial_title">部分数据暂不可用</string>
     <string name="cis_teamtime_state_partial_desc">部分数据不可用；页面不会用猜测补齐。</string>
-    <string name="cis_teamtime_state_stale_title">群组列表为本地快照</string>
+    <string name="cis_teamtime_state_stale_title">当前显示上次加载的群组</string>
     <string name="cis_teamtime_state_stale_desc">群组列表可能已过期；成员忙闲不离线缓存。</string>
     <string name="cis_teamtime_state_error_retryable_title">暂时无法使用</string>
     <string name="cis_teamtime_state_error_retryable_desc">校园云或本机时间流暂时不可用，可以重试。</string>
@@ -46,9 +46,18 @@
     <string name="cis_teamtime_a11y_group_unselected">未选中</string>
 
     <string name="cis_teamtime_section_share">我的忙闲共享</string>
-    <string name="cis_teamtime_share_privacy_rule">硬约束：只上传 30 分钟粒度的忙碌时间块；不上传课程标题、地点、原因或备注。其他成员原始块也不会返回给你，交集只展示忙/闲/未知与人数。</string>
+    <string name="cis_teamtime_range_title">查找共同空闲的日期范围</string>
+    <string name="cis_teamtime_range_day">未来 24 小时</string>
+    <string name="cis_teamtime_range_seven_days">未来 7 天</string>
+    <string name="cis_teamtime_range_next_week">下周</string>
+    <string name="cis_teamtime_share_window">点击共享后将用 %1$s 的忙闲替换原有共享。</string>
+    <string name="cis_teamtime_share_privacy_rule">只上传按 30 分钟取整的忙碌时段，不上传课程标题、地点或备注。成员只能看到忙、闲或未知状态。</string>
+    <string name="cis_teamtime_share_local_unavailable">暂时无法读取本机课表和日程，请刷新后核对。</string>
+    <string name="cis_teamtime_candidate_page">第 %1$d 页，共 %2$d 页。跨页选择会保留。</string>
+    <string name="cis_teamtime_candidate_previous">上一页</string>
+    <string name="cis_teamtime_candidate_next">下一页</string>
     <string name="cis_teamtime_share_expires">共享到期：%1$s</string>
-    <string name="cis_teamtime_share_counts">未来 7 天本机量化忙块：%1$d 个 · 成员共享：%2$d/%3$d</string>
+    <string name="cis_teamtime_share_counts">本机忙碌时段 %1$d 个 · 已共享 %2$d/%3$d 人</string>
     <string name="cis_teamtime_action_refresh_share">刷新共享</string>
     <string name="cis_teamtime_action_explicit_share">显式共享</string>
     <string name="cis_teamtime_action_withdraw_share">撤回共享</string>

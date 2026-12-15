@@ -115,8 +115,21 @@ class CommunityTeamTimeRepository(
             idempotencyKey = stableIdempotencyKey("create-group", scope.schoolId.value, type, name),
         ).mapEnvelopeData(TeamTimeJson::parseGroup)
 
-    override suspend fun listMembers(groupId: String): CommunityResult<List<TeamTimeMember>> =
-        client.listGroupMembers(groupId).mapEnvelopeData(TeamTimeJson::parseMemberList)
+    override suspend fun listMembers(groupId: String): CommunityResult<List<TeamTimeMember>> {
+        val members = mutableListOf<TeamTimeMember>()
+        val seen = mutableSetOf<String>()
+        var cursor: String? = null
+        do {
+            val page = client.listGroupMembers(groupId, cursor = cursor, limit = 100).mapEnvelope { response ->
+                val entries = TeamTimeJson.parseMemberList(response.data)
+                require(entries.all { it.groupId == groupId })
+                members += entries
+                cursor = response.meta.str("next_cursor")?.takeIf { it.isNotBlank() }?.also { require(seen.add(it)) }
+                members.distinctBy { it.memberId }
+            }
+            if (page !is CommunityResult.Success || cursor == null) return page
+        } while (true)
+    }
 
     override suspend fun myBusyBlocks(window: TimeWindow): List<BusyBlock> =
         timelineService.busyBlocks(scope, window, Duration.ofMinutes(30))
@@ -131,14 +144,25 @@ class CommunityTeamTimeRepository(
             groupId = groupId,
             request = ReplaceGroupAvailabilityRequest(blocks = inputs, ttlSeconds = ttlSeconds),
             idempotencyKey = newIdempotencyKey("tt-share-"),
-        ).mapEnvelopeData(TeamTimeJson::parseShare)
+        ).mapEnvelopeData { data ->
+            val response = requireNotNull(data?.asObjOrNull)
+            if ("group_id" in response.fields) require(response.str("group_id") == groupId)
+            if ("school_id" in response.fields) require(response.str("school_id") == scope.schoolId.value)
+            TeamTimeJson.parseShare(data).also { require(it.sharingLevel == "BUSY_BLOCKS_30MIN") }
+        }
     }
 
     override suspend fun withdrawMyBusyBlocks(groupId: String): CommunityResult<Unit> =
         client.deleteMyGroupAvailability(
             groupId = groupId,
             idempotencyKey = newIdempotencyKey("tt-withdraw-"),
-        ).mapEnvelopeData { }
+        ).mapEnvelopeData { data ->
+            // 旧版仅返回空确认对象。有明确回执字段时不得忽略矛盾的共享状态或群组。
+            val ack = requireNotNull(data?.asObjOrNull)
+            if ("group_id" in ack.fields) require(ack.str("group_id") == groupId)
+            if ("withdrawn" in ack.fields) require(ack.obj("withdrawn")?.boolOrNull() == true)
+            if ("sharing_level" in ack.fields) require(ack.str("sharing_level") == "NONE")
+        }
 
     override suspend fun queryAvailability(
         groupId: String,
@@ -155,7 +179,21 @@ class CommunityTeamTimeRepository(
                 minAttendees = minAttendees,
             ),
             idempotencyKey = newIdempotencyKey("tt-query-"),
-        ).mapEnvelopeData(TeamTimeJson::parseAvailabilityQuery)
+        ).mapEnvelopeData { data ->
+            val response = requireNotNull(data?.asObjOrNull)
+            require(response.str("group_id") == groupId && response.str("school_id") == scope.schoolId.value)
+            TeamTimeJson.parseAvailabilityQuery(data).onEach { candidate ->
+                val results = candidate.memberResults
+                require(candidate.startAt >= window.start && candidate.endAt <= window.end)
+                require(Duration.between(candidate.startAt, candidate.endAt) == Duration.ofMinutes(durationMinutes.toLong()))
+                require(results.size == candidate.totalMemberCount && results.distinctBy { it.memberId }.size == results.size)
+                require(results.count { it.status == TeamTimeAvailabilityStatus.AVAILABLE } == candidate.availableMemberCount)
+                require(results.count { it.status == TeamTimeAvailabilityStatus.UNKNOWN } == candidate.unknownMemberCount)
+                require(results.count { it.status == TeamTimeAvailabilityStatus.BUSY } == candidate.busyMemberCount)
+                require(results.none { it.sharingLevel != "BUSY_BLOCKS_30MIN" && it.status != TeamTimeAvailabilityStatus.UNKNOWN })
+                require(candidate.availableMemberCount >= minAttendees)
+            }
+        }
 
     override suspend fun listPolls(groupId: String, cursor: String?): CommunityResult<TeamTimePollPage> =
         client.listGroupPolls(groupId, cursor = cursor).mapEnvelope { response ->
@@ -196,7 +234,11 @@ class CommunityTeamTimeRepository(
                 formatTeamTimeInstant(votingDeadlineAt),
                 candidates.joinToString(";") { it.key },
             ),
-        ).mapEnvelopeData(TeamTimeJson::parsePoll)
+        ).mapEnvelopeData { data ->
+            TeamTimeJson.parsePoll(data).also {
+                require(it.groupId == groupId && it.schoolId == scope.schoolId.value)
+            }
+        }
 
     override suspend fun vote(pollId: String, optionId: String): CommunityResult<TeamTimePoll> =
         client.upsertGroupPollVote(

@@ -88,6 +88,36 @@ class CommunityTeamTimeRepositoryTest {
     }
 
     @Test
+    fun sixMemberQueryCountsOnlyExplicitlyAvailableShares() = runTest {
+        val window = TimeWindow(Instant.parse("2026-12-01T10:00:00Z"), Instant.parse("2026-12-01T12:00:00Z"))
+        val results = (1..6).joinToString(",") { index ->
+            val status = if (index <= 5) "AVAILABLE" else "UNKNOWN"
+            val level = if (index <= 5) "BUSY_BLOCKS_30MIN" else "NONE"
+            """{"member_id":"member-$index","status":"$status","sharing_level":"$level"}"""
+        }
+        val data = """
+            {"group_id":"$GROUP_ID","school_id":"haut","candidates":[
+                {"start_at":"${window.start}","end_at":"${window.end}","available_member_count":5,
+                 "busy_member_count":0,"unknown_member_count":1,"total_member_count":6,"member_results":[$results]}
+            ]}
+        """.trimIndent()
+        val transport = RecordingTransport(
+            CommunityHttpResponse(200, successBody(data)),
+            CommunityHttpResponse(200, successBody(data)),
+            CommunityHttpResponse(200, successBody(data.replaceFirst("BUSY_BLOCKS_30MIN", "NONE"))),
+        )
+        val repository = repository(transport, RecordingPersonalEventStore(), emptyList())
+        val result = repository.queryAvailability(GROUP_ID, window, 120, 5) as CommunityResult.Success
+        assertEquals(5, result.value.single().availableMemberCount)
+        assertEquals(1, result.value.single().unknownMemberCount)
+        val body = Json.parse(requireNotNull(transport.requests.single().body))
+        assertEquals(5, body.obj("min_attendees")?.intOrNull())
+        assertEquals(120, body.obj("duration_minutes")?.intOrNull())
+        assertTrue(repository.queryAvailability(GROUP_ID, window, 120, 6) is CommunityResult.Failure)
+        assertTrue(repository.queryAvailability(GROUP_ID, window, 120, 5) is CommunityResult.Failure)
+    }
+
+    @Test
     fun confirmWritesStableGroupMeetingIntoPersonalTimelineAfterCloudSuccess() = runTest {
         val transport = RecordingTransport(
             CommunityHttpResponse(201, successBody(confirmDataJson())),

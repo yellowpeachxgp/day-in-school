@@ -101,6 +101,7 @@ object TeamTimePreviewFixtures {
         ),
         localBusyBlockCount = 9,
         queryWindowLabel = "12-01 10:00 至 12-08 10:00",
+        shareWindowLabel = "12-01 10:00 至 12-08 10:00",
         candidates = sampleCandidates,
         poll = samplePoll,
     )
