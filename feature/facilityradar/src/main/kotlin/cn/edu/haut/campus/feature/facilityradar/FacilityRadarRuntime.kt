@@ -76,10 +76,12 @@ internal suspend fun createCommunityFacilityRadarRepository(
     val owner = AccountBackgroundScope.from(activeSession)
     val sessions = AccountSessionCoordinator.getInstance(context)
     val reminders = FacilityTimerReminders.get(context)
+    val source = FacilityCatalogSource(context, activeSession, sessions)
     return CommunityFacilityRadarRepository(
         client = assembly.client,
         catalog = emptyList(),
-        loadCatalog = FacilityCatalogSource(context, activeSession, sessions)::load,
+        loadCatalog = source::load,
+        loadIndoor = source::indoor,
         recoveryJournal = initialIdentity?.let {
             FacilityRecoveryJournal(context.filesDir, scope, Digests.sha256Hex(it.apiBaseUrl, it.cloudUserId, it.ssoSubject))
         },

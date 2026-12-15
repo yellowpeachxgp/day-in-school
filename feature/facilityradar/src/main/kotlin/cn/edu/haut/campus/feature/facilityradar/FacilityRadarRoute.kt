@@ -23,6 +23,7 @@ fun FacilityRadarRoute(
     activeSession: ActiveSession,
     onBack: () -> Unit,
     onNavigateToCloudLogin: () -> Unit,
+    onNavigateToMap: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current.applicationContext
     val epochs = remember(activeSession) { activeSession.repository.contentPackIdentityEpoch }
@@ -37,6 +38,7 @@ fun FacilityRadarRoute(
         repositoryFactory = repositoryFactory,
         onBack = onBack,
         onNavigateToCloudLogin = onNavigateToCloudLogin,
+        onNavigateToMap = onNavigateToMap,
         onOpenNotificationSettings = { context.startActivity(ReminderPermissions.buildNotificationSettingsIntent(context)) },
     )
 }
@@ -49,6 +51,7 @@ internal fun FacilityRadarRoute(
     onNavigateToCloudLogin: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     clock: Clock = Clock.systemUTC(),
+    onNavigateToMap: ((String) -> Unit)? = null,
 ) {
     val viewModelStoreOwner = rememberFacilityRadarViewModelStoreOwner(sessionKey)
     val factory = remember(repositoryFactory, clock) { FacilityRadarViewModel.factory(repositoryFactory, clock) }
@@ -72,5 +75,5 @@ internal fun FacilityRadarRoute(
         }
     }
 
-    FacilityRadarScreen(state = state, onAction = viewModel::dispatch)
+    FacilityRadarScreen(state = state, onAction = viewModel::dispatch, onNavigateToMap = onNavigateToMap)
 }

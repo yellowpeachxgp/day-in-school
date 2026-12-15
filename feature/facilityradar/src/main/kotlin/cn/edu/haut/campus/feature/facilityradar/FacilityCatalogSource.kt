@@ -3,6 +3,10 @@ package cn.edu.haut.campus.feature.facilityradar
 import android.content.Context
 import cn.edu.haut.campus.core.campusgraph.DisDatapackCampusGraphDecoder
 import cn.edu.haut.campus.core.campusgraph.FacilityNode
+import cn.edu.haut.campus.core.campusgraph.IndoorGraphDatapackDecoder
+import cn.edu.haut.campus.core.campusgraph.IndoorRouteGraph
+import cn.edu.haut.campus.core.facility.FacilityIndoorAccess
+import cn.edu.haut.campus.core.packages.datapack.DisDatapackLoader
 import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
@@ -16,6 +20,7 @@ import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.core.packages.datapack.DataPackTrustRoot
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackKind
 import cn.edu.haut.campus.core.packages.datapack.catalog.CatalogException
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -51,6 +56,18 @@ internal class FacilityCatalogSource(
     }
     private val baseline by lazy { graph?.let(FacilityDirectory::hautBaseline).orEmpty() }
 
+    /** 使用地图模块随应用打包的同一份室内图，只有用户请求路线才读取。 */
+    suspend fun indoor(): IndoorRouteGraph? = withContext(Dispatchers.IO) {
+        if (school != LegacyCampusGraphMigration.HAUT_SCHOOL_ID) return@withContext null
+        runCatching {
+            context.assets.open("datapacks/haut.indoor.b-t5.json").use { input ->
+                val pack = DisDatapackLoader.decode(input.readBytes()).pack
+                require(pack.schoolId == school.value)
+                IndoorGraphDatapackDecoder.decode(pack).takeIf { it.buildingRef == FacilityIndoorAccess.PILOT_BUILDING }
+            }
+        }.getOrNull()
+    }
+
     suspend fun load(): List<FacilityCatalogEntry> = withContext(Dispatchers.IO) {
         val local = baseline
         val root = publisherTrust(context, school) ?: return@withContext local
@@ -62,6 +79,7 @@ internal class FacilityCatalogSource(
         }
         val projector = FacilityCatalogProjector()
         val decoder = DisDatapackCampusGraphDecoder()
+        val today = LocalDate.now(session.repository.timeZone)
         val rows = installed.filter { !it.retired && it.publisherTrusted }.flatMap { record ->
             try {
                 val content = catalog.readInstalled(record.packId)
@@ -73,9 +91,9 @@ internal class FacilityCatalogSource(
                     else -> null
                 }
                 decoder.decode(content.pack).filterIsInstance<FacilityNode>().map { node ->
-                    val entry = projector.projectFacility(graph, node)
+                    val entry = projector.projectFacility(graph, node, today)
                     entry.copy(
-                        catalogWarning = warning,
+                        catalogWarning = warning ?: entry.catalogWarning,
                         locationLabel = if (entry.buildingName == null) "校区 ${entry.campusId} · 详细位置待核实"
                             else entry.locationLabel
                     )

@@ -1,6 +1,12 @@
 package cn.edu.haut.campus.core.facility
 
+import cn.edu.haut.campus.core.campusgraph.DisDatapackCampusGraphDecoder
+import cn.edu.haut.campus.core.campusgraph.FacilityNode
 import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
+import cn.edu.haut.campus.core.packages.datapack.DisDatapackItem
+import cn.edu.haut.campus.core.packages.datapack.DisDatapackLoader
+import java.io.File
+import java.time.LocalDate
 import cn.edu.haut.campus.core.model.SchoolId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,6 +47,35 @@ class FacilityDirectoryTest {
         assertFalse(place.copy(catalogWarning = "过期").canQuery(other.value))
         assertFalse(FacilityDirectory(other, listOf(place, place.copy(name = "重复编号")))
             .entries.single().canQuery(other.value))
+    }
+
+    @Test
+    fun packagedFacilityVersionsPreserveDeviceRefOnRenameAndRejectExpiredEntries() {
+        val path = "data/haut/packs/haut.facilities.json"
+        val bytes = listOf(File(path), File("../../$path")).first { it.isFile }.readBytes()
+        val pack = DisDatapackLoader.decode(bytes).pack
+        val decoder = DisDatapackCampusGraphDecoder()
+        val graph = LegacyCampusGraphMigration.migrateHautLegacySnapshot()
+        val projector = FacilityCatalogProjector()
+        val current = decoder.decode(pack).map { projector.projectFacility(graph, it as FacilityNode) }
+        assertEquals(setOf("lianhuajie", "songshanlu"), current.map { it.campusId }.toSet())
+        val device = DisDatapackItem.FacilityCatalog(
+            id = "printer/front", title = "彩色打印", facilityType = "printer",
+            placeRef = "second/north/building/library", capabilities = listOf("color-printing", "duplex")
+        )
+        val fixture = pack.copy(schoolId = "second", packId = "second.facilities", items = listOf(device))
+        val renamed = fixture.copy(version = "2026.12.01", items = listOf(device.copy(title = "北楼打印处")))
+        val first = projector.projectFacility(null, decoder.decode(fixture).single() as FacilityNode)
+        val updated = projector.projectFacility(null, decoder.decode(renamed).single() as FacilityNode)
+        assertEquals(first.placeRef, updated.placeRef)
+        assertEquals("北楼打印处", updated.name)
+        assertEquals("second/north/building/library", updated.buildingRef)
+        assertTrue(updated.canQuery("second"))
+        assertTrue("color-printing" in updated.capabilities)
+        assertFalse(updated.canQuery("haut"))
+        val expired = projector.projectFacility(null, decoder.decode(renamed).single() as FacilityNode,
+            LocalDate.parse(pack.reviewBy).plusDays(1))
+        assertFalse(expired.canQuery("second"))
     }
 
     @Test
