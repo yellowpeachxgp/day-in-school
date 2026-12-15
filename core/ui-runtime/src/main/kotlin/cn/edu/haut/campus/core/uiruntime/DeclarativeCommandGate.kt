@@ -109,6 +109,11 @@ object DeclarativeCommandGate {
         if (!isSafeRelativePath(artifactPath)) {
             return DeclarativeCommandDecision.Blocked(TARGET_INVALID, "show_data artifact_path 不安全")
         }
+        if (!ExtensionSlotPolicies.isDisplayPath(artifactPath)) {
+            return DeclarativeCommandDecision.Blocked(
+                TARGET_INVALID, "此扩展只提供了程序文件，请更新为包含校园服务说明的数据包"
+            )
+        }
         return DeclarativeCommandDecision.Allowed(
             ResolvedDeclarativeCommand(pluginId, declaration, "show_data", artifactPath)
         )

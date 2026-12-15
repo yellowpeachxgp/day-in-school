@@ -107,6 +107,27 @@ class AndroidSlotParityTest {
     }
 
     @Test
+    fun oldProgramEntryNeverDisplaysSourceAsCampusInformation() {
+        val program = show.copy(name = "ping", artifactPath = "dist/index.mjs")
+        val legacy = contribution("campus.services", program).copy(signedArtifactPaths = setOf("dist/index.mjs"))
+        val decision = ExtensionSlotSdk.simulate(legacy, program.name, emptySet()) as DeclarativeCommandDecision.Blocked
+        assertEquals(DeclarativeCommandGate.TARGET_INVALID, decision.errorCode)
+        assertTrue(decision.message.contains("请更新"))
+        val dispatched = mutableListOf<ResolvedDeclarativeCommand>()
+        compose.setContent {
+            ExtensionUiPreviewHarness {
+                ExtensionSlotHost(
+                    slotId = legacy.slotId, contributions = listOf(legacy),
+                    onCommand = DeclarativeCommandHandler { dispatched.add(it) }
+                )
+            }
+        }
+        compose.onNodeWithText(label).performScrollTo().assertIsNotEnabled().performTouchInput { click() }
+        compose.onNodeWithText(decision.message, useUnmergedTree = true).assertExists()
+        assertTrue(dispatched.isEmpty())
+    }
+
+    @Test
     fun reservedSlotsInactiveCardsAndTruncatedButtonsDoNotSimulateSuccess() {
         val slot = "settings.entries"
         val item = contribution(slot, show)

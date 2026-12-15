@@ -27,6 +27,9 @@ object ExtensionSlotPolicies {
     }
 
     val commands: Set<String> = matrix.strings("commands")
+    private val codeExtensions = matrix.strings("non_display_extensions")
+    fun isDisplayPath(path: String): Boolean = path.substringAfterLast('.', "").lowercase() !in codeExtensions
+
     val all: Map<String, ExtensionSlotPolicy> = run {
         check(matrix.obj("host_api")?.intOrNull() == 2)
         val slots = checkNotNull(matrix.arr("slots")).map { row ->
