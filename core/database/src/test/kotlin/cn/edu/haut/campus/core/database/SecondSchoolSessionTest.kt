@@ -5,10 +5,12 @@ import android.os.Looper
 import cn.edu.haut.campus.core.model.Actor
 import cn.edu.haut.campus.core.model.CourseSource
 import cn.edu.haut.campus.core.model.ImportCourseCandidate
+import cn.edu.haut.campus.core.model.PeriodTime
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.VerificationLevel
 import java.io.File
 import java.time.DayOfWeek
+import java.time.LocalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -68,6 +70,17 @@ class SecondSchoolSessionTest {
                 )
                 schedule.commitCourseImportDiffWithActor(diff, actor = Actor.USER)
                 assertEquals("合成离线课", schedule.coursesFlow.first().single().name)
+                val calendar = repository.termRepository
+                calendar.ensureTermExistsAndUpdateCalendar("2023-2024-1")
+                assertTrue(calendar.termsFlow.first().all { it.timeTableId == "manual_default" })
+                val imported = PeriodTime(
+                    id = "p_1", timeTableId = HautMockSeedData.DEFAULT_TIMETABLE_ID, periodNo = 1,
+                    startLocalTime = LocalTime.of(7, 55), endLocalTime = LocalTime.of(8, 40)
+                )
+                calendar.applyInterchangeCalendarMetadata(term, null, null, listOf(imported))
+                val times = calendar.periodTimesFlow.first()
+                assertTrue(times.all { it.timeTableId == "manual_default" })
+                assertEquals(imported.startLocalTime, times.single { it.periodNo == 1 }.startLocalTime)
                 val update = packages.preview(sample("1.1.0"))
                 assertTrue(runCatching { packages.confirm(sessions, original, update) }.isFailure)
                 packages.confirm(sessions, second, update)

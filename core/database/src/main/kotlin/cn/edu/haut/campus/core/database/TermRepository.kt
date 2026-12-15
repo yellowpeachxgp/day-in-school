@@ -409,7 +409,7 @@ class TermRepository internal constructor(
     ) {
         val existingTerms = dao.observeTerms().first().map { it.toDomain() }
         val existing = existingTerms.firstOrNull { it.id == termId }
-        val seedDefault = HautMockSeedData.defaultTerms.firstOrNull { it.id == termId }
+        val seedDefault = if (supportsHautServices) HautMockSeedData.defaultTerms.firstOrNull { it.id == termId } else null
         val parts = termId.split("-")
         val academicYear = if (parts.size >= 2) "${parts[0]}-${parts[1]}" else "2026-2027"
         val termNumber = parts.getOrNull(2)?.toIntOrNull() ?: 1
@@ -425,7 +425,11 @@ class TermRepository internal constructor(
             startDate = semesterStart ?: existing?.startDate ?: defaultStart,
             weekStartDay = existing?.weekStartDay ?: DayOfWeek.MONDAY,
             weekCount = (totalWeeks ?: existing?.weekCount ?: seedDefault?.weekCount ?: 20).coerceIn(1, 30),
-            timeTableId = existing?.timeTableId ?: HautMockSeedData.DEFAULT_TIMETABLE_ID,
+            timeTableId = if (supportsHautServices) {
+                existing?.timeTableId ?: HautMockSeedData.DEFAULT_TIMETABLE_ID
+            } else {
+                existing?.timeTableId?.takeUnless { it == HautMockSeedData.DEFAULT_TIMETABLE_ID } ?: "manual_default"
+            },
             current = if (setCurrent) true else (existing?.current ?: false)
         )
         dao.upsertTerms(listOf(updatedTerm.toEntity()))
@@ -621,23 +625,32 @@ class TermRepository internal constructor(
         sectionTimes: List<PeriodTime>
     ) {
         database.withTransaction {
-            if (semesterStart != null || totalWeeks != null) {
-                val terms = dao.observeTerms().first().map { it.toDomain() }
-                val target = terms.firstOrNull { it.id == termId }
-                if (target != null) {
-                    dao.upsertTerms(
-                        listOf(
-                            target.copy(
-                                startDate = semesterStart ?: target.startDate,
-                                weekCount = totalWeeks ?: target.weekCount
-                            ).toEntity()
-                        )
-                    )
-                }
+            val target = dao.observeTerms().first().firstOrNull { it.id == termId }?.toDomain()
+            val offlineTable = if (supportsHautServices) null else {
+                checkNotNull(target) { "找不到离线导入的目标学期" }
+                target.timeTableId.takeUnless { it == HautMockSeedData.DEFAULT_TIMETABLE_ID } ?: "manual_default"
+            }
+            if (target != null && (semesterStart != null || totalWeeks != null ||
+                    (offlineTable != null && target.timeTableId != offlineTable))) {
+                val updated = target.copy(
+                    startDate = semesterStart ?: target.startDate,
+                    weekCount = totalWeeks ?: target.weekCount,
+                    timeTableId = offlineTable ?: target.timeTableId
+                )
+                dao.upsertTerms(listOf(updated.toEntity()))
             }
             if (sectionTimes.isNotEmpty()) {
+                // 交换文件只提供时段。离线身份按目标学期覆盖原节次，不采用外校作息表或外来行号。
+                val existing = if (offlineTable == null) emptyMap() else {
+                    dao.getPeriodTimesSnapshot().map { it.toDomain() }
+                        .filter { it.timeTableId == offlineTable && it.schemeId == null }
+                        .associateBy { it.periodNo }
+                }
                 val normalized = PeriodTimeEditor.requireValidPeriods(sectionTimes).map { period ->
                     period.copy(
+                        id = if (offlineTable == null) period.id else
+                            existing[period.periodNo]?.id ?: (offlineTable + "_period_" + period.periodNo),
+                        timeTableId = offlineTable ?: period.timeTableId,
                         schemeId = null,
                         termId = null,
                         validStartDate = null,
