@@ -42,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.lifecycleScope
 import cn.edu.haut.campus.core.academic.GitHubReleaseInfo
 import cn.edu.haut.campus.core.academic.GitHubReleaseUpdater
+import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.ActiveSession
@@ -49,10 +50,14 @@ import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.ProfileDataWipePhase
 import cn.edu.haut.campus.core.database.ProfileDataWipeState
+import cn.edu.haut.campus.core.database.contentPackIdentityEpoch
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.domain.SchoolDirectory
+import cn.edu.haut.campus.core.facility.FacilityDirectory
+import cn.edu.haut.campus.core.model.Building
+import cn.edu.haut.campus.core.model.SchoolProfile
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.core.reminder.ReminderNotificationFactory
@@ -62,10 +67,12 @@ import cn.edu.haut.campus.core.reminder.focus.FocusNotificationFactory
 import cn.edu.haut.campus.feature.automation.AutomationRoute
 import cn.edu.haut.campus.feature.dorm.DormRoute
 import cn.edu.haut.campus.feature.facilityradar.FacilityRadarRoute
+import cn.edu.haut.campus.feature.facilityradar.state.FacilityMapTarget
 import cn.edu.haut.campus.feature.grades.GradesScreen
 import cn.edu.haut.campus.feature.importer.ImporterScreen
 import cn.edu.haut.campus.feature.inbox.InboxRoute
 import cn.edu.haut.campus.feature.map.CampusMapScreen
+import cn.edu.haut.campus.feature.map.state.verifiedMapBuildingRef
 import cn.edu.haut.campus.feature.opportunities.OpportunitiesRoute
 import cn.edu.haut.campus.feature.procedures.ProceduresRoute
 import cn.edu.haut.campus.feature.knowledge.CourseOriginalRoute
@@ -99,6 +106,7 @@ import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
 import java.io.File
 import java.io.IOException
 import java.util.Locale
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class PrimaryBottomTab(
@@ -745,10 +753,43 @@ fun HautCampusRootApp(
                 )
             }
             "facility_radar" -> {
+                val epochs = remember(activeSession) { repository.contentPackIdentityEpoch }
+                val catalogEpoch by epochs.collectAsState(initial = -1L)
+                var pendingMap by remember(activeSession, catalogEpoch) { mutableStateOf<FacilityMapTarget?>(null) }
+                LaunchedEffect(activeSession, catalogEpoch, pendingMap) {
+                    val target = pendingMap ?: return@LaunchedEffect
+                    if (sessions.currentSnapshot() !== activeSession) return@LaunchedEffect
+                    val ref = try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            facilityMapReference(activeSession.school, target, repository.timetableRepository.buildingsFlow.first())
+                        }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (sessions.currentSnapshot() !== activeSession || overlayScreen != "facility_radar" ||
+                        pendingMap != target
+                    ) return@LaunchedEffect
+                    pendingMap = null
+                    if (ref == null) {
+                        android.widget.Toast.makeText(
+                            context, "未能核对该地点所属的校区和楼宇，请刷新设施目录后重试。", android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        mapRoomQuery = ref
+                        searchReturn = null
+                        currentTab = PrimaryBottomTab.CAMPUS
+                        overlayScreen = null
+                    }
+                }
                 FacilityRadarRoute(
                     activeSession = activeSession,
                     onBack = { overlayScreen = null },
-                    onNavigateToCloudLogin = { overlayScreen = "xpeach_cloud" }
+                    onNavigateToCloudLogin = { overlayScreen = "xpeach_cloud" },
+                    onNavigateToMap = if (isHautCampus && catalogEpoch >= 0) {
+                        { target -> pendingMap = target }
+                    } else null
                 )
             }
             "degree" -> {
@@ -1080,4 +1121,26 @@ internal fun XPeachBottomDock(
         onSelectTab = onSelectTab,
         modifier = modifier
     )
+}
+
+// 只缓存内置目录中的编号关系，用户安装的包和当前楼宇列表不能跨档案缓存。
+private val radarBuildingBindings by lazy {
+    FacilityDirectory.hautBaseline(LegacyCampusGraphMigration.migrateHautLegacySnapshot())
+        .groupBy { it.placeRef }
+        .mapValues { (_, rows) -> rows.singleOrNull()?.buildingRef }
+}
+
+internal fun facilityMapReference(
+    school: SchoolProfile,
+    target: FacilityMapTarget,
+    buildings: List<Building>
+): String? {
+    if (school.id != SchoolDirectory.HAUT_SCHOOL_ID || target.schoolId != school.id.value) return null
+    val parts = target.placeRef.split('/')
+    if (parts.size != 4 || parts[0] != target.schoolId || parts[1] != target.campusId || parts[3].isBlank()) return null
+    // 已知地点必须与目录中的所属楼宇相同。额外的已验签设施由雷达提供关联，仍须校验地图中的楼宇。
+    if (target.placeRef in radarBuildingBindings) {
+        if (radarBuildingBindings[target.placeRef] != target.buildingRef) return null
+    } else if (parts[2] != "facility") return null
+    return verifiedMapBuildingRef(school, target.campusId, target.buildingRef, buildings)
 }
