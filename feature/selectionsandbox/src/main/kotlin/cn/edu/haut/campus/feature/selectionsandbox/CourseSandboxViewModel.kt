@@ -11,7 +11,6 @@ import cn.edu.haut.campus.core.selectionsandbox.CourseSandboxScenarioStore
 import cn.edu.haut.campus.core.selectionsandbox.GeneratedCoursePlan
 import cn.edu.haut.campus.core.selectionsandbox.replan
 import cn.edu.haut.campus.core.selectionsandbox.toManualCsv
-import cn.edu.haut.campus.core.selection.CapacityVerdict
 import cn.edu.haut.campus.core.selectionsandbox.SandboxConstraints
 import cn.edu.haut.campus.core.solver.BranchAndBoundTimetableSolver
 import cn.edu.haut.campus.core.solver.SolveResult
@@ -21,6 +20,7 @@ import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxUiAction
 import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxUiEffect
 import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxUiState
 import cn.edu.haut.campus.feature.selectionsandbox.state.GeneratedPlanUi
+import cn.edu.haut.campus.feature.selectionsandbox.state.SandboxConstraintUi
 import cn.edu.haut.campus.feature.selectionsandbox.state.SavedScenarioUi
 import java.math.BigDecimal
 import java.time.Instant
@@ -251,10 +251,7 @@ class CourseSandboxViewModel internal constructor(
             mutableState.update { it.copy(notice = "暂无可求解的候选教学班") }
             return
         }
-        val constraints = parseConstraints() ?: return
-        val knownFull = if (!constraints.excludeFullClasses) emptySet() else base.offerings.flatMap { course ->
-            course.classes.filter { it.capacityVerdict == CapacityVerdict.FULL }.map { course.id to it.id }
-        }.toSet()
+        val constraints = if (previousId != null) base.constraints else (parseConstraints() ?: return)
         mutableState.update { it.copy(working = true, generatedPlans = emptyList(), notice = null, errorMessage = null) }
         scope.launch {
             try {
@@ -262,7 +259,7 @@ class CourseSandboxViewModel internal constructor(
                 val solvingInput = base.copy(
                     draft = if (state.constraints.useDraft) base.draft else base.draft.copy(entries = emptyList()),
                     constraints = constraints
-                ).replan(state.constraints.manualFull + knownFull, previous)
+                ).replan(state.constraints.manualFull, previous)
                 val evaluation = withContext(Dispatchers.Default) { CourseSandboxPlanner.evaluate(solvingInput, solver) }
                 val scenarios = scenarioStore.list()
                 if (input !== base) return@launch
@@ -271,6 +268,7 @@ class CourseSandboxViewModel internal constructor(
                 mutableState.update { state ->
                     state.copy(
                         status = contentStatus(solvingInput, evaluation),
+                        constraints = if (previous == null) state.constraints else state.constraints.restore(solvingInput.constraints),
                         generatedPlans = evaluation.generatedPlans.mapIndexed { index, plan -> plan.toUi(index) },
                         savedScenarios = scenarios.map { it.toUi(state.compareScenarioIds) },
                         draftConflictMessages = evaluation.draftConflictReports.flatMap { report -> report.details.map { it.message } }.distinct(),
@@ -428,6 +426,24 @@ class CourseSandboxViewModel internal constructor(
         }
     }
 
+    // 将实际求解条件回填，用户可以在此基础上明确放宽后再求解。满员标记和草稿开关沿用本次选择。
+    private fun SandboxConstraintUi.restore(saved: SandboxConstraints) = copy(
+        creditMinimumInput = saved.creditMinimum.toPlainString(),
+        creditMaximumInput = saved.creditMaximum.toPlainString(),
+        required = saved.requiredOfferingIds,
+        mutuallyExclusiveOfferingGroups = saved.mutuallyExclusiveOfferingGroups,
+        excludeFullClasses = saved.excludeFullClasses,
+        allowUnknownCapacity = saved.allowUnknownCapacity,
+        excludeFirstSection = saved.excludeFirstSection,
+        commuteBufferMinutes = saved.commuteBufferMinutes,
+        allowUnknownTravel = saved.allowUnknownTravel,
+        maxSectionsPerDay = saved.maxSectionsPerDay,
+        preferDegreeRequirements = saved.preferDegreeRequirements,
+        maxSolutions = saved.maxSolutions,
+        keepFridayAfternoonFree = saved.keepFridayAfternoonFree,
+        preferLunchBreak = saved.preferLunchBreak
+    )
+
     private fun parseConstraints(): SandboxConstraints? {
         val ui = mutableState.value.constraints
         val minimum = ui.creditMinimumInput.toBigDecimalOrNull()
@@ -438,6 +454,8 @@ class CourseSandboxViewModel internal constructor(
         }
         return SandboxConstraints(
             requiredOfferingIds = ui.required,
+            mutuallyExclusiveOfferingGroups = ui.mutuallyExclusiveOfferingGroups,
+            commuteBufferMinutes = ui.commuteBufferMinutes,
             keepFridayAfternoonFree = ui.keepFridayAfternoonFree,
             preferLunchBreak = ui.preferLunchBreak,
             creditMinimum = minimum,
@@ -452,7 +470,7 @@ class CourseSandboxViewModel internal constructor(
         )
     }
 
-    private fun updateConstraints(update: (cn.edu.haut.campus.feature.selectionsandbox.state.SandboxConstraintUi) -> cn.edu.haut.campus.feature.selectionsandbox.state.SandboxConstraintUi) {
+    private fun updateConstraints(update: (SandboxConstraintUi) -> SandboxConstraintUi) {
         if (mutableState.value.working) return
         lastEvaluationInput = null
         lastGeneratedPlans = emptyList()

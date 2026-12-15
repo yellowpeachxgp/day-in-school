@@ -16,6 +16,7 @@ import cn.edu.haut.campus.feature.selectionsandbox.state.CourseSandboxUiState
 import java.math.BigDecimal
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalTime
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +46,67 @@ class ScopedCourseSandboxRuntimeTest {
 
     @Test
     fun reopenedDraftUsesEditedCandidateTimesWithoutLosingTheSelectedClass() = runOffline(::exerciseCandidateEdit)
+
+    @Test
+    fun reopeningAndReplacingFullClassRequiresExplicitRelaxation() = runOffline { coordinator, phase ->
+        val session = coordinator.initialize()
+        val term = addTimetableOccupation(session)
+        fun runtime() = ScopedCourseSandboxRuntime(coordinator, session, CourseSandboxCatalogSource.Unavailable, Instant::now)
+        fun model(store: ScopedCourseSandboxRuntime) =
+            CourseSandboxViewModel(store::loadPage, store, store::export, saveCandidates = store::saveCandidates)
+        val first = runtime()
+        val grid = first.loadPage().input.timeGrid
+        val afternoon = grid.periodTimes.values.first {
+            it.start >= LocalTime.NOON && it.start < LocalTime.of(18, 0)
+        }.section
+        first.saveCandidates(term, listOf(
+            "合成课程|原班|20|2|2|2|1|MA101",
+            "合成课程|早八班|20|3|1|1|1|MA101",
+            "合成课程|周五班|20|5|$afternoon|$afternoon|1|MA101"
+        ).joinToString("\n"))
+        phase.set("保存有学分下限、避早八和周五留空的方案")
+        val initial = model(first)
+        val id = try {
+            waitFor(initial) { it.canSolve }
+            initial.onAction(CourseSandboxUiAction.CreditMinimumChanged("20"))
+            initial.onAction(CourseSandboxUiAction.ToggleExcludeFirstSection)
+            initial.onAction(CourseSandboxUiAction.ToggleFriday)
+            initial.onAction(CourseSandboxUiAction.SolveClicked)
+            val solved = waitFor(initial) { !it.working && it.generatedPlans.isNotEmpty() }
+            assertTrue(solved.generatedPlans.single().selections.single().contains("原班"))
+            initial.onAction(CourseSandboxUiAction.SaveGeneratedPlanClicked(0))
+            waitFor(initial) { it.savedScenarios.isNotEmpty() }.savedScenarios.single().id
+        } finally {
+            initial.closeForSessionEnd()
+        }
+
+        phase.set("重新进入沙盘，标记原班已满后只按原约束重算")
+        val reopened = runtime()
+        val next = model(reopened)
+        try {
+            val fresh = waitFor(next) { it.canSolve && it.savedScenarios.isNotEmpty() }
+            assertFalse(fresh.constraints.keepFridayAfternoonFree)
+            val course = requireNotNull(fresh.catalog).courses.single()
+            next.onAction(CourseSandboxUiAction.ToggleFull(course.id, "原班"))
+            next.onAction(CourseSandboxUiAction.RecalculateSaved(id))
+            val blocked = waitFor(next) { !it.working && (it.infeasibleStatusLabel != null || it.generatedPlans.isNotEmpty()) }
+            assertTrue(blocked.generatedPlans.isEmpty() && blocked.infeasibleStatusLabel != null)
+            assertEquals("20", blocked.constraints.creditMinimumInput)
+            assertTrue(blocked.constraints.excludeFirstSection && blocked.constraints.keepFridayAfternoonFree)
+            assertEquals(setOf(course.id to "原班"), blocked.constraints.manualFull)
+
+            phase.set("本人仅放宽周五限制，保留早八限制、满员标记及原方案")
+            next.onAction(CourseSandboxUiAction.ToggleFriday)
+            next.onAction(CourseSandboxUiAction.SolveClicked)
+            val relaxed = waitFor(next) { !it.working && it.generatedPlans.isNotEmpty() }
+            assertTrue(relaxed.generatedPlans.single().selections.single().contains("周五班"))
+            val original = requireNotNull(reopened.load(id))
+            assertTrue(original.constraints.keepFridayAfternoonFree)
+            assertEquals("原班", original.selections.single().teachingClassId)
+        } finally {
+            next.closeForSessionEnd()
+        }
+    }
 
     @Test
     fun importedClassesReplaceEmptyCatalogUntilCleared() = runOffline { coordinator, phase ->

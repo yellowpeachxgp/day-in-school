@@ -32,7 +32,9 @@ data class SandboxConstraintUi(
     val manualFull: Set<Pair<String, String>> = emptySet(),
     val keepFridayAfternoonFree: Boolean = false,
     val preferLunchBreak: Boolean = false,
-    val useDraft: Boolean = true
+    val useDraft: Boolean = true,
+    val commuteBufferMinutes: Int = 10,
+    val mutuallyExclusiveOfferingGroups: List<Set<String>> = emptyList()
 )
 
 @Immutable

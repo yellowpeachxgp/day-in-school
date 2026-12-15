@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.core.selectionsandbox
 
 import cn.edu.haut.campus.core.plan.PlanningSheets
+import cn.edu.haut.campus.core.selection.CapacityVerdict
 import cn.edu.haut.campus.core.selection.SelectionAction
 
 /** 应用临时满员反馈。保留原方案课程要求，解除原班次锁定，尽可能少改其他课程。 */
@@ -9,18 +10,26 @@ fun CourseSandboxInput.replan(
     previous: CourseSandboxScenario? = null
 ): CourseSandboxInput {
     require(previous == null || (previous.scope == scope && previous.termId == termId)) { "只能调整当前档案和学期的方案" }
+    // 替补只更新余量和班次。即使从空白页面重新进入，也先使用保存时的全部约束。
+    val rules = previous?.constraints ?: constraints
+    val excluded = full.toMutableSet()
+    if (rules.excludeFullClasses) {
+        offerings.forEach { course ->
+            course.classes.filter { it.capacityVerdict == CapacityVerdict.FULL }.forEach { excluded += course.id to it.id }
+        }
+    }
     val enrolled = draft.entries.filter { it.action == SelectionAction.ENROLL }
     val alternatives = previous?.selections?.associate { it.offeringId to it.teachingClassId }
-        ?: enrolled.filter { (it.offeringId to it.teachingClassId) in full }.associate { it.offeringId to it.teachingClassId }
+        ?: enrolled.filter { (it.offeringId to it.teachingClassId) in excluded }.associate { it.offeringId to it.teachingClassId }
     val available = offerings.map { course ->
-        course.copy(classes = course.classes.filterNot { (course.id to it.id) in full })
+        course.copy(classes = course.classes.filterNot { (course.id to it.id) in excluded })
     }
     return copy(
         offerings = available,
         draft = draft.copy(entries = draft.entries.filterNot {
             it.action == SelectionAction.ENROLL && it.offeringId in alternatives
         }),
-        constraints = constraints.copy(requiredOfferingIds = constraints.requiredOfferingIds + alternatives.keys),
+        constraints = rules.copy(requiredOfferingIds = rules.requiredOfferingIds + alternatives.keys),
         preferredClassIds = alternatives
     )
 }
