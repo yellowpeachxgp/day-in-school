@@ -47,14 +47,8 @@ fun interface DeclarativeCommandHandler {
     fun invoke(command: ResolvedDeclarativeCommand)
 }
 
-val DEFAULT_EXTENSION_HOST_ROUTES = setOf(
-    "home.today",
-    "campus.services",
-    "library.catalog",
-    "library.seats",
-    "parcel.hub",
-    "settings.extensions"
-)
+/** 仅用于预览。正式宿主必须传入实际绑定的路由，不能借此扩大当前槽位的权限。 */
+val DEFAULT_EXTENSION_HOST_ROUTES = ExtensionSlotPolicies.all.values.flatMap { it.routes }.toSet()
 
 /** 六个宿主槽位共用的渲染入口：数量上限、尺寸约束、停用/出错/无权限占位都在这里统一执行。 */
 @Composable
@@ -254,7 +248,7 @@ private fun ExtensionContributionCard(
             when (contribution.status) {
                 ExtensionContributionStatus.READY -> {
                     val card = contribution.card
-                    if (card != null) {
+                    if (card != null && card.slot == policy.slotId) {
                         FeatureUiCardContent(
                             card = card,
                             commands = contribution.commands,
@@ -264,6 +258,7 @@ private fun ExtensionContributionCard(
                             pluginId = contribution.pluginId,
                             maxNodes = policy.maxNodes,
                             onCommand = { onCommand.invoke(it) },
+                            signedArtifactPaths = contribution.signedArtifactPaths,
                             showPluginProvenance = false
                         )
                     } else {

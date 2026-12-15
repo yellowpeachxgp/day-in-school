@@ -1,0 +1,10 @@
+{
+  "slot": "home.cards",
+  "component_id": "home-help",
+  "template": "action-list/v1",
+  "title": "借阅下一步（模拟）",
+  "nodes": [
+    {"kind": "Badge", "label": "数据来源", "value": "SIMULATED"},
+    {"kind": "ActionButton", "label": "查询馆藏", "command": "catalog", "value": "仅进入馆藏页面，不自动提交"}
+  ]
+}
