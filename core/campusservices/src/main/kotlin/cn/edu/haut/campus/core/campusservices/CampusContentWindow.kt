@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.core.campusservices
 
 import cn.edu.haut.campus.core.model.CampusContentAvailability
+import cn.edu.haut.campus.core.model.CampusCommunityCloudCatalog
 import org.json.JSONObject
 import java.time.OffsetDateTime
 
@@ -31,4 +32,15 @@ internal fun JSONObject.contentText(key: String, alias: String? = null, fallback
     has(key) -> optCleanString(key)
     alias != null && has(alias) -> optCleanString(alias)
     else -> fallback
+}
+
+/** 两条网络路径只接收完整的当前目录。缺少列表不能等同于运营明确发布空列表。 */
+internal fun JSONObject.readCompleteCatalog(parse: (JSONObject) -> CampusCommunityCloudCatalog?): CampusCommunityCloudCatalog? {
+    val bulletin = optJSONObject("bulletin") ?: return null
+    if (optCleanString("school_id").isEmpty() ||
+        listOf("channels", "clubs", "competitions").any { optJSONArray(it) == null }
+    ) return null
+    val catalog = parse(this) ?: return null
+    if (catalog.bulletin.enabled && bulletin.optCleanString("title").isBlank()) return null
+    return catalog
 }
