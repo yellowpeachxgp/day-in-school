@@ -152,16 +152,19 @@ class ProfileDataWiper internal constructor(
                 p.status != nextStatus ||
                 p.estimatedDeliveryText != cleanEstimated
             ) {
-                cloudAndParcelDao.upsertParcelItem(
-                    p.copy(
-                        carrierName = cleanCarrier,
-                        status = nextStatus,
-                        pickupCode = cleanPickup,
-                        stationName = cleanStation,
-                        itemTitle = cleanTitle,
-                        estimatedDeliveryText = cleanEstimated
+                database.withTransaction {
+                    if (cloudAndParcelDao.getParcelById(p.id) != p) return@withTransaction
+                    cloudAndParcelDao.upsertParcelItem(
+                        p.copy(
+                            carrierName = cleanCarrier,
+                            status = nextStatus,
+                            pickupCode = cleanPickup,
+                            stationName = cleanStation,
+                            itemTitle = cleanTitle,
+                            estimatedDeliveryText = cleanEstimated
+                        )
                     )
-                )
+                }
             }
         }
 

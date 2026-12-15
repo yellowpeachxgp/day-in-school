@@ -2,7 +2,9 @@ package cn.edu.haut.campus.core.database
 
 import android.security.keystore.KeyGenParameterSpec
 import cn.edu.haut.campus.core.campusservices.ParcelLifecycleStatus
+import cn.edu.haut.campus.core.campusservices.XiaomiExpressDetailDto
 import cn.edu.haut.campus.core.campusservices.XiaomiExpressParcelDto
+import cn.edu.haut.campus.core.campusservices.XiaomiTrackPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -336,9 +338,64 @@ class ParcelHubW005c2CharacterizationTest {
         assertEquals(0, hub.syncXiaomiParcels({}) { emptyList() }.getOrThrow().addedParcelCount)
         assertEquals(1, parcelDao.getParcelItemsSnapshot().size)
 
+        checkXiaomiPickupRace(packet)
         repo.parcelHubRepository.removeXiaomiAccount(saved.accountId)
         assertTrue(repo.parcelHubRepository.getXiaomiAccounts().isEmpty())
         assertTrue(parcelDao.observeParcelSourceConnections().first().isEmpty())
+    }
+
+    private suspend fun checkXiaomiPickupRace(transit: XiaomiExpressParcelDto) {
+        val hub = repo.parcelHubRepository
+        val station = "北苑驿站"
+        val ready = transit.copy(
+            pickupCode = "A-1-2345", stationName = station, lifecycleStatus = ParcelLifecycleStatus.READY_FOR_PICKUP
+        )
+        suspend fun current() = requireNotNull(parcelDao.getParcelByTrackingNumber(transit.mailNo))
+        hub.syncXiaomiParcels({}) { listOf(ready) }.getOrThrow()
+        val confirmed = requireNotNull(StationPickup.fromVisible(station, listOf(current())))
+        val inTransit = hub.syncXiaomiParcels({}) { listOf(transit) }.getOrThrow()
+        assertEquals(0, inTransit.readyPickupCount)
+        assertEquals("IN_TRANSIT", current().status)
+        assertFalse(current().isPendingPickup())
+        assertEquals(ParcelPickupResult(0, 1), hub.markAllStationParcelsPickedUp(confirmed))
+
+        hub.syncXiaomiParcels({}) { listOf(ready) }.getOrThrow()
+        val before = current()
+        val detail = XiaomiExpressDetailDto(
+            transit.mailNo, transit.companyName, 105, false, listOf(XiaomiTrackPoint("驿站取件码 A-1-3456", "合成轨迹"))
+        )
+        // 请求已取得起始快照，在回包之前标记。旧列表和旧详情均不能使撤销回执失效。
+        lateinit var marked: ParcelItemEntity
+        hub.syncXiaomiParcels({}) {
+            assertEquals(ParcelPickupResult(1, 0), hub.markParcelPickedUp(before.id))
+            marked = current()
+            listOf(transit.copy(stationName = "旧站"))
+        }.getOrThrow()
+        hub.applyXiaomiDetail(before, detail)
+        assertEquals(marked, current())
+
+        lateinit var restored: ParcelItemEntity
+        hub.syncXiaomiParcels({}) {
+            assertEquals(ParcelPickupResult(1, 0), hub.undoParcelPickup(requireNotNull(hub.pickupUndo.value)))
+            restored = current()
+            listOf(transit.copy(lifecycleStatus = ParcelLifecycleStatus.PICKED_UP))
+        }.getOrThrow()
+        hub.applyXiaomiDetail(marked, detail.copy(isReceived = true))
+        assertEquals(restored, current())
+        assertTrue(current().isPendingPickup())
+
+        // 同一请求期间标记再撤销，状态恢复原值但版本前进。
+        hub.syncXiaomiParcels({}) {
+            hub.markParcelPickedUp(before.id)
+            hub.undoParcelPickup(requireNotNull(hub.pickupUndo.value))
+            restored = current()
+            listOf(transit)
+        }.getOrThrow()
+        assertEquals(restored, current())
+        assertTrue(current().isPendingPickup())
+        hub.deleteParcelById(before.id)
+        hub.applyXiaomiDetail(restored, detail)
+        assertNull(parcelDao.getParcelById(before.id))
     }
 
     @Test

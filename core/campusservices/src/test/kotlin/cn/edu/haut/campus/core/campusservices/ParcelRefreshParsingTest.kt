@@ -22,6 +22,17 @@ class ParcelRefreshParsingTest {
     }
 
     @Test
+    fun xiaomiExplicitTransitBeatsPickupCodeInEarlierCheckpoint() {
+        val raw = """{"code":0,"data":{"expressList":[{"mailNo":"TEST001","state":"运输中",
+            "details":[{"desc":"【北苑驿站】取件码 A-1-2345"},{"desc":"运输中"}]}]}}"""
+        val packet = XiaomiExpressApi.parseExpressList(raw).single()
+        assertEquals("A-1-2345", packet.pickupCode)
+        assertEquals(ParcelLifecycleStatus.IN_TRANSIT, packet.lifecycleStatus)
+        val delivery = XiaomiExpressApi.parseExpressList(raw.replace("运输中", "派送中")).single()
+        assertEquals(ParcelLifecycleStatus.OUT_FOR_DELIVERY, delivery.lifecycleStatus)
+    }
+
+    @Test
     fun cloudParserPreservesMissingStationAndExposesInvalidRowsByCount() {
         val input = JSONArray("""[{"tracking_number":"TEST001"},null,{"tracking_number":" "}]""")
         val rows = parseCloudParcels(input)

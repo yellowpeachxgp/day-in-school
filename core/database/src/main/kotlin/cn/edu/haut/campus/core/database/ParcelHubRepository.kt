@@ -8,6 +8,7 @@ import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
 import cn.edu.haut.campus.core.campusservices.XiaomiAccountSecureVault
 import cn.edu.haut.campus.core.campusservices.XiaomiApiSimpleResult
 import cn.edu.haut.campus.core.campusservices.XiaomiExpressApi
+import cn.edu.haut.campus.core.campusservices.XiaomiExpressDetailDto
 import cn.edu.haut.campus.core.campusservices.XiaomiExpressParcelDto
 import cn.edu.haut.campus.core.campusservices.XiaomiPassportClient
 import cn.edu.haut.campus.core.campusservices.XiaomiSyncSummary
@@ -72,37 +73,40 @@ class ParcelHubRepository internal constructor(
         val effectiveTitle = itemTitleInput.cleanNullableLiteral()
         val now = System.currentTimeMillis()
 
-        val existing = cloudAndParcelDao.getParcelByTrackingNumber(normalizedTracking)
-        val cleanExistingPickup = existing?.pickupCode.cleanNullableLiteral()
-        val mergedPickup = effectivePickup ?: cleanExistingPickup
-        val nextStatus = if (!mergedPickup.isNullOrBlank()) {
-            ParcelLifecycleStatus.READY_FOR_PICKUP.wireName
-        } else {
-            existing?.status?.cleanNullLiteral(ParcelLifecycleStatus.IN_TRANSIT.wireName) ?: ParcelLifecycleStatus.IN_TRANSIT.wireName
-        }
+        val entity = environment.database.withTransaction {
+            val existing = cloudAndParcelDao.getParcelByTrackingNumber(normalizedTracking)
+            val cleanExistingPickup = existing?.pickupCode.cleanNullableLiteral()
+            val mergedPickup = effectivePickup ?: cleanExistingPickup
+            val nextStatus = when {
+                existing?.isPickedUpUi() == true -> existing.status
+                effectivePickup != null -> ParcelLifecycleStatus.READY_FOR_PICKUP.wireName
+                else -> existing?.status.cleanNullLiteral(ParcelLifecycleStatus.IN_TRANSIT.wireName)
+            }
 
-        val cleanCarrier = carrierName.cleanNullLiteral(existing?.carrierName.cleanNullLiteral("校园快递"))
-        val entity = ParcelItemEntity(
-            id = existing?.id ?: "prc_${UUID.randomUUID().toString().replace("-", "").take(12)}",
-            trackingNumber = normalizedTracking,
-            carrierCode = cleanCarrier.uppercase().take(8),
-            carrierName = cleanCarrier,
-            status = nextStatus,
-            pickupCode = mergedPickup,
-            stationName = effectiveStation ?: existing?.stationName.cleanNullableLiteral(),
-            itemTitle = effectiveTitle ?: existing?.itemTitle.cleanNullableLiteral(),
-            estimatedDeliveryText = if (nextStatus == ParcelLifecycleStatus.READY_FOR_PICKUP.wireName) {
-                "已到达驿站/快递柜，请凭取件码取件"
-            } else {
-                "运输中，预计 1-2 日送达校园驿站"
-            },
-            sourcesJson = """[{"provider_id":"${spec.providerId}","priority":${spec.sourcePriority}}]""",
-            fieldProvenanceJson = """{"provider_id":"${spec.providerId}","updated_at":$now}""",
-            checkpointsJson = existing?.checkpointsJson ?: "[]",
-            createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
-            updatedAtEpochMillis = now
-        )
-        cloudAndParcelDao.upsertParcelItem(entity)
+            val cleanCarrier = carrierName.cleanNullLiteral(existing?.carrierName.cleanNullLiteral("校园快递"))
+            val entity = ParcelItemEntity(
+                id = existing?.id ?: "prc_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                trackingNumber = normalizedTracking,
+                carrierCode = cleanCarrier.uppercase().take(8),
+                carrierName = cleanCarrier,
+                status = nextStatus,
+                pickupCode = mergedPickup,
+                stationName = effectiveStation ?: existing?.stationName.cleanNullableLiteral(),
+                itemTitle = effectiveTitle ?: existing?.itemTitle.cleanNullableLiteral(),
+                estimatedDeliveryText = when (nextStatus) {
+                    ParcelLifecycleStatus.READY_FOR_PICKUP.wireName -> "已到达驿站/快递柜，请凭取件码取件"
+                    ParcelLifecycleStatus.PICKED_UP.wireName -> existing?.estimatedDeliveryText ?: "已取件"
+                    else -> "运输中，预计 1-2 日送达校园驿站"
+                },
+                sourcesJson = """[{"provider_id":"${spec.providerId}","priority":${spec.sourcePriority}}]""",
+                fieldProvenanceJson = """{"provider_id":"${spec.providerId}","updated_at":$now}""",
+                checkpointsJson = existing?.checkpointsJson ?: "[]",
+                createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
+                updatedAtEpochMillis = now
+            )
+            cloudAndParcelDao.upsertParcelItem(entity)
+            entity
+        }
         notifyScheduleOrPolicyChanged("PARCEL_UPSERTED")
         runtimePort.launchCloudSync()
         entity
@@ -338,7 +342,7 @@ class ParcelHubRepository internal constructor(
 
     internal suspend fun syncXiaomiParcels(
         checkSession: () -> Unit,
-        fetch: (XiaomiAccountCredential) -> List<XiaomiExpressParcelDto> = { XiaomiExpressApi.fetchExpressList(appContext, it) }
+        fetch: suspend (XiaomiAccountCredential) -> List<XiaomiExpressParcelDto> = { XiaomiExpressApi.fetchExpressList(appContext, it) }
     ): Result<XiaomiSyncSummary> = withContext(Dispatchers.IO) {
         runCatching {
             val wipe = runtimePort.wiper.wipeState.value
@@ -352,6 +356,7 @@ class ParcelHubRepository internal constructor(
                 throw ParcelSourceUnbound("已登录小米账号，但尚未绑定收件手机号。请点击「绑定/管理收件手机号」添加手机号后再同步")
             }
             // 先完成全部请求再开事务，第二个账号失败时不会留下半批数据。
+            val requested = cloudAndParcelDao.getParcelItemsSnapshot().associateBy { it.trackingNumber }
             val batches = activeWithPhones.map { account ->
                 check(runtimePort.wiper.wipeState.value == wipe) { "档案已变化，已暂停同步" }
                 checkSession()
@@ -372,17 +377,14 @@ class ParcelHubRepository internal constructor(
                         val normalizedTracking = runCatching {
                             ParcelHubEngine.normalizeTrackingNumber(dto.mailNo)
                         }.getOrElse { dto.mailNo.trim().uppercase() }
+                        totalFetched++
                         val existing = cloudAndParcelDao.getParcelByTrackingNumber(normalizedTracking)
+                        // 回包期间可能已标记、撤销、删除或重新录入。即使状态相同也须复核整行版本。
+                        if (existing != requested[normalizedTracking]) continue
                         val mergedPickup = dto.pickupCode.cleanNullableLiteral() ?: existing?.pickupCode.cleanNullableLiteral()
                         val mergedStation = dto.stationName.cleanNullableLiteral()
                             ?: existing?.stationName.cleanNullableLiteral()
-                        val effectiveStatus = when {
-                            existing?.status == ParcelLifecycleStatus.PICKED_UP.wireName ->
-                                ParcelLifecycleStatus.PICKED_UP.wireName
-                            !mergedPickup.isNullOrBlank() && dto.lifecycleStatus != ParcelLifecycleStatus.PICKED_UP ->
-                                ParcelLifecycleStatus.READY_FOR_PICKUP.wireName
-                            else -> dto.lifecycleStatus.wireName
-                        }
+                        val effectiveStatus = existing.mergeParcelStatus(dto.lifecycleStatus)
                         if (effectiveStatus == ParcelLifecycleStatus.READY_FOR_PICKUP.wireName) {
                             readyCount++
                         }
@@ -427,7 +429,6 @@ class ParcelHubRepository internal constructor(
                         )
                         cloudAndParcelDao.upsertParcelItem(entity)
                         if (existing == null) addedCount++
-                        totalFetched++
                     }
                 }
                 checkSession()
@@ -447,7 +448,7 @@ class ParcelHubRepository internal constructor(
 
     suspend fun fetchXiaomiParcelDetail(parcelId: String): Result<List<XiaomiTrackPoint>> = withContext(Dispatchers.IO) {
         runCatching {
-            val parcel = cloudAndParcelDao.getParcelItemsSnapshot().firstOrNull { it.id == parcelId }
+            val parcel = cloudAndParcelDao.getParcelById(parcelId)
                 ?: throw IllegalArgumentException("未找到该包裹记录")
             val prov = runCatching { org.json.JSONObject(parcel.fieldProvenanceJson) }.getOrNull()
             val accountId = prov?.optString("xiaomi_account_id").orEmpty()
@@ -467,31 +468,39 @@ class ParcelHubRepository internal constructor(
                 phone = prov?.optString("phone")?.takeIf { it.isNotBlank() } ?: cred.phones.firstOrNull(),
                 queryChannel = prov?.optString("query_channel")
             )
-            if (detail.points.isNotEmpty()) {
-                val arr = org.json.JSONArray()
-                for (pt in detail.points) {
-                    arr.put(org.json.JSONObject().put("desc", pt.desc).put("time", pt.time))
-                }
-                val latestDesc = detail.points.firstOrNull()?.desc ?: parcel.estimatedDeliveryText
-                val extracted = ParcelHubEngine.resolvePickupCodeFromText(
-                    detail.points.joinToString(" ") { it.desc }
-                )
-                cloudAndParcelDao.upsertParcelItem(
-                    parcel.copy(
-                        pickupCode = extracted?.pickupCode ?: parcel.pickupCode,
-                        stationName = extracted?.stationName ?: parcel.stationName,
-                        status = when {
-                            detail.isReceived -> ParcelLifecycleStatus.PICKED_UP.wireName
-                            extracted != null -> ParcelLifecycleStatus.READY_FOR_PICKUP.wireName
-                            else -> parcel.status
-                        },
-                        estimatedDeliveryText = latestDesc,
-                        checkpointsJson = arr.toString(),
-                        updatedAtEpochMillis = System.currentTimeMillis()
-                    )
-                )
-            }
+            applyXiaomiDetail(parcel, detail)
             detail.points
+        }
+    }
+
+    internal suspend fun applyXiaomiDetail(requested: ParcelItemEntity, detail: XiaomiExpressDetailDto) {
+        if (detail.points.isEmpty() || requested.trackingNumber != detail.mailNo) return
+        val arr = org.json.JSONArray()
+        for (point in detail.points) {
+            arr.put(org.json.JSONObject().put("desc", point.desc).put("time", point.time))
+        }
+        val latest = detail.points.first().desc
+        // 历史轨迹里的取件码不能证明本次已经到站。
+        val extracted = ParcelHubEngine.resolvePickupCodeFromText(latest)
+        environment.database.withTransaction {
+            if (cloudAndParcelDao.getParcelById(requested.id) != requested) return@withTransaction
+            val observed = detail.lifecycleStatus
+            val status = when {
+                detail.isReceived || requested.isPickedUpUi() -> ParcelLifecycleStatus.PICKED_UP.wireName
+                observed != null -> requested.mergeParcelStatus(observed)
+                extracted != null -> ParcelLifecycleStatus.READY_FOR_PICKUP.wireName
+                else -> requested.status
+            }
+            cloudAndParcelDao.upsertParcelItem(
+                requested.copy(
+                    pickupCode = extracted?.pickupCode ?: requested.pickupCode,
+                    stationName = extracted?.stationName ?: requested.stationName,
+                    status = status,
+                    estimatedDeliveryText = latest,
+                    checkpointsJson = arr.toString(),
+                    updatedAtEpochMillis = System.currentTimeMillis()
+                )
+            )
         }
     }
 }

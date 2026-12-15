@@ -8,6 +8,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** 已取件不能被普通物流刷新回退，其他状态以本次物流结果为准，旧码仅作历史信息。 */
+internal fun ParcelItemEntity?.mergeParcelStatus(remote: ParcelLifecycleStatus): String =
+    if (this?.isPickedUpUi() == true) ParcelLifecycleStatus.PICKED_UP.wireName else remote.wireName
+
 /** 确认框与提交共用同一份列表，列表刷新不扩充选择范围。 */
 class StationPickup private constructor(val station: String, val items: List<ParcelItemEntity>) {
     fun selected(ids: Set<String>): StationPickup = StationPickup(station, items.filter { it.id in ids })
