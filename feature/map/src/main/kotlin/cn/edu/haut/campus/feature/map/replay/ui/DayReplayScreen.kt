@@ -119,7 +119,7 @@ internal fun playbackStatusText(playback: DayReplayPlaybackPosition, plan: DayRe
     if (plan == null) return "时间流加载中…"
     fun stopAt(index: Int?): DayReplayStop? = index?.let { plan.stops.getOrNull(it) }
     return when (playback.phase) {
-        DayReplayPhase.EMPTY -> "这一天没有可回放的事件"
+        DayReplayPhase.EMPTY -> if (plan.reminders.isNotEmpty()) "这一天只有时间提醒，没有通勤路线" else "这一天没有可回放的事件"
         DayReplayPhase.BEFORE_FIRST -> {
             val first = plan.stops.firstOrNull()
             if (first == null) "这一天没有可回放的事件" else "尚未开始 · 首个事件 " + formatReplayMinute(first.startMinute) + " " + first.title
