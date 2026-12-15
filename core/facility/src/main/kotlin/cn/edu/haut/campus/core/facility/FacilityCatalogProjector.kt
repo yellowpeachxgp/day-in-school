@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.campusgraph.CampusGraphSnapshot
 import cn.edu.haut.campus.core.campusgraph.FacilityNode
 import cn.edu.haut.campus.core.campusgraph.FloorNode
 import cn.edu.haut.campus.core.campusgraph.RoomNode
+import java.time.LocalDate
 import java.util.Locale
 
 /** Campus Graph → 设施雷达目录投影。只读取图事实，不补充未核验的价格、支付或实时能力。 */
@@ -14,11 +15,15 @@ class FacilityCatalogProjector {
     fun project(snapshot: CampusGraphSnapshot): List<FacilityCatalogEntry> =
         snapshot.facilities().map { facility -> projectFacility(snapshot, facility) }
 
-    private fun projectFacility(snapshot: CampusGraphSnapshot, facility: FacilityNode): FacilityCatalogEntry {
-        val building = facility.buildingRef?.let { snapshot.entity(it) as? BuildingNode }
-        val floor = facility.floorRef?.let { snapshot.entity(it) as? FloorNode }
-        val room = facility.roomRef?.let { snapshot.entity(it) as? RoomNode }
-        val campus = snapshot.campus(facility.ref.campusId)
+    fun projectFacility(
+        snapshot: CampusGraphSnapshot?,
+        facility: FacilityNode,
+        asOf: LocalDate? = null
+    ): FacilityCatalogEntry {
+        val building = facility.buildingRef?.let { snapshot?.entity(it) as? BuildingNode }
+        val floor = facility.floorRef?.let { snapshot?.entity(it) as? FloorNode }
+        val room = facility.roomRef?.let { snapshot?.entity(it) as? RoomNode }
+        val campus = snapshot?.campus(facility.ref.campusId)
         val typeKey = normalizeTypeKey(facility.attributes["facilityType"]) ?: defaultTypeKey(facility.kind)
         val capabilities = linkedSetOf<String>()
         capabilities += splitCapabilities(facility.attributes["capabilities"])
@@ -53,6 +58,11 @@ class FacilityCatalogProjector {
             instructions = instructions,
             catalogItemCount = facility.catalogItems.size,
             provenance = facility.provenance,
+            catalogVersion = facility.attributes["datapackVersion"],
+            catalogWarning = if (asOf != null && facility.provenance.reviewBy?.isBefore(asOf) == true) {
+                "该设施已过复核期，仅供参考"
+            } else null,
+            buildingRef = facility.buildingRef?.id,
         )
     }
 
