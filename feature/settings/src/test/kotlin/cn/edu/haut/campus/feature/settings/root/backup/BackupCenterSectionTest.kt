@@ -68,7 +68,7 @@ class BackupCenterSectionTest {
             BackupCenterSection(state = resolvedState, actions = actions)
         }
 
-        composeRule.onNodeWithText("格式 v1 · schema v12 · 42 条目").assertIsDisplayed()
+        composeRule.onNodeWithText("文件格式 v1 · 数据结构 v12 · 共 42 项").assertIsDisplayed()
         composeRule.onNodeWithText("冲突行（逐条选择）").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("backup-conflict-use").performScrollTo().performClick()
         composeRule.onNodeWithTag("backup-restore-run").assertIsEnabled().performClick()

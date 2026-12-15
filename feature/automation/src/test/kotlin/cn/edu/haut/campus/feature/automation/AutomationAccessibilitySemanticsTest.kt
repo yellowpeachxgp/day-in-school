@@ -49,7 +49,7 @@ import org.robolectric.shadows.ShadowDialog
 /**
  * 阶段 N 卡 N-05 自动化模块 Compose 语义与无障碍测试：
  * - 验证 UCR-001 试运行结构化结果面板消费 `latestDryRun`，呈现 evaluations/evidence/outcomes 与 `ProvenanceBadge(SIMULATED)`，关闭派发 `ClearDryRun`；
- * - 验证可视化规则编辑器全部切换/触发器/星期/提交按钮 >= 48dp 且具备 TalkBack 语义，并明示不调用 BYOK AI 与陈旧数据保护；
+ * - 验证可视化规则编辑器全部切换/触发器/星期/提交按钮 >= 48dp 且具备 TalkBack 语义，并明示不调用 AI 与陈旧数据保护；
  * - 验证 4 个内置模板卡片、11 态完整矩阵（含确定性 Loading 与 Partial/Stale/Offline 内容保留）、200% 字号与运行记录时间线。
  */
 @RunWith(RobolectricTestRunner::class)
@@ -283,8 +283,8 @@ class AutomationAccessibilitySemanticsTest {
             }
         }
 
-        // 明示不调用 BYOK AI、陈旧数据不触发确定性结论
-        composeRule.onAllNodesWithText("不调用 BYOK AI", substring = true).onFirst().assertIsDisplayed()
+        // 明示不调用 AI、陈旧数据不触发确定性结论
+        composeRule.onAllNodesWithText("规则只在本机为当前账号运行，不调用 AI，也不上传校园登录信息。数据陈旧或缺失时，判断结果为“未知”。").onFirst().assertIsDisplayed()
         composeRule.onAllNodesWithText("数据陈旧", substring = true).onFirst().assertIsDisplayed()
 
         // 顶部栏返回与快捷试运行按钮均 >= 48dp
