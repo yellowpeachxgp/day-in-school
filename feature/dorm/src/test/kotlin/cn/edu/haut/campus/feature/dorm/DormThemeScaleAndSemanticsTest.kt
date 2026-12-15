@@ -2,6 +2,8 @@ package cn.edu.haut.campus.feature.dorm
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -9,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -17,6 +20,7 @@ import cn.edu.haut.campus.feature.dorm.preview.DormPreviewFixtures
 import cn.edu.haut.campus.feature.dorm.preview.DormStageNPreviewHarness
 import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
 import cn.edu.haut.campus.feature.dorm.state.DormUiAction
+import cn.edu.haut.campus.feature.dorm.state.DutyLeaveKey
 import cn.edu.haut.campus.feature.dorm.ui.DormScreen
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -172,6 +176,28 @@ class DormThemeScaleAndSemanticsTest {
         rating5.performClick()
         assertEquals(
             listOf(DormUiAction.ReviewRepair("70000000-0000-4000-8000-000000000002", 5)),
+            actions,
+        )
+    }
+
+    @Test
+    fun leaveEditorAndSubmitUseTheVisibleTaskAndGroup() {
+        val source = DormPreviewFixtures.contentSnapshot
+        val key = DutyLeaveKey(DormPreviewFixtures.groupId, source.dutyTasks.single().taskId)
+        val state = DormPreviewFixtures.dutyTabContent.copy(
+            leaveReasons = mapOf(key to "本次外出", key.copy(groupId = "other") to "另一个群的草稿"),
+        )
+        val actions = mutableListOf<DormUiAction>()
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                DormScreen(state = state, onAction = { actions += it })
+            }
+        }
+        compose.onNodeWithText("另一个群的草稿").assertDoesNotExist()
+        compose.onNode(hasSetTextAction() and hasText("本次外出")).performScrollTo().performTextReplacement("实习")
+        compose.onNodeWithText("请假").performScrollTo().performClick()
+        assertEquals(
+            listOf(DormUiAction.UpdateLeaveReason(key, "实习"), DormUiAction.SkipDutyTask(key)),
             actions,
         )
     }
