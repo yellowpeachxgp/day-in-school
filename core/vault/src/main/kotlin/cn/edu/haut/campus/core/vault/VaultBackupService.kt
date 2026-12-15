@@ -177,6 +177,7 @@ class VaultBackupService(
                 insertedRows = plan.inserted,
                 updatedRows = plan.updated,
                 unchangedRows = plan.unchanged,
+                resetOnlyRows = plan.resetOnly,
                 keptExistingRows = plan.kept,
                 removedRows = plan.removed,
                 journaledEntities = database.vaultDao().countEntityJournal() - before,
@@ -229,7 +230,10 @@ class VaultBackupService(
                         RestoreRowDifference.CONFLICT
                     }
                 }
-                rows += RestoreRowPreview(key, difference, local?.attachmentBytes(), incoming.attachmentBytes())
+                rows += RestoreRowPreview(
+                    key, difference, local?.attachmentBytes(), incoming.attachmentBytes(),
+                    generatedColumns = policy.generatedColumns.keys
+                )
             }
             localOnly.forEach { (pk, row) ->
                 rows += RestoreRowPreview(

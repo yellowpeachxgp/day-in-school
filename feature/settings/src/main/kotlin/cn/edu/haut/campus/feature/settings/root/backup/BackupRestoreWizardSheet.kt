@@ -499,11 +499,18 @@ private fun RestorePlanCounts(plan: BackupRestorePlan) {
     Text(
         text = stringResource(
             R.string.settings_backup_restore_preview_counts,
-            plan.inserted, plan.updated, plan.unchanged, plan.kept, plan.removed, plan.pending,
+            plan.inserted, plan.updated, plan.unchanged, plan.kept, plan.removed, plan.pending, plan.resetOnly,
         ),
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.testTag("backup-restore-counts"),
     )
+    if (plan.resetColumns.isNotEmpty()) {
+        XPeachFeedbackBanner(
+            message = stringResource(R.string.settings_backup_restore_resets, localColumnLabels(plan.resetColumns)),
+            tone = XPeachFeedbackTone.WARNING,
+            modifier = Modifier.testTag("backup-restore-resets"),
+        )
+    }
     if (plan.mode == RestoreMode.REPLACE) {
         XPeachFeedbackBanner(
             message = stringResource(
@@ -606,6 +613,19 @@ private fun RestoreRowsBlock(
 }
 
 @Composable
+private fun localColumnLabels(columns: Set<String>): String = columns.map { column ->
+    stringResource(when (column) {
+        "mutationToken" -> R.string.settings_backup_field_occurrence
+        "lastDiagnosticMessage" -> R.string.settings_backup_field_diagnostic
+        "sourcesJson" -> R.string.settings_backup_field_sources
+        "fieldProvenanceJson" -> R.string.settings_backup_field_provenance
+        "checkpointsJson" -> R.string.settings_backup_field_checkpoints
+        "provenanceJson" -> R.string.settings_backup_field_event
+        else -> R.string.settings_backup_field_generated
+    })
+}.distinct().joinToString("、")
+
+@Composable
 private fun RestoreRowDetails(row: RestoreRowPreview, action: RestoreRowAction, conflict: BackupRowConflict?) {
     val label = stringResource(when (action) {
         RestoreRowAction.INSERT -> R.string.settings_backup_restore_row_insert
@@ -614,6 +634,7 @@ private fun RestoreRowDetails(row: RestoreRowPreview, action: RestoreRowAction, 
         RestoreRowAction.PENDING -> R.string.settings_backup_restore_row_pending
         RestoreRowAction.REMOVE -> R.string.settings_backup_restore_row_remove
         RestoreRowAction.UNCHANGED -> R.string.settings_backup_restore_row_same
+        RestoreRowAction.RESET_LOCAL_FIELDS -> R.string.settings_backup_restore_row_reset
     })
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -627,6 +648,14 @@ private fun RestoreRowDetails(row: RestoreRowPreview, action: RestoreRowAction, 
                     R.string.settings_backup_restore_row_conflict,
                     conflict.existingSha256.take(10), conflict.incomingSha256.take(10),
                 ),
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+        if (row.generatedColumns.isNotEmpty() &&
+            (action == RestoreRowAction.UPDATE || action == RestoreRowAction.RESET_LOCAL_FIELDS)
+        ) {
+            Text(
+                text = stringResource(R.string.settings_backup_restore_row_reset_detail, localColumnLabels(row.generatedColumns)),
                 style = MaterialTheme.typography.labelSmall,
             )
         }

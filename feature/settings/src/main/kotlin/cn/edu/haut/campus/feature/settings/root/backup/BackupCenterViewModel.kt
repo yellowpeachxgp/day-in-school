@@ -300,7 +300,8 @@ class BackupCenterViewModel(
                 request.preview.discardSensitiveMaterial()
             }
             val result = "数据已提交，新增 " + report.insertedRows + "，更新 " + report.updatedRows +
-                "，未变化 " + report.unchangedRows + "，保留 " + report.keptExistingRows + "，移除 " + report.removedRows
+                "，仅重置本机字段 " + report.resetOnlyRows + "，未变化 " + report.unchangedRows +
+                "，保留 " + report.keptExistingRows + "，移除 " + report.removedRows
             refreshGeneration = request.wipeGeneration
             val pending = steps + uiState.value.restoreRefresh.pending
             mutableUiState.update {

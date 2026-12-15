@@ -2,18 +2,22 @@ package cn.edu.haut.campus.core.vault
 
 enum class RestoreRowDifference { NEW, SAME, CONFLICT, LOCAL_ONLY }
 
-enum class RestoreRowAction { INSERT, UNCHANGED, UPDATE, KEEP, REMOVE, PENDING }
+enum class RestoreRowAction { INSERT, UNCHANGED, RESET_LOCAL_FIELDS, UPDATE, KEEP, REMOVE, PENDING }
 
 /** 只给界面可核对的行标识和附件大小，不传行内容、附件字节或口令。 */
 data class RestoreRowPreview(
     val key: BackupRowKey,
     val difference: RestoreRowDifference,
     val localAttachmentBytes: Long? = null,
-    val incomingAttachmentBytes: Long? = null
+    val incomingAttachmentBytes: Long? = null,
+    /** 目录中未写入备份、恢复时由本机重新生成的列名。不携带这些列的值。 */
+    val generatedColumns: Set<String> = emptySet()
 ) {
     fun action(mode: RestoreMode, choice: BackupConflictResolution?): RestoreRowAction = when (difference) {
         RestoreRowDifference.NEW -> RestoreRowAction.INSERT
-        RestoreRowDifference.SAME -> RestoreRowAction.UNCHANGED
+        RestoreRowDifference.SAME -> if (mode == RestoreMode.REPLACE && generatedColumns.isNotEmpty()) {
+            RestoreRowAction.RESET_LOCAL_FIELDS
+        } else RestoreRowAction.UNCHANGED
         RestoreRowDifference.LOCAL_ONLY ->
             if (mode == RestoreMode.REPLACE) RestoreRowAction.REMOVE else RestoreRowAction.KEEP
         RestoreRowDifference.CONFLICT -> when {
@@ -34,6 +38,10 @@ class BackupRestorePlan(
     val inserted = actions.values.count { it == RestoreRowAction.INSERT }
     val updated = actions.values.count { it == RestoreRowAction.UPDATE }
     val unchanged = actions.values.count { it == RestoreRowAction.UNCHANGED }
+    val resetOnly = actions.values.count { it == RestoreRowAction.RESET_LOCAL_FIELDS }
+    val resetColumns = rows.asSequence().filter {
+        actions[it.key] == RestoreRowAction.RESET_LOCAL_FIELDS || actions[it.key] == RestoreRowAction.UPDATE
+    }.flatMap { it.generatedColumns.asSequence() }.toSet()
     val kept = actions.values.count { it == RestoreRowAction.KEEP }
     val removed = actions.values.count { it == RestoreRowAction.REMOVE }
     val pending = actions.values.count { it == RestoreRowAction.PENDING }

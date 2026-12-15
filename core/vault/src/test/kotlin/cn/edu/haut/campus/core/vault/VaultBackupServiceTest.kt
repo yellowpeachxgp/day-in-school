@@ -343,9 +343,43 @@ class VaultBackupServiceTest {
         assertEquals(plan.updated, report.updatedRows)
         assertEquals(plan.kept, report.keptExistingRows)
         assertEquals(plan.unchanged, report.unchangedRows)
+        assertEquals(plan.resetOnly, report.resetOnlyRows)
         assertEquals(plan.removed, report.removedRows)
         assertEquals(plan.actions.size, report.insertedRows + report.updatedRows + report.keptExistingRows +
-            report.unchangedRows + report.removedRows)
+            report.unchangedRows + report.resetOnlyRows + report.removedRows)
+    }
+
+    @Test
+    fun replaceDistinguishesLocalResetsFromUnchangedPortableRows() = runBlocking {
+        seedPortableRows()
+        database.cloudAndParcelDao().upsertParcelItem(parcelRow())
+        database.cloudAndParcelDao().upsertLibraryBookingPlan(libraryPlanRow())
+        val backup = exportBackup().first
+        val preview = service.inspect(backup.inputStream(), passphrase)
+        assertTrue(preview.conflicts.isEmpty())
+        val merge = BackupRestorePlan(preview.rows, RestoreMode.MERGE, emptyMap())
+        assertEquals(0, merge.resetOnly)
+        assertTrue(merge.resetColumns.isEmpty())
+        assertMatchesPlan(merge, service.restore(preview, RestoreMode.MERGE, emptyMap()))
+        assertEquals("frozen-token", database.campusDao().getOccurrenceOverrideById("ov-1")?.mutationToken)
+        assertEquals(parcelRow().sourcesJson, database.cloudAndParcelDao().getParcelByTrackingNumber("trk-1")?.sourcesJson)
+
+        val plan = BackupRestorePlan(preview.rows, RestoreMode.REPLACE, emptyMap())
+        assertEquals(4, plan.resetOnly)
+        assertEquals(merge.unchanged - 4, plan.unchanged)
+        assertEquals(
+            setOf("occurrence_overrides", "personal_events", "parcel_items", "library_booking_plans"),
+            plan.actions.filterValues { it == RestoreRowAction.RESET_LOCAL_FIELDS }.keys.map { it.table }.toSet()
+        )
+        assertEquals(
+            setOf("mutationToken", "provenanceJson", "sourcesJson", "fieldProvenanceJson", "checkpointsJson", "lastDiagnosticMessage"),
+            plan.resetColumns
+        )
+        assertMatchesPlan(plan, service.restore(preview, RestoreMode.REPLACE, emptyMap()))
+        assertNotEquals("frozen-token", database.campusDao().getOccurrenceOverrideById("ov-1")?.mutationToken)
+        assertNull(database.cloudAndParcelDao().getLibraryBookingPlanById("lib-1")?.lastDiagnosticMessage)
+        assertEquals("[]", database.cloudAndParcelDao().getParcelByTrackingNumber("trk-1")?.sourcesJson)
+        assertTrue(database.vaultDao().getPersonalEvent("pe-1")!!.provenanceJson.contains("LOCAL_BACKUP_RESTORE"))
     }
 
     @Test
