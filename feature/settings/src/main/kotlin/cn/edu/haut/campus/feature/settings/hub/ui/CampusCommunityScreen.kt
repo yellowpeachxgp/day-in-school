@@ -103,7 +103,7 @@ internal fun CampusCommunityScreenContent(
     val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val prefs = state.prefs
     val studentProfile = state.studentProfile
-    val catalog = prefs.campusCommunityCatalog
+    val catalog = currentCampusCatalog(prefs.campusCommunityCatalog)
     val inferredMajorTrack = remember(studentProfile?.major) {
         CampusMajorTrack.inferFromMajorText(studentProfile?.major)
     }
@@ -133,11 +133,11 @@ internal fun CampusCommunityScreenContent(
             }
         )
     }
-    var selectedCompetitionDetail by remember { mutableStateOf<CampusCompetitionItem?>(null) }
+    var selectedCompetitionDetail by remember(catalog.competitions) { mutableStateOf<CampusCompetitionItem?>(null) }
     var showHospitalPharmacyDialog by remember { mutableStateOf(false) }
     var feedbackText by remember { mutableStateOf<String?>(null) }
-    var editingChannelItem by remember { mutableStateOf<PresetQqChannelItem?>(null) }
-    var editingClubItem by remember { mutableStateOf<CampusClubItem?>(null) }
+    var editingChannelItem by remember(catalog.channels) { mutableStateOf<PresetQqChannelItem?>(null) }
+    var editingClubItem by remember(catalog.clubs) { mutableStateOf<CampusClubItem?>(null) }
     var isRefreshingCloud by remember { mutableStateOf(false) }
 
     suspend fun refreshDirectory(manual: Boolean) {
@@ -165,7 +165,7 @@ internal fun CampusCommunityScreenContent(
     }
 
     val viewState = state.matrix.toCommunityCampusViewState(
-        hasCachedCatalog = catalog.clubs.isNotEmpty() || catalog.competitions.isNotEmpty(),
+        hasCachedCatalog = catalog.isFromCloud || catalog.clubs.isNotEmpty() || catalog.competitions.isNotEmpty(),
         lastUpdatedText = catalog.updatedAtIso.takeIf { it.isNotBlank() },
         onRefresh = triggerRefresh,
         onBack = onBack
@@ -215,12 +215,15 @@ internal fun CampusCommunityScreenContent(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
                 ) {
+                    if (catalog.isFromCloud) {
+                        Text("云端目录 · 版本 ${catalog.version}", style = MaterialTheme.typography.labelSmall)
+                    }
                     if (catalog.bulletin.enabled && catalog.bulletin.title.isNotBlank()) {
                         CommunityBulletinHeroCard(
                             title = catalog.bulletin.title,
                             content = catalog.bulletin.content,
                             tag = catalog.bulletin.tag,
-                            version = catalog.version,
+                            availability = catalog.bulletin.availability,
                             clubsCount = catalog.clubs.size,
                             competitionsCount = catalog.competitions.size
                         )
@@ -688,7 +691,9 @@ internal fun CampusCommunityScreenContent(
                                 )
                         }
 
-                        if (filteredCompetitions.isEmpty()) {
+                        if (catalog.competitions.isEmpty()) {
+                            Text("当前校区暂无有效竞赛，可稍后刷新。")
+                        } else if (filteredCompetitions.isEmpty()) {
                             XPeachEmptyState(
                                 title = "未找到匹配的竞赛",
                                 subtitle = "请尝试调整筛选条件或搜索关键词",
@@ -1058,6 +1063,9 @@ internal fun CampusCommunityScreenContent(
                             }
                         }
 
+                        if (catalog.isFromCloud && catalog.channels.isEmpty()) {
+                            Text("当前校区暂无有效频道。")
+                        }
                         for (channel in catalog.channels) {
                             val effectiveUrl = prefs.customChannelUrls[channel.id]?.takeIf { it.isNotBlank() }
                                 ?: channel.defaultInviteUrl

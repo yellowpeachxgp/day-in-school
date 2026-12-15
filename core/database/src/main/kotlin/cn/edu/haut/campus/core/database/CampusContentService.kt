@@ -20,6 +20,7 @@ internal class CampusContentService(
     private val refreshLock = Mutex()
     private var latestRefresh = 0L
     private val preferences = environment.preferences
+        .guardCampusCatalog(environment.accountProfile.schoolId, manualRefresh = true)
     private val schoolId: String get() = environment.accountProfile.schoolId
     private val preferencesFlow get() = runtimePort.preferencesFlow
 

@@ -293,4 +293,49 @@ class CampusDataVerificationRepositoryTest {
         assertEquals("B205", club.roomNumber)
         Unit
     }
+
+    @Test
+    fun withdrawnAndExpiredContentStaysHiddenAfterRestartAcrossBothWritePaths() = runBlocking {
+        val store = restartStore()
+        val refresh = store.guardCampusCatalog("haut", manualRefresh = true)
+        val sync = store.guardCampusCatalog("haut", manualRefresh = false)
+        val stamp = CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_SYNCED_MS
+        val cache = """{"version":51,"school_id":"haut","clubs":[],"channels":[],
+            "bulletin":{"enabled":false,"title":"旧公告"},
+            "competitions":[{"id":"ended","title":"过期项","valid_until":"2000-01-01T00:00:00Z"}]}"""
+        val withdrawn = """{"version":52,"school_id":"haut","clubs":[],"channels":[],
+            "bulletin":{"enabled":false},"competitions":[]}"""
+        refresh.edit {
+            it[keyCampusContentJson] = cache
+            it[stamp] = 1L
+        }
+        val offline = newRepository("offline", store).campusServicesRepository.preferencesFlow.first()
+        assertTrue(offline.campusCommunityCatalog.competitions.isEmpty())
+        assertFalse(offline.campusCommunityCatalog.bulletin.enabled)
+        assertEquals(51L, offline.campusCommunityCatalog.version)
+        sync.edit {
+            it[keyCampusContentJson] = withdrawn
+            it[stamp] = 2L
+        }
+        val oldRefresh = runCatching { refresh.edit { it[keyCampusContentJson] = cache } }
+        assertTrue(oldRefresh.exceptionOrNull() is IllegalStateException)
+        for (other in listOf(cache, withdrawn.replace("haut", "other"))) {
+            sync.edit {
+                it[keyCampusContentJson] = other
+                it[stamp] = 3L
+            }
+        }
+        assertEquals(withdrawn, store.data.first()[keyCampusContentJson])
+        val next = restartStore()
+        val restored = newRepository("restored", next).campusServicesRepository.preferencesFlow.first()
+        assertEquals(2L, requireNotNull(restored.lastCampusContentSyncEpochMillis))
+        assertEquals(52L, restored.campusCommunityCatalog.version)
+        assertTrue(restored.campusCommunityCatalog.isFromCloud)
+        assertTrue(restored.campusCommunityCatalog.clubs.isEmpty())
+        assertTrue(restored.campusCommunityCatalog.channels.isEmpty())
+        assertTrue(restored.campusCommunityCatalog.competitions.isEmpty())
+        next.guardCampusCatalog("haut", manualRefresh = false).edit { it.clear() }
+        assertFalse(next.data.first().contains(keyCampusContentJson))
+        Unit
+    }
 }
