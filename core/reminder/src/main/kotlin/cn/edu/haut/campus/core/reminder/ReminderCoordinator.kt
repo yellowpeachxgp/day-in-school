@@ -50,9 +50,16 @@ class ReminderCoordinator internal constructor(
     private val repository: CampusRepository,
     private val alarmScheduler: AlarmScheduler,
     private val accountScope: AccountBackgroundScope,
-    private val buildCurrentWindowEvents: (Instant, DirectScheduleData, List<ExamScheduleItem>) -> List<ReminderEvent> =
-        ReminderWindow::project
+    private val buildCurrentWindowEvents: (Instant, DirectScheduleData, List<ExamScheduleItem>) -> List<ReminderEvent>
 ) {
+    // 保留四参 JVM 构造器，供生产装配和今日页的反射夹具共用。
+    internal constructor(
+        appContext: Context,
+        repository: CampusRepository,
+        alarmScheduler: AlarmScheduler,
+        accountScope: AccountBackgroundScope
+    ) : this(appContext, repository, alarmScheduler, accountScope, ReminderWindow::project)
+
     @Volatile private var active = true
     private fun requireActive() {
         check(active && repository.isSessionActive) { "账号已切换，请返回当前账号重试" }
@@ -206,19 +213,17 @@ class ReminderCoordinator internal constructor(
             Instant.ofEpochMilli(it).atZone(HAUT_ZONE_ID).format(timeFormatter)
         } ?: "暂无"
 
-        val summary = buildString {
-            append("待提醒 ${remainingActive.size} 项 · 下次：$nextTriggerText")
-            if (globalConfig.enabled) {
-                val permissions = ReminderPermissions.inspect(appContext)
-                ReminderEventType.entries.mapNotNull(permissions::blockedReason).distinct().forEach {
-                    append(" · ").append(it.message)
-                }
-            } else {
-                append(" · 提醒总开关已关闭")
-            }
+        // 摘要只存调度结果。渠道开关可能在两次对账间变化，设置页恢复时重新读取。
+        val summary = "待提醒 ${remainingActive.size} 项 · 下次：$nextTriggerText"
+        val warnings = if (globalConfig.enabled) {
+            val permissions = ReminderPermissions.inspect(appContext)
+            ReminderEventType.entries.mapNotNull(permissions::blockedReason).distinct().map { it.message }
+        } else {
+            listOf("提醒总开关已关闭")
         }
         repository.campusServicesRepository.appendReminderDiagnosticLog(
-            message = "已更新提醒计划($reason)：待提醒 ${remainingActive.size} 项，变更 ${diff.tasksToUpsert.size} 项，取消 ${diff.alarmsToCancel.size} 项",
+            message = "已更新提醒计划($reason)：待提醒 ${remainingActive.size} 项，变更 ${diff.tasksToUpsert.size} 项，取消 ${diff.alarmsToCancel.size} 项" +
+                warnings.joinToString(separator = "") { " · $it" },
             reconcileSummary = summary
         )
 
@@ -676,7 +681,7 @@ class ReminderCoordinator internal constructor(
             accountScope = accountScope,
             lockscreenPrivate = config.lockscreenPrivate
         )
-        val livePosted = runCatching {
+        val livePosted = ok && runCatching {
             val now = Instant.now()
             val scheduleSnapshot = repository.timetableRepository.getDirectScheduleDataSnapshot()
             val exams = repository.examRepository.getExamSchedulesSnapshot()
