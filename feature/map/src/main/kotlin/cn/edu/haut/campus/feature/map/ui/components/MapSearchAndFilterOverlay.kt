@@ -114,7 +114,7 @@ internal fun MapFullScreenOutdoorView(
             styleMode = if (isLianhuajieActive) state.gisStyleMode else GisMapStyleMode.STREET_STANDARD,
             gisDataset = if (isLianhuajieActive) state.gisDataset else null,
             activeBuildingFootprint = state.activeBuildingFootprint,
-            selectedIndoorRoom = state.selectedIndoorRoom,
+            selectedIndoorRoom = state.routeRoom,
             campusPolygonVertices = state.activeCampusPolygon,
             drawingPolygonVertices = state.drawingZoneVertices,
             isDrawingZoneMode = state.isDrawingZoneMode,
@@ -253,11 +253,12 @@ internal fun MapFullScreenOutdoorView(
 
             if (targetBuilding != null && navigationPlan != null) {
                 FloatingRouteBottomSheet(
-                    building = targetBuilding,
+                    building = navigationPlan.destinationBuilding,
                     plan = navigationPlan,
+                    indoorGuidance = state.indoorJourney?.guidance,
                     isOfficialGisRoute = state.isOfficialRouteActive,
                     activeFootprint = state.activeBuildingFootprint,
-                    selectedIndoorRoom = state.selectedIndoorRoom,
+                    selectedIndoorRoom = state.routeRoom,
                     allBuildings = state.allBuildings,
                     hasLiveGps = navigationPlan.originIsLiveGps,
                     deviceHeadingDegrees = state.effectiveHeadingDegrees,

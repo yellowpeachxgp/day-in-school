@@ -80,7 +80,7 @@ internal fun MapOverviewPreviewMapCard(
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                 ) {
                     Text(
-                        text = targetBuilding?.name ?: stringResource(R.string.cis_map_title_default),
+                        text = state.navigationPlan?.destinationBuilding?.name ?: targetBuilding?.name ?: stringResource(R.string.cis_map_title_default),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
@@ -91,9 +91,9 @@ internal fun MapOverviewPreviewMapCard(
                 }
                 Text(
                     text = formatMapNavigationSummary(
-                        targetBuildingName = targetBuilding?.name,
+                        targetBuildingName = state.navigationPlan?.destinationBuilding?.name ?: targetBuilding?.name,
                         navigationPlan = state.navigationPlan,
-                        selectedIndoorRoom = state.selectedIndoorRoom,
+                        selectedIndoorRoom = state.routeRoom,
                         resolution = state.resolution
                     ),
                     style = MaterialTheme.typography.labelSmall,
@@ -167,7 +167,7 @@ internal fun MapOverviewPreviewMapCard(
                 styleMode = if (isLianhuajieActive) state.gisStyleMode else GisMapStyleMode.STREET_STANDARD,
                 gisDataset = if (isLianhuajieActive) state.gisDataset else null,
                 activeBuildingFootprint = state.activeBuildingFootprint,
-                selectedIndoorRoom = state.selectedIndoorRoom,
+                selectedIndoorRoom = state.routeRoom,
                 campusPolygonVertices = state.activeCampusPolygon,
                 onTouchActiveChange = onTouchActiveChange,
                 onViewportChange = { newLat, newLon, newZoom ->

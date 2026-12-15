@@ -15,6 +15,7 @@ import cn.edu.haut.campus.core.location.InAppNavigationPlan
 import cn.edu.haut.campus.core.location.UserGeoLocation
 import cn.edu.haut.campus.core.model.Building
 import cn.edu.haut.campus.core.model.CampusCategory
+import cn.edu.haut.campus.feature.map.ui.indoor.PilotIndoorNavigation
 import kotlinx.coroutines.isActive
 
 /** 每次请求拥有独立的结果槽。即使切回相同参数，早先的协程也无法写入新槽。 */
@@ -58,33 +59,45 @@ internal data class MapRouteRequest(
     val floor: MapFloorRequest?,
     val room: GisIndoorRoom?,
     val query: String,
-    val useOfficial: Boolean
+    val useOfficial: Boolean,
+    val journey: IndoorJourney? = null
 ) {
+    val indoor = journey?.takeIf {
+        PilotIndoorNavigation.supports(destination)
+    }?.forTarget(floor, room)
     private val origin = manualOrigin ?: buildings.firstOrNull { it.category == CampusCategory.GATE }
         ?: buildings.firstOrNull()
     private val gps = location.takeIf { manualOrigin == null }
-    private val targetRoom = room?.takeIf { it.levelIndex == floor?.levelIndex }
+    // 试点楼的点选只是试算。确认前不得把草稿房间送到不支持避让的路线服务。
+    private val pilot = PilotIndoorNavigation.supports(destination)
+    private val targetRoom = room?.takeIf { !pilot && it.levelIndex == floor?.levelIndex }
     private val label = targetRoom?.name?.takeIf { it.isNotBlank() }
-        ?: query.takeIf { it.isNotBlank() && floor == null }
+        ?: query.takeIf { !pilot && it.isNotBlank() && floor == null }
 
-    fun localPlan() = CampusMapNavigator.buildInAppNavigationPlan(
-        userLocation = gps,
-        fallbackOriginBuilding = origin,
-        destinationBuilding = destination,
-        allBuildings = buildings,
-        rawClassroom = label
-    )
+    fun localPlan(): InAppNavigationPlan {
+        val outdoor = CampusMapNavigator.buildInAppNavigationPlan(
+            userLocation = gps,
+            fallbackOriginBuilding = origin,
+            destinationBuilding = indoor?.entranceTarget(destination) ?: destination,
+            allBuildings = buildings,
+            rawClassroom = label.takeIf { indoor == null }
+        )
+        return indoor?.join(outdoor) ?: outdoor
+    }
 
-    suspend fun officialPlan() = HautOfficialGisClient.buildOfficialOrFallbackNavigationPlan(
-        userLocation = gps,
-        fallbackOriginBuilding = origin,
-        destinationBuilding = destination,
-        allBuildings = buildings,
-        rawClassroom = label,
-        // 未核对到具体房间时只引导到楼栋，避免把楼栋中心当作室内终点。
-        targetFloorIndex = targetRoom?.levelIndex,
-        targetRoomCenter = targetRoom?.let { GisGeoPoint(it.centerLat, it.centerLon) }
-    )
+    suspend fun officialPlan(): Pair<InAppNavigationPlan, Boolean> {
+        if (indoor != null) return localPlan() to false
+        return HautOfficialGisClient.buildOfficialOrFallbackNavigationPlan(
+            userLocation = gps,
+            fallbackOriginBuilding = origin,
+            destinationBuilding = destination,
+            allBuildings = buildings,
+            rawClassroom = label,
+            // 未核对到具体房间时只引导到楼栋，避免把楼栋中心当作室内终点。
+            targetFloorIndex = targetRoom?.levelIndex,
+            targetRoomCenter = targetRoom?.let { GisGeoPoint(it.centerLat, it.centerLon) }
+        )
+    }
 }
 
 @Composable
@@ -93,7 +106,7 @@ internal fun rememberMapNavigation(
     load: suspend (MapRouteRequest) -> Pair<InAppNavigationPlan, Boolean> = { it.officialPlan() }
 ): Pair<InAppNavigationPlan?, Boolean> {
     val local = remember(request) { request?.localPlan() }
-    val remote = rememberMapResult(request?.takeIf { it.useOfficial }, load)
+    val remote = rememberMapResult(request?.takeIf { it.useOfficial && it.indoor == null }, load)
     val plan = remote?.first
     return if (remote?.second == true && plan != null && local != null &&
         plan.destinationBuilding == local.destinationBuilding && plan.rawClassroom == local.rawClassroom &&

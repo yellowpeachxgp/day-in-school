@@ -51,9 +51,8 @@ internal fun CampusMapScreenContent(
             onSelectRoom = { room ->
                 onAction(MapUiAction.SelectIndoorRoom(room))
             },
-            onConfirmRoomForOutdoorRoute = { room ->
-                onAction(MapUiAction.ConfirmIndoorRoomForOutdoorRoute(room))
-            },
+            confirmedJourney = state.indoorJourney,
+            onConfirmRoomForOutdoorRoute = { onAction(it) },
             onDismiss = {
                 onAction(MapUiAction.SetIndoorSecondaryMapVisible(false))
             }

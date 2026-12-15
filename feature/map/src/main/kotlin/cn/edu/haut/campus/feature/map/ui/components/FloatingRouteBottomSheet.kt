@@ -99,6 +99,7 @@ internal fun FloatingRouteBottomSheet(
     onOpenOfficialWebGis: () -> Unit,
     onOpenExternalMap: () -> Unit,
     onOpenHospitalPharmacy: () -> Unit = {},
+    indoorGuidance: String? = null,
     officialGisAvailable: Boolean = true
 ) {
     val stackActions = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
@@ -184,6 +185,13 @@ internal fun FloatingRouteBottomSheet(
                     selected = expandRouteSteps,
                     compact = true,
                     onClick = onToggleExpandSteps
+                )
+            }
+
+            if (indoorGuidance != null) {
+                Text(
+                    text = indoorGuidance, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("map_confirmed_indoor_guidance")
                 )
             }
 

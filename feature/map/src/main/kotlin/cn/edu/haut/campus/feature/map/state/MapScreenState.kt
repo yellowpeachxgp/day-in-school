@@ -172,7 +172,10 @@ internal fun rememberMapScreenAssembly(
     var expandRouteSteps by remember(campusId, zone) { mutableStateOf(false) }
     var showIndoorSecondaryMap by remember(campusId, zone) { mutableStateOf(false) }
 
+    var confirmedJourney by remember(campusId, zone) { mutableStateOf<IndoorJourney?>(null) }
+
     fun selectDestination(building: Building?, query: String = "", floor: Int? = null) {
+        confirmedJourney = null
         selectedBuilding = building
         requestedFloor = floor
         searchQuery = query
@@ -336,7 +339,9 @@ internal fun rememberMapScreenAssembly(
     val isLoadingIndoorFloorPlan = floorRequest != null && floorResult == null
     val activeIndoorFloorPlan = floorResult?.plan
     var selectedIndoorRoom by remember(targetBuilding, floorRequest, activeIndoorFloorPlan, searchQuery) {
-        mutableStateOf(activeIndoorFloorPlan?.roomForQuery(searchQuery))
+        mutableStateOf(confirmedJourney?.room?.takeIf {
+            confirmedJourney?.floor == floorRequest && activeIndoorFloorPlan?.rooms?.contains(it) == true
+        } ?: activeIndoorFloorPlan?.roomForQuery(searchQuery))
     }
 
     val routeRequest = targetBuilding?.let { destination ->
@@ -349,7 +354,8 @@ internal fun rememberMapScreenAssembly(
             floor = floorRequest,
             room = selectedIndoorRoom,
             query = searchQuery,
-            useOfficial = isLianhuajieActive && inAppNavigationActive && !isDrawingZoneMode
+            useOfficial = isLianhuajieActive && inAppNavigationActive && !isDrawingZoneMode,
+            journey = confirmedJourney
         )
     }
     val (navigationPlan, isOfficialRouteActive) = rememberMapNavigation(routeRequest)
@@ -455,7 +461,17 @@ internal fun rememberMapScreenAssembly(
             MapUiAction.CloseDayReplay -> trips.close()
             is MapUiAction.SetOfficialWebGisDialogVisible -> showOfficialWebGisDialog = action.visible
             is MapUiAction.SetHospitalPharmacyDialogVisible -> showMapHospitalPharmacyDialog = action.visible
-            is MapUiAction.SetIndoorSecondaryMapVisible -> showIndoorSecondaryMap = action.visible
+            is MapUiAction.SetIndoorSecondaryMapVisible -> {
+                showIndoorSecondaryMap = action.visible
+                if (!action.visible) {
+                    // 取消试算时回到上次确认的行程，不让草稿楼层或房间覆盖导航。
+                    confirmedJourney?.let { trip ->
+                        requestedFloor = trip.floor.levelIndex
+                        searchQuery = if (trip.leg == null) "" else trip.room.name
+                        selectedIndoorRoom = trip.room.takeIf { activeIndoorFloorPlan?.rooms?.contains(it) == true }
+                    }
+                }
+            }
             is MapUiAction.UpdateSearchQuery -> selectDestination(null, action.value)
             MapUiAction.ClearSearchQuery -> selectDestination(null)
             is MapUiAction.SelectCategory -> selectedCategory = action.category
@@ -463,7 +479,9 @@ internal fun rememberMapScreenAssembly(
                 item = action.item,
                 openSecondaryIndoorMap = action.openSecondaryIndoorMap
             )
-            is MapUiAction.SetSelectedBuilding -> selectDestination(action.building)
+            is MapUiAction.SetSelectedBuilding -> {
+                if (confirmedJourney == null || action.building != targetBuilding) selectDestination(action.building)
+            }
             is MapUiAction.SetManualOriginBuilding -> {
                 manualOriginBuilding = action.building
                 expandRouteSteps = false
@@ -482,7 +500,9 @@ internal fun rememberMapScreenAssembly(
             is MapUiAction.UpdateMapCenterLonGcj -> mapCenterLonGcj = action.value
             is MapUiAction.UpdateMapZoom -> mapZoom = action.value
             is MapUiAction.SelectBuilding -> {
-                if (action.clearIndoorSelection || action.building != targetBuilding) selectDestination(action.building)
+                if (action.building != targetBuilding || (action.clearIndoorSelection && confirmedJourney == null)) {
+                    selectDestination(action.building)
+                }
                 if (action.centerOnBuilding) {
                     val (glat, glon) = CampusMapNavigator.wgs84ToGcj02(action.building.latitude, action.building.longitude)
                     mapCenterLatGcj = glat
@@ -719,8 +739,12 @@ internal fun rememberMapScreenAssembly(
                 }
             }
             is MapUiAction.ConfirmIndoorRoomForOutdoorRoute -> {
-                if (activeIndoorFloorPlan?.rooms?.contains(action.room) == true && targetBuilding != null) {
-                    selectDestination(targetBuilding, action.room.name, action.room.levelIndex)
+                if (showIndoorSecondaryMap && activeIndoorFloorPlan?.rooms?.contains(action.room) == true &&
+                    targetBuilding != null && selectedIndoorRoom == action.room &&
+                    action.matchesTarget(targetBuilding, floorRequest)
+                ) {
+                    selectDestination(targetBuilding, action.routeQuery, action.room.levelIndex)
+                    confirmedJourney = action.journey
                     selectedIndoorRoom = action.room
                     isFullScreenMap = true
                 }
@@ -758,7 +782,7 @@ internal fun rememberMapScreenAssembly(
                 expandRouteSteps = false
             }
             MapUiAction.OpenExternalMap -> {
-                targetBuilding?.let { target ->
+                (navigationPlan?.destinationBuilding ?: targetBuilding)?.let { target ->
                     emitEffect { id -> MapUiEffect.OpenWalkingNavigation(id, target) }
                 }
             }
@@ -814,6 +838,7 @@ internal fun rememberMapScreenAssembly(
         isLoadingIndoorFloorPlan = isLoadingIndoorFloorPlan,
         selectedIndoorRoom = selectedIndoorRoom,
         showIndoorSecondaryMap = showIndoorSecondaryMap,
+        indoorJourney = routeRequest?.indoor,
         officialSearchResults = officialSearchResults,
         isOfficialRouteActive = isOfficialRouteActive,
         isDrawingZoneMode = isDrawingZoneMode,
