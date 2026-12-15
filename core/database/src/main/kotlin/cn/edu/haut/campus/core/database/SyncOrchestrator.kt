@@ -190,7 +190,7 @@ class SyncOrchestrator internal constructor(
                 val effectiveDelegatedSecret = if (hasActiveCloudBookingPlan) localDelegatedSecret else null
                 val cloudBaseUrl = identitySession.apiBaseUrl
 
-                // 正常同步可读取既有云端任务、同步停止委托和快递。创建及重绑预约仅用于合成传输。
+                // 正常同步可读取既有云端任务、同步快递。创建及重绑预约仅用于合成传输。
                 val localPlanUpserts = activeCloudPlans.takeIf { syntheticCloudTransport != null }.orEmpty().map { plan ->
                     val seats = plan.preferredSeatLabel
                         .split(",", "，", "、", "/", "|", ";", "；")
@@ -224,23 +224,14 @@ class SyncOrchestrator internal constructor(
                         rawNotificationText = p.estimatedDeliveryText
                     )
                 }
-                val cancelledJobIds = existingPlansSnapshot
-                    .filter {
-                        it.ownerCloudUserId?.trim() == expectedCloudUserId &&
-                            (expectedStudentNo.isEmpty() || it.ownerStudentId.isNullOrBlank() || it.ownerStudentId.trim() == expectedStudentNo) &&
-                            it.status == "CANCELLED" && !it.hasUnresolvedBooking() &&
-                            !it.cloudJobId.isNullOrBlank() &&
-                            !it.cloudJobId.startsWith("cjob_")
-                    }
-                    .mapNotNull { it.cloudJobId?.trim()?.takeIf { id -> id.isNotEmpty() } }
-
+                // 停止委托只由显式操作发送。同步不能从本地终态推导新的撤回请求。
                 requireCurrentSync()
                 var snapshot = CampusCloudOidcHelper.syncCloudSnapshot(
                     accessToken = token,
                     studentNo = localStudentNo.takeIf { syntheticCloudTransport != null },
                     delegatedSecret = effectiveDelegatedSecret,
                     localParcels = localParcels,
-                    cancelledJobOrPlanIds = cancelledJobIds,
+                    cancelledJobOrPlanIds = emptyList(),
                     localActiveCloudPlans = localPlanUpserts,
                     cloudBaseUrl = cloudBaseUrl,
                     expectedCloudUserId = expectedCloudUserId,
@@ -257,7 +248,7 @@ class SyncOrchestrator internal constructor(
                             studentNo = localStudentNo.takeIf { syntheticCloudTransport != null },
                             delegatedSecret = effectiveDelegatedSecret,
                             localParcels = localParcels,
-                            cancelledJobOrPlanIds = cancelledJobIds,
+                            cancelledJobOrPlanIds = emptyList(),
                             localActiveCloudPlans = localPlanUpserts,
                             cloudBaseUrl = cloudBaseUrl,
                             expectedCloudUserId = expectedCloudUserId,
@@ -475,8 +466,9 @@ class SyncOrchestrator internal constructor(
                     }
                     // 用提交锁内的最新行判断。停止可发生在快照请求发出后，旧排队和执行态不能重新激活它。
                     if (matchingLocal != null) {
-                        val pending = matchingLocal.hasUnresolvedBooking()
-                        val keepLocalProgress = pending || matchingLocal.fireStatus.startsWith("DISPATCH_INTENT") ||
+                        // 普通同步的子任务投影缺少父计划与同组任务证据，待查结果只由专用回读处理。
+                        if (matchingLocal.hasUnresolvedBooking()) continue
+                        val keepLocalProgress = matchingLocal.fireStatus.startsWith("DISPATCH_INTENT") ||
                             matchingLocal.status in setOf(
                                 "EXECUTING", "CANCELLED", "SCHOOL_CANCELLED", "CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED"
                             )
@@ -484,13 +476,6 @@ class SyncOrchestrator internal constructor(
                             "ARMED", "QUEUED", "PRECHECK_OK", "FINAL_CHECK_OK", "READY_TO_FIRE", "NEEDS_RECONFIRMATION"
                         ) || rj.displayStatus == "NEEDS_RECONFIRMATION"
                         if (keepLocalProgress && queued) continue
-                        if (pending && (existingByStableJob == null || rj.targetLocalDate != matchingLocal.targetLocalDate ||
-                                rj.state in setOf("EXECUTING", "DISPATCH_INTENT") ||
-                                rj.externalExecutionState == "DISPATCH_INTENT")
-                        ) continue
-                        if (matchingLocal.status == "CANCEL_RESULT_UNKNOWN" &&
-                            rj.state != "SCHOOL_CANCELLED" && rj.displayStatus != "SCHOOL_CANCELLED"
-                        ) continue
                     }
                     val matchingOrder = verifiedSnapshot.orders.firstOrNull { it.jobId == rj.jobId }
                     val cleanAreaName = (rj.bookedRegionAlias ?: rj.areaName).cleanNullLiteral(

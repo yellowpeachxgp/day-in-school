@@ -329,8 +329,10 @@ class LibraryBookingOwnershipRegressionTest {
         }
         serverState.set("CANCELLED")
         repo.syncOrchestrator.syncWithCampusCloud().getOrThrow()
-        assertEquals("CANCELLED", dao.getLibraryBookingPlanById(pending.first().id)?.status)
-        assertEquals(pending.last(), dao.getLibraryBookingPlanById(pending.last().id))
+        pending.forEach { assertEquals(it, dao.getLibraryBookingPlanById(it.id)) }
+        dao.upsertLibraryBookingPlan(pending.first().copy(status = "CANCELLED", fireStatus = "CANCELLED"))
+        repo.syncOrchestrator.syncWithCampusCloud().getOrThrow()
+        bodies.forEach { assertFalse(it.has("reservation_cancellations")) }
     }
 
     @Test
