@@ -18,6 +18,7 @@ import androidx.room.Room
 import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.community.CommunityCacheIdentity
 import cn.edu.haut.campus.core.community.CommunityClient
+import cn.edu.haut.campus.core.community.CommunityResult
 import cn.edu.haut.campus.core.community.CommunityFeatureGate
 import cn.edu.haut.campus.core.community.CommunityHttpRequest
 import cn.edu.haut.campus.core.community.CommunityHttpResponse
