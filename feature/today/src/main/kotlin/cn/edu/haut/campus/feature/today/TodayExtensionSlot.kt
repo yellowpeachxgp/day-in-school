@@ -23,19 +23,18 @@ fun TodayExtensionSlot(
         ExtensionPluginRuntimeRegistry.installerForContext(context, profileId)
     }
     val contributions = rememberExtensionUiContributions(installer, schoolId)
+    val callbacks = mapOf(
+        "parcel.hub" to onNavigateToParcelHub,
+        "library.seats" to onNavigateToLibrarySeats,
+        "library.catalog" to onNavigateToLibraryCatalog
+    )
     VerifiedExtensionSlot(
         installer = installer,
         schoolId = schoolId,
         sessionGeneration = sessionGeneration,
         slotId = "home.cards",
         contributions = contributions,
-        allowedHostRoutes = setOf("parcel.hub", "library.seats", "library.catalog"),
-        onOpenHostRoute = { route ->
-            when (route) {
-                "parcel.hub" -> onNavigateToParcelHub()
-                "library.seats" -> onNavigateToLibrarySeats()
-                "library.catalog" -> onNavigateToLibraryCatalog()
-            }
-        }
+        allowedHostRoutes = callbacks.keys,
+        onOpenHostRoute = { route -> callbacks.getValue(route).invoke() }
     )
 }

@@ -10,8 +10,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.packages.v2.PluginCommandDeclaration
 import cn.edu.haut.campus.core.uiruntime.preview.ExtensionUiPreviewHarness
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -26,15 +28,11 @@ import org.robolectric.annotation.Config
 class AndroidSlotParityTest {
     @get:Rule val compose = createComposeRule()
 
-    private val home = setOf("parcel.hub", "library.seats", "library.catalog")
-    private val routes = mapOf(
-        "home.cards" to home,
-        "campus.services" to emptySet(),
-        "library.actions" to setOf("settings.extensions"),
-        "parcel.cards" to emptySet(),
-        "parcel.providers" to emptySet(),
-        "settings.entries" to home + setOf("settings.extensions", "campus.services")
-    )
+    private val routes = checkNotNull(
+        Json.parse(File("../../tools/plugin-sdk/test/host-bindings.json").readText()).asObjOrNull
+    ).fields.mapValues { (_, values) ->
+        checkNotNull(values.asArrOrNull).items.map { checkNotNull(it.stringOrNull()) }.toSet()
+    }
     private val show = PluginCommandDeclaration(
         "show", "查看模拟值班信息", "ui.slot.render", type = "show_data", artifactPath = "assets/service.txt"
     )
@@ -98,12 +96,14 @@ class AndroidSlotParityTest {
                 callbacks, DeclarativeCommandGate.PERMISSION_DENIED)
             checkButton(contribution(slot, show).copy(signedArtifactPaths = emptySet()),
                 callbacks, DeclarativeCommandGate.TARGET_INVALID)
-            callbacks.forEach { checkButton(contribution(slot, route.copy(route = it)), callbacks) }
+            callbacks.forEach { target ->
+                val go = contribution(slot, route.copy(route = target))
+                checkButton(go, callbacks)
+                checkButton(go, emptySet(), DeclarativeCommandGate.ROUTE_DENIED)
+            }
             val foreign = if ("parcel.hub" in callbacks) "home.today" else "parcel.hub"
             checkButton(contribution(slot, route.copy(route = foreign)), callbacks + foreign, DeclarativeCommandGate.ROUTE_DENIED)
         }
-        checkButton(contribution("library.actions", route.copy(route = "settings.extensions")),
-            emptySet(), DeclarativeCommandGate.ROUTE_DENIED)
     }
 
     @Test
@@ -137,6 +137,8 @@ class AndroidSlotParityTest {
             (ExtensionSlotSdk.simulate(input, show.name, emptySet()) as DeclarativeCommandDecision.Blocked).errorCode
         assertEquals(ExtensionSlotSdk.SLOT_UNKNOWN, denied(contribution("community.boards", show)))
         assertEquals(ExtensionSlotSdk.SLOT_UNAVAILABLE, denied(item.copy(card = overflow)))
+        val hidden = ExtensionSlotSdk.simulate(item, show.name, emptySet(), cardIndex = 3)
+        assertEquals(ExtensionSlotSdk.SLOT_UNAVAILABLE, (hidden as DeclarativeCommandDecision.Blocked).errorCode)
         assertEquals(ExtensionSlotSdk.SLOT_UNAVAILABLE, denied(item.copy(status = ExtensionContributionStatus.DISABLED)))
         assertEquals(DeclarativeCommandGate.PERMISSION_DENIED, denied(item.copy(grantedPermissions = emptySet())))
     }

@@ -26,6 +26,7 @@ object ExtensionSlotPolicies {
         return Collections.unmodifiableSet(values.toSet().also { check(it.size == values.size) })
     }
 
+    internal fun message(key: String): String = checkNotNull(matrix.obj("messages")?.str(key))
     val commands: Set<String> = matrix.strings("commands")
     private val codeExtensions = matrix.strings("non_display_extensions")
     fun isDisplayPath(path: String): Boolean = path.substringAfterLast('.', "").lowercase() !in codeExtensions
@@ -59,15 +60,17 @@ object ExtensionSlotSdk {
     fun simulate(
         contribution: ExtensionUiContribution,
         commandName: String,
-        boundRoutes: Set<String>
+        boundRoutes: Set<String>,
+        cardIndex: Int = 0
     ): DeclarativeCommandDecision {
         val policy = ExtensionSlotPolicies.policyFor(contribution.slotId) ?: return unknownSlot()
         if (contribution.status == ExtensionContributionStatus.PERMISSION_DENIED) return missingRenderPermission()
         val card = contribution.card
-        if (contribution.status != ExtensionContributionStatus.READY || card == null || card.slot != policy.slotId ||
+        if (cardIndex !in 0 until policy.maxItems ||
+            contribution.status != ExtensionContributionStatus.READY || card == null || card.slot != policy.slotId ||
             card.nodes.take(policy.maxNodes).none { it is FeatureUiNode.ActionButtonNode && it.command == commandName }
         ) {
-            return DeclarativeCommandDecision.Blocked(SLOT_UNAVAILABLE, "当前卡片没有可用的操作按钮")
+            return DeclarativeCommandDecision.Blocked(SLOT_UNAVAILABLE, ExtensionSlotPolicies.message("unavailable"))
         }
         return resolve(
             contribution.slotId, contribution.pluginId, commandName, contribution.commands,
@@ -97,13 +100,13 @@ object ExtensionSlotSdk {
             return DeclarativeCommandDecision.Blocked(DeclarativeCommandGate.COMMAND_UNSUPPORTED, "此槽位不支持该操作")
         }
         if (command.type == "show_data" && signedArtifactPaths != null && command.target !in signedArtifactPaths) {
-            return DeclarativeCommandDecision.Blocked(DeclarativeCommandGate.TARGET_INVALID, "签名包缺少这项校园数据，请更新扩展")
+            return DeclarativeCommandDecision.Blocked(DeclarativeCommandGate.TARGET_INVALID, ExtensionSlotPolicies.message("missing_data"))
         }
         return decision
     }
 
-    private fun unknownSlot() = DeclarativeCommandDecision.Blocked(SLOT_UNKNOWN, "此处不支持扩展卡片")
+    private fun unknownSlot() = DeclarativeCommandDecision.Blocked(SLOT_UNKNOWN, ExtensionSlotPolicies.message("unknown_slot"))
     private fun missingRenderPermission() = DeclarativeCommandDecision.Blocked(
-        DeclarativeCommandGate.PERMISSION_DENIED, "缺少 ui.slot.render 授权"
+        DeclarativeCommandGate.PERMISSION_DENIED, ExtensionSlotPolicies.message("missing_render")
     )
 }

@@ -21,11 +21,26 @@ class ExtensionSlotHostIntegrationGuardTest {
         assertTrue(text("feature/settings/src/main/kotlin/cn/edu/haut/campus/feature/settings/root/home/SettingsHomeRouteSection.kt").contains("settings.entries"))
 
         val today = text("feature/today/src/main/kotlin/cn/edu/haut/campus/feature/today/TodayExtensionSlot.kt")
-        assertTrue(today.contains("allowedHostRoutes = setOf"))
+        assertTrue(today.contains("allowedHostRoutes = callbacks.keys"))
+        assertTrue(today.contains("callbacks.getValue(route).invoke()"))
+        assertTrue(today.contains("\"parcel.hub\" to onNavigateToParcelHub"))
+        assertTrue(today.contains("\"library.seats\" to onNavigateToLibrarySeats"))
+        assertTrue(today.contains("\"library.catalog\" to onNavigateToLibraryCatalog"))
         assertTrue(!today.contains("settings.extensions"))
         val settingsHome = text("feature/settings/src/main/kotlin/cn/edu/haut/campus/feature/settings/root/home/SettingsHomeRouteSection.kt")
-        assertTrue(settingsHome.contains("library.catalog"))
-        assertTrue(settingsHome.contains("settings.extensions"))
+        val entries = mapOf(
+            "settings.extensions" to "onNavigateToXpeachCloud",
+            "parcel.hub" to "onNavigateToParcelHub",
+            "library.seats" to "onNavigateToLibrarySeats",
+            "library.catalog" to "onNavigateToLibraryCatalog",
+            "campus.services" to "onNavigateToSchoolCenter"
+        )
+        val declared = settingsHome.substringAfter("allowedHostRoutes = setOf(").substringBefore(")")
+            .split(',').map { it.trim().trim('"') }.toSet()
+        assertTrue(declared == entries.keys)
+        entries.forEach { (route, callback) ->
+            assertTrue(route, settingsHome.contains("\"$route\" -> $callback()"))
+        }
     }
 
     @Test
@@ -49,6 +64,7 @@ class ExtensionSlotHostIntegrationGuardTest {
             val text = File(repoRoot, path).readText()
             assertTrue(path, text.contains("ExtensionPluginRuntimeRegistry"))
             assertTrue(path, text.contains("rememberExtensionUiContributions"))
+            assertTrue(path, text.contains("VerifiedExtensionSlot("))
             assertTrue(path, !text.contains("upsertExtensionPlugin"))
         }
     }
