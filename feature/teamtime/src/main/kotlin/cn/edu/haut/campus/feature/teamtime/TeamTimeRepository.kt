@@ -157,11 +157,12 @@ class CommunityTeamTimeRepository(
             groupId = groupId,
             idempotencyKey = newIdempotencyKey("tt-withdraw-"),
         ).mapEnvelopeData { data ->
-            // 旧版仅返回空确认对象。有明确回执字段时不得忽略矛盾的共享状态或群组。
+            // 契约允许空确认对象。有明确回执字段时不能忽略矛盾的共享状态或群组。
             val ack = requireNotNull(data?.asObjOrNull)
             if ("group_id" in ack.fields) require(ack.str("group_id") == groupId)
             if ("withdrawn" in ack.fields) require(ack.obj("withdrawn")?.boolOrNull() == true)
             if ("sharing_level" in ack.fields) require(ack.str("sharing_level") == "NONE")
+            Unit
         }
 
     override suspend fun queryAvailability(

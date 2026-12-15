@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.room.Room
+import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.community.CommunityCacheIdentity
 import cn.edu.haut.campus.core.community.CommunityClient
 import cn.edu.haut.campus.core.community.CommunityFeatureGate
@@ -39,6 +41,11 @@ import cn.edu.haut.campus.core.timeline.TimelineEventId
 import cn.edu.haut.campus.core.timeline.TimelineFilter
 import cn.edu.haut.campus.core.timeline.TimelineKind
 import cn.edu.haut.campus.core.timeline.TimelineService
+import cn.edu.haut.campus.core.vault.PersonalEventSnapshotStore
+import cn.edu.haut.campus.core.vault.RoomEventOutbox
+import cn.edu.haut.campus.core.vault.RoomPersonalEventStore
+import cn.edu.haut.campus.core.vault.RoomSearchIndex
+import cn.edu.haut.campus.core.vault.RoomVaultJournal
 import cn.edu.haut.campus.feature.teamtime.ui.TeamTimeGroupControls
 import cn.edu.haut.campus.feature.teamtime.ui.TeamTimeScreen
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
@@ -50,12 +57,15 @@ import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -166,6 +176,57 @@ class TeamTimeConfirmedConflictTest {
     }
 
     @Test
+    fun roomReopenAfterFailedConfirmationAndRepeatedAddsKeepsOneJournalEntry() = runBlocking {
+        val cloud = PollFixture()
+        val person = cloud.organizer
+        person.events.failWrite = true
+        val result = cloud.repository(person).confirm(groupId, pollId, firstOption)
+        assertEquals(TeamTimeScheduleState.PENDING, (result as CommunityResult.Success).value.poll.schedule)
+
+        val context = RuntimeEnvironment.getApplication()
+        val name = "teamtime-${java.util.UUID.randomUUID()}.db"
+        try {
+            repeat(2) { pass ->
+                val database = Room.databaseBuilder(context, HautDatabase::class.java, name)
+                    .allowMainThreadQueries().build()
+                try {
+                    val index = RoomSearchIndex(database)
+                    val journal = RoomVaultJournal(
+                        database = database,
+                        outbox = RoomEventOutbox(database),
+                        snapshotStores = listOf(PersonalEventSnapshotStore(database, index)),
+                        searchIndex = index,
+                    )
+                    val store = RoomPersonalEventStore(database, person.scope, journal, index)
+                    val repository = cloud.repository(person, store)
+                    val poll = (repository.getPoll(groupId, pollId) as CommunityResult.Success).value
+                    val expected = if (pass == 0) TeamTimeScheduleState.PENDING else TeamTimeScheduleState.ADDED
+                    assertEquals(expected, poll.schedule)
+                    val attempts = List(3) {
+                        launch { assertEquals(TeamTimeScheduleState.ADDED, repository.addToSchedule(poll)) }
+                    }
+                    attempts.forEach { it.join() }
+
+                    val dao = database.vaultDao()
+                    val row = dao.getPersonalEventsSnapshot().single()
+                    assertEquals("personal:group-meeting-$eventId", row.id)
+                    assertEquals(meetingStart.toEpochMilli(), row.startAtEpochMs)
+                    assertEquals(meetingEnd.toEpochMilli(), row.endAtEpochMs)
+                    assertEquals(1L, row.revision)
+                    assertEquals(1, dao.countEntityJournal())
+                    assertEquals(1, dao.countDomainOutbox())
+                    assertEquals(1, dao.countActiveSearchDocs())
+                } finally {
+                    database.close()
+                }
+            }
+            assertEquals(listOf("POST"), cloud.mutations)
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun lostConfirmationReceiptReadsBackFinalTimeWithoutReconfirming() {
         val cloud = PollFixture().apply { loseConfirmationReceipt = true }
         render(cloud, mutableStateOf(cloud.organizer))
@@ -221,7 +282,7 @@ class TeamTimeConfirmedConflictTest {
         private var conflictTime: String? = null
         val mutations = mutableListOf<String>()
 
-        fun repository(person: Person): CommunityTeamTimeRepository {
+        fun repository(person: Person, roomStore: RoomPersonalEventStore? = null): CommunityTeamTimeRepository {
             val identity = CommunityCacheIdentity(person.cloudId, 1L)
             val credential = "synthetic-" + person.scope.profileId.value
             val client = CommunityClient(
@@ -237,9 +298,12 @@ class TeamTimeConfirmedConflictTest {
                 },
             )
             return CommunityTeamTimeRepository(
-                client, { person.cloudId }, person.timeline, person.events, person.scope, ZoneOffset.UTC, clock,
+                client, { person.cloudId }, person.timeline, roomStore ?: person.events, person.scope, ZoneOffset.UTC, clock,
                 groupMembership = client.groupMembership(identity) { true },
-                readPersonalEvent = { id -> person.events.writes.singleOrNull { it.id == id } },
+                readPersonalEvent = { id ->
+                    if (roomStore != null) roomStore.readDraft(id)?.draft
+                    else person.events.writes.singleOrNull { it.id == id }
+                },
             )
         }
 
