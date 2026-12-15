@@ -44,7 +44,13 @@ object WallpaperThemeEngine {
 
     private val bitmapMemoryCache = ConcurrentHashMap<String, ImageBitmap>()
 
-    fun getCachedBitmap(path: String): ImageBitmap? = bitmapMemoryCache[path]
+    fun getCachedBitmap(path: String): ImageBitmap? {
+        val cached = bitmapMemoryCache[path] ?: return null
+        if (File(path).isFile) return cached
+        // 擦除后的旧路径不能再从进程缓存取回图片。
+        bitmapMemoryCache.remove(path, cached)
+        return null
+    }
 
     fun hasSystemWallpaperPermission(context: Context): Boolean {
         val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -63,7 +69,7 @@ object WallpaperThemeEngine {
         }
 
     suspend fun loadOrDecodeBitmap(path: String): ImageBitmap? = withContext(Dispatchers.IO) {
-        bitmapMemoryCache[path]?.let { return@withContext it }
+        getCachedBitmap(path)?.let { return@withContext it }
         runCatching {
             val file = File(path)
             if (!file.exists()) return@runCatching null
@@ -352,13 +358,17 @@ object WallpaperThemeEngine {
         statusMessage: String
     ): WallpaperImportResult {
         val wallpapersDir = File(context.filesDir, "wallpapers").apply { mkdirs() }
-        wallpapersDir.listFiles()?.forEach { oldFile ->
-            runCatching { oldFile.delete() }
-        }
-        val targetFile = File(wallpapersDir, "custom_theme_wallpaper_${System.currentTimeMillis()}.jpg")
-        FileOutputStream(targetFile).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
-            out.flush()
+        // 同一目录可以同时存放多个档案的壁纸。替换旧图由持有旧路径的档案负责。
+        check(!java.nio.file.Files.isSymbolicLink(wallpapersDir.toPath())) { "壁纸目录异常" }
+        val targetFile = File.createTempFile("custom_theme_wallpaper_", ".jpg", wallpapersDir)
+        try {
+            FileOutputStream(targetFile).use { out ->
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) { "壁纸写入失败" }
+                out.flush()
+            }
+        } catch (failure: Throwable) {
+            targetFile.delete()
+            throw failure
         }
 
         bitmapMemoryCache.clear()

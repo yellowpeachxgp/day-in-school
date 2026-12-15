@@ -12,7 +12,7 @@ private fun parcelOwnerTag(account: String?): String? {
         .joinToString("") { "%02x".format(it) }
 }
 
-private fun ParcelItemEntity.parcelOwner(): String? =
+internal fun ParcelItemEntity.parcelOwner(): String? =
     runCatching { JSONObject(fieldProvenanceJson).opt(OWNER) as? String }.getOrNull()
 
 internal fun ParcelItemEntity.belongsToParcelAccount(account: String): Boolean =

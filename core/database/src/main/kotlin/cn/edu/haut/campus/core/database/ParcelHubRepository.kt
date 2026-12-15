@@ -73,8 +73,14 @@ class ParcelHubRepository internal constructor(
         val effectiveTitle = itemTitleInput.cleanNullableLiteral()
         val now = System.currentTimeMillis()
 
+        val bindingAtInput = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
         val entity = environment.database.withTransaction {
+            val owner = bindingAtInput?.cloudUserId
+            check(bindingAtInput == cloudAndParcelDao.getCloudIdentityBindingSnapshot()) { "云账号已变化，请重新录入" }
             val existing = cloudAndParcelDao.getParcelByTrackingNumber(normalizedTracking)
+            check(existing?.parcelOwner() == null || existing.belongsToParcelAccount(owner.orEmpty())) {
+                "已有同号运单归属其他账号，请切回原账号核对"
+            }
             val cleanExistingPickup = existing?.pickupCode.cleanNullableLiteral()
             val mergedPickup = effectivePickup ?: cleanExistingPickup
             val nextStatus = when {
@@ -100,7 +106,7 @@ class ParcelHubRepository internal constructor(
                 },
                 sourcesJson = """[{"provider_id":"${spec.providerId}","priority":${spec.sourcePriority}}]""",
                 fieldProvenanceJson = org.json.JSONObject().put("provider_id", spec.providerId)
-                    .put("updated_at", now).withParcelOwner(existing, cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId),
+                    .put("updated_at", now).withParcelOwner(existing, owner),
                 checkpointsJson = existing?.checkpointsJson ?: "[]",
                 createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
                 updatedAtEpochMillis = now
@@ -383,6 +389,9 @@ class ParcelHubRepository internal constructor(
                             val existing = cloudAndParcelDao.getParcelByTrackingNumber(normalizedTracking)
                             // 回包期间可能已标记、撤销、删除或重新录入。即使状态相同也须复核整行版本。
                             if (existing != requested[normalizedTracking]) continue
+                            check(existing?.parcelOwner() == null) { "同号运单来自云账号，已保留原记录" }
+                            val priorSource = existing?.let { org.json.JSONObject(it.fieldProvenanceJson).optString("xiaomi_account_id") }
+                            check(priorSource.isNullOrBlank() || priorSource == cred.id) { "同号运单来自另一物流账号，请核对来源" }
                             val mergedPickup = dto.pickupCode.cleanNullableLiteral() ?: existing?.pickupCode.cleanNullableLiteral()
                             val mergedStation = dto.stationName.cleanNullableLiteral()
                                 ?: existing?.stationName.cleanNullableLiteral()
@@ -459,8 +468,8 @@ class ParcelHubRepository internal constructor(
             val prov = runCatching { org.json.JSONObject(parcel.fieldProvenanceJson) }.getOrNull()
             val accountId = prov?.optString("xiaomi_account_id").orEmpty()
             val accounts = xiaomiAccountVault.readAccounts()
-            val cred = accounts.firstOrNull { it.id == accountId || it.accountId == accountId }
-                ?: accounts.firstOrNull { it.enabled && it.phones.isNotEmpty() }
+            check(parcel.parcelOwner() == null && accountId.isNotBlank()) { "请从原物流账号查看这张运单" }
+            val cred = accounts.firstOrNull { it.enabled && (it.id == accountId || it.accountId == accountId) }
                 ?: throw IllegalStateException("未找到可用的小米登录账号")
             val detail = XiaomiExpressApi.fetchExpressDetail(
                 context = appContext,

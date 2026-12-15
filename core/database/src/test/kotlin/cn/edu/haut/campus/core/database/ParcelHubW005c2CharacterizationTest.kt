@@ -339,6 +339,19 @@ class ParcelHubW005c2CharacterizationTest {
         assertEquals(1, parcelDao.getParcelItemsSnapshot().size)
 
         checkXiaomiPickupRace(packet)
+        val owner = "fixture-first"
+        val protectedParcel = previous.copy(
+            fieldProvenanceJson = org.json.JSONObject().withParcelOwner(null, owner),
+            pickupCode = "原取件码"
+        )
+        parcelDao.upsertParcelItem(protectedParcel)
+        val second = CloudIdentityBindingEntity("profile", "fixture-second", "issuer", "subject", "第二账号",
+            0L, linkedAtEpochMillis = 1L, updatedAtEpochMillis = 1L)
+        parcelDao.upsertCloudIdentityBinding(second)
+        assertTrue(hub.upsertParcelItemFromInput(packet.mailNo, pickupCodeInput = "其他取件码").isFailure)
+        assertTrue(hub.syncXiaomiParcels({}) { listOf(packet.copy(pickupCode = "其他取件码")) }.isFailure)
+        parcelDao.upsertCloudIdentityBinding(second.copy(cloudUserId = owner))
+        assertEquals(protectedParcel, parcelDao.getParcelByTrackingNumber(packet.mailNo))
         repo.parcelHubRepository.removeXiaomiAccount(saved.accountId)
         assertTrue(repo.parcelHubRepository.getXiaomiAccounts().isEmpty())
         assertTrue(parcelDao.observeParcelSourceConnections().first().isEmpty())

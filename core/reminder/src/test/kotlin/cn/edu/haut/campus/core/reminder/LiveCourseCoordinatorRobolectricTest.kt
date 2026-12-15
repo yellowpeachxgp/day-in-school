@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.os.Looper
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CampusRepository
@@ -13,13 +14,18 @@ import cn.edu.haut.campus.core.model.CourseScheduleRule
 import cn.edu.haut.campus.core.model.CourseSource
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -300,8 +306,9 @@ class LiveCourseCoordinatorRobolectricTest {
     }
 
     @Test
-    fun wipeRetriesRejectedAlarmCancellationAndKeepsUnrelatedNotifications() = runBlocking {
+    fun wipeRetriesRejectedAlarmCancellationAndKeepsUnrelatedNotifications() = withWipeProfile { session ->
         val fixture = createFixture(LocalTime.of(10, 0), LocalTime.of(11, 30), LocalTime.of(10, 20))
+        assertSame(session, fixture.session)
         fixture.coordinator.reconcileNow("TEST_WIPE", forceRescheduleAlarms = true, now = fixture.now)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val live = checkNotNull(shadowOf(manager).getNotification(LIVE_NOTIFICATION_ID))
@@ -318,11 +325,13 @@ class LiveCourseCoordinatorRobolectricTest {
         wiper.onBeforeWipePersonalDataHook = { coordinator.cancelAllActiveAlarmsAndNotifications() }
         assertTrue(runCatching { wiper.wipeAllPersonalData() }.exceptionOrNull() is java.io.IOException)
         assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
+        assertNull(AccountBackgroundScope.current(context))
         assertTrue(liveAlarms(ShadowLiveTask.TICK).isNotEmpty())
         assertNotNull(shadowOf(manager).getNotification(LIVE_NOTIFICATION_ID))
 
         reject = false
         assertTrue(wiper.resumePendingWipe())
+        assertEquals(ProfileDataWipePhase.SUCCEEDED, wiper.wipeState.value.phase)
         assertTrue(liveAlarms(ShadowLiveTask.TICK).isEmpty())
         assertTrue(liveAlarms(ShadowLiveTask.BOUNDARY).isEmpty())
         assertNull(shadowOf(manager).getNotification(LIVE_NOTIFICATION_ID))
@@ -330,8 +339,7 @@ class LiveCourseCoordinatorRobolectricTest {
     }
 
     @Test
-    fun failedWipeRestartsPeriodicRemindersOnlyAfterSuccessfulRetryAndOnboarding() = runBlocking {
-        val session = AccountSessionCoordinator.getInstance(context).initialize()
+    fun failedWipeRestartsPeriodicRemindersOnlyAfterSuccessfulRetryAndOnboarding() = withWipeProfile { session ->
         val repo = session.repository
         val services = repo.campusServicesRepository
         services.completeOnboarding()
@@ -352,9 +360,11 @@ class LiveCourseCoordinatorRobolectricTest {
             withTimeout(10_000L) { first.await() }
             assertTrue(runCatching { wiper.wipeAllPersonalData() }.exceptionOrNull() is java.io.IOException)
             assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
+            assertNull(AccountBackgroundScope.current(context))
             assertEquals(listOf(ProfileDataWipePhase.IDLE), phases)
             reject = false
             assertTrue(wiper.resumePendingWipe())
+            assertEquals(ProfileDataWipePhase.SUCCEEDED, wiper.wipeState.value.phase)
             assertEquals(false, wiper.isConfiguredForShare(wiper.wipeState.value.generation))
             assertNull(services.preferencesFlow.first().lastReminderReconcileEpochMillis)
             assertEquals(1, phases.size)
@@ -368,6 +378,131 @@ class LiveCourseCoordinatorRobolectricTest {
             coordinator.deactivate()
         }
     }
+
+    @Test
+    fun periodicRegistrationRetriesInSameSessionWithoutRepeatingLocalReconciliation() = withWipeProfile { session ->
+        val repo = session.repository
+        val coordinator = createCoordinator(session, repo)
+        val delays = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val attempts = java.util.concurrent.atomic.AtomicInteger()
+        val firstWait = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        coordinator.initializeWithWork(
+            enqueue = {
+                if (attempts.incrementAndGet() <= 2) throw java.io.IOException("合成周期登记失败")
+            },
+            cancel = {},
+            waitForRetry = { millis ->
+                delays.add(millis)
+                firstWait.complete(Unit)
+                release.await()
+            }
+        )
+        try {
+            withTimeout(10_000L) { firstWait.await() }
+            val before = repo.campusServicesRepository.preferencesFlow.first()
+            assertNotNull(before.lastReminderReconcileEpochMillis)
+            assertTrue(before.reminderDiagnosticLogs.any { "周期提醒登记失败" in it })
+            assertEquals(1, attempts.get())
+            release.complete(Unit)
+            val after = withTimeout(10_000L) {
+                repo.campusServicesRepository.preferencesFlow.first { prefs ->
+                    prefs.reminderDiagnosticLogs.any { "周期提醒已恢复登记" in it }
+                }
+            }
+            assertEquals(listOf(1_000L, 2_000L), delays)
+            assertEquals(3, attempts.get())
+            assertEquals(before.lastReminderReconcileEpochMillis, after.lastReminderReconcileEpochMillis)
+            assertEquals(1, after.reminderDiagnosticLogs.count { "周期提醒登记失败" in it })
+            assertTrue(AccountBackgroundScope.from(session).isActive(context))
+        } finally {
+            coordinator.deactivate()
+        }
+    }
+
+    @Test
+    fun wipeCancelsPendingRetryAndOnlyNewOnboardingRestartsRegistration() = withWipeProfile { session ->
+        val repo = session.repository
+        val wiper = repo.profileDataWiper
+        val coordinator = createCoordinator(session, repo)
+        val attempts = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val waiting = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val original = wiper.wipeState.value.generation
+        coordinator.initializeWithWork(
+            enqueue = {
+                val generation = wiper.wipeState.value.generation
+                attempts.add(generation)
+                if (generation == original || attempts.size == 2) throw java.io.IOException("合成周期登记失败")
+            },
+            cancel = {},
+            waitForRetry = {
+                if (waiting.complete(Unit)) {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled.complete(Unit)
+                    }
+                }
+            }
+        )
+        try {
+            withTimeout(10_000L) {
+                waiting.await()
+                wiper.wipeAllPersonalData()
+                cancelled.await()
+            }
+            val recovered = wiper.wipeState.value
+            assertEquals(ProfileDataWipePhase.SUCCEEDED, recovered.phase)
+            assertNotEquals(original, recovered.generation)
+            assertEquals(listOf(original), attempts)
+            assertNull(repo.campusServicesRepository.preferencesFlow.first().lastReminderReconcileEpochMillis)
+            repo.campusServicesRepository.completeOnboarding()
+            withTimeout(10_000L) {
+                repo.campusServicesRepository.preferencesFlow.first { prefs ->
+                    prefs.reminderDiagnosticLogs.any { "周期提醒已恢复登记" in it }
+                }
+            }
+            assertEquals(listOf(original, recovered.generation, recovered.generation), attempts)
+        } finally {
+            coordinator.deactivate()
+        }
+    }
+
+    // 同一进程会复用已绑定的仓库，擦除成功后也会保留成功状态。两个擦除用例各自使用新档案，
+    // 即使中途断言失败，也不让待重试的档案阻断其他用例的通知提交。
+    private fun withWipeProfile(block: suspend (ActiveSession) -> Unit) = runBlocking {
+        val sessions = AccountSessionCoordinator.getInstance(context)
+        val original = sessions.initialize()
+        val originalWipe = original.repository.profileDataWiper.wipeState.value
+        val profile = sessions.createOfflineProfile(original.school, "提醒擦除测试")
+        val isolated = switchProfile(sessions, profile.id)
+        try {
+            assertNotEquals(original.profileId, isolated.profileId)
+            assertSame(isolated, sessions.currentSnapshot())
+            assertEquals(ProfileDataWipePhase.IDLE, isolated.repository.profileDataWiper.wipeState.value.phase)
+            block(isolated)
+        } finally {
+            isolated.repository.profileDataWiper.onBeforeWipePersonalDataHook = null
+            val restored = switchProfile(sessions, original.profileId)
+            assertSame(original.repository, restored.repository)
+            assertEquals(originalWipe, restored.repository.profileDataWiper.wipeState.value)
+            assertEquals(AccountBackgroundScope.from(restored), AccountBackgroundScope.current(context))
+            assertFalse(AccountBackgroundScope.from(isolated).isActive(context))
+        }
+    }
+
+    // 切换在后台执行，学校网页清理会回到主线程。等待真实切换完成时驱动测试主队列。
+    private suspend fun switchProfile(sessions: AccountSessionCoordinator, profileId: String): ActiveSession =
+        withTimeout(15_000L) {
+            val switching = async { sessions.switchProfile(profileId) }
+            val main = shadowOf(Looper.getMainLooper())
+            while (!switching.isCompleted) {
+                main.idle()
+                delay(1L)
+            }
+            switching.await()
+        }
 
     private suspend fun createFixture(
         startLocal: LocalTime,

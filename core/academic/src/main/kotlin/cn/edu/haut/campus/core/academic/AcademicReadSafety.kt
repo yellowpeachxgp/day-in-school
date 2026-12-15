@@ -120,7 +120,7 @@ object AcademicPageReader {
             }
             val sourcePage = root.number(requireTotal, "currentPage", "page")
             if (sourcePage != null && sourcePage != page) fail("PARTIAL_RESPONSE", "教务返回的页码不一致，已保留之前的数据")
-            val total = root.number(requireTotal, "totalResult", "totalCount", "records")
+            val total = root.number(requireTotal, "totalResult", "totalCount", "records", "total")
             if (requireTotal && total == null) fail("PARTIAL_RESPONSE", "教务未提供记录总数，无法确认已读完")
             val pages = root.number(requireTotal, "totalPage", "totalPages")
             val effectiveSize = root.number(requireTotal, "showCount", "pageSize") ?: pageSize
@@ -149,7 +149,7 @@ object AcademicPageReader {
                 pages != null -> page == pages || pages == 0 && rows.length() == 0
                 else -> items.length() < effectiveSize
             }
-            if (requireTotal) checkWebCompleteness(root, terminal)
+            checkWebCompleteness(root, terminal)
             if (terminal) {
                 if (pages != null && !(page == pages || pages == 0 && page == 1 && rows.length() == 0)) {
                     fail("PARTIAL_RESPONSE", "教务页数与记录总数不一致")
@@ -161,7 +161,7 @@ object AcademicPageReader {
         fail("PARTIAL_RESPONSE", "教务分页未能完整结束，已保留之前的数据")
     }
 
-    /** 网页响应在根节点和分页对象上都可能标记失败、截断或后续页。任何一处矛盾都不能覆盖旧快照。 */
+    /** HTTP 成功只证明取得响应。直连与网页都须核对根节点和分页对象的业务状态。 */
     fun checkWebCompleteness(root: JSONObject, terminal: Boolean) {
         val query = root.optJSONObject("queryModel")
         if (root.has("queryModel") && query == null) fail("PAGE_CHANGED", "教务分页结构无效")
@@ -169,11 +169,80 @@ object AcademicPageReader {
             if (!meta.isNull("error") && meta.optString("error").isNotBlank() && meta.opt("error") != false) {
                 fail("ACCESS_DENIED", "教务查询未成功")
             }
-            for (field in listOf("success", "complete", "isComplete")) meta.checkFlag(field, expected = true)
+            if (meta.opt("result") == false || meta.optString("result").trim().lowercase() in setOf("false", "error", "fail", "failed")) {
+                fail("ACCESS_DENIED", "教务查询未成功，已保留之前的数据")
+            }
+            for (field in listOf("code", "status", "errorCode")) {
+                if (!meta.has(field)) continue
+                val value = meta.optString(field).trim().lowercase()
+                if (field == "errorCode" && (meta.isNull(field) || value.isEmpty())) continue
+                if (value !in setOf("0", "200", "ok", "success", "true")) {
+                    fail("ACCESS_DENIED", "教务查询未成功，已保留之前的数据")
+                }
+            }
+            for (field in listOf("success", "ok", "complete", "isComplete")) meta.checkFlag(field, expected = true)
             for (field in listOf("partial", "isPartial", "truncated", "isTruncated")) meta.checkFlag(field, expected = false)
             for (field in listOf("hasMore", "hasNext", "hasNextPage")) meta.checkFlag(field, expected = !terminal)
             meta.checkFlag("isLastPage", expected = terminal)
         }
+    }
+
+    /** 正方接口允许省略学期，明确提供的年、学期编码和名称必须与发起请求一致。 */
+    fun checkTermMetadata(meta: JSONObject, termId: String) {
+        val year = termId.substringBefore('-')
+        val academicYear = termId.substringBeforeLast('-')
+        val semester = termId.substringAfterLast('-')
+        val codes = when (semester) {
+            "1" -> setOf("1", "3")
+            "2" -> setOf("2", "12")
+            "3" -> setOf("16")
+            else -> fail("SOURCE_DATA_INVALID", "请求学期无效")
+        }
+        fun mismatch(): Nothing = fail("SOURCE_DATA_INVALID", "教务响应与请求学期不符，已保留之前的数据")
+        if (meta.has("xnm") && meta.optString("xnm").trim() !in setOf(year, academicYear)) mismatch()
+        if (meta.has("xqm") && meta.optString("xqm").trim() !in codes) mismatch()
+        for (field in listOf("xnmc", "xnmmc")) {
+            val label = meta.optString(field).trim().removeSuffix("学年")
+            if (label.contains('-') && label != academicYear) mismatch()
+        }
+        val label = meta.optString("xqmmc").trim().removePrefix("第").removeSuffix("学期")
+        if (label in setOf("1", "2", "3") && label != semester) mismatch()
+    }
+
+    /** 课表接口不分页。缺少数组、计数矛盾或非末页都不能授权删除。 */
+    fun checkTimetableRows(root: JSONObject, key: String, termId: String?): JSONArray {
+        checkWebCompleteness(root, terminal = true)
+        val rows = root.optJSONArray(key) ?: fail("PAGE_CHANGED", "课表数据列表缺失，已保留之前的数据")
+        val counts = when (key) {
+            "kbList" -> listOf("totalResult", "totalCount", "records", "total", "kbCount", "kbListCount")
+            "sjkList" -> listOf("sjkCount", "sjkListCount")
+            else -> fail("SOURCE_DATA_INVALID", "课表分项无法识别")
+        }
+        for (meta in listOfNotNull(root, root.optJSONObject("queryModel"))) {
+            if (termId != null) checkTermMetadata(meta, termId)
+            for (field in counts) {
+                if (meta.has(field) && meta.optString(field).trim().toIntOrNull() != rows.length()) {
+                    fail("PARTIAL_RESPONSE", "课表记录总数不符，已保留之前的数据")
+                }
+            }
+            if (key != "kbList") continue
+            for (field in listOf("totalPage", "totalPages")) {
+                if (!meta.has(field)) continue
+                val pages = meta.optString(field).trim().toIntOrNull()
+                if (pages != 1 && !(pages == 0 && rows.length() == 0)) fail("PARTIAL_RESPONSE", "课表页数不符")
+            }
+            for (field in listOf("currentPage", "page")) {
+                if (meta.has(field) && meta.optString(field).trim().toIntOrNull() != 1) {
+                    fail("PARTIAL_RESPONSE", "课表页码不符")
+                }
+            }
+        }
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: fail("SOURCE_DATA_INVALID", "课表记录无效")
+            if (row.isNull("kcmc")) fail("SOURCE_DATA_INVALID", "课表课程名称缺失")
+            if (termId != null) checkTermMetadata(row, termId)
+        }
+        return rows
     }
 
     private fun JSONObject.checkFlag(field: String, expected: Boolean) {

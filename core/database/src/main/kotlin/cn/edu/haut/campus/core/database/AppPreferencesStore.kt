@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.database
 
+import android.content.Context
 import androidx.datastore.preferences.core.edit
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.domain.ReminderRevision
@@ -24,7 +25,8 @@ import kotlinx.coroutines.flow.onStart
  */
 internal class AppPreferencesStore(
     private val environment: CampusRepositoryEnvironment,
-    private val runtimePort: CampusServicesRuntimePort
+    private val runtimePort: CampusServicesRuntimePort,
+    private val appContext: Context
 ) {
     private val database = environment.database
     private val dao = environment.dao
@@ -292,7 +294,10 @@ internal class AppPreferencesStore(
                 }
             }
             if (clearWallpaper) {
+                deleteImportedWallpaper(appContext, prefs[CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH])
                 prefs.remove(CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH)
+                prefs.remove(CampusRepositoryPrefKeys.EXTRACTED_WALLPAPER_COLORS)
+                prefs.remove(CampusRepositoryPrefKeys.CUSTOM_THEME_SEED_ARGB)
             }
         }
         notifyScheduleOrPolicyChanged("THEME_UPDATED")
@@ -326,6 +331,8 @@ internal class AppPreferencesStore(
         enableLiquidGlass: Boolean = false
     ) {
         preferences.edit { prefs ->
+            val previous = prefs[CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH]
+            if (previous != localPath) deleteImportedWallpaper(appContext, previous)
             prefs[CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH] = localPath
             prefs[CampusRepositoryPrefKeys.THEME_PALETTE_KEY] = "CUSTOM"
             prefs[CampusRepositoryPrefKeys.CUSTOM_THEME_SEED_ARGB] = primarySeedArgb
@@ -374,10 +381,8 @@ internal class AppPreferencesStore(
 
     suspend fun clearCustomWallpaperTheme() {
         preferences.edit { prefs ->
-            val oldPath = prefs[CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH]
-            if (!oldPath.isNullOrBlank()) {
-                runCatching { java.io.File(oldPath).delete() }
-            }
+            deleteImportedWallpaper(appContext, prefs[CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH])
+            prefs.remove(CampusRepositoryPrefKeys.CUSTOM_THEME_SEED_ARGB)
             prefs.remove(CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH)
             prefs.remove(CampusRepositoryPrefKeys.EXTRACTED_WALLPAPER_COLORS)
             if (prefs[CampusRepositoryPrefKeys.THEME_PALETTE_KEY] == "CUSTOM") {

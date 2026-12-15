@@ -5,6 +5,7 @@ import cn.edu.haut.campus.core.academic.HautLiveSyncResult
 import cn.edu.haut.campus.core.academic.HautZfsoftParser
 import cn.edu.haut.campus.core.academic.UnscheduledAcademicCourse
 import cn.edu.haut.campus.core.academic.syncSummaryText
+import cn.edu.haut.campus.core.academic.withVerifiedExams
 import cn.edu.haut.campus.core.model.AcademicTermResolver
 import cn.edu.haut.campus.core.model.CourseSource
 import java.time.LocalDate
@@ -274,5 +275,66 @@ class SyncOrchestratorTermTest {
         assertFalse(partial.examsComplete)
         assertEquals(listOf(grade.toEntity()), dao.getGradeAttemptsSnapshot())
         assertEquals(listOf(otherTerm), dao.getExamSchedulesSnapshot())
+    }
+
+    @Test
+    fun missingPracticesKeepPendingAndScheduledRowsEvenWithOverwrite() = runBlocking {
+        val dao = fixture.dao
+        val source = directSnapshot()
+        val courses = listOf("校内实践", "集中实习").map {
+            UnscheduledAcademicCourse(it, it, null, null, "第8周", "集中")
+        }
+        sync.applyLiveSyncData(source.copy(unscheduledCourses = courses))
+        fixture.repository.timetableRepository.scheduleUnscheduledPracticalCourse(
+            unscheduled = dao.getUnscheduledCoursesSnapshot().first(), rawRoom = "合成场地",
+            weekday = java.time.DayOfWeek.WEDNESDAY, startPeriod = 3, endPeriod = 4, weeks = setOf(8)
+        )
+        val scheduled = dao.getRulesSnapshot().single()
+        val pending = dao.getUnscheduledCoursesSnapshot().single()
+        fixture.dataStore.edit { it[CampusRepositoryPrefKeys.LAST_ACADEMIC_DATA_SYNC_MS] = 12L }
+        for (body in listOf("""{"kbList":[]}""", """{"kbList":[],"sjkList":null}""")) {
+            val parsed = HautZfsoftParser.parseTimetableWithBreakdown(body)
+            val applied = sync.applyLiveSyncData(
+                source.copy(unscheduledCourses = parsed.unscheduledCourses, practicesComplete = parsed.practicesComplete),
+                overwriteUserConflicts = true
+            )
+            assertFalse(applied.practicesComplete)
+            assertTrue(applied.syncSummaryText().contains("实践课同步未完成"))
+            assertEquals(listOf(scheduled), dao.getRulesSnapshot())
+            assertEquals(listOf(pending), dao.getUnscheduledCoursesSnapshot())
+            assertEquals(12L, fixture.dataStore.data.first()[CampusRepositoryPrefKeys.LAST_ACADEMIC_DATA_SYNC_MS])
+        }
+        val empty = HautZfsoftParser.parseTimetableWithBreakdown("""{"kbList":[],"sjkList":[]}""")
+        sync.applyLiveSyncData(source.copy(practicesComplete = empty.practicesComplete))
+        assertTrue(dao.getUnscheduledCoursesSnapshot().isEmpty())
+        assertEquals(listOf(scheduled), dao.getRulesSnapshot())
+    }
+
+    @Test
+    fun conflictingTargetExamsKeepLocalRowsAndOnlyReplaceVerifiedHistory() = runBlocking {
+        val dao = fixture.dao
+        val source = directSnapshot()
+        val target = source.examItems.single()
+        val old = target.toEntity().copy(rawRoom = "本机考场", originTermId = spring)
+        val other = target.copy(id = "新历史考试", termId = autumn)
+        dao.upsertExamSchedules(listOf(old))
+        fixture.dataStore.edit { it[CampusRepositoryPrefKeys.LAST_ACADEMIC_DATA_SYNC_MS] = 123L }
+        for (fromTarget in listOf(listOf(target), emptyList(), null)) {
+            val snapshot = source.withVerifiedExams(fromTarget, listOf(target.copy(rawRoom = "不同考场"), other))
+            val applied = sync.applyLiveSyncData(snapshot)
+            assertFalse(applied.examsComplete)
+            assertFalse(applied.targetTermExamsComplete)
+            assertTrue(applied.syncWarnings.isNotEmpty())
+            assertEquals(setOf(autumn), applied.completedExamTermIds)
+            assertEquals(setOf(old, other.toEntity().copy(originTermId = autumn)), dao.getExamSchedulesSnapshot().toSet())
+            assertEquals(123L, fixture.dataStore.data.first()[CampusRepositoryPrefKeys.LAST_ACADEMIC_DATA_SYNC_MS])
+        }
+        sync.applyLiveSyncData(source.withVerifiedExams(emptyList(), null))
+        assertTrue(old in dao.getExamSchedulesSnapshot())
+        val matching = source.withVerifiedExams(listOf(target), listOf(other, target.copy(syncedAt = java.time.Instant.EPOCH)))
+        assertTrue(sync.applyLiveSyncData(matching).targetTermExamsComplete)
+        assertTrue(target.toEntity().copy(originTermId = spring) in dao.getExamSchedulesSnapshot())
+        sync.applyLiveSyncData(source.withVerifiedExams(emptyList(), listOf(other)))
+        assertEquals(listOf(other.toEntity().copy(originTermId = autumn)), dao.getExamSchedulesSnapshot())
     }
 }

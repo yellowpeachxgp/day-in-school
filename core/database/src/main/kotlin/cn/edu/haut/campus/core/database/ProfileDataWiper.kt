@@ -446,46 +446,37 @@ class ProfileDataWiper internal constructor(
             currentCoroutineContext().ensureActive()
             withContext(Dispatchers.IO) { cloudIdentityRepository.wipeCloudTokensLocked() }
             preferences.edit { prefs ->
-                prefs.remove(CampusRepositoryPrefKeys.OFFICIAL_GPA)
-                prefs.remove(CampusRepositoryPrefKeys.OFFICIAL_GPA_NOTE)
-                prefs.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_STUDENT_ID)
-                prefs.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_PASSWORD_BASE64)
-                prefs.remove(CampusRepositoryPrefKeys.SAVED_SYNC_XNM)
-                prefs.remove(CampusRepositoryPrefKeys.SAVED_SYNC_XQM)
-                prefs.remove(CampusRepositoryPrefKeys.USER_MANUAL_TERM_SEASON)
-                prefs.remove(CampusRepositoryPrefKeys.LAST_SEASONAL_ROLLOVER_TERM_ID)
-                prefs.remove(CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS)
-                prefs.remove(CampusRepositoryPrefKeys.LAST_ACADEMIC_DATA_SYNC_MS)
-                prefs.remove(CampusRepositoryPrefKeys.LAST_ACADEMIC_DATA_SYNC_TERM_ID)
-                prefs.remove(CampusRepositoryPrefKeys.LAST_REMINDER_RECONCILE_MS)
-                prefs.remove(CampusRepositoryPrefKeys.LAST_REMINDER_RECONCILE_SUMMARY)
-                prefs.remove(CampusRepositoryPrefKeys.REMINDER_DIAGNOSTIC_LOGS)
-                ParcelSyncSource.entries.forEach { prefs.remove(it.lastSuccessKey) }
-                prefs.remove(CampusRepositoryPrefKeys.LAST_UTILITY_SAMPLE_MS)
-                prefs.remove(CampusRepositoryPrefKeys.ALLOW_UNVERIFIED_UTILITY_TRANSPORT)
-                prefs.remove(CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN)
-                prefs.remove(CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN)
-                prefs.remove(CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON)
-                prefs.remove(CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON_LEGACY_V1)
-                prefs.remove(CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON)
-                prefs.remove(CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_SYNCED_MS)
-                prefs.remove(CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS)
-                prefs.remove(CampusRepositoryPrefKeys.MOMENTS_MY_BOOK_IDS)
-                prefs.remove(CampusRepositoryPrefKeys.MOMENTS_MY_TAG_CODES)
-                prefs.remove(CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS)
-                prefs.remove(CampusRepositoryPrefKeys.MOMENTS_FAVORITE_BOOK_IDS)
-                prefs.remove(CampusRepositoryPrefKeys.LEGACY_RESTORE_REVIEW_JOURNAL_JSON)
+                check(prefs[WIPE_PENDING] == setOf(PREFERENCES)) { "仍有本机数据尚未清理" }
+                // 删除导入副本失败会中止本次编辑，保留路径和待清步骤供重试。
+                deleteImportedWallpaper(appContext, prefs[CampusRepositoryPrefKeys.CUSTOM_WALLPAPER_PATH])
+                // 当前 DataStore 只属于此档案。新增个人偏好、动态键和旧版缓存默认随档案清除。
+                prefs.asMap().keys.toList().forEach { key ->
+                    if (key !in RETAINED_KEYS) prefs.remove(key)
+                }
+                prefs[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = false
                 prefs[CampusRepositoryPrefKeys.SEEDED] = true
                 prefs[CampusRepositoryPrefKeys.CLEAN_BASE_V2] = true
                 prefs[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED] = false
-                check(prefs[WIPE_PENDING] == setOf(PREFERENCES)) { "仍有本机数据尚未清理" }
-                prefs.remove(WIPE_PENDING)
                 prefs[WIPE_PHASE] = ProfileDataWipePhase.SUCCEEDED.name
             }
         }
     }
 
     private companion object {
+        // 保留迁移进度、解绑世代与脱敏墓碑。隐私及功能开关沿用原设置，避免擦除重新开启已关闭的服务。
+        val RETAINED_KEYS: Set<Preferences.Key<*>> = with(CampusRepositoryPrefKeys) {
+            setOf(
+                GIS_DICTIONARY_SYNCED_V15, GIS_DICTIONARY_SYNCED_V16, GIS_DICTIONARY_SYNCED_V17,
+                GIS_DICTIONARY_SYNCED_V18, PERIOD_TIMES_11_12_SYNCED_V1, TERM_MISMATCH_REPAIRED_V2,
+                EXAM_TERM_POISON_REPAIRED_V1, CLOUD_IDENTITY_GENERATION, CLOUD_IDENTITY_UNLINK_TOMBSTONE,
+                GPA_PRIVACY, WIDGET_DEFAULT_PRIVACY_MODE, REMINDER_LOCKSCREEN_PRIVATE,
+                REMINDERS_ENABLED, PRECISE_REMINDER_PREFERRED, EXAM_DAY_BEFORE_ENABLED,
+                EXAM_HOUR_BEFORE_ENABLED, UTILITY_DAILY_NOTIFY_ENABLED, MEAL_RECOMMEND_ENABLED,
+                FF_UTILITIES_ENABLED, FF_LIBRARY_NATIVE_ENABLED, FF_LIBRARY_SEAT_ENABLED, FF_FOCUS_ENABLED,
+                FF_TODAY_FOCUS_PILL, FF_TIMETABLE_INTERCHANGE, AUTO_CHECK_UPDATE
+            )
+        }
+
         const val COMMUNITY = "community_cache"
         const val LOCAL_DATA = "local_data"
         const val PREFERENCES = "preferences"

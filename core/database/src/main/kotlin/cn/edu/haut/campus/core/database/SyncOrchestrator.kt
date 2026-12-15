@@ -825,11 +825,11 @@ class SyncOrchestrator internal constructor(
         termId: String,
         source: CourseSource,
         candidates: List<ImportCourseCandidate>
-    ): ImportDiffPreview = timetableRepository.previewCourseImportDiff(
-        termId = termId,
-        source = source,
-        candidates = candidates
-    )
+    ): ImportDiffPreview {
+        // 常规排课与手动排好的实践课必须各自对账，缺少实践课分项时尤其不能随课表删除。
+        check(source == CourseSource.OFFICIAL_JW)
+        return environment.previewWebTimetable(termId, candidates).diff
+    }
 
     private suspend fun commitCourseImportDiff(
         preview: ImportDiffPreview,
@@ -849,19 +849,58 @@ class SyncOrchestrator internal constructor(
     internal suspend fun migrateLegacyAcademicCredentialsIfNeededForFacade() =
         migrateLegacyAcademicCredentialsIfNeeded()
 
-    suspend fun setAutoSyncEnabled(enabled: Boolean) {
-        preferences.edit { it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = enabled }
+    /** 先核实请求发起时的擦除世代，再依次取凭据锁和业务锁。网络等待不占擦除屏障。 */
+    private suspend fun <T> withAcademicWrite(start: ProfileDataWipeState, block: suspend () -> T): T {
+        requireActiveSession()
+        check(start.allowsAccess) { "清除期间不能发起教务同步" }
+        val written = runtimePort.wiper.withProfileDataAccess(start.generation, requireConfiguration = false) {
+            requireActiveSession()
+            Result.success(block())
+        } ?: error("档案已清除，已丢弃此前的教务请求")
+        return written.getOrThrow()
+    }
+
+    suspend fun fetchAcademicData(
+        studentId: String,
+        passwordPlain: String,
+        xnm: String,
+        xqm: String,
+        start: ProfileDataWipeState,
+        expectedAccountId: String? = null
+    ): Result<HautLiveSyncResult> {
+        requireActiveSession()
+        check(start.allowsAccess && runtimePort.wiper.wipeState.value == start) { "档案已清除，请重新发起教务同步" }
+        return HautLiveAcademicClient.fetchLiveAcademicData(studentId, passwordPlain, xnm, xqm) { publish ->
+            withAcademicWrite(start) {
+                academicCredentialMutex.withLock {
+                    if (expectedAccountId != null) requireCurrentAcademicAccount(expectedAccountId)
+                    publish()
+                }
+            }
+        }
+    }
+
+    suspend fun setAutoSyncEnabled(enabled: Boolean, start: ProfileDataWipeState = runtimePort.wiper.wipeState.value) {
+        withAcademicWrite(start) {
+            preferences.edit { it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = enabled }
+        }
     }
 
     suspend fun saveAuthorizedSyncCredentials(
         studentId: String,
         passwordPlain: String,
         xnm: String,
-        xqm: String
+        xqm: String,
+        start: ProfileDataWipeState = runtimePort.wiper.wipeState.value
     ) = withContext(Dispatchers.IO) {
-        requireActiveSession()
+        withAcademicWrite(start) { saveCredentialsForCurrentRequest(studentId, passwordPlain, xnm, xqm) }
+    }
+
+    private suspend fun saveCredentialsForCurrentRequest(
+        studentId: String, passwordPlain: String, xnm: String, xqm: String
+    ): Result<Unit>? {
         check(supportsHautServices) { "当前学校教务登录尚未适配，可使用离线导入" }
-        academicCredentialMutex.withLock {
+        return academicCredentialMutex.withLock {
             val previousPrefs = preferences.data.first()
             val previousId = previousPrefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID]
             val accountId = UUID.randomUUID().toString()
@@ -879,7 +918,7 @@ class SyncOrchestrator internal constructor(
                     prefs.remove(CampusRepositoryPrefKeys.LEGACY_SAVED_PASSWORD_BASE64)
                     prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM] = xnm
                     prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] = xqm
-                    prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] = System.currentTimeMillis()
+                    // 凭据落盘不代表四个教务分项都成功。同步时间只由完整提交更新。
                 }
                 runtimePort.revokeLibrarySeatSessionLocked()
                 val nextStudentId = studentId.trim()
@@ -936,8 +975,12 @@ class SyncOrchestrator internal constructor(
     }
 
     /** 网页渠道只允许完整分项进入替换流程。文件导入的覆盖选择不适用于网页同步。 */
-    suspend fun applyWebAcademicSync(snapshot: WebAcademicSnapshot): WebAcademicSnapshot {
-        requireActiveSession()
+    suspend fun applyWebAcademicSync(
+        snapshot: WebAcademicSnapshot,
+        start: ProfileDataWipeState = runtimePort.wiper.wipeState.value
+    ): WebAcademicSnapshot = withAcademicWrite(start) { applyCurrentWebSnapshot(snapshot) }
+
+    private suspend fun applyCurrentWebSnapshot(snapshot: WebAcademicSnapshot): WebAcademicSnapshot {
         check(supportsHautServices) { "当前学校不接受工大教务同步数据" }
         require(snapshot.termId.isNotBlank())
         var result = snapshot
@@ -1079,18 +1122,24 @@ class SyncOrchestrator internal constructor(
     suspend fun applyLiveSyncData(
         syncData: HautLiveSyncResult,
         overwriteUserConflicts: Boolean = false,
-        rememberTarget: Boolean = true
-    ): HautLiveSyncResult = applyLiveSyncDataForDate(
-        syncData, LocalDate.now(timeZone), overwriteUserConflicts, rememberTarget
-    )
+        rememberTarget: Boolean = true,
+        start: ProfileDataWipeState = runtimePort.wiper.wipeState.value
+    ): HautLiveSyncResult = withAcademicWrite(start) {
+        applyCurrentLiveSnapshot(syncData, LocalDate.now(timeZone), overwriteUserConflicts, rememberTarget)
+    }
 
     internal suspend fun applyLiveSyncDataForDate(
         syncData: HautLiveSyncResult,
         today: LocalDate,
         overwriteUserConflicts: Boolean = false,
         rememberTarget: Boolean = true
+    ): HautLiveSyncResult = withAcademicWrite(runtimePort.wiper.wipeState.value) {
+        applyCurrentLiveSnapshot(syncData, today, overwriteUserConflicts, rememberTarget)
+    }
+
+    private suspend fun applyCurrentLiveSnapshot(
+        syncData: HautLiveSyncResult, today: LocalDate, overwriteUserConflicts: Boolean, rememberTarget: Boolean
     ): HautLiveSyncResult {
-        requireActiveSession()
         check(supportsHautServices) { "当前学校不接受工大教务同步数据" }
         syncData.studentProfile?.let { profile ->
             saveStudentProfile(profile)
@@ -1131,11 +1180,13 @@ class SyncOrchestrator internal constructor(
             )
         }
         val targetTermId = syncData.termId
-        replacePracticalCourses(
-            targetTermId,
-            syncData.unscheduledCourses.toUnscheduledEntities(targetTermId),
-            overwriteUserConflicts
-        )
+        if (syncData.practicesComplete) {
+            replacePracticalCourses(
+                targetTermId,
+                syncData.unscheduledCourses.toUnscheduledEntities(targetTermId),
+                overwriteUserConflicts
+            )
+        }
         val keepTarget = targetTermId == AcademicTermResolver.defaultTermId(today) ||
             syncData.timetableCandidates.isNotEmpty() ||
             syncData.unscheduledCourses.isNotEmpty() ||
@@ -1164,7 +1215,7 @@ class SyncOrchestrator internal constructor(
         )
         val viewing = finishAcademicImport(
             targetTermId, preferredTermId, today, rememberTarget,
-            complete = syncData.syncWarnings.isEmpty() && !gradesRejected && !examsRejected
+            complete = syncData.practicesComplete && syncData.syncWarnings.isEmpty() && !gradesRejected && !examsRejected
         )
         return syncData.copy(
             viewingTermId = viewing,
@@ -1218,75 +1269,90 @@ class SyncOrchestrator internal constructor(
      */
     suspend fun performDynamicAcademicSync(
         force: Boolean = false,
-        requestedTermId: String? = null
-    ): Result<HautLiveSyncResult>? = withContext(Dispatchers.IO) {
-        requireActiveSession()
-        if (!supportsHautServices) return@withContext Result.failure(IllegalStateException("当前学校教务登录尚未适配，可使用离线导入"))
-        migrateLegacyAcademicCredentialsIfNeeded()
-        ensureSeasonalTermRolloverIfNeeded()
-        academicCredentialMutex.withLock {
-        val prefs = preferences.data.first()
-        val autoEnabled = prefs[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] ?: true
-        if (!force && !autoEnabled) return@withLock null
+        requestedTermId: String? = null,
+        start: ProfileDataWipeState = runtimePort.wiper.wipeState.value
+    ): Result<HautLiveSyncResult>? = performDynamicAcademicSyncWith(force, requestedTermId, start, ::fetchAcademicData)
 
-        val lastSyncMs = prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] ?: 0L
-        val nowMs = System.currentTimeMillis()
-        if (!force && (nowMs - lastSyncMs) < 15 * 60 * 1000L) {
-            return@withLock null
-        }
+    private val dynamicSyncMutex = Mutex()
 
-        val accountId = prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] ?: return@withLock null
-        val credentialResult = academicCredentialVault.read(academicCredentialScope(accountId))
-        if (credentialResult !is AcademicCredentialReadResult.Available) {
-            preferences.edit {
-                it[CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED] = true
-                it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = false
-            }
-            return@withLock Result.failure(IllegalStateException("安全凭据已失效，请重新登录；本地课表和成绩已保留"))
-        }
+    private class AcademicReadRequest(
+        val accountId: String, val credentials: AcademicCredentials, val year: String, val semester: String
+    )
 
-        val requested = requestedTermId?.let(HautAcademicEndpoints::fromTermId)
-        val today = LocalDate.now(timeZone)
-        val xnm = requested?.first ?: prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM]
-            ?: AcademicTermResolver.defaultAcademicYearCode(today)
-        val xqm = requested?.second ?: prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM]
-            ?: AcademicTermResolver.defaultSemesterCode(today)
-
-        credentialResult.credentials.use { credentials ->
-            val result = HautLiveAcademicClient.fetchLiveAcademicData(
-                studentId = credentials.studentId,
-                passwordPlain = credentials.passwordPlain,
-                xnm = xnm,
-                xqm = xqm
-            )
-            val failure = result.exceptionOrNull()
-            if (failure is AcademicReadException && failure.code in setOf(
-                    "AUTH_REJECTED", "CAPTCHA_REQUIRED", "SESSION_EXPIRED", "MANUAL_VERIFICATION"
-                )) {
-                preferences.edit {
-                    it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = false
-                    it[CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED] = true
-                }
-            }
-            result.fold(
-                onSuccess = { syncData ->
-                    try {
-                        val applied = applyLiveSyncDataForDate(
-                            syncData, LocalDate.now(timeZone), rememberTarget = requestedTermId == null
-                        )
-                        Result.success(applied)
-                    } catch (error: Exception) {
-                        if (error is kotlinx.coroutines.CancellationException) throw error
-                        Result.failure(IllegalStateException("教务数据保存失败，请稍后重试；已保留尚未完成更新的数据"))
-                    }
-                },
-                onFailure = { error ->
-                    if (error is kotlinx.coroutines.CancellationException) throw error
-                    Result.failure(error)
-                }
-            )
-        }
+    private suspend fun requireCurrentAcademicAccount(accountId: String) {
+        check(preferences.data.first()[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] == accountId) {
+            "教务账号已变更，请重新同步"
         }
     }
 
+    private suspend fun prepareAcademicRead(force: Boolean, requestedTermId: String?): AcademicReadRequest? {
+        migrateLegacyAcademicCredentialsIfNeeded()
+        ensureSeasonalTermRolloverIfNeeded()
+        return academicCredentialMutex.withLock {
+            val prefs = preferences.data.first()
+            val lastSyncMs = prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] ?: 0L
+            if (!force && (prefs[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] == false ||
+                    System.currentTimeMillis() - lastSyncMs < 15 * 60 * 1000L)
+            ) return@withLock null
+            val accountId = prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID] ?: return@withLock null
+            val requested = requestedTermId?.let(HautAcademicEndpoints::fromTermId)
+            val today = LocalDate.now(timeZone)
+            val year = requested?.first ?: prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM]
+                ?: AcademicTermResolver.defaultAcademicYearCode(today)
+            val semester = requested?.second ?: prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM]
+                ?: AcademicTermResolver.defaultSemesterCode(today)
+            val read = academicCredentialVault.read(academicCredentialScope(accountId))
+            if (read !is AcademicCredentialReadResult.Available) {
+                requireAcademicReauthentication()
+                throw AcademicReadException("SESSION_EXPIRED", "安全凭据已失效，请重新登录，本地课表和成绩已保留")
+            }
+            AcademicReadRequest(accountId, read.credentials, year, semester)
+        }
+    }
+
+    private suspend fun requireAcademicReauthentication() {
+        preferences.edit {
+            it[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED] = false
+            it[CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED] = true
+        }
+    }
+
+    internal suspend fun performDynamicAcademicSyncWith(
+        force: Boolean,
+        requestedTermId: String?,
+        start: ProfileDataWipeState,
+        fetch: suspend (String, String, String, String, ProfileDataWipeState, String?) -> Result<HautLiveSyncResult>
+    ): Result<HautLiveSyncResult>? = withContext(Dispatchers.IO) {
+        requireActiveSession()
+        if (!supportsHautServices) return@withContext Result.failure(IllegalStateException("当前学校教务登录尚未适配，可使用离线导入"))
+        dynamicSyncMutex.withLock {
+            try {
+                val request = withAcademicWrite(start) { prepareAcademicRead(force, requestedTermId) }
+                    ?: return@withLock null
+                val result = request.credentials.use {
+                    fetch(it.studentId, it.passwordPlain, request.year, request.semester, start, request.accountId)
+                }
+                withAcademicWrite(start) {
+                    academicCredentialMutex.withLock {
+                        requireCurrentAcademicAccount(request.accountId)
+                        val failure = result.exceptionOrNull()
+                        if (failure is kotlinx.coroutines.CancellationException) throw failure
+                        if (failure is AcademicReadException && failure.code in setOf(
+                                "AUTH_REJECTED", "CAPTCHA_REQUIRED", "SESSION_EXPIRED", "MANUAL_VERIFICATION"
+                            )
+                        ) requireAcademicReauthentication()
+                        result.map { data ->
+                            applyCurrentLiveSnapshot(data, LocalDate.now(timeZone), false, requestedTermId == null)
+                        }
+                    }
+                }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (failure: AcademicReadException) {
+                Result.failure(failure)
+            } catch (_: Exception) {
+                Result.failure(IllegalStateException("教务同步未完成，请检查账号和档案后重试"))
+            }
+        }
+    }
 }

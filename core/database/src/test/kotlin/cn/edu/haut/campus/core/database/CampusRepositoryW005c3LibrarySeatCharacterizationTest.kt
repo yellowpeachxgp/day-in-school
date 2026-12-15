@@ -447,7 +447,7 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
 
         fun snapshot(job: String, state: String, execution: String, enabled: Boolean) = """
             {"ok":true,"data":{"user":{"cloud_user_id":"fixture-cloud"},
-             "reservation_plans":[{"id":"fixture-plan","enabled":$enabled}],
+             "reservation_plans":[{"id":"fixture-plan","enabled":$enabled,"user_intent_state":"STOP_REQUESTED"}],
              "reservation_jobs":[{"id":"$job","plan_id":"fixture-plan","booking_local_date":"2041-07-01",
               "state":"$state","external_execution_state":"$execution","user_intent_state":"STOP_REQUESTED"}]}}
         """.trimIndent()
@@ -458,6 +458,10 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         assertEquals("RESULT_UNKNOWN", pending.status)
         assertEquals(pending, dao.getLibraryBookingPlanById(plan.id))
         response.set(snapshot("fixture-job", "CANCELLED", "NOT_DISPATCHED", true))
+        assertEquals(LibraryDelegationState.RESULT_UNKNOWN, engine.verifyBookingDelegation(pending, cloud, owner).state)
+        val missingIntent = snapshot("fixture-job", "CANCELLED", "NOT_DISPATCHED", false)
+            .replaceFirst(""","user_intent_state":"STOP_REQUESTED"""".trimIndent(), "")
+        response.set(missingIntent)
         assertEquals(LibraryDelegationState.RESULT_UNKNOWN, engine.verifyBookingDelegation(pending, cloud, owner).state)
         response.set(snapshot("fixture-job", "EXECUTING", "DISPATCH_INTENT", false))
         val processing = engine.verifyBookingDelegation(pending, cloud, owner)
@@ -475,9 +479,9 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         assertEquals(unknownCancel, engine.verifyBookingDelegation(unknownCancel, cloud, owner).plan)
         response.set("""
             {"ok":true,"data":{"user":{"cloud_user_id":"fixture-cloud"},
-             "reservation_plans":[{"id":"fixture-plan","enabled":false}],
+             "reservation_plans":[{"id":"fixture-plan","enabled":false,"user_intent_state":"STOP_REQUESTED"}],
              "reservation_jobs":[{"id":"fixture-job","plan_id":"fixture-plan","booking_local_date":"2041-07-01",
-              "state":"SCHOOL_CANCELLED","school_cancellation_state":"SCHOOL_CANCELLED",
+              "state":"SCHOOL_CANCELLED","user_intent_state":"STOP_REQUESTED","school_cancellation_state":"SCHOOL_CANCELLED",
               "school_reservation":{"external_booking_id":"fixture-seat","official_status":"SCHOOL_CANCELLED"}}]}}
         """.trimIndent())
         assertEquals("SCHOOL_CANCELLED", engine.verifyBookingDelegation(unknownCancel, cloud, owner).plan?.status)

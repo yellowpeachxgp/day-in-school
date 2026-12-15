@@ -167,6 +167,8 @@ class ReminderChannelRobolectricTest {
         shadowOf(manager).setNotificationsEnabled(true)
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
         val session = AccountSessionCoordinator.getInstance(context).initialize()
+        val scope = AccountBackgroundScope.from(session)
+        assertEquals("提醒渠道用例需要可提交通知的当前会话", scope, AccountBackgroundScope.current(context))
         val repository = session.repository
         repository.campusServicesRepository.updateReminderGlobalConfig {
             it.copy(enabled = true, classLeadMinutes = 20, preciseReminderPreferred = true, lockscreenPrivate = true)
@@ -174,7 +176,6 @@ class ReminderChannelRobolectricTest {
         if (!classEnabled) disable(ReminderNotificationFactory.CHANNEL_CLASS_REMINDERS)
         if (!examEnabled) disable(ReminderNotificationFactory.CHANNEL_EXAM_REMINDERS)
         ReminderNotificationFactory.ensureChannels(context)
-        val scope = AccountBackgroundScope.from(session)
         val scheduler = AndroidAlarmScheduler(context, scope) { repository.isSessionActive }
         // 仅用固定事件替换课表、考试投影。规划、调度、认领、通知提交和任务落库均走生产代码。
         val coordinator = ReminderCoordinator(context, repository, scheduler, scope) { _, _, _ -> events }
