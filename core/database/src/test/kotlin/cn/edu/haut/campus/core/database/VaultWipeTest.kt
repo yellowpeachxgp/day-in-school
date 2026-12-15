@@ -3,6 +3,8 @@ package cn.edu.haut.campus.core.database
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import cn.edu.haut.campus.core.campusservices.XpeachCloudAccountProfile
+import cn.edu.haut.campus.core.domain.ClassroomBuildingResolver
 import cn.edu.haut.campus.core.model.json.Digests
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -125,6 +127,103 @@ class VaultWipeTest {
         assertTrue(wiper.retryPendingWipe(failedGeneration))
         assertFalse(wiper.retryPendingWipe(failedGeneration))
         assertTrue(wiper.wipeState.value.allowsAccess)
+    }
+
+    @Test
+    fun calendarAndBuildingOverridesAreResetEvenWhenTheyShadowPublicKeys() = runBlocking {
+        val calendar = HautMockSeedData.defaultCalendarOverrides.map { it.toEntity() }
+        val aliases = (HautMockSeedData.defaultBuildingAliases + ClassroomBuildingResolver.HAUT_SONGSHANLU_ALIASES)
+            .map { it.toEntity() }
+        val changed = calendar.first().copy(title = "合成调休")
+        val alias = aliases.first().copy(rawNameOrPattern = "合成教室")
+        fixture.dao.upsertCalendarOverrides(listOf(changed, changed.copy(id = "legacy_calendar")))
+        fixture.dao.upsertBuildingAliases(listOf(alias, alias.copy(id = "legacy_alias")))
+        fixture.dataStore.edit { it[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON_LEGACY_V1] = "旧缓存" }
+        val other = RepairTestFixture.create(RuntimeEnvironment.getApplication(), "prof_other_calendar")
+        try {
+            other.dao.upsertCalendarOverrides(listOf(changed))
+            other.dao.upsertBuildingAliases(listOf(alias))
+            fixture.repository.profileDataWiper.wipeAllPersonalData()
+            assertEquals(calendar.associateBy { it.id }, fixture.dao.getCalendarOverridesSnapshot().associateBy { it.id })
+            assertEquals(aliases.associateBy { it.id }, fixture.dao.getBuildingAliasesSnapshot().associateBy { it.id })
+            assertNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON_LEGACY_V1])
+            assertEquals(listOf(changed), other.dao.getCalendarOverridesSnapshot())
+            assertEquals(listOf(alias), other.dao.getBuildingAliasesSnapshot())
+        } finally {
+            other.close()
+        }
+    }
+
+    @Test
+    fun offlineWipeDoesNotIntroduceAnotherSchoolsCalendarOrAliases() = runBlocking {
+        fixture.repository.deactivateSession()
+        val offline = CampusRepository(
+            RuntimeEnvironment.getApplication(), fixture.database, fixture.dataStore,
+            fixture.profile.copy(schoolId = "offline")
+        ).also { it.activateSession(2L) }
+        fixture = fixture.copy(repository = offline)
+        fixture.dao.upsertCalendarOverrides(listOf(HautMockSeedData.defaultCalendarOverrides.first().toEntity()))
+        fixture.dao.upsertBuildingAliases(listOf(HautMockSeedData.defaultBuildingAliases.first().toEntity()))
+        offline.profileDataWiper.wipeAllPersonalData()
+        assertTrue(fixture.dao.getCalendarOverridesSnapshot().isEmpty())
+        assertTrue(fixture.dao.getBuildingAliasesSnapshot().isEmpty())
+    }
+
+    @Test
+    fun legacyTombstoneDropsOldIdentityButPreservesNewerOwnerAndGeneration() = runBlocking {
+        val key = CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_TOMBSTONE
+        val owner = CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION_OWNER
+        val generation = CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION
+        for (current in listOf(8L, 9L)) {
+            fixture.dataStore.edit {
+                it[key] = "old:account:8:123"
+                it[owner] = if (current == 8L) "old:account" else "new"
+                it[generation] = current
+            }
+            fixture.repository.profileDataWiper.restoreAccessBarrier()
+            val prefs = fixture.dataStore.data.first()
+            assertEquals(":8:123", prefs[key])
+            assertEquals(current, prefs[generation])
+            assertEquals(if (current == 8L) null else "new", prefs[owner])
+        }
+    }
+
+    @Test
+    fun cloudLoginAndCallbackCannotCrossAnInterruptedWipe() = runBlocking {
+        val repo = fixture.repository
+        val cloud = repo.cloudIdentityRepository
+        val wiper = repo.profileDataWiper
+        val login = cloud.captureCloudLoginScope()
+        val profile = XpeachCloudAccountProfile(
+            cloudUserId = "fixture-login", ssoIssuer = "合成发行方", ssoSubject = "合成主体",
+            displayName = "合成用户", peachBalanceMicropeach = 0L, linkedAtEpochMillis = 1L
+        )
+        repo.cloudHttpTransportForTest = { _, _, _, _, _ -> error("禁止网络访问") }
+        var callbacks = 0
+        suspend fun assertClosed() {
+            assertFalse(cloud.withCurrentCloudLoginScope(login) { callbacks++ })
+            assertTrue(runCatching { cloud.captureCloudLoginScope() }.exceptionOrNull() is CloudLoginSupersededException)
+            for (expected in listOf(login, null)) {
+                val error = runCatching { cloud.saveVerifiedXpeachCloudAccount(profile, expected) }.exceptionOrNull()
+                assertTrue(error is CloudLoginSupersededException)
+            }
+        }
+        wiper.registerBeforeWipeHook("login_in_flight") {
+            assertClosed()
+            throw IOException("合成任务中断")
+        }
+        assertTrue(runCatching { wiper.wipeAllPersonalData() }.exceptionOrNull() is IOException)
+        assertClosed()
+        wiper.registerBeforeWipeHook("login_in_flight") {}
+        assertTrue(wiper.resumePendingWipe())
+        assertFalse(cloud.withCurrentCloudLoginScope(login) { callbacks++ })
+        val stale = runCatching { cloud.saveVerifiedXpeachCloudAccount(profile, login) }.exceptionOrNull()
+        assertTrue(stale is CloudLoginSupersededException)
+        assertNull(fixture.database.cloudAndParcelDao().getCloudIdentityBindingSnapshot())
+        assertEquals(0, callbacks)
+        val fresh = cloud.captureCloudLoginScope()
+        assertTrue(cloud.withCurrentCloudLoginScope(fresh) { callbacks++ })
+        assertEquals(1, callbacks)
     }
 
     private suspend fun seedVault() {

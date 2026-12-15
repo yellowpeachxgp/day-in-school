@@ -171,6 +171,7 @@ class CampusRepository internal constructor(
     )
 
     private val cloudIdentityRuntimePort = object : CloudIdentityRuntimePort {
+        override val wiper: ProfileDataWiper get() = profileDataWiper
         override val preferencesFlow: Flow<AppPreferencesState>
             get() = this@CampusRepository.campusServicesRepository.preferencesFlow
 
@@ -296,6 +297,7 @@ class CampusRepository internal constructor(
 
     val profileDataWiper: ProfileDataWiper = ProfileDataWiper(
         appContext = appContext,
+        supportsHautServices = supportsHautServices,
         accountProfileId = accountProfile.id,
         database = database,
         preferences = preferences,

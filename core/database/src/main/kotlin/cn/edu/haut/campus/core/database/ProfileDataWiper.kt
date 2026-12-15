@@ -11,6 +11,7 @@ import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.campusservices.ParcelLifecycleStatus
 import cn.edu.haut.campus.core.campusservices.cleanNullLiteral
 import cn.edu.haut.campus.core.campusservices.cleanNullableLiteral
+import cn.edu.haut.campus.core.domain.ClassroomBuildingResolver
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.core.model.json.Digests
 import kotlinx.coroutines.CancellationException
@@ -46,6 +47,7 @@ data class ProfileDataWipeState(val generation: Long, val phase: ProfileDataWipe
 class ProfileDataWiper internal constructor(
     private val appContext: Context,
     private val accountProfileId: String,
+    private val supportsHautServices: Boolean,
     private val database: HautDatabase,
     private val preferences: DataStore<Preferences>,
     private val dao: CampusDao,
@@ -234,6 +236,7 @@ class ProfileDataWiper internal constructor(
         val current = wipeState.value
         if (current.phase != ProfileDataWipePhase.IDLE) return@withLock
         val prefs = preferences.data.first()
+        cloudIdentityRepository.redactLegacyUnlinkOwner()
         if (!allowsPersistedAccess(prefs)) {
             val phase = if (prefs[WIPE_PHASE] == ProfileDataWipePhase.CANCELLED.name) {
                 ProfileDataWipePhase.CANCELLED
@@ -359,7 +362,7 @@ class ProfileDataWiper internal constructor(
                         }
                     }
                     cloudIdentityRepository.bumpCloudIdentityGenerationLocked(
-                        binding?.cloudUserId,
+                        cloudUserId = null,
                         markUnlinkTombstone = true
                     )
                     withContext(Dispatchers.IO) {
@@ -377,6 +380,16 @@ class ProfileDataWiper internal constructor(
                     dao.clearUnscheduledCourses()
                     dao.clearImportAudits()
                     dao.clearWidgetConfigs()
+                    // 旧库没有可靠的来源列，用户也可能覆盖预置主键。先清空，再从公开模板重建。
+                    dao.clearCalendarOverrides()
+                    dao.clearBuildingAliases()
+                    if (supportsHautServices) {
+                        dao.upsertCalendarOverrides(HautMockSeedData.defaultCalendarOverrides.map { it.toEntity() })
+                        dao.upsertBuildingAliases(
+                            (HautMockSeedData.defaultBuildingAliases + ClassroomBuildingResolver.HAUT_SONGSHANLU_ALIASES)
+                                .map { it.toEntity() }
+                        )
+                    }
                     // W0-04：period_times 历来存在用户可写路径，无法把 v10 旧行可靠分成
                     // “纯 reference”与“用户覆盖”。擦除按更保守口径重置全部默认作息行；
                     // 对可识别的公开/离线参考表，在同一事务内恢复为干净的 reference 模板。
@@ -448,6 +461,7 @@ class ProfileDataWiper internal constructor(
                 prefs.remove(CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN)
                 prefs.remove(CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN)
                 prefs.remove(CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON)
+                prefs.remove(CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON_LEGACY_V1)
                 prefs.remove(CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON)
                 prefs.remove(CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_SYNCED_MS)
                 prefs.remove(CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS)

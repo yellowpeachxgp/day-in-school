@@ -15,6 +15,7 @@ import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
 import cn.edu.haut.campus.core.vault.VaultRuntimeInstaller
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncRuntimeRegistration
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncScheduler
+import cn.edu.haut.campus.feature.settings.cloud.ui.CloudBrowserLogin
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
 import cn.edu.haut.campus.widget.nextclass.NextClassAppWidgetProvider
 import cn.edu.haut.campus.widget.timeline.TimelineAppWidgetProvider
@@ -82,6 +83,7 @@ class HautCampusApplication : Application() {
                 old?.let { UtilitySamplingWorker.cancelPeriodicWork(this, it) }
             },
             afterSwitch = { active ->
+                CloudBrowserLogin.registerWipe(active)
                 UtilitySamplingWorker.schedulePeriodicWork(this, active)
                 ReminderCoordinator.bind(this, active).initialize()
                 FocusCoordinator.bind(this, active)

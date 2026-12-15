@@ -380,10 +380,11 @@ class CampusRepositoryW005c8ProfileLifecycleCharacterizationTest {
             assertEquals(true, prefs[CampusRepositoryPrefKeys.CLEAN_BASE_V2])
             assertEquals(false, prefs[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED])
             assertEquals(1L, prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION])
-            assertTrue(
-                prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_TOMBSTONE]
-                    ?.startsWith("cloud-user-c8:1:") == true
-            )
+            assertNull(prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION_OWNER])
+            val tombstone = checkNotNull(prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_UNLINK_TOMBSTONE])
+            assertEquals(":1", tombstone.substringBeforeLast(':'))
+            assertTrue(tombstone.substringAfterLast(':').toLong() > 0L)
+            assertFalse(prefs.asMap().values.any { it.toString().contains("cloud-user-c8") })
             val scope = AcademicCredentialScope(
                 schoolId = "haut",
                 accountId = credentialAccountId!!,
