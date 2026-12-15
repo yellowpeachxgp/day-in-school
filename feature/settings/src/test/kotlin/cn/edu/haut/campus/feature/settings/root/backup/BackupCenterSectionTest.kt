@@ -92,6 +92,28 @@ class BackupCenterSectionTest {
     }
 
     @Test
+    fun unsupportedCloudStillLetsRunningDeviceStopWithoutShowingEnableOrRun() {
+        val actions = RecordingActions()
+        composeRule.setContent {
+            BackupCenterSection(state = BackupCenterPreviewFixtures.unavailableWhileEnabled, actions = actions)
+        }
+        composeRule.onNodeWithTag("sync-open-consent").assertDoesNotExist()
+        composeRule.onNodeWithTag("sync-run-now").assertDoesNotExist()
+        composeRule.onNodeWithTag("sync-disable").assertIsEnabled().performClick()
+        assertEquals(listOf("sync-disable"), actions.events)
+    }
+
+    @Test
+    fun localReceiptDoesNotImplyRemoteSuccess() {
+        composeRule.setContent {
+            BackupCenterSection(state = BackupCenterPreviewFixtures.localStopPendingCloud, actions = RecordingActions())
+        }
+        composeRule.onNodeWithText("本机已停止同步", substring = true).assertExists()
+        composeRule.onNodeWithText("云端授权撤回待确认", substring = true).assertExists()
+        composeRule.onNodeWithText("云端设备撤销待确认", substring = true).assertExists()
+    }
+
+    @Test
     fun syncConsentShowsOneTimeRecoveryKeyState() {
         composeRule.setContent {
             BackupCenterSection(state = BackupCenterPreviewFixtures.syncRecoveryKey, actions = RecordingActions())

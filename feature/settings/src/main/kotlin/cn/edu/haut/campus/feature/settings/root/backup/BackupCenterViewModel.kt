@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.vault.BackupConflictResolution
 import cn.edu.haut.campus.core.vault.BackupException
@@ -31,6 +32,10 @@ import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +51,7 @@ class BackupCenterViewModel(
     private val cloudSessionProvider: suspend () -> Boolean = { false },
     private val syncWorkProfileId: String? = null,
     private val syncWorkGeneration: Long = -1L,
+    private val stopInSession: suspend (suspend () -> SyncStopReceipt) -> SyncStopReceipt? = { it() },
     private val postRestoreHooks: suspend () -> Unit = {}
 ) : ViewModel(), BackupCenterUiAction {
     private val mutableUiState = MutableStateFlow(
@@ -59,8 +65,14 @@ class BackupCenterViewModel(
 
     private var preparedPreview: RestorePreview? = null
 
+    private val receipts = syncWorkProfileId?.let { SyncStopReceiptStore(appContext, it) }
+    private var syncJob: Job? = null
+    private val stopPending: Boolean get() = mutableUiState.value.sync.let {
+        it.stopping || it.stopReceipt?.localStopped == false
+    }
+
     init {
-        viewModelScope.launch { refreshSyncStatus() }
+        syncJob = viewModelScope.launch { refreshSyncStatus() }
     }
 
     override fun openExportWizard() {
@@ -245,11 +257,12 @@ class BackupCenterViewModel(
     }
 
     override fun openSyncConsent() {
-        if (!mutableUiState.value.sync.serviceAvailable) return
+        if (stopPending || !mutableUiState.value.sync.serviceAvailable) return
         mutableUiState.update {
             it.copy(sync = it.sync.copy(consentDialog = it.sync.consentDialog.copy(visible = true, errorMessage = null)))
         }
-        viewModelScope.launch { refreshSyncStatus() }
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch { refreshSyncStatus() }
     }
 
     override fun closeSyncConsent() {
@@ -267,14 +280,20 @@ class BackupCenterViewModel(
     }
 
     private fun enableSync(mode: E2eeSyncEnableMode, deviceLabel: String, recoveryKey: String?) {
+        if (stopPending) return
         val client = syncClient ?: return
         mutableUiState.update {
             it.copy(sync = it.sync.copy(consentDialog = it.sync.consentDialog.copy(running = true, errorMessage = null)))
         }
-        viewModelScope.launch {
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
             try {
                 val result = client.enable(mode, deviceLabel, recoveryKey)
+                currentCoroutineContext().ensureActive()
+                if (receipts != null) withContext(Dispatchers.IO) { receipts.clear() }
+                mutableUiState.update { it.copy(sync = it.sync.copy(stopReceipt = null)) }
                 refreshSyncStatus()
+                currentCoroutineContext().ensureActive()
                 syncWorkProfileId?.takeIf { syncWorkGeneration > 0L }?.let { profileId ->
                     E2eeSyncScheduler.schedulePeriodicEnabled(appContext, profileId, syncWorkGeneration)
                     E2eeSyncScheduler.enqueueImmediate(appContext, profileId, syncWorkGeneration)
@@ -296,6 +315,7 @@ class BackupCenterViewModel(
                 }
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
+                currentCoroutineContext().ensureActive()
                 val unsupported = isSyncUnsupportedError(error)
                 mutableUiState.update {
                     it.copy(
@@ -315,16 +335,20 @@ class BackupCenterViewModel(
     }
 
     override fun runSyncNow() {
+        val sync = mutableUiState.value.sync
+        if (stopPending || !sync.enabled || !sync.serviceAvailable || sync.running) return
         val client = syncClient ?: return
         mutableUiState.update {
             it.copy(sync = it.sync.copy(running = true, matrix = SettingsUiMatrix.Loading, lastErrorMessage = null))
         }
-        viewModelScope.launch {
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
             try {
                 client.runOnce()
                 refreshSyncStatus()
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
+                currentCoroutineContext().ensureActive()
                 val unsupported = isSyncUnsupportedError(error)
                 mutableUiState.update {
                     it.copy(
@@ -341,30 +365,71 @@ class BackupCenterViewModel(
     }
 
     override fun disableSync() {
-        val client = syncClient ?: return
-        mutableUiState.update { it.copy(sync = it.sync.copy(running = true, lastErrorMessage = null)) }
-        viewModelScope.launch {
-            val report = client.disableAndWithdraw()
-            syncWorkProfileId?.takeIf { syncWorkGeneration > 0L }?.let { profileId ->
-                E2eeSyncScheduler.cancel(appContext, profileId, syncWorkGeneration)
-            }
-            refreshSyncStatus()
-            if (!report.deviceRevoked || !report.consentWithdrawn) {
-                mutableUiState.update {
-                    it.copy(
-                        sync = it.sync.copy(
-                            lastErrorMessage = "本机已停止同步；云端设备撤销或同意撤回未确认，请在网络恢复后复核设备列表"
+        val state = mutableUiState.value.sync
+        if (state.stopping || (!state.enabled && !state.localStateUnknown && !stopPending)) return
+        val pending = SyncStopReceipt(false, false, false)
+        mutableUiState.update {
+            it.copy(sync = it.sync.copy(stopping = true, running = true, lastErrorMessage = null,
+                consentDialog = E2eeSyncConsentDialogUiState(), stopReceipt = pending))
+        }
+        val previous = syncJob
+        previous?.cancel()
+        cancelScheduledSync()
+        syncJob = viewModelScope.launch {
+            val result = try {
+                // 离开设置页也要收尾，实际写入仍必须属于原会话且不能跨过擦除。
+                withContext(NonCancellable) {
+                    previous?.join()
+                    stopInSession {
+                        runCatching { receipts?.save(pending) }
+                        val report = runCatching { syncClient?.disableAndWithdraw() }.getOrNull()
+                        val actual = runCatching { syncClient?.status() }.getOrNull()
+                        val receipt = SyncStopReceipt(
+                            localStopped = actual != null && !actual.enabled && !actual.cursorPresent &&
+                                actual.pendingWriteCount == 0 && actual.deviceId == null && actual.consentId == null,
+                            consentWithdrawn = report?.consentWithdrawn == true,
+                            deviceRevoked = report?.deviceRevoked == true
                         )
-                    )
+                        runCatching { receipts?.save(receipt) }
+                        receipt
+                    } ?: pending
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                pending
+            } finally {
+                cancelScheduledSync()
+            }
+            mutableUiState.update {
+                it.copy(sync = it.sync.copy(
+                    stopping = false, running = false, localStateUnknown = !result.localStopped,
+                    enabled = !result.localStopped && state.enabled,
+                    matrix = when {
+                        !it.sync.serviceAvailable -> SettingsUiMatrix.Unsupported
+                        result.localStopped -> SettingsUiMatrix.Empty
+                        else -> SettingsUiMatrix.error(true, "本机停用待确认")
+                    },
+                    deviceIdShort = null, devices = emptyList(), conflicts = emptyList(),
+                    pendingWriteCount = if (result.localStopped) 0 else state.pendingWriteCount,
+                    stopReceipt = result
+                ))
             }
         }
     }
 
+    private fun cancelScheduledSync() {
+        syncWorkProfileId?.takeIf { syncWorkGeneration > 0 }?.let {
+            E2eeSyncScheduler.cancel(appContext, it, syncWorkGeneration)
+        }
+    }
+
     override fun resetSyncStateForRekey() {
+        if (stopPending) return
         val client = syncClient ?: return
         mutableUiState.update { it.copy(sync = it.sync.copy(running = true, lastErrorMessage = null)) }
-        viewModelScope.launch {
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
             client.wipeLocalOnly()
             syncWorkProfileId?.takeIf { syncWorkGeneration > 0L }?.let { profileId ->
                 E2eeSyncScheduler.cancel(appContext, profileId, syncWorkGeneration)
@@ -374,14 +439,17 @@ class BackupCenterViewModel(
     }
 
     override fun revokeSyncDevice(deviceId: String) {
+        if (stopPending) return
         val client = syncClient ?: return
         mutableUiState.update { it.copy(sync = it.sync.copy(running = true, lastErrorMessage = null)) }
-        viewModelScope.launch {
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
             try {
                 client.revokeDevice(deviceId)
                 refreshSyncStatus()
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
+                currentCoroutineContext().ensureActive()
                 val unsupported = isSyncUnsupportedError(error)
                 mutableUiState.update {
                     it.copy(
@@ -398,14 +466,17 @@ class BackupCenterViewModel(
     }
 
     override fun resolveSyncConflict(conflictId: String, resolution: E2eeSyncConflictResolution) {
+        if (stopPending || !mutableUiState.value.sync.enabled || !mutableUiState.value.sync.serviceAvailable) return
         val client = syncClient ?: return
         mutableUiState.update { it.copy(sync = it.sync.copy(running = true, lastErrorMessage = null)) }
-        viewModelScope.launch {
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
             try {
                 client.resolveConflict(conflictId, resolution)
                 refreshSyncStatus()
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
+                currentCoroutineContext().ensureActive()
                 val unsupported = isSyncUnsupportedError(error)
                 mutableUiState.update {
                     it.copy(
@@ -422,14 +493,23 @@ class BackupCenterViewModel(
     }
 
     private suspend fun refreshSyncStatus() {
+        currentCoroutineContext().ensureActive()
+        val receipt = if (receipts == null) mutableUiState.value.sync.stopReceipt else withContext(Dispatchers.IO) { receipts.read() }
         val client = syncClient
         if (client == null) {
             mutableUiState.update {
-                it.copy(sync = E2eeSyncPanelUiState(matrix = SettingsUiMatrix.Unsupported, serviceAvailable = false))
+                it.copy(sync = E2eeSyncPanelUiState(matrix = SettingsUiMatrix.Unsupported, serviceAvailable = false,
+                    localStateUnknown = syncWorkProfileId != null, stopReceipt = receipt))
             }
             return
         }
         val status = runCatching { client.status() }.getOrNull()
+        currentCoroutineContext().ensureActive()
+        // 先公布本机状态，设备列表查询即使挂起也不能挡住停用。
+        mutableUiState.update {
+            it.copy(sync = it.sync.copy(enabled = status?.enabled == true, localStateUnknown = status == null,
+                stopReceipt = receipt?.takeUnless { row -> row.localStopped && status?.enabled == true }))
+        }
         val hasCloudSession = runCatching { cloudSessionProvider() }.getOrDefault(false)
         var matrix = when {
             status == null -> SettingsUiMatrix.error(retryable = true, message = "读取同步状态失败")
@@ -455,6 +535,7 @@ class BackupCenterViewModel(
         } else {
             emptyList()
         }
+        currentCoroutineContext().ensureActive()
         val unsupported = deviceListError != null && isSyncUnsupportedError(deviceListError)
         deviceListError?.let { error ->
             matrix = syncMatrixForError(error)
@@ -568,13 +649,24 @@ class BackupCenterViewModel(
     companion object {
         fun factory(context: Context, repository: CampusRepository): ViewModelProvider.Factory = viewModelFactory {
             initializer {
+                val sessions = AccountSessionCoordinator.getInstance(context)
+                val generation = repository.sessionGeneration ?: -1L
+                val wipeGeneration = repository.profileDataWiper.wipeState.value.generation
                 BackupCenterViewModel(
                     appContext = context.applicationContext,
                     backupService = VaultBackupServiceRegistry.forProfile(repository.profileId),
                     syncClient = E2eeSyncClientFactory.create(context.applicationContext, repository),
                     cloudSessionProvider = { repository.cloudIdentityRepository.snapshotCloudIdentitySession() != null },
                     syncWorkProfileId = repository.profileId,
-                    syncWorkGeneration = repository.sessionGeneration ?: -1L,
+                    syncWorkGeneration = generation,
+                    stopInSession = { stop ->
+                        withContext(Dispatchers.IO) {
+                            sessions.withActiveSession(repository.profileId, generation) { active ->
+                                if (active.repository !== repository) return@withActiveSession null
+                                repository.profileDataWiper.withProfileDataAccess(wipeGeneration, false, stop)
+                            }
+                        }
+                    },
                     postRestoreHooks = {
                         runCatching { repository.libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans() }
                         runCatching {
