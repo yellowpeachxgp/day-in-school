@@ -128,7 +128,8 @@ private fun PeriodRangeInputs(
     onStartPeriodChange: (String) -> Unit,
     endPeriod: String,
     onEndPeriodChange: (String) -> Unit,
-    stackVertically: Boolean
+    stackVertically: Boolean,
+    maxPeriod: Int = 12
 ) {
     val fieldShape = RoundedCornerShape(RadiusTokens.Control)
     if (stackVertically) {
@@ -139,7 +140,7 @@ private fun PeriodRangeInputs(
             OutlinedTextField(
                 value = startPeriod,
                 onValueChange = { onStartPeriodChange(it.filter(Char::isDigit).take(2)) },
-                label = { Text("起始节(1-12)") },
+                label = { Text("起始节(1-$maxPeriod)") },
                 singleLine = true,
                 shape = fieldShape,
                 modifier = Modifier.fillMaxWidth()
@@ -147,7 +148,7 @@ private fun PeriodRangeInputs(
             OutlinedTextField(
                 value = endPeriod,
                 onValueChange = { onEndPeriodChange(it.filter(Char::isDigit).take(2)) },
-                label = { Text("结束节(1-12)") },
+                label = { Text("结束节(1-$maxPeriod)") },
                 singleLine = true,
                 shape = fieldShape,
                 modifier = Modifier.fillMaxWidth()
@@ -161,7 +162,7 @@ private fun PeriodRangeInputs(
             OutlinedTextField(
                 value = startPeriod,
                 onValueChange = { onStartPeriodChange(it.filter(Char::isDigit).take(2)) },
-                label = { Text("起始节(1-12)") },
+                label = { Text("起始节(1-$maxPeriod)") },
                 singleLine = true,
                 shape = fieldShape,
                 modifier = Modifier.weight(1f)
@@ -169,7 +170,7 @@ private fun PeriodRangeInputs(
             OutlinedTextField(
                 value = endPeriod,
                 onValueChange = { onEndPeriodChange(it.filter(Char::isDigit).take(2)) },
-                label = { Text("结束节(1-12)") },
+                label = { Text("结束节(1-$maxPeriod)") },
                 singleLine = true,
                 shape = fieldShape,
                 modifier = Modifier.weight(1f)
@@ -230,7 +231,13 @@ internal fun TimetableEditingDialogs(
 
         var editScopeMode by remember(occToEdit) {
             mutableIntStateOf(1)
-        } // 0: 全学期规则, 1: 仅本次(单次改教室/节次/跨天调课)
+        } // 0 全学期规则，1 只改这次，2 保留原课另加一次
+        val addingMakeup = editScopeMode == 2 && targetRule != null
+        val makeup = schedule?.occurrenceOverrides?.firstOrNull {
+            it.termId == ownerTermId && it.id == occToEdit.overrideId && it.id.startsWith("ov_makeup_") &&
+                it.courseRuleId == null && it.moveId == null
+        }
+        val maxPeriod = if (editScopeMode == 1) 12 else 30
         var editedName by remember(occToEdit) { mutableStateOf(occToEdit.courseName) }
         var editedRoom by remember(occToEdit, editScopeMode) {
             mutableStateOf(if (editScopeMode == 0) targetRule?.rawRoom.orEmpty() else occToEdit.rawRoom)
@@ -248,7 +255,7 @@ internal fun TimetableEditingDialogs(
         var editedEndPeriod by remember(occToEdit, editScopeMode) {
             mutableStateOf((if (editScopeMode == 0) originalEnd else occToEdit.endPeriod).toString())
         }
-        var targetDateText by remember(occToEdit) { mutableStateOf(occToEdit.date.toString()) }
+        var targetDateText by remember(occToEdit, editScopeMode) { mutableStateOf(occToEdit.date.toString()) }
         var singleDateError by remember(occToEdit, editScopeMode, editedStartPeriod, editedEndPeriod, editedWeeksText) {
             mutableStateOf<String?>(null)
         }
@@ -302,7 +309,7 @@ internal fun TimetableEditingDialogs(
                     }
                     if (targetRule != null) {
                         XPeachSegmentedTabs(
-                            items = listOf("整学期", "只改这次"),
+                            items = listOf("整学期", "只改这次", "补课"),
                             selectedIndex = editScopeMode,
                             onSelect = { if (!writePending) editScopeMode = it }
                         )
@@ -378,7 +385,8 @@ internal fun TimetableEditingDialogs(
                             onStartPeriodChange = { editedStartPeriod = it },
                             endPeriod = editedEndPeriod,
                             onEndPeriodChange = { editedEndPeriod = it },
-                            stackVertically = isLargeFont
+                            stackVertically = isLargeFont,
+                            maxPeriod = maxPeriod
                         )
                         OutlinedTextField(
                             value = editedWeeksText,
@@ -404,7 +412,7 @@ internal fun TimetableEditingDialogs(
                             modifier = Modifier.fillMaxWidth().testTag("timetable_once_room")
                         )
                         Text(
-                            "只调整这一次，其他周不变。",
+                            if (addingMakeup) "保留原课，按所选日期和作息另加一次。" else "只调整这一次，其他周不变。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -420,7 +428,17 @@ internal fun TimetableEditingDialogs(
                                     enabled = !writePending
                                 )
                             }
-                            CampusOutlinedButton(
+                            if (makeup != null) {
+                                CampusTextButton(
+                                    label = "撤销补课",
+                                    enabled = !writePending,
+                                    onClick = {
+                                        val token = writeLifecycle.begin(TimetableWriteKind.DeleteMakeup)
+                                        onAction(TimetableUiAction.DeleteMakeup(makeup, token))
+                                    }
+                                )
+                            }
+                            if (!addingMakeup) CampusOutlinedButton(
                                 label = "本节停课",
                                 onClick = {
                                     val token = writeLifecycle.begin(TimetableWriteKind.CancelClassOccurrence)
@@ -428,7 +446,7 @@ internal fun TimetableEditingDialogs(
                                 },
                                 enabled = !writePending
                             )
-                            if (changes.isNotEmpty()) {
+                            if (!addingMakeup && changes.isNotEmpty()) {
                                 CampusTextButton(
                                     label = if (changes.first().moveId != null) "撤销本次调课" else "撤销本次调整",
                                     enabled = !writePending,
@@ -454,10 +472,10 @@ internal fun TimetableEditingDialogs(
                         val first = editedStartPeriod.toIntOrNull()
                         val last = editedEndPeriod.toIntOrNull()
                         if (targetDate != null && first != null && last != null && preview != null) {
-                            val sameDay = targetDate == occToEdit.date
+                            val sameDay = targetDate == occToEdit.date && !addingMakeup
                             val slot = preview.slot(
                                 targetDate, first, last, targetRule?.customStartTime?.takeIf { sameDay },
-                                targetRule?.customEndTime?.takeIf { sameDay }, occToEdit
+                                targetRule?.customEndTime?.takeIf { sameDay }, occToEdit.takeUnless { addingMakeup }
                             )
                             Text(
                                 slot.summary,
@@ -486,7 +504,8 @@ internal fun TimetableEditingDialogs(
                             onStartPeriodChange = { editedStartPeriod = it },
                             endPeriod = editedEndPeriod,
                             onEndPeriodChange = { editedEndPeriod = it },
-                            stackVertically = isLargeFont
+                            stackVertically = isLargeFont,
+                            maxPeriod = maxPeriod
                         )
                     }
                     if (targetRule != null && editScopeMode == 0) {
@@ -525,12 +544,12 @@ internal fun TimetableEditingDialogs(
                         // 节次校验：非法输入明确提示，不静默夹取
                         val spRaw = editedStartPeriod.toIntOrNull()
                         val epRaw = editedEndPeriod.toIntOrNull()
-                        if (spRaw == null || spRaw !in 1..12) {
-                            singleDateError = "开始节次必须是 1-12 的数字"
+                        if (spRaw == null || spRaw !in 1..maxPeriod) {
+                            singleDateError = "开始节次必须是 1-$maxPeriod 的数字"
                             return@Button
                         }
-                        if (epRaw == null || epRaw !in 1..12 || epRaw < spRaw) {
-                            singleDateError = "结束节次必须是 1-12 且不小于开始节次"
+                        if (epRaw == null || epRaw !in 1..maxPeriod || epRaw < spRaw) {
+                            singleDateError = "结束节次必须是 1-$maxPeriod 且不小于开始节次"
                             return@Button
                         }
                         val sp = spRaw
@@ -549,6 +568,15 @@ internal fun TimetableEditingDialogs(
                                 return@Button
                             }
                             val cleanRoom = editedRoom.trim().ifEmpty { occToEdit.rawRoom }
+                            if (addingMakeup && targetRule != null) {
+                                if (parsedTargetDate == occToEdit.date && sp <= occToEdit.endPeriod && ep >= occToEdit.startPeriod) {
+                                    singleDateError = "补课与原课重叠，请调整日期或节次"
+                                    return@Button
+                                }
+                                val token = writeLifecycle.begin(TimetableWriteKind.AddMakeup)
+                                onAction(TimetableUiAction.AddMakeup(targetRule, parsedTargetDate, sp, ep, cleanRoom, token))
+                                return@Button
+                            }
                             val writeToken = writeLifecycle.begin(TimetableWriteKind.SaveSingleDayOccurrenceEdit)
                             onAction(
                                 TimetableUiAction.SaveSingleDayOccurrenceEdit(
@@ -599,7 +627,12 @@ internal fun TimetableEditingDialogs(
                     shape = controlShape,
                     modifier = Modifier.heightIn(min = TouchTargetTokens.MinInteractive)
                 ) {
-                    Text(if (writePending) "写入中…" else if (editScopeMode == 1) "保存本次" else "保存整学期")
+                    Text(when {
+                        writePending -> "写入中…"
+                        addingMakeup -> "添加补课"
+                        editScopeMode == 1 -> "保存本次"
+                        else -> "保存整学期"
+                    })
                 }
             },
             dismissButton = {
@@ -724,7 +757,8 @@ internal fun TimetableEditingDialogs(
                         onStartPeriodChange = { editedStartPeriod = it },
                         endPeriod = editedEndPeriod,
                         onEndPeriodChange = { editedEndPeriod = it },
-                        stackVertically = isLargeFont
+                        stackVertically = isLargeFont,
+                        maxPeriod = 30
                     )
                     OutlinedTextField(
                         value = editedWeeksText,
@@ -1222,7 +1256,7 @@ internal fun TimetableEditingDialogs(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             CampusTonalButton(
-                                label = "同步该学期",
+                                label = "前往导入",
                                 onClick = {
                                     onTermSwitcherDialogDismiss()
                                     onNavigateToImporter()
@@ -1266,7 +1300,7 @@ internal fun TimetableEditingDialogs(
                                     .weight(1f)
                                     .heightIn(min = TouchTargetTokens.MinInteractive)
                             ) {
-                                Text("同步该学期", maxLines = 1, softWrap = false)
+                                Text("前往导入", maxLines = 1, softWrap = false)
                             }
                         }
                     }

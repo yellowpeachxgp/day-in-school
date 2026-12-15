@@ -486,4 +486,45 @@ class TimetableViewModelDurableWriteTest {
             fixture.close()
         }
     }
+
+    @Test
+    fun standaloneMakeupAndUndoLeaveOriginalRulesUntouched() = runBlocking {
+        val fixture = DurableWriteViewModelFixture.create(
+            RuntimeEnvironment.getApplication(), "makeup_" + System.nanoTime()
+        )
+        val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val executor = TimetableWriteExecutor(writeScope, object : TimetableSessionWriteRunner {
+                override suspend fun <T : Any> withActiveSessionWrite(
+                    profileId: String, sessionGeneration: Long, write: suspend () -> T
+                ): T? = write()
+            })
+            val vm = fixture.startViewModel(executor)
+            val termId = "2026-2027-1"
+            val date = java.time.LocalDate.of(2026, 8, 31)
+            fixture.repository.termRepository.ensureTermExistsAndUpdateCalendar(termId, date, setCurrent = true)
+            val timetable = fixture.repository.timetableRepository
+            timetable.addManualCourseWithRule(
+                termId, "合成课程", null, "原教室", DayOfWeek.MONDAY, 1, 2, setOf(1, 2), 0xFF0072BC
+            )
+            val rule = timetable.rulesFlow.first().single()
+            vm.onAction(TimetableUiAction.AddMakeup(rule, date.plusDays(1), 3, 4, "临时教室", "makeup"))
+            withTimeout(10_000L) { vm.uiState.first { it.writeCompletions["makeup"]?.isSuccess == true } }
+            val row = timetable.occurrenceOverridesFlow.first().single()
+            assertEquals(rule.courseId, row.courseId)
+            assertEquals(null, row.courseRuleId)
+            assertEquals(date.plusDays(1), row.date)
+            assertFalse(row.canceled)
+            vm.onAction(TimetableUiAction.DeleteMakeup(row.copy(mutationToken = "old"), "stale"))
+            withTimeout(10_000L) { vm.uiState.first { it.writeCompletions["stale"]?.isSuccess == false } }
+            assertEquals(row, timetable.occurrenceOverridesFlow.first().single())
+            vm.onAction(TimetableUiAction.DeleteMakeup(row, "undo"))
+            withTimeout(10_000L) { vm.uiState.first { it.writeCompletions["undo"]?.isSuccess == true } }
+            assertTrue(timetable.occurrenceOverridesFlow.first().isEmpty())
+            assertEquals(listOf(rule), timetable.rulesFlow.first())
+        } finally {
+            writeScope.coroutineContext.job.cancelAndJoin()
+            fixture.close()
+        }
+    }
 }

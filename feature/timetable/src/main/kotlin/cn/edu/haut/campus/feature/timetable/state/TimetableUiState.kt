@@ -34,6 +34,8 @@ enum class TimetableWriteKind {
     UpdateTermStartDate,
     ResetSingleDayOccurrenceEdit,
     CancelClassOccurrence,
+    AddMakeup,
+    DeleteMakeup,
     DeleteCourseScheduleRules,
     SaveSingleDayOccurrenceEdit,
     SaveMergedCourseRuleEdit,

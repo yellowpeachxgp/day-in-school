@@ -315,4 +315,24 @@ class TimetableAccessibilitySemanticsTest {
         assertEquals("move", undo.groupRows.single().moveId)
         assertEquals(setOf("in", "out"), undo.occurrenceOverrides.map { it.id }.toSet())
     }
+
+    @Test
+    fun addMakeupLeavesOriginalAndRequiresDifferentTime() {
+        val actions = mutableListOf<TimetableUiAction>()
+        composeRule.setContent {
+            TimetableStageNPreviewHarness(
+                state = TimetablePreviewFixtures.stateFor(TimetableScreenStatus.CONTENT),
+                onAction = { actions += it }
+            )
+        }
+        composeRule.onNodeWithText("A101", substring = true).performClick()
+        composeRule.onNodeWithContentDescription("补课").performClick()
+        composeRule.onNodeWithText("添加补课").performClick()
+        assertTrue(actions.isEmpty())
+        composeRule.onNodeWithTag("timetable_once_date").performScrollTo().performTextReplacement("2026-01-08")
+        composeRule.onNodeWithText("添加补课").performClick()
+        val added = actions.single() as TimetableUiAction.AddMakeup
+        assertEquals(TimetablePreviewFixtures.fixedDate.plusDays(1), added.date)
+        assertEquals("示例教学楼 A101", added.room)
+    }
 }

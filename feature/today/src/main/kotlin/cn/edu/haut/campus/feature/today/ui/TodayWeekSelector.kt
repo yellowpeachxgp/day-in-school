@@ -89,8 +89,6 @@ internal fun WeekDaySelectorStrip(
     } else todayDate
     val reducedMotion = XPeachTheme.reducedMotion
     val density = LocalDensity.current
-    val fontScale = density.fontScale
-    val isLargeFont = fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val prevWeekLabel = stringResource(R.string.cis_today_week_prev)
     val nextWeekLabel = stringResource(R.string.cis_today_week_next)
 
@@ -128,12 +126,7 @@ internal fun WeekDaySelectorStrip(
             BoxWithConstraints(
                 modifier = Modifier.weight(1f)
             ) {
-                val minCellWidth = if (isLargeFont) {
-                    TouchTargetTokens.MinInteractive
-                } else {
-                    SizeTokens.Size32
-                }
-                val itemWidth = maxOf(maxWidth / 7, minCellWidth)
+                val itemWidth = maxOf(maxWidth / 7, TouchTargetTokens.MinInteractive)
                 val itemWidthPx = with(density) { itemWidth.roundToPx() }.coerceAtLeast(1)
                 val visibleCount = if (constraints.hasBoundedWidth) {
                     (constraints.maxWidth / itemWidthPx).coerceIn(1, 7)
