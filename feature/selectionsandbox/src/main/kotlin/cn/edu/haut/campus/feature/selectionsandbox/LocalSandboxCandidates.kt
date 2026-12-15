@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.selection.ClassSlot
 import cn.edu.haut.campus.core.selection.CourseOffering
 import cn.edu.haut.campus.core.selection.TeachingClass
 import cn.edu.haut.campus.core.selection.TeachingWeeks
+import cn.edu.haut.campus.core.selectionsandbox.localOfferingIdForCode
 import cn.edu.haut.campus.core.solver.TeachingTimeGrid
 import java.math.BigDecimal
 
@@ -26,9 +27,12 @@ internal object LocalSandboxCandidates {
         val aliases = mapOf("课程名称" to "课程名", "班号" to "教学班", "上课地点" to "教室",
             "课程代码" to "课程号", "开始节" to "起节", "结束节" to "止节", "已选人数" to "已选")
         val header = rows.first().map { aliases[it] ?: it }
-        val columns = headings.map { header.indexOf(it) }
+        val seen = mutableSetOf<String>()
+        header.filter { it in headings }.forEach { name ->
+            require(seen.add(name)) { "表格中的「$name」列重复，请只保留一列" }
+        }
         headings.take(7).forEach { require(it in header) { "表格缺少「" + it + "」列" } }
-        require(header.filter { it in headings }.distinct().size == columns.count { it >= 0 }) { "存在重复的列名" }
+        val columns = headings.map { header.indexOf(it) }
         return rows.drop(1).mapIndexed { index, row ->
             require(row.size == header.size) { "第 " + (index + 2) + " 行列数与表头不一致" }
             format(columns.map { row.getOrNull(it).orEmpty() })
@@ -73,7 +77,7 @@ internal object LocalSandboxCandidates {
             }
             val code = fields.getOrNull(7)?.ifEmpty { null }
             val room = fields.getOrNull(8)?.ifEmpty { null }
-            val id = if (code == null) "local-name:$name" else "local-code:$code"
+            val id = if (code == null) "local-name:$name" else localOfferingIdForCode(code)
             val course = courses.getOrPut(id) { CandidateCourse(name, code, credits) }
             if (name != course.name || credits != course.credits) invalid("同一课程的名称和学分须一致")
             val total = fields.getOrNull(9).orEmpty()

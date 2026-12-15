@@ -28,6 +28,30 @@ class LocalCatalogImportTest {
         assertEquals(CapacityVerdict.UNKNOWN, offering.classes.last().capacityVerdict)
     }
 
+    @Test fun normalizedCodeGroupsAllMeetingsButNotSameNameWithAnotherCode() {
+        val rows = listOf(
+            "高数|甲|3|1|1|2|1-8|MA101",
+            "高数|甲|3|3|3|4|1-8|ma101",
+            "高数|乙|3|2|1|2|1-8|Ma101",
+            "高数|甲|3|4|1|2|1-8|MA102"
+        )
+        val courses = LocalSandboxCandidates.parse(rows.joinToString("\n"), "term", grid)
+        assertEquals(2, courses.size)
+        assertEquals(listOf("MA101", "MA102"), courses.map { it.courseCode })
+        assertEquals(listOf("甲", "乙"), courses.first().classes.map { it.id })
+        assertEquals(2, courses.first().classes.first().slots.size)
+        val reordered = LocalSandboxCandidates.parse(rows.reversed().joinToString("\n"), "term", grid)
+        assertEquals(courses.map { it.id }.toSet(), reordered.map { it.id }.toSet())
+    }
+
+    @Test fun duplicateColumnsAreRejectedAfterResolvingAliases() {
+        for ((label, duplicate) in listOf("学分" to "学分", "课程名" to "课程名", "课程号" to "课程代码", "已选" to "已选人数")) {
+            val sheet = table.lines().mapIndexed { index, row -> row + "," + if (index == 0) duplicate else "1" }
+            val failure = runCatching { LocalSandboxCandidates.fromSheet(sheet.joinToString("\n")) }.exceptionOrNull()
+            assertTrue(failure is IllegalArgumentException && failure.message.orEmpty().contains("「$label」列重复"))
+        }
+    }
+
     @Test fun mismatchedCapacityOrOverlappingSlotsCannotReplaceCatalog() {
         for (bad in listOf(table.replace("30,30", "30,"), table.replace("3,3,4", "1,1,2"))) {
             val failure = runCatching {
