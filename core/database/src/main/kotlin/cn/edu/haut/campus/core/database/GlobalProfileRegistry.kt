@@ -42,7 +42,7 @@ data class AccountProfileEntity(
 ) {
     fun school(): SchoolProfile = if (schoolId == SchoolDirectory.HAUT_SCHOOL_ID.value) {
         SchoolDirectory.hautProfile()
-    } else SchoolProfile(
+    } else InstalledSchoolDirectory.state.value.resolve(SchoolId(schoolId), campusId, timeZoneId) ?: SchoolProfile(
         id = SchoolId(schoolId), displayName = schoolName, province = province, city = city,
         campuses = if (campusId != null && campusName != null) listOf(
             CampusProfile(CampusId(campusId), campusName, timeZone = ZoneId.of(timeZoneId), isPrimary = true)

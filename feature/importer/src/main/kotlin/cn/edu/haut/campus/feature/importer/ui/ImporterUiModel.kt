@@ -60,10 +60,11 @@ data class ImporterUiSnapshot(
     val hasCalendarMetadata: Boolean = false,
     val applyInterchangeCalendar: Boolean = true,
     val overwriteUserEdits: Boolean = false,
-    val audits: List<ImportAudit> = emptyList()
+    val audits: List<ImportAudit> = emptyList(),
+    val offlineOnly: Boolean = false
 ) {
     val canStartDirectSync: Boolean
-        get() = !isSyncing &&
+        get() = !offlineOnly && !isSyncing &&
             studentIdInput.isNotBlank() &&
             (passwordInput.isNotBlank() || hasSavedCredentials)
 

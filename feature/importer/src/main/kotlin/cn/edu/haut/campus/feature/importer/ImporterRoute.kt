@@ -57,7 +57,10 @@ internal fun ImporterRoute(
     val audits by repository.timetableRepository.importAuditsFlow.collectAsState(initial = emptyList())
     val prefs by repository.campusServicesRepository.preferencesFlow.collectAsState(initial = AppPreferencesState())
 
-    var selectedTab by remember { mutableStateOf(ImporterTab.ACCOUNT_LOGIN) }
+    val offlineOnly = !repository.supportsHautServices
+    var selectedTab by remember(offlineOnly) {
+        mutableStateOf(if (offlineOnly) ImporterTab.FILE_IMPORT else ImporterTab.ACCOUNT_LOGIN)
+    }
     var diffPreview by remember { mutableStateOf<ImportDiffPreview?>(null) }
     var pendingInterchangeMeta by remember {
         mutableStateOf<TimetableInterchangeAdapter.InterchangeParseResult?>(null)
@@ -79,7 +82,7 @@ internal fun ImporterRoute(
         HautAcademicEndpoints.toTermId(selectedXnm, selectedXqm)
     }
     val academicYears = remember { AcademicTermResolver.recentAcademicYears() }
-    var csvInputText by remember { mutableStateOf(DefaultCsvTemplate) }
+    var csvInputText by remember(offlineOnly) { mutableStateOf(if (offlineOnly) "" else DefaultCsvTemplate) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     val openTimetableFileLauncher = rememberLauncherForActivityResult(
@@ -296,6 +299,7 @@ internal fun ImporterRoute(
     val snapshot = ImporterUiSnapshot(
         termSubtitle = currentTerm?.displayName ?: selectedTermId,
         selectedTab = selectedTab,
+        offlineOnly = offlineOnly,
         studentIdInput = studentIdInput,
         passwordInput = passwordInput,
         showPassword = showPassword,
@@ -321,7 +325,7 @@ internal fun ImporterRoute(
 
     val actions = ImporterUiActions(
         onBack = onBack,
-        onSelectTab = { selectedTab = it },
+        onSelectTab = { if (!offlineOnly) selectedTab = it },
         onNavigateToTimetable = onNavigateToTimetable,
         onStudentIdChange = { studentIdInput = it },
         onPasswordChange = { passwordInput = it },

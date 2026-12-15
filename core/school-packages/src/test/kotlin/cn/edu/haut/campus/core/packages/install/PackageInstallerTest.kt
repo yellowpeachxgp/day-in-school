@@ -67,6 +67,7 @@ class PackageInstallerTest {
             capabilities = capabilities,
             minHostApi = minHostApi,
             minAppVersionCode = minAppVersionCode,
+            verificationLevel = "UNVERIFIED",
             targetSchool = targetSchool,
             targetProvider = targetProvider
         )
@@ -268,6 +269,25 @@ class PackageInstallerTest {
             "UNVERIFIED：失败安装不得留下授权",
             grants.permissions(SyntheticPackages.PACKAGE_ID).isEmpty
         )
+    }
+
+    @Test
+    fun 回滚不保留新版独有的能力也不恢复已撤销的授权() {
+        val first = signedManifest(version = "1.0.0", capabilities = listOf("TIMETABLE_READ"))
+        val second = signedManifest(version = "1.1.0")
+        fun installBoth() {
+            assertTrue(installer.install(request(first, consent = consentOf(first))) is InstallOutcome.Installed)
+            assertTrue(installer.install(request(second, consent = consentOf(second))) is InstallOutcome.Installed)
+        }
+        val id = SyntheticPackages.PACKAGE_ID
+        installBoth()
+        installer.rollback(id)
+        assertEquals(setOf(CapabilityKind.TIMETABLE_READ), grants.capabilities(id))
+        installBoth()
+        installer.revoke(id)
+        installer.rollback(id)
+        assertTrue(grants.isRevoked(id))
+        assertTrue(grants.capabilities(id).isEmpty() && grants.permissions(id).isEmpty)
     }
 
     @Test

@@ -50,6 +50,7 @@ internal class AccountDatabaseFactory(private val context: Context) {
     @Synchronized
     fun open(profile: AccountProfileEntity): CampusRepository {
         requireIsolatedStoragePartition(profile)
+        InstalledSchoolDirectory.prepare(context)
         return repositories.getOrPut(profile.id) {
             val database = Room.databaseBuilder(context, HautDatabase::class.java, profile.databaseName)
                 .addMigrations(
