@@ -71,6 +71,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: 检查发行工作流与同包放行回归用例
+        run: node --test tools/android-release/*.test.mjs
       - name: 供独立审批人核对冻结提交、签收记录及同包摘要
         env:
           GH_TOKEN: ${{ github.token }}

@@ -34,15 +34,15 @@ export async function downloadAsset(asset, anonymous = false) {
   return bytes;
 }
 
-export async function checkGate(meta, environment) {
-  const runId = positiveId(process.env.GITHUB_RUN_ID);
-  const reviews = await api('/actions/runs/' + runId + '/approvals');
-  requireApproval(reviews, environment, process.env.GITHUB_ACTOR);
-  const branch = await api('/git/ref/heads/main');
+export async function checkGate(meta, environment, request = api, env = process.env) {
+  const runId = positiveId(env.GITHUB_RUN_ID);
+  const reviews = await request('/actions/runs/' + runId + '/approvals');
+  requireApproval(reviews, environment, env.GITHUB_ACTOR);
+  const branch = await request('/git/ref/heads/main');
   requireThat(branch.object.sha === meta.android, '主线已变化，须重新冻结和验收');
-  const existing = await api('/git/ref/tags/' + meta.tag, { allowMissing: true });
+  const existing = await request('/git/ref/tags/' + meta.tag, { allowMissing: true });
   requireThat(existing === null, '目标标签已存在，禁止复用或移动');
-  const runs = await api('/actions/workflows/android-ci.yml/runs?event=push&branch=main&head_sha=' + meta.android);
+  const runs = await request('/actions/workflows/android-ci.yml/runs?event=push&branch=main&head_sha=' + meta.android);
   const latest = runs.workflow_runs[0];
   requireThat(latest?.head_sha === meta.android && latest.status === 'completed' && latest.conclusion === 'success',
     '冻结提交缺少成功的主线持续集成记录');

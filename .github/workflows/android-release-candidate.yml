@@ -41,6 +41,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: 检查发行工作流与同包放行回归用例
+        run: node --test tools/android-release/*.test.mjs
       - name: 配置 JDK 21
         uses: actions/setup-java@v5
         with:
