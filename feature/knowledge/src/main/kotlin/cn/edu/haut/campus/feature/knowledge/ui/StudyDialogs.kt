@@ -21,11 +21,13 @@ import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
 import cn.edu.haut.campus.core.designsystem.components.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.components.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.knowledge.CourseAssociation
 import cn.edu.haut.campus.feature.knowledge.StudyCourse
 import cn.edu.haut.campus.feature.knowledge.StudyExam
 import cn.edu.haut.campus.feature.knowledge.state.CourseMaterialCardUi
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.util.UUID
 
 internal enum class StudyAction(val label: String) {
     FILE("导入资料"), NOTE("写笔记"), ASSIGNMENT("记作业"), REVIEW("新建复习"),
@@ -170,6 +172,41 @@ internal fun StudyDialog(
                 StudyAction.PLAN -> "确认安排"
                 else -> "保存"
             }, enabled = form.valid, onClick = { onConfirm(form) })
+        },
+        dismissButton = { CampusTextButton(label = "取消", onClick = onDismiss) }
+    )
+}
+
+@Composable
+internal fun LocalCourseDialog(onDismiss: () -> Unit, onCreate: (StudyCourse) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var term by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    XPeachAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("新建本地课程") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                Text("可直接写笔记或迁入资料包。首次保存资料或任务后，课程会出现在本机列表里。")
+                StudyField("课程名", name) { name = it }
+                StudyField("学期（可选）", term) { term = it }
+                StudyField("课程代码（可选）", code) { code = it }
+            }
+        },
+        confirmButton = {
+            CampusPrimaryButton(
+                label = "进入课程空间",
+                enabled = name.isNotBlank() && (name + term + code).none(Char::isISOControl),
+                onClick = {
+                    val course = CourseAssociation(
+                        "local-course-" + UUID.randomUUID(), name.trim(), code.trim().ifBlank { null },
+                        term.trim().ifBlank { null }, teachingWeek = 1
+                    )
+                    val label = listOfNotNull(course.termId ?: "本地课程", course.courseCode,
+                        "课程标识 " + course.courseId.takeLast(8)).joinToString(" · ")
+                    onCreate(StudyCourse(course, label, emptyList(), false))
+                }
+            )
         },
         dismissButton = { CampusTextButton(label = "取消", onClick = onDismiss) }
     )

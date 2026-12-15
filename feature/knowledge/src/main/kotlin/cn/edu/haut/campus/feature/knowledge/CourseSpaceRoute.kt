@@ -43,6 +43,7 @@ import cn.edu.haut.campus.core.knowledge.KnowledgeRepository
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.feature.knowledge.state.CourseSpaceUiEffect
 import cn.edu.haut.campus.feature.knowledge.ui.CourseSpaceScreen as CourseSpaceUiScreen
+import cn.edu.haut.campus.feature.knowledge.ui.LocalCourseDialog
 import cn.edu.haut.campus.feature.knowledge.ui.StudyAction
 import cn.edu.haut.campus.feature.knowledge.ui.StudyControls
 import cn.edu.haut.campus.feature.knowledge.ui.StudyDialog
@@ -97,6 +98,7 @@ fun CourseSpaceRoute(
     var list by remember { mutableStateOf<List<StudyCourse>?>(null) }
     var selected by remember { mutableStateOf<StudyCourse?>(null) }
     var attempt by remember { mutableStateOf(0) }
+    var creating by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(attempt, valid) {
         if (!valid) return@LaunchedEffect
@@ -115,7 +117,11 @@ fun CourseSpaceRoute(
         }
     }
     val back: () -> Unit = {
-        if (selected != null && (courseId == null || list.orEmpty().size > 1)) selected = null else onBack()
+        if (selected != null && (courseId == null || list.orEmpty().size > 1)) {
+            selected = null
+            list = null
+            attempt++
+        } else onBack()
     }
     BackHandler(onBack = back)
     val course = selected
@@ -128,12 +134,19 @@ fun CourseSpaceRoute(
         ) {
             CampusTextButton(label = "返回", onClick = onBack)
             Text("课程空间", style = MaterialTheme.typography.headlineSmall)
+            if (valid && courseId == null && list != null) {
+                CampusTextButton(label = "新建本地课程", onClick = { creating = true })
+                if (creating) LocalCourseDialog(onDismiss = { creating = false }) {
+                    creating = false
+                    selected = it
+                }
+            }
             when {
                 !valid -> Text("当前档案已切换，请返回重新打开课程。")
                 failed -> CampusTextButton(label = "课程读取失败，点此重试", onClick = { attempt++ })
                 list == null -> Text("正在读取本机课程…")
                 list.orEmpty().isEmpty() -> Text(if (courseId == null) {
-                    "请先导入课表，或返回并导入课程资料。无需开启问答。"
+                    "导入课表后可选择教学班。也可以直接新建本地课程，无需开启问答。"
                 } else "本档案中找不到对应学期的课程，请返回核对。")
                 else -> list.orEmpty().forEach { item ->
                     XPeachCard(onClick = { selected = item }) {

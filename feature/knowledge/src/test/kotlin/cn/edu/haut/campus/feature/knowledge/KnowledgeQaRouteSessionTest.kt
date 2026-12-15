@@ -38,6 +38,8 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.textextract.ImageExtractionRequest
 import cn.edu.haut.campus.core.textextract.PdfExtractionRequest
 import cn.edu.haut.campus.core.textextract.TextExtractPort
+import cn.edu.haut.campus.feature.knowledge.ui.StudyAction
+import cn.edu.haut.campus.feature.knowledge.ui.StudyForm
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -69,6 +71,42 @@ class KnowledgeQaRouteSessionTest {
 
     private val endpoint = AiEndpoint(HttpsUrl("https://provider.example/v1"), "fixture-chat", supportsVision = false)
     private val settings = flowOf(AiSettings(endpoint, AiKeyStatus.CONFIGURED, enabled = true, configurationGeneration = 1))
+
+    @Test
+    fun localCoursePersistsAfterFirstNoteAndIsNotMergedWithAnotherClass() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val coordinator = AccountSessionCoordinator.getInstance(context)
+        val active = coordinator.initialize()
+        val scope = active.repository.currentAccountScope
+        val first = CourseAssociation("local-fixture-a", "合成同名课程", "A", "fixture-term", 1)
+        val other = first.copy(courseId = "local-fixture-b", courseCode = "B")
+        val permit = CourseMaterialImportPermit(AccountKnowledgeQaSession(coordinator, scope, active),
+            requireNotNull(currentCoroutineContext()[Job]))
+        val registration = permit.register()
+        try {
+            CourseStudyRuntime(context, active).use { runtime ->
+                runtime.open().use { store ->
+                    for (item in listOf(first, other)) {
+                        val commands = CourseStudyOperations(runtime, store,
+                            StudyCourse(item, item.courseName, emptyList(), true), context.contentResolver)
+                        commands.submit(StudyForm(StudyAction.NOTE, "7", title = "课堂笔记", text = "矩阵是按行列排列的数表。"), permit)
+                    }
+                }
+            }
+            CourseStudyRuntime(context, active).use { reopened ->
+                val matches = reopened.catalog().filter { it.association.courseName == first.courseName }
+                assertEquals(setOf(first.courseId, other.courseId), matches.map { it.association.courseId }.toSet())
+                assertTrue(matches.all { it.ambiguous })
+                reopened.open().use { store ->
+                    val hit = store.searchWithinCourse(scope, "矩阵", first.courseId, first.termId, 7).single()
+                    assertEquals(first.courseId, hit.course.courseId)
+                    assertEquals(1, hit.lineIndex)
+                }
+            }
+        } finally {
+            registration.dispose()
+        }
+    }
 
     @Test
     fun disabledAiStillOpensLocalSpaceAndOriginalFromTheRealRoute() {
