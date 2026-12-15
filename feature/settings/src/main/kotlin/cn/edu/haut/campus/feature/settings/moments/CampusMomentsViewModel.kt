@@ -71,7 +71,7 @@ class CampusMomentsViewModel(
     override suspend fun reportMomentsPost(postId: String, reason: String): Result<Boolean> = repository.momentsRepository.reportMomentsPost(postId, reason)
     override suspend fun toggleMomentsPostLike(postId: String) = repository.momentsRepository.toggleMomentsPostLike(postId)
     override suspend fun toggleMomentsPostFavorite(postId: String) = repository.momentsRepository.toggleMomentsPostFavorite(postId)
-    override suspend fun toggleMomentsPostResolved(postId: String): Result<Boolean> = repository.momentsRepository.toggleMomentsPostResolved(postId)
+    override suspend fun toggleMomentsPostResolved(postId: String, expectedResolved: Boolean): Result<Boolean> = repository.momentsRepository.toggleMomentsPostResolved(postId, expectedResolved)
     override suspend fun deleteMomentsPost(postId: String): Result<Boolean> = repository.momentsRepository.deleteMomentsPost(postId)
     override suspend fun publishMomentsBookListing(
         title: String,

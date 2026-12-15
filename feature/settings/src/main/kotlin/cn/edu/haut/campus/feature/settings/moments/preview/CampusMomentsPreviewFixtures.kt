@@ -254,7 +254,7 @@ object CampusMomentsPreviewFixtures {
         override suspend fun fetchMomentsContactRequestsResult(
             postId: String
         ): CampusCloudOidcHelper.MomentsContactRequestsListResult =
-            CampusCloudOidcHelper.MomentsContactRequestsListResult(requests = sampleContactRequests)
+            CampusCloudOidcHelper.MomentsContactRequestsListResult(requests = sampleContactRequests.filter { it.postId == postId }, loaded = true)
 
         override suspend fun claimLegacyMomentsPostOwnership(
             postId: String,
@@ -276,7 +276,7 @@ object CampusMomentsPreviewFixtures {
 
         override suspend fun toggleMomentsPostLike(postId: String) = Unit
         override suspend fun toggleMomentsPostFavorite(postId: String) = Unit
-        override suspend fun toggleMomentsPostResolved(postId: String): Result<Boolean> = Result.success(true)
+        override suspend fun toggleMomentsPostResolved(postId: String, expectedResolved: Boolean): Result<Boolean> = Result.success(true)
         override suspend fun deleteMomentsPost(postId: String): Result<Boolean> = Result.success(true)
 
         override suspend fun publishMomentsBookListing(

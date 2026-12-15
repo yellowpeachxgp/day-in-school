@@ -29,22 +29,23 @@ fun CampusMomentsRoute(
     val sessionStates = remember(context) { AccountSessionCoordinator.getInstance(context).states }
     val sessionKey = "campus-moments-" + settingsSessionKey(repository.profileId, repository.sessionGeneration)
     val viewModelStoreOwner = rememberSettingsSessionViewModelStoreOwner(sessionKey)
-    val viewModel: CampusMomentsViewModel = viewModel(
+    val momentsViewModel: CampusMomentsViewModel = viewModel(
         viewModelStoreOwner = viewModelStoreOwner,
         key = sessionKey,
         factory = CampusMomentsViewModel.factory(repository, sessionStates)
     )
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val state by momentsViewModel.uiState.collectAsStateWithLifecycle()
     key(sessionKey) {
         var loginVisible by remember { mutableStateOf(false) }
         CampusMomentsScreenContent(
             state = state,
-            actions = viewModel,
+            actions = momentsViewModel,
             initialTab = initialTab,
             onLogin = { loginVisible = true },
             onBack = onBack
         )
-        if (loginVisible) {
+        val generation = repository.sessionGeneration
+        if (loginVisible && generation != null) {
             val cloud: XPeachCloudViewModel = viewModel(
                 viewModelStoreOwner = viewModelStoreOwner,
                 key = "$sessionKey-login",
@@ -52,7 +53,7 @@ fun CampusMomentsRoute(
             )
             XpeachNativeOidcLoginDialog(
                 actions = cloud,
-                profileGeneration = repository.sessionGeneration,
+                profileGeneration = generation,
                 login = nativeCloudLogin,
                 onDismiss = { loginVisible = false }
             )

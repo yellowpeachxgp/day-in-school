@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.settings.moments.state
 
+import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper.MomentsContactRequestDto
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper.MomentsContactRequestsListResult
 import cn.edu.haut.campus.core.model.MomentsPostItem
 import cn.edu.haut.campus.core.model.MomentsPostType
@@ -52,5 +53,38 @@ class MomentsPostAccessTest {
         }
         assertFalse(denied.canWrite)
         assertTrue(guest.canWrite)
+    }
+
+    @Test
+    fun onlyApprovedApplicantCanSeeCurrentContactAndBlockingRevokesIt() {
+        val applicant = post.copy(isOwner = false, canManage = false, viewerRole = "AUTHENTICATED", hasMyContactRequest = true)
+        val pending = MomentsContactRequestDto(
+            id = "request", postId = post.id, senderUserId = "", senderName = "申请人", message = "核对特征",
+            contactInfo = "", status = "PENDING", replyMessage = null, initiatorContact = "只对获批人可见", createdAt = ""
+        )
+        fun access(status: String) = momentsPostAccess(
+            applicant, true, MomentsContactRequestsListResult(requests = listOf(pending.copy(status = status)), loaded = true)
+        )
+        assertTrue(MomentsPostFilter.SENT.accepts(applicant))
+        assertFalse(access("PENDING").post.canViewerReadRealContact)
+        assertFalse(access("REJECTED").post.canViewerReadRealContact)
+        assertTrue(access("APPROVED").post.canViewerReadRealContact)
+        assertFalse(access("APPROVED").managePost)
+        assertFalse(access("BLOCKED").post.canViewerReadRealContact)
+        assertFalse(access("BLOCKED").canWrite)
+    }
+
+    @Test
+    fun legacyClaimRequiresServerEligibilityAndVerifiedLegacyPost() {
+        val legacy = post.copy(
+            isOwner = false, canManage = false, viewerRole = "AUTHENTICATED", isLegacyUnowned = true, canClaimLegacy = true
+        )
+        val scope = MomentsContactRequestsListResult(isLegacyUnowned = true, loaded = true)
+        assertTrue(MomentsPostFilter.LEGACY.accepts(legacy))
+        assertFalse(MomentsPostFilter.OWN.accepts(legacy))
+        assertTrue(momentsPostAccess(legacy, true, scope).post.canClaimLegacy)
+        assertFalse(momentsPostAccess(legacy.copy(canClaimLegacy = false), true, scope).post.canClaimLegacy)
+        assertFalse(momentsPostAccess(legacy, true, scope.copy(isLegacyUnowned = false)).post.canClaimLegacy)
+        assertFalse(momentsPostAccess(legacy, true, scope.copy(canManage = true)).post.canClaimLegacy)
     }
 }

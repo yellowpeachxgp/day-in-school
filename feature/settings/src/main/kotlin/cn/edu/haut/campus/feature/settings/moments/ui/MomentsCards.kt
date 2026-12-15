@@ -260,7 +260,7 @@ internal fun MomentsPostCard(
                 Text(actionLabel, style = MaterialTheme.typography.labelSmall)
             }
 
-            if (post.canViewerReadRealContact) {
+            if (post.contactVisibility == "PUBLIC" && post.canViewerReadRealContact) {
                 OutlinedButton(
                     onClick = onCopyContact,
                     shape = RoundedCornerShape(RadiusTokens.Sm),

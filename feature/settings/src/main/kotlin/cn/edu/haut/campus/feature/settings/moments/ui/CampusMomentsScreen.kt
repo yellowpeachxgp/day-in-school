@@ -30,6 +30,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,7 +64,6 @@ import cn.edu.haut.campus.core.designsystem.components.CampusTonalButton
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.CampusMajorTrack
-import cn.edu.haut.campus.core.model.MASKED_ON_REQUEST_MOMENTS_CONTACT
 import cn.edu.haut.campus.core.model.MomentsItemCategory
 import cn.edu.haut.campus.core.model.MomentsPostType
 import cn.edu.haut.campus.core.model.PresetCampusMomentsCatalog
@@ -996,180 +996,17 @@ internal fun CampusMomentsScreenContent(
     }
 
     if (activeDetailPost != null) {
-        val matchedClues = remember(activeDetailPost, snapshot.posts) {
-            PresetCampusMomentsCatalog.computeLocalMatches(activeDetailPost, snapshot.posts)
-        }
-        val activeViewerCloudUserId = cloudBinding?.cloudUserId.orEmpty()
-        var contactRequestsResult by remember(activeDetailPost.id, activeViewerCloudUserId) {
-            mutableStateOf(CampusCloudOidcHelper.MomentsContactRequestsListResult())
-        }
-        var contactRequestsTrigger by remember { mutableIntStateOf(0) }
-        LaunchedEffect(activeDetailPost.id, contactRequestsTrigger, activeViewerCloudUserId) {
-            contactRequestsResult = if (activeViewerCloudUserId.isNotBlank()) {
-                actions.fetchMomentsContactRequestsResult(activeDetailPost.id)
-            } else {
-                CampusCloudOidcHelper.MomentsContactRequestsListResult()
-            }
-        }
-        val canManageActivePost =
-            activeViewerCloudUserId.isNotBlank() && (
-                activeDetailPost.isOwner ||
-                    activeDetailPost.canManage ||
-                    contactRequestsResult.isOwner ||
-                    contactRequestsResult.canManage
+        key(activeDetailPost.id, viewerId) {
+            MomentsPostDetailHost(
+                post = activeDetailPost,
+                posts = snapshot.posts,
+                viewerId = viewerId,
+                actions = actions,
+                onLogin = onLogin,
+                onOpenPost = { activePostDetailId = it },
+                onFeedback = { feedbackMessage = it }
             )
-        val isBlockedInLatestRequests = contactRequestsResult.requests.any { it.status == "BLOCKED" } && !canManageActivePost
-        val effectiveDetailPost = if (isBlockedInLatestRequests && activeDetailPost.contactVisibility.equals("ON_REQUEST", ignoreCase = true)) {
-            activeDetailPost.copy(
-                contact = MASKED_ON_REQUEST_MOMENTS_CONTACT,
-                hasProtectedContact = true
-            )
-        } else {
-            activeDetailPost
         }
-        MomentsPostDetailDialog(
-            post = effectiveDetailPost,
-            matchedClues = matchedClues,
-            contactRequests = contactRequestsResult.requests,
-            isMine = canManageActivePost,
-            viewerCloudUserId = activeViewerCloudUserId,
-            onDismiss = { activePostDetailId = null },
-            onCopyContact = { contactText ->
-                if (contactText.isNotBlank() && contactText != MASKED_ON_REQUEST_MOMENTS_CONTACT) {
-                    copyTextToClipboard(context, "联系方式", contactText)
-                    feedbackMessage = "已复制"
-                } else {
-                    feedbackMessage = "该联系方式受保护，请先登录并发起联系申请"
-                }
-            },
-            onJumpToCluePost = { clueId ->
-                activePostDetailId = clueId
-            },
-            onSubmitContactRequest = { message, contactInfo, clientMessageId, onResult ->
-                val submitPostId = activeDetailPost.id
-                val submitViewerId = activeViewerCloudUserId
-                scope.launch {
-                    val liveViewerId = actions.currentCloudUserId()
-                    val result = if (submitViewerId.isNotBlank() && submitViewerId == liveViewerId) {
-                        actions.submitMomentsContactRequest(
-                            postId = submitPostId,
-                            message = message,
-                            contactInfo = contactInfo,
-                            clientMessageId = clientMessageId
-                        )
-                    } else {
-                        Result.failure(
-                            IllegalStateException("云端账号已切换或未登录，本次私密申请已保留草稿未发送")
-                        )
-                    }
-                    result.onSuccess {
-                        feedbackMessage = "已向发起人提交私密联系申请（仅发起人与您本人可见）"
-                        contactRequestsTrigger++
-                    }.onFailure { err ->
-                        feedbackMessage = err.message ?: "私密联系申请发送失败，请检查云端登录与网络连接"
-                    }
-                    onResult(result.isSuccess)
-                }
-            },
-            onHandleContactRequestAction = { requestId, action, replyMessage, clientMessageId, onResult ->
-                val submitPostId = activeDetailPost.id
-                val submitViewerId = activeViewerCloudUserId
-                scope.launch {
-                    val liveViewerId = actions.currentCloudUserId()
-                    val result = if (submitViewerId.isNotBlank() && submitViewerId == liveViewerId) {
-                        actions.handleMomentsContactRequestAction(
-                            postId = submitPostId,
-                            requestId = requestId,
-                            action = action,
-                            replyMessage = replyMessage,
-                            clientMessageId = clientMessageId
-                        )
-                    } else {
-                        Result.failure(
-                            IllegalStateException("云端账号已切换或未登录，本次操作未提交")
-                        )
-                    }
-                    result.onSuccess {
-                        feedbackMessage = when (action) {
-                            "APPROVE" -> "已同意申请并向对方公开您的联系方式"
-                            "REPLY" -> "私信回复已发送"
-                            "REJECT" -> "已拒绝该联系申请"
-                            "BLOCK" -> "已拉黑该申请人并撤销其全部权限"
-                            else -> "已处理联系申请"
-                        }
-                        contactRequestsTrigger++
-                    }.onFailure { err ->
-                        feedbackMessage = err.message ?: "操作失败，请检查网络连接"
-                    }
-                    onResult(result.isSuccess)
-                }
-            },
-            onClaimLegacyOwnership = { claimToken ->
-                scope.launch {
-                    actions.claimLegacyMomentsPostOwnership(
-                        postId = activeDetailPost.id,
-                        claimToken = claimToken
-                    ).onSuccess {
-                        feedbackMessage = "已通过高熵所有权凭证核验并绑定当前云端账号管理权"
-                        contactRequestsTrigger++
-                    }.onFailure { err ->
-                        feedbackMessage = err.message ?: "旧帖所有权凭证核验未通过"
-                    }
-                }
-            },
-            onSubmitComment = { content, contactHint, clientMessageId, onResult ->
-                scope.launch {
-                    val result = actions.addMomentsComment(
-                        postId = activeDetailPost.id,
-                        content = content,
-                        contactHint = contactHint,
-                        clientMessageId = clientMessageId
-                    )
-                    result.onSuccess {
-                        feedbackMessage = "已发表公开线索留言"
-                    }.onFailure { err ->
-                        feedbackMessage = err.message ?: "公开留言未能提交至云端，请检查网络连接后重试"
-                    }
-                    onResult(result.isSuccess)
-                }
-            },
-            onReportPost = {
-                scope.launch {
-                    actions.reportMomentsPost(activeDetailPost.id)
-                        .onSuccess {
-                            feedbackMessage = "举报已提交至云端，管理员将核查该失物招领信息"
-                            activePostDetailId = null
-                        }
-                        .onFailure { err ->
-                            feedbackMessage = err.message ?: "举报提交失败，请检查网络连接后重试"
-                        }
-                }
-            },
-            onToggleResolved = {
-                scope.launch {
-                    actions.toggleMomentsPostResolved(activeDetailPost.id)
-                        .onSuccess {
-                            feedbackMessage = "已更新帖子状态"
-                        }
-                        .onFailure { err ->
-                            feedbackMessage = err.message ?: "状态更新失败，请确认已登录发起人云端账号"
-                        }
-                }
-            },
-            onDelete = {
-                scope.launch {
-                    val delId = activeDetailPost.id
-                    actions.deleteMomentsPost(delId)
-                        .onSuccess {
-                            activePostDetailId = null
-                            feedbackMessage = "已删除该帖子"
-                        }
-                        .onFailure { err ->
-                            feedbackMessage = err.message ?: "删除失败，请确认已登录发起人云端账号"
-                        }
-                }
-            }
-        )
     }
 
     if (showPublishPostDialog) {
