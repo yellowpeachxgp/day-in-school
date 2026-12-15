@@ -731,7 +731,7 @@ class AiServiceAccessibilitySemanticsTest {
             XPeachFeedbackTone.SUCCESS,
             resolveStatusBannerTone("已在本机安全保存 AI 配置；默认开关仍需手动开启。")
         )
-        assertEquals(XPeachFeedbackTone.INFO, resolveStatusBannerTone("BYOK AI 已关闭。"))
+        assertEquals(XPeachFeedbackTone.INFO, resolveStatusBannerTone("AI 服务已关闭。"))
     }
 
     private fun assertSemanticsTreeContainsNoSecret(vararg fragments: String) {

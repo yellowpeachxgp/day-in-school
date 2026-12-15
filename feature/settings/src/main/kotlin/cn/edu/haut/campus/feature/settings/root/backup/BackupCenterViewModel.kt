@@ -519,10 +519,10 @@ class BackupCenterViewModel(
         if (isSyncUnsupportedError(error)) return "当前云端暂未启用端到端同步"
         val api = error as? E2eeSyncApiException
         return when {
-            api?.errorCode == "SYNC_CONSENT_REQUIRED" -> "需要重新确认 E2EE_CLOUD_SYNC 同意"
+            api?.errorCode == "SYNC_CONSENT_REQUIRED" -> "请重新阅读并确认端到端加密同步协议（E2EE_CLOUD_SYNC）。"
             api?.errorCode == "SYNC_DEVICE_REVOKED" -> "本机同步设备已被撤销，请检查设备列表"
             api != null -> "云端同步失败（" + api.errorCode + "）"
-            error is IOException -> "当前网络不可用，同步将稍后重试"
+            error is IOException -> "暂时无法连接同步服务，请检查网络后重试。"
             else -> "同步失败，请重试"
         }
     }
