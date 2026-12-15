@@ -93,6 +93,15 @@ class ParcelEntryBusinessTest {
     }
 
     @Test
+    fun newWaybillWithoutStationDoesNotClaimACampus() {
+        open()
+        click("添加快递")
+        compose.onNodeWithTag("parcel-number").performTextReplacement("SF123456")
+        compose.onNodeWithText("保存快递").performClick()
+        compose.runOnIdle { assertEquals(ParcelHubEngine.UNKNOWN_STATION, saved.single().station) }
+    }
+
+    @Test
     fun clearingUnusableNoticeAllowsIndependentManualEntry() {
         open()
         click("添加快递")

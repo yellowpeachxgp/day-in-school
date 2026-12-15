@@ -198,7 +198,7 @@ internal fun ParcelItemCard(
     val cleanCarrierName = item.carrierName.cleanNullLiteral("校园快递")
     val cleanEstimatedText = item.parcelRecordSummary()
     val hasArrivalCue = cleanPickupCode != null || cleanStationName != null ||
-        cleanEstimatedText.contains(Regex("驿站|快递柜|取件|代收|自提"))
+        cleanEstimatedText?.contains(Regex("驿站|快递柜|取件|代收|自提")) == true
     val statusEnum = if (
         item.status == ParcelLifecycleStatus.READY_FOR_PICKUP.wireName && !hasArrivalCue
     ) {
@@ -218,7 +218,7 @@ internal fun ParcelItemCard(
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
             ) {
                 XPeachStatusDotText(
-                    text = if (statusEnum == ParcelLifecycleStatus.IN_TRANSIT && cleanEstimatedText == "尚未核实物流进度") "进度待核对" else statusEnum.label,
+                    text = if (statusEnum == ParcelLifecycleStatus.IN_TRANSIT && cleanEstimatedText == null) "进度待核对" else statusEnum.label,
                     dotColor = when (statusEnum) {
                         ParcelLifecycleStatus.READY_FOR_PICKUP -> MaterialTheme.colorScheme.tertiary
                         ParcelLifecycleStatus.PICKED_UP -> MaterialTheme.colorScheme.outline
@@ -295,7 +295,7 @@ internal fun ParcelItemCard(
 
         Spacer(modifier = Modifier.height(SpacingTokens.Sm))
         Text(
-            text = stringResource(R.string.settings_sec_parcel_latest_status, cleanEstimatedText),
+            text = stringResource(R.string.settings_sec_parcel_latest_status, cleanEstimatedText ?: "尚未核实物流进度"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

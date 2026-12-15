@@ -17,9 +17,9 @@ internal fun JSONObject.putParcelSnapshotChanges(localParcels: List<CloudSyncedP
                 .put("carrier_name", p.carrierName.cleanNullLiteral("校园快递"))
                 .put("status", p.status.cleanNullLiteral("IN_TRANSIT"))
                 .put("pickup_code", p.pickupCode.cleanNullLiteral(""))
-                .put("station_name", p.stationName.cleanNullLiteral(""))
+                .put("station_name", p.stationName?.takeUnless { it == ParcelHubEngine.UNKNOWN_STATION }.cleanNullLiteral(""))
                 .put("item_title", p.itemTitle.cleanNullLiteral(""))
-                .put("raw_notification_text", p.rawNotificationText.cleanNullLiteral(""))
+                .put("raw_notification_text", p.rawNotificationText?.takeUnless { it == ParcelHubEngine.LEGACY_ESTIMATE }.cleanNullLiteral(""))
         )
         if (p.status == "PICKED_UP") {
             parcelStatusUpdates.put(
