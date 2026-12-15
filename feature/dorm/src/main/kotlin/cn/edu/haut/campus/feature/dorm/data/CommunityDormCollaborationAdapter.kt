@@ -285,6 +285,9 @@ class CommunityDormCollaborationAdapter(
             idempotencyKey = idempotencyKey,
         ).unwrap("createLedgerEntry")
         val entry = parseDormLedgerEntry(result.value.data.requireObj("ledger entry"))
+        if (entry.groupId != groupId || entry.amountFen != input.amountFen || entry.paidByMemberId != input.paidByMemberId) {
+            throw DormCollaborationException(DormErrorKind.CONTRACT, "账本回执与提交不一致，请核对原记录")
+        }
         validateCloudLedgerEntryInvariants(entry)
         validateCloudSharesMatchCoreLedger(input.amountFen, input.splitRule, activeMemberIds, entry.shares)
         if (entry.shares != expectedShares) {
@@ -487,7 +490,9 @@ class CommunityDormCollaborationAdapter(
             request = CreateRepairTicketRequest(input.title, input.category, input.locationText, input.description),
             idempotencyKey = idempotencyKey,
         ).unwrap("createRepairTicket")
-        return parseDormRepairTicket(result.value.data.requireObj("repair"))
+        val row = result.value.data.requireObj("repair")
+        require(row.string("group_id") == groupId)
+        return parseDormRepairTicket(row)
     }
 
     override suspend fun transitionRepairStatus(
@@ -552,7 +557,8 @@ class CommunityDormCollaborationAdapter(
         val kind = when {
             unsupported -> DormErrorKind.UNSUPPORTED
             statusCode == 401 -> DormErrorKind.AUTHENTICATION_REQUIRED
-            statusCode == 403 -> DormErrorKind.PERMISSION_DENIED
+            statusCode == 403 && code !in setOf("REPAIR_PERMISSION_DENIED", "LEDGER_PERMISSION_DENIED", "DUTY_PERMISSION_DENIED") ->
+                DormErrorKind.PERMISSION_DENIED
             this.kind == CommunityErrorKind.NETWORK -> DormErrorKind.NETWORK
             this.kind == CommunityErrorKind.CONTRACT -> DormErrorKind.CONTRACT
             else -> DormErrorKind.SERVER

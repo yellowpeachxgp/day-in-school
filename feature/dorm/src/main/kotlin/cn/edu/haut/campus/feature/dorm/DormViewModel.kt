@@ -158,6 +158,11 @@ class DormViewModel(
         }
     }
 
+    internal fun onLoginRequired() {
+        refreshSequence++
+        applyError(DormCollaborationException(DormErrorKind.AUTHENTICATION_REQUIRED, "请重新登录校园云"))
+    }
+
     internal fun onCollaborationChanged(message: String) {
         if (!mutableState.value.actionInFlight) refresh(notice = message)
     }
@@ -435,7 +440,7 @@ class DormViewModel(
         val snapshot = mutableState.value.snapshot ?: return
         val task = snapshot.dutyTasks.firstOrNull { it.taskId == taskId } ?: return
         val target = snapshot.members.firstOrNull { it.isActive && it.memberId == targetMemberId } ?: return
-        require(target.memberId != task.assignedMemberId) { "代值目标不能是当前负责人" }
+        if (target.memberId == task.assignedMemberId) return
         runMutation("已发起换班/代值请求；对方接受前不会改派") {
             port.requestDutySwap(
                 rotaId = task.rotaId,
@@ -461,8 +466,8 @@ class DormViewModel(
             return
         }
         val retry = retryTokenForPayload("repair", groupId, draft.title, draft.category, draft.locationText, draft.description)
-        runMutation("已创建宿舍内部报修协调单", retry.payloadKey) {
-            port.createRepairTicket(
+        runMutation("已创建宿舍内部报修协调单", retry.payloadKey, repair = true) {
+            val ticket = port.createRepairTicket(
                 groupId = groupId,
                 input = DormRepairInput(
                     title = draft.title.trim(),
@@ -472,10 +477,14 @@ class DormViewModel(
                 ),
                 idempotencyKey = retry.idempotencyKey,
             )
+            check(ticket.title == draft.title.trim() && ticket.locationText == draft.locationText.trim())
+            mutableState.update { current ->
+                if (current.repairDraft == draft) current.copy(repairDraft = RepairDraft()) else current
+            }
         }
     }
 
-    private fun transitionRepair(repairId: String, toStatus: String) = runMutation("已更新报修协调状态（不代表学校/物业系统状态）") {
+    private fun transitionRepair(repairId: String, toStatus: String) = runMutation("已更新报修协调状态（不代表学校/物业系统状态）", repair = true) {
         port.transitionRepairStatus(
             repairId = repairId,
             toStatus = toStatus,
@@ -485,7 +494,7 @@ class DormViewModel(
         )
     }
 
-    private fun reviewRepair(repairId: String, rating: Int) = runMutation("已提交报修协调评价") {
+    private fun reviewRepair(repairId: String, rating: Int) = runMutation("已提交报修协调评价", repair = true) {
         require(rating in 1..5) { "报修评价必须在 1..5 分" }
         port.submitRepairReview(
             repairId = repairId,
@@ -524,7 +533,12 @@ class DormViewModel(
         )
     }
 
-    private fun runMutation(successNotice: String, retryKey: String? = null, block: suspend () -> Unit) {
+    private fun runMutation(
+        successNotice: String,
+        retryKey: String? = null,
+        repair: Boolean = false,
+        block: suspend () -> Unit,
+    ) {
         val state = mutableState.value
         if (state.actionInFlight || state.loading || state.snapshot?.staleness == Staleness.STALE ||
             DormPart.MEMBERS in state.snapshot?.failedParts.orEmpty()) return
@@ -538,7 +552,12 @@ class DormViewModel(
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 mutableState.update { it.copy(actionInFlight = false) }
-                applyError(error)
+                if (repair && error is Exception && (error as? DormCollaborationException)?.kind !in
+                    setOf(DormErrorKind.AUTHENTICATION_REQUIRED, DormErrorKind.PERMISSION_DENIED)) {
+                    mutableState.update {
+                        it.copy(notice = "报修操作结果待核对，请刷新报修记录。原草稿保留，重试同一内容不会更换请求编号。")
+                    }
+                } else applyError(error)
             }
         }
     }

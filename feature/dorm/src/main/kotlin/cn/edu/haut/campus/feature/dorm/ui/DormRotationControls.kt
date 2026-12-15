@@ -95,7 +95,7 @@ internal fun DormRotationControls(
                                 schedule.setEnabled(!current)
                                 scheduled = schedule.enabled()
                             }
-                        }, enabled = !busy,
+                        }, enabled = !busy && (current || enabled),
                     )
                 } else if (!busy) {
                     CampusTextButton("重新检查调度", { run { scheduled = schedule.enabled() } })

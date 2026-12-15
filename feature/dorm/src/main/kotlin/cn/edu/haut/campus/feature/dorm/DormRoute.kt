@@ -112,6 +112,8 @@ fun DormRoute(
                         onJoined = viewModel::onGroupJoined,
                         onLeft = viewModel::onGroupLeft,
                         onRosterChanged = viewModel::onGroupRosterChanged,
+                        onLoginRequired = viewModel::onLoginRequired,
+                        inviteZone = repository.timeZone,
                     )
                 }
             },

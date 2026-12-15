@@ -424,6 +424,57 @@ class DormViewModelTest {
         assertEquals(next.groupId, vm.requestedGroupId)
     }
 
+    @Test
+    fun 报修提交结果未知保留账本和草稿且重试沿用原键() = runTest {
+        val sample = DormPreviewFixtures.contentSnapshot
+        val keys = mutableListOf<String>()
+        val port = object : DormCollaborationPort by FakeDormCollaborationPort(sample) {
+            override suspend fun createRepairTicket(
+                groupId: String, input: DormRepairInput, idempotencyKey: String,
+            ): DormRepairTicket {
+                keys += idempotencyKey
+                if (keys.size == 1) throw DormCollaborationException(DormErrorKind.NETWORK, "合成断网")
+                return sample.repairs.single().copy(title = input.title, locationText = input.locationText)
+            }
+        }
+        val vm = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        val draft = cn.edu.haut.campus.feature.dorm.state.RepairDraft(title = "漏水", locationText = "洗手池", description = "接头漏水")
+        vm.dispatch(DormUiAction.UpdateRepairDraft(draft))
+        vm.dispatch(DormUiAction.SubmitRepairTicket)
+        advanceUntilIdle()
+        assertEquals(DormScreenStatus.CONTENT, vm.uiState.value.status)
+        assertEquals(sample.ledgerEntries, vm.uiState.value.snapshot?.ledgerEntries)
+        assertEquals(draft, vm.uiState.value.repairDraft)
+        vm.dispatch(DormUiAction.SubmitRepairTicket)
+        advanceUntilIdle()
+        assertEquals(2, keys.size)
+        assertEquals(keys.first(), keys.last())
+        assertEquals("", vm.uiState.value.repairDraft.title)
+    }
+
+    @Test
+    fun 离群后不静默删减指定人且过期结算不能确认() = runTest {
+        val sample = DormPreviewFixtures.contentSnapshot
+        val port = FakeDormCollaborationPort(sample.copy(
+            members = sample.members.dropLast(1),
+            balances = checkNotNull(sample.balances).copy(balanceRevision = 8),
+        ))
+        val vm = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        val draft = LedgerEntryDraft(
+            title = "公共用品", amountYuan = "10.00", splitType = DormSplitRuleType.SELECTED,
+            selectedParticipantIds = sample.members.map { it.memberId }.toSet(),
+        )
+        vm.dispatch(DormUiAction.UpdateLedgerDraft(draft))
+        vm.dispatch(DormUiAction.SubmitLedgerEntry)
+        advanceUntilIdle()
+        assertTrue(port.createLedgerInputs.isEmpty())
+        vm.dispatch(DormUiAction.ConfirmSettlement(sample.settlements.single().settlementId))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.notice.orEmpty().contains("账目已变化"))
+    }
+
     private class FakeDormCollaborationPort(
         var snapshot: DormSnapshot,
         var loadError: DormCollaborationException? = null,

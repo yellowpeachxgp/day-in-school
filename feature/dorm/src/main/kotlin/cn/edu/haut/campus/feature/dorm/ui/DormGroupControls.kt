@@ -60,9 +60,10 @@ internal fun DormGroupControls(
     onLeft: (String) -> Unit,
     onRosterChanged: (String, GroupMemberRoster?) -> Unit,
     inviteZone: ZoneId = ZoneId.systemDefault(),
+    onLoginRequired: () -> Unit = {},
 ) {
     key(port, groupId) {
-        GroupControlContent(port, groupId, enabled, onJoined, onLeft, onRosterChanged, inviteZone)
+        GroupControlContent(port, groupId, enabled, onJoined, onLeft, onRosterChanged, inviteZone, onLoginRequired)
     }
 }
 
@@ -76,6 +77,7 @@ private fun GroupControlContent(
     onLeft: (String) -> Unit,
     onRosterChanged: (String, GroupMemberRoster?) -> Unit,
     inviteZone: ZoneId,
+    onLoginRequired: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var panel by remember { mutableStateOf<GroupPanel?>(null) }
@@ -125,6 +127,7 @@ private fun GroupControlContent(
     fun showFailure(result: CommunityResult<*>) {
         if (result == CommunityResult.AuthenticationRequired) {
             close()
+            onLoginRequired()
         } else if (result is CommunityResult.Failure && result.error.statusCode in setOf(403, 404)) {
             roster = null
             receipt = null

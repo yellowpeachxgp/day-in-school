@@ -77,6 +77,30 @@ class DormGroupControlsTest {
     }
 
     @Test
+    fun 登录卡进入校园云() {
+        val actions = mutableListOf<cn.edu.haut.campus.feature.dorm.state.DormUiAction>()
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                DormScreen(DormPreviewFixtures.loginReturn, onAction = { actions += it })
+            }
+        }
+        compose.onNodeWithText("登录校园云").performScrollTo().performClick()
+        assertEquals(listOf(cn.edu.haut.campus.feature.dorm.state.DormUiAction.OpenLogin), actions)
+    }
+
+    @Test
+    fun 只重试报修并且不误报空记录() {
+        val actions = mutableListOf<cn.edu.haut.campus.feature.dorm.state.DormUiAction>()
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                DormScreen(DormPreviewFixtures.repairUnavailable, onAction = { actions += it })
+            }
+        }
+        compose.onNodeWithText("重新加载报修").performScrollTo().performClick()
+        assertEquals(listOf(cn.edu.haut.campus.feature.dorm.state.DormUiAction.RetryPart(DormPart.REPAIRS)), actions)
+    }
+
+    @Test
     fun expiredInviteGolden() {
         val port = SyntheticMembership("dorm", failFirstJoin = true)
         launch(port, selected = false)
