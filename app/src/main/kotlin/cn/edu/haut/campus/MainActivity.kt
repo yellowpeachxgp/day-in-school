@@ -698,6 +698,8 @@ fun HautCampusRootApp(
                             pageIndex = hit.pageIndex,
                             courseId = hit.courseId,
                             termId = hit.termId,
+                            revision = hit.materialRevision,
+                            searchPartIndex = hit.partIndex,
                             searchText = query,
                             onBack = back
                         )
