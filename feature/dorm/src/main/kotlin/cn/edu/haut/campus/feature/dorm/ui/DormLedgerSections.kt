@@ -52,10 +52,13 @@ import cn.edu.haut.campus.feature.dorm.state.LedgerEntryDraft
 @Composable
 internal fun LedgerTab(state: DormUiState, snapshot: DormSnapshot?, onAction: (DormUiAction) -> Unit) {
     val failed = snapshot?.failedParts.orEmpty()
+    if (snapshot != null && state.zone != null && DormPart.ENTRIES !in failed) {
+        androidx.compose.runtime.key(snapshot.selectedGroupId) { DormPeriodsPanel(snapshot, state, state.zone, onAction) }
+    }
     if (DormPart.ENTRIES !in failed) LedgerEntryEditor(state, snapshot, onAction)
     SettlementSection(state.copy(actionInFlight = state.actionInFlight || DormPart.SETTLEMENTS in failed ||
         DormPart.BALANCES in failed), snapshot, onAction)
-    if (DormPart.ENTRIES !in failed) LedgerHistorySection(snapshot, onAction)
+    if (DormPart.ENTRIES !in failed) LedgerHistorySection(snapshot, state, onAction)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -267,6 +270,10 @@ private fun SettlementSection(state: DormUiState, snapshot: DormSnapshot?, onAct
                             modifier = Modifier.fillMaxWidth(),
                             containerColor = XPeachTheme.elevatedWellColor,
                         ) {
+                            if (state.zone != null) {
+                                Text("应摊 " + formatFenAsYuan(balance.shareCostFen) + "　已付 " +
+                                    formatFenAsYuan(balance.postingCreditFen) + "　待结算净额")
+                            }
                             if (stackAmountRow) {
                                 Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
                                     Text(
@@ -418,7 +425,7 @@ private fun SettlementRow(
 }
 
 @Composable
-private fun LedgerHistorySection(snapshot: DormSnapshot?, onAction: (DormUiAction) -> Unit) {
+private fun LedgerHistorySection(snapshot: DormSnapshot?, state: DormUiState, onAction: (DormUiAction) -> Unit) {
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
             SectionTitle(
@@ -434,7 +441,7 @@ private fun LedgerHistorySection(snapshot: DormSnapshot?, onAction: (DormUiActio
                 )
             }
             entries.forEach { entry ->
-                LedgerEntryRow(entry, snapshot?.members.orEmpty(), onAction)
+                LedgerEntryRow(entry, snapshot?.members.orEmpty(), state.zone, state.actionInFlight, onAction)
             }
         }
     }
@@ -442,7 +449,7 @@ private fun LedgerHistorySection(snapshot: DormSnapshot?, onAction: (DormUiActio
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LedgerEntryRow(entry: DormLedgerEntry, members: List<DormMember>, onAction: (DormUiAction) -> Unit) {
+private fun LedgerEntryRow(entry: DormLedgerEntry, members: List<DormMember>, zone: java.time.ZoneId?, busy: Boolean, onAction: (DormUiAction) -> Unit) {
     val isCorrection = entry.kind == DormLedgerEntryKind.CORRECTION
     XPeachWell(
         modifier = Modifier.fillMaxWidth(),
@@ -470,7 +477,9 @@ private fun LedgerEntryRow(entry: DormLedgerEntry, members: List<DormMember>, on
                 )
             }
             Text(
-                text = formatFenAsYuan(entry.amountFen) + " · 垫付 " + memberLabel(members, entry.paidByMemberId) + " · " + entry.occurredAt.take(10),
+                text = formatFenAsYuan(entry.amountFen) + " · 垫付 " + memberLabel(members, entry.paidByMemberId) + " · " +
+                    (zone?.let { runCatching { java.time.Instant.parse(entry.occurredAt).atZone(it).toLocalDate().toString() }.getOrNull() }
+                        ?: entry.occurredAt.take(10)),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -493,6 +502,7 @@ private fun LedgerEntryRow(entry: DormLedgerEntry, members: List<DormMember>, on
             if (entry.kind != DormLedgerEntryKind.CORRECTION) {
                 CampusTextButton(
                     label = stringResource(R.string.cis_dorm_ledger_reverse_action),
+                    enabled = !busy,
                     onClick = { onAction(DormUiAction.ReverseLedgerEntry(entry.entryId)) },
                 )
             }

@@ -76,7 +76,7 @@ fun DormRoute(
         )
         val state by viewModel.uiState.collectAsStateWithLifecycle()
         DormScreen(
-            state = state.copy(loginAvailable = true),
+            state = state.copy(loginAvailable = true, zone = repository.timeZone),
             onAction = { action ->
                 when (action) {
                     DormUiAction.Back -> onBack()

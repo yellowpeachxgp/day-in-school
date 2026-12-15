@@ -402,6 +402,7 @@ private fun RepairRow(
                 style = MaterialTheme.typography.labelSmall,
             )
             Text(text = repair.description, style = MaterialTheme.typography.bodySmall)
+            Text("报修时间 " + repair.createdAt + "　最近更新 " + repair.updatedAt, style = MaterialTheme.typography.labelSmall)
             Text(
                 text = "报告人 " + memberLabel(members, repair.reporterMemberId) +
                     (repair.assignedMemberId?.let { " · 协调人 " + memberLabel(members, it) } ?: ""),

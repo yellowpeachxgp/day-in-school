@@ -259,10 +259,17 @@ class DormViewModel(
         val snapshot = state.snapshot ?: return
         val groupId = snapshot.selectedGroupId ?: return
         val preparedDraft = if (state.ledgerDraft.occurredAtIso == null) {
-            state.ledgerDraft.copy(occurredAtIso = Instant.now(clock).toString())
-        } else {
-            state.ledgerDraft
-        }
+            val date = state.ledgerDraft.dateText.trim()
+            val instant = if (date.isEmpty()) Instant.now(clock) else {
+                val day = runCatching { LocalDate.parse(date) }.getOrNull()
+                if (day == null || day > LocalDate.now(clock) || day.year < 1900) {
+                    mutableState.update { it.copy(notice = "请填写有效的发生日期，不能晚于今天。") }
+                    return
+                }
+                day.atStartOfDay(clock.zone).toInstant()
+            }
+            state.ledgerDraft.copy(occurredAtIso = instant.toString())
+        } else state.ledgerDraft
         if (preparedDraft != state.ledgerDraft) {
             mutableState.update { it.copy(ledgerDraft = preparedDraft) }
         }
@@ -335,7 +342,12 @@ class DormViewModel(
     }
 
     private fun confirmSettlement(settlementId: String) {
-        val settlement = mutableState.value.snapshot?.settlements?.firstOrNull { it.settlementId == settlementId } ?: return
+        val snapshot = mutableState.value.snapshot ?: return
+        val settlement = snapshot.settlements.firstOrNull { it.settlementId == settlementId } ?: return
+        if (snapshot.balances?.balanceRevision != settlement.basisBalanceRevision) {
+            mutableState.update { it.copy(notice = "账目已变化，请核对最新余额后重新发起结算。") }
+            return
+        }
         runMutation("已记录你的确认。双方确认只用于记账，不会付款。") {
             port.confirmSettlement(settlementId, settlement.basisBalanceRevision, stableKey("settlement-confirm", settlementId, settlement.basisBalanceRevision.toString()))
         }
@@ -489,30 +501,17 @@ class DormViewModel(
         val amountFen = parseYuanToFen(draft.amountYuan)
         val payer = draft.paidByMemberId ?: activeMembers.first().memberId
         require(activeMembers.any { it.memberId == payer }) { "请选择仍在群内的垫付人" }
-        val rule = when (draft.splitType) {
-            DormSplitRuleType.EQUAL -> DormSplitRule(DormSplitRuleType.EQUAL)
-            DormSplitRuleType.SELECTED -> {
-                val selected = draft.selectedParticipantIds.filter { id -> activeMembers.any { it.memberId == id } }
-                require(selected.isNotEmpty()) { "请至少选择一名分摊成员" }
-                DormSplitRule(DormSplitRuleType.SELECTED, participantMemberIds = selected.sorted())
-            }
-            DormSplitRuleType.RATIOS -> {
-                val weights = activeMembers.mapNotNull { member ->
-                    val raw = draft.ratioWeightTexts[member.memberId]?.trim().orEmpty()
-                    if (raw.isEmpty() || raw == "0") null else member.memberId to (raw.toLongOrNull() ?: throw IllegalArgumentException("比例权重必须是非负整数"))
-                }.toMap()
-                require(weights.values.any { it > 0L }) { "比例分摊至少需要一个正权重" }
-                DormSplitRule(DormSplitRuleType.RATIOS, ratioWeights = weights)
-            }
-            DormSplitRuleType.STAY_DAYS -> {
-                val days = activeMembers.mapNotNull { member ->
-                    val raw = draft.stayDayTexts[member.memberId]?.trim().orEmpty()
-                    if (raw.isEmpty() || raw == "0") null else member.memberId to (raw.toLongOrNull() ?: throw IllegalArgumentException("入住天数必须是非负整数"))
-                }.toMap()
-                require(days.values.any { it > 0L }) { "入住天数分摊至少需要一个正天数" }
-                DormSplitRule(DormSplitRuleType.STAY_DAYS, stayDays = days)
-            }
+        val activeIds = activeMembers.map { it.memberId }.toSet()
+        val selected = when (draft.splitType) {
+            DormSplitRuleType.SELECTED -> draft.selectedParticipantIds
+            DormSplitRuleType.RATIOS -> draft.ratioWeightTexts.filterValues { it.isNotBlank() && it != "0" }.keys
+            DormSplitRuleType.STAY_DAYS -> draft.stayDayTexts.filterValues { it.isNotBlank() && it != "0" }.keys
+            else -> emptySet()
         }
+        require(activeIds.containsAll(selected)) { "有分摊成员已离群，请重新核对参与人。" }
+        val rule = buildDormSplitRule(
+            draft.splitType, activeIds, draft.selectedParticipantIds, draft.ratioWeightTexts, draft.stayDayTexts,
+        )
         require(draft.title.isNotBlank()) { "请填写账本标题" }
         return DormLedgerEntryInput(
             title = draft.title.trim(),
