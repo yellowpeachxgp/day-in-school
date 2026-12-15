@@ -270,6 +270,16 @@ class DormThemeScaleAndSemanticsTest {
     }
 
     @Test
+    fun staleGroupExplainsWhichDetailsRequireRefresh() {
+        compose.setContent { DormStageNPreviewHarness(DormPreviewFixtures.stateFor(DormScreenStatus.STALE)) }
+
+        compose.onNodeWithText("正在显示本机保存的群组信息").assertIsDisplayed()
+        compose.onNodeWithText("群组信息可能已过期。请联网刷新后查看成员、账本、值日和报修明细。").assertIsDisplayed()
+        compose.onNodeWithText("我的角色 群主 · 上次保存的信息", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("元数据", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun loadingStateUsesDeterminateProgressIndicator() {
         compose.setContent {
             DormStageNPreviewHarness(state = DormPreviewFixtures.stateFor(DormScreenStatus.LOADING))

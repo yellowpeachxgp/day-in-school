@@ -107,7 +107,6 @@ class DormViewModel(
                         statusDetail = when (status) {
                             DormScreenStatus.EMPTY -> "当前账号还没有宿舍群组。创建后邀请室友加入即可开始协作。"
                             DormScreenStatus.PARTIAL -> snapshot.partialWarnings.joinToString("；")
-                            DormScreenStatus.STALE -> "群组元数据来自本地缓存且可能陈旧；账本、值日和报修不会在离线时伪装成新数据。"
                             else -> null
                         },
                         snapshot = snapshot,

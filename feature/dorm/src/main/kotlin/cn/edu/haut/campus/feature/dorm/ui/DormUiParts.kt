@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import cn.edu.haut.campus.core.community.GroupMemberRole
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.XPeachSectionHeader
@@ -189,7 +190,8 @@ internal fun GroupOverviewCard(state: DormUiState, snapshot: DormSnapshot?, onAc
         val subtitle = if (selected == null) {
             stringResource(R.string.cis_dorm_group_unselected)
         } else {
-            val baseMeta = stringResource(R.string.cis_dorm_group_meta, selected.memberCount, selected.myRole)
+            val role = GroupMemberRole.entries.firstOrNull { it.name == selected.myRole }?.label ?: "未知"
+            val baseMeta = stringResource(R.string.cis_dorm_group_meta, selected.memberCount, role)
             if (snapshot.staleness == Staleness.STALE) {
                 stringResource(R.string.cis_dorm_group_meta_stale, baseMeta)
             } else {
