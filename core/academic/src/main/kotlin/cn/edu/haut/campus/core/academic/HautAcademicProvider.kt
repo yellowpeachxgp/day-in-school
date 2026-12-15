@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.core.academic
 
 import android.webkit.CookieManager
+import cn.edu.haut.campus.core.domain.PeriodTimeEditor
 import cn.edu.haut.campus.core.domain.WeeksSetParser
 import cn.edu.haut.campus.core.model.AcademicTermResolver
 import cn.edu.haut.campus.core.model.AttemptType
@@ -495,6 +496,28 @@ data class UnscheduledAcademicCourse(
  * 独立编写的正方教务 JSON 与 CSV 解析器（基于河南工业大学真实教务接口报文核验）。
  */
 object HautZfsoftParser {
+    private val teachingWeekSegment = Regex(
+        """第? *([0-9]{1,2})(?: *- *([0-9]{1,2}))? *(?:周 *)?(?:[单双]周?|\([单双]周?\)|（[单双]周?）)?"""
+    )
+
+    /** 教务快照会替换已排课程。逐段验证再展开，任一段损坏都不能只保留能识别的几周。 */
+    private fun parseTeachingWeeks(raw: String): Set<Int> {
+        fun invalid(): Nothing = throw AcademicReadException(
+            "SOURCE_DATA_INVALID", "课表周次缺失或无效，已保留之前的数据"
+        )
+        val weeks = sortedSetOf<Int>()
+        for (part in raw.split(',', '，', ';', '；')) {
+            val segment = part.trim()
+            val match = teachingWeekSegment.matchEntire(segment) ?: invalid()
+            val first = match.groupValues[1].toInt()
+            val last = match.groupValues[2].toIntOrNull() ?: first
+            if (first !in 1..PeriodTimeEditor.MAX_WEEK_NO || last !in first..PeriodTimeEditor.MAX_WEEK_NO) invalid()
+            val selected = WeeksSetParser.parse(segment)
+            if (selected.isEmpty()) invalid()
+            weeks.addAll(selected)
+        }
+        return weeks
+    }
 
     /**
      * 解析正方教务 `kbList` 与 `sjkList` 格式的课表 JSON。
@@ -547,10 +570,7 @@ object HautZfsoftParser {
                 throw AcademicReadException("SOURCE_DATA_INVALID", "课表节次范围无效")
             }
 
-            // 周次如 "1-16周"、"1-3周(单),4-6周"、"第11周"
-            val zcd = item.optString("zcd")
-            val weeks = WeeksSetParser.parse(zcd)
-            if (weeks.isEmpty()) throw AcademicReadException("SOURCE_DATA_INVALID", "课表周次缺失或无效，无法安排提醒")
+            val weeks = parseTeachingWeeks(item.optString("zcd"))
 
             result.add(
                 ImportCourseCandidate(

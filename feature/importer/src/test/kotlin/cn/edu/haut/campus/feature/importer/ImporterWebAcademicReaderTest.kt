@@ -105,6 +105,7 @@ class ImporterWebAcademicReaderTest {
         for (bad in listOf(
             null, "{}", """{"success":false,"kbList":[],"sjkList":[]}""",
             """{"kbList":[{"kcmc":"缺节次"}],"sjkList":[]}""",
+            """{"kbList":[{"kcmc":"高数","xqj":"1","jcs":"1-2","zcd":"1-8周,9-X周"}],"sjkList":[]}""",
             """{"kbList":[],"sjkList":[],"totalResult":3}""",
             """{"kbList":[],"sjkList":[],"xnm":"2025","xqm":"12"}"""
         )) {
