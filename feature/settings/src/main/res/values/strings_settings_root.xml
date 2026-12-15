@@ -20,7 +20,7 @@
     <string name="settings_home_state_empty_desc">同步教务课表与成绩后，这里将展示本周课时、考试安排与校园服务快捷入口</string>
     <string name="settings_home_state_partial_title">部分校园服务数据暂未完整</string>
     <string name="settings_home_state_partial_desc">以下展示本机已缓存的学籍与服务入口，可随时重新同步补齐</string>
-    <string name="settings_home_state_stale_title">学籍与课表快照待更新</string>
+    <string name="settings_home_state_stale_title">学籍和课表信息可能已过期</string>
     <string name="settings_home_state_stale_desc">当前展示本机上次同步的缓存数据，建议刷新核对最新变更</string>
     <string name="settings_home_state_error_title">同步主页数据失败</string>
     <string name="settings_home_state_error_retryable_desc">网络连接暂时异常，本地已保存数据未受影响，可稍后重试</string>
@@ -73,7 +73,7 @@
     <string name="settings_home_term_progress_cd_fmt">本学期进度百分之 %1$d</string>
     <string name="settings_home_term_pill_fmt">%1$s (%2$d)</string>
     <string name="settings_home_official_gpa_note_default">教务系统平均绩点</string>
-    <string name="settings_home_gpa_source_official">教务官方成绩快照</string>
+    <string name="settings_home_gpa_source_official">上次保存的绩点记录</string>
     <string name="settings_home_gpa_source_derived">本机成绩记录加权推算</string>
 
     <!-- 快捷服务网格与校园服务分区 -->
@@ -122,15 +122,15 @@
 
     <string name="settings_home_service_ai_title">AI 服务</string>
     <string name="settings_home_service_ai_subtitle">用户自带 Key · 默认关闭 · 发送前预览</string>
-    <string name="settings_home_service_ai_action">配置 BYOK</string>
+    <string name="settings_home_service_ai_action">设置 AI 服务</string>
 
     <string name="settings_home_service_knowledge_qa_title">课程问答</string>
-    <string name="settings_home_service_knowledge_qa_subtitle">基于本机课程资料提问；BYOK 预览后单次发送，答案附页/行出处</string>
+    <string name="settings_home_service_knowledge_qa_subtitle">基于本机课程资料提问。每次预览并确认后才会发送，有可用出处时会标明页码或行号。</string>
     <string name="settings_home_service_knowledge_qa_action">进入问答</string>
 
     <string name="settings_home_service_search_title">全局搜索</string>
     <string name="settings_home_service_search_subtitle">本机课程、考试、资料与日程全文搜索，查看变更历史</string>
-    <string name="settings_home_service_search_action">搜索 Vault</string>
+    <string name="settings_home_service_search_action">搜索本机内容</string>
 
     <string name="settings_home_service_inbox_title">通知收件箱</string>
     <string name="settings_home_service_inbox_subtitle">分享截图或文本导入，确认后改课、建日程与待办</string>

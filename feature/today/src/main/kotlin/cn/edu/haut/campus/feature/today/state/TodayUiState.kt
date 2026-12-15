@@ -94,6 +94,8 @@ data class TodayUiState(
     val reminderOverrides: List<ReminderEventOverride> = emptyList(),
 
     // 异步操作结果状态（不是筛选/输入等纯界面瞬态）；ViewModel 仍随组合作用域销毁。
+    val stoppingSeatPlanId: String? = null,
+    val seatStopFeedback: String? = null,
     val isDynamicSyncing: Boolean = false,
     val dynamicSyncBanner: String? = null,
     val pendingLegacyRestoreTargets: List<OccurrenceOverride> = emptyList(),

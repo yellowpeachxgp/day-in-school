@@ -198,7 +198,7 @@ class TeamTimeViewModelTest {
 
         assertFalse("云端把过期/不足共享标成 UNKNOWN 后不得继续投影为已共享", state.share.shared)
         assertEquals("未共享或已过期", state.share.statusLabel)
-        assertTrue(state.share.detailLabel.contains("UNKNOWN"))
+        assertEquals("本次查询中，你的忙闲状态为“未知”，不计入空闲人数。", state.share.detailLabel)
     }
 
     @Test
@@ -215,7 +215,7 @@ class TeamTimeViewModelTest {
 
         assertFalse(state.share.shared)
         assertEquals("共享已过期", state.share.statusLabel)
-        assertTrue(state.share.detailLabel.contains("UNKNOWN"))
+        assertEquals("共享已过期。你的忙闲状态为“未知”，不计入空闲人数。", state.share.detailLabel)
     }
 
     @Test

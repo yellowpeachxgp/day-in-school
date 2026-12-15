@@ -40,7 +40,7 @@
     <string name="cis_ds_provenance_user_reported_a11y">数据来源：用户上报，来自同学提交，非校方实时状态</string>
     <string name="cis_ds_provenance_predicted_a11y">数据来源：趋势预测，根据历史规律推演，非实时实测</string>
     <string name="cis_ds_provenance_simulated_a11y">数据来源：模拟演练，仅用于演示或方案对比，非真实结果</string>
-    <string name="cis_ds_provenance_stale_a11y">数据状态：数据陈旧，当前展示为缓存快照，建议刷新核对</string>
+    <string name="cis_ds_provenance_stale_a11y">数据陈旧，请刷新或核对来源。</string>
     <string name="cis_ds_provenance_unverified_a11y">数据状态：未经核验，尚未完成独立核对，请勿作为校方依据</string>
     <string name="cis_ds_provenance_a11y_with_detail">%1$s，%2$s</string>
     <string name="cis_ds_provenance_a11y_clickable_suffix">%1$s，点按可查看依据</string>
@@ -59,7 +59,7 @@
     <string name="cis_ds_state_partial_desc">部分来源暂时未能返回完整结果，以下内容可供参考</string>
     <string name="cis_ds_state_partial_a11y_prefix">部分数据提示</string>
 
-    <string name="cis_ds_state_stale_title">当前展示为缓存快照</string>
+    <string name="cis_ds_state_stale_title">当前内容可能已过期</string>
     <string name="cis_ds_state_stale_desc">数据可能已过时，请刷新以获取最新状态</string>
     <string name="cis_ds_state_stale_a11y_prefix">数据陈旧提示</string>
     <string name="cis_ds_state_stale_updated_at">上次更新：%1$s</string>

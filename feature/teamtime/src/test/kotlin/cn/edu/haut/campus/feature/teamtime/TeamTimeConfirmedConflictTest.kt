@@ -112,7 +112,7 @@ class TeamTimeConfirmedConflictTest {
             selected.value = cloud.member
         }
         click("显式共享")
-        compose.onNodeWithText("已共享 30 分钟粒度忙闲").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("已按 30 分钟共享忙闲情况").performScrollTo().assertIsDisplayed()
 
         compose.runOnIdle { selected.value = cloud.organizer }
         compose.onNodeWithText("已确认 · 曾检测到冲突").performScrollTo().assertIsDisplayed()
@@ -130,7 +130,7 @@ class TeamTimeConfirmedConflictTest {
         compose.onNodeWithTag("teamtime-poll-detail").assertDoesNotExist()
         click("撤回共享")
         compose.onNodeWithText("未共享或已过期").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("已撤回本群忙闲共享", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("已撤回本群忙闲共享。查询共同空闲时间时，你的状态将显示为“未知”，不计入空闲人数。").performScrollTo().assertIsDisplayed()
         click("成员与邀请")
         click("退出群组")
         click("确认")
