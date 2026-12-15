@@ -46,12 +46,6 @@ import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.domain.ChineseLabel
-import cn.edu.haut.campus.core.domain.TeachingWeekCalculator
-import cn.edu.haut.campus.core.model.CalendarOverride
-import cn.edu.haut.campus.core.model.CourseScheduleRule
-import cn.edu.haut.campus.core.model.OccurrenceOverride
-import cn.edu.haut.campus.core.model.Term
-import cn.edu.haut.campus.core.model.TermDateStatus
 import cn.edu.haut.campus.feature.today.R
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -81,40 +75,18 @@ internal fun computeWeekStripStartIndex(
     return maxOf(mondayIndex, minStartForSelected).coerceIn(0, maxValidStart)
 }
 
-internal fun doesDateHaveClasses(
-    date: LocalDate,
-    term: Term?,
-    termRules: List<CourseScheduleRule>,
-    calendarOverrides: List<CalendarOverride>,
-    occurrenceOverrides: List<OccurrenceOverride>
-): Boolean {
-    if (term == null || termRules.isEmpty()) return false
-    val resolved = TeachingWeekCalculator.resolveDate(date, term, calendarOverrides)
-    if (resolved.status == TermDateStatus.HOLIDAY_NO_CLASS) return false
-    val weekNo = resolved.teachingWeek ?: return false
-    val canceledRulesOnDate = occurrenceOverrides
-        .filter { it.date == date && it.canceled }
-        .mapNotNull { it.courseRuleId }
-        .toSet()
-    return termRules.any { rule ->
-        rule.id !in canceledRulesOnDate &&
-            rule.weekday == resolved.weekdayUsed &&
-            (rule.weeks.isEmpty() || weekNo in rule.weeks)
-    }
-}
-
 @Composable
 internal fun WeekDaySelectorStrip(
     selectedDate: LocalDate,
     todayDate: LocalDate,
-    term: Term?,
-    termRules: List<CourseScheduleRule>,
-    calendarOverrides: List<CalendarOverride>,
-    occurrenceOverrides: List<OccurrenceOverride>,
+    classDates: Set<LocalDate>,
     onSelectDate: (LocalDate) -> Unit,
     onPreviousWeek: () -> Unit,
     onNextWeek: () -> Unit
 ) {
+    val anchorDate = if (kotlin.math.abs(ChronoUnit.DAYS.between(todayDate, selectedDate)) > STRIP_CENTER_INDEX - 7) {
+        selectedDate
+    } else todayDate
     val reducedMotion = XPeachTheme.reducedMotion
     val density = LocalDensity.current
     val fontScale = density.fontScale
@@ -168,17 +140,17 @@ internal fun WeekDaySelectorStrip(
                 } else {
                     7
                 }
-                val initialFirstIndex = remember(todayDate) {
+                val initialFirstIndex = remember(anchorDate) {
                     computeWeekStripStartIndex(
                         selectedDate = selectedDate,
-                        todayDate = todayDate,
+                        todayDate = anchorDate,
                         visibleCount = visibleCount
                     )
                 }
                 val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialFirstIndex)
 
-                LaunchedEffect(selectedDate, todayDate, visibleCount, itemWidthPx, reducedMotion) {
-                    val selectedIndex = (STRIP_CENTER_INDEX + ChronoUnit.DAYS.between(todayDate, selectedDate).toInt())
+                LaunchedEffect(selectedDate, anchorDate, visibleCount, itemWidthPx, reducedMotion) {
+                    val selectedIndex = (STRIP_CENTER_INDEX + ChronoUnit.DAYS.between(anchorDate, selectedDate).toInt())
                         .coerceIn(0, STRIP_TOTAL_DAYS - 1)
                     val layoutInfo = lazyListState.layoutInfo
                     val viewportStart = layoutInfo.viewportStartOffset
@@ -199,7 +171,7 @@ internal fun WeekDaySelectorStrip(
                     if (!isSelectedFullyVisible) {
                         val targetStart = computeWeekStripStartIndex(
                             selectedDate = selectedDate,
-                            todayDate = todayDate,
+                            todayDate = anchorDate,
                             visibleCount = visibleCount
                         )
                         if (reducedMotion) {
@@ -219,14 +191,12 @@ internal fun WeekDaySelectorStrip(
                         count = STRIP_TOTAL_DAYS,
                         key = { index -> index }
                     ) { index ->
-                        val date = remember(todayDate, index) {
-                            todayDate.plusDays((index - STRIP_CENTER_INDEX).toLong())
+                        val date = remember(anchorDate, index) {
+                            anchorDate.plusDays((index - STRIP_CENTER_INDEX).toLong())
                         }
                         val isSelected = date == selectedDate
                         val isToday = date == todayDate
-                        val hasClasses = remember(date, term, termRules, calendarOverrides, occurrenceOverrides) {
-                            doesDateHaveClasses(date, term, termRules, calendarOverrides, occurrenceOverrides)
-                        }
+                        val hasClasses = date in classDates
                         val classStateLabel = stringResource(
                             if (hasClasses) R.string.cis_today_day_a11y_has_class else R.string.cis_today_day_a11y_no_class
                         )

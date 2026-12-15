@@ -6,6 +6,12 @@ import cn.edu.haut.campus.core.timeline.TimelineKind
 import cn.edu.haut.campus.core.timeline.TimelineTimeSemantics
 import cn.edu.haut.campus.feature.timetable.preview.TimetablePreviewFixtures
 import cn.edu.haut.campus.feature.timetable.state.TimetableScreenStatus
+import cn.edu.haut.campus.feature.timetable.preview.TimetablePreviewFixtures.WeekSample
+import cn.edu.haut.campus.feature.timetable.ui.conflictsWith
+import cn.edu.haut.campus.feature.timetable.ui.gridGroups
+import cn.edu.haut.campus.feature.timetable.ui.periodLinePosition
+import cn.edu.haut.campus.core.timeline.EventStatus
+import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -38,5 +44,41 @@ class TimetablePreviewFixturesTest {
         val decoded = CourseOccurrenceTimelineMetadata.decode(uncertainEvent)
         assertFalse(decoded.hasResolvedTime)
         assertEquals(TimeEvidence.UNRESOLVED, decoded.timeEvidence)
+    }
+
+    @Test
+    fun sixWeekSamplesPreserveOccupancyNamesRoomsAndPreciseTimes() {
+        val date = TimetablePreviewFixtures.fixedDate
+        fun events(sample: WeekSample) = TimetablePreviewFixtures.weekSample(sample).timelineEvents
+            .filter { it.status != EventStatus.CANCELLED_TODAY }
+            .map { CourseOccurrenceTimelineMetadata.decode(it) }
+        assertTrue(events(WeekSample.BLANK).isEmpty())
+        val full = events(WeekSample.FULL).filter { it.teachingWeek == 1 }
+        assertEquals(35, full.size)
+        assertTrue(full.all { it.courseName.length > 12 && it.rawRoom.isNotBlank() })
+        val oddEven = events(WeekSample.PARITY)
+        assertEquals(2, oddEven.count { it.date == date })
+        assertEquals(1, oddEven.count { it.date == date.plusWeeks(1) })
+        val lunch = events(WeekSample.LUNCH).single { it.date == date }
+        assertEquals(LocalTime.of(11, 25), lunch.startTime)
+        assertEquals(LocalTime.of(15, 10), lunch.endTime)
+        val moved = events(WeekSample.MOVED)
+        assertFalse(moved.any { it.date == date })
+        assertEquals("临时教室", moved.single { it.date == date.plusDays(1) }.rawRoom)
+        assertEquals("示例教学楼 A101", moved.single { it.date == date.plusWeeks(1) }.rawRoom)
+        val overlap = events(WeekSample.PARTIAL_OVERLAP).filter { it.date == date }
+        val group = gridGroups(overlap).single()
+        assertEquals(2, group.map { it.courseId }.distinct().size)
+        assertTrue(group.first().conflictsWith(group.last()))
+        assertFalse(group.first().conflictsWith(group.last().copy(startTime = group.first().endTime)))
+    }
+
+    @Test
+    fun nowLineUsesPeriodTimesAndDoesNotInventMissingSlots() {
+        val periods = TimetablePreviewFixtures.weekSample(WeekSample.FULL).periodTimes
+        assertEquals(0f, periodLinePosition(LocalTime.of(8, 30), periods))
+        assertEquals(4f, periodLinePosition(LocalTime.NOON, periods))
+        assertNull(periodLinePosition(LocalTime.of(9, 30), emptyList()))
+        assertNull(periodLinePosition(LocalTime.of(22, 0), periods))
     }
 }

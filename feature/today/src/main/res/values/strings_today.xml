@@ -37,7 +37,7 @@
     <string name="cis_today_state_unsupported_title">本校暂不支持今日视图</string>
     <string name="cis_today_state_unsupported_desc">当前学校数据包未声明可用的课表与校园服务能力。</string>
     <string name="cis_today_state_unknown_title">今日状态未知</string>
-    <string name="cis_today_state_unknown_desc">该状态只用于预览矩阵占位，不影响现有内容页。</string>
+    <string name="cis_today_state_unknown_desc">暂时无法读取课程，请重新打开页面刷新。</string>
 
     <string name="cis_today_state_partial_title">部分今日数据可用</string>
     <string name="cis_today_state_partial_desc">课表、提醒或校园服务数据尚未完整同步，当前内容可能不完整。</string>

@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -183,6 +184,7 @@ private fun TodayLegacyContent(
     var selectedDate by interactionState.selectedDate
     var selectedOccurrenceForDetail by interactionState.selectedOccurrenceForDetail
     var showTermSwitcherDialog by interactionState.showTermSwitcherDialog
+    var showWeeks by remember(term?.id) { mutableStateOf(false) }
     var showCardCustomizerDialog by interactionState.showCardCustomizerDialog
     var showDiningDialog by interactionState.showDiningDialog
     var diningShuffleOffset by interactionState.diningShuffleOffset
@@ -399,10 +401,12 @@ private fun TodayLegacyContent(
             WeekDaySelectorStrip(
                 selectedDate = selectedDate,
                 todayDate = todayDate,
-                term = term,
-                termRules = termRules,
-                calendarOverrides = calendarOverrides,
-                occurrenceOverrides = occurrenceOverrides,
+                classDates = remember(courseTimelineEvents) {
+                    courseTimelineEvents.asSequence()
+                        .filter { it.status != cn.edu.haut.campus.core.timeline.EventStatus.CANCELLED_TODAY }
+                        .map { cn.edu.haut.campus.core.timeline.CourseOccurrenceTimelineMetadata.decode(it).date }
+                        .toSet()
+                },
                 onSelectDate = { selectedDate = it },
                 onPreviousWeek = { selectedDate = selectedDate.minusWeeks(1) },
                 onNextWeek = { selectedDate = selectedDate.plusWeeks(1) }
@@ -528,12 +532,15 @@ private fun TodayLegacyContent(
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { heading() }
                     )
+                    if (term != null) {
+                        XPeachFilterPill(label = "选周", selected = false, compact = true, onClick = { showWeeks = true })
+                    }
                     if (heroItem != null) {
                         val isOngoing = heroItem.status == ClassStatus.IN_PROGRESS
                         val badgeLabel = if (isOngoing) {
                             "上课中 · ${heroItem.statusText}"
                         } else {
-                            "下一节 ${heroItem.occurrence.startTime.format(TIME_FMT)}"
+                            "下一节 ${heroItem.occurrence.formatTimeOrPeriodRange(TIME_FMT)}"
                         }
                         XPeachStatusDotText(
                             text = badgeLabel,
@@ -623,7 +630,7 @@ private fun TodayLegacyContent(
                             verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                         ) {
                             Text(
-                                text = "${pendingPracticalCourses.size} 门实践课时间待定（可自定义排课时间）",
+                                text = "${pendingPracticalCourses.size} 门实践课待排",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -641,7 +648,7 @@ private fun TodayLegacyContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${pendingPracticalCourses.size} 门实践课时间待定（可自定义排课时间）",
+                                text = "${pendingPracticalCourses.size} 门实践课待排",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
@@ -1071,6 +1078,27 @@ private fun TodayLegacyContent(
         )
     }
 
+    if (showWeeks && term != null) {
+        XPeachAlertDialog(
+            onDismissRequest = { showWeeks = false },
+            title = { Text("选择教学周") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for (week in 1..term.weekCount) {
+                        val days = cn.edu.haut.campus.core.domain.TeachingWeekCalculator.datesOfTeachingWeek(term, week)
+                        CampusTextButton(
+                            label = "第 $week 周 · ${days.first().format(DATE_TITLE_FMT)}–${days.last().format(DATE_TITLE_FMT)}",
+                            onClick = {
+                                selectedDate = days.first { it.dayOfWeek == selectedDate.dayOfWeek }
+                                showWeeks = false
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = { CampusTextButton(label = "关闭", onClick = { showWeeks = false }) }
+        )
+    }
     if (showTermSwitcherDialog) {
         val termWriteLifecycle = rememberTodayWriteLifecycle(
             key = "term-switcher",

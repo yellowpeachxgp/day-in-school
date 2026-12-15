@@ -110,7 +110,7 @@ internal fun EmptyDayTimelineBox(
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
         ) {
             Text(
-                text = if (hasAnyCourses) "当日无课" else "暂未导入课表",
+                text = if (hasAnyCourses) "当日无课" else "所选学期暂无排课",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -196,6 +196,11 @@ internal fun MinimalistDayScheduleFlow(
                 else -> MaterialTheme.colorScheme.surfaceVariant
             }
 
+            val conflict = items.any { other ->
+                val row = other.occurrence
+                row.occurrenceId != occ.occurrenceId && row.hasResolvedTime && occ.hasResolvedTime &&
+                    row.startTime < occ.endTime && occ.startTime < row.endTime
+            }
             if (isLargeFont) {
                 Surface(
                     modifier = Modifier
@@ -231,7 +236,7 @@ internal fun MinimalistDayScheduleFlow(
                                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                             ) {
                                 Text(
-                                    text = "${occ.startTime.format(TIME_FMT)}–${occ.endTime.format(TIME_FMT)}",
+                                    text = occ.formatTimeOrPeriodRange(TIME_FMT),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -243,10 +248,10 @@ internal fun MinimalistDayScheduleFlow(
                                     color = accentColor
                                 )
                                 Text(
-                                    text = item.statusText,
+                                    text = if (conflict) "时间冲突" else if (occ.overrideId != null) "已调整" else item.statusText,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isHighlighted) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (conflict) MaterialTheme.colorScheme.error else if (isHighlighted) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Text(
@@ -258,7 +263,7 @@ internal fun MinimalistDayScheduleFlow(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${occ.rawRoom}${occ.teacher?.let { " · $it" } ?: ""}",
+                                text = occ.rawRoom.ifBlank { "地点待定" },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 3,
@@ -309,7 +314,7 @@ internal fun MinimalistDayScheduleFlow(
                         verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
                     ) {
                         Text(
-                            text = occ.startTime.format(TIME_FMT),
+                            text = if (occ.hasResolvedTime) occ.startTime.format(TIME_FMT) else "时间",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -317,7 +322,7 @@ internal fun MinimalistDayScheduleFlow(
                             softWrap = false
                         )
                         Text(
-                            text = occ.endTime.format(TIME_FMT),
+                            text = if (occ.hasResolvedTime) occ.endTime.format(TIME_FMT) else "待确认",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -383,10 +388,10 @@ internal fun MinimalistDayScheduleFlow(
                                         .padding(end = SpacingTokens.Md)
                                 )
                                 Text(
-                                    text = item.statusText,
+                                    text = if (conflict) "时间冲突" else if (occ.overrideId != null) "已调整" else item.statusText,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isHighlighted) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (conflict) MaterialTheme.colorScheme.error else if (isHighlighted) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -398,7 +403,7 @@ internal fun MinimalistDayScheduleFlow(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "${occ.rawRoom}${occ.teacher?.let { " · $it" } ?: ""}",
+                                    text = occ.rawRoom.ifBlank { "地点待定" },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,

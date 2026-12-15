@@ -248,4 +248,31 @@ class TimetableAccessibilitySemanticsTest {
         assertEquals("1教", formatLargeFontCompactGridRoom("河南工业大学莲花街校区1号教学楼 报告厅"))
         assertEquals("", formatLargeFontCompactGridRoom("   "))
     }
+
+    @Test
+    fun chooseLastWeekAndReturnToCurrentOnBlankGrid() {
+        composeRule.setContent {
+            TimetableStageNPreviewHarness(
+                state = TimetablePreviewFixtures.weekSample(TimetablePreviewFixtures.WeekSample.BLANK)
+            )
+        }
+        composeRule.onNodeWithTag("timetable_week_picker").performClick()
+        composeRule.onNodeWithTag("timetable_week_20").performScrollTo().performClick()
+        composeRule.onNodeWithText("第 20 周暂无排课", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("回本周").performClick()
+        composeRule.onNodeWithText("第 1 周暂无排课", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun overlappingClassPickerDoesNotHideSecondGroup() {
+        composeRule.setContent {
+            TimetableStageNPreviewHarness(
+                state = TimetablePreviewFixtures.weekSample(TimetablePreviewFixtures.WeekSample.PARTIAL_OVERLAP),
+                darkTheme = true
+            )
+        }
+        composeRule.onNodeWithText("冲突2").performClick()
+        composeRule.onNodeWithText("乙班教师", substring = true).performClick()
+        composeRule.onNodeWithText("当日临时教室").fetchSemanticsNode()
+    }
 }

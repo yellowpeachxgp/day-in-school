@@ -77,7 +77,7 @@ internal fun RawMasterTimetableView(
 ) {
     val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val termRules = remember(rules, termId) {
-        if (termId != null) rules.filter { it.termId == termId } else rules
+        rules.filter { it.termId == termId }
     }
     val courseMap = remember(courses) { courses.associateBy { it.id } }
     val sortedRules = remember(termRules, courseMap) {

@@ -391,4 +391,18 @@ class TodayAccessibilitySemanticsTest {
             dayBounds.left >= prevBounds.right - 1.dp && dayBounds.right <= nextBounds.left + 1.dp
         )
     }
+
+    @Test
+    fun quickWeekChoiceRetainsWeekdayAndCanReturnToToday() {
+        composeRule.setContent {
+            TodayStageNPreviewHarness(state = TodayPreviewFixtures.stateFor(TodayScreenStatus.CONTENT))
+        }
+        composeRule.onNodeWithText("选周").performScrollTo().performClick()
+        composeRule.onNodeWithText("第 2 周 ·", substring = true).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertSelectedDateFullyVisibleInWeekStrip("1月14日 周三")
+        composeRule.onNodeWithText("回今天").performClick()
+        composeRule.waitForIdle()
+        assertSelectedDateFullyVisibleInWeekStrip("1月7日 周三，今天")
+    }
 }

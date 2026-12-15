@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
@@ -13,10 +14,14 @@ internal val PERIOD_TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
 /** 运行期仍为系统日期；Preview/Roborazzi 可注入固定日期以避免截图漂移。 */
 internal fun interface TimetableClock {
     fun today(): LocalDate
+    fun now(): LocalTime? = null
 }
 
 internal val LocalTimetableClock = androidx.compose.runtime.staticCompositionLocalOf<TimetableClock> {
-    TimetableClock { ZonedDateTime.now(HAUT_ZONE_ID).toLocalDate() }
+    object : TimetableClock {
+        override fun today(): LocalDate = ZonedDateTime.now(HAUT_ZONE_ID).toLocalDate()
+        override fun now(): LocalTime = LocalTime.now(HAUT_ZONE_ID)
+    }
 }
 
 internal fun dateMonthLabel(date: LocalDate?): String =

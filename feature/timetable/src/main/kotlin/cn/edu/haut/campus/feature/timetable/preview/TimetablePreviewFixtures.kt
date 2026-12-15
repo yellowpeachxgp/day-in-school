@@ -12,6 +12,7 @@ import cn.edu.haut.campus.core.model.Course
 import cn.edu.haut.campus.core.model.CourseScheduleRule
 import cn.edu.haut.campus.core.model.DataProvenance
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
+import cn.edu.haut.campus.core.model.OccurrenceOverride
 import cn.edu.haut.campus.core.model.PeriodTime
 import cn.edu.haut.campus.core.model.PeriodTimeScheme
 import cn.edu.haut.campus.core.model.ProfileId
@@ -189,6 +190,52 @@ object TimetablePreviewFixtures {
         TimetableScreenStatus.OFFLINE to contentState.copy(status = TimetableScreenStatus.OFFLINE).withPreviewTimelineEvents(),
         TimetableScreenStatus.UNSUPPORTED to emptyState.copy(status = TimetableScreenStatus.UNSUPPORTED)
     )
+
+    enum class WeekSample { BLANK, FULL, PARITY, LUNCH, MOVED, PARTIAL_OVERLAP }
+
+    /** 从正式时间流投影六份合成周表，周一至周日使用相同的规则与例外处理。 */
+    fun weekSample(sample: WeekSample): TimetableUiState {
+        val base = previewRules.first()
+        val other = previewCourse.copy(id = "group-b", teacher = "乙班教师", colorArgb = 0xFF008577)
+        val second = base.copy(id = "second", courseId = other.id, rawRoom = "B202")
+        val rules = when (sample) {
+            WeekSample.BLANK -> emptyList()
+            WeekSample.FULL -> (1..7).flatMap { day ->
+                (1..10 step 2).map { start ->
+                    base.copy(
+                        id = "full-$day-$start", courseId = "long-$start", weekday = DayOfWeek.of(day),
+                        startPeriod = start, endPeriod = start + 1, rawRoom = "A$day$start"
+                    )
+                }
+            }
+            WeekSample.PARITY -> listOf(base, second.copy(weeks = (1..15 step 2).toSet()))
+            WeekSample.LUNCH -> listOf(base.copy(
+                startPeriod = 4, endPeriod = 6, customStartTime = LocalTime.of(11, 25),
+                customEndTime = LocalTime.of(15, 10), rawRoom = "实践中心"
+            ))
+            WeekSample.MOVED -> listOf(base)
+            WeekSample.PARTIAL_OVERLAP -> listOf(base, second.copy(startPeriod = 2, endPeriod = 4))
+        }
+        val rows = if (sample == WeekSample.MOVED) listOf(
+            OccurrenceOverride(
+                id = "out", termId = previewTerm.id, courseId = base.courseId, courseRuleId = base.id,
+                date = fixedDate, canceled = true, moveId = "move", moveRole = OccurrenceOverride.MOVE_ROLE_SOURCE
+            ),
+            OccurrenceOverride(
+                id = "in", termId = previewTerm.id, courseId = base.courseId, date = fixedDate.plusDays(1),
+                startPeriod = 5, endPeriod = 6, room = "临时教室", moveId = "move",
+                moveRole = OccurrenceOverride.MOVE_ROLE_TARGET
+            )
+        ) else emptyList()
+        val courses = if (sample == WeekSample.FULL) {
+            rules.distinctBy { it.courseId }.map {
+                previewCourse.copy(id = it.courseId, name = "跨学科综合实验与工程设计基础训练${it.startPeriod}")
+            }
+        } else listOf(previewCourse, other).filter { course -> rules.any { it.courseId == course.id } }
+        return contentState.copy(
+            courses = courses, scheduleRules = rules, occurrenceOverrides = rows, unscheduledCourses = emptyList()
+        ).withPreviewTimelineEvents()
+    }
 
     fun stateFor(status: TimetableScreenStatus): TimetableUiState = states.getValue(status)
 }

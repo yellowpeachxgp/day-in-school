@@ -218,7 +218,7 @@ internal fun TimetableEditingDialogs(
         val targetRule = rules.firstOrNull { it.id == occToEdit.ruleId }
 
         var editScopeMode by remember(occToEdit) {
-            mutableIntStateOf(if (targetRule == null) 1 else 0)
+            mutableIntStateOf(1)
         } // 0: 全学期规则, 1: 仅本次(单次改教室/节次/跨天调课)
         var editedName by remember(occToEdit) { mutableStateOf(occToEdit.courseName) }
         var editedRoom by remember(occToEdit) { mutableStateOf(occToEdit.rawRoom) }
