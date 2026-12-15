@@ -524,6 +524,7 @@ fun HautCampusRootApp(
     BackHandler(enabled = overlayScreen != null || searchReturn != null || currentTab != PrimaryBottomTab.TODAY) {
         when {
             overlayScreen == "global_search" -> closeGlobalSearch()
+            overlayScreen == "degree_course_sandbox" -> overlayScreen = "degree"
             overlayScreen != null -> overlayScreen = null
             searchReturn != null -> overlayScreen = "global_search"
             else -> currentTab = PrimaryBottomTab.TODAY
@@ -754,14 +755,15 @@ fun HautCampusRootApp(
                 AccountDegreeRoute(
                     activeSession = activeSession,
                     sessions = sessions,
-                    onBack = { overlayScreen = null }
+                    onBack = { overlayScreen = null },
+                    onNavigateToSandbox = { overlayScreen = "degree_course_sandbox" }
                 )
             }
-            "course_sandbox" -> {
+            "course_sandbox", "degree_course_sandbox" -> {
                 CourseSandboxRoute(
                     coordinator = sessions,
                     session = activeSession,
-                    onBack = { overlayScreen = null }
+                    onBack = { overlayScreen = if (routeKey == "degree_course_sandbox") "degree" else null }
                 )
             }
             "xpeach_cloud" -> {
@@ -876,7 +878,8 @@ fun HautCampusRootApp(
                                     overlayScreen = "community"
                                 },
                                 resetTrigger = if (currentTab == PrimaryBottomTab.GRADES) tabResetCounter else 0,
-                                onNavigateToDegree = { overlayScreen = "degree" }
+                                onNavigateToDegree = { overlayScreen = "degree" },
+                                onNavigateToSandbox = { overlayScreen = "course_sandbox" }
                             )
                             PrimaryBottomTab.CAMPUS -> CampusMapScreen(
                                 repository = repository,
