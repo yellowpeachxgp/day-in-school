@@ -236,14 +236,15 @@ class OpportunityProgressTracker(
             requireScopeSchool(scope, guidePackage)
             val old = store.loadOpportunityProgress(scope, guidePackage.packId, itemId)
                 ?: throw GuideOperationException("申请记录已变化，请重新查看")
-            if (old.scope != scope || old.revision != revision ||
+            if (old.scope != scope || old.packId != guidePackage.packId || old.itemId != itemId || old.revision != revision ||
                 (old.artifactSha256 == guidePackage.artifactSha256 && old.packVersion == guidePackage.version)
             ) throw GuideOperationException("申请记录已变化，请重新查看")
+            requireOpportunity(guidePackage, itemId)
             val personal = requireNotNull(guidePackage.recordFor(itemId)).copy(tasks = old.personal?.tasks.orEmpty())
             val next = touch(old.copy(
                 artifactSha256 = guidePackage.artifactSha256, packVersion = guidePackage.version,
                 completedMaterials = emptyMap(), facts = emptyMap(), eligibilityOverride = null, personal = personal
-            ))
+            )).copy(archives = old.archives + OpportunityArchive.capture(old))
             evaluate(guidePackage, itemId, next)
             store.saveOpportunityProgress(next)
         }

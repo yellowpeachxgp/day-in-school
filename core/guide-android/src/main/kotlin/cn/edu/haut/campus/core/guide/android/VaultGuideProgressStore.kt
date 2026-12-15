@@ -8,6 +8,7 @@ import cn.edu.haut.campus.core.guide.GuidePersonalRecordCodec
 import cn.edu.haut.campus.core.guide.GuidePersistenceException
 import cn.edu.haut.campus.core.guide.GuideProgressCodec
 import cn.edu.haut.campus.core.guide.GuideProgressStore
+import cn.edu.haut.campus.core.guide.OpportunityArchive
 import cn.edu.haut.campus.core.guide.OpportunityProgressSnapshot
 import cn.edu.haut.campus.core.guide.ProcedureMaterialProgressCodec
 import cn.edu.haut.campus.core.guide.ProcedureRunSnapshot
@@ -104,6 +105,10 @@ class VaultGuideProgressStore private constructor(
         val owner = EntityRef(EntityType.OPPORTUNITY, id, scope)
         writeProgress {
             requireNextRevision(KIND_OPPORTUNITY, scope, id, snapshot.revision)
+            // 只有换版才追加上一修订。归档、新进度和旧进度清理必须一起提交或回滚。
+            snapshot.archives.lastOrNull()?.takeIf { it.revision == snapshot.revision - 1 }?.let { archive ->
+                blobStore.put(archive.encode().toByteArray(Charsets.UTF_8), OpportunityArchive.MIME_TYPE, scope, owner)
+            }
             val base = blobStore.put(encoded, MIME_TYPE, scope, owner)
             writePersonal(KIND_OPPORTUNITY, scope, id, owner, base.sha256, snapshot.personal)
             removeOwnedBlobs(KIND_OPPORTUNITY, scope, id, MIME_TYPE, keepBlobId = base.blobId)
@@ -124,6 +129,7 @@ class VaultGuideProgressStore private constructor(
         writeProgress {
             removeOwnedBlobs(KIND_OPPORTUNITY, scope, id, MIME_TYPE)
             removeOwnedBlobs(KIND_OPPORTUNITY, scope, id, GuidePersonalRecordCodec.MIME_TYPE)
+            removeOwnedBlobs(KIND_OPPORTUNITY, scope, id, OpportunityArchive.MIME_TYPE)
         }
     }
 
@@ -227,10 +233,28 @@ class VaultGuideProgressStore private constructor(
                     val base = GuideProgressCodec.decodeOpportunityProgress(text)
                     val id = ownerId(kind, scope, base.packId, base.itemId)
                     if (base.scope != scope || row.ownerEntityId != id) return@mapNotNull null
-                    base.copy(personal = readPersonal(kind, scope, id, blob.ref.sha256)) as T
+                    base.copy(
+                        personal = readPersonal(kind, scope, id, blob.ref.sha256),
+                        archives = readArchives(base, id)
+                    ) as T
                 }
             }
         }
+
+    private suspend fun readArchives(base: OpportunityProgressSnapshot, id: String): List<OpportunityArchive> =
+        ownedBlobs(base.scope, KIND_OPPORTUNITY, id, OpportunityArchive.MIME_TYPE).mapNotNull { row ->
+            // 隔离损坏或不属于本次申请的历史，不影响当前进度，也不在读取时删除原件。
+            try {
+                val blob = blobStore.get(row.blobId, base.scope) ?: return@mapNotNull null
+                OpportunityArchive.decode(blob.content().toString(Charsets.UTF_8)).takeIf { it.belongsTo(base) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: IllegalStateException) {
+                null
+            }
+        }.distinct().sortedBy { it.revision }
 
     private suspend fun readProcedure(
         scope: SchoolAccountScope,

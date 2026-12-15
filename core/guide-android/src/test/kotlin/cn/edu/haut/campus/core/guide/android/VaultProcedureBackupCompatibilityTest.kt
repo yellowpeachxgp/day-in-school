@@ -2,10 +2,17 @@ package cn.edu.haut.campus.core.guide.android
 
 import androidx.room.Room
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.guide.EligibilityState
 import cn.edu.haut.campus.core.guide.FlowRunner
 import cn.edu.haut.campus.core.guide.GuideProgressCodec
 import cn.edu.haut.campus.core.guide.GuideRestoreResult
+import cn.edu.haut.campus.core.guide.MaterialRevision
+import cn.edu.haut.campus.core.guide.OpportunityApplicationStatus
+import cn.edu.haut.campus.core.guide.OpportunityArchive
+import cn.edu.haut.campus.core.guide.OpportunityProgressTracker
 import cn.edu.haut.campus.core.guide.ProcedureRunSnapshot
+import cn.edu.haut.campus.core.guide.RequirementFactSource
+import cn.edu.haut.campus.core.guide.RequirementSatisfaction
 import cn.edu.haut.campus.core.guide.ScheduledStep
 import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.EntityRef
@@ -29,6 +36,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -91,6 +99,66 @@ class VaultProcedureBackupCompatibilityTest {
                 assertEquals(mapOf(index to now), recovered.state.snapshot.completedMaterials)
                 assertEquals(mapOf(index to "合成转诊备注"), recovered.state.snapshot.materialNotes)
             }
+        }
+    }
+
+    @Test
+    fun opportunityHistorySurvivesReopenAndFullRestoreWithoutGrantingEligibility() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "guide-history-${UUID.randomUUID()}.db"
+        val clock = Clock.fixed(now, ZoneOffset.UTC)
+        val pack = EmbeddedHautOpportunityPack.load(context, LocalDate.of(2026, 12, 16))
+        val id = "physics-cupt-school-selection"
+        val next = pack.copy(version = "2026.12.17", artifactSha256 = "b".repeat(64))
+        suspend fun <T> openDatabase(block: suspend (HautDatabase) -> T): T {
+            val database = Room.databaseBuilder(context, HautDatabase::class.java, name).build()
+            try {
+                return block(database)
+            } finally {
+                database.close()
+            }
+        }
+
+        try {
+            val expected = openDatabase { source ->
+                val tracker = OpportunityProgressTracker(VaultGuideProgressStore.forDatabase(source), clock)
+                tracker.track(scope, pack, id)
+                tracker.recordFact(scope, pack, id, "eligible-population", RequirementSatisfaction.SATISFIED,
+                    RequirementFactSource.USER_ATTESTATION, "合成证书依据")
+                tracker.confirmMaterial(scope, pack, id, 0, MaterialRevision("原材料版本", null))
+                val old = tracker.setOverride(scope, pack, id, EligibilityState.ELIGIBLE, "原修正理由").snapshot
+                tracker.reconfirm(scope, next, id, old.revision)
+                // 普通续写不得删掉或重复写入上一版历史。
+                tracker.setApplicationStatus(scope, next, id, OpportunityApplicationStatus.SUBMITTED).snapshot
+            }
+            val backup = openDatabase { reopened ->
+                val store = VaultGuideProgressStore.forDatabase(reopened)
+                assertEquals(expected, store.observeOpportunityProgress(scope).first().single())
+                val rows = reopened.vaultDao().getBlobsSnapshot()
+                val base = rows.single { it.mimeType == LEGACY_PROGRESS_MIME }
+                val history = rows.single { it.mimeType == OpportunityArchive.MIME_TYPE }
+                assertEquals(base.ownerEntityId, history.ownerEntityId)
+                val legacy = GuideProgressCodec.decodeOpportunityProgress(base.content.toString(Charsets.UTF_8))
+                assertTrue(legacy.facts.isEmpty() && legacy.archives.isEmpty())
+                assertNull(legacy.eligibilityOverride)
+                export(reopened, expectedBlobRows = 3)
+            }
+            withProcedureTestDatabase { destination ->
+                restore(destination, backup)
+                val store = VaultGuideProgressStore.forDatabase(destination)
+                val restored = requireNotNull(OpportunityProgressTracker(store, clock).load(scope, next, id))
+                assertEquals(expected, restored.snapshot)
+                assertEquals(EligibilityState.NEEDS_VERIFICATION, restored.assessment.effectiveState)
+                assertTrue(restored.materials.none { it.effectivelyCompleted })
+                val text = restored.snapshot.archives.single().description(ZoneOffset.UTC)
+                assertTrue("合成证书依据" in text && "原修正理由" in text && "原材料版本" in text)
+                val other = scope.copy(profileId = ProfileId("other-profile"))
+                assertTrue(store.observeOpportunityProgress(other).first().isEmpty())
+                store.deleteOpportunityProgress(scope, next.packId, id)
+                assertEquals(0, destination.vaultDao().countBlobStore())
+            }
+        } finally {
+            context.deleteDatabase(name)
         }
     }
 

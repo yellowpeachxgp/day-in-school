@@ -158,7 +158,9 @@
     <string name="cis_opportunities_reuse_hint">原材料“%3$s”来自《%1$s》 · 版本 %2$s。材料名和要求可能不同，请确认这份材料适用于当前项目。沿用原准备时间，按两项要求中较早的时间失效。</string>
     <string name="cis_opportunities_expiry_unknown">未登记失效时间，请先核对有效期。</string>
     <string name="cis_opportunities_reconfirm">按新规则重新核对</string>
-    <string name="cis_opportunities_reconfirm_hint">保留个人进度和自定义步骤，恢复对应提醒。将清除旧资格修正、材料勾选和版本，请先保存需要的记录。</string>
+    <string name="cis_opportunities_reconfirm_hint">保留申请进度和自定义步骤，恢复对应提醒。旧证书依据、资格修正和材料记录仅供查阅，请按新要求重新核对。</string>
+    <string name="cis_opportunities_show_history">查看旧版个人记录（只读）</string>
+    <string name="cis_opportunities_hide_history">收起旧版个人记录</string>
     <string name="cis_opportunities_save">确认保存</string>
     <string name="cis_opportunities_material_source">材料要求见下方公开来源，资料版本 %1$s。请单独核对表格版本。</string>
     <string name="cis_opportunities_paused">这条记录的提醒已暂停</string>

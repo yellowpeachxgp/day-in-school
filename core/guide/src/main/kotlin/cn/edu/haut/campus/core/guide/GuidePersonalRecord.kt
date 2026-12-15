@@ -106,9 +106,20 @@ fun ProcedureRunSnapshot.history(current: GuidePackage?, zone: ZoneId): String =
     materialLines(personal, completedMaterials, materialNotes)
 }.trimEnd()
 
-fun OpportunityProgressSnapshot.history(current: GuidePackage?, zone: ZoneId): String = buildString {
+fun OpportunityProgressSnapshot.history(current: GuidePackage?, zone: ZoneId): String =
+    personalHistory(zone, archived = false, current = current)
+
+internal fun OpportunityProgressSnapshot.personalHistory(
+    zone: ZoneId,
+    archived: Boolean,
+    current: GuidePackage? = null
+): String = buildString {
     appendLine("${personal?.title ?: itemId} · 旧版 $packVersion")
-    appendLine(personal?.changes(current?.recordFor(itemId)) ?: "原资料已更新或撤下，请重新确认资格、材料和截止时间。")
+    if (archived) {
+        appendLine("只读历史 · 第 ${revision} 次保存 · ${archiveTime.withZone(zone).format(updatedAt)} · 不计入当前资格和材料")
+    } else {
+        appendLine(personal?.changes(current?.recordFor(itemId)) ?: "原资料已更新或撤下，请重新确认资格、材料和截止时间。")
+    }
     val label = when (applicationStatus) {
         OpportunityApplicationStatus.TRACKING -> "跟踪中"
         OpportunityApplicationStatus.SUBMITTED -> "已提交"
@@ -119,7 +130,13 @@ fun OpportunityProgressSnapshot.history(current: GuidePackage?, zone: ZoneId): S
     }
     appendLine("个人记录 · $label")
     facts.filterValues { it.source == RequirementFactSource.USER_ATTESTATION }.forEach { (key, fact) ->
-        fact.note?.let { appendLine("个人核对依据 · $key · $it") }
+        val result = when (fact.satisfaction) {
+            RequirementSatisfaction.SATISFIED -> "本人记录符合"
+            RequirementSatisfaction.NOT_SATISFIED -> "本人记录不符合"
+            RequirementSatisfaction.UNKNOWN -> "待核对"
+        }
+        appendLine(listOfNotNull("个人核对依据", key, result, fact.note,
+            fact.recordedAt?.let { archiveTime.withZone(zone).format(it) }).joinToString(" · "))
     }
     eligibilityOverride?.let { appendLine("原修正依据 · ${it.reason}") }
     materialLines(personal, completedMaterials, emptyMap())

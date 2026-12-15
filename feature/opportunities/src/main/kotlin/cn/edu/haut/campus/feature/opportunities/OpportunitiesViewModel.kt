@@ -366,8 +366,9 @@ class OpportunitiesViewModel internal constructor(
     private fun render(inputs: Inputs, syncError: Throwable?) {
         try {
             val now = clock.instant()
-            val history = inputs.progress.filterNot(::isCurrent).map { snapshot ->
-                snapshot.history(catalog?.takeIf { it.packId == snapshot.packId }, clock.zone)
+            val history = inputs.progress.filter { it.scope == accountScope && !isCurrent(it) }.flatMap { snapshot ->
+                val previous = snapshot.history(catalog?.takeIf { it.packId == snapshot.packId }, clock.zone)
+                listOf(previous) + snapshot.archives.asReversed().map { it.description(clock.zone) }
             }
             val projected = catalog?.items.orEmpty().filterIsInstance<DisDatapackItem.OpportunityCatalog>().map { item ->
                 projectItem(item, inputs, now)
@@ -401,7 +402,9 @@ class OpportunitiesViewModel internal constructor(
         inputs: Inputs,
         now: Instant
     ): OpportunityItemUi {
-        val stored = inputs.progress.firstOrNull { it.packId == guidePackage.packId && it.itemId == item.id }
+        val stored = inputs.progress.firstOrNull {
+            it.scope == accountScope && it.packId == guidePackage.packId && it.itemId == item.id
+        }
         val snapshot = stored?.takeIf(::isCurrent)
         val progressState = snapshot?.let { tracker.evaluate(guidePackage, item.id, it) }
         val computedFacts = factComputer.compute(item, inputs.attempts, inputs.officialGpa, clock)
@@ -434,6 +437,7 @@ class OpportunitiesViewModel internal constructor(
             zone = clock.zone,
             revision = stored?.revision,
             tasks = snapshot?.personal?.tasks.orEmpty(),
+            archivedRecords = snapshot?.archives.orEmpty().asReversed().map { it.description(clock.zone) },
             verifiedAt = metadata.verifiedAt.toString(),
             reviewBy = metadata.reviewBy.toString(),
             sources = metadata.sources,

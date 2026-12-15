@@ -203,6 +203,64 @@ class OpportunitiesViewModelTest {
     }
 
     @Test
+    fun reconfirmMovesCertificateToReadOnlyDetailsEvenAfterReopeningAndSourceRemoval() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val tracker = OpportunityProgressTracker(store, clock)
+        tracker.track(scope, pack, item.id)
+        tracker.setOverride(scope, pack, item.id, EligibilityState.ELIGIBLE, "旧版人工修正")
+        val original = createViewModel(store, emptyList())
+        try {
+            waitFor { original.uiState.value.items.singleOrNull()?.tracked == true }
+            val ui = original.uiState.value.items.single()
+            val evidence = OpportunityEditor(ui, EditorMode.EVIDENCE,
+                requirement = ui.requirements.single { it.id == "mentor" }, note = "合成证书依据")
+            original.onAction(OpportunitiesUiAction.Edit(evidence))
+            original.onAction(OpportunitiesUiAction.SaveEditor)
+            waitFor { original.uiState.value.items.single().requirements.any { it.factNote == "合成证书依据" } }
+        } finally {
+            original.closeForSessionEnd()
+        }
+
+        val changed = pack.copy(artifactSha256 = "d".repeat(64))
+        val review = createViewModel(store, emptyList(), catalog = changed)
+        try {
+            waitFor { review.uiState.value.items.singleOrNull()?.definitionChanged == true }
+            assertTrue("合成证书依据" in review.uiState.value.history.single())
+            val draft = OpportunityEditor(review.uiState.value.items.single(), EditorMode.RECONFIRM)
+            review.onAction(OpportunitiesUiAction.Edit(draft))
+            review.onAction(OpportunitiesUiAction.SaveEditor)
+            waitFor { review.uiState.value.items.single().tracked }
+            assertTrue("合成证书依据" in review.uiState.value.items.single().archivedRecords.single())
+            assertTrue(review.uiState.value.history.isEmpty())
+        } finally {
+            review.closeForSessionEnd()
+        }
+
+        val reopened = createViewModel(store, emptyList(), catalog = changed)
+        try {
+            waitFor { reopened.uiState.value.items.singleOrNull()?.tracked == true }
+            val current = reopened.uiState.value.items.single()
+            assertEquals(EligibilityState.NEEDS_VERIFICATION, current.effectiveEligibility)
+            assertTrue(!current.manuallyOverridden && current.manualOverrideReason == null)
+            val requirement = current.requirements.single { it.id == "mentor" }
+            assertTrue(requirement.factNote == null && requirement.factSource == null)
+            val history = current.archivedRecords.single()
+            assertTrue("只读历史" in history && "合成证书依据" in history && "旧版人工修正" in history)
+        } finally {
+            reopened.closeForSessionEnd()
+        }
+
+        val missing = createViewModel(store, emptyList(), catalog = null)
+        try {
+            waitFor { missing.uiState.value.status == OpportunitiesStatus.READY }
+            assertTrue(missing.uiState.value.items.isEmpty())
+            assertEquals(1, missing.uiState.value.history.count { "合成证书依据" in it })
+        } finally {
+            missing.closeForSessionEnd()
+        }
+    }
+
+    @Test
     fun removedAndUpdatedSourcesKeepOldProgressAndNeverReapplyIt() = runBlocking {
         val store = InMemoryGuideProgressStore()
         val tracker = OpportunityProgressTracker(store, clock)
