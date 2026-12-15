@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -51,7 +52,9 @@ class ParcelHubRepository internal constructor(
 
     // --- Parcel Hub (Multi-Source Express Aggregation, OTP Filter & Provenance Merge) ---
     val parcelItemsFlow: Flow<List<ParcelItemEntity>> =
-        cloudAndParcelDao.observeParcelItems()
+        combine(cloudAndParcelDao.observeParcelItems(), cloudAndParcelDao.observeCloudIdentityBinding()) { rows, binding ->
+            rows.filter { it.visibleToParcelAccount(binding?.cloudUserId) }
+        }
 
     val parcelSourceConnectionsFlow: Flow<List<ParcelSourceConnectionEntity>> =
         cloudAndParcelDao.observeParcelSourceConnections()
@@ -78,7 +81,7 @@ class ParcelHubRepository internal constructor(
             val owner = bindingAtInput?.cloudUserId
             check(bindingAtInput == cloudAndParcelDao.getCloudIdentityBindingSnapshot()) { "云账号已变化，请重新录入" }
             val existing = cloudAndParcelDao.getParcelByTrackingNumber(normalizedTracking)
-            check(existing?.parcelOwner() == null || existing.belongsToParcelAccount(owner.orEmpty())) {
+            check(existing == null || existing.visibleToParcelAccount(owner)) {
                 "已有同号运单归属其他账号，请切回原账号核对"
             }
             val cleanExistingPickup = existing?.pickupCode.cleanNullableLiteral()
@@ -154,7 +157,14 @@ class ParcelHubRepository internal constructor(
     }
 
     suspend fun deleteParcelById(parcelId: String) {
-        cloudAndParcelDao.deleteParcelItemById(parcelId)
+        val deleted = environment.database.withTransaction {
+            val account = cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId
+            val row = cloudAndParcelDao.getParcelById(parcelId) ?: return@withTransaction false
+            if (!row.visibleToParcelAccount(account)) return@withTransaction false
+            cloudAndParcelDao.deleteParcelItemById(parcelId)
+            true
+        }
+        if (!deleted) return
         notifyScheduleOrPolicyChanged("PARCEL_DELETED")
     }
 
@@ -389,7 +399,7 @@ class ParcelHubRepository internal constructor(
                             val existing = cloudAndParcelDao.getParcelByTrackingNumber(normalizedTracking)
                             // 回包期间可能已标记、撤销、删除或重新录入。即使状态相同也须复核整行版本。
                             if (existing != requested[normalizedTracking]) continue
-                            check(existing?.parcelOwner() == null) { "同号运单来自云账号，已保留原记录" }
+                            check(existing == null || existing.visibleToParcelAccount(null)) { "同号运单来自云账号，已保留原记录" }
                             val priorSource = existing?.let { org.json.JSONObject(it.fieldProvenanceJson).optString("xiaomi_account_id") }
                             check(priorSource.isNullOrBlank() || priorSource == cred.id) { "同号运单来自另一物流账号，请核对来源" }
                             val mergedPickup = dto.pickupCode.cleanNullableLiteral() ?: existing?.pickupCode.cleanNullableLiteral()

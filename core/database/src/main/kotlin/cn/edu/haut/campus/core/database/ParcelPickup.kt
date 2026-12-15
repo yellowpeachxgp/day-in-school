@@ -51,9 +51,10 @@ internal class ParcelPickupStore(private val database: HautDatabase) {
     private suspend fun mark(targets: Map<String, String?>, station: String?): ParcelPickupResult = mutex.withLock {
         val changes = database.withTransaction {
             val now = System.currentTimeMillis()
+            val account = dao.getCloudIdentityBindingSnapshot()?.cloudUserId
             targets.mapNotNull { (id, tracking) ->
                 val row = dao.getParcelById(id) ?: return@mapNotNull null
-                if (!row.isPendingPickup()) return@mapNotNull null
+                if (!row.visibleToParcelAccount(account) || !row.isPendingPickup()) return@mapNotNull null
                 if (station != null && (row.stationName.cleanNullableLiteral() != station || row.trackingNumber != tracking)) {
                     return@mapNotNull null
                 }
@@ -73,9 +74,10 @@ internal class ParcelPickupStore(private val database: HautDatabase) {
     suspend fun undo(receipt: ParcelPickupUndo): ParcelPickupResult = mutex.withLock {
         if (lastUndo.value !== receipt) return@withLock ParcelPickupResult(0, receipt.count)
         val restored = database.withTransaction {
+            val account = dao.getCloudIdentityBindingSnapshot()?.cloudUserId
             receipt.changes.count { (before, marked) ->
                 // 完整行一致才可恢复，不能覆盖物流同步、更换站点、删除或后续签收。
-                if (dao.getParcelById(marked.id) != marked) return@count false
+                if (!marked.visibleToParcelAccount(account) || dao.getParcelById(marked.id) != marked) return@count false
                 dao.upsertParcelItem(before.copy(updatedAtEpochMillis = maxOf(System.currentTimeMillis(), marked.updatedAtEpochMillis + 1)))
                 true
             }
