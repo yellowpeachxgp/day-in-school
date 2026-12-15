@@ -145,7 +145,7 @@ class BackupCenterSemanticsTest {
         composeRule.onNodeWithText("恢复目标 · 示例校 · 乙档案").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("备份含预约或专注运行记录", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("backup-tables-next").performScrollTo().performClick()
-        composeRule.onNodeWithText("预约计划（含执行记录） · 共 1 条，新增 1，不变 0，冲突 0，替换时移除 2")
+        composeRule.onNodeWithText("预约计划（含执行记录）：1 条，新增 1，不变 0，冲突 0，替换时移除 2")
             .performScrollTo().assertIsDisplayed()
     }
 

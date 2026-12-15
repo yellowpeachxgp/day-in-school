@@ -70,6 +70,7 @@
     <string name="settings_backup_restore_preview_heading">恢复前摘要预览</string>
     <string name="settings_backup_restore_preview_meta">格式 v%1$d · schema v%2$d · %3$d 条目</string>
     <string name="settings_backup_restore_preview_counts">新增 %1$d · 未变化 %2$d · REPLACE 移除 %3$d · 冲突 %4$d</string>
+    <string name="settings_backup_restore_table_chip">%1$s：%2$d 条</string>
     <string name="settings_backup_restore_mode_heading">选择恢复方式</string>
     <string name="settings_backup_restore_mode_merge_title">合并（MERGE）</string>
     <string name="settings_backup_restore_mode_merge_desc">不删除本机多出的数据；冲突逐条选择</string>

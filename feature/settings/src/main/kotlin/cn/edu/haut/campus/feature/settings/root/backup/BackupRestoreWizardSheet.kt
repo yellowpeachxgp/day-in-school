@@ -215,7 +215,7 @@ internal fun RestoreWizardDialog(
                     activeIndex = currentStep,
                 )
                 BackupSecurityNoticeWell()
-                Text("恢复目标 · " + state.identityLabel)
+                if (preview == null) Text("恢复目标 · " + state.identityLabel)
 
                 if (preview == null || showSourceEditorInPreview) {
                     RestoreSourcePickerBlock(
@@ -278,6 +278,7 @@ internal fun RestoreWizardDialog(
                         showSourceToggle = !showSourceEditorInPreview,
                         onToggleSourceEditor = { showSourceEditorInPreview = !showSourceEditorInPreview },
                     )
+                    Text("恢复目标 · " + state.identityLabel)
                     RestoreModeChoice(
                         selected = wizard.mode,
                         enabled = !wizard.running,
@@ -476,8 +477,9 @@ private fun RestorePreviewSummaryBlock(
                 }
                 PagedBackupRows(preview.tables, 6, "backup-tables") { table ->
                     Text(
-                        text = backupTableLabel(table.table) + " · 共 " + table.incomingRows + " 条，新增 " +
-                            table.newRows + "，不变 " + table.unchangedRows + "，冲突 " + table.conflictRows +
+                        text = stringResource(
+                            R.string.settings_backup_restore_table_chip, backupTableLabel(table.table), table.incomingRows
+                        ) + "，新增 " + table.newRows + "，不变 " + table.unchangedRows + "，冲突 " + table.conflictRows +
                             "，替换时移除 " + table.removableRowsInReplace,
                         style = MaterialTheme.typography.bodySmall
                     )

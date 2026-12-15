@@ -12,7 +12,6 @@ import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.vault.BackupConflictResolution
 import cn.edu.haut.campus.core.vault.BackupException
-import cn.edu.haut.campus.core.vault.BackupManifest
 import cn.edu.haut.campus.core.vault.BackupRowKey
 import cn.edu.haut.campus.core.vault.BackupSelection
 import cn.edu.haut.campus.core.vault.BackupService
@@ -50,11 +49,11 @@ class BackupCenterViewModel(
     private val backupService: BackupService?,
     private val syncClient: E2eeSyncClient? = null,
     private val cloudSessionProvider: suspend () -> Boolean = { false },
+    private val identityLabel: String = "本机档案",
+    private val exportInSession: suspend (suspend () -> Int) -> Int? = { it() },
     private val syncWorkProfileId: String? = null,
     private val syncWorkGeneration: Long = -1L,
     private val stopInSession: suspend (suspend () -> SyncStopReceipt) -> SyncStopReceipt? = { it() },
-    private val identityLabel: String = "本机档案",
-    private val exportInSession: suspend (suspend () -> BackupManifest) -> BackupManifest? = { it() },
     private val postRestoreHooks: suspend () -> Unit = {}
 ) : ViewModel(), BackupCenterUiAction {
     private val mutableUiState = MutableStateFlow(
@@ -106,11 +105,11 @@ class BackupCenterViewModel(
         }
         viewModelScope.launch {
             try {
-                val manifest = withContext(Dispatchers.IO) {
+                val entryCount = withContext(Dispatchers.IO) {
                     // 文件选择可能跨过切档或擦除。拿到原会话和擦除屏障后才能打开目标文件。
                     exportInSession {
                         appContext.contentResolver.openOutputStream(target, "w")?.use { out ->
-                            service.export(service.scope, selection, passCopy, out)
+                            service.export(service.scope, selection, passCopy, out).entryCount
                         } ?: throw IllegalStateException("无法打开备份保存位置")
                     } ?: throw IllegalStateException("档案状态已变更，请重新导出")
                 }
@@ -120,7 +119,7 @@ class BackupCenterViewModel(
                         exportWizard = it.exportWizard.copy(
                             running = false,
                             targetLabel = displayName(target),
-                            resultMessage = "已加密导出 " + manifest.entryCount + " 个条目"
+                            resultMessage = "已加密导出 " + entryCount + " 个条目"
                         )
                     )
                 }
@@ -546,6 +545,10 @@ class BackupCenterViewModel(
             emptyList()
         }
         currentCoroutineContext().ensureActive()
+        val conflicts = status?.conflicts.orEmpty()
+        val summaries = if (conflicts.isEmpty()) emptyList() else withContext(Dispatchers.Default) {
+            conflicts.map(::toConflictSummary)
+        }
         val unsupported = deviceListError != null && isSyncUnsupportedError(deviceListError)
         deviceListError?.let { error ->
             matrix = syncMatrixForError(error)
@@ -559,10 +562,10 @@ class BackupCenterViewModel(
                     deviceIdShort = status?.deviceId?.take(8),
                     syncSpaceIdShort = status?.syncSpaceId?.take(8),
                     pendingWriteCount = status?.pendingWriteCount ?: 0,
-                    lastRunSummary = status?.lastRunSummary,
+                    lastRunSummary = status?.let { syncRunLabel(it.lastRunAtEpochMs, it.lastRunSummary) },
                     lastErrorMessage = deviceListError?.let(::syncUserSafeMessage),
                     running = false,
-                    conflicts = status?.conflicts.orEmpty().map(::toConflictSummary),
+                    conflicts = summaries,
                     devices = devices,
                     consentDialog = if (unsupported && it.sync.consentDialog.generatedRecoveryKey == null) {
                         E2eeSyncConsentDialogUiState(visible = false)
@@ -577,18 +580,14 @@ class BackupCenterViewModel(
     private fun toConflictSummary(conflict: E2eeSyncConflict): E2eeSyncConflictSummary = E2eeSyncConflictSummary(
         id = conflict.id,
         table = conflict.table,
-        rowKey = conflict.rowKey,
+        rowKey = conflictRowLabel(conflict.table, conflict.rowKey),
         kind = conflict.kind,
-        reason = conflict.reason,
-        localExcerpt = payloadExcerpt(conflict.localPayloadJson),
-        remoteExcerpt = payloadExcerpt(conflict.remotePayloadJson),
+        reason = conflictTitle(conflict.kind),
+        localExcerpt = conflictExcerpt(conflict.table, conflict.localPayloadJson),
+        remoteExcerpt = conflictExcerpt(conflict.table, conflict.remotePayloadJson),
         remoteDeletion = conflict.remoteDeletion,
         localDeletion = conflict.localDeletion
     )
-
-    private fun payloadExcerpt(raw: String?): String? = raw?.let {
-        if (it.length <= 220) it else it.take(220) + "…"
-    }
 
     private fun isSyncUnsupportedError(error: Throwable): Boolean =
         error is E2eeSyncUnsupportedException ||
