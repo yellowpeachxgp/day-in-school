@@ -136,6 +136,9 @@ class TeamTimeViewModel(
         }
     }
 
+    /** 值班页只在本机判断相交区间，不触发上传或更改共享设置。 */
+    internal suspend fun shiftBusyBlocks(window: TimeWindow): List<BusyBlock> = repository().myBusyBlocks(window)
+
     internal suspend fun membershipPort(): GroupMembershipPort? = try {
         repository().groupMembership
     } catch (cancelled: CancellationException) {
