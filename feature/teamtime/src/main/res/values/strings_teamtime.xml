@@ -86,8 +86,14 @@
     <string name="cis_teamtime_action_voted">已投此项</string>
     <string name="cis_teamtime_action_vote">投此项</string>
     <string name="cis_teamtime_action_confirm_slot">确认此时段</string>
-    <string name="cis_teamtime_poll_cloud_event">云端事件：%1$s</string>
-    <string name="cis_teamtime_poll_confirm_note">确认后只写入你自己的时间流；成员之后调课产生的冲突只提示核对，不会自动改期。</string>
+    <string name="cis_teamtime_action_add_to_schedule">添加到日程</string>
+    <string name="cis_teamtime_schedule_pending">待添加到我的日程</string>
+    <string name="cis_teamtime_schedule_added">已添加到我的日程</string>
+    <string name="cis_teamtime_schedule_pending_detail">活动已确认，但还没加到你的日程。</string>
+    <string name="cis_teamtime_schedule_saved_detail">本机日程中已有这项活动。</string>
+    <string name="cis_teamtime_schedule_unknown">暂时无法核对本机日程，请稍后重试。</string>
+    <string name="cis_teamtime_schedule_conflict">已有日程与活动信息不符，请先核对。</string>
+    <string name="cis_teamtime_poll_confirm_note">发起人、群主或管理员可确认时段。确认后，其他成员可自行添加到日程。调课冲突只会提示，不会自动改期。</string>
 
     <string name="cis_teamtime_group_action_join_by_code">邀请码加入</string>
     <string name="cis_teamtime_group_action_members_and_invite">成员与邀请</string>

@@ -2,6 +2,7 @@ package cn.edu.haut.campus.feature.teamtime.state
 
 import androidx.compose.runtime.Immutable
 import cn.edu.haut.campus.feature.teamtime.TeamTimePollStatus
+import cn.edu.haut.campus.feature.teamtime.TeamTimeScheduleState
 
 /** 阶段 S 统一 11 态矩阵。 */
 enum class TeamTimeStatus {
@@ -67,6 +68,10 @@ data class TeamTimePollUi(
     val options: List<TeamTimePollOptionUi>,
     val confirmedEventId: String?,
     val lastConflictDetectedLabel: String? = null,
+    val canVote: Boolean = false,
+    val canConfirm: Boolean = false,
+    val schedule: TeamTimeScheduleState? = null,
+    val canAddToSchedule: Boolean = false,
 )
 
 @Immutable
@@ -75,6 +80,7 @@ data class TeamTimePollSummaryUi(
     val title: String,
     val statusLabel: String,
     val hasConflict: Boolean,
+    val schedule: TeamTimeScheduleState? = null,
 )
 
 /** 组队找时间不可变渲染快照；只包含聚合计数与个人本机对照，不包含他人原始忙闲块。 */

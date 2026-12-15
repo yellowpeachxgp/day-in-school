@@ -23,4 +23,5 @@ sealed interface TeamTimeUiAction {
     data class PollSelected(val pollId: String) : TeamTimeUiAction
     data class VoteClicked(val optionId: String) : TeamTimeUiAction
     data class ConfirmClicked(val optionId: String) : TeamTimeUiAction
+    data class AddToScheduleClicked(val pollId: String, val eventId: String) : TeamTimeUiAction
 }

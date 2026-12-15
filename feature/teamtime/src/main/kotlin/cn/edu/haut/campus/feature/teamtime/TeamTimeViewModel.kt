@@ -88,7 +88,7 @@ class TeamTimeViewModel(
     fun dispatch(action: TeamTimeUiAction) {
         when (action) {
             TeamTimeUiAction.BackClicked -> emit(TeamTimeUiEffect.NavigateBack)
-            TeamTimeUiAction.RetryClicked -> refresh()
+            TeamTimeUiAction.RetryClicked -> if (!mutableState.value.working) refresh()
             TeamTimeUiAction.LoginRequested -> emit(TeamTimeUiEffect.NavigateToCloudLogin)
             TeamTimeUiAction.PermissionRequested -> mutableState.update {
                 it.copy(notice = "群组忙闲与投票权限由云端按成员身份判定；请确认你仍是该群成员后重试")
@@ -120,6 +120,7 @@ class TeamTimeViewModel(
             is TeamTimeUiAction.PollSelected -> selectPoll(action.pollId)
             is TeamTimeUiAction.VoteClicked -> vote(action.optionId)
             is TeamTimeUiAction.ConfirmClicked -> confirm(action.optionId)
+            is TeamTimeUiAction.AddToScheduleClicked -> addToSchedule(action)
         }
     }
 
@@ -441,40 +442,118 @@ class TeamTimeViewModel(
         }
     }
 
+    private fun TeamTimePoll.activeSelf(): TeamTimeMember? {
+        if (groupId != mutableState.value.selectedGroupId) return null
+        return members.singleOrNull { it.groupId == groupId && it.isActive && it.cloudUserId == cloudUserId }
+    }
+
+    private fun TeamTimePoll.canVote() =
+        status == TeamTimePollStatus.OPEN && clock.instant() < votingDeadlineAt && activeSelf() != null
+
+    private fun TeamTimePoll.canConfirm(): Boolean {
+        val self = activeSelf() ?: return false
+        return status != TeamTimePollStatus.CONFIRMED &&
+            (self.memberId == createdByMemberId || self.role == "OWNER" || self.role == "ADMIN")
+    }
+
+    private fun TeamTimePoll.canAddToSchedule() =
+        status == TeamTimePollStatus.CONFIRMED && confirmedEventId != null && activeSelf() != null &&
+            (schedule == TeamTimeScheduleState.PENDING || schedule == TeamTimeScheduleState.UNKNOWN)
+
     private fun vote(optionId: String) {
-        val pollId = pollDomain?.pollId ?: return
+        val poll = pollDomain ?: return
+        if (!poll.canVote() || poll.myVoteOptionId == optionId || poll.options.none { it.optionId == optionId }) return
         runCloudAction {
             val repository = repository()
-            when (val result = repository.vote(pollId, optionId)) {
+            when (val result = repository.vote(poll.pollId, optionId)) {
                 is CommunityResult.Success -> {
-                    updatePoll(result.value)
-                    publishContent(status = TeamTimeStatus.CONTENT, notice = "投票已更新")
+                    val updated = result.value
+                    if (updated.pollId != poll.pollId || updated.groupId != poll.groupId ||
+                        updated.schoolId != poll.schoolId || updated.myVoteOptionId != optionId
+                    ) {
+                        reconcilePoll(repository, poll)
+                    } else {
+                        updatePoll(updated)
+                        publishContent(status = TeamTimeStatus.CONTENT, notice = "投票已更新")
+                    }
                 }
-                else -> applyCloudFailure(result, "投票失败")
+                else -> handlePollFailure(repository, poll, result, "投票失败")
             }
         }
     }
 
     private fun confirm(optionId: String) {
         val poll = pollDomain ?: return
+        if (!poll.canConfirm() || poll.options.none { it.optionId == optionId }) return
         runCloudAction {
             val repository = repository()
             when (val result = repository.confirm(poll.groupId, poll.pollId, optionId)) {
                 is CommunityResult.Success -> {
                     updatePoll(result.value.poll)
-                    val timelineError = result.value.timelineWriteError
                     publishContent(
-                        status = if (timelineError == null) TeamTimeStatus.CONTENT else TeamTimeStatus.PARTIAL,
-                        notice = if (timelineError == null) {
-                            "已确认并写入个人时间流；成员之后调课只会提示冲突，不会静默改期"
-                        } else {
-                            null
-                        },
-                        errorMessage = timelineError,
+                        status = TeamTimeStatus.CONTENT,
+                        notice = if (result.value.timelineEventId != null) "活动已确认并加入你的日程" else null,
+                        errorMessage = result.value.timelineWriteError,
                     )
                 }
-                else -> applyCloudFailure(result, "确认投票失败")
+                else -> handlePollFailure(repository, poll, result, "确认投票失败")
             }
+        }
+    }
+
+    private suspend fun handlePollFailure(
+        repository: TeamTimeRepository,
+        poll: TeamTimePoll,
+        result: CommunityResult<*>,
+        message: String,
+    ) {
+        if (result is CommunityResult.Failure && !pollAccessLost(result) &&
+            (result.error.retryable || result.error.kind == CommunityErrorKind.NETWORK ||
+                result.error.kind == CommunityErrorKind.CONTRACT || result.error.code in setOf(
+                    "POLL_ALREADY_CONFIRMED", "POLL_VOTING_CLOSED", "STORAGE_COMMIT_UNKNOWN",
+                ))
+        ) {
+            reconcilePoll(repository, poll)
+        } else {
+            applyCloudFailure(result, message)
+        }
+    }
+
+    /** 并发确认或回执丢失时只回读，绝不自动重投或用原选择覆盖实际会期。 */
+    private suspend fun reconcilePoll(repository: TeamTimeRepository, poll: TeamTimePoll) {
+        loadPollDetail(repository, poll.groupId, poll.pollId)
+        publishContent(
+            status = TeamTimeStatus.CONTENT,
+            notice = when (pollDomain?.status) {
+                TeamTimePollStatus.CONFIRMED -> "活动已确认，请核对最终时段和你的日程。"
+                TeamTimePollStatus.CLOSED -> "投票已截止，请核对结果。"
+                TeamTimePollStatus.OPEN -> "已刷新投票，请核对你的选择。"
+                null -> "暂时无法核对提交结果，请联网后刷新投票。"
+            },
+        )
+    }
+
+    private fun addToSchedule(action: TeamTimeUiAction.AddToScheduleClicked) {
+        val poll = pollDomain ?: return
+        if (poll.pollId != action.pollId || poll.confirmedEventId != action.eventId || !poll.canAddToSchedule()) return
+        runCloudAction {
+            val repository = repository()
+            if (repository.currentCloudUserId() != cloudUserId) {
+                clearPolls()
+                refresh()
+                return@runCloudAction
+            }
+            val schedule = repository.addToSchedule(poll)
+            updatePoll(poll.copy(schedule = schedule))
+            publishContent(
+                status = TeamTimeStatus.CONTENT,
+                notice = when (schedule) {
+                    TeamTimeScheduleState.ADDED -> "活动已加入你的日程"
+                    TeamTimeScheduleState.PENDING -> "这次未能添加，请重试。"
+                    TeamTimeScheduleState.UNKNOWN -> "暂时无法核对日程，请稍后重试。"
+                    TeamTimeScheduleState.CONFLICT -> "已有日程与活动不符，请核对。"
+                },
+            )
         }
     }
 
@@ -558,8 +637,8 @@ class TeamTimeViewModel(
     private fun runCloudAction(block: suspend () -> Unit) {
         if (mutableState.value.working) return
         actionJob?.cancel()
+        mutableState.update { it.copy(working = true, errorMessage = null, notice = null) }
         actionJob = viewModelScope.launch {
-            mutableState.update { it.copy(working = true, errorMessage = null, notice = null) }
             try {
                 block()
             } catch (error: CancellationException) {
@@ -657,7 +736,9 @@ class TeamTimeViewModel(
                 },
                 poll = pollDomain?.takeIf { it.groupId == selectedGroupId }?.let { toPollUi(it, repositoryZone) },
                 polls = pollSummaries.map { poll ->
-                    TeamTimePollSummaryUi(poll.pollId, poll.title, poll.status.label(), poll.lastConflictDetectedAt != null)
+                    TeamTimePollSummaryUi(
+                        poll.pollId, poll.title, poll.status.label(), poll.lastConflictDetectedAt != null, poll.schedule,
+                    )
                 },
                 hasMorePolls = nextPollCursor != null,
                 pollReadError = pollReadError,
@@ -716,6 +797,10 @@ class TeamTimeViewModel(
             )
         },
         confirmedEventId = poll.confirmedEventId,
+        canVote = poll.canVote(),
+        canConfirm = poll.canConfirm(),
+        schedule = poll.schedule,
+        canAddToSchedule = poll.canAddToSchedule(),
         lastConflictDetectedLabel = poll.lastConflictDetectedAt?.let { conflictTimeFormatter.withZone(zone).format(it) },
     )
 

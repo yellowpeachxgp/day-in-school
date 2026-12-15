@@ -5,6 +5,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.designsystem.HautCampusTheme
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.teamtime.TeamTimePollStatus
+import cn.edu.haut.campus.feature.teamtime.TeamTimeScheduleState
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeCandidateUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeGroupUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimePollOptionUi
@@ -76,6 +77,8 @@ object TeamTimePreviewFixtures {
             ),
         ),
         confirmedEventId = null,
+        canVote = true,
+        canConfirm = true,
     )
 
     private val content = TeamTimeUiState(
@@ -110,9 +113,23 @@ object TeamTimePreviewFixtures {
             statusLabel = "已确认",
             options = samplePoll.options.map { it.copy(confirmed = it.mine) },
             confirmedEventId = "event-preview",
+            canVote = false,
+            canConfirm = false,
+            schedule = TeamTimeScheduleState.PENDING,
+            canAddToSchedule = true,
             lastConflictDetectedLabel = "2026-12-01 12:00",
         ),
     )
+
+    val scheduleStates = TeamTimeScheduleState.entries.associateWith { schedule ->
+        confirmedConflict.copy(
+            polls = confirmedConflict.polls.map { it.copy(schedule = schedule) },
+            poll = requireNotNull(confirmedConflict.poll).copy(
+                schedule = schedule,
+                canAddToSchedule = schedule == TeamTimeScheduleState.PENDING || schedule == TeamTimeScheduleState.UNKNOWN,
+            ),
+        )
+    }
 
     val states: Map<TeamTimeStatus, TeamTimeUiState> = linkedMapOf(
         TeamTimeStatus.LOADING to content.copy(status = TeamTimeStatus.LOADING, groups = emptyList(), candidates = emptyList(), poll = null),
