@@ -36,7 +36,8 @@ fun DegreeRoute(
     gradeAttemptsProvider: suspend () -> List<GradeAttempt>,
     sessionKey: String,
     onBack: () -> Unit,
-    nowProvider: () -> LocalDate = { LocalDate.now() }
+    nowProvider: () -> LocalDate = { LocalDate.now() },
+    onNavigateToSandbox: (() -> Unit)? = null
 ) {
     val viewModel: DegreeViewModel = viewModel(
         key = "degree-" + sessionKey,
@@ -46,6 +47,7 @@ fun DegreeRoute(
     DegreeScreen(
         state = state,
         onAction = viewModel::onAction,
-        onBack = onBack
+        onBack = onBack,
+        onNavigateToSandbox = onNavigateToSandbox
     )
 }

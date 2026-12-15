@@ -46,6 +46,7 @@ roborazzi {
 dependencies {
     api(project(":core:model"))
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
     api(platform(libs.androidx.compose.bom))
     api(libs.androidx.compose.ui)
     api(libs.androidx.compose.ui.graphics)
