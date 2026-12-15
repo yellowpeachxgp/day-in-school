@@ -106,7 +106,8 @@ data class XiaomiSyncSummary(
     val phoneCount: Int,
     val fetchedParcelCount: Int,
     val readyPickupCount: Int,
-    val message: String
+    val message: String,
+    val addedParcelCount: Int = 0
 )
 
 object XiaomiPassportClient {
@@ -506,21 +507,19 @@ object XiaomiExpressApi {
             cred = cred,
             body = body
         )
+        return parseExpressList(raw)
+    }
+
+    internal fun parseExpressList(raw: String): List<XiaomiExpressParcelDto> {
         val root = JSONObject(raw)
-        if (root.optInt("code") != 0) {
-            throw IllegalStateException("小米智能助理返回错误 (${root.optInt("code")}): ${root.optCleanString("message", "请求被拒绝")}")
-        }
-        val dataObj = root.optJSONObject("data") ?: run {
-            val dataStr = root.optCleanString("data")
-            if (dataStr.isBlank()) return emptyList()
-            JSONObject(dataStr)
-        }
-        val list = dataObj.optJSONArray("expressList") ?: JSONArray()
+        check(root.optInt("code", -1) == 0) { "小米快递请求失败" }
+        val dataObj = root.optJSONObject("data") ?: JSONObject(root.getString("data"))
+        val list = dataObj.getJSONArray("expressList")
         val out = ArrayList<XiaomiExpressParcelDto>(list.length())
         for (i in 0 until list.length()) {
             val e = list.getJSONObject(i)
             val mailNo = e.optCleanString("mailNo")
-            if (mailNo.isEmpty()) continue
+            check(mailNo.isNotBlank()) { "小米快递清单不完整" }
             val details = e.optJSONArray("details")
             val checkpoints = ArrayList<XiaomiTrackPoint>()
             val allTextBuilder = StringBuilder()

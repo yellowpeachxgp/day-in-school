@@ -319,6 +319,7 @@ class CampusRepositoryW005c8ProfileLifecycleCharacterizationTest {
             cloudDao.upsertParcelItem(dirtyParcel().copy(id = "parcel_w005c8_wipe", trackingNumber = "TRACK-W005C8-WIPE"))
             cloudDao.upsertLibraryBookingPlan(bookingPlan("plan_w005c8_wipe"))
             fixture.dataStore.edit { prefs ->
+                ParcelSyncSource.entries.forEach { prefs[it.lastSuccessKey] = 123L }
                 prefs[CampusRepositoryPrefKeys.OFFICIAL_GPA] = "3.50"
                 prefs[CampusRepositoryPrefKeys.REMINDER_DIAGNOSTIC_LOGS] = "c8-diagnostic"
             }
@@ -336,6 +337,7 @@ class CampusRepositoryW005c8ProfileLifecycleCharacterizationTest {
             assertNull(cloudDao.getCloudIdentityBindingSnapshot())
             val prefs = fixture.dataStore.data.first()
             assertNull(prefs[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID])
+            ParcelSyncSource.entries.forEach { assertNull(prefs[it.lastSuccessKey]) }
             assertNull(prefs[CampusRepositoryPrefKeys.OFFICIAL_GPA])
             assertNull(prefs[CampusRepositoryPrefKeys.REMINDER_DIAGNOSTIC_LOGS])
             assertEquals(false, prefs[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED])

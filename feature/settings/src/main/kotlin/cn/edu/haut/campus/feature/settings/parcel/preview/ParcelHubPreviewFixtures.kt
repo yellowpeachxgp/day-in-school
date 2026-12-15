@@ -4,12 +4,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
 import cn.edu.haut.campus.core.campusservices.XiaomiApiSimpleResult
-import cn.edu.haut.campus.core.campusservices.XiaomiSyncSummary
 import cn.edu.haut.campus.core.campusservices.XiaomiTrackPoint
+import cn.edu.haut.campus.core.database.ParcelItemEntity
 import cn.edu.haut.campus.core.database.ParcelPickupResult
 import cn.edu.haut.campus.core.database.ParcelPickupUndo
+import cn.edu.haut.campus.core.database.ParcelSyncResult
+import cn.edu.haut.campus.core.database.ParcelSyncSource
+import cn.edu.haut.campus.core.database.ParcelSyncStatus
 import cn.edu.haut.campus.core.database.StationPickup
-import cn.edu.haut.campus.core.database.ParcelItemEntity
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.settings.parcel.state.ParcelHubUiAction
 import cn.edu.haut.campus.feature.settings.parcel.state.ParcelHubUiState
@@ -88,7 +90,11 @@ object ParcelHubPreviewFixtures {
 
     val richContent = ParcelHubUiState(
         matrix = SettingsUiMatrix.Content,
-        parcels = listOf(sampleReadyParcel, sampleTransitParcel)
+        parcels = listOf(sampleReadyParcel, sampleTransitParcel),
+        syncHistory = listOf(
+            ParcelSyncResult(ParcelSyncSource.XIAOMI, ParcelSyncStatus.SUCCESS, 1, 1_760_010_000_000L),
+            ParcelSyncResult(ParcelSyncSource.CLOUD, ParcelSyncStatus.FAILED, null, null)
+        )
     )
 
     val previewNoOpActions: ParcelHubUiAction = object : ParcelHubUiAction {
@@ -117,8 +123,8 @@ object ParcelHubPreviewFixtures {
         ): Result<XiaomiAccountCredential> = Result.failure(IllegalStateException("preview"))
 
         override suspend fun removeXiaomiAccount(accountIdOrId: String) = Unit
-        override suspend fun syncXiaomiExpressPackages(): Result<XiaomiSyncSummary> =
-            Result.success(XiaomiSyncSummary(0, 0, 2, 1, "预览同步完成"))
+        override suspend fun refreshParcelSource(source: ParcelSyncSource) =
+            ParcelSyncResult(source, ParcelSyncStatus.SUCCESS, 2, 1_760_010_000_000L)
         override suspend fun sendXiaomiPhoneVerificationCode(
             accountIdOrId: String,
             phone: String

@@ -5,14 +5,16 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
 import cn.edu.haut.campus.core.campusservices.XiaomiApiSimpleResult
-import cn.edu.haut.campus.core.campusservices.XiaomiSyncSummary
 import cn.edu.haut.campus.core.campusservices.XiaomiTrackPoint
-import cn.edu.haut.campus.core.database.ParcelPickupResult
-import cn.edu.haut.campus.core.database.ParcelPickupUndo
-import cn.edu.haut.campus.core.database.StationPickup
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.ParcelItemEntity
+import cn.edu.haut.campus.core.database.ParcelPickupResult
+import cn.edu.haut.campus.core.database.ParcelPickupUndo
+import cn.edu.haut.campus.core.database.ParcelSyncResult
+import cn.edu.haut.campus.core.database.ParcelSyncSource
+import cn.edu.haut.campus.core.database.StationPickup
+import cn.edu.haut.campus.core.database.refreshParcels
 import cn.edu.haut.campus.feature.settings.parcel.state.ParcelHubUiAction
 import cn.edu.haut.campus.feature.settings.parcel.state.ParcelHubUiState
 import cn.edu.haut.campus.feature.settings.state.ProfileSessionScopedViewModel
@@ -30,6 +32,7 @@ class ParcelHubViewModel(
     val uiState: StateFlow<ParcelHubUiState> = mutableUiState.asStateFlow()
 
     init {
+        launchSessionCollect(repository.parcelHubRepository.syncHistory) { value -> mutableUiState.update { it.copy(syncHistory = value) } }
         launchSessionCollect(repository.parcelHubRepository.pickupUndo) { value -> mutableUiState.update { it.copy(pickupUndo = value) } }
         launchSessionCollect(repository.parcelHubRepository.parcelItemsFlow) { value -> mutableUiState.update { it.copy(parcels = value) } }
         launchSessionCollect(repository.campusServicesRepository.installedExtensionPluginsFlow) { value -> mutableUiState.update { it.copy(plugins = value) } }
@@ -67,7 +70,10 @@ class ParcelHubViewModel(
         detectedPhones: List<String>
     ): Result<XiaomiAccountCredential> = repository.parcelHubRepository.saveXiaomiAccountFromWebLogin(token, cUserId, accountId, detectedPhones)
     override suspend fun removeXiaomiAccount(accountIdOrId: String) = repository.parcelHubRepository.removeXiaomiAccount(accountIdOrId)
-    override suspend fun syncXiaomiExpressPackages(): Result<XiaomiSyncSummary> = repository.parcelHubRepository.syncXiaomiExpressPackages()
+    override suspend fun refreshParcelSource(source: ParcelSyncSource): ParcelSyncResult {
+        if (!isSessionValidForEmission()) throw kotlinx.coroutines.CancellationException("快递所属档案已切换")
+        return repository.refreshParcels(source).single()
+    }
     override suspend fun sendXiaomiPhoneVerificationCode(accountIdOrId: String, phone: String): Result<XiaomiApiSimpleResult> =
         repository.parcelHubRepository.sendXiaomiPhoneVerificationCode(accountIdOrId, phone)
     override suspend fun verifyAndBindXiaomiPhone(accountIdOrId: String, phone: String, verificationCode: String): Result<XiaomiAccountCredential> =

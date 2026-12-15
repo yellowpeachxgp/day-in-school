@@ -197,7 +197,9 @@ data class CloudSyncSnapshotResult(
     val syncSummaryMessage: String = "云端数据已完整同步",
     val needsReconfirmationBindingStudentNos: List<String> = emptyList(),
     val needsReconfirmationPlanIds: List<String> = emptyList(),
-    val itemOutcomes: List<CloudSyncItemOutcome> = emptyList()
+    val itemOutcomes: List<CloudSyncItemOutcome> = emptyList(),
+    val parcelSnapshotComplete: Boolean = true,
+    val addedParcelCount: Int = 0
 )
 
 data class PkcePair(
@@ -3049,27 +3051,7 @@ object CampusCloudOidcHelper {
                 }
             }
 
-            val parcels = buildList {
-                for (i in 0 until parcelsArr.length()) {
-                    val p = parcelsArr.optJSONObject(i) ?: continue
-                    val tn = p.optCleanString("tracking_number")
-                    if (tn.isBlank()) continue
-                    add(
-                        CloudSyncedParcelDto(
-                            id = p.optCleanString("id"),
-                            trackingNumber = tn,
-                            carrierCode = p.optCleanString("carrier_code", "cainiao"),
-                            carrierName = p.optCleanString("carrier_name", "校园快递"),
-                            status = p.optCleanString("status", "IN_TRANSIT"),
-                            pickupCode = p.optNullableCleanString("pickup_code"),
-                            stationName = p.optNullableCleanString("station_name"),
-                            itemTitle = p.optNullableCleanString("item_title"),
-                            rawNotificationText = p.optNullableCleanString("raw_notification_text")
-                        )
-                    )
-                }
-            }
-
+            val parcels = parseCloudParcels(parcelsArr)
             val campusContentObj = data.optJSONObject("campus_content")
             val parsedCampusContent = campusContentObj?.let { parseCampusContentJson(it) }
             val serverReconfirmCount = syncReportObj?.optInt("plans_needing_reconfirmation_count", 0) ?: 0
@@ -3098,6 +3080,7 @@ object CampusCloudOidcHelper {
                 jobs = jobs,
                 orders = orders,
                 parcels = parcels,
+                parcelSnapshotComplete = data.optJSONArray("parcels")?.length() == parcels.size,
                 campusContent = parsedCampusContent,
                 campusContentRawJson = campusContentObj?.toString(),
                 authVersion = data.optInt("auth_version", 1).coerceAtLeast(1),

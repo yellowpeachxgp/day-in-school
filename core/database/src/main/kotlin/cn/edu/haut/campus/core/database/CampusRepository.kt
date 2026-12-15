@@ -311,6 +311,7 @@ class CampusRepository internal constructor(
         profileDataWiper.registerBeforeWipeHook("campus_services_account_and_web_wipe") {
             runCatching { utilityAccountStore.wipeAll() }
             runCatching { xiaomiAccountVault.saveAccounts(emptyList()) }
+            parcelHubRepository.clearLocalParcelActions()
             runCatching { SchoolWebSessionManager.clearAllSchoolWebSessions() }
         }
         repoScope.launch {

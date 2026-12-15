@@ -124,7 +124,9 @@ class SyncOrchestrator internal constructor(
      * 1. 上推本机学号绑定、快递包裹、已取件状态与已取消的预约任务
      * 2. 拉取 XPeach 最新 🍑 余额、网页端创建的占座预约计划与快递取件码并落库 Room
      */
-    suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = withContext(Dispatchers.IO) {
+    suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = syncWithParcelSession {}
+
+    internal suspend fun syncWithParcelSession(checkSession: () -> Unit): Result<CloudSyncSnapshotResult> = withContext(Dispatchers.IO) {
         cloudSyncMutex.withLock {
             runCatching {
                 CampusCloudOidcHelper.configurePersistentAuthStorageDir(
@@ -134,7 +136,7 @@ class SyncOrchestrator internal constructor(
                     java.io.File(appContext.filesDir, "cloud_auth_provenance")
                 )
                 val identitySession = snapshotCloudIdentitySession()
-                    ?: throw IllegalStateException("尚未连接 XPeach 通行证")
+                    ?: throw ParcelSourceUnbound("尚未连接 XPeach 通行证")
                 val expectedCloudUserId = identitySession.cloudUserId.trim()
                 if (expectedCloudUserId.isEmpty()) {
                     throw IllegalStateException("当前 XPeach 通行证标识异常，请重新登录")
@@ -273,6 +275,7 @@ class SyncOrchestrator internal constructor(
 
             // 3) 合并云端图书馆预约任务到本地 Room（严格隔离 ownerCloudUserId + 学号，严禁混并空 owner 旧记录或跨云账号记录）
             var parcelChanged = false
+            var addedParcelCount = 0
             withBookingCommit { liveStuLocked ->
                 val liveBindingLocked = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
                 if (liveBindingLocked == null || liveBindingLocked.cloudUserId.trim() != expectedCloudUserId) {
@@ -287,65 +290,68 @@ class SyncOrchestrator internal constructor(
                 }
                 // 测试闩锁（生产为 null）：确定性覆盖"复核→首写"窗口的身份变更交错
                 syncCommitBarrierHookForTest?.invoke()
-                    // 2) 合并云端快递包裹到本地 Room — moved INSIDE the identity-checked lock:
-                    // a stale-session merge must never commit account-A parcels after
-                    // an account switch that the final recheck would reject.
-                for (rp in verifiedSnapshot.parcels) {
-                    val cleanTracking = rp.trackingNumber.cleanNullLiteral()
-                    if (cleanTracking.isBlank()) continue
-                    val existing = cloudAndParcelDao.getParcelByTrackingNumber(cleanTracking)
-                    val cleanRemotePickup = rp.pickupCode.cleanNullableLiteral()
-                    val cleanExistingPickup = existing?.pickupCode.cleanNullableLiteral()
-                    val mergedPickup = cleanRemotePickup ?: cleanExistingPickup
-                    val mergedStation = rp.stationName.cleanNullableLiteral()
-                        ?: existing?.stationName.cleanNullableLiteral()
-                    val mergedTitle = rp.itemTitle.cleanNullableLiteral()
-                        ?: existing?.itemTitle.cleanNullableLiteral()
-                    val mergedCarrier = rp.carrierName.cleanNullLiteral(
-                        existing?.carrierName.cleanNullLiteral("校园快递")
-                    )
-                    val mergedStatus = when {
-                        existing?.status == ParcelLifecycleStatus.PICKED_UP.wireName || rp.status == ParcelLifecycleStatus.PICKED_UP.wireName ->
-                            ParcelLifecycleStatus.PICKED_UP.wireName
-                        !mergedPickup.isNullOrBlank() ->
-                            ParcelLifecycleStatus.READY_FOR_PICKUP.wireName
-                        rp.status == ParcelLifecycleStatus.READY_FOR_PICKUP.wireName && mergedPickup == null ->
-                            ParcelLifecycleStatus.IN_TRANSIT.wireName
-                        else -> rp.status.cleanNullLiteral(ParcelLifecycleStatus.IN_TRANSIT.wireName)
-                    }
-                    if (existing == null ||
-                        existing.status != mergedStatus ||
-                        existing.pickupCode != mergedPickup ||
-                        existing.stationName != mergedStation ||
-                        existing.itemTitle != mergedTitle
-                    ) {
-                        parcelChanged = true
-                        cloudAndParcelDao.upsertParcelItem(
-                            ParcelItemEntity(
-                                id = existing?.id ?: rp.id.cleanNullLiteral("prc_${UUID.randomUUID().toString().replace("-", "").take(12)}"),
-                                trackingNumber = cleanTracking,
-                                carrierCode = rp.carrierCode.cleanNullLiteral(existing?.carrierCode.cleanNullLiteral("CAINIAO")),
-                                carrierName = mergedCarrier,
-                                status = mergedStatus,
-                                pickupCode = mergedPickup,
-                                stationName = mergedStation,
-                                itemTitle = mergedTitle,
-                                estimatedDeliveryText = when (mergedStatus) {
-                                    ParcelLifecycleStatus.PICKED_UP.wireName -> "本人已取件签收"
-                                    ParcelLifecycleStatus.READY_FOR_PICKUP.wireName -> "已到达驿站/快递柜，请凭取件码取件"
-                                    else -> existing?.estimatedDeliveryText.cleanNullableLiteral() ?: "运输中，预计 1-2 日送达校园驿站"
-                                },
-                                sourcesJson = existing?.sourcesJson ?: """[{"provider_id":"parcel.cloud-sync","priority":90}]""",
-                                fieldProvenanceJson = existing?.fieldProvenanceJson ?: """{"provider_id":"parcel.cloud-sync","updated_at":$now}""",
-                                checkpointsJson = existing?.checkpointsJson ?: "[]",
-                                createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
-                                updatedAtEpochMillis = now
-                            )
+                // 缺失或畸形清单不能当作空列表。只统计本次事务真正新增的运单。
+                if (verifiedSnapshot.parcelSnapshotComplete) database.withTransaction {
+                    checkSession()
+                    for (rp in verifiedSnapshot.parcels) {
+                        val cleanTracking = rp.trackingNumber.cleanNullLiteral()
+                        if (cleanTracking.isBlank()) continue
+                        val existing = cloudAndParcelDao.getParcelByTrackingNumber(cleanTracking)
+                        val cleanRemotePickup = rp.pickupCode.cleanNullableLiteral()
+                        val cleanExistingPickup = existing?.pickupCode.cleanNullableLiteral()
+                        val mergedPickup = cleanRemotePickup ?: cleanExistingPickup
+                        val mergedStation = rp.stationName.cleanNullableLiteral()
+                            ?: existing?.stationName.cleanNullableLiteral()
+                        val mergedTitle = rp.itemTitle.cleanNullableLiteral()
+                            ?: existing?.itemTitle.cleanNullableLiteral()
+                        val mergedCarrier = rp.carrierName.cleanNullLiteral(
+                            existing?.carrierName.cleanNullLiteral("校园快递")
                         )
+                        val mergedStatus = when {
+                            existing?.status == ParcelLifecycleStatus.PICKED_UP.wireName || rp.status == ParcelLifecycleStatus.PICKED_UP.wireName ->
+                                ParcelLifecycleStatus.PICKED_UP.wireName
+                            !mergedPickup.isNullOrBlank() ->
+                                ParcelLifecycleStatus.READY_FOR_PICKUP.wireName
+                            rp.status == ParcelLifecycleStatus.READY_FOR_PICKUP.wireName && mergedPickup == null ->
+                                ParcelLifecycleStatus.IN_TRANSIT.wireName
+                            else -> rp.status.cleanNullLiteral(ParcelLifecycleStatus.IN_TRANSIT.wireName)
+                        }
+                        if (existing == null ||
+                            existing.status != mergedStatus ||
+                            existing.pickupCode != mergedPickup ||
+                            existing.stationName != mergedStation ||
+                            existing.itemTitle != mergedTitle
+                        ) {
+                            parcelChanged = true
+                            if (existing == null) addedParcelCount++
+                            cloudAndParcelDao.upsertParcelItem(
+                                ParcelItemEntity(
+                                    id = existing?.id ?: rp.id.cleanNullLiteral("prc_${UUID.randomUUID().toString().replace("-", "").take(12)}"),
+                                    trackingNumber = cleanTracking,
+                                    carrierCode = rp.carrierCode.cleanNullLiteral(existing?.carrierCode.cleanNullLiteral("CAINIAO")),
+                                    carrierName = mergedCarrier,
+                                    status = mergedStatus,
+                                    pickupCode = mergedPickup,
+                                    stationName = mergedStation,
+                                    itemTitle = mergedTitle,
+                                    estimatedDeliveryText = when (mergedStatus) {
+                                        ParcelLifecycleStatus.PICKED_UP.wireName -> "本人已取件签收"
+                                        ParcelLifecycleStatus.READY_FOR_PICKUP.wireName -> "已到达驿站/快递柜，请凭取件码取件"
+                                        else -> existing?.estimatedDeliveryText.cleanNullableLiteral() ?: "运输中，预计 1-2 日送达校园驿站"
+                                    },
+                                    sourcesJson = existing?.sourcesJson ?: """[{"provider_id":"parcel.cloud-sync","priority":90}]""",
+                                    fieldProvenanceJson = existing?.fieldProvenanceJson ?: """{"provider_id":"parcel.cloud-sync","updated_at":$now}""",
+                                    checkpointsJson = existing?.checkpointsJson ?: "[]",
+                                    createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
+                                    updatedAtEpochMillis = now
+                                )
+                            )
+                        }
                     }
+                    checkSession()
                 }
-    
-                    val syncedCloudUserId = expectedCloudUserId
+
+                val syncedCloudUserId = expectedCloudUserId
                 val activeStuNo = expectedStudentNo.ifEmpty { liveStuLocked }.takeIf { it.isNotEmpty() }
                 val allExistingInLock = cloudAndParcelDao.getLibraryBookingPlansSnapshot()
                 val mutableExistingById = allExistingInLock.associateBy { it.id }.toMutableMap()
@@ -664,7 +670,7 @@ class SyncOrchestrator internal constructor(
             if (parcelChanged) {
                 notifyScheduleOrPolicyChanged("PARCEL_CLOUD_SYNCED")
             }
-            verifiedSnapshot
+            verifiedSnapshot.copy(addedParcelCount = addedParcelCount)
             }
         }
     }

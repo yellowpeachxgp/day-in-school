@@ -37,6 +37,8 @@ internal class ParcelPickupStore(private val database: HautDatabase) {
     private val lastUndo = MutableStateFlow<ParcelPickupUndo?>(null)
     val undo = lastUndo.asStateFlow()
 
+    suspend fun clearUndo() = mutex.withLock { lastUndo.value = null }
+
     suspend fun markOne(id: String) = mark(mapOf(id to null), null)
 
     suspend fun markBatch(selection: StationPickup) =

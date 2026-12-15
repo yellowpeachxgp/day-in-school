@@ -346,6 +346,7 @@ class ProfileDataWiper internal constructor(
                 prefs.remove(CampusRepositoryPrefKeys.LAST_REMINDER_RECONCILE_MS)
                 prefs.remove(CampusRepositoryPrefKeys.LAST_REMINDER_RECONCILE_SUMMARY)
                 prefs.remove(CampusRepositoryPrefKeys.REMINDER_DIAGNOSTIC_LOGS)
+                ParcelSyncSource.entries.forEach { prefs.remove(it.lastSuccessKey) }
                 prefs.remove(CampusRepositoryPrefKeys.LAST_UTILITY_SAMPLE_MS)
                 prefs.remove(CampusRepositoryPrefKeys.ALLOW_UNVERIFIED_UTILITY_TRANSPORT)
                 prefs.remove(CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN)

@@ -2,6 +2,8 @@ package cn.edu.haut.campus.core.database
 
 import android.security.keystore.KeyGenParameterSpec
 import cn.edu.haut.campus.core.campusservices.ParcelLifecycleStatus
+import cn.edu.haut.campus.core.campusservices.XiaomiExpressParcelDto
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -316,9 +318,74 @@ class ParcelHubW005c2CharacterizationTest {
         assertEquals("ACTIVE", connection.status)
         assertEquals("${saved.label} · ${saved.maskedPhonesSummary}", connection.accountAlias)
 
+        // 复用隔离账号，注入合成清单，实际写 Room。同运单重复返回只算一件新增。
+        val packet = XiaomiExpressParcelDto(
+            mailNo = "SF20000001", cpCode = "SF", companyName = "快递", latestText = "运输中",
+            latestTime = "", stateName = "运输中", stateNum = 1, lifecycleStatus = ParcelLifecycleStatus.IN_TRANSIT,
+            phone = null, provider = "", queryChannel = "", iconUrl = "", pickupCode = null,
+            stationName = null, checkpoints = emptyList()
+        )
+        val hub = repo.parcelHubRepository
+        val firstSync = hub.syncXiaomiParcels({}) { listOf(packet, packet) }.getOrThrow()
+        assertEquals(2, firstSync.fetchedParcelCount)
+        assertEquals(1, firstSync.addedParcelCount)
+        val previous = parcelDao.getParcelItemsSnapshot().single()
+        assertTrue(hub.syncXiaomiParcels({}) { error("合成断网") }.isFailure)
+        assertEquals(previous, parcelDao.getParcelItemsSnapshot().single())
+        assertEquals(0, hub.syncXiaomiParcels({}) { listOf(packet) }.getOrThrow().addedParcelCount)
+        assertEquals(0, hub.syncXiaomiParcels({}) { emptyList() }.getOrThrow().addedParcelCount)
+        assertEquals(1, parcelDao.getParcelItemsSnapshot().size)
+
         repo.parcelHubRepository.removeXiaomiAccount(saved.accountId)
         assertTrue(repo.parcelHubRepository.getXiaomiAccounts().isEmpty())
         assertTrue(parcelDao.observeParcelSourceConnections().first().isEmpty())
+    }
+
+    @Test
+    fun d02_sourceFailuresKeepIndependentHistoryAndRetryOnlyFailedSource() = runBlocking {
+        val hub = repo.parcelHubRepository
+        val unbound = repo.refreshParcels()
+        assertEquals(listOf(ParcelSyncStatus.UNBOUND, ParcelSyncStatus.UNBOUND), unbound.map { it.status })
+        assertTrue(unbound.all { it.lastSuccessEpochMillis == null && it.addedCount == null })
+        val failed = IllegalStateException("合成异常原文")
+        val first = hub.refresh.run(null, {}, { Result.success(2) }, { Result.failure(failed) })
+        assertEquals(2, first.first().addedCount)
+        val saved = requireNotNull(first.first().lastSuccessEpochMillis)
+        assertTrue(first.last().canRetry)
+        assertFalse(first.last().summary().contains("合成异常原文"))
+        val recovered = hub.refresh.run(ParcelSyncSource.CLOUD, {}, { throw AssertionError("不应重试小米") }, { Result.success(0) })
+        assertEquals(0, recovered.single().addedCount)
+        val cloudSaved = requireNotNull(recovered.single().lastSuccessEpochMillis)
+        val fresh = ParcelRefresh(fixture.dataStore)
+        val bothFailed = fresh.run(null, {}, { throw failed }, { Result.failure(failed) })
+        assertTrue(bothFailed.all { it.canRetry && it.addedCount == null })
+        assertEquals(listOf(saved, cloudSaved), bothFailed.map { it.lastSuccessEpochMillis })
+        val second = fresh.run(null, {}, { Result.failure(failed) }, { Result.success(1) })
+        assertEquals(listOf(ParcelSyncStatus.FAILED, ParcelSyncStatus.SUCCESS), second.map { it.status })
+        val other = RepairTestFixture.create(RuntimeEnvironment.getApplication(), "prof_d02_other")
+        try {
+            assertTrue(other.repository.parcelHubRepository.syncHistory.first().all { it.lastSuccessEpochMillis == null })
+        } finally {
+            other.close()
+        }
+    }
+
+    @Test
+    fun d02_cancellationOrProfileSwitchDoesNotPublishOrStartNextSource() = runBlocking {
+        val refresh = repo.parcelHubRepository.refresh
+        var current = true
+        val result = runCatching {
+            refresh.run(null, { if (!current) throw CancellationException() }, {
+                current = false
+                Result.success(1)
+            }, { throw AssertionError("切档后不能继续同步") })
+        }
+        assertTrue(result.exceptionOrNull() is CancellationException)
+        assertTrue(refresh.history.first().all { it.status == ParcelSyncStatus.IDLE && it.lastSuccessEpochMillis == null })
+        val cancelled = runCatching {
+            refresh.run(null, {}, { Result.failure(CancellationException()) }, { throw AssertionError("取消后不能继续同步") })
+        }
+        assertTrue(cancelled.exceptionOrNull() is CancellationException)
     }
 
     @Test
