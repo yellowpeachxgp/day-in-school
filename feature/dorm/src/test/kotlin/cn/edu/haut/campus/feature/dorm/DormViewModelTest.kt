@@ -15,6 +15,7 @@ import cn.edu.haut.campus.feature.dorm.data.CommunityDormCollaborationAdapter
 import cn.edu.haut.campus.feature.dorm.preview.DormPreviewFixtures
 import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
 import cn.edu.haut.campus.feature.dorm.state.DormUiAction
+import cn.edu.haut.campus.feature.dorm.state.DutyLeaveKey
 import cn.edu.haut.campus.feature.dorm.state.LedgerEntryDraft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -224,10 +225,11 @@ class DormViewModelTest {
             override suspend fun loadSnapshot(schoolId: String, preferredGroupId: String?) = snapshot
         }
 
-        fun checkRequest(action: DormUiAction, path: String, expected: String = "{}") {
+        fun checkRequest(action: DormUiAction, path: String, expected: String = "{}", edit: DormUiAction? = null) {
             requests.clear()
             val viewModel = DormViewModel(port, FakeUtilityPort, "haut")
             advanceUntilIdle()
+            edit?.let(viewModel::dispatch)
             viewModel.dispatch(action)
             advanceUntilIdle()
             val request = requests.single()
@@ -251,10 +253,12 @@ class DormViewModelTest {
         checkRequest(DormUiAction.ResolveDutySwap(swapId, "ACCEPT"), "/duty-swaps/$swapId/resolve", """{"action":"ACCEPT"}""")
         checkRequest(DormUiAction.TransitionRepair(repairId, "RESOLVED"), "/repairs/$repairId/status", """{"to_status":"RESOLVED"}""")
         checkRequest(DormUiAction.ReviewRepair(repairId, 4), "/repairs/$repairId/review", """{"rating":4}""")
+        val leaveKey = DutyLeaveKey(DormPreviewFixtures.groupId, task.taskId)
         checkRequest(
-            DormUiAction.SkipDutyTask(task.taskId, "请假且暂无 accepted 代值"),
+            DormUiAction.SkipDutyTask(leaveKey),
             "/duty-tasks/${task.taskId}/skip",
             """{"skip_reason":"请假且暂无 accepted 代值"}""",
+            edit = DormUiAction.UpdateLeaveReason(leaveKey, "请假且暂无 accepted 代值"),
         )
     }
 
@@ -278,13 +282,101 @@ class DormViewModelTest {
         val viewModel = DormViewModel(port, FakeUtilityPort, "haut")
         advanceUntilIdle()
 
-        viewModel.dispatch(DormUiAction.SkipDutyTask(DormPreviewFixtures.contentSnapshot.dutyTasks.first().taskId, " "))
+        val key = DutyLeaveKey(DormPreviewFixtures.groupId, port.snapshot.dutyTasks.single().taskId)
+        assertTrue(viewModel.uiState.value.leaveReasons.isEmpty())
+        viewModel.dispatch(DormUiAction.UpdateLeaveReason(key, " "))
+        viewModel.dispatch(DormUiAction.SkipDutyTask(key))
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
         assertEquals(DormScreenStatus.CONTENT, state.status)
-        assertEquals("", state.dutyRotaDraft.leaveReason)
+        assertTrue(port.skips.isEmpty())
+        assertEquals(" ", state.leaveReasons[key])
         assertEquals("请填写请假原因，最多 240 字", state.notice)
+    }
+
+    @Test
+    fun leaveDraftBelongsToOneGroupAndTaskAndOnlySubmittedDraftClears() = runTest {
+        val source = DormPreviewFixtures.contentSnapshot
+        val task = source.dutyTasks.single()
+        val other = source.groups.single().copy(groupId = "second-group")
+        val port = FakeDormCollaborationPort(
+            source.copy(groups = source.groups + other, dutyTasks = listOf(task, task.copy(taskId = "second-task"))),
+        )
+        val first = DutyLeaveKey(DormPreviewFixtures.groupId, task.taskId)
+        val second = first.copy(taskId = "second-task")
+        val otherGroup = first.copy(groupId = other.groupId)
+        val vm = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.UpdateLeaveReason(first, "  校外实习  "))
+        vm.dispatch(DormUiAction.SkipDutyTask(second))
+        advanceUntilIdle()
+        assertTrue(port.skips.isEmpty())
+        vm.dispatch(DormUiAction.UpdateLeaveReason(second, "课程冲突"))
+
+        port.snapshot = port.snapshot.copy(selectedGroupId = other.groupId)
+        vm.dispatch(DormUiAction.SelectGroup(other.groupId))
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.SkipDutyTask(otherGroup))
+        vm.dispatch(DormUiAction.UpdateLeaveReason(first, "切换前的迟到输入"))
+        vm.dispatch(DormUiAction.SkipDutyTask(first))
+        advanceUntilIdle()
+        assertTrue(port.skips.isEmpty())
+        vm.dispatch(DormUiAction.UpdateLeaveReason(otherGroup, "另一群的草稿"))
+
+        port.snapshot = port.snapshot.copy(selectedGroupId = first.groupId)
+        vm.dispatch(DormUiAction.SelectGroup(first.groupId))
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.SkipDutyTask(first))
+        advanceUntilIdle()
+        assertEquals(listOf(task.taskId to "校外实习"), port.skips)
+        assertEquals(mapOf(second to "课程冲突", otherGroup to "另一群的草稿"), vm.uiState.value.leaveReasons)
+
+        port.snapshot = DormSnapshot(groups = listOf(other), selectedGroupId = other.groupId)
+        vm.onGroupLeft(first.groupId)
+        advanceUntilIdle()
+        assertEquals(mapOf(otherGroup to "另一群的草稿"), vm.uiState.value.leaveReasons)
+    }
+
+    @Test
+    fun aDifferentTaskReceiptDoesNotClearTheDraft() = runTest {
+        val source = DormPreviewFixtures.contentSnapshot
+        val key = DutyLeaveKey(DormPreviewFixtures.groupId, source.dutyTasks.single().taskId)
+        val port = object : DormCollaborationPort by FakeDormCollaborationPort(source) {
+            override suspend fun skipDutyTask(taskId: String, reason: String, idempotencyKey: String) =
+                source.dutyTasks.single().copy(taskId = "different", status = DormDutyTaskStatus.SKIPPED)
+        }
+        val vm = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.UpdateLeaveReason(key, "实习"))
+        vm.dispatch(DormUiAction.SkipDutyTask(key))
+        advanceUntilIdle()
+        assertEquals(DormScreenStatus.ERROR_NON_RETRYABLE, vm.uiState.value.status)
+        assertEquals("实习", vm.uiState.value.leaveReasons[key])
+    }
+
+    @Test
+    fun failedLeaveRetainsInputAndLateSuccessKeepsNewEdits() = runTest {
+        val port = FakeDormCollaborationPort(DormPreviewFixtures.contentSnapshot)
+        val key = DutyLeaveKey(DormPreviewFixtures.groupId, port.snapshot.dutyTasks.single().taskId)
+        val vm = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        port.skipFailure = DormCollaborationException(DormErrorKind.NETWORK, "连接中断", retryable = true)
+        vm.dispatch(DormUiAction.UpdateLeaveReason(key, "外出"))
+        vm.dispatch(DormUiAction.SkipDutyTask(key))
+        advanceUntilIdle()
+        assertEquals(DormScreenStatus.OFFLINE, vm.uiState.value.status)
+        assertEquals("外出", vm.uiState.value.leaveReasons[key])
+
+        port.skipFailure = null
+        vm.dispatch(DormUiAction.Refresh)
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.SkipDutyTask(key))
+        assertTrue(vm.uiState.value.actionInFlight)
+        vm.dispatch(DormUiAction.UpdateLeaveReason(key, "新的安排"))
+        advanceUntilIdle()
+        assertEquals(listOf(key.taskId to "外出", key.taskId to "外出"), port.skips)
+        assertEquals("新的安排", vm.uiState.value.leaveReasons[key])
     }
 
     @Test
@@ -322,6 +414,8 @@ class DormViewModelTest {
         val amendInputs = mutableListOf<TupleAmendInput>()
         val swapRequests = mutableListOf<Pair<String, String>>()
         val createLedgerInputs = mutableListOf<DormLedgerEntryInput>()
+        val skips = mutableListOf<Pair<String, String>>()
+        var skipFailure: DormCollaborationException? = null
 
         override suspend fun loadSnapshot(schoolId: String, preferredGroupId: String?): DormSnapshot {
             loadError?.let { throw it }
@@ -349,7 +443,11 @@ class DormViewModelTest {
         override suspend fun createDutyRota(groupId: String, input: DormDutyRotaInput, idempotencyKey: String): DormDutyRota = unsupported()
         override suspend fun completeDutyTask(taskId: String, note: String?, idempotencyKey: String): DormDutyTask = unsupported()
         override suspend fun confirmDutyTask(taskId: String, note: String?, idempotencyKey: String): DormDutyTask = unsupported()
-        override suspend fun skipDutyTask(taskId: String, reason: String, idempotencyKey: String): DormDutyTask = unsupported()
+        override suspend fun skipDutyTask(taskId: String, reason: String, idempotencyKey: String): DormDutyTask {
+            skips += taskId to reason
+            skipFailure?.let { throw it }
+            return snapshot.dutyTasks.single { it.taskId == taskId }.copy(status = DormDutyTaskStatus.SKIPPED, skipReason = reason)
+        }
 
         override suspend fun requestDutySwap(rotaId: String, taskId: String, type: String, targetMemberId: String, reason: String?, idempotencyKey: String): DormDutySwap {
             swapRequests += taskId to targetMemberId

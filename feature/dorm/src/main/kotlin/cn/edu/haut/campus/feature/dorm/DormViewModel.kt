@@ -10,6 +10,7 @@ import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
 import cn.edu.haut.campus.feature.dorm.state.DormTab
 import cn.edu.haut.campus.feature.dorm.state.DormUiAction
 import cn.edu.haut.campus.feature.dorm.state.DormUiState
+import cn.edu.haut.campus.feature.dorm.state.DutyLeaveKey
 import cn.edu.haut.campus.feature.dorm.state.DutyRotaDraft
 import cn.edu.haut.campus.feature.dorm.state.LedgerEntryDraft
 import cn.edu.haut.campus.feature.dorm.state.RepairDraft
@@ -64,7 +65,8 @@ class DormViewModel(
             DormUiAction.CreateDutyRota -> createDutyRota()
             is DormUiAction.CompleteDutyTask -> completeDutyTask(action.taskId)
             is DormUiAction.ConfirmDutyTask -> confirmDutyTask(action.taskId)
-            is DormUiAction.SkipDutyTask -> skipDutyTask(action.taskId, action.reason)
+            is DormUiAction.UpdateLeaveReason -> updateLeaveReason(action.key, action.reason)
+            is DormUiAction.SkipDutyTask -> skipDutyTask(action.key)
             is DormUiAction.RequestDutySwap -> requestDutySwap(action.taskId, action.targetMemberId)
             is DormUiAction.ResolveDutySwap -> resolveDutySwap(action.swapId, action.action)
             is DormUiAction.UpdateRepairDraft -> mutableState.update { it.copy(repairDraft = action.draft) }
@@ -99,7 +101,9 @@ class DormViewModel(
                     snapshot.partialWarnings.isNotEmpty() -> DormScreenStatus.PARTIAL
                     else -> DormScreenStatus.CONTENT
                 }
+                val userId = currentCloudUserId()
                 if (requestSequence != refreshSequence) return@launch
+                val groupIds = snapshot.groups.map { it.groupId }.toSet()
                 mutableState.update {
                     it.copy(
                         loading = false,
@@ -110,7 +114,12 @@ class DormViewModel(
                             else -> null
                         },
                         snapshot = snapshot,
-                        currentCloudUserId = currentCloudUserId(),
+                        currentCloudUserId = userId,
+                        leaveReasons = if (userId == it.currentCloudUserId) {
+                            it.leaveReasons.filterKeys { key -> key.groupId in groupIds }
+                        } else {
+                            emptyMap()
+                        },
                         notice = notice,
                     )
                 }
@@ -127,6 +136,9 @@ class DormViewModel(
     }
 
     internal fun onGroupLeft(groupId: String) {
+        mutableState.update { state ->
+            state.copy(leaveReasons = state.leaveReasons.filterKeys { it.groupId != groupId })
+        }
         val snapshot = mutableState.value.snapshot ?: return
         if (snapshot.selectedGroupId != groupId) return
         clearGroupDetails(snapshot.groups.filterNot { it.groupId == groupId })
@@ -326,14 +338,40 @@ class DormViewModel(
         port.confirmDutyTask(taskId, note = null, idempotencyKey = stableKey("duty-confirm", taskId))
     }
 
-    private fun skipDutyTask(taskId: String, reason: String) {
-        val cleanReason = reason.trim()
+    private fun DormUiState.canRequestLeave(key: DutyLeaveKey): Boolean {
+        val current = snapshot ?: return false
+        return !loading && current.selectedGroupId == key.groupId &&
+            current.dutyTasks.any { it.taskId == key.taskId && it.status == DormDutyTaskStatus.PENDING } &&
+            current.dutySwaps.none { it.dutyTaskId == key.taskId && it.status == "ACCEPTED" }
+    }
+
+    private fun updateLeaveReason(key: DutyLeaveKey, reason: String) {
+        mutableState.update { state ->
+            if (!state.canRequestLeave(key)) return@update state
+            val reasons = if (reason.isEmpty()) state.leaveReasons - key else state.leaveReasons + (key to reason.take(240))
+            state.copy(leaveReasons = reasons)
+        }
+    }
+
+    private fun skipDutyTask(key: DutyLeaveKey) {
+        val state = mutableState.value
+        if (!state.canRequestLeave(key)) return
+        val submitted = state.leaveReasons[key].orEmpty()
+        val cleanReason = submitted.trim()
         if (cleanReason.isEmpty() || cleanReason.length > 240) {
             mutableState.update { it.copy(notice = "请填写请假原因，最多 240 字") }
             return
         }
         runMutation("已记录请假原因") {
-            port.skipDutyTask(taskId, cleanReason, stableKey("duty-skip", taskId, cleanReason))
+            val result = port.skipDutyTask(key.taskId, cleanReason, stableKey("duty-skip", key.taskId, cleanReason))
+            if (result.taskId != key.taskId || result.status != DormDutyTaskStatus.SKIPPED) {
+                throw DormCollaborationException(DormErrorKind.CONTRACT, "未能确认本次请假结果，请刷新任务后核对。")
+            }
+            // 只清除已提交的草稿，保留请求发出后用户重新编辑的内容。
+            mutableState.update { current ->
+                if (current.leaveReasons[key] == submitted) current.copy(leaveReasons = current.leaveReasons - key)
+                else current
+            }
         }
     }
 
