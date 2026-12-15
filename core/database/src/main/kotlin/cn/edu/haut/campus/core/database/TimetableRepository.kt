@@ -7,9 +7,11 @@ import cn.edu.haut.campus.core.domain.CampusDiningRecommender
 import cn.edu.haut.campus.core.domain.ClassroomBuildingResolver
 import cn.edu.haut.campus.core.domain.ImportDiffEngine
 import cn.edu.haut.campus.core.domain.PeriodTimeEditor
+import cn.edu.haut.campus.core.domain.TimelineScheduleAdapter
 import cn.edu.haut.campus.core.model.Actor
 import cn.edu.haut.campus.core.model.Building
 import cn.edu.haut.campus.core.model.BuildingAlias
+import cn.edu.haut.campus.core.model.ClassOccurrence
 import cn.edu.haut.campus.core.model.Course
 import cn.edu.haut.campus.core.model.CourseScheduleRule
 import cn.edu.haut.campus.core.model.CourseSource
@@ -30,6 +32,27 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+
+/**
+ * 引导页独占的临时演示档案。只从内置样例展开一周课程，不持有正式档案、数据库或同步入口。
+ * 每次打开都重新生成，退出引导或关闭预览时直接丢弃。
+ */
+class TimetableDemoProfile {
+    val teachingWeek = 8
+    val classesByDate: Map<LocalDate, List<ClassOccurrence>> = TimelineScheduleAdapter.resolveOccurrencesForTeachingWeek(
+        teachingWeek = teachingWeek,
+        term = HautMockSeedData.defaultTerms.single { it.current },
+        courses = HautMockSeedData.defaultCourses,
+        rules = HautMockSeedData.defaultRules,
+        periodTimes = HautMockSeedData.defaultPeriodTimes,
+        calendarOverrides = HautMockSeedData.defaultCalendarOverrides,
+        occurrenceOverrides = HautMockSeedData.defaultOccurrenceOverrides
+    ).filterValues { it.isNotEmpty() }
+
+    init {
+        check(classesByDate.isNotEmpty()) { "演示课表暂无课程" }
+    }
+}
 
 /**
  * 课程、排课规则、楼宇别名、课表导入差异落库与排课快照。
@@ -156,51 +179,10 @@ class TimetableRepository internal constructor(
             }
     }
 
-    suspend fun resetToDemoSeedData() {
+    fun openDemoProfile(): TimetableDemoProfile {
         check(supportsHautServices) { "当前学校不提供工大示例数据" }
-        environment.academicEntityWritePort.writeMany(
-            refsProvider = {
-                val courseIds = (dao.getCoursesSnapshot().map { it.id } + HautMockSeedData.defaultCourses.map { it.id }).distinct()
-                val gradeIds = (dao.getGradeAttemptsSnapshot().map { it.id } + HautMockSeedData.defaultGradeAttempts.map { it.id }).distinct()
-                courseIds.map { environment.academicRef(EntityType.COURSE, it) } +
-                    gradeIds.map { environment.academicRef(EntityType.GRADE_ATTEMPT, it) }
-            },
-            actor = Actor.USER,
-            actorDetail = "reset-demo-seed-data",
-            writeGroupId = "reset-demo-seed-data:" + UUID.randomUUID().toString()
-        ) {
-            database.withTransaction {
-                dao.clearCourses()
-                dao.clearRules()
-                dao.clearOccurrenceOverrides()
-                dao.clearGradeAttempts()
-                seedDemoDataInternal()
-            }
-        }
-        preferences.edit {
-            it[CampusRepositoryPrefKeys.SEEDED] = true
-            it[CampusRepositoryPrefKeys.CLEAN_BASE_V2] = true
-            it[CampusRepositoryPrefKeys.ONBOARDING_COMPLETED] = true
-            it.remove(CampusRepositoryPrefKeys.OFFICIAL_GPA)
-            it.remove(CampusRepositoryPrefKeys.OFFICIAL_GPA_NOTE)
-            it.remove(CampusRepositoryPrefKeys.LEGACY_RESTORE_REVIEW_JOURNAL_JSON)
-        }
-        notifyScheduleOrPolicyChanged("RESET_DEMO_SEED_DATA")
+        return TimetableDemoProfile()
     }
-
-    private suspend fun seedDemoDataInternal() {
-        termRepository.seedBaseCampusDictionaryInternal()
-        dao.upsertStudentProfile(HautMockSeedData.defaultStudent.toEntity())
-        dao.upsertCourses(HautMockSeedData.defaultCourses.map { it.toEntity() })
-        dao.upsertRules(HautMockSeedData.defaultRules.map { it.toEntity() })
-        dao.upsertOccurrenceOverrides(
-            HautMockSeedData.defaultOccurrenceOverrides.map {
-                it.toEntity().copy(mutationToken = UUID.randomUUID().toString())
-            }
-        )
-        dao.upsertGradeAttempts(HautMockSeedData.defaultGradeAttempts.map { it.toEntity() })
-    }
-
 
     /**
      * 用户手动编辑课程属性与排课规则：自动标记 userModified = true，确保下次教务同步时不会静默覆盖。

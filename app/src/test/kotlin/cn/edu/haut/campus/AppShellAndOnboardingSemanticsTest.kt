@@ -481,7 +481,7 @@ class AppShellAndOnboardingSemanticsTest {
     fun onboarding_step4AcademicSetupAndStepNavigation_respectsReducedMotionAnd48dpTargets() {
         var step by mutableStateOf(OnboardingWizardStep.WELCOME_FEATURES)
         var completedCount = 0
-        var demoSeedClicks = 0
+        var demoPreviewClicks = 0
         var importerClicks = 0
 
         launchContent {
@@ -496,7 +496,7 @@ class AppShellAndOnboardingSemanticsTest {
                     onSelectStep = { step = it },
                     onCompleteOnboarding = { completedCount++ },
                     onOpenAdvancedImporter = { importerClicks++ },
-                    onLoadDemoSeedData = { demoSeedClicks++ }
+                    onPreviewDemo = { demoPreviewClicks++ }
                 )
             }
         }.use {
@@ -530,7 +530,7 @@ class AppShellAndOnboardingSemanticsTest {
                 .performScrollTo()
                 .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
                 .performClick()
-            compose.onNodeWithText("加载演示课表")
+            compose.onNodeWithText("预览示例课表")
                 .performScrollTo()
                 .assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
                 .performClick()
@@ -540,7 +540,7 @@ class AppShellAndOnboardingSemanticsTest {
             compose.waitForIdle()
 
             assertEquals(1, importerClicks)
-            assertEquals(1, demoSeedClicks)
+            assertEquals(1, demoPreviewClicks)
             assertEquals(1, completedCount)
         }
     }
