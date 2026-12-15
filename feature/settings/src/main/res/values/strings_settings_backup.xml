@@ -169,9 +169,7 @@
     <string name="settings_backup_sync_device_current_suffix">（本机）</string>
     <string name="settings_backup_sync_device_revoke">撤销</string>
     <string name="settings_backup_sync_device_revoke_cd">撤销同步设备 %1$s</string>
-    <string name="settings_backup_sync_devices_overflow">共 %1$d 台登记设备；其余请在云端账户安全页面核查</string>
     <string name="settings_backup_sync_conflicts_heading">同步冲突（不会静默覆盖）</string>
-    <string name="settings_backup_sync_conflicts_overflow">其余 %1$d 条将在前序冲突解决后显示</string>
     <string name="settings_backup_sync_conflict_local_label">本机版本</string>
     <string name="settings_backup_sync_conflict_local_deleted">（本机选择删除）</string>
     <string name="settings_backup_sync_conflict_local_missing">（本机无该行）</string>

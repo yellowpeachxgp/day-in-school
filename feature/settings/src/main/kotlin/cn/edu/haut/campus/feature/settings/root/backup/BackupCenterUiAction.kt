@@ -3,6 +3,7 @@ package cn.edu.haut.campus.feature.settings.root.backup
 import android.net.Uri
 import cn.edu.haut.campus.core.vault.BackupConflictResolution
 import cn.edu.haut.campus.core.vault.BackupRowKey
+import cn.edu.haut.campus.core.vault.BackupSelection
 import cn.edu.haut.campus.core.vault.RestoreMode
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncConflictResolution
 
@@ -10,7 +11,7 @@ import cn.edu.haut.campus.core.vault.sync.E2eeSyncConflictResolution
 interface BackupCenterUiAction {
     fun openExportWizard()
     fun closeExportWizard()
-    fun exportBackup(target: Uri, passphrase: CharArray)
+    fun exportBackup(target: Uri, passphrase: CharArray, selection: BackupSelection = BackupSelection.ALL)
 
     fun openRestoreWizard()
     fun closeRestoreWizard()

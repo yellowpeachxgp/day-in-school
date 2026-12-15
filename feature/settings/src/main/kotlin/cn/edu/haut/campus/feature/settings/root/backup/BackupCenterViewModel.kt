@@ -19,6 +19,7 @@ import cn.edu.haut.campus.core.vault.BackupException
 import cn.edu.haut.campus.core.vault.BackupIdentityMismatchException
 import cn.edu.haut.campus.core.vault.BackupRefreshCheckpoint
 import cn.edu.haut.campus.core.vault.BackupRefreshStore
+import cn.edu.haut.campus.core.vault.BackupManifest
 import cn.edu.haut.campus.core.vault.BackupRowKey
 import cn.edu.haut.campus.core.vault.BackupSelection
 import cn.edu.haut.campus.core.vault.BackupService
@@ -62,13 +63,15 @@ class BackupCenterViewModel(
     private val syncWorkGeneration: Long = -1L,
     private val restoreDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val stopInSession: suspend (suspend () -> SyncStopReceipt) -> SyncStopReceipt? = { it() },
+    private val identityLabel: String = "本机档案",
+    private val exportInSession: suspend (suspend () -> BackupManifest) -> BackupManifest? = { it() },
     private val postRestoreHooks: suspend (RestoreRefreshStep) -> Unit = {}
 ) : ViewModel(), BackupCenterUiAction {
     private val mutableUiState = MutableStateFlow(
         if (backupService == null) {
-            BackupCenterUiState(matrix = SettingsUiMatrix.Unsupported, serviceAvailable = false)
+            BackupCenterUiState(matrix = SettingsUiMatrix.Unsupported, serviceAvailable = false, identityLabel = identityLabel)
         } else {
-            BackupCenterUiState()
+            BackupCenterUiState(identityLabel = identityLabel)
         }
     )
     val uiState: StateFlow<BackupCenterUiState> = mutableUiState.asStateFlow()
@@ -130,8 +133,12 @@ class BackupCenterViewModel(
         }
     }
 
-    override fun exportBackup(target: Uri, passphrase: CharArray) {
-        val service = backupService ?: return
+    override fun exportBackup(target: Uri, passphrase: CharArray, selection: BackupSelection) {
+        val service = backupService
+        if (service == null || mutableUiState.value.exportWizard.running) {
+            passphrase.fill('\u0000')
+            return
+        }
         val passCopy = passphrase.copyOf()
         passphrase.fill('\u0000')
         mutableUiState.update {
@@ -143,9 +150,12 @@ class BackupCenterViewModel(
         viewModelScope.launch {
             try {
                 val manifest = withContext(Dispatchers.IO) {
-                    appContext.contentResolver.openOutputStream(target, "w")?.use { out ->
-                        service.export(service.scope, BackupSelection.ALL, passCopy, out)
-                    } ?: throw IllegalStateException("无法打开备份保存位置")
+                    // 文件选择可能跨过切档或擦除。拿到原会话和擦除屏障后才能打开目标文件。
+                    exportInSession {
+                        appContext.contentResolver.openOutputStream(target, "w")?.use { out ->
+                            service.export(service.scope, selection, passCopy, out)
+                        } ?: throw IllegalStateException("无法打开备份保存位置")
+                    } ?: throw IllegalStateException("档案状态已变更，请重新导出")
                 }
                 mutableUiState.update {
                     it.copy(
@@ -825,6 +835,14 @@ class BackupCenterViewModel(
                     cloudSessionProvider = { repository.cloudIdentityRepository.snapshotCloudIdentitySession() != null },
                     syncWorkProfileId = repository.profileId,
                     syncWorkGeneration = generation,
+                    identityLabel = listOfNotNull(repository.school.displayName,
+                        sessions.currentSnapshot()?.takeIf { it.repository === repository }?.label).joinToString(" · "),
+                    exportInSession = { export ->
+                        sessions.withActiveSession(repository.profileId, generation) { active ->
+                            if (active.repository !== repository) return@withActiveSession null
+                            repository.profileDataWiper.withProfileDataAccess(wipeGeneration, false, export)
+                        }
+                    },
                     stopInSession = { stop ->
                         withContext(Dispatchers.IO) {
                             sessions.withActiveSession(repository.profileId, generation) { active ->

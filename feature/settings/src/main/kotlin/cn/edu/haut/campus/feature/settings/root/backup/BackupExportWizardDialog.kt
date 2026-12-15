@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.settings.root.backup
 
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +67,7 @@ import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.vault.BackupFormatConstants
+import cn.edu.haut.campus.core.vault.BackupSelection
 import cn.edu.haut.campus.feature.settings.R
 
 /** D3/D16 统一安全边界提示卡：明示本地备份不含 AI Key 与敏感凭据，恢复前可预览摘要。 */
@@ -160,14 +163,22 @@ internal fun ExportWizardDialog(
     var confirm by remember { mutableStateOf("") }
     var showPassphrase by remember { mutableStateOf(false) }
     var showConfirm by remember { mutableStateOf(false) }
+    var noPicker by remember { mutableStateOf(false) }
+    var categories by remember { mutableStateOf(BackupSelection.ALL.categories) }
+    var pendingSelection by remember { mutableStateOf<BackupSelection?>(null) }
     var pendingPassphrase by remember { mutableStateOf<CharArray?>(null) }
+    DisposableEffect(actions) {
+        onDispose { pendingPassphrase?.fill('\u0000') }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
         val pending = pendingPassphrase
-        if (uri != null && pending != null) {
-            actions.exportBackup(uri, pending)
+        val selection = pendingSelection
+        pendingSelection = null
+        if (uri != null && pending != null && selection != null) {
+            actions.exportBackup(uri, pending, selection)
         } else {
             pending?.fill('\u0000')
         }
@@ -180,7 +191,7 @@ internal fun ExportWizardDialog(
     val tooShort = passphrase.isNotEmpty() && passphrase.length < BackupFormatConstants.MIN_PASSPHRASE_CHARS
     val mismatch = confirm.isNotEmpty() && passphrase != confirm
     val valid = passphrase.length >= BackupFormatConstants.MIN_PASSPHRASE_CHARS &&
-        passphrase == confirm && !wizard.running
+        passphrase == confirm && !wizard.running && categories.isNotEmpty() && pendingSelection == null
     val currentStep = if (wizard.running || wizard.resultMessage != null) 1 else 0
     val stackActions = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val confirmLabel = stringResource(
@@ -190,8 +201,17 @@ internal fun ExportWizardDialog(
 
     val triggerExport: () -> Unit = {
         pendingPassphrase?.fill('\u0000')
+        pendingSelection = BackupSelection(categories.toSet())
         pendingPassphrase = passphrase.toCharArray()
-        exportLauncher.launch("day-in-school-backup.disbackup")
+        noPicker = false
+        try {
+            exportLauncher.launch("day-in-school-backup.disbackup")
+        } catch (_: ActivityNotFoundException) {
+            pendingPassphrase?.fill('\u0000')
+            pendingPassphrase = null
+            pendingSelection = null
+            noPicker = true
+        }
     }
 
     XPeachAlertDialog(
@@ -222,7 +242,11 @@ internal fun ExportWizardDialog(
                     ),
                     activeIndex = currentStep,
                 )
+                if (noPicker) Text("无法打开文件选择器，请检查本机文件管理应用。", color = MaterialTheme.colorScheme.error)
+                Text("导出档案 · " + state.identityLabel)
                 BackupSecurityNoticeWell()
+                ExportCategorySelection(categories, !wizard.running && pendingSelection == null) { categories = it }
+                Text(SYNC_SCOPE_NOTE, style = MaterialTheme.typography.bodySmall)
                 Text(
                     text = stringResource(R.string.settings_backup_export_intro),
                     style = MaterialTheme.typography.bodySmall,

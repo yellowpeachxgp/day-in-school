@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -21,7 +22,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import cn.edu.haut.campus.core.designsystem.XPeachCard
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackBanner
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
@@ -71,7 +71,9 @@ fun BackupCenterSection(
                     )
                 },
             )
+            Text("当前档案 · " + state.identityLabel, modifier = Modifier.testTag("backup-owner"))
             BackupSecurityNoticeWell()
+            BackupCoverageButton(state.identityLabel)
             BackupMatrixStatusView(state.matrix)
             if (!state.restoreWizard.visible) RestoreRefreshBlock(state.restoreRefresh, actions)
 
@@ -121,11 +123,13 @@ fun BackupCenterSection(
         }
     }
 
-    if (state.exportWizard.visible) {
-        ExportWizardDialog(state = state, actions = actions)
-    }
-    if (state.restoreWizard.visible) {
-        RestoreWizardDialog(state = state, actions = actions)
+    key(actions) {
+        if (state.exportWizard.visible) {
+            ExportWizardDialog(state = state, actions = actions)
+        }
+        if (state.restoreWizard.visible) {
+            RestoreWizardDialog(state = state, actions = actions)
+        }
     }
 }
 
@@ -198,6 +202,7 @@ private fun E2eeSyncPanel(
             subtitle = stringResource(R.string.settings_backup_sync_subtitle),
         )
 
+        Text(SYNC_SCOPE_NOTE, style = MaterialTheme.typography.bodySmall)
         if (sync.stopping) {
             Text("已请求取消本机同步任务，正在确认停用和云端撤回结果…", modifier = Modifier.testTag("sync-stop-progress"))
         } else {
@@ -211,6 +216,8 @@ private fun E2eeSyncPanel(
         }
         val retryStop = sync.localStateUnknown || sync.stopReceipt?.localStopped == false
         if (isUnsupported) {
+            // 先展示本机可执行的操作，停服说明过长时也能优先到达停用按钮。
+            if (sync.enabled || retryStop) StopSyncButton(sync, actions)
             val unsupportedTitle = stringResource(R.string.settings_backup_sync_unsupported_title)
             val unsupportedDescription = sync.lastErrorMessage
                 ?.takeIf { it.isNotBlank() && it != unsupportedTitle }
@@ -231,7 +238,6 @@ private fun E2eeSyncPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("sync-status-text"),
             )
-            if (sync.enabled || retryStop) StopSyncButton(sync, actions)
             return@Column
         }
         if (retryStop) {
@@ -272,8 +278,6 @@ private fun E2eeSyncPanel(
                             text = stringResource(R.string.settings_backup_sync_last_run, summary),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -302,15 +306,8 @@ private fun E2eeSyncPanel(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() },
             )
-            sync.devices.take(4).forEach { device ->
+            PagedBackupRows(sync.devices, 4, "sync-devices") { device ->
                 SyncDeviceRow(device = device, actions = actions, enabled = !sync.running, stackActions = stackActions)
-            }
-            if (sync.devices.size > 4) {
-                Text(
-                    text = stringResource(R.string.settings_backup_sync_devices_overflow, sync.devices.size),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
 
@@ -323,15 +320,8 @@ private fun E2eeSyncPanel(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() },
             )
-            sync.conflicts.take(3).forEach { conflict ->
+            PagedBackupRows(sync.conflicts, 3, "sync-conflicts") { conflict ->
                 SyncConflictRow(conflict = conflict, actions = actions, enabled = !sync.running)
-            }
-            if (sync.conflicts.size > 3) {
-                Text(
-                    text = stringResource(R.string.settings_backup_sync_conflicts_overflow, sync.conflicts.size - 3),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }

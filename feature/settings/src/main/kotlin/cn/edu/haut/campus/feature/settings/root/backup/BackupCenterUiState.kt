@@ -123,6 +123,7 @@ data class RestoreRefreshUiState(
 data class BackupCenterUiState(
     val matrix: SettingsUiMatrix = SettingsUiMatrix.Content,
     val serviceAvailable: Boolean = true,
+    val identityLabel: String = "本机档案",
     val exportWizard: ExportWizardUiState = ExportWizardUiState(),
     val restoreWizard: RestoreWizardUiState = RestoreWizardUiState(),
     val restoreRefresh: RestoreRefreshUiState = RestoreRefreshUiState(),
