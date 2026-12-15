@@ -124,7 +124,7 @@ class SyncOrchestrator internal constructor(
 
     /**
      * 与 https://campus.yellowpeachxgp.com 双向同步：
-     * 1. 上推本机学号绑定、快递包裹、已取件状态与已取消的预约任务
+     * 1. 仅上推归属已核实的运单和已取件状态；普通同步不发起预约或停止请求
      * 2. 拉取 XPeach 最新 🍑 余额、网页端创建的占座预约计划与快递取件码并落库 Room
      */
     suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> = syncWithParcelSession {}
@@ -457,6 +457,8 @@ class SyncOrchestrator internal constructor(
                                     cand.status !in terminalRemoteStates
                                 }
                         }
+                        // 部分快照中，同日未绑定行可能属于被隔离的计划，不能借另一组任务认领或重复插入。
+                        if (!verifiedSnapshot.bookingSnapshotComplete && unboundCandidates.isNotEmpty()) continue
                         unboundCandidates.maxWithOrNull(
                             compareBy<LibraryBookingPlanEntity> { cand ->
                                 var score = 0
@@ -645,8 +647,10 @@ class SyncOrchestrator internal constructor(
                 }
 
                 // 4) 对因新授权世代未确认而被安全阻断上推的当前账号本地计划，显式标记为 NEEDS_RECONFIRMATION 并取消闹钟（绝不改动其他账号保留记录！）
-                if (verifiedSnapshot.needsReconfirmationPlanIds.isNotEmpty() ||
-                    verifiedSnapshot.needsReconfirmationBindingStudentNos.isNotEmpty()
+                // 授权降级还可能按绑定批量改写并撤销闹钟。缺少完整计划组时，等下次完整同步再做兜底。
+                if (verifiedSnapshot.bookingSnapshotComplete &&
+                    (verifiedSnapshot.needsReconfirmationPlanIds.isNotEmpty() ||
+                        verifiedSnapshot.needsReconfirmationBindingStudentNos.isNotEmpty())
                 ) {
                     val reconfirmSet = verifiedSnapshot.needsReconfirmationPlanIds.toSet()
                     val latestLocalPlans = cloudAndParcelDao.getLibraryBookingPlansSnapshot()

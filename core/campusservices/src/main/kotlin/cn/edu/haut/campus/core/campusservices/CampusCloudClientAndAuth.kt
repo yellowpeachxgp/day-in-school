@@ -199,7 +199,8 @@ data class CloudSyncSnapshotResult(
     val needsReconfirmationPlanIds: List<String> = emptyList(),
     val itemOutcomes: List<CloudSyncItemOutcome> = emptyList(),
     val parcelSnapshotComplete: Boolean = true,
-    val addedParcelCount: Int = 0
+    val addedParcelCount: Int = 0,
+    val bookingSnapshotComplete: Boolean = true
 )
 
 data class PkcePair(
@@ -2717,11 +2718,7 @@ object CampusCloudOidcHelper {
         }.getOrNull()
     }
 
-    /**
-     * 与 https://campus.yellowpeachxgp.com/api/v1/sync/snapshot 进行双向同步：
-     * 1. 上推本地绑定的学号、本地导入/小米同步的快递包裹与已取件状态、已取消的预约任务
-     * 2. 拉回 XPeach 最新 🍑 余额、网页端创建的占座预约计划与账单、网页端录入的快递包裹
-     */
+    /** 双向快照只接收已确认的计划组。普通同步不代替显式停止或退座后的专用回读。 */
     fun syncCloudSnapshot(
         accessToken: String,
         studentNo: String?,
@@ -2953,45 +2950,53 @@ object CampusCloudOidcHelper {
             updateScopedAuthMetadataFromSnapshotData(cleanBase, accessToken, data)
             val walletObj = data.optJSONObject("wallet") ?: JSONObject()
             val bindingsArr = data.optJSONArray("school_bindings") ?: JSONArray()
-            val jobsArr = data.optJSONArray("reservation_jobs") ?: JSONArray()
-            val ordersArr = data.optJSONArray("orders") ?: JSONArray()
             val parcelsArr = data.optJSONArray("parcels") ?: JSONArray()
             val syncReportObj = data.optJSONObject("sync_report")
+            fun rows(key: String) = data.optJSONArray(key)?.let { array ->
+                (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            }.orEmpty()
+            fun JSONObject.student() = optNullableCleanString("student_no")?.takeUnless { "***" in it }
+            val bindingStudentById = rows("school_bindings").mapNotNull { binding ->
+                val id = binding.optNullableCleanString("id") ?: return@mapNotNull null
+                binding.student()?.let { id to it }
+            }.toMap()
+            val boundStudentNo = bindingsArr.optJSONObject(0)?.student()
 
-            val bindingStudentById = LinkedHashMap<String, String>()
-            for (i in 0 until bindingsArr.length()) {
-                val bObj = bindingsArr.optJSONObject(i) ?: continue
-                val bId = bObj.optCleanString("id")
-                val bSno = bObj.optNullableCleanString("student_no")?.takeIf { !it.contains("***") }
-                if (bId.isNotEmpty() && !bSno.isNullOrBlank()) {
-                    bindingStudentById[bId] = bSno
-                }
+            // 先扫父计划及全部子任务，后出现的未落盘标记同样阻断整组。仅缺省或布尔 false 可放行。
+            fun JSONObject.foreignOwner() = has("cloud_user_id") && opt("cloud_user_id") != responseCloudUserId
+            fun JSONObject.deferBooking() = foreignOwner() ||
+                (has("_stopPersistencePending") && opt("_stopPersistencePending") != false)
+            val jobRows = rows("reservation_jobs")
+            val deferredPlans = mutableSetOf<String?>()
+            for (plan in rows("reservation_plans")) {
+                if (plan.deferBooking()) deferredPlans += (plan.opt("id") as? String).cleanNullableLiteral()
             }
-            val boundStudentNo = if (bindingsArr.length() > 0) {
-                val b0 = bindingsArr.optJSONObject(0)
-                b0?.optNullableCleanString("student_no")?.takeIf { !it.contains("***") }
-            } else null
-
+            for (job in jobRows) {
+                if (job.deferBooking()) deferredPlans += (job.opt("plan_id") as? String).cleanNullableLiteral()
+            }
+            // 未能辨认待核计划时只暂停预约部分。隔离集合仅在本次响应内使用，不传给界面或日志。
+            val partialBookings = deferredPlans.isNotEmpty()
+            val unscoped = null in deferredPlans
+            fun JSONObject.deferred(): Boolean {
+                if (!partialBookings) return false
+                val planId = (opt("plan_id") as? String).cleanNullableLiteral()
+                return unscoped || planId == null || planId in deferredPlans
+            }
+            val deferredJobs = jobRows.filter { it.deferred() }.mapTo(mutableSetOf()) { it.optCleanString("id") }
             val jobs = buildList {
-                for (i in 0 until jobsArr.length()) {
-                    val j = jobsArr.optJSONObject(i) ?: continue
-                    val seatsArr = j.optJSONArray("candidate_seats") ?: JSONArray()
-                    val seats = buildList {
-                        for (k in 0 until seatsArr.length()) {
-                            val s = seatsArr.optString(k).cleanNullLiteral()
-                            if (s.isNotEmpty()) add(s)
-                        }
-                    }
+                for (j in jobRows) {
                     val jId = j.optCleanString("id")
                     val jPlanId = j.optCleanString("plan_id")
+                    if (j.deferred() || jId in deferredJobs) continue
+                    val seats = j.optJSONArray("candidate_seats")?.let { array ->
+                        (0 until array.length()).mapNotNull { array.optString(it).cleanNullableLiteral() }
+                    }.orEmpty()
                     val jobBindId = j.optNullableCleanString("school_binding_id")
                         ?: j.optNullableCleanString("binding_id")
-                    val provForJobPlan = if (jPlanId.isNotBlank()) {
-                        resolveScopedPlanProvenance(cleanBase, accessToken, jPlanId)
-                    } else {
-                        null
+                    val provForJobPlan = jPlanId.takeIf { it.isNotBlank() }?.let {
+                        resolveScopedPlanProvenance(cleanBase, accessToken, it)
                     }
-                    val verifiedJobStudentNo = j.optNullableCleanString("student_no")?.takeIf { !it.contains("***") }
+                    val verifiedJobStudentNo = j.student()
                         ?: jobBindId?.let { bindingStudentById[it] }
                         ?: provForJobPlan?.takeIf { jobBindId.isNullOrBlank() || it.bindingId == jobBindId }
                             ?.studentNo?.takeIf { it.isNotBlank() && !it.contains("***") }
@@ -2999,13 +3004,7 @@ object CampusCloudOidcHelper {
                     val bookingDate = j.optCleanString("booking_local_date")
                     val repDays = j.optInt("repeat_days", 1).coerceIn(1, 30)
                     val remDays = j.optInt("remaining_days", repDays).coerceIn(0, 30)
-                    val norm = normalizeCloudJobConfirmation(
-                        jobId = jId,
-                        job = j,
-                        sr = sr,
-                        orderObj = null,
-                        defaultStateWhenMissing = "ARMED"
-                    )
+                    val norm = normalizeCloudJobConfirmation(jId, j, sr, defaultStateWhenMissing = "ARMED")
                     val preservePendingCancelBookingId = if (
                         norm.state == "CANCEL_RESULT_UNKNOWN" ||
                         norm.schoolCancellationState == "CANCEL_RESULT_UNKNOWN" ||
@@ -3019,7 +3018,7 @@ object CampusCloudOidcHelper {
                     add(
                         CloudSyncedReservationJobDto(
                             jobId = jId,
-                            planId = j.optCleanString("plan_id"),
+                            planId = jPlanId,
                             areaCode = j.optCleanString("area_code", "4F_NORTH"),
                             areaName = j.optCleanString("area_name", "4楼北自习区"),
                             candidateSeats = seats,
@@ -3047,20 +3046,18 @@ object CampusCloudOidcHelper {
                 }
             }
 
-            val orders = buildList {
-                for (i in 0 until ordersArr.length()) {
-                    val o = ordersArr.optJSONObject(i) ?: continue
-                    add(
-                        CloudSyncedOrderDto(
-                            orderId = o.optCleanString("id"),
-                            jobId = o.optCleanString("job_id"),
-                            pricePeach = o.optDouble("price_peach", 0.1),
-                            paymentState = o.optCleanString("payment_state", "PAID"),
-                            paidAtIso = o.optNullableCleanString("paid_at"),
-                            createdAtIso = o.optCleanString("created_at")
-                        )
-                    )
-                }
+            val orders = rows("orders").mapNotNull { order ->
+                val jobId = order.optCleanString("job_id")
+                if (unscoped || jobId in deferredJobs || order.optCleanString("plan_id") in deferredPlans ||
+                    order.foreignOwner()) return@mapNotNull null
+                CloudSyncedOrderDto(
+                    orderId = order.optCleanString("id"),
+                    jobId = jobId,
+                    pricePeach = order.optDouble("price_peach", 0.1),
+                    paymentState = order.optCleanString("payment_state", "PAID"),
+                    paidAtIso = order.optNullableCleanString("paid_at"),
+                    createdAtIso = order.optCleanString("created_at")
+                )
             }
 
             val parcels = parseCloudParcels(parcelsArr)
@@ -3068,8 +3065,14 @@ object CampusCloudOidcHelper {
             val parsedCampusContent = campusContentObj?.let { parseCampusContentJson(it) }
             val serverReconfirmCount = syncReportObj?.optInt("plans_needing_reconfirmation_count", 0) ?: 0
             val totalReconfirmCount = needsReconfirmationPlans.size + needsReconfirmationBindings.size + serverReconfirmCount
-            val syncStatus = if (totalReconfirmCount > 0) "PARTIAL_NEEDS_RECONFIRMATION" else "FULLY_SYNCED"
+            val syncStatus = when {
+                totalReconfirmCount > 0 -> "PARTIAL_NEEDS_RECONFIRMATION"
+                partialBookings -> "PARTIAL_BOOKINGS"
+                else -> "FULLY_SYNCED"
+            }
             val syncSummaryMessage = when {
+                partialBookings && totalReconfirmCount > 0 -> "部分预约状态待核实，另有授权需要重新确认"
+                partialBookings -> "部分预约状态待核实，请稍后重新同步"
                 needsReconfirmationPlans.isNotEmpty() ->
                     "余额已更新，${needsReconfirmationPlans.size} 个预约计划需要重新确认授权"
                 needsReconfirmationBindings.isNotEmpty() ->
@@ -3090,6 +3093,7 @@ object CampusCloudOidcHelper {
                 affCode = walletObj.optCleanString("aff_code", ""),
                 boundStudentNo = boundStudentNo,
                 jobs = jobs,
+                bookingSnapshotComplete = !partialBookings,
                 orders = orders,
                 parcels = parcels,
                 parcelSnapshotComplete = data.optJSONArray("parcels")?.length() == parcels.size,
