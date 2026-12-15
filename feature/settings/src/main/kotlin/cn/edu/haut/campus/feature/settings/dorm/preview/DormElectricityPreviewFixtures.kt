@@ -99,7 +99,7 @@ object DormElectricityPreviewFixtures {
         override suspend fun updateUtilityNotificationConfig(enabled: Boolean?, dailyHour: Int?, lowBalanceThreshold: Float?) = Unit
         override suspend fun sendTestUtilityNotification(nowEpochMs: Long): Boolean = true
         override suspend fun clearUtilityAccountAndOnlineCache() = Unit
-        override suspend fun setAllowUnverifiedUtilityTransport(allowed: Boolean) = Unit
+        override suspend fun queryOnce(input: String?) = Result.success(emptyList<OnlineUtilityRoomSnapshot>())
         override suspend fun saveAndRefreshOnlineUtilities(rawAccount: String?, allowUnverified: Boolean): Result<List<OnlineUtilityRoomSnapshot>> =
             Result.success(emptyList())
         override suspend fun updateOnlineRoomCampus(roomId: String, campusCode: String?) = Unit

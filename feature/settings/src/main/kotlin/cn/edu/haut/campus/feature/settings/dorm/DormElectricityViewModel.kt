@@ -5,6 +5,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.edu.haut.campus.core.campusservices.OnlineUtilityRoomSnapshot
 import cn.edu.haut.campus.core.campusservices.UtilityAccountReadResult
+import cn.edu.haut.campus.core.campusservices.WanxiaoUtilityClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.feature.settings.dorm.state.DormElectricityUiAction
@@ -41,8 +44,20 @@ class DormElectricityViewModel(
 
     override suspend fun clearUtilityAccountAndOnlineCache() = repository.campusServicesRepository.clearUtilityAccountAndOnlineCache()
 
-    override suspend fun setAllowUnverifiedUtilityTransport(allowed: Boolean) =
-        repository.campusServicesRepository.setAllowUnverifiedUtilityTransport(allowed)
+    override suspend fun queryOnce(input: String?): Result<List<OnlineUtilityRoomSnapshot>> = runCatching {
+        val wipe = repository.profileDataWiper.wipeState.value
+        fun checkOwner() {
+            check(isSessionValidForEmission() && wipe.allowsAccess && repository.profileDataWiper.wipeState.value == wipe)
+        }
+        checkOwner()
+        val preferences = repository.campusServicesRepository.preferencesFlow
+        check(preferences.first().utilitiesEnabled)
+        val account = input ?: (readUtilityAccountResult() as? UtilityAccountReadResult.Active)?.plainAccount
+        val rooms = WanxiaoUtilityClient().queryOwnBoundRooms(account.orEmpty(), allowUnverifiedTransport = true)
+        check(preferences.first().utilitiesEnabled)
+        checkOwner()
+        rooms
+    }.onFailure { if (it is CancellationException) throw it }
 
     override suspend fun saveAndRefreshOnlineUtilities(rawAccount: String?, allowUnverified: Boolean): Result<List<OnlineUtilityRoomSnapshot>> =
         repository.campusServicesRepository.saveAndRefreshOnlineUtilities(rawAccount, allowUnverified)

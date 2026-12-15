@@ -16,7 +16,7 @@ interface DormElectricityUiAction {
     )
     suspend fun sendTestUtilityNotification(nowEpochMs: Long = System.currentTimeMillis()): Boolean
     suspend fun clearUtilityAccountAndOnlineCache()
-    suspend fun setAllowUnverifiedUtilityTransport(allowed: Boolean)
+    suspend fun queryOnce(input: String?): Result<List<OnlineUtilityRoomSnapshot>>
     suspend fun saveAndRefreshOnlineUtilities(
         rawAccount: String? = null,
         allowUnverified: Boolean = false
