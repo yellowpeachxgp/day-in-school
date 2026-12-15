@@ -968,15 +968,19 @@ class SyncOrchestrator internal constructor(
             termId = termId,
             semesterStart = snapshot.calendar?.first,
             totalWeeks = snapshot.calendar?.second,
-            setCurrent = true
+            setCurrent = false
         )
         if (pending != null) replacePracticalCourses(termId, pending, overwriteUserConflicts = false)
         val diff = environment.previewWebTimetable(termId, candidates)
-        commitCourseImportDiff(preview = diff, overwriteUserConflicts = false)
-        if (result.complete) {
-            preferences.edit { it[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] = System.currentTimeMillis() }
-        }
-        return result
+        commitCourseImportDiff(preview = diff, overwriteUserConflicts = false, setAsCurrentTerm = false)
+        val viewing = finishAcademicImport(
+            targetTermId = termId,
+            preferredTermId = termId,
+            today = LocalDate.now(timeZone),
+            rememberTarget = false,
+            complete = result.complete
+        )
+        return result.copy(viewingTermId = viewing)
     }
 
     private suspend fun replacePracticalCourses(
@@ -1052,8 +1056,18 @@ class SyncOrchestrator internal constructor(
      */
     suspend fun applyLiveSyncData(
         syncData: HautLiveSyncResult,
-        overwriteUserConflicts: Boolean = false
-    ) {
+        overwriteUserConflicts: Boolean = false,
+        rememberTarget: Boolean = true
+    ): HautLiveSyncResult = applyLiveSyncDataForDate(
+        syncData, LocalDate.now(timeZone), overwriteUserConflicts, rememberTarget
+    )
+
+    internal suspend fun applyLiveSyncDataForDate(
+        syncData: HautLiveSyncResult,
+        today: LocalDate,
+        overwriteUserConflicts: Boolean = false,
+        rememberTarget: Boolean = true
+    ): HautLiveSyncResult {
         requireActiveSession()
         check(supportsHautServices) { "当前学校不接受工大教务同步数据" }
         syncData.studentProfile?.let { profile ->
@@ -1100,23 +1114,21 @@ class SyncOrchestrator internal constructor(
             syncData.unscheduledCourses.toUnscheduledEntities(targetTermId),
             overwriteUserConflicts
         )
-        val seasonalTermId = AcademicTermResolver.defaultTermId(LocalDate.now(timeZone))
-        val targetHasAnyAcademicContent = syncData.timetableCandidates.isNotEmpty() ||
+        val keepTarget = targetTermId == AcademicTermResolver.defaultTermId(today) ||
+            syncData.timetableCandidates.isNotEmpty() ||
             syncData.unscheduledCourses.isNotEmpty() ||
-            syncData.examItems.any { it.termId == targetTermId } ||
-            targetTermId == seasonalTermId
-        val fallbackPopulatedSiblingTermId = if (!targetHasAnyAcademicContent) {
-            syncData.additionalTermTimetables.entries.firstOrNull { (sibId, cands) ->
-                sibId != targetTermId && cands.isNotEmpty() && !termRepository.isTermOlderThan(sibId, targetTermId)
-            }?.key
-        } else null
-        val activateTargetTerm = fallbackPopulatedSiblingTermId == null
+            syncData.examItems.any { it.termId == targetTermId }
+        val preferredTermId = if (keepTarget) targetTermId else {
+            syncData.additionalTermTimetables.entries
+                .filter { (id, candidates) -> candidates.isNotEmpty() && termRepository.isTermOlderThan(targetTermId, id) }
+                .minOfOrNull { it.key } ?: targetTermId
+        }
 
         ensureTermExistsAndUpdateCalendar(
             termId = targetTermId,
             semesterStart = syncData.semesterStart,
             totalWeeks = syncData.totalWeeks,
-            setCurrent = activateTargetTerm
+            setCurrent = false
         )
         val diff = previewCourseImportDiff(
             termId = targetTermId,
@@ -1126,24 +1138,53 @@ class SyncOrchestrator internal constructor(
         commitCourseImportDiff(
             preview = diff,
             overwriteUserConflicts = overwriteUserConflicts,
-            setAsCurrentTerm = activateTargetTerm
+            setAsCurrentTerm = false
         )
-        if (fallbackPopulatedSiblingTermId != null) {
-            ensureTermExistsAndUpdateCalendar(termId = fallbackPopulatedSiblingTermId, setCurrent = true)
-        }
-        val (syncXnm, syncXqm) = HautAcademicEndpoints.fromTermId(targetTermId)
+        val viewing = finishAcademicImport(targetTermId, preferredTermId, today, rememberTarget, complete = true)
+        return syncData.copy(viewingTermId = viewing)
+    }
+
+    /** 课表提交不顺带改写后台参数。提交完再检查手动锁定，最后回读与各页面共享的查看学期。 */
+    private suspend fun finishAcademicImport(
+        targetTermId: String,
+        preferredTermId: String,
+        today: LocalDate,
+        rememberTarget: Boolean,
+        complete: Boolean
+    ): String {
+        val context = termRepository.currentTermContext(today)
+        val changeViewing = !context.isLockedByUser && dao.getCurrentTerm()?.id != preferredTermId
+        if (changeViewing) dao.setCurrentTerm(preferredTermId)
+        val (year, semester) = HautAcademicEndpoints.fromTermId(targetTermId)
+        val now = System.currentTimeMillis()
         preferences.edit { prefs ->
-            prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM] = syncXnm
-            prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] = syncXqm
-            prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] = System.currentTimeMillis()
+            if (rememberTarget && !context.isLockedByUser) {
+                prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM] = year
+                prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] = semester
+            }
+            if (complete) {
+                prefs[CampusRepositoryPrefKeys.LAST_ACADEMIC_DATA_SYNC_MS] = now
+                prefs[CampusRepositoryPrefKeys.LAST_ACADEMIC_DATA_SYNC_TERM_ID] = preferredTermId
+                val backgroundYear = prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM]
+                val backgroundSemester = prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM]
+                val backgroundTerm = if (backgroundYear != null && backgroundSemester != null) {
+                    HautAcademicEndpoints.toTermId(backgroundYear, backgroundSemester)
+                } else context.naturalTermId
+                if (targetTermId == backgroundTerm) prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] = now
+            }
         }
+        if (changeViewing) runtimePort.notifyScheduleOrPolicyChanged("TERM_CHANGED")
+        return termRepository.currentTermContext(today).viewingTermId
     }
 
     /**
      * 后台或一键动态刷新：使用本地已授权保存的教务凭据，从正方教务系统拉取最新课表、期初/期中/期末考试安排与成绩。
      * @param force 若为 false，则距离上次自动同步不足 15 分钟时跳过，避免频繁请求。
      */
-    suspend fun performDynamicAcademicSync(force: Boolean = false): Result<HautLiveSyncResult>? = withContext(Dispatchers.IO) {
+    suspend fun performDynamicAcademicSync(
+        force: Boolean = false,
+        requestedTermId: String? = null
+    ): Result<HautLiveSyncResult>? = withContext(Dispatchers.IO) {
         requireActiveSession()
         if (!supportsHautServices) return@withContext Result.failure(IllegalStateException("当前学校教务登录尚未适配，可使用离线导入"))
         migrateLegacyAcademicCredentialsIfNeeded()
@@ -1169,11 +1210,12 @@ class SyncOrchestrator internal constructor(
             return@withLock Result.failure(IllegalStateException("安全凭据已失效，请重新登录；本地课表和成绩已保留"))
         }
 
-        val currentTermEntity = dao.getCurrentTerm()
-        val defaultPair = currentTermEntity?.id?.let { HautAcademicEndpoints.fromTermId(it) }
-            ?: (AcademicTermResolver.defaultAcademicYearCode() to AcademicTermResolver.defaultSemesterCode())
-        val xnm = prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM] ?: defaultPair.first
-        val xqm = prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] ?: defaultPair.second
+        val requested = requestedTermId?.let(HautAcademicEndpoints::fromTermId)
+        val today = LocalDate.now(timeZone)
+        val xnm = requested?.first ?: prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM]
+            ?: AcademicTermResolver.defaultAcademicYearCode(today)
+        val xqm = requested?.second ?: prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM]
+            ?: AcademicTermResolver.defaultSemesterCode(today)
 
         credentialResult.credentials.use { credentials ->
             val result = HautLiveAcademicClient.fetchLiveAcademicData(
@@ -1194,8 +1236,10 @@ class SyncOrchestrator internal constructor(
             result.fold(
                 onSuccess = { syncData ->
                     try {
-                        applyLiveSyncData(syncData, overwriteUserConflicts = false)
-                        Result.success(syncData)
+                        val applied = applyLiveSyncDataForDate(
+                            syncData, LocalDate.now(timeZone), rememberTarget = requestedTermId == null
+                        )
+                        Result.success(applied)
                     } catch (error: Exception) {
                         if (error is kotlinx.coroutines.CancellationException) throw error
                         Result.failure(IllegalStateException("教务数据保存失败，请稍后重试；已保留尚未完成更新的数据"))

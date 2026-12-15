@@ -160,6 +160,7 @@ private suspend fun <T> readPages(
 internal fun WebAcademicSnapshot.summaryText(): String = buildString {
     append(if (complete) "同步完成" else if (hasUpdates) "部分更新" else "未更新")
     append("（$termId）")
+    viewingTermId?.let { append("\n当前查看 $it") }
     fun detail(name: String, rows: WebAcademicRows<*>) {
         append("\n$name")
         when (rows) {

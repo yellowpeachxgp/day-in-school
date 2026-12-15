@@ -72,12 +72,9 @@ internal fun ImporterRoute(
     var studentIdInput by remember(prefs.savedStudentId) { mutableStateOf(prefs.savedStudentId ?: "") }
     var passwordInput by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
-    val initialTermPair = remember(currentTerm?.id, prefs.syncXnm, prefs.syncXqm) {
-        currentTerm?.id?.let { HautAcademicEndpoints.fromTermId(it) }
-            ?: (prefs.syncXnm to prefs.syncXqm)
-    }
-    var selectedXnm by remember(initialTermPair.first) { mutableStateOf(initialTermPair.first) }
-    var selectedXqm by remember(initialTermPair.second) { mutableStateOf(initialTermPair.second) }
+    // 历史查看学期只影响上方查看提示，默认请求仍跟随后台目标。
+    var selectedXnm by remember(prefs.syncXnm, prefs.syncXqm) { mutableStateOf(prefs.syncXnm) }
+    var selectedXqm by remember(prefs.syncXnm, prefs.syncXqm) { mutableStateOf(prefs.syncXqm) }
     val selectedTermId = remember(selectedXnm, selectedXqm) {
         HautAcademicEndpoints.toTermId(selectedXnm, selectedXqm)
     }
@@ -184,10 +181,11 @@ internal fun ImporterRoute(
         if (!isSyncing && passwordInput.isBlank() && prefs.hasSavedCredentials) {
             scope.launch {
                 isSyncing = true
-                repository.termRepository.selectCurrentTerm(selectedTermId)
                 statusBannerTone = ImporterBannerTone.INFO
                 statusBanner = context.getString(R.string.importer_msg_syncing_term, selectedTermId)
-                val res = repository.syncOrchestrator.performDynamicAcademicSync(force = true)
+                val res = repository.syncOrchestrator.performDynamicAcademicSync(
+                    force = true, requestedTermId = selectedTermId
+                )
                 isSyncing = false
                 res?.onSuccess { syncData ->
                     WidgetRefreshCoordinator.requestImmediateRefreshAll(context)
@@ -204,23 +202,26 @@ internal fun ImporterRoute(
         } else if (!isSyncing && studentIdInput.isNotBlank() && passwordInput.isNotBlank()) {
             scope.launch {
                 val plainPwd = passwordInput
+                val year = selectedXnm
+                val semester = selectedXqm
+                val rememberTarget = rememberForAutoSync
                 isSyncing = true
                 statusBannerTone = ImporterBannerTone.INFO
                 statusBanner = context.getString(R.string.importer_msg_syncing_term, selectedTermId)
                 val result = HautLiveAcademicClient.fetchLiveAcademicData(
                     studentId = studentIdInput,
                     passwordPlain = plainPwd,
-                    xnm = selectedXnm,
-                    xqm = selectedXqm
+                    xnm = year,
+                    xqm = semester
                 )
                 passwordInput = ""
-                isSyncing = false
 
                 result.onSuccess { syncData ->
                     val applied = runCatching {
                         repository.syncOrchestrator.applyLiveSyncData(
                             syncData,
-                            overwriteUserConflicts = overwriteUserEdits
+                            overwriteUserConflicts = overwriteUserEdits,
+                            rememberTarget = rememberTarget
                         )
                     }
                     if (applied.isFailure) {
@@ -228,13 +229,13 @@ internal fun ImporterRoute(
                         statusBanner = context.getString(R.string.importer_msg_save_failed)
                         return@onSuccess
                     }
-                    val credentialFailure = if (rememberForAutoSync) {
+                    val credentialFailure = if (rememberTarget) {
                         val saved = runCatching {
                             repository.syncOrchestrator.saveAuthorizedSyncCredentials(
                                 studentIdInput,
                                 plainPwd,
-                                selectedXnm,
-                                selectedXqm
+                                year,
+                                semester
                             )
                         }
                         repository.syncOrchestrator.setAutoSyncEnabled(saved.isSuccess)
@@ -249,7 +250,7 @@ internal fun ImporterRoute(
                     } else {
                         ImporterBannerTone.SUCCESS
                     }
-                    statusBanner = syncData.syncSummaryText() + if (credentialFailure) {
+                    statusBanner = applied.getOrThrow().syncSummaryText() + if (credentialFailure) {
                         context.getString(R.string.importer_msg_cred_save_failed_suffix)
                     } else {
                         ""
@@ -261,6 +262,7 @@ internal fun ImporterRoute(
                         err.message ?: context.getString(R.string.importer_msg_sync_direct_fallback)
                     )
                 }
+                isSyncing = false
             }
         }
     }

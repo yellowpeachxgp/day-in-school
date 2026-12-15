@@ -84,7 +84,9 @@ data class HautLiveSyncResult(
     val targetTermExamsComplete: Boolean = examsComplete,
     val completedExamTermIds: Set<String> = emptySet(),
     val syncWarnings: List<String> = emptyList(),
-    val unscheduledCourses: List<UnscheduledAcademicCourse> = emptyList()
+    val unscheduledCourses: List<UnscheduledAcademicCourse> = emptyList(),
+    /** 保存后从学期仓库回读。仅拉取到报文时还没有切换学期的事实。 */
+    val viewingTermId: String? = null
 )
 
 fun HautLiveSyncResult.syncSummaryText(): String = buildString {
@@ -92,12 +94,10 @@ fun HautLiveSyncResult.syncSummaryText(): String = buildString {
     if (unscheduledCourses.isNotEmpty()) {
         append(" · ${unscheduledCourses.size} 门实践课时间待定（可在课表页自定义排课时间并开启提醒）")
     }
-    if (timetableCandidates.isEmpty()) {
-        val fallback = additionalTermTimetables.entries.firstOrNull { (sibId, cands) ->
-            sibId != termId && cands.isNotEmpty()
-        }
-        if (fallback != null) {
-            append("\n检测到 $termId 暂未排常规课，已自动同步并切换至 ${fallback.key}（${fallback.value.size} 条排课）")
+    viewingTermId?.let { viewing ->
+        append("\n当前查看 $viewing")
+        if (viewing != termId) {
+            additionalTermTimetables[viewing]?.let { append("（${it.size} 条排课）") }
         }
     }
     append(if (gradesComplete) "\n成绩已完整读取：${gradeAttempts.size} 条" else "\n成绩同步未完成，已保留之前的数据")
