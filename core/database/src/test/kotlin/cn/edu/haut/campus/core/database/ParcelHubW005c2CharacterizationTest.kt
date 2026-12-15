@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.database
 
+import androidx.datastore.preferences.core.edit
 import android.security.keystore.KeyGenParameterSpec
 import cn.edu.haut.campus.core.campusservices.ParcelLifecycleStatus
 import cn.edu.haut.campus.core.campusservices.XiaomiExpressDetailDto
@@ -275,7 +276,7 @@ class ParcelHubW005c2CharacterizationTest {
     @Test
     fun switchingCloudAccountHidesOldTrackingAndRejectsStaleActions() = runBlocking {
         val hub = repo.parcelHubRepository
-        val owner = CloudIdentityBindingEntity("fixture", "first", "issuer", "first", "甲", 0L,
+        val owner = CloudIdentityBindingEntity(fixture.profile.id, "first", "issuer", "first", "甲", 0L,
             linkedAtEpochMillis = 1L, updatedAtEpochMillis = 1L)
         val local = hub.upsertParcelItemFromInput("SF10000005").getOrThrow()
         parcelDao.upsertCloudIdentityBinding(owner)
@@ -293,6 +294,14 @@ class ParcelHubW005c2CharacterizationTest {
         assertEquals(first, parcelDao.getParcelById(first.id))
         assertTrue(requireNotNull(parcelDao.getParcelById(second.id)).isPickedUpUi())
         parcelDao.upsertCloudIdentityBinding(owner)
+        assertEquals(3, hub.parcelItemsFlow.first().size)
+        fixture.dataStore.edit { it[CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING] = 0L }
+        assertTrue(hub.parcelItemsFlow.first().isEmpty())
+        assertTrue(hub.upsertParcelItemFromInput("SF10000008").isFailure)
+        assertEquals(0, hub.markParcelPickedUp(first.id).updatedCount)
+        hub.deleteParcelById(first.id)
+        assertEquals(first, parcelDao.getParcelById(first.id))
+        fixture.dataStore.edit { it.remove(CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING) }
         assertEquals(3, hub.parcelItemsFlow.first().size)
     }
 
@@ -369,7 +378,7 @@ class ParcelHubW005c2CharacterizationTest {
             pickupCode = "原取件码"
         )
         parcelDao.upsertParcelItem(protectedParcel)
-        val second = CloudIdentityBindingEntity("profile", "fixture-second", "issuer", "subject", "第二账号",
+        val second = CloudIdentityBindingEntity(fixture.profile.id, "fixture-second", "issuer", "subject", "第二账号",
             0L, linkedAtEpochMillis = 1L, updatedAtEpochMillis = 1L)
         parcelDao.upsertCloudIdentityBinding(second)
         assertTrue(hub.upsertParcelItemFromInput(packet.mailNo, pickupCodeInput = "其他取件码").isFailure)

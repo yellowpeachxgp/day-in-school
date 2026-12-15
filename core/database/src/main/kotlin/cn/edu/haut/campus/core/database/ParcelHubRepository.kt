@@ -21,6 +21,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -30,6 +31,7 @@ import java.util.concurrent.atomic.AtomicReference
  * 云同步编排仍由兼容外观的 Cloud/Sync 后续批次所有者提供；本批只保留原有异步触发时序。
  */
 internal interface ParcelHubRuntimePort {
+    val identity: CloudIdentityRepository
     val wiper: ProfileDataWiper
     fun launchCloudSync()
 }
@@ -51,10 +53,11 @@ class ParcelHubRepository internal constructor(
     }
 
     // --- Parcel Hub (Multi-Source Express Aggregation, OTP Filter & Provenance Merge) ---
-    val parcelItemsFlow: Flow<List<ParcelItemEntity>> =
-        combine(cloudAndParcelDao.observeParcelItems(), cloudAndParcelDao.observeCloudIdentityBinding()) { rows, binding ->
-            rows.filter { it.visibleToParcelAccount(binding?.cloudUserId) }
+    val parcelItemsFlow: Flow<List<ParcelItemEntity>> by lazy {
+        combine(cloudAndParcelDao.observeParcelItems(), runtimePort.identity.cloudBindingProjection) { rows, projection ->
+            if (projection.blocked) emptyList() else rows.filter { it.visibleToParcelAccount(projection.binding?.cloudUserId) }
         }
+    }
 
     val parcelSourceConnectionsFlow: Flow<List<ParcelSourceConnectionEntity>> =
         cloudAndParcelDao.observeParcelSourceConnections()
@@ -76,10 +79,10 @@ class ParcelHubRepository internal constructor(
         val effectiveTitle = itemTitleInput.cleanNullableLiteral()
         val now = System.currentTimeMillis()
 
-        val bindingAtInput = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-        val entity = environment.database.withTransaction {
-            val owner = bindingAtInput?.cloudUserId
-            check(bindingAtInput == cloudAndParcelDao.getCloudIdentityBindingSnapshot()) { "云账号已变化，请重新录入" }
+        val bindingAtInput = runtimePort.identity.cloudBindingProjection.first()
+        val entity = runtimePort.identity.parcelTransaction { current ->
+            val owner = current.binding?.cloudUserId
+            check(!current.blocked && bindingAtInput == current) { "云账号已变化，请重新录入" }
             val existing = cloudAndParcelDao.getParcelByTrackingNumber(normalizedTracking)
             check(existing == null || existing.visibleToParcelAccount(owner)) {
                 "已有同号运单归属其他账号，请切回原账号核对"
@@ -131,7 +134,7 @@ class ParcelHubRepository internal constructor(
         refresh.clear()
     }
 
-    private val pickups = ParcelPickupStore(environment.database)
+    private val pickups = ParcelPickupStore(environment.database) { runtimePort.identity }
     val pickupUndo = pickups.undo
 
     // 今日卡片只传站名。在本档案的快递中心逐件确认，导航本身不写入。
@@ -157,10 +160,10 @@ class ParcelHubRepository internal constructor(
     }
 
     suspend fun deleteParcelById(parcelId: String) {
-        val deleted = environment.database.withTransaction {
-            val account = cloudAndParcelDao.getCloudIdentityBindingSnapshot()?.cloudUserId
-            val row = cloudAndParcelDao.getParcelById(parcelId) ?: return@withTransaction false
-            if (!row.visibleToParcelAccount(account)) return@withTransaction false
+        val deleted = runtimePort.identity.parcelTransaction { current ->
+            if (current.blocked) return@parcelTransaction false
+            val row = cloudAndParcelDao.getParcelById(parcelId) ?: return@parcelTransaction false
+            if (!row.visibleToParcelAccount(current.binding?.cloudUserId)) return@parcelTransaction false
             cloudAndParcelDao.deleteParcelItemById(parcelId)
             true
         }

@@ -462,7 +462,7 @@ class CampusRepositoryW005c5SyncCharacterizationTest {
     }
 
     private suspend fun checkCloudPickupRace(repo: CampusRepository, cloudUserId: String) {
-        val store = ParcelPickupStore(database)
+        val store = ParcelPickupStore(database) { repo.cloudIdentityRepository }
         val ready = syncPayloadWithJobAndParcel(cloudUserId)
         val inTransit = ready.replace("READY_FOR_PICKUP", "IN_TRANSIT").replace("\"C5-01\"", "null")
         val reply = AtomicReference(inTransit)
