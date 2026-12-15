@@ -217,7 +217,7 @@ internal fun ParcelItemCard(
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)
             ) {
                 XPeachStatusDotText(
-                    text = statusEnum.label,
+                    text = if (statusEnum == ParcelLifecycleStatus.IN_TRANSIT && cleanEstimatedText == "尚未核实物流进度") "进度待核对" else statusEnum.label,
                     dotColor = when (statusEnum) {
                         ParcelLifecycleStatus.READY_FOR_PICKUP -> MaterialTheme.colorScheme.tertiary
                         ParcelLifecycleStatus.PICKED_UP -> MaterialTheme.colorScheme.outline
@@ -239,7 +239,7 @@ internal fun ParcelItemCard(
             )
         }
 
-        if (cleanPickupCode != null) {
+        if (cleanPickupCode != null && statusEnum == ParcelLifecycleStatus.READY_FOR_PICKUP) {
             XPeachInsetDivider(verticalPadding = SpacingTokens.Md)
             val pickupInfo: @Composable (Modifier) -> Unit = { mod ->
                 Column(modifier = mod) {

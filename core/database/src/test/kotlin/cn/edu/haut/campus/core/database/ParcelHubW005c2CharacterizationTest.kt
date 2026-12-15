@@ -151,6 +151,23 @@ class ParcelHubW005c2CharacterizationTest {
     }
 
     @Test
+    fun d05_removing_a_legacy_source_preserves_other_connections_and_offline_parcels() = runBlocking {
+        val hub = repo.parcelHubRepository
+        val parcel = hub.upsertParcelItemFromInput(
+            "OFFLINE01", pickupCodeInput = "B-2-3456", stationNameInput = "南门"
+        ).getOrThrow()
+        val manual = ParcelSourceConnectionEntity("local", "parcel.manual", "手录", "USER_LOCAL_ONLY", "ACTIVE", 1L)
+        val legacy = manual.copy(id = "legacy", providerId = "parcel.xiaomi.personal-assistant")
+        parcelDao.upsertParcelSourceConnection(manual)
+        parcelDao.upsertParcelSourceConnection(legacy)
+        hub.removeXiaomiAccount(manual.id)
+        assertEquals(2, parcelDao.observeParcelSourceConnections().first().size)
+        hub.removeXiaomiAccount(legacy.id)
+        assertEquals(listOf(manual), parcelDao.observeParcelSourceConnections().first())
+        assertEquals(parcel, hub.parcelItemsFlow.first().single())
+    }
+
+    @Test
     fun w005c2_manual_parcel_upsert_merge_pickup_batch_and_delete_snapshot() = runBlocking {
         val notifications = mutableListOf<String>()
         repo.onScheduleOrPolicyChangedListener = { reason -> notifications += reason }

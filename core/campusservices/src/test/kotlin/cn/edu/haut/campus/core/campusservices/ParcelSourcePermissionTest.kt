@@ -36,6 +36,24 @@ class ParcelSourcePermissionTest {
     }
 
     @Test
+    fun unnumberedEntryNeverBecomesAnUploadOrPickupUpdate() {
+        val local = CloudSyncedParcelDto(
+            id = "local", trackingNumber = ParcelHubEngine.entryNumber("", "A-1-2345"),
+            carrierCode = "LOCAL", carrierName = "本机", status = "PICKED_UP",
+            pickupCode = "A-1-2345", stationName = "本机驿站", itemTitle = "本机备注", rawNotificationText = null
+        )
+        val numbered = local.copy(id = "other", trackingNumber = "YT123456", carrierCode = "YT",
+            carrierName = "合成快递", pickupCode = null, stationName = null, itemTitle = null)
+        val body = org.json.JSONObject().apply { putParcelSnapshotChanges(listOf(local, numbered)) }
+        for (name in listOf("parcel_upserts", "parcel_status_updates")) {
+            val rows = body.getJSONArray(name)
+            assertEquals(1, rows.length())
+            assertEquals(numbered.trackingNumber, rows.getJSONObject(0).getString("tracking_number"))
+        }
+        assertTrue(listOf(local.trackingNumber, "A-1-2345", "本机").none { body.toString().contains(it) })
+    }
+
+    @Test
     fun mixedVerificationAndPickupNoticesAreNeverImported() {
         val pickup = "【校园驿站】请凭取件码 A-1-2345 领取包裹"
         assertEquals("A-1-2345", ParcelHubEngine.resolvePickupCodeFromText(pickup)?.pickupCode)

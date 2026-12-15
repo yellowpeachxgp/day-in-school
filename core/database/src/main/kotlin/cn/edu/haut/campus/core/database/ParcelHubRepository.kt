@@ -334,11 +334,7 @@ class ParcelHubRepository internal constructor(
         val current = xiaomiAccountVault.readAccounts()
             .firstOrNull { it.id == accountIdOrId || it.accountId == accountIdOrId }
         xiaomiAccountVault.removeAccount(accountIdOrId)
-        if (current != null) {
-            cloudAndParcelDao.deleteParcelSourceConnection(current.id)
-        } else {
-            cloudAndParcelDao.deleteParcelSourceConnection(accountIdOrId)
-        }
+        cloudAndParcelDao.deleteParcelSourceConnectionForProvider(current?.id ?: accountIdOrId, ParcelHubEngine.XIAOMI)
     }
 
     suspend fun syncXiaomiExpressPackages(): Result<XiaomiSyncSummary> = withContext(Dispatchers.IO) {

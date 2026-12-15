@@ -457,6 +457,9 @@ interface CloudAndParcelDao {
     @Query("DELETE FROM parcel_source_connections WHERE id = :id")
     suspend fun deleteParcelSourceConnection(id: String)
 
+    @Query("DELETE FROM parcel_source_connections WHERE id = :id AND providerId = :providerId")
+    suspend fun deleteParcelSourceConnectionForProvider(id: String, providerId: String)
+
     @Query("SELECT * FROM installed_extension_plugins ORDER BY pluginId ASC")
     fun observeInstalledExtensionPlugins(): Flow<List<InstalledExtensionPluginEntity>>
 
