@@ -16,6 +16,7 @@ class ExtensionArchiveReview internal constructor(
     val schoolId: String,
     val publisher: ExtensionPublisherInfo?,
     val currentVersion: String?,
+    val requiresAuthorization: Boolean,
     val manifestDigest: String
 ) {
     val manifest: ExtensionManifestV2 get() = unpacked.manifest
@@ -182,7 +183,8 @@ class ExtensionPluginInstaller(
         val (verified, record) = verifyArchive(unpacked, schoolId)
         val prior = store.loadInstallation(schoolId, verified.manifest.pluginId)
         return ExtensionArchiveReview(
-            this, revision.value, unpacked, schoolId, record?.info, prior?.activeVersion, verified.manifestDigest
+            this, revision.value, unpacked, schoolId, record?.info, prior?.activeVersion,
+            prior == null || prior.publisherGrantId != record?.grantId, verified.manifestDigest
         )
     }
 
@@ -217,6 +219,10 @@ class ExtensionPluginInstaller(
 
     @Synchronized
     fun snapshot(): List<ExtensionInstallation> = store.listInstallations().map(::effectiveInstallation)
+
+    @Synchronized
+    fun snapshot(schoolId: String): List<ExtensionInstallation> =
+        store.listInstallations().filter { it.schoolId == schoolId }.map(::effectiveInstallation)
 
     @Synchronized
     fun installation(schoolId: String, pluginId: String): ExtensionInstallation? =

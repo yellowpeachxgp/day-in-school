@@ -66,9 +66,12 @@ internal fun ExtensionArchiveReview.summary(): PluginReviewUi {
             add("允许访问的来源　" + manifest.allowedOrigins.sorted().joinToString("、").ifEmpty { "无" })
             add("公钥指纹（SHA-256）\n${signer.fingerprint}")
             add("签名清单摘要（SHA-256）\n$manifestDigest")
-            add("首次安装或重新接入将授予以上权限。已有有效授权的升级如需新增或恢复权限，还需单独复核。")
+            add(
+                if (requiresAuthorization) "确认后将授予以上权限并启用插件。"
+                else "如果更新需要新增或恢复权限，仍须单独复核。"
+            )
         },
-        if (prior == null) "授权并安装" else "确认导入"
+        if (requiresAuthorization) "授权并安装" else "确认导入"
     )
 }
 

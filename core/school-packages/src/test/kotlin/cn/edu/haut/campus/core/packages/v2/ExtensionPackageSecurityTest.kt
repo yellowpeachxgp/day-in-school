@@ -538,6 +538,7 @@ class ExtensionPackageSecurityTest {
             installer.setEnabled(school, plugin, false)
             installer.setEnabled(school, plugin, true)
             val next = installer.reviewArchive(independentZip("1.1.0", extraPermission = true), school)
+            assertFalse(next.requiresAuthorization)
             val pending = installer.installReviewedArchive(school, next).installation
             assertEquals("1.0.0", pending.activeVersion)
             assertEquals(listOf("storage.scoped"), pending.pendingPermissions)
@@ -613,6 +614,7 @@ class ExtensionPackageSecurityTest {
             assertPackageError(PackageError.SIGNATURE_INVALID) { installer.reviewArchive(independentZip(), school) }
             assertTrue(installer.snapshot().single().grantedPermissions.isEmpty())
             val upgraded = installer.reviewArchive(independentZip("2.0.0", replacement), school)
+            assertTrue(upgraded.requiresAuthorization)
             installer.installReviewedArchive(school, upgraded)
             assertEquals("2.0.0", installer.snapshot().single().activeVersion)
             val withdrawn = installer.reviewPublisher(school, document(3, replacement, status = "REVOKED"))
@@ -652,6 +654,39 @@ class ExtensionPackageSecurityTest {
             assertPackageError(PackageError.SIGNATURE_UNTRUSTED_PUBLISHER) {
                 installer.reviewPublisher(school, document(2))
             }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun 同一签名包跨校分别审批且撤销只影响当前学校和身份() {
+        val root = Files.createTempDirectory("publisher-profile")
+        val plugin = "org.example.signed"
+        try {
+            fun open(profile: String) = ExtensionPluginInstaller(
+                ExtensionPluginFileStore(root.resolve(profile)), host, directoryIssuers = authorities
+            )
+            val one = open("one")
+            val two = open("two")
+            val zip = independentZip()
+            for (school in listOf("schoolx", "schooly")) {
+                val review = one.reviewPublisher(school, document(1, school = school))
+                assertPackageError(PackageError.SIGNATURE_UNTRUSTED_PUBLISHER) { two.approvePublisher(school, review) }
+                one.approvePublisher(school, review)
+                val archive = one.reviewArchive(zip, school)
+                assertPackageError(PackageError.PERMISSION_REAUTHORIZATION_REQUIRED) {
+                    two.installReviewedArchive(school, archive)
+                }
+                one.installReviewedArchive(school, archive)
+                assertEquals(school, one.snapshot(school).single().schoolId)
+                assertTrue(two.publisherSnapshot(school).records.isEmpty())
+            }
+            one.revokePublisher("schoolx", one.publisherSnapshot("schoolx").records.single())
+            assertTrue(one.snapshot("schoolx").single().grantedPermissions.isEmpty())
+            assertEquals(listOf("ui.slot.render"), one.snapshot("schooly").single().grantedPermissions)
+            one.uninstall("schoolx", plugin)
+            assertEquals(plugin, one.verifiedStoredPackage("schooly", plugin).manifest.pluginId)
         } finally {
             root.toFile().deleteRecursively()
         }

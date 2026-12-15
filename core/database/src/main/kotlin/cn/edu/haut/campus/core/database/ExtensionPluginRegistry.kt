@@ -120,7 +120,7 @@ internal class ExtensionPluginRegistry(
     }
 
     private fun snapshotProjections(): List<InstalledExtensionPluginEntity> =
-        installer.snapshot().map(::toLegacyProjection)
+        installer.snapshot(schoolId).map(::toLegacyProjection)
 
     private fun toLegacyProjection(installation: ExtensionInstallation): InstalledExtensionPluginEntity =
         InstalledExtensionPluginEntity(
