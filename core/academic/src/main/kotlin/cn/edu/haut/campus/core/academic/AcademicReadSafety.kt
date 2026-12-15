@@ -149,8 +149,8 @@ object AcademicPageReader {
                 pages != null -> page == pages || pages == 0 && rows.length() == 0
                 else -> items.length() < effectiveSize
             }
+            if (requireTotal) checkWebCompleteness(root, terminal)
             if (terminal) {
-                if (requireTotal && root.optBoolean("hasMore")) fail("PARTIAL_RESPONSE", "教务仍有未读取的记录")
                 if (pages != null && !(page == pages || pages == 0 && page == 1 && rows.length() == 0)) {
                     fail("PARTIAL_RESPONSE", "教务页数与记录总数不一致")
                 }
@@ -159,6 +159,31 @@ object AcademicPageReader {
             if (items.length() == 0 || pages != null && page >= pages) fail("PARTIAL_RESPONSE", "教务分页提前结束，已保留之前的数据")
         }
         fail("PARTIAL_RESPONSE", "教务分页未能完整结束，已保留之前的数据")
+    }
+
+    /** 网页响应在根节点和分页对象上都可能标记失败、截断或后续页。任何一处矛盾都不能覆盖旧快照。 */
+    fun checkWebCompleteness(root: JSONObject, terminal: Boolean) {
+        val query = root.optJSONObject("queryModel")
+        if (root.has("queryModel") && query == null) fail("PAGE_CHANGED", "教务分页结构无效")
+        for (meta in listOfNotNull(root, query)) {
+            if (!meta.isNull("error") && meta.optString("error").isNotBlank() && meta.opt("error") != false) {
+                fail("ACCESS_DENIED", "教务查询未成功")
+            }
+            for (field in listOf("success", "complete", "isComplete")) meta.checkFlag(field, expected = true)
+            for (field in listOf("partial", "isPartial", "truncated", "isTruncated")) meta.checkFlag(field, expected = false)
+            for (field in listOf("hasMore", "hasNext", "hasNextPage")) meta.checkFlag(field, expected = !terminal)
+            meta.checkFlag("isLastPage", expected = terminal)
+        }
+    }
+
+    private fun JSONObject.checkFlag(field: String, expected: Boolean) {
+        if (!has(field)) return
+        val flag = when (optString(field).trim().lowercase()) {
+            "1", "true" -> true
+            "0", "false" -> false
+            else -> fail("SOURCE_DATA_INVALID", "教务完整性标记无法识别")
+        }
+        if (flag != expected) fail("PARTIAL_RESPONSE", "教务完整性标记与读取结果不一致")
     }
 
     private fun JSONObject.number(strict: Boolean, vararg names: String): Int? {
