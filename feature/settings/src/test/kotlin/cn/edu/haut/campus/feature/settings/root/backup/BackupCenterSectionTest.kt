@@ -1,6 +1,8 @@
 package cn.edu.haut.campus.feature.settings.root.backup
 
 import android.net.Uri
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -11,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import cn.edu.haut.campus.core.vault.BackupConflictResolution
 import cn.edu.haut.campus.core.vault.BackupRowKey
 import cn.edu.haut.campus.core.vault.BackupSelection
@@ -85,10 +88,10 @@ class BackupCenterSectionTest {
             sync = BackupCenterPreviewFixtures.content.sync.copy(enabled = false, matrix = cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix.Empty)
         )
         composeRule.setContent {
-            BackupCenterSection(state = disabledSyncState, actions = actions)
+            BackupCenterStageNPreviewHarness(state = disabledSyncState, actions = actions)
         }
 
-        composeRule.onNodeWithTag("sync-open-consent").performClick()
+        composeRule.onNodeWithTag("sync-open-consent").performScrollTo().assertIsDisplayed().performClick()
         assertTrue(actions.events.contains("sync-open-consent"))
     }
 
@@ -96,12 +99,45 @@ class BackupCenterSectionTest {
     fun unsupportedCloudStillLetsRunningDeviceStopWithoutShowingEnableOrRun() {
         val actions = RecordingActions()
         composeRule.setContent {
-            BackupCenterSection(state = BackupCenterPreviewFixtures.unavailableWhileEnabled, actions = actions)
+            // 正式设置页由外层滚动容器承载整张卡片，使用相同的测量约束和真实指针点击。
+            BackupCenterStageNPreviewHarness(state = BackupCenterPreviewFixtures.unavailableWhileEnabled, actions = actions)
         }
         composeRule.onNodeWithTag("sync-open-consent").assertDoesNotExist()
         composeRule.onNodeWithTag("sync-run-now").assertDoesNotExist()
-        composeRule.onNodeWithTag("sync-disable").assertIsEnabled().performClick()
-        assertEquals(listOf("sync-disable"), actions.events)
+        composeRule.onNodeWithTag("sync-disable")
+            .performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertIsEnabled().performClick()
+        composeRule.runOnIdle { assertEquals(listOf("sync-disable"), actions.events) }
+    }
+
+    @Test
+    fun localStopIsSingleFlightAndUnconfirmedResultCanBeRetriedAtLargeFont() {
+        val actions = RecordingActions()
+        val state = mutableStateOf(BackupCenterPreviewFixtures.unavailableWhileEnabled)
+        composeRule.setContent {
+            BackupCenterStageNPreviewHarness(state = state.value, actions = actions, fontScale = 2f)
+        }
+        composeRule.onNodeWithTag("sync-disable").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf("sync-disable"), actions.events)
+            state.value = state.value.copy(sync = state.value.sync.copy(stopping = true))
+        }
+        composeRule.onNodeWithTag("sync-stop-progress").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sync-disable").performScrollTo().assertIsNotEnabled()
+        composeRule.runOnIdle {
+            state.value = state.value.copy(sync = state.value.sync.copy(
+                enabled = false, running = false, stopping = false, localStateUnknown = true,
+                stopReceipt = SyncStopReceipt(false, false, false)
+            ))
+        }
+        composeRule.onNodeWithTag("sync-disable").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        composeRule.runOnIdle {
+            assertEquals(listOf("sync-disable", "sync-disable"), actions.events)
+            state.value = BackupCenterPreviewFixtures.localStopPendingCloud
+        }
+        composeRule.onNodeWithTag("sync-stop-receipt").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sync-disable").assertDoesNotExist()
+        composeRule.onNodeWithTag("sync-open-consent").assertDoesNotExist()
+        composeRule.onNodeWithTag("sync-run-now").assertDoesNotExist()
     }
 
     @Test

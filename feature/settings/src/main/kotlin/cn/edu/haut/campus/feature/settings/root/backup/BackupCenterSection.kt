@@ -215,6 +215,8 @@ private fun E2eeSyncPanel(
         }
         val retryStop = sync.localStateUnknown || sync.stopReceipt?.localStopped == false
         if (isUnsupported) {
+            // 先展示本机可执行的操作，停服说明过长时也能优先到达停用按钮。
+            if (sync.enabled || retryStop) StopSyncButton(sync, actions)
             val unsupportedTitle = stringResource(R.string.settings_backup_sync_unsupported_title)
             val unsupportedDescription = sync.lastErrorMessage
                 ?.takeIf { it.isNotBlank() && it != unsupportedTitle }
@@ -235,7 +237,6 @@ private fun E2eeSyncPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("sync-status-text"),
             )
-            if (sync.enabled || retryStop) StopSyncButton(sync, actions)
             return@Column
         }
         if (retryStop) {

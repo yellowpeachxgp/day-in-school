@@ -328,6 +328,45 @@ class BackupCenterViewModelTest {
     }
 
     @Test
+    fun stopTracksEachCloudAcknowledgementEvenAfterUnsupportedProbe() = runTest {
+        for (consentOk in listOf(true, false)) for (deviceOk in listOf(true, false)) {
+            val store = StopStore()
+            val device = checkNotNull(store.state.deviceId)
+            val transport = ScriptedSyncTransport { (method, url) ->
+                when {
+                    method == "GET" -> E2eeSyncHttpResponse(501, """{"ok":false,"code":"FEATURE_NOT_ENABLED"}""")
+                    method == "DELETE" && url.contains("/me/consents/") && consentOk ->
+                        E2eeSyncHttpResponse(200, """{"ok":true}""")
+                    method == "DELETE" && url.endsWith("/devices/$device") && deviceOk ->
+                        E2eeSyncHttpResponse(200, """{"ok":true,"data":{"device_id":"$device","status":"REVOKED",
+                            "platform":"ANDROID","sync_protocol_version":1,"registered_at":"2026-01-01T00:00:00Z"}}""")
+                    else -> throw IOException("撤回结果未知")
+                }
+            }
+            val client = E2eeSyncClientFactory.createForTesting(
+                cloudBaseUrl = "https://cloud.example.test", cloudUserIdProvider = { "test-owner" },
+                tokenProvider = E2eeSyncAccessTokenProvider { _, _ -> "fixture" }, transport = transport, stateStore = store
+            )
+            val vm = BackupCenterViewModel(RuntimeEnvironment.getApplication(), null, client, { true })
+            advanceUntilIdle()
+            assertFalse(vm.uiState.value.sync.serviceAvailable)
+            assertTrue(vm.uiState.value.sync.enabled)
+            val priorWizard = vm.uiState.value.restoreWizard
+            vm.disableSync()
+            vm.disableSync()
+            advanceUntilIdle()
+            assertEquals(SyncStopReceipt(true, consentOk, deviceOk), vm.uiState.value.sync.stopReceipt)
+            assertEquals(priorWizard, vm.uiState.value.restoreWizard)
+            assertFalse(vm.uiState.value.sync.enabled)
+            assertFalse(client.status().cursorPresent)
+            assertTrue(store.state.pendingWrites.isEmpty())
+            assertEquals(listOf("GET", "DELETE", "DELETE"), transport.requests.map { it.first })
+            assertTrue(transport.requests[1].second.contains("/me/consents/"))
+            assertTrue(transport.requests[2].second.endsWith("/devices/$device"))
+        }
+    }
+
+    @Test
     fun localWriteFailureStaysUnconfirmedAndCanBeRetried() = runTest {
         val store = StopStore().also { it.rejectWrite = true }
         val client = E2eeSyncClientFactory.createForTesting(
