@@ -34,6 +34,16 @@ function blobSha1(bytes) {
   return createHash("sha1").update("blob " + bytes.length + "\0").update(bytes).digest("hex");
 }
 
+function beforeLoginContext() {
+  const current = fs.readFileSync(new URL("./scan.mjs", import.meta.url), "utf8");
+  const previous = current
+    .replace(/^  add\(process.env.CIS_SCAN_LOCAL_LOGIN, "local-login"\);\n/m, "")
+    .replace(/^\/\/ 自动发现的本机登录名[\s\S]*?^function scanIpLine\(/m, "function scanIpLine(")
+    .replace('needle.rule === "local-login" ? hasLoginContext(line, needle.value) : ', "");
+  assert.equal(blobSha1(Buffer.from(previous)), "dd4cad72c0175a5757fa1685e3a661135658a13f");
+  return previous;
+}
+
 function loadLegacyRulesBlob() {
   const selfRepo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   try {
@@ -44,8 +54,7 @@ function loadLegacyRulesBlob() {
   } catch {
     // 浅克隆或非 Git 环境下由当前 scan.mjs 去除 server-physical-path 增量还原。
   }
-  const current = fs.readFileSync(new URL("./scan.mjs", import.meta.url), "utf8");
-  const stripped = current
+  const stripped = beforeLoginContext()
     .replace(/^const SERVER_PHYSICAL_PATH_RE = .*\n/m, "")
     .replace(/^function isAllowedLocalToolPath\([\s\S]*?^function addRuntimeNeedle\(/m, "function addRuntimeNeedle(")
     .replace(/^  scanServerPaths\(context\);\n/m, "");
@@ -282,6 +291,9 @@ try {
   assert.equal(hits(currentRulesReport, "server-physical-path", serverPathValue), 1, "当前规则版本应捕获 server-physical-path");
   assert.equal(hits(currentRulesReport, "sensitive-assignment", exactValue, "已登记合成夹具"), 1);
 
+  write(rules, beforeLoginContext());
+  const previousReport = scan(repo, commit("核验已有物理路径规则的上一版"), 1);
+  assert.equal(hits(previousReport, "server-physical-path", serverPathValue), 1);
   write(rules, loadLegacyRulesBlob());
   const legacyRulesClean = commit("切换为引入 server-physical-path 之前的冻结规则版本");
   const legacyCleanReport = scan(repo, legacyRulesClean, 0);
@@ -301,7 +313,7 @@ try {
   const unknownRulesCommit = commit("写入未知冻结规则版本");
   scan(repo, unknownRulesCommit, 2, /冻结规则版本不匹配/);
 
-  console.log("R0_6_HISTORY_SELFTEST_PASS cases=18 commits=5 pathObjects=15");
+  console.log("R0_6_HISTORY_SELFTEST_PASS cases=19 commits=5 pathObjects=15");
 } catch (error) {
   const detail = error.code === "ERR_ASSERTION" ? error.message : "合成夹具执行失败";
   console.error("R0_6_HISTORY_SELFTEST_FAIL " + detail);
