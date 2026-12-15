@@ -4,6 +4,7 @@ import android.content.Context
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.DirectScheduleData
 import cn.edu.haut.campus.core.database.toDomain
 import cn.edu.haut.campus.core.database.toEntity
 import cn.edu.haut.campus.core.domain.CampusDiningRecommender
@@ -11,6 +12,7 @@ import cn.edu.haut.campus.core.domain.ClassroomBuildingResolver
 import cn.edu.haut.campus.core.domain.ReminderPlanner
 import cn.edu.haut.campus.core.domain.ReminderPolicyEngine
 import cn.edu.haut.campus.core.model.EffectiveReminderPolicy
+import cn.edu.haut.campus.core.model.ExamScheduleItem
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.ReminderAccuracyMode
 import cn.edu.haut.campus.core.model.ReminderEvent
@@ -47,7 +49,9 @@ class ReminderCoordinator internal constructor(
     private val appContext: Context,
     private val repository: CampusRepository,
     private val alarmScheduler: AlarmScheduler,
-    private val accountScope: AccountBackgroundScope
+    private val accountScope: AccountBackgroundScope,
+    private val buildCurrentWindowEvents: (Instant, DirectScheduleData, List<ExamScheduleItem>) -> List<ReminderEvent> =
+        ReminderWindow::project
 ) {
     @Volatile private var active = true
     private fun requireActive() {
@@ -105,11 +109,7 @@ class ReminderCoordinator internal constructor(
         val activeTasks = reminderDao.getAllActiveTasksSnapshot().map { it.toDomain() }
         val persistedTasks = (tasksInWindow + activeTasks).distinctBy { it.id }
 
-        val currentEvents = buildCurrentWindowEvents(
-            now = now,
-            scheduleSnapshot = scheduleSnapshot,
-            exams = exams
-        )
+        val currentEvents = buildCurrentWindowEvents(now, scheduleSnapshot, exams)
         val desiredPlans = ReminderPlanner.planAllEvents(
             events = currentEvents,
             globalConfig = globalConfig,
@@ -985,40 +985,6 @@ class ReminderCoordinator internal constructor(
         )
     }
 
-    private fun buildCurrentWindowEvents(
-        now: Instant,
-        scheduleSnapshot: cn.edu.haut.campus.core.database.DirectScheduleData,
-        exams: List<cn.edu.haut.campus.core.model.ExamScheduleItem>
-    ): List<ReminderEvent> {
-        val baseEvents = ReminderPlanner.buildWindowEvents(
-            now = now,
-            horizonDays = ReminderPlanner.DEFAULT_PLANNING_HORIZON_DAYS,
-            term = scheduleSnapshot.term,
-            courses = scheduleSnapshot.courses,
-            rules = scheduleSnapshot.rules,
-            periodTimes = scheduleSnapshot.periodTimes,
-            calendarOverrides = scheduleSnapshot.calendarOverrides,
-            occurrenceOverrides = scheduleSnapshot.occurrenceOverrides,
-            buildings = scheduleSnapshot.buildings,
-            exams = emptyList()
-        )
-        val startDate = now.atZone(HAUT_ZONE_ID).toLocalDate()
-        val maxExamDate = startDate.plusDays(ReminderPlanner.DEFAULT_PLANNING_HORIZON_DAYS + 2L)
-        val examEvents = exams.mapNotNull { exam ->
-            val examDate = exam.examDate ?: return@mapNotNull null
-            if (examDate.isBefore(startDate) || examDate.isAfter(maxExamDate)) {
-                return@mapNotNull null
-            }
-            val resolvedBuildingId = ClassroomBuildingResolver.resolve(
-                rawRoom = exam.rawRoom,
-                buildings = scheduleSnapshot.buildings,
-                aliases = emptyList()
-            ).building?.id
-            ReminderPlanner.projectExamToEvent(exam, resolvedBuildingId)
-        }
-        return baseEvents + examEvents
-    }
-
     suspend fun deactivate() {
         active = false
         repository.onScheduleOrPolicyChangedListener = null
@@ -1056,5 +1022,41 @@ class ReminderCoordinator internal constructor(
             return INSTANCE?.takeIf { it.active && it.accountScope.matches(session) }
                 ?: error("提醒尚未绑定当前账号")
         }
+    }
+}
+
+private object ReminderWindow {
+    fun project(
+        now: Instant,
+        scheduleSnapshot: DirectScheduleData,
+        exams: List<ExamScheduleItem>
+    ): List<ReminderEvent> {
+        val baseEvents = ReminderPlanner.buildWindowEvents(
+            now = now,
+            horizonDays = ReminderPlanner.DEFAULT_PLANNING_HORIZON_DAYS,
+            term = scheduleSnapshot.term,
+            courses = scheduleSnapshot.courses,
+            rules = scheduleSnapshot.rules,
+            periodTimes = scheduleSnapshot.periodTimes,
+            calendarOverrides = scheduleSnapshot.calendarOverrides,
+            occurrenceOverrides = scheduleSnapshot.occurrenceOverrides,
+            buildings = scheduleSnapshot.buildings,
+            exams = emptyList()
+        )
+        val startDate = now.atZone(HAUT_ZONE_ID).toLocalDate()
+        val maxExamDate = startDate.plusDays(ReminderPlanner.DEFAULT_PLANNING_HORIZON_DAYS + 2L)
+        val examEvents = exams.mapNotNull { exam ->
+            val examDate = exam.examDate ?: return@mapNotNull null
+            if (examDate.isBefore(startDate) || examDate.isAfter(maxExamDate)) {
+                return@mapNotNull null
+            }
+            val resolvedBuildingId = ClassroomBuildingResolver.resolve(
+                rawRoom = exam.rawRoom,
+                buildings = scheduleSnapshot.buildings,
+                aliases = emptyList()
+            ).building?.id
+            ReminderPlanner.projectExamToEvent(exam, resolvedBuildingId)
+        }
+        return baseEvents + examEvents
     }
 }
