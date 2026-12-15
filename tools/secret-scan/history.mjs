@@ -7,8 +7,11 @@ import { isDotEnvName, isProbablyBinary, parseAllowlist, runtimeSensitiveNeedles
 
 const RULES_PATH = "tools/secret-scan/scan.mjs";
 const ALLOWLIST_PATH = "tools/secret-scan/allowlist.txt";
-// 已启用物理路径检查、尚未区分自动登录名语境的上版规则。手动敏感值检查不变。
-const PRE_LOGIN_CONTEXT_RULES = "dd4cad72c0175a5757fa1685e3a661135658a13f";
+// 以下冻结版本均已有物理路径检查。运行时账号统一用当前规则，不能恢复旧版漏报。
+const LEGACY_SERVER_PATH_RULE_BLOBS = new Set([
+  "dd4cad72c0175a5757fa1685e3a661135658a13f",
+  "d51ae4870bb08f41cff73b33c9fd4da679684fcc"
+]);
 // 两仓早期共享的 INF-01 规则版本，以及引入 server-physical-path 之前（如阶段 N R2 `cc2b0ffb`）的冻结规则版本。
 // 二者扫描规则等价，均不含后续新增的 server-physical-path 规则。
 const LEGACY_PRE_SERVER_PATH_RULE_BLOBS = new Set([
@@ -219,7 +222,7 @@ function readRules(repo, sha, format, report) {
   const rules = gitText(repo, ["rev-parse", "--verify", sha + ":" + RULES_PATH], "冻结规则缺失");
   const localRules = objectHash(format, "blob", readFileSync(new URL("./scan.mjs", import.meta.url)));
   const isLegacyPreServerPath = rules !== localRules && LEGACY_PRE_SERVER_PATH_RULE_BLOBS.has(rules);
-  if (rules !== localRules && rules !== PRE_LOGIN_CONTEXT_RULES && !isLegacyPreServerPath) {
+  if (rules !== localRules && !LEGACY_SERVER_PATH_RULE_BLOBS.has(rules) && !isLegacyPreServerPath) {
     throw new ScanError("冻结规则版本不匹配");
   }
   const allowlistOid = gitText(repo, ["rev-parse", "--verify", sha + ":" + ALLOWLIST_PATH], "冻结白名单缺失");
