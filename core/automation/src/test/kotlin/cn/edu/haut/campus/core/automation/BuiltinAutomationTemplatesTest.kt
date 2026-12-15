@@ -65,7 +65,7 @@ class BuiltinAutomationTemplatesTest {
         val rule = acceptWeatherAndEnable(template.instantiate(scope))
         val engine = engineAt(
             at = mondayMorning,
-            timelineService = StaticTimelineService(listOf(timelineEvent(mondayMorning.plusSeconds(3600)))),
+            timelineService = StaticTimelineService(listOf(timelineEvent(mondayMorning.plusSeconds(1800)))),
             weatherProvider = StaticWeatherProvider(WeatherProviderResult.Success(weatherSnapshot(mondayMorning)))
         )
 
@@ -329,7 +329,7 @@ class BuiltinAutomationTemplatesTest {
         val staleSnapshotBase = mondayMorning.minusSeconds(2 * 3600)
         val engine = engineAt(
             at = mondayMorning,
-            timelineService = StaticTimelineService(listOf(timelineEvent(mondayMorning.plusSeconds(3600)))),
+            timelineService = StaticTimelineService(listOf(timelineEvent(mondayMorning.plusSeconds(1800)))),
             weatherProvider = StaticWeatherProvider(WeatherProviderResult.Success(weatherSnapshot(staleSnapshotBase)))
         )
 
@@ -348,7 +348,7 @@ class BuiltinAutomationTemplatesTest {
         val rule = acceptWeatherAndEnable(template.instantiate(scope))
         val engine = engineAt(
             at = mondayMorning,
-            timelineService = StaticTimelineService(listOf(timelineEvent(mondayMorning.plusSeconds(3600)))),
+            timelineService = StaticTimelineService(listOf(timelineEvent(mondayMorning.plusSeconds(1800)))),
             weatherProvider = StaticWeatherProvider(
                 WeatherProviderResult.Unavailable(
                     providerId = "met-norway",
@@ -373,7 +373,7 @@ class BuiltinAutomationTemplatesTest {
         val rule = acceptWeatherAndEnable(template.instantiate(scope))
         val engine = engineAt(
             at = mondayMorning,
-            timelineService = StaticTimelineService(listOf(timelineEvent(mondayMorning.plusSeconds(3600)))),
+            timelineService = StaticTimelineService(listOf(timelineEvent(mondayMorning.plusSeconds(1800)))),
             weatherProvider = StaticWeatherProvider(
                 WeatherProviderResult.Unavailable(
                     providerId = "met-norway",
@@ -409,7 +409,7 @@ class BuiltinAutomationTemplatesTest {
         )
         val engine = engineAt(
             at = mondayMorning,
-            timelineService = StaticTimelineService(listOf(timelineEvent(mondayMorning.plusSeconds(3600)))),
+            timelineService = StaticTimelineService(listOf(timelineEvent(mondayMorning.plusSeconds(1800)))),
             weatherProvider = StaticWeatherProvider(WeatherProviderResult.Success(missingFields))
         )
 
@@ -420,6 +420,50 @@ class BuiltinAutomationTemplatesTest {
         assertEquals(Certainty.UNKNOWN, weather.certainty)
         assertTrue(weather.reason?.contains("降水") == true)
         assertTrue(run.outcomes.isEmpty())
+    }
+
+    @Test
+    fun noConsentAndStartedOrAfternoonClassesCannotPassRainTemplate() = runTest {
+        val template = BuiltinAutomationTemplates.byId(BuiltinAutomationTemplates.TEMPLATE_EARLY_RAIN_UMBRELLA)!!
+        val rule = template.instantiate(scope).copy(enabled = true)
+        val weather = StaticWeatherProvider(WeatherProviderResult.Success(weatherSnapshot(mondayMorning)))
+        val engine = engineAt(mondayMorning, StaticTimelineService(listOf(timelineEvent(mondayMorning.plusSeconds(600)))), weather)
+        val unconfirmed = engine.dryRun(rule, mondayMorning)
+        assertEquals(RunStatus.CONDITIONS_NOT_MET, unconfirmed.status)
+        assertTrue(unconfirmed.evaluations.single().reason!!.contains("同意"))
+        assertEquals(0, weather.calls)
+        for (start in listOf(mondayMorning, mondayMorning.plusSeconds(21600))) {
+            val late = engineAt(mondayMorning, StaticTimelineService(listOf(timelineEvent(start))), weather)
+            assertEquals(RunStatus.CONDITIONS_NOT_MET, late.dryRun(acceptWeatherAndEnable(rule), mondayMorning).status)
+        }
+    }
+
+    @Test
+    fun expiredTemplateDoesNotReplayOnWakeOrRedelivery() = runTest {
+        for (template in BuiltinAutomationTemplates.all) {
+            val rule = template.instantiate(scope).copy(enabled = true)
+            val store = InMemoryAutomationRuleStore()
+            store.upsert(rule)
+            val engine = engineAt(mondayMorning.plusSeconds(7200), StaticTimelineService(emptyList()), ruleStore = store)
+            val trigger = if (rule.trigger is TriggerSpec.OnEvent) {
+                DomainEventTriggerSupport.triggerInstance(rule.id, courseCancellationEvent(mondayMorning))
+            } else TriggerInstance(rule.id, "missed", mondayMorning)
+            val result = engine.executeTrigger(trigger) as TriggerExecutionResult.Executed
+            assertEquals(RunStatus.CONDITIONS_NOT_MET, result.run.status)
+            assertTrue(result.run.statusReason!!.contains("不补发"))
+            assertTrue(result.run.outcomes.isEmpty())
+            assertTrue(engine.executeTrigger(trigger) is TriggerExecutionResult.Duplicate)
+        }
+    }
+
+    @Test
+    fun cancellationRemainsSuggestionOnlyForLegacySavedRules() = runTest {
+        val template = BuiltinAutomationTemplates.byId(BuiltinAutomationTemplates.TEMPLATE_COURSE_CANCELLED_STUDY)!!
+        val rule = template.instantiate(scope)
+        val legacy = rule.copy(enabled = true, actions = rule.actions + ActionSpec(BuiltinAutomationTypes.ACTION_CREATE_PERSONAL_EVENT))
+        val engine = engineAt(mondayMorning, StaticTimelineService(emptyList()))
+        val run = engine.dryRun(legacy, mondayMorning, courseCancellationEvent(mondayMorning))
+        assertEquals(BuiltinAutomationTypes.ACTION_LOCAL_NOTIFICATION, run.outcomes.single().actionType)
     }
 
     private fun acceptWeatherAndEnable(rule: AutomationRule): AutomationRule = rule.copy(
@@ -592,7 +636,11 @@ class BuiltinAutomationTemplatesTest {
             termsUrl = "https://api.met.no/doc/TermsOfService"
         )
 
-        override suspend fun forecast(request: WeatherForecastRequest): WeatherProviderResult = result
+        var calls = 0
+        override suspend fun forecast(request: WeatherForecastRequest): WeatherProviderResult {
+            calls++
+            return result
+        }
     }
 
     private class StaticTimelineService(

@@ -67,21 +67,30 @@ class HasClassTodayConditionEvaluator(
         }
         val events = runCatching { service.observe(ctx.scope, window).first() }
             .getOrElse { return unknown(type, "Timeline 投影不可用，无法判断今天是否有课") }
+        val early = ctx.rule.templateId == BuiltinAutomationTemplates.TEMPLATE_EARLY_RAIN_UMBRELLA
         val matches = events.filter {
-            it.kind in kinds && it.status != EventStatus.CANCELLED_TODAY && it.status != EventStatus.DONE
+            it.scope == ctx.scope && it.kind in kinds &&
+                it.status != EventStatus.CANCELLED_TODAY && it.status != EventStatus.DONE &&
+                (!early || (it.canRemindBefore(ctx.now) && it.start.atZone(zone).hour == 8))
         }
         return ConditionResult(
             conditionType = type,
             passed = matches.isNotEmpty(),
             certainty = Certainty.CERTAIN,
-            reason = if (matches.isEmpty()) "今天没有可计入的课程/实践" + if (includeExams) "/考试" else "" else null,
+            reason = when {
+                matches.isNotEmpty() -> null
+                early -> "今天八点到九点前没有尚未开始、时间确定的课程"
+                else -> "今天没有可计入的课程/实践" + if (includeExams) "/考试" else ""
+            },
             evidence = listOf(
                 Evidence(
                     source = "timeline",
                     detail = "当日计入事件数=" + matches.size,
                     at = ctx.now
                 )
-            )
+            ) + if (early && matches.isNotEmpty()) {
+                listOf(Evidence("reminder-deadline", "上课前有效", matches.minOf { it.start }))
+            } else emptyList()
         )
     }
 }
@@ -192,7 +201,8 @@ class DataFreshnessConditionEvaluator(
             ?: return unknown(type, "缺少 maxAgeSeconds 配置")
         val lastSuccess = port.lastSuccessfulAt(ctx.scope, capability)
             ?: return unknown(type, capability.name + " 没有可信刷新时间")
-        val age = Duration.between(lastSuccess, ctx.now).seconds.coerceAtLeast(0L)
+        if (lastSuccess.isAfter(ctx.now)) return unknown(type, "刷新时间晚于当前时间，请核对设备时间")
+        val age = Duration.between(lastSuccess, ctx.now).seconds
         val passed = age <= maxAgeSeconds.toLong()
         return ConditionResult(
             conditionType = type,

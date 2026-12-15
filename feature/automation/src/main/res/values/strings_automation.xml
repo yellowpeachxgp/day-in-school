@@ -88,7 +88,7 @@
 
     <!-- 4 个内置模板的触发/条件/动作摘要 -->
     <string name="cis_automation_tpl_rain_trigger">工作日 07:20 定时</string>
-    <string name="cis_automation_tpl_rain_condition">今天有课 + 未来 3 小时降水（须确认 MET Norway 条款）</string>
+    <string name="cis_automation_tpl_rain_condition">八点有尚未开始的课 + 未来 3 小时降水（须确认 MET Norway 条款）</string>
     <string name="cis_automation_tpl_rain_action">发送本地通知 + 刷新首页卡片</string>
 
     <string name="cis_automation_tpl_commute_trigger">课程/实践课前 60 分钟</string>
@@ -101,7 +101,7 @@
 
     <string name="cis_automation_tpl_cancel_trigger">监听课程变更事件（course.changed）</string>
     <string name="cis_automation_tpl_cancel_condition">差异中明确包含临时停课语义</string>
-    <string name="cis_automation_tpl_cancel_action">发送本地通知 + 创建 90 分钟自习日程</string>
+    <string name="cis_automation_tpl_cancel_action">发送自习建议，不自动创建日程</string>
 
     <string name="cis_automation_tpl_generic_trigger">按模板内置触发器配置</string>
     <string name="cis_automation_tpl_generic_condition">证据齐全且新鲜时才通过</string>

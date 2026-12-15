@@ -47,7 +47,7 @@ object BuiltinAutomationTemplates {
         AutomationRuleTemplate(
             id = TEMPLATE_EARLY_RAIN_UMBRELLA,
             title = "早八带伞",
-            description = "工作日早晨检查今天是否有课，并结合校区粗坐标天气预报判断未来 3 小时是否可能降水。天气条款未确认、位置缺失、网络失败、数据过期或降水字段缺失时一律不触发。",
+            description = "工作日早晨检查今天八点到九点前是否还有未开始的课，并结合校区粗坐标天气预报判断未来 3 小时是否可能降水。天气条款未确认、位置缺失、网络失败、数据过期或降水字段缺失时一律不触发。",
             requiredEvidence = listOf("课表 Timeline", "校区参考坐标", "MET Norway 天气快照与署名"),
             factory = ::earlyRainUmbrella
         ),
@@ -68,13 +68,44 @@ object BuiltinAutomationTemplates {
         AutomationRuleTemplate(
             id = TEMPLATE_COURSE_CANCELLED_STUDY,
             title = "临时停课推荐自习",
-            description = "监听课程变更事件，只有差异中明确出现停课语义才创建一段本地自习日程并通知。普通调课、事件缺失或证据不足不会触发。",
+            description = "停课后一小时内核对课程是否仍停课，确认后提醒你考虑自习。不会代建日程。",
             requiredEvidence = listOf("CourseChanged 领域事件", "明确停课字段差异"),
             factory = ::courseCancelledStudy
         )
     )
 
     fun byId(id: String): AutomationRuleTemplate? = all.firstOrNull { it.id == id }
+
+    /** 已保存的旧版停课模板也只能给建议，不能沿用旧动作自动创建日程。 */
+    fun suggestionOnly(rule: AutomationRule): AutomationRule {
+        if (rule.templateId != TEMPLATE_COURSE_CANCELLED_STUDY) return rule
+        val notify = rule.actions.firstOrNull { it.type == BuiltinAutomationTypes.ACTION_LOCAL_NOTIFICATION }
+            ?: return rule
+        val safe = if (notify.config.str("body") == "检测到课程停课，已为你安排一段可编辑的自习日程。") {
+            courseCancelledStudy(rule.scope).actions.single()
+        } else notify
+        return rule.copy(actions = listOf(safe))
+    }
+
+    /** 既有规则在升级后仍须具备模板的必要证据，编辑器也复用相同约束。 */
+    fun validationError(rule: AutomationRule): String? {
+        val types = rule.conditions.map { it.type }
+        val valid = when (rule.templateId) {
+            TEMPLATE_EARLY_RAIN_UMBRELLA -> rule.trigger is TriggerSpec.AtTime &&
+                BuiltinAutomationTypes.CONDITION_HAS_CLASS_TODAY in types &&
+                BuiltinAutomationTypes.CONDITION_WEATHER_PRECIPITATION in types
+            TEMPLATE_CROSS_CAMPUS_COMMUTE -> rule.trigger is TriggerSpec.BeforeEvent &&
+                BuiltinAutomationTypes.CONDITION_COMMUTE_TIME in types
+            TEMPLATE_FRIDAY_UTILITY_LOW_BALANCE -> rule.trigger is TriggerSpec.AtTime &&
+                BuiltinAutomationTypes.CONDITION_DAY_OF_WEEK in types &&
+                BuiltinAutomationTypes.CONDITION_UTILITY_BALANCE in types
+            TEMPLATE_COURSE_CANCELLED_STUDY -> (rule.trigger as? TriggerSpec.OnEvent)?.eventType == "course.changed" &&
+                BuiltinAutomationTypes.CONDITION_COURSE_CANCELLATION in types &&
+                rule.actions.singleOrNull()?.type == BuiltinAutomationTypes.ACTION_LOCAL_NOTIFICATION
+            else -> true
+        }
+        return if (valid) null else "请保留模板的触发方式和必要条件。停课模板仅支持发送自习建议。"
+    }
 
     private fun earlyRainUmbrella(scope: SchoolAccountScope): AutomationRule = AutomationRule(
         id = "rule-template-early-rain-umbrella",
@@ -188,16 +219,7 @@ object BuiltinAutomationTemplates {
         actions = listOf(
             notificationAction(
                 title = "临时停课",
-                body = "检测到课程停课，已为你安排一段可编辑的自习日程。"
-            ),
-            ActionSpec(
-                BuiltinAutomationTypes.ACTION_CREATE_PERSONAL_EVENT,
-                jsonObject(
-                    "kind" to JsonValue.Str("PERSONAL"),
-                    "title" to JsonValue.Str("自习（临时停课空档）"),
-                    "startInMinutes" to JsonValue.Num("15"),
-                    "durationMinutes" to JsonValue.Num("90")
-                )
+                body = "课程临时停课，可以考虑把空档留给自习。请先核对课表。"
             )
         ),
         templateId = TEMPLATE_COURSE_CANCELLED_STUDY
