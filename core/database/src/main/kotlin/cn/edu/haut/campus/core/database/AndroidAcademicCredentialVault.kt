@@ -39,7 +39,10 @@ private class AndroidAcademicCredentialKeys : AcademicCredentialKeyProvider {
     }
 
     override fun delete(scope: AcademicCredentialScope) {
-        store().deleteEntry(alias(scope))
+        val store = store()
+        val name = alias(scope)
+        if (store.containsAlias(name)) store.deleteEntry(name)
+        check(!store.containsAlias(name)) { "教务凭据密钥清除失败" }
     }
 }
 
@@ -80,6 +83,8 @@ private class NoBackupAcademicCredentialStorage(private val directory: File) : A
     override fun delete(scope: AcademicCredentialScope) {
         val file = file(scope)
         AtomicFile(file).delete()
-        check(!file.exists()) { "教务安全凭据清除失败" }
+        check(!file.exists() && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
+            "教务安全凭据清除失败"
+        }
     }
 }

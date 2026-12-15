@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.core.academic
 
 import android.webkit.CookieManager
+import cn.edu.haut.campus.core.domain.PeriodTimeEditor
 import cn.edu.haut.campus.core.domain.WeeksSetParser
 import cn.edu.haut.campus.core.model.AcademicTermResolver
 import cn.edu.haut.campus.core.model.AttemptType
@@ -84,24 +85,63 @@ data class HautLiveSyncResult(
     val targetTermExamsComplete: Boolean = examsComplete,
     val completedExamTermIds: Set<String> = emptySet(),
     val syncWarnings: List<String> = emptyList(),
-    val unscheduledCourses: List<UnscheduledAcademicCourse> = emptyList()
+    val unscheduledCourses: List<UnscheduledAcademicCourse> = emptyList(),
+    /** 保存后从学期仓库回读。仅拉取到报文时还没有切换学期的事实。 */
+    val viewingTermId: String? = null,
+    /** 只有实践课分项明确完整，空列表才能代表本学期已清空。 */
+    val practicesComplete: Boolean = true
 )
 
 fun HautLiveSyncResult.syncSummaryText(): String = buildString {
     append("课表已更新（$termId）：${timetableCandidates.size} 条排课")
-    if (unscheduledCourses.isNotEmpty()) {
+    if (!practicesComplete) {
+        append("\n实践课同步未完成，已保留之前的数据")
+    } else if (unscheduledCourses.isNotEmpty()) {
         append(" · ${unscheduledCourses.size} 门实践课时间待定（可在课表页自定义排课时间并开启提醒）")
     }
-    if (timetableCandidates.isEmpty()) {
-        val fallback = additionalTermTimetables.entries.firstOrNull { (sibId, cands) ->
-            sibId != termId && cands.isNotEmpty()
-        }
-        if (fallback != null) {
-            append("\n检测到 $termId 暂未排常规课，已自动同步并切换至 ${fallback.key}（${fallback.value.size} 条排课）")
+    viewingTermId?.let { viewing ->
+        append("\n当前查看 $viewing")
+        if (viewing != termId) {
+            additionalTermTimetables[viewing]?.let { append("（${it.size} 条排课）") }
         }
     }
     append(if (gradesComplete) "\n成绩已完整读取：${gradeAttempts.size} 条" else "\n成绩同步未完成，已保留之前的数据")
     append(if (examsComplete) "\n考试已完整读取：${examItems.size} 场" else "\n考试同步未完成，已保留之前的数据")
+}
+
+/** 对照两个独立查询，忽略各自的接收时刻，不忽略同编号下考场或时间的变化。 */
+fun targetExamSnapshotsAgree(
+    termId: String,
+    target: List<ExamScheduleItem>?,
+    history: List<ExamScheduleItem>?
+): Boolean {
+    if (target == null || history == null || target.any { it.termId != termId }) return false
+    val historicalTarget = history.filter { it.termId == termId }
+    return target.size == historicalTarget.size &&
+        target.map { it.copy(syncedAt = Instant.EPOCH) }.toSet() ==
+        historicalTarget.map { it.copy(syncedAt = Instant.EPOCH) }.toSet()
+}
+
+fun HautLiveSyncResult.withVerifiedExams(
+    target: List<ExamScheduleItem>?,
+    history: List<ExamScheduleItem>?
+): HautLiveSyncResult {
+    val verified = targetExamSnapshotsAgree(termId, target, history)
+    val other = history.orEmpty().filter { it.termId != termId }
+    val rows = if (verified) other + target.orEmpty() else other
+    return copy(
+        examItems = rows.sortedWith(
+            compareByDescending<ExamScheduleItem> { it.termId }
+                .thenBy { it.examDate ?: LocalDate.MAX }.thenBy { it.startTime ?: LocalTime.MIN }
+        ),
+        examsComplete = verified,
+        targetTermExamsComplete = verified,
+        completedExamTermIds = buildSet {
+            if (verified) add(termId)
+            other.mapTo(this) { it.termId }
+        },
+        syncWarnings = if (verified) syncWarnings else syncWarnings + "考试同步未完成，已保留未核实学期的原数据"
+    )
 }
 
 object HautSessionManager {
@@ -126,7 +166,8 @@ object HautLiveAcademicClient {
         studentId: String,
         passwordPlain: String,
         xnm: String = AcademicTermResolver.defaultAcademicYearCode(),
-        xqm: String = AcademicTermResolver.defaultSemesterCode()
+        xqm: String = AcademicTermResolver.defaultSemesterCode(),
+        publishSession: suspend (() -> Unit) -> Unit = {}
     ): Result<HautLiveSyncResult> = withContext(Dispatchers.IO) {
         runCatching {
             val jwCookies = OfficialAcademicCookieJar(HautAcademicUrlPolicy.ACADEMIC_HOST)
@@ -217,24 +258,27 @@ object HautLiveAcademicClient {
 
             if (!nextLocation.isNullOrBlank()) throw AcademicReadException("UNTRUSTED_REDIRECT", "学校认证跳转次数过多，请重新登录")
 
-            // 4.1 同步统一身份认证 CASTGC Cookie 到系统 WebView CookieManager，使图书馆预约等校内服务共享持久 SSO
-            runCatching {
-                val castgc = casCookies.cookieValue("CASTGC")
-                if (!castgc.isNullOrBlank()) {
-                    val cm = CookieManager.getInstance()
-                    cm.setAcceptCookie(true)
-                    cm.setCookie(
-                        "https://mapp.haut.edu.cn/cas/",
-                        "CASTGC=$castgc; Path=/cas/; Secure; HttpOnly"
-                    )
-                    cm.flush()
+            // 只有持有原请求擦除世代的调用方才能发布网页登录态。拒绝发布时停止本次读取。
+            publishSession {
+                runCatching {
+                    val castgc = casCookies.cookieValue("CASTGC")
+                    if (!castgc.isNullOrBlank()) {
+                        val cm = CookieManager.getInstance()
+                        cm.setAcceptCookie(true)
+                        cm.setCookie(
+                            "https://mapp.haut.edu.cn/cas/",
+                            "CASTGC=$castgc; Path=/cas/; Secure; HttpOnly"
+                        )
+                        cm.flush()
+                    }
                 }
             }
 
             // 5. 拉取当前选定学期个人课表 JSON 与官方周次校历
             val primaryBody = fetchTermTimetableJsonText(xnm = xnm, xqm = xqm, cookieJar = jwCookies)
                 ?: error("课表接口响应异常，请确认教务系统服务可用")
-            val primaryBreakdown = HautZfsoftParser.parseTimetableWithBreakdown(primaryBody)
+            val targetTermId = HautAcademicEndpoints.toTermId(xnm, xqm)
+            val primaryBreakdown = HautZfsoftParser.parseTimetableWithBreakdown(primaryBody, targetTermId)
             val primaryCalendar = fetchTermCalendarPair(xnm = xnm, xqm = xqm, cookieJar = jwCookies)
             val studentProfile = HautZfsoftParser.parseStudentProfileFromTimetableJson(
                 jsonText = primaryBody,
@@ -256,7 +300,7 @@ object HautLiveAcademicClient {
                 runCatching {
                     val sibJson = fetchTermTimetableJsonText(sibXnm, sibXqm, jwCookies)
                     if (sibJson != null) {
-                        val sibCandidates = HautZfsoftParser.parseTimetableJson(sibJson)
+                        val sibCandidates = HautZfsoftParser.parseTimetableWithBreakdown(sibJson, sibTermId).allCandidates
                         if (sibCandidates.isNotEmpty()) {
                             additionalTimetables[sibTermId] = sibCandidates
                         }
@@ -269,7 +313,6 @@ object HautLiveAcademicClient {
             }
 
             // 成绩与考试分别收集完整快照；失败项绝不吞掉异常冒充空列表，确保同步失败时保留本地旧缓存。
-            val targetTermId = HautAcademicEndpoints.toTermId(xnm, xqm)
             val gradesRead = runCatching {
                 HautZfsoftParser.parseGradesJson(fetchPagedItems(HautAcademicEndpoints.GRADES_API_PATH, jwCookies))
             }.also { if (it.exceptionOrNull() is CancellationException) throw it.exceptionOrNull()!! }
@@ -279,7 +322,8 @@ object HautLiveAcademicClient {
                 )
             }.also { if (it.exceptionOrNull() is CancellationException) throw it.exceptionOrNull()!! }
             val targetTermExamsRead = runCatching {
-                HautZfsoftParser.parseExamsJson(
+                HautZfsoftParser.parseTermExamsJson(
+                    targetTermId,
                     fetchPagedItems(
                         path = HautAcademicEndpoints.EXAMS_API_PATH,
                         cookieJar = jwCookies,
@@ -290,30 +334,11 @@ object HautLiveAcademicClient {
             }.also { if (it.exceptionOrNull() is CancellationException) throw it.exceptionOrNull()!! }
 
             val gradeAttempts = gradesRead.getOrDefault(emptyList())
-            val targetTermExamsComplete = targetTermExamsRead.isSuccess
-            val allTermExamsComplete = allTermExamsRead.isSuccess
-            val examsComplete = targetTermExamsComplete && allTermExamsComplete
-            val examItems = (
-                targetTermExamsRead.getOrDefault(emptyList()) +
-                    allTermExamsRead.getOrDefault(emptyList())
-                ).distinctBy { it.id }.sortedWith(
-                compareByDescending<ExamScheduleItem> { it.termId }
-                    .thenBy { it.examDate ?: LocalDate.of(2099, 12, 31) }
-                    .thenBy { it.startTime ?: LocalTime.MIN }
-            )
-            val completedExamTerms = buildSet {
-                if (targetTermExamsComplete) add(targetTermId)
-                if (allTermExamsComplete) {
-                    addAll(allTermExamsRead.getOrDefault(emptyList()).map { it.termId }.filter { it.isNotBlank() })
-                }
-            }
-
             HautLiveSyncResult(
                 termId = targetTermId,
                 studentProfile = studentProfile,
                 timetableCandidates = primaryBreakdown.allCandidates,
                 gradeAttempts = gradeAttempts,
-                examItems = examItems,
                 semesterStart = primaryCalendar?.first,
                 totalWeeks = primaryCalendar?.second,
                 regularCourseCount = primaryBreakdown.regularCount,
@@ -321,15 +346,13 @@ object HautLiveAcademicClient {
                 additionalTermTimetables = additionalTimetables,
                 additionalTermCalendars = additionalCalendars,
                 gradesComplete = gradesRead.isSuccess,
-                examsComplete = examsComplete,
-                targetTermExamsComplete = targetTermExamsComplete,
-                completedExamTermIds = completedExamTerms,
                 syncWarnings = listOfNotNull(
                     gradesRead.exceptionOrNull()?.let { "成绩同步未完成，已保留原数据" },
-                    if (!examsComplete) "考试同步未完成，已保留未完成学期的原数据" else null
+                    if (!primaryBreakdown.practicesComplete) "实践课同步未完成，已保留原数据" else null
                 ),
-                unscheduledCourses = primaryBreakdown.unscheduledCourses
-            )
+                unscheduledCourses = primaryBreakdown.unscheduledCourses,
+                practicesComplete = primaryBreakdown.practicesComplete
+            ).withVerifiedExams(targetTermExamsRead.getOrNull(), allTermExamsRead.getOrNull())
         }.recoverCatching { error ->
             when (error) {
                 is CancellationException -> throw error
@@ -360,9 +383,9 @@ object HautLiveAcademicClient {
             formBody = kbForm,
             extraHeaders = mapOf("X-Requested-With" to "XMLHttpRequest")
         )
-        if (primaryResp.statusCode == 200 && primaryResp.body.contains("\"kbList\"")) {
-            return primaryResp.body
-        }
+        // HTTP 200 下缺表、拒绝或分项不全由解析器拒绝。仅接口路径不存在时尝试旧版地址。
+        if (primaryResp.statusCode == 200) return primaryResp.body
+        if (primaryResp.statusCode !in setOf(404, 405)) return null
         val altResp = request(
             url = HautAcademicEndpoints.BASE_URL + HautAcademicEndpoints.TIMETABLE_ALT_API_PATH,
             method = "POST",
@@ -370,11 +393,7 @@ object HautLiveAcademicClient {
             formBody = buildFormBody("xnm" to xnm, "xqm" to xqm),
             extraHeaders = mapOf("X-Requested-With" to "XMLHttpRequest")
         )
-        return if (altResp.statusCode == 200 && altResp.body.contains("\"kbList\"")) {
-            altResp.body
-        } else {
-            null
-        }
+        return altResp.body.takeIf { altResp.statusCode == 200 }
     }
 
     private fun fetchTermCalendarPair(
@@ -390,19 +409,22 @@ object HautLiveAcademicClient {
             extraHeaders = mapOf("X-Requested-With" to "XMLHttpRequest")
         )
         if (zcResp.statusCode == 200) {
+            val days = JSONArray(zcResp.body)
+            val termId = HautAcademicEndpoints.toTermId(xnm, xqm)
+            for (index in 0 until days.length()) AcademicPageReader.checkTermMetadata(days.getJSONObject(index), termId)
             HautZfsoftParser.parseTermCalendarJson(zcResp.body)
         } else {
             null
         }
     }.getOrNull()
 
-    private fun fetchPagedItems(
+    private suspend fun fetchPagedItems(
         path: String,
         cookieJar: OfficialAcademicCookieJar,
         xnm: String = "",
         xqm: String = ""
     ): String =
-        AcademicPageReader.readAll { page, size ->
+        readScopedPages(xnm, xqm) { page, size ->
             val response = request(
                 url = HautAcademicEndpoints.BASE_URL + path,
                 method = "POST", cookieJar = cookieJar,
@@ -423,6 +445,19 @@ object HautLiveAcademicClient {
             }
             response.body
         }
+
+    internal suspend fun readScopedPages(
+        xnm: String,
+        xqm: String,
+        fetch: suspend (page: Int, size: Int) -> String
+    ): String {
+        val requestedTermId = if (xnm.isBlank() && xqm.isBlank()) null else HautAcademicEndpoints.toTermId(xnm, xqm)
+        return AcademicPageReader.readCountedPages(pageSize = 200) { page, size ->
+            val body = fetch(page, size)
+            HautZfsoftParser.checkQueryTermScope(JSONObject(body), requestedTermId)
+            body
+        }
+    }
 
     private fun normalizeRedirectUrl(rawLocation: String, baseHostUrl: String): String =
         HautAcademicUrlPolicy.resolve(rawLocation, baseHostUrl)
@@ -483,7 +518,8 @@ data class TimetableParseBreakdown(
     val allCandidates: List<ImportCourseCandidate>,
     val regularCount: Int,
     val practiceCount: Int,
-    val unscheduledCourses: List<UnscheduledAcademicCourse> = emptyList()
+    val unscheduledCourses: List<UnscheduledAcademicCourse> = emptyList(),
+    val practicesComplete: Boolean = false
 )
 
 data class UnscheduledAcademicCourse(
@@ -495,6 +531,41 @@ data class UnscheduledAcademicCourse(
  * 独立编写的正方教务 JSON 与 CSV 解析器（基于河南工业大学真实教务接口报文核验）。
  */
 object HautZfsoftParser {
+    private val termFilterFields = listOf("xnm", "xqm", "xnmc", "xnmmc", "xqmmc")
+
+    /** 合并分页前逐页校验。请求学期为空表示历年查询，明细行的学期标签不属于查询条件。 */
+    fun checkQueryTermScope(root: JSONObject, requestedTermId: String?) {
+        for (meta in listOfNotNull(root, root.optJSONObject("queryModel"))) {
+            if (requestedTermId != null) {
+                AcademicPageReader.checkTermMetadata(meta, requestedTermId)
+            } else if (termFilterFields.any { meta.optString(it).isNotBlank() }) {
+                throw AcademicReadException("PARTIAL_RESPONSE", "历年查询被限定了学年或学期，已保留之前的数据")
+            }
+        }
+    }
+
+    private val teachingWeekSegment = Regex(
+        """第? *([0-9]{1,2})(?: *- *([0-9]{1,2}))? *(?:周 *)?(?:[单双]周?|\([单双]周?\)|（[单双]周?）)?"""
+    )
+
+    /** 教务快照会替换已排课程。逐段验证再展开，任一段损坏都不能只保留能识别的几周。 */
+    private fun parseTeachingWeeks(raw: String): Set<Int> {
+        fun invalid(): Nothing = throw AcademicReadException(
+            "SOURCE_DATA_INVALID", "课表周次缺失或无效，已保留之前的数据"
+        )
+        val weeks = sortedSetOf<Int>()
+        for (part in raw.split(',', '，', ';', '；')) {
+            val segment = part.trim()
+            val match = teachingWeekSegment.matchEntire(segment) ?: invalid()
+            val first = match.groupValues[1].toInt()
+            val last = match.groupValues[2].toIntOrNull() ?: first
+            if (first !in 1..PeriodTimeEditor.MAX_WEEK_NO || last !in first..PeriodTimeEditor.MAX_WEEK_NO) invalid()
+            val selected = WeeksSetParser.parse(segment)
+            if (selected.isEmpty()) invalid()
+            weeks.addAll(selected)
+        }
+        return weeks
+    }
 
     /**
      * 解析正方教务 `kbList` 与 `sjkList` 格式的课表 JSON。
@@ -502,12 +573,11 @@ object HautZfsoftParser {
     fun parseTimetableJson(jsonText: String): List<ImportCourseCandidate> =
         parseTimetableWithBreakdown(jsonText).allCandidates
 
-    fun parseTimetableWithBreakdown(jsonText: String): TimetableParseBreakdown {
+    fun parseTimetableWithBreakdown(jsonText: String, termId: String? = null): TimetableParseBreakdown {
         val root = JSONObject(jsonText)
-        val kbList = root.optJSONArray("kbList") ?: throw AcademicReadException("PAGE_CHANGED", "课表结构发生变化，已保留之前的数据")
-        val sjkList = if (root.has("sjkList") && !root.isNull("sjkList")) {
-            root.optJSONArray("sjkList") ?: throw AcademicReadException("PAGE_CHANGED", "实践课结构发生变化，已保留之前的数据")
-        } else JSONArray()
+        val kbList = AcademicPageReader.checkTimetableRows(root, "kbList", termId)
+        val sjkList = if (!root.has("sjkList") || root.isNull("sjkList")) null
+            else AcademicPageReader.checkTimetableRows(root, "sjkList", termId)
         val result = mutableListOf<ImportCourseCandidate>()
         var regularCount = 0
         var practiceCount: Int
@@ -547,10 +617,7 @@ object HautZfsoftParser {
                 throw AcademicReadException("SOURCE_DATA_INVALID", "课表节次范围无效")
             }
 
-            // 周次如 "1-16周"、"1-3周(单),4-6周"、"第11周"
-            val zcd = item.optString("zcd")
-            val weeks = WeeksSetParser.parse(zcd)
-            if (weeks.isEmpty()) throw AcademicReadException("SOURCE_DATA_INVALID", "课表周次缺失或无效，无法安排提醒")
+            val weeks = parseTeachingWeeks(item.optString("zcd"))
 
             result.add(
                 ImportCourseCandidate(
@@ -570,8 +637,9 @@ object HautZfsoftParser {
 
         // 没有时间证据的实践课单独保存，绝不分配虚构节次或触发提醒。
         val unscheduled = mutableListOf<UnscheduledAcademicCourse>()
-        for (i in 0 until sjkList.length()) {
-            val item = sjkList.optJSONObject(i) ?: throw AcademicReadException("SOURCE_DATA_INVALID", "实践课程记录无效")
+        val practices = sjkList ?: JSONArray()
+        for (i in 0 until practices.length()) {
+            val item = practices.optJSONObject(i) ?: throw AcademicReadException("SOURCE_DATA_INVALID", "实践课程记录无效")
             val name = item.optString("kcmc").trim()
             if (name.isEmpty()) throw AcademicReadException("SOURCE_DATA_INVALID", "实践课程缺少名称")
             unscheduled += UnscheduledAcademicCourse(
@@ -589,7 +657,8 @@ object HautZfsoftParser {
             allCandidates = result,
             regularCount = regularCount,
             practiceCount = practiceCount,
-            unscheduledCourses = unscheduled
+            unscheduledCourses = unscheduled,
+            practicesComplete = sjkList != null
         )
     }
 
@@ -661,6 +730,7 @@ object HautZfsoftParser {
                 else -> 1
             }
             val termId = "$academicYear-$termNo"
+            AcademicPageReader.checkTermMetadata(obj, termId)
 
             val xf = obj.optString("xf", "0").toBigDecimalOrNull() ?: BigDecimal.ZERO
             val cjRaw = obj.optString("cj", "").trim()
@@ -745,6 +815,14 @@ object HautZfsoftParser {
 
     private val EXAM_TIME_REGEX = Regex("""(\d{4}-\d{2}-\d{2})\s*\((\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\)""")
 
+    /** 目标学期查询返回其他学期时，不能把过滤后的空列表当成完整清空。 */
+    internal fun parseTermExamsJson(termId: String, jsonText: String): List<ExamScheduleItem> =
+        parseExamsJson(jsonText).also { rows ->
+            if (rows.any { it.termId != termId }) {
+                throw AcademicReadException("SOURCE_DATA_INVALID", "考试学期与查询不一致，已保留原考试")
+            }
+        }
+
     /**
      * 解析正方教务 `/jwglxt/kwgl/kscx_cxXsksxxIndex.html` 返回的考试信息 JSON (`items`)。
      * 自动识别期初补缓考、期中随堂/分散考试、期末集中考试，并提取考场、座位号与精确日期时间。
@@ -775,6 +853,7 @@ object HautZfsoftParser {
                 else -> 1
             }
             val termId = "$academicYear-$termNo"
+            AcademicPageReader.checkTermMetadata(obj, termId)
 
             val ksmc = obj.optString("ksmc", "课程考试").trim()
             val sjbh = obj.optString("sjbh", "").trim()

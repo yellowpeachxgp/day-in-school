@@ -108,7 +108,7 @@ class CommunityDormCollaborationAdapterTest {
         assertEquals(1, snapshot.groups.size)
         assertTrue(snapshot.members.isEmpty())
         assertTrue(snapshot.ledgerEntries.isEmpty())
-        assertTrue(snapshot.partialWarnings.single().contains("不展示陈旧副本"))
+        assertEquals("仅显示本机保存的群组信息，成员、账本、值日和报修明细暂时无法查看。", snapshot.partialWarnings.single())
     }
 
     @Test

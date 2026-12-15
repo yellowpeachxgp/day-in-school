@@ -32,7 +32,7 @@ data class TeamTimeGroupUi(
 data class TeamTimeShareUi(
     val shared: Boolean = false,
     val statusLabel: String = "未共享忙闲",
-    val detailLabel: String = "只有你显式点击共享后，才会上传 30 分钟粒度时间块",
+    val detailLabel: String = "只有点按共享后，才会上传忙闲情况。时间精度为 30 分钟。",
     val blockCount: Int = 0,
     val expiresLabel: String? = null,
 )

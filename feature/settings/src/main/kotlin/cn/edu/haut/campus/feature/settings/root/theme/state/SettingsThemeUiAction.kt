@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.feature.settings.root.theme.state
 
+import cn.edu.haut.campus.core.database.WallpaperReadScope
+
 /** 主题与外观分区用户动作面；粒度与拆分前 Repository 调用一致。 */
 interface SettingsThemeUiAction {
     suspend fun setThemeMode(mode: String)
@@ -11,16 +13,14 @@ interface SettingsThemeUiAction {
     )
     suspend fun setUseDynamicColor(enabled: Boolean)
     suspend fun setThemePalette(paletteKey: String, customSeedArgb: Long? = null)
-    suspend fun saveCustomWallpaperTheme(
-        localPath: String,
+    fun captureWallpaperRead(): WallpaperReadScope?
+    suspend fun applyWallpaperRead(
+        read: WallpaperReadScope,
+        localPath: String?,
         primarySeedArgb: Long,
         extractedSwatches: List<Long>,
         enableLiquidGlass: Boolean = false
-    )
-    suspend fun saveExtractedDesktopSwatches(
-        primarySeedArgb: Long,
-        extractedSwatches: List<Long>
-    )
+    ): Boolean
     suspend fun updateWallpaperVisualParams(
         alpha: Float? = null,
         blurDp: Float? = null,

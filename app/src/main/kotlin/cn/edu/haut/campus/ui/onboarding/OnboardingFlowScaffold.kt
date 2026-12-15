@@ -125,7 +125,7 @@ fun OnboardingFlowContent(
     onDismissSyncStatus: () -> Unit = {},
     onTriggerAcademicSync: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onOpenAdvancedImporter: () -> Unit = {},
-    onLoadDemoSeedData: () -> Unit = {}
+    onPreviewDemo: () -> Unit = {}
 ) {
     val steps = OnboardingWizardStep.entries
     val currentStepIndex = activeStep.ordinal.coerceIn(0, steps.lastIndex)
@@ -358,7 +358,7 @@ fun OnboardingFlowContent(
                         onDismissSyncStatus = onDismissSyncStatus,
                         onTriggerAcademicSync = onTriggerAcademicSync,
                         onOpenAdvancedImporter = onOpenAdvancedImporter,
-                        onLoadDemoSeedData = onLoadDemoSeedData,
+                        onPreviewDemo = onPreviewDemo,
                         onSkipToHome = onCompleteOnboarding
                     )
                 }

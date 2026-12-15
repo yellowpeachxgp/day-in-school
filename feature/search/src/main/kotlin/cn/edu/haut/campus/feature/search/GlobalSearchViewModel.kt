@@ -112,7 +112,7 @@ class GlobalSearchViewModel(
                 indexBackfillDegraded = true
                 mutableState.update {
                     it.copy(
-                        notice = "Vault 索引回填失败：仍可搜索现有索引，但旧数据或未索引实体可能缺失",
+                        notice = "本机搜索索引未能更新。仍可搜索已有内容，部分旧记录可能找不到。",
                         errorMessage = errorDescription(error, it.hideGradeScores),
                     )
                 }
@@ -266,13 +266,13 @@ class GlobalSearchViewModel(
                     searching = false,
                     loadingMore = false,
                     errorMessage = when {
-                        changeJournal == null -> "Vault journal 未装配：可搜索，但不能查看或撤销变更历史"
-                        indexBackfillDegraded -> "Vault 索引回填失败：结果可能缺失旧数据"
+                        changeJournal == null -> "变更历史暂时不可用。仍可搜索，但无法查看历史或撤销修改。"
+                        indexBackfillDegraded -> "本机搜索索引未能更新，结果可能缺少旧记录。"
                         else -> null
                     },
                     notice = when {
-                        changeJournal == null -> "搜索仍为本机 FTS 结果；历史抽屉不可用"
-                        indexBackfillDegraded -> "搜索仍可使用现有 FTS 索引；索引回填失败已记录为降级状态"
+                        changeJournal == null -> "以下为本机搜索结果，暂时无法打开变更历史。"
+                        indexBackfillDegraded -> "以下结果来自上次建立的本机索引，请到原页面核对重要记录。"
                         else -> current.notice
                     },
                 )
@@ -333,12 +333,12 @@ class GlobalSearchViewModel(
                     emit(GlobalSearchUiEffect.NavigateToKnowledge(knowledgeMaterialId(hit), hit.pageIndex, hit.searchGeneration))
                 } else {
                     mutableState.update {
-                        it.copy(notice = "资料查看器尚未接入宿主导航；结果已标出资料与页码，变更历史仍可查看")
+                        it.copy(notice = "暂时无法从搜索结果打开资料，请按资料名称和页码查找原文。")
                     }
                 }
             }
             SearchHitDestination.NONE -> mutableState.update {
-                it.copy(notice = "该实体类型暂时没有宿主页面可跳转；可查看变更历史定位来源")
+                it.copy(notice = "暂时无法从搜索结果打开这类记录。")
             }
         }
     }
@@ -423,7 +423,7 @@ class GlobalSearchViewModel(
                         hit = hit,
                         generation = revision,
                         loading = false,
-                        errorMessage = "Vault journal 未装配，无法读取实体变更历史",
+                        errorMessage = "暂时无法读取这条记录的变更历史。",
                     )
                 )
             }
@@ -444,7 +444,7 @@ class GlobalSearchViewModel(
                             it.copy(
                                 loading = false,
                                 entries = entries,
-                                errorMessage = if (scopedChanges.isEmpty()) "该实体还没有变更记录；同步或用户写入后会出现在这里" else null,
+                                errorMessage = if (scopedChanges.isEmpty()) "这条记录还没有可查看的变更历史。" else null,
                             )
                         }
                     }
@@ -485,7 +485,7 @@ class GlobalSearchViewModel(
             try {
                 val result = withContext(workDispatcher) { journal.revert(changeId, Actor.USER) }
                 val message = when (result.status) {
-                    RevertStatus.APPLIED -> "已按 journal before 快照撤销变更 #" + changeId + "；反向恢复记录已写入同一时间线"
+                    RevertStatus.APPLIED -> "已恢复到第 " + changeId + " 号变更之前。原变更和本次恢复都已保留在历史中。"
                     RevertStatus.ALREADY_REVERTED -> "变更 #" + changeId + "此前已经撤销，未重复写入"
                 }
                 scheduleSearch(debounce = false)
@@ -555,7 +555,7 @@ class GlobalSearchViewModel(
                 destination == SearchHitDestination.KNOWLEDGE && !hasValidPageLocation ->
                     "缺少有效页码，可查看资料历史"
                 destination == SearchHitDestination.KNOWLEDGE && !knowledgeNavigationAvailable ->
-                    "资料查看器尚未接入，可查看资料历史"
+                    "暂时无法打开资料原文"
                 destination == SearchHitDestination.NONE -> "该类型暂无可跳转页面"
                 else -> "跳转后可按返回键回到搜索"
             },
@@ -658,13 +658,13 @@ class GlobalSearchViewModel(
     private fun locationLabel(type: EntityType, pageIndex: Int?): String = when (type) {
         EntityType.COURSE_MATERIAL_PAGE -> pageIndex?.let { "第 " + (it.toLong() + 1) + " 页 · 资料正文" }
             ?: "页码未知 · 不定位"
-        EntityType.COURSE_MATERIAL -> "资料元数据"
+        EntityType.COURSE_MATERIAL -> "资料信息"
         EntityType.COURSE -> "课程表"
         EntityType.EXAM -> "考试安排"
         EntityType.GRADE_ATTEMPT -> "成绩记录"
         EntityType.PERSONAL_EVENT,
         EntityType.TIMELINE_EVENT -> "个人时间流"
-        else -> "Vault 实体"
+        else -> "本机记录"
     }
 
     private fun entityTypeLabel(type: EntityType): String = when (type) {

@@ -107,7 +107,7 @@ class CommunityDormCollaborationAdapter(
                 selectedGroupId = selected.groupId,
                 staleness = groupsResult.staleness,
                 cachedAtEpochMillis = groupsResult.cachedAtEpochMillis,
-                partialWarnings = listOf("群组元数据来自本地缓存；成员、账本、值日和报修明细不落地缓存，离线/云端不可用时不展示陈旧副本"),
+                partialWarnings = listOf("仅显示本机保存的群组信息，成员、账本、值日和报修明细暂时无法查看。"),
             )
         }
         val membersDeferred = async { client.listGroupMembers(selected.groupId, limit = 100).unwrap("listGroupMembers") }
