@@ -86,6 +86,11 @@ class SyncOrchestrator internal constructor(
     private val timeZone
         get() = environment.timeZone
 
+    /** 待查状态只接受同单结果，不能重新建单、提交撤回或要求恢复授权。 */
+    private fun LibraryBookingPlanEntity.hasUnresolvedBooking(): Boolean =
+        status in setOf("RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN", "CANCEL_RESULT_UNKNOWN") ||
+            fireStatus in setOf("RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN", "CANCEL_RESULT_UNKNOWN", "STOP_PROCESSING")
+
     /** 惰性读取门面 preferencesFlow（实例固定），保持原读取时点。 */
     private val preferencesFlow: Flow<AppPreferencesState>
         get() = runtimePort.preferencesFlow
@@ -157,6 +162,7 @@ class SyncOrchestrator internal constructor(
                 val activeCloudPlans = existingPlansSnapshot.filter {
                     it.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName &&
                         cloudIdentityRepository.doesCloudPlanBelongToActiveAccount(it, expectedCloudUserId, expectedStudentNo) &&
+                        !it.hasUnresolvedBooking() &&
                         it.status !in setOf(
                             "CANCELLED",
                             "FAILED",
@@ -169,6 +175,7 @@ class SyncOrchestrator internal constructor(
                 val hasActiveCloudBookingPlan = existingPlansSnapshot.any {
                     it.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName &&
                         cloudIdentityRepository.doesCloudPlanBelongToActiveAccount(it, expectedCloudUserId, expectedStudentNo) &&
+                        !it.hasUnresolvedBooking() &&
                         it.status !in setOf("CANCELLED", "FAILED", "EXPIRED", "SCHOOL_CANCELLED")
                 }
                 val effectiveDelegatedSecret = if (hasActiveCloudBookingPlan) localDelegatedSecret else null
@@ -211,7 +218,7 @@ class SyncOrchestrator internal constructor(
                     .filter {
                         it.ownerCloudUserId?.trim() == expectedCloudUserId &&
                             (expectedStudentNo.isEmpty() || it.ownerStudentId.isNullOrBlank() || it.ownerStudentId.trim() == expectedStudentNo) &&
-                            it.status in setOf("CANCELLED", "DELEGATION_STOPPED_RESULT_UNKNOWN") &&
+                            it.status == "CANCELLED" && !it.hasUnresolvedBooking() &&
                             !it.cloudJobId.isNullOrBlank() &&
                             !it.cloudJobId.startsWith("cjob_")
                     }
@@ -433,7 +440,7 @@ class SyncOrchestrator internal constructor(
                                 cand.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName &&
                                 cand.ownerCloudUserId?.trim() == syncedCloudUserId &&
                                 cand.ownerStudentId?.trim() == resolvedJobStudentId &&
-                                cand.cloudJobId.isNullOrBlank() &&
+                                cand.cloudJobId.isNullOrBlank() && !cand.hasUnresolvedBooking() &&
                                 cand.targetLocalDate == rj.targetLocalDate &&
                                 if (rjIsTerminal) {
                                     cand.status in terminalRemoteStates
@@ -453,18 +460,24 @@ class SyncOrchestrator internal constructor(
                     } else {
                         null
                     }
-                    // 若本地任务当前正处于本进程或已领取的 EXECUTING/DISPATCH_INTENT、或本地已请求取消而云端快照尚停留在排队态，拒绝被旧排队状态回退覆盖！
+                    // 用提交锁内的最新行判断。停止可发生在快照请求发出后，旧排队和执行态不能重新激活它。
                     if (matchingLocal != null) {
-                        val localIsExecuting =
-                            matchingLocal.status == "EXECUTING" || matchingLocal.fireStatus.startsWith("DISPATCH_INTENT")
-                        if (localIsExecuting && rj.state in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")) {
-                            continue
-                        }
-                        if (matchingLocal.status in setOf("CANCELLED", "CANCEL_RESULT_UNKNOWN", "SCHOOL_CANCELLED") &&
-                            rj.state in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK")
-                        ) {
-                            continue
-                        }
+                        val pending = matchingLocal.hasUnresolvedBooking()
+                        val keepLocalProgress = pending || matchingLocal.fireStatus.startsWith("DISPATCH_INTENT") ||
+                            matchingLocal.status in setOf(
+                                "EXECUTING", "CANCELLED", "SCHOOL_CANCELLED", "CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED"
+                            )
+                        val queued = rj.state in setOf(
+                            "ARMED", "QUEUED", "PRECHECK_OK", "FINAL_CHECK_OK", "READY_TO_FIRE", "NEEDS_RECONFIRMATION"
+                        ) || rj.displayStatus == "NEEDS_RECONFIRMATION"
+                        if (keepLocalProgress && queued) continue
+                        if (pending && (existingByStableJob == null || rj.targetLocalDate != matchingLocal.targetLocalDate ||
+                                rj.state in setOf("EXECUTING", "DISPATCH_INTENT") ||
+                                rj.externalExecutionState == "DISPATCH_INTENT")
+                        ) continue
+                        if (matchingLocal.status == "CANCEL_RESULT_UNKNOWN" &&
+                            rj.state != "SCHOOL_CANCELLED" && rj.displayStatus != "SCHOOL_CANCELLED"
+                        ) continue
                     }
                     val matchingOrder = verifiedSnapshot.orders.firstOrNull { it.jobId == rj.jobId }
                     val cleanAreaName = (rj.bookedRegionAlias ?: rj.areaName).cleanNullLiteral(
@@ -634,7 +647,7 @@ class SyncOrchestrator internal constructor(
                     val latestLocalPlans = cloudAndParcelDao.getLibraryBookingPlansSnapshot()
                     for (lp in latestLocalPlans) {
                         if (lp.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName &&
-                            lp.id !in authoritativeServerMergedPlanIds &&
+                            lp.id !in authoritativeServerMergedPlanIds && !lp.hasUnresolvedBooking() &&
                             cloudIdentityRepository.doesCloudPlanBelongToActiveAccount(lp, syncedCloudUserId, activeStuNo.orEmpty()) &&
                             (lp.id in reconfirmSet ||
                                 (verifiedSnapshot.needsReconfirmationBindingStudentNos.isNotEmpty() &&
