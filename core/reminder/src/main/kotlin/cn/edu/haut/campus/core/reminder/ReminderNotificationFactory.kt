@@ -21,6 +21,7 @@ import cn.edu.haut.campus.core.model.ReminderEvent
 import cn.edu.haut.campus.core.model.ReminderEventType
 import cn.edu.haut.campus.core.model.ReminderKind
 import cn.edu.haut.campus.core.model.ReminderTaskDomain
+import cn.edu.haut.campus.core.model.ReminderTaskStatus
 import cn.edu.haut.campus.core.model.SnoozeChoice
 import java.time.Duration
 import java.time.Instant
@@ -116,10 +117,13 @@ object ReminderNotificationFactory {
         if (!accountScope.isActive(context) || !hasPostNotificationPermission(context)) return false
         ensureChannels(context)
 
+        if (event.type != task.eventType) return false
         val channelId = when (task.eventType) {
             ReminderEventType.CLASS -> CHANNEL_CLASS_REMINDERS
             ReminderEventType.EXAM -> CHANNEL_EXAM_REMINDERS
         }
+        // 渠道可能在计划生成后被关闭，系统也可能静默丢弃通知。
+        if (!hasEnabledNotificationChannel(context, channelId)) return false
 
         val startLocalTime = event.startAt.atZone(HAUT_ZONE_ID).toLocalTime().format(TIME_FORMATTER)
         val endLocalTime = event.endAt?.atZone(HAUT_ZONE_ID)?.toLocalTime()?.format(TIME_FORMATTER)
@@ -223,7 +227,8 @@ object ReminderNotificationFactory {
 
         // 动态计算可用「稍后提醒」按钮（最多展示 2 个延后按钮 + 1 个导航按钮，适配所有 Android ROM 3 按钮上限）
         val evaluatedOptions = ReminderPolicyEngine.evaluateSnoozeOptions(
-            task = task,
+            // 构建时任务仍处于认领态，只有提交成功后用户才能操作这些按钮。
+            task = if (task.status == ReminderTaskStatus.CLAIMED) task.copy(status = ReminderTaskStatus.FIRED) else task,
             currentEvent = event,
             policy = policy,
             now = now,
@@ -283,6 +288,7 @@ object ReminderNotificationFactory {
     ): Boolean {
         if (!accountScope.isActive(context) || !hasPostNotificationPermission(context)) return false
         ensureChannels(context)
+        if (!hasEnabledNotificationChannel(context, CHANNEL_CLASS_REMINDERS)) return false
 
         val contentIntent = buildAppLaunchPendingIntent(
             context = context,
