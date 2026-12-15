@@ -194,13 +194,13 @@ private fun DutyTaskRow(
             ) {
                 if (task.status == DormDutyTaskStatus.PENDING) {
                     val isAssignee = currentMember?.memberId == task.assignedMemberId
-                    val target = members.firstOrNull { it.isActive && it.memberId != task.assignedMemberId }
+                    val targets = members.filter { it.isActive && it.memberId != task.assignedMemberId }
                     CampusOutlinedButton(
                         label = if (isAssignee) "完成" else "仅负责人完成",
                         enabled = !actionInFlight && isAssignee,
                         onClick = { onAction(DormUiAction.CompleteDutyTask(task.taskId)) },
                     )
-                    if (target != null) {
+                    for (target in if (hasOpenSwap || hasAcceptedSwap) targets.take(1) else targets) {
                         val canRequest = isAssignee || canManage
                         CampusTextButton(
                             label = if (hasOpenSwap || hasAcceptedSwap) "已有换班" else "请" + target.displayLabel + "代值",

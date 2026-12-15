@@ -31,6 +31,16 @@ import cn.edu.haut.campus.core.community.createLedgerEntry
 import cn.edu.haut.campus.core.community.createRepairTicket
 import cn.edu.haut.campus.core.community.createSettlement
 import cn.edu.haut.campus.core.community.getDutyRota
+import cn.edu.haut.campus.core.community.UpdateDutyRotaRequest
+import cn.edu.haut.campus.core.community.updateDutyRota
+import cn.edu.haut.campus.feature.dorm.DormRotationReport
+import cn.edu.haut.campus.feature.dorm.RotaChange
+import cn.edu.haut.campus.feature.dorm.dormGroupDigest
+import cn.edu.haut.campus.feature.dorm.plan
+import java.time.Instant
+import java.time.LocalDate
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import cn.edu.haut.campus.core.community.getLedgerBalances
 import cn.edu.haut.campus.core.community.getRepairTicket
 import cn.edu.haut.campus.core.community.getSettlement
@@ -354,6 +364,66 @@ class CommunityDormCollaborationAdapter(
             idempotencyKey = idempotencyKey,
         ).unwrap("cancelSettlement")
         return parseDormSettlement(result.value.data.requireObj("settlement"))
+    }
+
+    /** 重新授权并重读轮班详情，任何过期列表、已变更名单或无管理权的快照都不能发起续排。 */
+    internal suspend fun renew(
+        schoolId: String,
+        target: String,
+        now: Instant,
+        expected: DormDutyRota?,
+        change: RotaChange,
+    ): DormRotationReport {
+        val group = pages("group_id") { cursor ->
+            client.listGroups(schoolId, type = "dorm", cursor = cursor, limit = 100).unwrap("listGroups")
+        }.singleOrNull {
+            it.string("school_id") == schoolId && it.string("type") == "dorm" && it.string("status") == "ACTIVE" &&
+                dormGroupDigest(it.string("group_id")) == target
+        }?.let(::parseDormGroup)
+        if (group == null || group.myRole !in setOf("OWNER", "ADMIN")) {
+            throw DormCollaborationException(DormErrorKind.PERMISSION_DENIED, "当前账号不能管理此群的轮班")
+        }
+        val active = pages("member_id", group = group) { cursor ->
+            client.listGroupMembers(group.groupId, cursor, 100).unwrap("listGroupMembers")
+        }.map(::parseDormMember).filter { it.isActive }.map { it.memberId }.toSet()
+        val rotas = pages("rota_id", group = group) { cursor ->
+            client.listDutyRotas(group.groupId, cursor = cursor, limit = 100).unwrap("listDutyRotas")
+        }.map(::parseDormDutyRota)
+        if (expected == null) require(change == RotaChange.EXTEND)
+        else check(expected in rotas)
+        var updated = 0
+        var failed = 0
+        var blocked = 0
+        for (rota in expected?.let { listOf(it) } ?: rotas) {
+            try {
+                if (change == RotaChange.EXTEND && rota.status == "ACTIVE" && rota.rotationMemberIds.any { it !in active }) {
+                    blocked++
+                    continue
+                }
+                val patch = rota.plan(active, now, change) ?: continue
+                val current = client.getDutyRota(rota.rotaId).unwrap("getDutyRota").value.data.requireObj("rota")
+                current.requireScope(group)
+                check(parseDormDutyRota(current) == rota)
+                currentCoroutineContext().ensureActive()
+                val result = client.updateDutyRota(
+                    rota.rotaId,
+                    UpdateDutyRotaRequest(
+                        generateWeeksAhead = patch.weeks, rotationMemberIds = patch.members, status = patch.status,
+                    ),
+                    patch.key,
+                ).unwrap("updateDutyRota").value.data.requireObj("rota")
+                result.requireScope(group)
+                val receipt = parseDormDutyRota(result)
+                check(receipt.rotaId == rota.rotaId && receipt.status == (patch.status ?: rota.status))
+                check(receipt.rotationMemberIds == (patch.members ?: rota.rotationMemberIds))
+                patch.expectedThrough?.let { check(LocalDate.parse(checkNotNull(receipt.generatedThroughDate)) >= it) }
+                updated++
+            } catch (error: Exception) {
+                error.rethrowAccessFailure()
+                failed++
+            }
+        }
+        return DormRotationReport(updated, blocked, failed)
     }
 
     override suspend fun createDutyRota(groupId: String, input: DormDutyRotaInput, idempotencyKey: String): DormDutyRota {
@@ -736,6 +806,8 @@ private fun parseDormDutyRota(obj: JsonValue.Obj): DormDutyRota = DormDutyRota(
     timeZone = obj.string("time_zone"),
     status = requireWireValue(obj.string("status"), setOf("ACTIVE", "PAUSED", "ARCHIVED"), "值日轮班 status"),
     generatedThroughDate = obj.nullableString("generated_through_date"),
+    generateWeeksAhead = obj.int("generate_weeks_ahead").also { require(it in 1..12) },
+    updatedAt = obj.string("updated_at"),
 )
 
 private fun parseDormDutyTask(obj: JsonValue.Obj): DormDutyTask = try {

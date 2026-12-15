@@ -158,6 +158,10 @@ class DormViewModel(
         }
     }
 
+    internal fun onRotationChanged(message: String) {
+        if (!mutableState.value.actionInFlight) refresh(notice = message)
+    }
+
     internal fun onGroupJoined(groupId: String) {
         clearGroupDetails()
         refresh(preferredGroupId = groupId, notice = "已加入宿舍群组")
@@ -427,7 +431,7 @@ class DormViewModel(
                 type = "COVER",
                 targetMemberId = target.memberId,
                 reason = null,
-                idempotencyKey = newKey("duty-swap"),
+                idempotencyKey = stableKey("duty-swap", task.taskId, target.memberId, snapshot.dutySwaps.count { it.dutyTaskId == task.taskId }.toString()),
             )
         }
     }
@@ -550,8 +554,6 @@ class DormViewModel(
         }
         return RetryToken(payloadKey, idempotencyKey)
     }
-
-    private fun newKey(prefix: String): String = prefix + "-" + UUID.randomUUID().toString()
 
     /** 状态机/对象唯一写使用稳定键：网络结果未知后的用户重试必须命中同一 durable idempotency record。 */
     private fun stableKey(prefix: String, vararg parts: String): String =

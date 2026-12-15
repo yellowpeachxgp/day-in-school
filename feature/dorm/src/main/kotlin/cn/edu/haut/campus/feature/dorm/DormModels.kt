@@ -142,6 +142,8 @@ data class DormDutyRota(
     val timeZone: String,
     val status: String,
     val generatedThroughDate: String?,
+    val generateWeeksAhead: Int = 2,
+    val updatedAt: String? = null,
 )
 
 enum class DormDutyTaskStatus { PENDING, COMPLETED, CONFIRMED, SKIPPED }

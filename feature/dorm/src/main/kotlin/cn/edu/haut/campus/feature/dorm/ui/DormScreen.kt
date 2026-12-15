@@ -57,6 +57,7 @@ import cn.edu.haut.campus.feature.dorm.state.DormUiState
 fun DormScreen(
     state: DormUiState,
     onAction: (DormUiAction) -> Unit,
+    rotationControls: @Composable (Boolean) -> Unit = {},
     groupControls: @Composable () -> Unit = {},
 ) {
     Column(
@@ -143,7 +144,7 @@ fun DormScreen(
                 }
                 DormScreenStatus.CONTENT,
                 DormScreenStatus.PARTIAL,
-                DormScreenStatus.STALE -> DormContent(state, onAction, groupControls)
+                DormScreenStatus.STALE -> DormContent(state, onAction, groupControls, rotationControls)
                 DormScreenStatus.ERROR_RETRYABLE,
                 DormScreenStatus.ERROR_NON_RETRYABLE,
                 DormScreenStatus.NEEDS_PERMISSION,
@@ -169,7 +170,12 @@ private fun EmptyDormContent(state: DormUiState, onAction: (DormUiAction) -> Uni
 }
 
 @Composable
-private fun DormContent(state: DormUiState, onAction: (DormUiAction) -> Unit, groupControls: @Composable () -> Unit) {
+private fun DormContent(
+    state: DormUiState,
+    onAction: (DormUiAction) -> Unit,
+    groupControls: @Composable () -> Unit,
+    rotationControls: @Composable (Boolean) -> Unit,
+) {
     val snapshot = state.snapshot
     when (state.status) {
         DormScreenStatus.PARTIAL -> CampusStateBanner(
@@ -219,7 +225,11 @@ private fun DormContent(state: DormUiState, onAction: (DormUiAction) -> Unit, gr
     val displayed = state.copy(actionInFlight = state.actionInFlight || state.loading || DormPart.MEMBERS in failures)
     when (state.selectedTab) {
         DormTab.LEDGER -> LedgerTab(displayed, snapshot, onAction)
-        DormTab.DUTY -> DutyTab(displayed.copy(actionInFlight = displayed.actionInFlight || related.any { it in failures }), snapshot, onAction)
+        DormTab.DUTY -> {
+            val locked = displayed.actionInFlight || related.any { it in failures }
+            rotationControls(!locked)
+            DutyTab(displayed.copy(actionInFlight = locked), snapshot, onAction)
+        }
         DormTab.REPAIRS -> if (DormPart.REPAIRS !in failures) RepairTab(displayed, snapshot, onAction)
     }
 }
