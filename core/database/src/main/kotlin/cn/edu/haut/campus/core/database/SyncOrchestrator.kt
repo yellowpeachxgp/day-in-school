@@ -930,54 +930,60 @@ class SyncOrchestrator internal constructor(
         }
     }
 
-    /**
-     * 应用全部实时教务同步数据（学籍名片 + 课表差异合并 + 成绩明细 + 期初/期中/期末全部考试安排）。
-     */
-    suspend fun applyLiveSyncData(
-        syncData: HautLiveSyncResult,
-        overwriteUserConflicts: Boolean = false
-    ) {
+    /** 网页渠道只允许完整分项进入替换流程。文件导入的覆盖选择不适用于网页同步。 */
+    suspend fun applyWebAcademicSync(snapshot: WebAcademicSnapshot): WebAcademicSnapshot {
         requireActiveSession()
         check(supportsHautServices) { "当前学校不接受工大教务同步数据" }
-        syncData.studentProfile?.let { profile ->
-            saveStudentProfile(profile)
+        require(snapshot.termId.isNotBlank())
+        var result = snapshot
+        snapshot.grades.rowsOrNull?.let { grades ->
+            if (!environment.replaceWebGrades(grades)) result = result.copy(grades = WebAcademicRows.Partial)
         }
-        if (syncData.gradesComplete) {
-            saveImportedGrades(
-                attempts = syncData.gradeAttempts,
-                replaceExisting = true
-            )
+        snapshot.targetExams.rowsOrNull?.let { exams ->
+            if (!environment.replaceWebExams(exams, snapshot.termId, targetOnly = true)) {
+                result = result.copy(targetExams = WebAcademicRows.Partial)
+            }
         }
-        if (syncData.examsComplete || syncData.targetTermExamsComplete) {
-            saveImportedExams(
-                exams = syncData.examItems,
-                replaceExisting = true,
-                targetTermId = syncData.termId,
-                targetTermComplete = syncData.targetTermExamsComplete,
-                completedTermIds = syncData.completedExamTermIds
-            )
+        snapshot.otherExams.rowsOrNull?.let { exams ->
+            if (!environment.replaceWebExams(exams, snapshot.termId, targetOnly = false)) {
+                result = result.copy(otherExams = WebAcademicRows.Partial)
+            }
         }
-        for ((sibTermId, sibCandidates) in syncData.additionalTermTimetables) {
-            if (sibTermId == syncData.termId) continue
-            val sibCal = syncData.additionalTermCalendars[sibTermId]
-            ensureTermExistsAndUpdateCalendar(
-                termId = sibTermId,
-                semesterStart = sibCal?.first,
-                totalWeeks = sibCal?.second,
-                setCurrent = false
-            )
-            val sibDiff = previewCourseImportDiff(
-                termId = sibTermId,
-                source = CourseSource.OFFICIAL_JW,
-                candidates = sibCandidates
-            )
-            commitCourseImportDiff(
-                preview = sibDiff,
-                overwriteUserConflicts = overwriteUserConflicts,
-                setAsCurrentTerm = false
-            )
+
+        // 课表响应无效时，连同依附于该响应的待排课、校历、学籍、激活学期和刷新时间一起保留。
+        val candidates = snapshot.timetable.rowsOrNull ?: return if (snapshot.practices.rowsOrNull != null) {
+            result.copy(practices = WebAcademicRows.Partial)
+        } else result
+        val termId = snapshot.termId
+        val pending = snapshot.practices.rowsOrNull?.let {
+            try {
+                it.toUnscheduledEntities(termId)
+            } catch (_: IllegalArgumentException) {
+                result = result.copy(practices = WebAcademicRows.Partial)
+                null
+            }
         }
-        val targetTermId = syncData.termId
+        snapshot.studentProfile?.let { saveStudentProfile(it) }
+        ensureTermExistsAndUpdateCalendar(
+            termId = termId,
+            semesterStart = snapshot.calendar?.first,
+            totalWeeks = snapshot.calendar?.second,
+            setCurrent = true
+        )
+        if (pending != null) replacePracticalCourses(termId, pending, overwriteUserConflicts = false)
+        val diff = environment.previewWebTimetable(termId, candidates)
+        commitCourseImportDiff(preview = diff, overwriteUserConflicts = false)
+        if (result.complete) {
+            preferences.edit { it[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS] = System.currentTimeMillis() }
+        }
+        return result
+    }
+
+    private suspend fun replacePracticalCourses(
+        targetTermId: String,
+        incomingUnscheduledEntities: List<UnscheduledAcademicCourseEntity>,
+        overwriteUserConflicts: Boolean
+    ) {
         environment.academicEntityWritePort.writeMany(
             refsProvider = {
                 if (!overwriteUserConflicts) {
@@ -1028,7 +1034,6 @@ class SyncOrchestrator internal constructor(
                 }
                 .mapNotNull { it.externalId }
                 .toSet()
-            val incomingUnscheduledEntities = syncData.unscheduledCourses.toUnscheduledEntities(targetTermId)
             val remainingUnscheduledEntities = if (overwriteUserConflicts) {
                 incomingUnscheduledEntities
             } else {
@@ -1040,6 +1045,61 @@ class SyncOrchestrator internal constructor(
             dao.upsertUnscheduledCourses(remainingUnscheduledEntities)
             }
         }
+    }
+
+    /**
+     * 应用全部实时教务同步数据（学籍名片 + 课表差异合并 + 成绩明细 + 期初/期中/期末全部考试安排）。
+     */
+    suspend fun applyLiveSyncData(
+        syncData: HautLiveSyncResult,
+        overwriteUserConflicts: Boolean = false
+    ) {
+        requireActiveSession()
+        check(supportsHautServices) { "当前学校不接受工大教务同步数据" }
+        syncData.studentProfile?.let { profile ->
+            saveStudentProfile(profile)
+        }
+        if (syncData.gradesComplete) {
+            saveImportedGrades(
+                attempts = syncData.gradeAttempts,
+                replaceExisting = true
+            )
+        }
+        if (syncData.examsComplete || syncData.targetTermExamsComplete) {
+            saveImportedExams(
+                exams = syncData.examItems,
+                replaceExisting = true,
+                targetTermId = syncData.termId,
+                targetTermComplete = syncData.targetTermExamsComplete,
+                completedTermIds = syncData.completedExamTermIds
+            )
+        }
+        for ((sibTermId, sibCandidates) in syncData.additionalTermTimetables) {
+            if (sibTermId == syncData.termId) continue
+            val sibCal = syncData.additionalTermCalendars[sibTermId]
+            ensureTermExistsAndUpdateCalendar(
+                termId = sibTermId,
+                semesterStart = sibCal?.first,
+                totalWeeks = sibCal?.second,
+                setCurrent = false
+            )
+            val sibDiff = previewCourseImportDiff(
+                termId = sibTermId,
+                source = CourseSource.OFFICIAL_JW,
+                candidates = sibCandidates
+            )
+            commitCourseImportDiff(
+                preview = sibDiff,
+                overwriteUserConflicts = overwriteUserConflicts,
+                setAsCurrentTerm = false
+            )
+        }
+        val targetTermId = syncData.termId
+        replacePracticalCourses(
+            targetTermId,
+            syncData.unscheduledCourses.toUnscheduledEntities(targetTermId),
+            overwriteUserConflicts
+        )
         val seasonalTermId = AcademicTermResolver.defaultTermId(LocalDate.now(timeZone))
         val targetHasAnyAcademicContent = syncData.timetableCandidates.isNotEmpty() ||
             syncData.unscheduledCourses.isNotEmpty() ||
