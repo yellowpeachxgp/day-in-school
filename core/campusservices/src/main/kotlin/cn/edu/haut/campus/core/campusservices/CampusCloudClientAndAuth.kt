@@ -648,11 +648,31 @@ object CampusCloudOidcHelper {
         }
     }
 
-    private fun flushPersistedAuthStoreStrict() {
+    /** 清除本机缓存。授权凭据文件跨档案共享，只能按已绑定的服务地址与云用户精确移除。 */
+    fun wipeLocalAuthForAccount(storageDir: java.io.File, cloudBaseUrl: String, cloudUserId: String) {
+        require(cloudUserId.isNotBlank() && '|' !in cloudUserId)
+        val prefix = "${cloudBaseUrl.trim().trimEnd('/').lowercase()}|sub:${cloudUserId.trim()}|"
+        synchronized(persistenceLock) {
+            configurePersistentAuthStorageDir(storageDir)
+            ensurePersistentAuthStoreLoaded()
+            // 同一文件包含其他账号。先原子提交过滤后的内容，落盘失败时保留内存记录供重试。
+            if (confirmedAuthMetadataStore.keys.any { it.startsWith(prefix) } ||
+                confirmedPlanProvenanceStore.keys.any { it.startsWith(prefix) }
+            ) {
+                flushPersistedAuthStoreStrict(excludePrefix = prefix)
+            }
+            scopedAuthMetadataCache.keys.removeAll { it.startsWith(prefix) }
+            confirmedAuthMetadataStore.keys.removeAll { it.startsWith(prefix) }
+            confirmedPlanProvenanceStore.keys.removeAll { it.startsWith(prefix) }
+        }
+    }
+
+    private fun flushPersistedAuthStoreStrict(excludePrefix: String? = null) {
         synchronized(persistenceLock) {
             try {
                 val confirmedObj = JSONObject()
                 for ((k, v) in confirmedAuthMetadataStore.entries.sortedBy { it.key }) {
+                    if (excludePrefix != null && k.startsWith(excludePrefix)) continue
                     confirmedObj.put(
                         k,
                         JSONObject()
@@ -664,6 +684,7 @@ object CampusCloudOidcHelper {
                 }
                 val plansObj = JSONObject()
                 for ((k, v) in confirmedPlanProvenanceStore.entries.sortedBy { it.key }) {
+                    if (excludePrefix != null && k.startsWith(excludePrefix)) continue
                     plansObj.put(
                         k,
                         JSONObject()

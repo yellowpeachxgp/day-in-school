@@ -996,6 +996,9 @@ class XiaomiAccountSecureVault(
         }
     }
 
+    /** 擦除时直接移除密文与本档案密钥，避免为保存空列表创建新的密钥。 */
+    fun wipeAll() = synchronized(lock) { wipeAccountStorage(prefs, keyAlias) }
+
     fun saveAccounts(accounts: List<XiaomiAccountCredential>) = synchronized(lock) {
         val json = encodeAccountsJson(accounts)
         val cipher = Cipher.getInstance(TRANSFORMATION)

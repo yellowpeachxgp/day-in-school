@@ -1083,6 +1083,37 @@ class CampusServicesUnitTest {
     }
 
     @Test
+    fun localWipePreservesOtherAccountsAndRetriesAfterWriteFailure() {
+        val helper = CampusCloudOidcHelper
+        helper.clearScopedAuthMetadataForTest()
+        val base = "https://cloud.example.test"
+        fun synthetic(subject: String): String {
+            val payload = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(JSONObject().put("sub", subject).toString().toByteArray())
+            return "test.$payload.test"
+        }
+        val first = synthetic("first")
+        val other = synthetic("first-other")
+        for (account in listOf(first, other)) {
+            helper.recordScopedAuthMetadata(base, account, "haut", "student", 2, "binding", "consent")
+            helper.recordScopedPlanProvenance(base, account, "plan", "student", 2, "binding", "consent")
+        }
+        val blocker = authStorage.newFolder("haut_campus_cloud_auth_confirmations_v1.json.tmp")
+        assertTrue(runCatching { helper.wipeLocalAuthForAccount(authStorage.root, base, "first") }.isFailure)
+        assertNotNull(helper.resolveScopedPlanProvenance(base, first, "plan"))
+        assertTrue(blocker.delete())
+        helper.wipeLocalAuthForAccount(authStorage.root, base, "first")
+        helper.wipeLocalAuthForAccount(authStorage.root, base, "first")
+        repeat(2) {
+            assertEquals(null, helper.resolveScopedAuthMetadata(base, first, "haut", "student"))
+            assertEquals(null, helper.resolveScopedPlanProvenance(base, first, "plan"))
+            assertNotNull(helper.resolveScopedAuthMetadata(base, other, "haut", "student"))
+            assertNotNull(helper.resolveScopedPlanProvenance(base, other, "plan"))
+            helper.simulateAppRestartKeepPersistedAuthForTest()
+        }
+    }
+
+    @Test
     fun `persistedAuthConfirmation survives app restart for reauthorized v2 binding and plan`() {
         CampusCloudOidcHelper.clearScopedAuthMetadataForTest()
         val payloadA = java.util.Base64.getUrlEncoder().withoutPadding()

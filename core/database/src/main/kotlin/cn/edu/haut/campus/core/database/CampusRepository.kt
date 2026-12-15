@@ -308,10 +308,12 @@ class CampusRepository internal constructor(
     )
 
     init {
-        profileDataWiper.registerBeforeWipeHook("campus_services_account_and_web_wipe") {
-            runCatching { utilityAccountStore.wipeAll() }
-            runCatching { xiaomiAccountVault.saveAccounts(emptyList()) }
-            runCatching { SchoolWebSessionManager.clearAllSchoolWebSessions() }
+        profileDataWiper.registerBeforeWipeHook("utility_account_wipe") { utilityAccountStore.wipeAll() }
+        profileDataWiper.registerBeforeWipeHook("xiaomi_account_wipe") { xiaomiAccountVault.wipeAll() }
+        profileDataWiper.registerBeforeWipeHook("school_web_session_wipe") {
+            // 学校网页采用单活动会话，沿用切换时会核验清理结果的入口。
+            requireActiveSession()
+            SchoolWebSessionManager.clearForProfileSwitch()
         }
         repoScope.launch {
             runCatching { profileDataWiper.sanitizePersistedNullLiteralsForFacade(sanitizeBookingPlanWriteHookForTest) }
