@@ -9,6 +9,9 @@ import cn.edu.haut.campus.core.selectionsandbox.CourseSandboxPlanner
 import cn.edu.haut.campus.core.selectionsandbox.CourseSandboxScenario
 import cn.edu.haut.campus.core.selectionsandbox.CourseSandboxScenarioStore
 import cn.edu.haut.campus.core.selectionsandbox.GeneratedCoursePlan
+import cn.edu.haut.campus.core.selectionsandbox.replan
+import cn.edu.haut.campus.core.selectionsandbox.toManualCsv
+import cn.edu.haut.campus.core.selection.CapacityVerdict
 import cn.edu.haut.campus.core.selectionsandbox.SandboxConstraints
 import cn.edu.haut.campus.core.solver.BranchAndBoundTimetableSolver
 import cn.edu.haut.campus.core.solver.SolveResult
@@ -88,6 +91,18 @@ class CourseSandboxViewModel internal constructor(
             CourseSandboxUiAction.RetryClicked,
             CourseSandboxUiAction.RefreshClicked -> refresh()
             CourseSandboxUiAction.SolveClicked -> solve()
+            is CourseSandboxUiAction.RecalculateSaved -> solve(action.scenarioId)
+            is CourseSandboxUiAction.ToggleRequired -> updateConstraints { ui ->
+                val id = action.offeringId
+                ui.copy(required = if (id in ui.required) ui.required - id else ui.required + id)
+            }
+            is CourseSandboxUiAction.ToggleFull -> updateConstraints { ui ->
+                val key = action.offeringId to action.teachingClassId
+                ui.copy(manualFull = if (key in ui.manualFull) ui.manualFull - key else ui.manualFull + key)
+            }
+            CourseSandboxUiAction.ToggleFriday -> updateConstraints { it.copy(keepFridayAfternoonFree = !it.keepFridayAfternoonFree) }
+            CourseSandboxUiAction.ToggleLunch -> updateConstraints { it.copy(preferLunchBreak = !it.preferLunchBreak) }
+            CourseSandboxUiAction.ToggleDraft -> updateConstraints { it.copy(useDraft = !it.useDraft) }
             is CourseSandboxUiAction.LocalCandidatesChanged -> editLocalCandidates(action.value)
             CourseSandboxUiAction.SaveLocalCandidatesClicked -> saveLocalCandidates()
             is CourseSandboxUiAction.CreditMinimumChanged -> updateConstraints { it.copy(creditMinimumInput = action.value) }
@@ -134,6 +149,13 @@ class CourseSandboxViewModel internal constructor(
                 state.copy(
                     status = initialStatus(loaded),
                     termLabel = loaded.termId,
+                    catalog = page.describe(nowProvider()),
+                    constraints = state.constraints.copy(
+                        required = if (state.termLabel == loaded.termId) state.constraints.required.intersect(
+                            loaded.offerings.map { it.id }.toSet()
+                        ) else emptySet(),
+                        manualFull = emptySet()
+                    ),
                     draftEntryCount = loaded.draft.entries.size,
                     degreeGapCount = loaded.auditReport?.gaps?.size,
                     catalogAvailable = loaded.catalogAvailable,
@@ -191,7 +213,7 @@ class CourseSandboxViewModel internal constructor(
             } else {
                 editor.copy(error = "候选文本过长，请减少候选行数")
             }
-            state.copy(localCandidates = updated)
+            state.copy(localCandidates = updated, generatedPlans = emptyList())
         }
     }
 
@@ -218,7 +240,7 @@ class CourseSandboxViewModel internal constructor(
         }
     }
 
-    private fun solve() {
+    private fun solve(previousId: String? = null) {
         val state = mutableState.value
         if (state.working || state.localCandidates?.hasChanges == true) return
         val base = input ?: run {
@@ -230,14 +252,20 @@ class CourseSandboxViewModel internal constructor(
             return
         }
         val constraints = parseConstraints() ?: return
-        val solvingInput = base.copy(constraints = constraints)
-        input = solvingInput
-        mutableState.update { it.copy(working = true, notice = null, errorMessage = null) }
+        val knownFull = if (!constraints.excludeFullClasses) emptySet() else base.offerings.flatMap { course ->
+            course.classes.filter { it.capacityVerdict == CapacityVerdict.FULL }.map { course.id to it.id }
+        }.toSet()
+        mutableState.update { it.copy(working = true, generatedPlans = emptyList(), notice = null, errorMessage = null) }
         scope.launch {
             try {
+                val previous = previousId?.let { requireNotNull(scenarioStore.load(it)) { "原方案已删除，请重新选择" } }
+                val solvingInput = base.copy(
+                    draft = if (state.constraints.useDraft) base.draft else base.draft.copy(entries = emptyList()),
+                    constraints = constraints
+                ).replan(state.constraints.manualFull + knownFull, previous)
                 val evaluation = withContext(Dispatchers.Default) { CourseSandboxPlanner.evaluate(solvingInput, solver) }
                 val scenarios = scenarioStore.list()
-                if (input !== solvingInput) return@launch
+                if (input !== base) return@launch
                 lastEvaluationInput = solvingInput
                 lastGeneratedPlans = evaluation.generatedPlans
                 mutableState.update { state ->
@@ -295,6 +323,7 @@ class CourseSandboxViewModel internal constructor(
     }
 
     private fun saveGenerated(index: Int) {
+        if (mutableState.value.working || mutableState.value.localCandidates?.hasChanges == true) return
         val planInput = lastEvaluationInput
         val plan = lastGeneratedPlans.getOrNull(index)
         if (planInput == null || plan == null) {
@@ -310,6 +339,10 @@ class CourseSandboxViewModel internal constructor(
                     name = "候选方案 " + (existing.size + 1),
                     now = nowProvider()
                 )
+                if (existing.any { it.id == scenario.id }) {
+                    mutableState.update { it.copy(notice = "相同课次的方案已保存，原记录未改动") }
+                    return@launch
+                }
                 scenarioStore.save(scenario)
                 val scenarios = scenarioStore.list()
                 mutableState.update { state ->
@@ -351,6 +384,9 @@ class CourseSandboxViewModel internal constructor(
                 mutableState.update { state ->
                     state.copy(
                         draftEntryCount = exported.entries.size,
+                        catalog = state.catalog?.copy(draft = exported.entries.map {
+                            it.courseName + " · " + it.teachingClassId + " · " + it.action.label
+                        }),
                         generatedPlans = emptyList(),
                         draftConflictMessages = emptyList(),
                         unresolvedDraftMessages = emptyList(),
@@ -401,6 +437,9 @@ class CourseSandboxViewModel internal constructor(
             return null
         }
         return SandboxConstraints(
+            requiredOfferingIds = ui.required,
+            keepFridayAfternoonFree = ui.keepFridayAfternoonFree,
+            preferLunchBreak = ui.preferLunchBreak,
             creditMinimum = minimum,
             creditMaximum = maximum,
             excludeFullClasses = ui.excludeFullClasses,
@@ -414,7 +453,14 @@ class CourseSandboxViewModel internal constructor(
     }
 
     private fun updateConstraints(update: (cn.edu.haut.campus.feature.selectionsandbox.state.SandboxConstraintUi) -> cn.edu.haut.campus.feature.selectionsandbox.state.SandboxConstraintUi) {
-        mutableState.update { it.copy(constraints = update(it.constraints), notice = null) }
+        if (mutableState.value.working) return
+        lastEvaluationInput = null
+        lastGeneratedPlans = emptyList()
+        mutableState.update {
+            it.copy(constraints = update(it.constraints), generatedPlans = emptyList(), notice = null,
+                infeasibleStatusLabel = null, conflictCoreLabels = emptyList(), relaxationHints = emptyList(),
+                emptyOutcomeLabel = null)
+        }
     }
 
     private fun initialStatus(input: CourseSandboxInput): CourseSandboxStatus = when {
@@ -443,7 +489,8 @@ class CourseSandboxViewModel internal constructor(
             dailyLoadLabel = "最高每日 " + metric.maxDailySections + " 节",
             requirementLabel = "覆盖 " + metric.coveredRequirementCount + " 个缺口 / 估算 " + metric.estimatedCoveredCredits.stripTrailingZeros().toPlainString() + " 学分",
             costLabel = "偏好成本 " + solution.totalCostMilli / 1000.0,
-            warnings = solution.uncertainties.map { it.message },
+            warnings = solution.uncertainties.map { it.message } +
+                solution.costBreakdown.filter { it.costMilli > 0 }.map { it.label + " · " + it.detail },
             coverages = requirementCoverages.map { it.courseName + " → " + it.groupTitle + "（" + it.estimatedCredits.stripTrailingZeros().toPlainString() + " 学分）" },
             selections = solution.selections.map { selected ->
                 selected.option.courseName + " / " + selected.option.id + " / " + selected.option.slots.joinToString("；") { slot ->
@@ -470,6 +517,8 @@ class CourseSandboxViewModel internal constructor(
             unknownLabel = metric?.let {
                 "未知证据：学分未知 " + it.unknownCreditsClassCount + " 门 / 容量未知 " + it.unknownCapacityClassCount + " 门 / 周次未知 " + it.unknownWeeksClassCount + " 门"
             } ?: "未知证据：指标缺失",
+            checklist = toManualCsv(),
+            courses = selections.map { it.courseName + " · " + it.teachingClassId },
             selectedForCompare = id in compareIds
         )
     }
