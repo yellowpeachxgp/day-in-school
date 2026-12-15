@@ -109,7 +109,7 @@ class SettingsCampusServicesSemanticsTest {
             .performClick()
         composeRule.onNodeWithText("T−30 初检完成", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("library_seat_mock_drill_action").performClick()
-        composeRule.onNodeWithText("T−5 复检完成", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("演练 2/3 · 模拟 T−5 复检完成", substring = true).assertIsDisplayed()
 
         // 2. 自定义目标时刻 T（绝不写死 07:00）：切换到 14:00 后时间线预览随 T 联动更新
         composeRule.onNodeWithText("连续预约周期").performScrollTo()

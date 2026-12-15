@@ -104,7 +104,7 @@
     <string name="cis_timetable_n03_practice_field_custom_end">精确结束</string>
     <string name="cis_timetable_n03_practice_action_add_group">+ 增加时段组</string>
     <string name="cis_timetable_n03_practice_conflict_title">排课冲突提醒</string>
-    <string name="cis_timetable_n03_practice_snapshot_conflict_title">课表快照已变更</string>
+    <string name="cis_timetable_n03_practice_snapshot_conflict_title">课表已更新，请重新核对排课</string>
     <string name="cis_timetable_n03_practice_error_custom_start">自定义开始时间必须是 HH:mm</string>
     <string name="cis_timetable_n03_practice_error_custom_end">自定义结束时间必须是 HH:mm</string>
     <string name="cis_timetable_n03_practice_error_invalid">排课输入无效</string>

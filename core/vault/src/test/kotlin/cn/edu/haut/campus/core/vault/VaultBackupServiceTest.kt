@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.database.CourseScheduleRuleEntity
 import cn.edu.haut.campus.core.database.ExamScheduleEntity
 import cn.edu.haut.campus.core.database.GradeAttemptEntity
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.database.InboxItemEntity
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
 import cn.edu.haut.campus.core.database.OccurrenceOverrideEntity
 import cn.edu.haut.campus.core.database.ParcelItemEntity
@@ -224,6 +225,100 @@ class VaultBackupServiceTest {
     }
 
     @Test
+    fun replaceRejectsInboxOriginalOrExtractionLinkedAfterPreviewAndMergeKeepsBoth() = runBlocking {
+        seedPortableRows()
+        val backup = exportBackup().first
+        val blobs = VaultBlobStore(database)
+        val owner = EntityRef(EntityType.INBOX_ITEM, "inbox-1", scope)
+        val original = blobs.put("本机原件".toByteArray(), "text/plain", scope, owner)
+        val extracted = blobs.put("提取结果".toByteArray(), "text/plain", scope, owner)
+        val existing = database.vaultDao().getBlobsSnapshot().single {
+            it.blobId != original.blobId && it.blobId != extracted.blobId
+        }
+        val preview = service.inspect(backup.inputStream(), passphrase)
+        val inbox = database.inboxDao()
+        val item = InboxItemEntity(
+            id = "inbox-1", scopeSchoolId = scope.schoolId.value, scopeAccountId = scope.accountId.value,
+            scopeProfileId = scope.profileId.value, scopeCampusId = scope.campusId?.value, receivedAtEpochMs = 1L,
+            referenceDateIso = null, origin = "SHARE_SHEET", status = "PENDING", contentHash = original.sha256,
+            originalBlobIdsJson = """["${existing.blobId}","${original.blobId}"]""", extractionBlobId = null,
+            extractedTextPreview = null, parserError = null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L
+        )
+        val safe = item.copy(originalBlobIdsJson = """["${existing.blobId}"]""", contentHash = existing.sha256)
+        for (linked in listOf(item, safe.copy(extractionBlobId = extracted.blobId), item.copy(originalBlobIdsJson = "[1]"))) {
+            inbox.upsertItem(linked)
+            val failure = runCatching { service.restore(preview, RestoreMode.REPLACE, emptyMap()) }.exceptionOrNull()
+            assertTrue(failure is BackupValidationException && failure.message.orEmpty().contains("收件箱"))
+            assertEquals(linked, inbox.getItem(item.id))
+            assertArrayEquals("本机原件".toByteArray(), blobs.get(original.blobId, scope)!!.content())
+            assertArrayEquals("提取结果".toByteArray(), blobs.get(extracted.blobId, scope)!!.content())
+            assertEquals("frozen-token", database.campusDao().getOccurrenceOverrideById("ov-1")?.mutationToken)
+            assertEquals(0, database.vaultDao().countEntityJournal())
+        }
+        inbox.upsertItem(item.copy(extractionBlobId = extracted.blobId))
+        val merged = service.restore(preview, RestoreMode.MERGE, emptyMap())
+        assertEquals(2, merged.keptExistingRows)
+        assertEquals(3, blobs.count())
+
+        // 只引用原样恢复的附件时允许替换，不扩大到所有收件箱或所有附件。
+        inbox.upsertItem(safe)
+        assertEquals(2, service.restore(preview, RestoreMode.REPLACE, emptyMap()).removedRows)
+        assertEquals(1, blobs.count())
+        assertArrayEquals(existing.content, blobs.get(existing.blobId, scope)!!.content())
+
+        // 同键附件即使仅元数据有差异，覆盖也要拒绝，选择保留本机才可继续。
+        database.openHelper.writableDatabase.execSQL("UPDATE blob_store SET createdAtEpochMs = createdAtEpochMs + 1")
+        val changed = service.inspect(backup.inputStream(), passphrase)
+        val conflict = changed.conflicts.single { it.key.table == "blob_store" }
+        val overwrite = mapOf(conflict.key to BackupConflictResolution.USE_BACKUP)
+        assertTrue(runCatching {
+            service.restore(changed, RestoreMode.MERGE, overwrite)
+        }.exceptionOrNull() is BackupValidationException)
+        assertTrue(runCatching {
+            service.restore(changed, RestoreMode.REPLACE, emptyMap())
+        }.exceptionOrNull() is BackupValidationException)
+        service.restore(changed, RestoreMode.MERGE, mapOf(conflict.key to BackupConflictResolution.KEEP_EXISTING))
+        assertEquals(existing.createdAtEpochMs + 1, database.vaultDao().getBlob(existing.blobId)!!.createdAtEpochMs)
+    }
+
+    @Test
+    fun everyGeneratedColumnInvalidatesPreviewEvenWhenPortableColumnsAreIdentical() = runBlocking {
+        seedPortableRows()
+        database.cloudAndParcelDao().upsertLibraryBookingPlan(libraryPlanRow())
+        database.cloudAndParcelDao().upsertParcelItem(parcelRow())
+        val backup = exportBackup().first
+        val preview = service.inspect(backup.inputStream(), passphrase)
+        assertTrue(preview.conflicts.isEmpty())
+        val cases = BackupTableCatalog.policies.flatMap { policy ->
+            policy.generatedColumns.keys.map { column -> policy.table to column }
+        }
+        assertEquals(6, cases.size)
+        val sql = database.openHelper.writableDatabase
+        for ((table, column) in cases) {
+            val original = sql.query("SELECT $column FROM $table").use {
+                assertTrue(it.moveToFirst())
+                if (it.isNull(0)) null else it.getString(0)
+            }
+            val edited = if (original == null) "本机变更" else null
+            val replacement = if (column == "lastDiagnosticMessage") edited else """{"changed":true}"""
+            sql.execSQL("UPDATE $table SET $column = ?", arrayOf(replacement))
+            for (mode in RestoreMode.entries) {
+                val failure = runCatching { service.restore(preview, mode, emptyMap()) }.exceptionOrNull()
+                assertTrue("$table.$column 应拒绝旧预览", failure is BackupRestoreStaleException)
+                sql.query("SELECT $column FROM $table").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(replacement, if (it.isNull(0)) null else it.getString(0))
+                }
+                assertEquals(0, database.vaultDao().countEntityJournal())
+                assertEquals(0, database.vaultDao().countDomainOutbox())
+            }
+            sql.execSQL("UPDATE $table SET $column = ?", arrayOf(original))
+        }
+        val unchanged = service.restore(preview, RestoreMode.MERGE, emptyMap())
+        assertEquals(preview.rows.size, unchanged.unchangedRows)
+    }
+
+    @Test
     fun identityMismatchIsExplicitAndDoesNotWrite() = runBlocking {
         seedPortableRows()
         val backup = exportBackup().first
@@ -292,6 +387,128 @@ class VaultBackupServiceTest {
         )
         assertEquals(1, useReport.updatedRows)
         assertEquals("高等数学A（一）", database.campusDao().getCourseById("course-1")?.name)
+    }
+
+    @Test
+    fun previewMatchesEveryMergeAndReplaceActionIncludingLocalOnlyAttachments() = runBlocking {
+        seedPortableRows()
+        val backup = exportBackup().first
+        database.campusDao().upsertCourse(courseRow().copy(name = "本机课程"))
+        database.campusDao().upsertCourse(courseRow().copy(id = "local-only", name = "本机独有"))
+        database.vaultDao().deletePersonalEventById("pe-1")
+        val blobs = VaultBlobStore(database)
+        val extra = blobs.put("独有附件".toByteArray(), "text/plain", scope)
+        val preview = service.inspect(backup.inputStream(), passphrase)
+        val key = preview.conflicts.single().key
+        val choices = mapOf(key to BackupConflictResolution.KEEP_EXISTING)
+        val merge = BackupRestorePlan(preview.rows, RestoreMode.MERGE, choices)
+        assertEquals(1, merge.inserted)
+        assertEquals(3, merge.kept)
+        assertEquals(0, merge.removed)
+        assertEquals(RestoreRowAction.KEEP, merge.actions[key])
+        assertTrue(merge.removedAttachments.isEmpty())
+        assertTrue(runCatching {
+            service.restore(preview, RestoreMode.REPLACE, choices)
+        }.exceptionOrNull() is BackupValidationException)
+
+        val merged = service.restore(preview, RestoreMode.MERGE, choices)
+        assertMatchesPlan(merge, merged)
+        assertEquals("本机课程", database.campusDao().getCourseById("course-1")?.name)
+        assertNotNull(blobs.get(extra.blobId, scope))
+        assertNotNull(database.vaultDao().getPersonalEvent("pe-1"))
+
+        val next = service.inspect(backup.inputStream(), passphrase)
+        val replace = BackupRestorePlan(next.rows, RestoreMode.REPLACE, emptyMap())
+        assertEquals(2, replace.removed)
+        assertEquals(RestoreRowAction.UPDATE, replace.actions[key])
+        assertEquals(extra.byteCount, replace.removedAttachments.single().localAttachmentBytes)
+        assertTrue(replace.removedAttachments.single().key.primaryKey.contains(extra.blobId))
+        val replaced = service.restore(next, RestoreMode.REPLACE, emptyMap())
+        assertMatchesPlan(replace, replaced)
+        assertNull(database.campusDao().getCourseById("local-only"))
+        assertEquals(courseRow().name, database.campusDao().getCourseById("course-1")?.name)
+        assertNull(blobs.get(extra.blobId, scope))
+        assertEquals(1, blobs.count())
+    }
+
+    private fun assertMatchesPlan(plan: BackupRestorePlan, report: RestoreReport) {
+        assertEquals(0, plan.pending)
+        assertEquals(plan.mode, report.mode)
+        assertEquals(plan.inserted, report.insertedRows)
+        assertEquals(plan.updated, report.updatedRows)
+        assertEquals(plan.kept, report.keptExistingRows)
+        assertEquals(plan.unchanged, report.unchangedRows)
+        assertEquals(plan.resetOnly, report.resetOnlyRows)
+        assertEquals(plan.removed, report.removedRows)
+        assertEquals(plan.actions.size, report.insertedRows + report.updatedRows + report.keptExistingRows +
+            report.unchangedRows + report.resetOnlyRows + report.removedRows)
+    }
+
+    @Test
+    fun replaceDistinguishesLocalResetsFromUnchangedPortableRows() = runBlocking {
+        seedPortableRows()
+        database.cloudAndParcelDao().upsertParcelItem(parcelRow())
+        database.cloudAndParcelDao().upsertLibraryBookingPlan(libraryPlanRow())
+        val backup = exportBackup().first
+        val preview = service.inspect(backup.inputStream(), passphrase)
+        assertTrue(preview.conflicts.isEmpty())
+        val merge = BackupRestorePlan(preview.rows, RestoreMode.MERGE, emptyMap())
+        assertEquals(0, merge.resetOnly)
+        assertTrue(merge.resetColumns.isEmpty())
+        assertMatchesPlan(merge, service.restore(preview, RestoreMode.MERGE, emptyMap()))
+        assertEquals("frozen-token", database.campusDao().getOccurrenceOverrideById("ov-1")?.mutationToken)
+        assertEquals(parcelRow().sourcesJson, database.cloudAndParcelDao().getParcelByTrackingNumber("trk-1")?.sourcesJson)
+
+        val plan = BackupRestorePlan(preview.rows, RestoreMode.REPLACE, emptyMap())
+        assertEquals(4, plan.resetOnly)
+        assertEquals(merge.unchanged - 4, plan.unchanged)
+        assertEquals(
+            setOf("occurrence_overrides", "personal_events", "parcel_items", "library_booking_plans"),
+            plan.actions.filterValues { it == RestoreRowAction.RESET_LOCAL_FIELDS }.keys.map { it.table }.toSet()
+        )
+        assertEquals(
+            setOf("mutationToken", "provenanceJson", "sourcesJson", "fieldProvenanceJson", "checkpointsJson", "lastDiagnosticMessage"),
+            plan.resetColumns
+        )
+        assertMatchesPlan(plan, service.restore(preview, RestoreMode.REPLACE, emptyMap()))
+        assertNotEquals("frozen-token", database.campusDao().getOccurrenceOverrideById("ov-1")?.mutationToken)
+        assertNull(database.cloudAndParcelDao().getLibraryBookingPlanById("lib-1")?.lastDiagnosticMessage)
+        assertEquals("[]", database.cloudAndParcelDao().getParcelByTrackingNumber("trk-1")?.sourcesJson)
+        assertTrue(database.vaultDao().getPersonalEvent("pe-1")!!.provenanceJson.contains("LOCAL_BACKUP_RESTORE"))
+    }
+
+    @Test
+    fun changedCiphertextInvalidatesPreviewAndClearsPreparedAttachments() = runBlocking {
+        seedPortableRows()
+        val first = exportBackup().first
+        val preview = service.inspect(first.inputStream(), passphrase)
+        preview.verifySource(first.inputStream())
+        val other = exportBackup().first
+        assertTrue(runCatching { preview.verifySource(other.inputStream()) }.exceptionOrNull() is BackupSourceChangedException)
+        assertTrue(preview.preparedArchive.blobs.values.single().all { it == 0.toByte() })
+        assertTrue(runCatching {
+            service.restore(preview, RestoreMode.REPLACE, emptyMap())
+        }.exceptionOrNull() is BackupRestoreStaleException)
+        assertEquals("frozen-token", database.campusDao().getOccurrenceOverrideById("ov-1")?.mutationToken)
+        assertEquals(0, database.vaultDao().countEntityJournal())
+    }
+
+    @Test
+    fun mergeRollsBackEarlierChangesWhenUniqueIndexWouldRemoveAnotherLocalKey() = runBlocking {
+        database.campusDao().upsertCourse(courseRow())
+        database.cloudAndParcelDao().upsertParcelItem(parcelRow())
+        val backup = exportBackup().first
+        database.campusDao().upsertCourse(courseRow().copy(name = "本机版本"))
+        database.cloudAndParcelDao().upsertParcelItem(parcelRow().copy(id = "local-parcel"))
+        val preview = service.inspect(backup.inputStream(), passphrase)
+        val choices = mapOf(preview.conflicts.single().key to BackupConflictResolution.USE_BACKUP)
+        assertTrue(runCatching {
+            service.restore(preview, RestoreMode.MERGE, choices)
+        }.exceptionOrNull() is BackupValidationException)
+        assertEquals("本机版本", database.campusDao().getCourseById("course-1")?.name)
+        assertEquals("local-parcel", database.cloudAndParcelDao().getParcelByTrackingNumber("trk-1")?.id)
+        assertEquals(0, database.vaultDao().countEntityJournal())
+        assertEquals(0, database.vaultDao().countDomainOutbox())
     }
 
     @Test

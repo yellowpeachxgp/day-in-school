@@ -85,7 +85,7 @@ class FacilityRadarViewModel(
             } catch (error: Throwable) {
                 repositoryReady.completeExceptionally(error)
                 mutableState.update {
-                    it.copy(status = FacilityRadarStatus.ERROR_TERMINAL, working = false, errorMessage = "设施雷达装配失败：" + messageOf(error))
+                    it.copy(status = FacilityRadarStatus.ERROR_TERMINAL, working = false, errorMessage = "无法打开设施雷达。" + messageOf(error))
                 }
             }
         }
@@ -186,7 +186,7 @@ class FacilityRadarViewModel(
                             statusResult.staleness == Staleness.STALE -> FacilityRadarStatus.STALE
                             else -> FacilityRadarStatus.CONTENT
                         }
-                        publishFiltered(base, notice = completionNotice ?: if (statusResult.staleness == Staleness.STALE) "设施状态来自缓存快照，过期项仍按 TTL 显示未知" else null)
+                        publishFiltered(base, notice = completionNotice ?: if (statusResult.staleness == Staleness.STALE) "这里显示的是上次保存的设施状态，已过期的项目显示为“未知”。" else null)
                         scheduleExpiryProjection()
                         mutableState.value.selectedPlaceRef?.let { loadReports(it, silent = true) }
                     }
@@ -476,19 +476,19 @@ class FacilityRadarViewModel(
 
     private fun metricStatusUi(status: FacilityPlaceStatus): FacilityMetricStatusUi {
         val divergence = if (status.effectiveState == FacilityEffectiveState.CONTESTED) {
-            status.divergentStates.joinToString("；") { it.state.label + "（云端快照计数 " + it.reportCount + " 条/" + it.reporterCount + " 人，非当前精确值）" }
+            status.divergentStates.joinToString("；") { it.state.label + "（上次云端统计 " + it.reportCount + " 条/" + it.reporterCount + " 人，并非实时数据）" }
         } else null
         return FacilityMetricStatusUi(
             metric = status.metric.wireName,
             metricLabel = status.metric.label,
             stateLabel = status.effectiveState.label,
             freshnessLabel = when (status.provenanceFreshness) {
-                cn.edu.haut.campus.core.facility.FacilityStatusFreshness.FRESH -> "TTL 内"
-                cn.edu.haut.campus.core.facility.FacilityStatusFreshness.STALE -> "可能陈旧"
+                cn.edu.haut.campus.core.facility.FacilityStatusFreshness.FRESH -> "有效期内"
+                cn.edu.haut.campus.core.facility.FacilityStatusFreshness.STALE -> "可能已过期"
                 cn.edu.haut.campus.core.facility.FacilityStatusFreshness.UNKNOWN -> "未知"
             },
-            reportCountLabel = "云端快照计数 " + status.activeReportCount + " 条 / " + status.reporterCount + " 人（非当前精确值）",
-            expiryLabel = status.expiresAt?.let { "有效至 " + timeFmt(it) } ?: "无未过期上报",
+            reportCountLabel = "上次云端统计 " + status.activeReportCount + " 条 / " + status.reporterCount + " 人（并非实时数据）",
+            expiryLabel = status.expiresAt?.let { "有效至 " + timeFmt(it) } ?: "暂无有效报告",
             divergenceLabel = divergence,
             unknownReasonLabel = status.unknownReason?.label,
             provenanceLabel = status.provenanceKind.label + " · 非官方实时",

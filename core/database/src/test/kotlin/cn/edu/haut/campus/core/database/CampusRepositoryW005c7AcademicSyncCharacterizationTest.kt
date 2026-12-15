@@ -5,7 +5,9 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.room.Room
+import cn.edu.haut.campus.core.academic.AcademicReadException
 import cn.edu.haut.campus.core.academic.HautLiveSyncResult
+import cn.edu.haut.campus.core.academic.HautZfsoftParser
 import cn.edu.haut.campus.core.model.AcademicTermResolver
 import cn.edu.haut.campus.core.model.CourseSource
 import cn.edu.haut.campus.core.model.ImportCourseCandidate
@@ -17,7 +19,10 @@ import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
@@ -318,6 +323,121 @@ class CampusRepositoryW005c7AcademicSyncCharacterizationTest {
             val prefs = fixture.dataStore.data.first()
             assertEquals(false, prefs[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED])
             assertFalse(prefs[CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED] ?: false)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun lateManualAndWebResultsCannotRestoreRowsOrCredentialsAfterSameSessionWipe() = runBlocking {
+        val fixture = buildRepo("delayed_manual")
+        try {
+            val repo = fixture.repository
+            val sync = repo.syncOrchestrator
+            val wiper = repo.profileDataWiper
+            val session = repo.sessionGeneration
+            val start = wiper.wipeState.value
+            val term = "2026-2027-1"
+            val grades = HautZfsoftParser.parseGradesJson(
+                """{"items":[{"kcmc":"合成课程","xnm":"2026","xqm":"3","cj":"87"}]}"""
+            )
+            val exams = HautZfsoftParser.parseExamsJson(
+                """{"items":[{"kcmc":"合成课程","xnm":"2026","xqm":"3"}]}"""
+            )
+            val parsed = HautZfsoftParser.parseTimetableWithBreakdown(
+                """{"kbList":[{"kcmc":"合成课程","xqj":"1","jcs":"1-2","zcd":"1-8周"}],"sjkList":[{"kcmc":"实训"}]}"""
+            )
+            val live = HautLiveSyncResult(
+                term, null, parsed.allCandidates, grades, exams, gradesComplete = true, examsComplete = true,
+                unscheduledCourses = parsed.unscheduledCourses
+            )
+            val web = WebAcademicSnapshot(
+                term, WebAcademicRows.Complete(parsed.allCandidates), WebAcademicRows.Complete(parsed.unscheduledCourses),
+                WebAcademicRows.Complete(grades), WebAcademicRows.Complete(exams), WebAcademicRows.Complete(emptyList())
+            )
+            val started = CompletableDeferred<Unit>()
+            val response = CompletableDeferred<Unit>()
+            val old = async {
+                started.complete(Unit)
+                response.await()
+                listOf(
+                    runCatching { sync.applyWebAcademicSync(web, start) }.exceptionOrNull(),
+                    runCatching { sync.applyLiveSyncData(live, start = start) }.exceptionOrNull(),
+                    runCatching { sync.saveAuthorizedSyncCredentials("旧身份", "合成用例", "2026", "3", start) }.exceptionOrNull(),
+                    runCatching { sync.setAutoSyncEnabled(true, start) }.exceptionOrNull()
+                )
+            }
+            started.await()
+            wiper.wipeAllPersonalData()
+            assertEquals(session, repo.sessionGeneration)
+            assertTrue(wiper.wipeState.value.allowsAccess)
+            assertTrue(start.generation < wiper.wipeState.value.generation)
+            val cleared = fixture.dataStore.data.first()
+            val events = mutableListOf<String>()
+            repo.onScheduleOrPolicyChangedListener = { events += it }
+            response.complete(Unit)
+            assertTrue(old.await().all { it is IllegalStateException })
+            assertTrue(events.isEmpty())
+            assertEquals(cleared, fixture.dataStore.data.first())
+            assertNull(cleared[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID])
+            assertEquals(false, cleared[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED])
+            val dao = database.campusDao()
+            assertTrue(dao.getGradeAttemptsSnapshot().isEmpty())
+            assertTrue(dao.getExamSchedulesSnapshot().isEmpty())
+            assertTrue(dao.getUnscheduledCoursesSnapshot().isEmpty())
+            assertTrue(dao.getRulesSnapshot().isEmpty())
+            assertTrue(dao.observeImportAudits().first().isEmpty())
+
+            sync.applyWebAcademicSync(web, wiper.wipeState.value)
+            assertEquals(1, dao.getGradeAttemptsSnapshot().size)
+            assertEquals(1, dao.getRulesSnapshot().size)
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun dynamicReadReleasesCredentialLockAndRejectsLateSuccessAndAuthFailure() = runBlocking {
+        val fixture = buildRepo("delayed_dynamic")
+        try {
+            val repo = fixture.repository
+            val sync = repo.syncOrchestrator
+            val wiper = repo.profileDataWiper
+            val session = repo.sessionGeneration
+            for (fail in listOf(false, true)) {
+                sync.saveAuthorizedSyncCredentials("原身份", "合成用例", "2026", "3")
+                val start = wiper.wipeState.value
+                val originalId = checkNotNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.ACADEMIC_CREDENTIAL_ACCOUNT_ID])
+                val started = CompletableDeferred<Unit>()
+                val response = CompletableDeferred<Unit>()
+                val pending = async {
+                    sync.performDynamicAcademicSyncWith(true, "2026-2027-1", start) { _, _, _, _, captured, account ->
+                        assertEquals(start, captured)
+                        assertEquals(originalId, account)
+                        started.complete(Unit)
+                        response.await()
+                        if (fail) Result.failure(AcademicReadException("AUTH_REJECTED", "合成拒绝"))
+                        else Result.success(HautLiveSyncResult("2026-2027-1", null, emptyList(), emptyList()))
+                    }
+                }
+                withTimeout(10_000L) {
+                    started.await()
+                    wiper.wipeAllPersonalData()
+                }
+                assertEquals(session, repo.sessionGeneration)
+                assertTrue(fixture.vault.read(credentialScope(originalId)) is AcademicCredentialReadResult.Empty)
+                val fresh = wiper.wipeState.value
+                sync.saveAuthorizedSyncCredentials("新身份", "合成用例", "2026", "3", fresh)
+                sync.setAutoSyncEnabled(true, fresh)
+                val prefs = fixture.dataStore.data.first()
+                response.complete(Unit)
+                assertTrue(pending.await()?.isFailure == true)
+                assertEquals(prefs, fixture.dataStore.data.first())
+                assertEquals(true, prefs[CampusRepositoryPrefKeys.AUTO_SYNC_ENABLED])
+                assertEquals(false, prefs[CampusRepositoryPrefKeys.ACADEMIC_REAUTH_REQUIRED])
+                assertNull(prefs[CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS])
+                assertTrue(database.campusDao().observeImportAudits().first().isEmpty())
+            }
         } finally {
             fixture.close()
         }

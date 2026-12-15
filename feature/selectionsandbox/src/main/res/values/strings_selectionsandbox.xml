@@ -17,7 +17,7 @@
     <string name="cis_sandbox_loading_desc">正在加载选课草稿、目录与培养方案缺口…</string>
     <string name="cis_sandbox_partial_title">当前数据不完整</string>
     <string name="cis_sandbox_partial_desc">部分数据缺失或失效；页面不会用猜测补齐。</string>
-    <string name="cis_sandbox_stale_title">选课目录快照可能已过期</string>
+    <string name="cis_sandbox_stale_title">选课信息已变化，请刷新或重新打开沙盘</string>
     <string name="cis_sandbox_stale_desc">目录或培养方案可能已过期，请重新同步后再决策。</string>
     <string name="cis_sandbox_empty_title">暂无可求解的选课目录</string>
     <string name="cis_sandbox_empty_desc_local">请录入你想比较的教学班。已有课表用于检测冲突。</string>
@@ -32,7 +32,7 @@
     <string name="cis_sandbox_needs_login_title">需要登录</string>
     <string name="cis_sandbox_needs_login_desc">当前上下文需要登录学校或校园云账号；沙盘本身不提交选课。</string>
     <string name="cis_sandbox_offline_title">当前离线</string>
-    <string name="cis_sandbox_offline_desc">课程目录不可用；已保存方案仍只按本地快照展示。</string>
+    <string name="cis_sandbox_offline_desc">当前离线，无法刷新课程目录。已保存在本机的方案可能不是最新版本。</string>
     <string name="cis_sandbox_unsupported_title">暂不支持</string>
     <string name="cis_sandbox_unsupported_desc">当前学校尚未提供可用的选课目录结构。</string>
 
@@ -59,7 +59,7 @@
     <string name="cis_sandbox_chip_exclude_full">排除满员</string>
     <string name="cis_sandbox_chip_allow_unknown_capacity">允许容量未知</string>
     <string name="cis_sandbox_chip_exclude_first">排除首节</string>
-    <string name="cis_sandbox_chip_allow_unknown_travel">通勤未知降级</string>
+    <string name="cis_sandbox_chip_allow_unknown_travel">允许选择通勤时间未知的课程</string>
     <string name="cis_sandbox_chip_prefer_degree">优先毕业所需课程</string>
     <string name="cis_sandbox_daily_limit_label">每日负担阈值：%1$d 节</string>
     <string name="cis_sandbox_solution_count_format">%1$d 个方案</string>

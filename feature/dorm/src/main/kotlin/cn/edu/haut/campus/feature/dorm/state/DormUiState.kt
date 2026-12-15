@@ -41,8 +41,9 @@ data class LedgerEntryDraft(
 data class DutyRotaDraft(
     val title: String = "宿舍值日",
     val weekly: Boolean = true,
-    val leaveReason: String = "请假且暂无 accepted 代值",
 )
+
+data class DutyLeaveKey(val groupId: String, val taskId: String)
 
 data class RepairDraft(
     val title: String = "",
@@ -65,6 +66,7 @@ data class DormUiState(
     val newGroupName: String = "",
     val ledgerDraft: LedgerEntryDraft = LedgerEntryDraft(),
     val dutyRotaDraft: DutyRotaDraft = DutyRotaDraft(),
+    val leaveReasons: Map<DutyLeaveKey, String> = emptyMap(),
     val repairDraft: RepairDraft = RepairDraft(),
 )
 
@@ -87,7 +89,8 @@ sealed interface DormUiAction {
     data object CreateDutyRota : DormUiAction
     data class CompleteDutyTask(val taskId: String) : DormUiAction
     data class ConfirmDutyTask(val taskId: String) : DormUiAction
-    data class SkipDutyTask(val taskId: String, val reason: String) : DormUiAction
+    data class UpdateLeaveReason(val key: DutyLeaveKey, val reason: String) : DormUiAction
+    data class SkipDutyTask(val key: DutyLeaveKey) : DormUiAction
     data class RequestDutySwap(val taskId: String, val targetMemberId: String) : DormUiAction
     data class ResolveDutySwap(val swapId: String, val action: String) : DormUiAction
 

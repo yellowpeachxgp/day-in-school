@@ -32,6 +32,15 @@ jobs:
       - name: 配置 Gradle 缓存
         uses: gradle/actions/setup-gradle@v6
 
+      - name: 恢复安卓测试运行包缓存
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: android-test-${{ runner.os }}-${{ hashFiles('tools/ci/robolectric.sha256') }}
+
+      - name: 预取并校验安卓测试运行包
+        run: bash tools/ci/prepare-robolectric.sh "$HOME/.m2/repository"
+
       - name: 读取统一版本配置
         id: version
         run: |
