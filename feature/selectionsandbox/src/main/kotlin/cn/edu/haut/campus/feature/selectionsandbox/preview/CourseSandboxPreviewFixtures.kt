@@ -42,6 +42,8 @@ object CourseSandboxPreviewFixtures {
     private val base = CourseSandboxUiState(
         status = CourseSandboxStatus.CONTENT,
         termLabel = "2026 春（合成）",
+        catalogAvailable = true,
+        canSolve = true,
         draftEntryCount = 2,
         degreeGapCount = 2,
         requirementMatchCount = 2,
@@ -51,7 +53,9 @@ object CourseSandboxPreviewFixtures {
     )
 
     val states: Map<CourseSandboxStatus, CourseSandboxUiState> = linkedMapOf(
-        CourseSandboxStatus.LOADING to base.copy(status = CourseSandboxStatus.LOADING, generatedPlans = emptyList()),
+        CourseSandboxStatus.LOADING to base.copy(
+            status = CourseSandboxStatus.LOADING, generatedPlans = emptyList(), catalogAvailable = false, canSolve = false
+        ),
         CourseSandboxStatus.EMPTY to base.copy(status = CourseSandboxStatus.EMPTY, generatedPlans = emptyList(), savedScenarios = emptyList(), compareScenarioIds = emptySet(), canSolve = false),
         CourseSandboxStatus.CONTENT to base.copy(status = CourseSandboxStatus.CONTENT),
         CourseSandboxStatus.PARTIAL to base.copy(status = CourseSandboxStatus.PARTIAL, unresolvedDraftMessages = listOf("草稿课程《大学物理》的教学班不在当前目录")),
