@@ -70,9 +70,10 @@ import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.CapabilityState
 import cn.edu.haut.campus.feature.teamtime.R
-import cn.edu.haut.campus.feature.teamtime.TeamTimePollStatus
+import cn.edu.haut.campus.feature.teamtime.TeamTimeScheduleState
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeCandidateUi
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimePollUi
+import cn.edu.haut.campus.feature.teamtime.state.TeamTimeRange
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeStatus
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeUiAction
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeUiState
@@ -427,6 +428,32 @@ private fun ShareSection(
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular),
         ) {
             XPeachSectionHeader(title = stringResource(R.string.cis_teamtime_section_share))
+            Text(
+                text = stringResource(R.string.cis_teamtime_range_title),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
+            ) {
+                TeamTimeRange.entries.forEach { range ->
+                    XPeachFilterPill(
+                        label = stringResource(
+                            when (range) {
+                                TeamTimeRange.NEXT_DAY -> R.string.cis_teamtime_range_day
+                                TeamTimeRange.NEXT_SEVEN_DAYS -> R.string.cis_teamtime_range_seven_days
+                                TeamTimeRange.NEXT_WEEK -> R.string.cis_teamtime_range_next_week
+                            },
+                        ),
+                        selected = state.range == range,
+                        onClick = { if (!state.working) onAction(TeamTimeUiAction.RangeSelected(range)) },
+                    )
+                }
+            }
+            Text(
+                text = stringResource(R.string.cis_teamtime_share_window, state.shareWindowLabel),
+                style = MaterialTheme.typography.bodySmall,
+            )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs),
@@ -461,12 +488,16 @@ private fun ShareSection(
                         )
                     }
                     Text(
-                        text = stringResource(
-                            R.string.cis_teamtime_share_counts,
-                            state.localBusyBlockCount,
-                            state.sharingMemberCount,
-                            state.activeMemberCount,
-                        ),
+                        text = if (state.localComparisonAvailable) {
+                            stringResource(
+                                R.string.cis_teamtime_share_counts,
+                                state.localBusyBlockCount,
+                                state.sharingMemberCount,
+                                state.activeMemberCount,
+                            )
+                        } else {
+                            stringResource(R.string.cis_teamtime_share_local_unavailable)
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -487,7 +518,7 @@ private fun ShareSection(
                 CampusOutlinedButton(
                     label = stringResource(R.string.cis_teamtime_action_withdraw_share),
                     onClick = { onAction(TeamTimeUiAction.WithdrawSharingClicked) },
-                    enabled = !state.working && state.share.shared,
+                    enabled = !state.working && state.share.canWithdraw,
                 )
             }
         }
@@ -558,7 +589,7 @@ private fun QuerySection(
                                 label = stringResource(R.string.cis_teamtime_action_increase),
                                 leadingIcon = Icons.Rounded.Add,
                                 contentDescription = increaseA11y,
-                                enabled = !state.working,
+                                enabled = !state.working && state.minAttendees < state.activeMemberCount,
                                 onClick = { onAction(TeamTimeUiAction.MinAttendeesChanged(state.minAttendees + 1)) },
                             )
                         }
@@ -586,7 +617,7 @@ private fun QuerySection(
                             label = stringResource(R.string.cis_teamtime_action_increase),
                             leadingIcon = Icons.Rounded.Add,
                             contentDescription = increaseA11y,
-                            enabled = !state.working,
+                            enabled = !state.working && state.minAttendees < state.activeMemberCount,
                             onClick = { onAction(TeamTimeUiAction.MinAttendeesChanged(state.minAttendees + 1)) },
                         )
                     }
@@ -621,7 +652,25 @@ private fun CandidatesSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            state.candidates.forEach { candidate ->
+            if (state.pageCount > 1) {
+                Text(
+                    text = stringResource(R.string.cis_teamtime_candidate_page, state.candidatePage + 1, state.pageCount),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                    CampusTextButton(
+                        label = stringResource(R.string.cis_teamtime_candidate_previous),
+                        enabled = !state.working && state.candidatePage > 0,
+                        onClick = { onAction(TeamTimeUiAction.CandidatePageChanged(state.candidatePage - 1)) },
+                    )
+                    CampusTextButton(
+                        label = stringResource(R.string.cis_teamtime_candidate_next),
+                        enabled = !state.working && state.candidatePage + 1 < state.pageCount,
+                        onClick = { onAction(TeamTimeUiAction.CandidatePageChanged(state.candidatePage + 1)) },
+                    )
+                }
+            }
+            state.visibleCandidates.forEach { candidate ->
                 CandidateSlotCard(candidate = candidate, working = state.working, onAction = onAction)
             }
             if (state.candidates.isNotEmpty()) {
@@ -797,6 +846,19 @@ private fun PollSection(
                         style = MaterialTheme.typography.bodySmall,
                         color = if (item.hasConflict) XPeachTheme.onWarnContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    item.schedule?.let { schedule ->
+                        Text(
+                            text = stringResource(
+                                when (schedule) {
+                                    TeamTimeScheduleState.ADDED -> R.string.cis_teamtime_schedule_added
+                                    TeamTimeScheduleState.PENDING -> R.string.cis_teamtime_schedule_pending
+                                    TeamTimeScheduleState.UNKNOWN -> R.string.cis_teamtime_schedule_unknown
+                                    TeamTimeScheduleState.CONFLICT -> R.string.cis_teamtime_schedule_conflict
+                                },
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
                 }
             }
             if (state.hasMorePolls) {
@@ -869,16 +931,16 @@ private fun PollDetailCard(
                             horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
                             verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                         ) {
-                            if (poll.status == TeamTimePollStatus.OPEN) {
+                            if (poll.canVote) {
                                 CampusOutlinedButton(
                                     label = stringResource(
                                         if (option.mine) R.string.cis_teamtime_action_voted else R.string.cis_teamtime_action_vote,
                                     ),
                                     onClick = { onAction(TeamTimeUiAction.VoteClicked(option.optionId)) },
-                                    enabled = !working,
+                                    enabled = !working && !option.mine,
                                 )
                             }
-                            if (poll.status != TeamTimePollStatus.CONFIRMED) {
+                            if (poll.canConfirm) {
                                 CampusPrimaryButton(
                                     label = stringResource(R.string.cis_teamtime_action_confirm_slot),
                                     onClick = { onAction(TeamTimeUiAction.ConfirmClicked(option.optionId)) },
@@ -891,10 +953,23 @@ private fun PollDetailCard(
             }
             poll.confirmedEventId?.let { eventId ->
                 Text(
-                    text = stringResource(R.string.cis_teamtime_poll_cloud_event, eventId),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = stringResource(
+                        when (poll.schedule) {
+                            TeamTimeScheduleState.ADDED -> R.string.cis_teamtime_schedule_saved_detail
+                            TeamTimeScheduleState.PENDING -> R.string.cis_teamtime_schedule_pending_detail
+                            TeamTimeScheduleState.CONFLICT -> R.string.cis_teamtime_schedule_conflict
+                            TeamTimeScheduleState.UNKNOWN, null -> R.string.cis_teamtime_schedule_unknown
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
                 )
+                if (poll.canAddToSchedule) {
+                    CampusPrimaryButton(
+                        label = stringResource(R.string.cis_teamtime_action_add_to_schedule),
+                        onClick = { onAction(TeamTimeUiAction.AddToScheduleClicked(poll.pollId, eventId)) },
+                        enabled = !working,
+                    )
+                }
             }
             Text(
                 text = stringResource(R.string.cis_teamtime_poll_confirm_note),
