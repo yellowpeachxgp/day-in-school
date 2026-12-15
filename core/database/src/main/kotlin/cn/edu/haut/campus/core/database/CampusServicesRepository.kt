@@ -25,7 +25,7 @@ class CampusServicesRepository internal constructor(
     private val campusContentService = CampusContentService(environment, runtimePort)
     private val extensionPluginRegistry = ExtensionPluginRegistry(environment, appContext)
     private val reminderSettingsStore = ReminderSettingsStore(environment)
-    private val appPreferencesStore = AppPreferencesStore(environment, runtimePort)
+    private val appPreferencesStore = AppPreferencesStore(environment, runtimePort, appContext)
     private val utilityService = UtilityService(environment, appContext, utilityAccountStore, runtimePort)
 
     suspend fun saveCustomChannelUrl(channelId: String, inviteUrl: String) =
