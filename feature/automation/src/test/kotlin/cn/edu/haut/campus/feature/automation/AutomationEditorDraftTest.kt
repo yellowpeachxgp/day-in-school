@@ -83,8 +83,22 @@ class AutomationEditorDraftTest {
         assertEquals(120, spec.config.obj("maxMinutes")?.intOrNull())
         assertEquals(null, spec.config.str("toCampus"))
         assertEquals("35", draftFromRule(rule).travelMinutesText)
+        assertFalse(draft.refreshHome)
+        val refresh = draft.copy(refreshHome = true).toRule(rule.scope)
+        assertTrue(draftFromRule(refresh).refreshHome)
         assertTrue(draft.copy(travelMinutesText = "0").validate() != null)
         assertTrue(draft.copy(dataFreshness = false).validate() != null)
+    }
+
+    @Test
+    fun quietHoursSurviveEditingAndRejectInvalidIntervals() {
+        val draft = AutomationPreviewFixtures.commuteEditorState.draft.copy(quietEnabled = true)
+        val rule = draft.toRule(AutomationPreviewFixtures.scope)
+        val saved = draftFromRule(rule).toRule(rule.scope)
+        assertTrue(saved.quietHours!!.window.crossesMidnight)
+        assertEquals(rule.quietHours, saved.quietHours)
+        assertTrue(draft.copy(quietEndText = draft.quietStartText).validate() != null)
+        assertTrue(draft.copy(quietStartText = "99:00").validate() != null)
     }
 
     @Test

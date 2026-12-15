@@ -413,6 +413,12 @@ object AutomationPreviewFixtures {
         )
     )
 
+    val quietEditorWithHistory = editorState.copy(
+        selectedRuleId = sampleRule.id,
+        draft = cn.edu.haut.campus.feature.automation.draftFromRule(sampleRule).copy(quietEnabled = true),
+        runs = richRuns
+    )
+
     val richRunsState = runsState.copy(
         selectedRuleId = sampleRule.id,
         runs = richRuns

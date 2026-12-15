@@ -173,7 +173,9 @@ class RefreshHomeActionExecutor(
 ) : ActionExecutor {
     override val type: String = BuiltinAutomationTypes.ACTION_REFRESH_HOME
     override val risk: ActionRisk = ActionRisk.LOCAL_SILENT
-    override val configSchema: JsonSchema = JsonSchema.EMPTY_OBJECT
+    override val configSchema: JsonSchema = JsonSchema.parse(
+        """{"type":"object","additionalProperties":false,"properties":{"requested":{"type":"boolean"}}}"""
+    )
 
     override suspend fun execute(spec: ActionSpec, ctx: RunContext): ActionOutcome {
         val refreshed = port?.refresh(ctx.scope, "automation:" + ctx.rule.id) == true

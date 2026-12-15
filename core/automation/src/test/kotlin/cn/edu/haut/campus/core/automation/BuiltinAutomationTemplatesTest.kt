@@ -55,7 +55,9 @@ class BuiltinAutomationTemplatesTest {
             val rule = template.instantiate(scope)
             assertFalse("模板必须默认关闭，等待用户显式启用", rule.enabled)
             assertEquals(template.id, rule.templateId)
-            assertTrue(rule.actions.isNotEmpty())
+            assertEquals(BuiltinAutomationTypes.ACTION_LOCAL_NOTIFICATION, rule.actions.single().type)
+            val legacy = rule.copy(actions = rule.actions + ActionSpec(BuiltinAutomationTypes.ACTION_REFRESH_HOME))
+            assertEquals(rule.actions, BuiltinAutomationTemplates.effectiveRule(legacy).actions)
         }
     }
 
@@ -136,6 +138,25 @@ class BuiltinAutomationTemplatesTest {
         assertEquals(RunStatus.WOULD_EXECUTE, run.status)
         assertTrue(run.evaluations.single { it.conditionType == BuiltinAutomationTypes.CONDITION_DAY_OF_WEEK }.effectivePassed)
         assertTrue(run.evaluations.single { it.conditionType == BuiltinAutomationTypes.CONDITION_UTILITY_BALANCE }.effectivePassed)
+    }
+
+    @Test
+    fun utilityReminderRejectsMissingNormalFutureAndWrongWeekdayReadings() = runTest {
+        val template = BuiltinAutomationTemplates.byId(BuiltinAutomationTemplates.TEMPLATE_FRIDAY_UTILITY_LOW_BALANCE)!!
+        val rule = template.instantiate(scope).copy(enabled = true)
+        val friday = Instant.parse("2026-03-06T09:30:00Z")
+        val cases = listOf(
+            friday to emptyList(),
+            friday to listOf(utilityReading(friday, 2000L)),
+            friday to listOf(utilityReading(friday.plusSeconds(1), 100L)),
+            mondayMorning to listOf(utilityReading(mondayMorning, 100L))
+        )
+        for ((at, readings) in cases) {
+            val engine = engineAt(at, StaticTimelineService(emptyList()), utilityReadings = readings)
+            val run = engine.dryRun(rule, at)
+            assertEquals(RunStatus.CONDITIONS_NOT_MET, run.status)
+            assertTrue(run.outcomes.isEmpty())
+        }
     }
 
     @Test

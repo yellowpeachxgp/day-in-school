@@ -304,7 +304,7 @@ class DefaultAutomationEngine(
 
         val checkpoints = if (dryRun) emptyList() else checkpointStore.listForRun(runId)
         val deadline = context.reminderDeadline()
-        val expired = deadline != null && (!startedAt.isBefore(deadline) || instance.firedAt.isAfter(startedAt))
+        val expired = deadline != null && (!startedAt.isBefore(deadline) || instance.firedAt.truncatedTo(ChronoUnit.MILLIS).isAfter(startedAt))
         val evaluations = if (expired) emptyList() else evaluateConditions(plan, context)
         val validUntil = listOfNotNull(
             deadline,

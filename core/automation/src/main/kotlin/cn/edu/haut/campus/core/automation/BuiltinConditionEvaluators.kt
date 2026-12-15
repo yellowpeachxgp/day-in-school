@@ -67,8 +67,12 @@ class HasClassTodayConditionEvaluator(
             add(TimelineKind.PRACTICE)
             if (includeExams) add(TimelineKind.EXAM)
         }
-        val events = runCatching { service.observe(ctx.scope, window).first() }
-            .getOrElse { return unknown(type, "Timeline 投影不可用，无法判断今天是否有课") }
+        val events = try {
+            service.observe(ctx.scope, window, TimelineFilter(kinds = kinds)).first()
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            return unknown(type, "课表暂不可用，无法判断今天是否有课")
+        }
         val early = ctx.rule.templateId == BuiltinAutomationTemplates.TEMPLATE_EARLY_RAIN_UMBRELLA
         val matches = events.filter {
             it.scope == ctx.scope && it.kind in kinds &&
@@ -242,13 +246,17 @@ class DataFreshnessConditionEvaluator(
             } else "没有可信刷新时间")
         if (lastSuccess.isAfter(ctx.now)) return unknown(type, "刷新时间晚于当前时间，请核对设备时间")
         val age = Duration.between(lastSuccess, ctx.now).seconds
-        val passed = age <= maxAgeSeconds.toLong()
+        val validUntil = lastSuccess.plusSeconds(maxAgeSeconds.toLong())
+        val passed = ctx.now.isBefore(validUntil)
         return ConditionResult(
             conditionType = type,
             passed = passed,
             certainty = Certainty.CERTAIN,
-            reason = if (passed) null else capability.name + " 数据已陈旧（" + age + " 秒）",
-            evidence = listOf(Evidence(source = "data-freshness", detail = "ageSeconds=" + age, at = lastSuccess))
+            reason = if (passed) null else "上次刷新已超过有效期，请先更新数据",
+            evidence = listOf(
+                Evidence(source = "data-freshness", detail = "距刷新 $age 秒", at = lastSuccess),
+                Evidence(source = "reminder-deadline", detail = "数据有效期", at = validUntil)
+            )
         )
     }
 }
