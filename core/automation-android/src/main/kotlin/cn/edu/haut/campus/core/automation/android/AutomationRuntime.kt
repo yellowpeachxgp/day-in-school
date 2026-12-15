@@ -23,7 +23,9 @@ import cn.edu.haut.campus.core.automation.DataFreshnessPort
 import cn.edu.haut.campus.core.automation.DefaultAutomationEngine
 import cn.edu.haut.campus.core.automation.FocusStatePort
 import cn.edu.haut.campus.core.automation.HomeRefreshActionPort
+import cn.edu.haut.campus.core.automation.HttpsWeatherHttpTransport
 import cn.edu.haut.campus.core.automation.MetNorwayWeatherProvider
+import cn.edu.haut.campus.core.automation.WeatherHttpTransport
 import cn.edu.haut.campus.core.automation.PlannedTriggerInstance
 import cn.edu.haut.campus.core.automation.TriggerExecutionResult
 import cn.edu.haut.campus.core.automation.TriggerInstance
@@ -66,11 +68,12 @@ data class AutomationWakeSummary(
 )
 
 /** 当前账号的自动化运行时组合根：Room store、纯 JVM 引擎、内置 SPI、批量调度与 outbox 消费。 */
-class AutomationRuntime private constructor(
+class AutomationRuntime internal constructor(
     private val appContext: Context,
     private val session: ActiveSession,
     private val homeRefreshPort: HomeRefreshActionPort?,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = Clock.systemUTC(),
+    weatherTransport: WeatherHttpTransport = HttpsWeatherHttpTransport()
 ) {
     private val repository: CampusRepository = session.repository
     private val database: HautDatabase = repository.automationDatabase
@@ -86,8 +89,12 @@ class AutomationRuntime private constructor(
     private val utilityBalanceHistoryProvider = RoomUtilityBalanceHistoryProvider(database, scope)
     private val utilityBalanceReadPort = RoomUtilityBalanceReadPort(database, scope)
     private val weatherLocationPort = RepositoryWeatherLocationPort(repository)
-    private val courseCancellationStatePort = RoomCourseCancellationStatePort(database, scope)
+    private val courseCancellationStatePort = RoomCourseCancellationStatePort(database, scope) {
+        clock.instant().atZone(repository.timeZone).toLocalDate()
+    }
     private val weatherProvider = MetNorwayWeatherProvider(
+        transport = weatherTransport,
+        clock = clock,
         cacheStore = FileWeatherResponseCacheStore(appContext, scope)
     )
     private val wakeRunner = ExclusiveWakeRunner()
@@ -318,6 +325,8 @@ class AutomationRuntime private constructor(
             .sortedBy { it.second.fireAt }
     }
 
+    internal fun close() = outbox.close()
+
     private fun accountScope(): AccountBackgroundScope = AccountBackgroundScope.from(session)
 
     companion object {
@@ -352,7 +361,7 @@ class AutomationRuntime private constructor(
             AutomationNotificationPoster.cancel(context.applicationContext, old.accountScope())
             AutomationAlarmScheduler.cancel(context.applicationContext, AccountBackgroundScope.from(old.session))
             // Runtime 独占一个 outbox 门面；账号切换时必须摘除强引用 observer，避免被长寿命数据库 tracker 钉住。
-            old.outbox.close()
+            old.close()
         }
     }
 }

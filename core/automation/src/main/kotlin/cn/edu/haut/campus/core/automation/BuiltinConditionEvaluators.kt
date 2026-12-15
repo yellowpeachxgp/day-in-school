@@ -67,7 +67,7 @@ class HasClassTodayConditionEvaluator(
             add(TimelineKind.PRACTICE)
             if (includeExams) add(TimelineKind.EXAM)
         }
-        val events = runCatching { service.observe(ctx.scope, window).first() }
+        val events = runCatching { service.observe(ctx.scope, window, TimelineFilter(kinds = kinds)).first() }
             .getOrElse { return unknown(type, "Timeline 投影不可用，无法判断今天是否有课") }
         val early = ctx.rule.templateId == BuiltinAutomationTemplates.TEMPLATE_EARLY_RAIN_UMBRELLA
         val matches = events.filter {

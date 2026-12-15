@@ -139,6 +139,25 @@ class BuiltinAutomationTemplatesTest {
     }
 
     @Test
+    fun utilityReminderRejectsMissingNormalFutureAndWrongWeekdayReadings() = runTest {
+        val template = BuiltinAutomationTemplates.byId(BuiltinAutomationTemplates.TEMPLATE_FRIDAY_UTILITY_LOW_BALANCE)!!
+        val rule = template.instantiate(scope).copy(enabled = true)
+        val friday = Instant.parse("2026-03-06T09:30:00Z")
+        val cases = listOf(
+            friday to emptyList(),
+            friday to listOf(utilityReading(friday, 2000L)),
+            friday to listOf(utilityReading(friday.plusSeconds(1), 100L)),
+            mondayMorning to listOf(utilityReading(mondayMorning, 100L))
+        )
+        for ((at, readings) in cases) {
+            val engine = engineAt(at, StaticTimelineService(emptyList()), utilityReadings = readings)
+            val run = engine.dryRun(rule, at)
+            assertEquals(RunStatus.CONDITIONS_NOT_MET, run.status)
+            assertTrue(run.outcomes.isEmpty())
+        }
+    }
+
+    @Test
     fun staleUtilityBalanceIsUnknownAndDoesNotTriggerFridayTemplate() = runTest {
         val fridayEvening = Instant.parse("2026-03-06T09:30:00Z")
         val template = BuiltinAutomationTemplates.byId(BuiltinAutomationTemplates.TEMPLATE_FRIDAY_UTILITY_LOW_BALANCE)!!
