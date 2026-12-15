@@ -9,6 +9,14 @@ import androidx.compose.ui.unit.dp
  * 供 `:app` 与 `:feature:*` 无硬编码替代 `.dp` 魔法值。
  */
 object SizeTokens {
+    /** 片区场景的可视高度、选取半径与两层路线标记。 */
+    val DistrictSceneHeight: Dp = 280.dp
+    val DistrictHitRadius: Dp = 28.dp
+    val MapTrailWidth: Dp = 3.dp
+    val MapRouteWidth: Dp = 4.dp
+    val MapMarkerOuterRadius: Dp = 8.dp
+    val MapMarkerInnerRadius: Dp = 5.dp
+
     // --- 指示点、进度条与细条高度 ---
     val IndicatorThin: Dp = 4.dp
     val IndicatorSm: Dp = 6.dp

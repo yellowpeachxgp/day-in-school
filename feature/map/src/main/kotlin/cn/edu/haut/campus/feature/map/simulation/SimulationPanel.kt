@@ -16,7 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
+import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
+import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.designsystem.XPeachFilterPill
 import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
 import cn.edu.haut.campus.core.location.GisCampusVectorDataset
@@ -29,13 +30,13 @@ import kotlin.math.abs
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SimulationChoices(content: @Composable () -> Unit) {
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md),
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) { content() }
 }
 
 @Composable
 internal fun Option(text: String, selected: Boolean, tag: String? = null, choose: () -> Unit) {
-    val modifier = Modifier.heightIn(min = 48.dp)
+    val modifier = Modifier.heightIn(min = TouchTargetTokens.MinInteractive)
     XPeachFilterPill(label = text, selected = selected, onClick = choose,
         modifier = tag?.let { modifier.testTag(it) } ?: modifier)
 }
@@ -75,7 +76,7 @@ internal fun SimulationPanel(
     var showOptions by remember { mutableStateOf(false) }
     val router = remember(scenario) { DistrictRouter(scenario) }
     val day = remember(primary, router) { router.simulate(primary.stops, district::level) }
-    Column(Modifier.fillMaxWidth().testTag("simulation_body"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().testTag("simulation_body"), verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)) {
         Text("模拟 · 莲花街南门至教学区、图书馆", style = MaterialTheme.typography.titleMedium)
         Text("校内步行路网节选 · 资料修订 ${TeachingDistrict.sourceDate} · 底本 ${TeachingDistrict.sourceRevision}。" +
             "仅估算已匹配的入口之间的步行，路况和开放情况未经现场核实。")
