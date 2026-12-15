@@ -57,6 +57,7 @@ import cn.edu.haut.campus.feature.dorm.state.DormUiState
 fun DormScreen(
     state: DormUiState,
     onAction: (DormUiAction) -> Unit,
+    privateControls: @Composable () -> Unit = {},
     rotationControls: @Composable (Boolean) -> Unit = {},
     groupControls: @Composable () -> Unit = {},
 ) {
@@ -144,7 +145,7 @@ fun DormScreen(
                 }
                 DormScreenStatus.CONTENT,
                 DormScreenStatus.PARTIAL,
-                DormScreenStatus.STALE -> DormContent(state, onAction, groupControls, rotationControls)
+                DormScreenStatus.STALE -> DormContent(state, onAction, groupControls, rotationControls, privateControls)
                 DormScreenStatus.ERROR_RETRYABLE,
                 DormScreenStatus.ERROR_NON_RETRYABLE,
                 DormScreenStatus.NEEDS_PERMISSION,
@@ -175,6 +176,7 @@ private fun DormContent(
     onAction: (DormUiAction) -> Unit,
     groupControls: @Composable () -> Unit,
     rotationControls: @Composable (Boolean) -> Unit,
+    privateControls: @Composable () -> Unit,
 ) {
     val snapshot = state.snapshot
     when (state.status) {
@@ -222,6 +224,9 @@ private fun DormContent(
             onClick = { onAction(DormUiAction.RetryPart(part)) },
         )
     }
+    if (state.selectedTab != DormTab.DUTY && DormPart.MEMBERS !in failures &&
+        (state.selectedTab != DormTab.LEDGER || DormPart.ENTRIES !in failures) &&
+        (state.selectedTab != DormTab.REPAIRS || DormPart.REPAIRS !in failures)) privateControls()
     val displayed = state.copy(actionInFlight = state.actionInFlight || state.loading || DormPart.MEMBERS in failures)
     when (state.selectedTab) {
         DormTab.LEDGER -> LedgerTab(displayed, snapshot, onAction)

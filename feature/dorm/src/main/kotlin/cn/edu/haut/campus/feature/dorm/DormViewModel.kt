@@ -158,7 +158,7 @@ class DormViewModel(
         }
     }
 
-    internal fun onRotationChanged(message: String) {
+    internal fun onCollaborationChanged(message: String) {
         if (!mutableState.value.actionInFlight) refresh(notice = message)
     }
 

@@ -19,6 +19,7 @@ import cn.edu.haut.campus.feature.dorm.state.DormUiState
 import cn.edu.haut.campus.feature.dorm.ui.DormGroupControls
 import cn.edu.haut.campus.feature.dorm.ui.DormScreen
 import cn.edu.haut.campus.feature.dorm.ui.DormRotationControls
+import cn.edu.haut.campus.feature.dorm.ui.DormPrivatePanel
 
 /** 宿舍协作骨架 Route：组合作用域内装配 client/VM；身份世代变化时整棵树重建。 */
 @Composable
@@ -88,11 +89,16 @@ fun DormRoute(
                     else -> viewModel.dispatch(action)
                 }
             },
+            privateControls = {
+                if (state.snapshot?.staleness == cn.edu.haut.campus.core.model.Staleness.FRESH) {
+                    DormPrivatePanel(activeSession, runtime, state, viewModel::onCollaborationChanged)
+                }
+            },
             rotationControls = { enabled ->
                 state.snapshot?.let { snapshot ->
                     if (snapshot.staleness == cn.edu.haut.campus.core.model.Staleness.FRESH) {
                         key(runtime, snapshot.selectedGroupId) {
-                            DormRotationControls(snapshot, runtime, enabled, viewModel::onRotationChanged)
+                            DormRotationControls(snapshot, runtime, enabled, viewModel::onCollaborationChanged)
                         }
                     }
                 }
