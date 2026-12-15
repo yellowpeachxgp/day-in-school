@@ -369,6 +369,12 @@ private fun SettlementRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            HistoryNote(
+                settlement.settlementId,
+                "结算备注",
+                settlement.note,
+                legacyTemplate = "由宿舍协作骨架按当前余额生成；确认只记账，不付款",
+            )
             val staleBasis = currentBalanceRevision != null && currentBalanceRevision != settlement.basisBalanceRevision
             if (staleBasis) {
                 Text(
@@ -466,6 +472,12 @@ private fun LedgerEntryRow(entry: DormLedgerEntry, members: List<DormMember>, on
             Text(
                 text = "分摊：" + entry.shares.joinToString("；") { memberLabel(members, it.participantMemberId) + " " + formatFenAsYuan(it.amountFen) },
                 style = MaterialTheme.typography.labelSmall,
+            )
+            HistoryNote(
+                entry.entryId,
+                "记账备注",
+                entry.note,
+                legacyTemplate = if (isCorrection) entry.correctsEntryId?.let { "全额冲正 $it" } else null,
             )
             entry.correctionReason?.let {
                 Text("更正原因：" + it, style = MaterialTheme.typography.labelSmall, color = XPeachTheme.readablePrimary)
