@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -22,6 +23,7 @@ import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.location.CampusMapNavigator
 import cn.edu.haut.campus.core.model.SchoolProfile
 import cn.edu.haut.campus.feature.map.state.MapNavigationDestination
+import cn.edu.haut.campus.feature.map.state.MapTripMode
 import cn.edu.haut.campus.feature.map.state.MapUiAction
 import cn.edu.haut.campus.feature.map.state.MapUiEffect
 import cn.edu.haut.campus.feature.map.state.rememberMapScreenAssembly
@@ -42,7 +44,7 @@ fun CampusMapScreen(
     onNavigateToHospitalPharmacy: () -> Unit = {},
     activeSchool: SchoolProfile = remember { SchoolDirectory.hautProfile() },
     resetTrigger: Int = 0
-) {
+) = key(repository, activeSchool.id, activeSchool.primaryCampus?.id, initialClassroomQuery) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val assembly = rememberMapScreenAssembly(
@@ -118,9 +120,12 @@ fun CampusMapScreen(
         }
     }
 
-    if (assembly.state.dayReplayActive) {
+    val mode = assembly.state.tripMode
+    if (mode != null) {
         cn.edu.haut.campus.feature.map.replay.DayReplayRoute(
             repository = repository,
+            comparisonOnly = mode == MapTripMode.COMPARE,
+            onDisable = { assembly.onAction(MapUiAction.SetDayReplayEnabled(false)) },
             onClose = { assembly.onAction(MapUiAction.CloseDayReplay) }
         )
     } else {

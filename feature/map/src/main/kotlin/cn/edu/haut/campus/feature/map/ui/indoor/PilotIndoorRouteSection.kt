@@ -71,7 +71,10 @@ internal fun PilotIndoorRouteSection(
     onUseEntranceStart: (String) -> Unit,
     onSetSelectedRoomAsStart: () -> Unit,
     modifier: Modifier = Modifier,
-    stateOverride: CampusViewState? = null
+    stateOverride: CampusViewState? = null,
+    options: PilotRouteOptions = PilotRouteOptions(),
+    onOptionsChanged: (PilotRouteOptions) -> Unit = {},
+    needsStart: Boolean = false
 ) {
     val provenanceKind = load.graph?.verificationLevel?.toProvenanceBadgeKind()
         ?: ProvenanceBadgeKind.UNVERIFIED
@@ -169,6 +172,41 @@ internal fun PilotIndoorRouteSection(
                     }
                 }
 
+                var showOptions by remember { mutableStateOf(false) }
+                CampusTextButton(
+                    label = stringResource(R.string.cis_indoor_route_options),
+                    onClick = { showOptions = !showOptions },
+                    modifier = Modifier.testTag("pilot_route_options")
+                )
+                if (showOptions) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+                    ) {
+                        graph.entrances().forEach { entrance ->
+                            val closed = entrance.id in options.closedEntrances
+                            PilotStartPill(
+                                label = stringResource(R.string.cis_indoor_skip_entrance, entrance.title.substringBefore("（")),
+                                selected = closed,
+                                onClick = {
+                                    val ids = options.closedEntrances
+                                    onOptionsChanged(options.copy(closedEntrances = if (closed) ids - entrance.id else ids + entrance.id))
+                                }
+                            )
+                        }
+                        PilotStartPill(
+                            label = stringResource(R.string.cis_indoor_skip_elevators),
+                            selected = options.skipElevators,
+                            onClick = { onOptionsChanged(options.copy(skipElevators = !options.skipElevators)) }
+                        )
+                        PilotStartPill(
+                            label = stringResource(R.string.cis_indoor_skip_stairs),
+                            selected = options.skipStairs,
+                            onClick = { onOptionsChanged(options.copy(skipStairs = !options.skipStairs)) }
+                        )
+                    }
+                }
+
                 if (selectedRoom != null && targetNode == null) {
                     CampusStateView(
                         state = CampusViewState.Partial(
@@ -239,8 +277,12 @@ internal fun PilotIndoorRouteSection(
                 } else if (targetNode != null) {
                     CampusStateView(
                         state = CampusViewState.Error(
-                            title = stringResource(R.string.cis_indoor_pilot_no_route_title),
-                            description = stringResource(R.string.cis_indoor_pilot_no_route_desc),
+                            title = stringResource(
+                                if (needsStart) R.string.cis_indoor_choose_start else R.string.cis_indoor_pilot_no_route_title
+                            ),
+                            description = stringResource(
+                                if (needsStart) R.string.cis_indoor_choose_start_desc else R.string.cis_indoor_pilot_no_route_desc
+                            ),
                             retryable = false
                         ),
                         compact = true

@@ -39,13 +39,12 @@ internal fun CampusMapScreenContent(
             isLoadingFloorPlan = state.isLoadingIndoorFloorPlan,
             selectedFloorIndex = state.selectedIndoorFloorIndex,
             selectedRoom = state.selectedIndoorRoom,
-            outdoorLatitude = state.userLocation?.latitude ?: state.manualOriginBuilding?.latitude,
-            outdoorLongitude = state.userLocation?.longitude ?: state.manualOriginBuilding?.longitude,
-            outdoorStartLabel = if (state.userLocation != null) {
-                "当前位置（室外）"
-            } else {
-                state.manualOriginBuilding?.let { "手动室外起点：" + it.name }
-            },
+            outdoorLatitude = state.manualOriginBuilding?.latitude
+                ?: state.userLocation?.takeIf { state.navigationPlan?.originIsLiveGps == true }?.latitude,
+            outdoorLongitude = state.manualOriginBuilding?.longitude
+                ?: state.userLocation?.takeIf { state.navigationPlan?.originIsLiveGps == true }?.longitude,
+            outdoorStartLabel = state.manualOriginBuilding?.let { "手动室外起点：" + it.name }
+                ?: "当前位置（室外）".takeIf { state.navigationPlan?.originIsLiveGps == true },
             onSelectFloor = { floorIdx ->
                 onAction(MapUiAction.SelectIndoorFloor(floorIdx))
             },
@@ -90,7 +89,7 @@ internal fun CampusMapScreenContent(
         )
     }
 
-    if (!state.isFullScreenMap) {
+    if (!state.isFullScreenMap || !state.canShowCanvas) {
         MapOverviewHubScreen(
             state = state,
             onAction = onAction,

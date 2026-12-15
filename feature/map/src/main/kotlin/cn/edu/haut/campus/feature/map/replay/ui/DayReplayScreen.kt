@@ -158,7 +158,8 @@ internal fun DayReplayScreen(
     state: DayReplayUiState,
     onAction: (DayReplayUiAction) -> Unit,
     onClose: () -> Unit,
-    stateOverride: CampusViewState? = null
+    stateOverride: CampusViewState? = null,
+    onDisable: (() -> Unit)? = null
 ) {
     val resolvedState: CampusViewState = stateOverride ?: if (state.loading) {
         CampusViewState.Loading(
@@ -182,8 +183,9 @@ internal fun DayReplayScreen(
             .testTag("day_replay_root")
     ) {
         XPeachTopBar(
-            title = stringResource(R.string.cis_replay_title),
-            subtitle = stringResource(R.string.cis_replay_subtitle, state.primaryDate.toString()),
+            title = stringResource(if (state.comparisonOnly) R.string.cis_map_compare_commutes else R.string.cis_replay_title),
+            subtitle = if (state.comparisonOnly) state.primaryDate.toString()
+                else stringResource(R.string.cis_replay_subtitle, state.primaryDate.toString()),
             navigationIcon = {
                 MapHudControlButton(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
@@ -227,14 +229,16 @@ internal fun DayReplayScreen(
                 }
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // 1. 地图区：现有 2.5D 底图 + 透明回放覆盖层
-                    DayReplayMapArea(
-                        state = state,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(if (isLargeFont) 0.34f else 0.44f)
-                    )
+                    if (!state.comparisonOnly) {
+                        // 1. 地图区：现有 2.5D 底图 + 透明回放覆盖层
+                        DayReplayMapArea(
+                            state = state,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(if (isLargeFont) 0.34f else 0.44f)
+                        )
 
+                    }
                     // 2. 控制与信息面板（可滚动，含底部导航栏安全区避让）
                     Column(
                         modifier = Modifier
@@ -248,10 +252,20 @@ internal fun DayReplayScreen(
                             .navigationBarsPadding(),
                         verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
                     ) {
-                        DayReplayPlaybackControls(state = state, onAction = onAction)
+                        if (!state.comparisonOnly) {
+                            DayReplayPlaybackControls(state = state, onAction = onAction)
+                        }
                         DayReplayStatsSection(state = state, isLargeFont = isLargeFont)
                         DayReplayDateSection(state = state, onAction = onAction)
-                        DayReplayStopsSection(state = state)
+                        state.primaryPlan?.let { DayReplayStopsSection(it, alternate = false) }
+                        state.alternatePlan?.let { DayReplayStopsSection(it, alternate = true) }
+                        if (onDisable != null && !state.comparisonOnly) {
+                            CampusTextButton(
+                                label = stringResource(R.string.cis_map_disable_replay),
+                                onClick = onDisable,
+                                modifier = Modifier.testTag("day_replay_disable")
+                            )
+                        }
                         Spacer(modifier = Modifier.height(SpacingTokens.Xl))
                     }
                 }
@@ -263,10 +277,10 @@ internal fun DayReplayScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DayReplayMapArea(state: DayReplayUiState, modifier: Modifier = Modifier) {
-    val initialWgs = remember(state.primaryDate) { initialReplayViewportWgs(state.primaryPlan) }
+    val initialWgs = remember(state.primaryPlan) { initialReplayViewportWgs(state.primaryPlan) }
     val initialGcj = remember(initialWgs) { CampusMapNavigator.wgs84ToGcj02(initialWgs.first, initialWgs.second) }
-    var centerLatGcj by remember(state.primaryDate) { mutableStateOf(initialGcj.first) }
-    var centerLonGcj by remember(state.primaryDate) { mutableStateOf(initialGcj.second) }
+    var centerLatGcj by remember(state.primaryDate, initialGcj) { mutableStateOf(initialGcj.first) }
+    var centerLonGcj by remember(state.primaryDate, initialGcj) { mutableStateOf(initialGcj.second) }
     var zoom by remember(state.primaryDate) { mutableFloatStateOf(16.25f) }
 
     val statusText = playbackStatusText(state.playback, state.primaryPlan)
@@ -904,8 +918,7 @@ private fun DayReplayStatsTableRow(
 }
 
 @Composable
-private fun DayReplayStopsSection(state: DayReplayUiState) {
-    val plan = state.primaryPlan ?: return
+private fun DayReplayStopsSection(plan: DayReplayPlan, alternate: Boolean) {
     XPeachCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -917,13 +930,14 @@ private fun DayReplayStopsSection(state: DayReplayUiState) {
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
         ) {
             Text(
-                text = stringResource(R.string.cis_replay_stops_title),
+                text = if (alternate) stringResource(R.string.cis_replay_alternate_stops, plan.date.toString())
+                    else stringResource(R.string.cis_replay_stops_title),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() }
             )
-            if (plan.stops.isEmpty()) {
+            if (plan.stops.isEmpty() && plan.reminders.isEmpty()) {
                 CampusStateView(
                     state = CampusViewState.Empty(
                         title = stringResource(R.string.cis_replay_stops_empty_title),
@@ -937,6 +951,25 @@ private fun DayReplayStopsSection(state: DayReplayUiState) {
                     plan.legs.firstOrNull { it.fromStopIndex == index }?.let { leg ->
                         DayReplayLegRow(leg = leg)
                     }
+                }
+            }
+            if (plan.reminders.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.cis_replay_reminders),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                plan.reminders.forEach { item ->
+                    Text(
+                        text = stringResource(
+                            R.string.cis_replay_reminder_item,
+                            formatReplayMinute(item.startMinute),
+                            localizedTimelineKindLabel(item.kind),
+                            item.title
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
         }

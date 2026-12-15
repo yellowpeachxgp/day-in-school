@@ -259,8 +259,7 @@ internal fun MapFullScreenOutdoorView(
                     activeFootprint = state.activeBuildingFootprint,
                     selectedIndoorRoom = state.selectedIndoorRoom,
                     allBuildings = state.allBuildings,
-                    hasLiveGps = state.userLocation?.isInsideLianhuajieCampus == true ||
-                        state.userLocation?.isInsideSongshanluCampus == true,
+                    hasLiveGps = navigationPlan.originIsLiveGps,
                     deviceHeadingDegrees = state.effectiveHeadingDegrees,
                     manualOriginBuilding = state.manualOriginBuilding,
                     inAppNavigationActive = state.inAppNavigationActive,
@@ -269,6 +268,7 @@ internal fun MapFullScreenOutdoorView(
                     onOpenIndoorSecondaryMap = { onAction(MapUiAction.SetIndoorSecondaryMapVisible(true)) },
                     onSelectOriginBuilding = { origin -> onAction(MapUiAction.SelectOriginBuilding(origin)) },
                     onToggleInAppNavigation = { onAction(MapUiAction.ToggleInAppNavigation) },
+                    officialGisAvailable = isLianhuajieActive,
                     onOpenOfficialWebGis = { onAction(MapUiAction.SetOfficialWebGisDialogVisible(true)) },
                     onOpenExternalMap = { onAction(MapUiAction.OpenExternalMap) },
                     onOpenHospitalPharmacy = { onAction(MapUiAction.NavigateToHospitalPharmacy) }
@@ -486,18 +486,20 @@ private fun MapLayerAndCategoryFilterStrip(
                 onClick = { onAction(MapUiAction.SetOfficialWebGisDialogVisible(true)) }
             )
         }
-        XPeachFilterPill(
-            label = stringResource(R.string.cis_map_campus_lianhuajie_short),
-            selected = state.detectedCampus.campusId == SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID.value,
-            compact = true,
-            onClick = { onAction(MapUiAction.SelectCampus(SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID.value)) }
-        )
-        XPeachFilterPill(
-            label = stringResource(R.string.cis_map_campus_songshanlu_short),
-            selected = state.detectedCampus.campusId == SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID.value,
-            compact = true,
-            onClick = { onAction(MapUiAction.SelectCampus(SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID.value)) }
-        )
+        if (state.mapProviderAvailable) {
+            XPeachFilterPill(
+                label = stringResource(R.string.cis_map_campus_lianhuajie_short),
+                selected = state.detectedCampus.campusId == SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID.value,
+                compact = true,
+                onClick = { onAction(MapUiAction.SelectCampus(SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID.value)) }
+            )
+            XPeachFilterPill(
+                label = stringResource(R.string.cis_map_campus_songshanlu_short),
+                selected = state.detectedCampus.campusId == SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID.value,
+                compact = true,
+                onClick = { onAction(MapUiAction.SelectCampus(SchoolDirectory.HAUT_SONGSHANLU_CAMPUS_ID.value)) }
+            )
+        }
         for (zone in state.customZones) {
             XPeachFilterPill(
                 label = zone.campusName,

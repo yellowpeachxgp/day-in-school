@@ -98,7 +98,8 @@ internal fun FloatingRouteBottomSheet(
     onToggleInAppNavigation: () -> Unit,
     onOpenOfficialWebGis: () -> Unit,
     onOpenExternalMap: () -> Unit,
-    onOpenHospitalPharmacy: () -> Unit = {}
+    onOpenHospitalPharmacy: () -> Unit = {},
+    officialGisAvailable: Boolean = true
 ) {
     val stackActions = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
     val headingHint = remember(deviceHeadingDegrees, plan.bearingDegrees) {
@@ -255,7 +256,7 @@ internal fun FloatingRouteBottomSheet(
             }
 
             // 校医院药品价格公示快捷入口（>= 48dp 触控热区）
-            if (building.id == "b_hospital" || building.name.contains("校医院")) {
+            if (officialGisAvailable && (building.id == "b_hospital" || building.name.contains("校医院"))) {
                 Spacer(modifier = Modifier.height(SpacingTokens.Md))
                 Surface(
                     shape = RoundedCornerShape(RadiusTokens.Control),
@@ -426,12 +427,14 @@ internal fun FloatingRouteBottomSheet(
                         onClick = onToggleInAppNavigation,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    CampusTonalButton(
-                        label = secondaryLabel,
-                        leadingIcon = secondaryIcon,
-                        onClick = secondaryClick,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (hasIndoorMap || officialGisAvailable) {
+                        CampusTonalButton(
+                            label = secondaryLabel,
+                            leadingIcon = secondaryIcon,
+                            onClick = secondaryClick,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     CampusTonalButton(
                         label = externalLabel,
                         leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
@@ -473,26 +476,28 @@ internal fun FloatingRouteBottomSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    FilledTonalButton(
-                        onClick = secondaryClick,
-                        shape = buttonShape,
-                        contentPadding = compactPadding,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = TouchTargetTokens.ActionButtonMinHeight)
-                    ) {
-                        Text(
-                            text = secondaryLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (hasIndoorMap || officialGisAvailable) {
+                        FilledTonalButton(
+                            onClick = secondaryClick,
+                            shape = buttonShape,
+                            contentPadding = compactPadding,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = TouchTargetTokens.ActionButtonMinHeight)
+                        ) {
+                            Text(
+                                text = secondaryLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     FilledTonalButton(
                         onClick = onOpenExternalMap,
