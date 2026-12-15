@@ -132,7 +132,9 @@ class CourseSandboxViewModel internal constructor(
         input = null
         lastGeneratedPlans = emptyList()
         lastEvaluationInput = null
-        mutableState.update { it.copy(status = CourseSandboxStatus.LOADING, errorMessage = null, canSolve = false) }
+        mutableState.update {
+            it.copy(status = CourseSandboxStatus.LOADING, errorMessage = null, catalogAvailable = false, canSolve = false)
+        }
         try {
             val page = contextProvider()
             val loaded = page.input
@@ -242,7 +244,7 @@ class CourseSandboxViewModel internal constructor(
 
     private fun solve(previousId: String? = null) {
         val state = mutableState.value
-        if (state.working || state.localCandidates?.hasChanges == true) return
+        if (state.status == CourseSandboxStatus.LOADING || state.working || state.localCandidates?.hasChanges == true) return
         val base = input ?: run {
             mutableState.update { it.copy(notice = "沙盘数据尚未加载完成") }
             return

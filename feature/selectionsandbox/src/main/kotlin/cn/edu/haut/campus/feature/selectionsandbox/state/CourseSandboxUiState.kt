@@ -107,8 +107,9 @@ data class CourseSandboxUiState(
     val working: Boolean = false,
     val errorMessage: String? = null,
     val notice: String? = null,
-    val catalogAvailable: Boolean = true,
-    val canSolve: Boolean = true,
+    // 初始状态在异步读取开始前就能被观察到。只有正式输入和目录一起发布后才允许求解。
+    val catalogAvailable: Boolean = false,
+    val canSolve: Boolean = false,
     val localCandidates: LocalCandidatesUi? = null,
     val candidateConflictMessages: List<String> = emptyList(),
     val catalog: PlanningCatalogUi? = null
