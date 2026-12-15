@@ -154,4 +154,15 @@
     <string name="cis_inbox_retrying_original">正在本机重新识别…</string>
     <string name="cis_inbox_retry_desc">未识别到文字，请查看原件或重新分享清晰的文件</string>
     <string name="cis_inbox_view_evidence_page">查看 PDF 原件第 %1$d 页</string>
+    <string name="cis_inbox_ai_preview">预览 AI 解析内容</string>
+    <string name="cis_inbox_ai_preparing">正在本机生成预览…</string>
+    <string name="cis_inbox_ai_sending">正在等待 AI 解析…</string>
+    <string name="cis_inbox_ai_title">确认本次发送</string>
+    <string name="cis_inbox_ai_destination">服务商 %1$s · 模型 %2$s</string>
+    <string name="cis_inbox_ai_explanation">以下是本次发送的完整消息，含通知文字、学期与课程信息。不会发送原件。服务商可能收费。返回的建议需另行确认。</string>
+    <string name="cis_inbox_ai_confirm">仅发送这一次</string>
+    <string name="cis_inbox_ai_cancel">取消发送</string>
+    <string name="cis_inbox_ai_source">AI 建议</string>
+    <string name="cis_inbox_ai_hint">由 AI 根据通知生成，可能存在错误，请核对后再确认</string>
+    <string name="cis_inbox_ai_withdraw">撤销 AI 候选</string>
 </resources>

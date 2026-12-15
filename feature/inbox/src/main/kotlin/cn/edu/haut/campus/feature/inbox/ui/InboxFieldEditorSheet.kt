@@ -157,7 +157,7 @@ internal fun InboxReferenceDateCard(
     val rawInput = detail.referenceDateEdit.trim()
     val isDateValid = isValidIsoDateInput(rawInput)
     val showFormatError = rawInput.isNotEmpty() && !isDateValid
-    val canReparse = isDateValid && !detail.retryingOriginal && !detail.reparseInFlight && detail.proposals.none { it.applying }
+    val canReparse = isDateValid && detail.aiProgress == null && !detail.retryingOriginal && !detail.reparseInFlight && detail.proposals.none { it.applying }
     val warnColors = if (isDark) ColorTokens.State.NeedsPermissionDark else ColorTokens.State.NeedsPermissionLight
     val cardBorder = if (needsReferenceDate) warnColors.border else MaterialTheme.colorScheme.outlineVariant
 
@@ -259,6 +259,7 @@ internal fun InboxReferenceDateCard(
             val dateInputField: @Composable (Modifier) -> Unit = { fieldModifier ->
                 OutlinedTextField(
                     value = detail.referenceDateEdit,
+                    enabled = detail.aiProgress == null && !detail.retryingOriginal && !detail.reparseInFlight,
                     onValueChange = { onAction(InboxUiAction.UpdateReferenceDateEdit(it)) },
                     modifier = fieldModifier.testTag("inbox_ref_date_input"),
                     label = { Text(stringResource(R.string.cis_inbox_ref_date_field_label)) },
@@ -379,11 +380,20 @@ internal fun InboxProposalCard(
                     kind = if (hasManualEdits) ProvenanceBadgeKind.USER_REPORTED else ProvenanceBadgeKind.PREDICTED,
                     compact = true,
                     detailHint = stringResource(
-                        if (hasManualEdits) R.string.cis_inbox_proposal_provenance_edited_hint
-                        else R.string.cis_inbox_proposal_provenance_predicted_hint
+                        when {
+                            hasManualEdits -> R.string.cis_inbox_proposal_provenance_edited_hint
+                            proposal.modelGenerated -> R.string.cis_inbox_ai_hint
+                            else -> R.string.cis_inbox_proposal_provenance_predicted_hint
+                        }
                     ),
                     modifier = Modifier.testTag("inbox_proposal_provenance_${proposal.proposalId}")
                 )
+                if (proposal.modelGenerated) {
+                    SemanticPill(
+                        text = stringResource(R.string.cis_inbox_ai_source),
+                        colors = if (isDark) ColorTokens.Provenance.PredictedDark else ColorTokens.Provenance.PredictedLight
+                    )
+                }
                 val statusLabel = when (proposal.statusName) {
                     "APPLIED" -> stringResource(R.string.cis_inbox_proposal_status_applied)
                     "IGNORED" -> stringResource(R.string.cis_inbox_proposal_status_ignored)
@@ -515,7 +525,11 @@ internal fun InboxProposalCard(
                 } else {
                     confirmLabel
                 }
-                val ignoreLabel = stringResource(R.string.cis_inbox_proposal_ignore)
+                val ignoreLabel = stringResource(
+                    if (proposal.modelGenerated) R.string.cis_inbox_ai_withdraw else R.string.cis_inbox_proposal_ignore
+                )
+                val dismissAction = if (proposal.modelGenerated) InboxUiAction.WithdrawAi(proposal.proposalId)
+                    else InboxUiAction.IgnoreProposal(proposal.proposalId)
 
                 if (stackActions) {
                     Column(
@@ -536,7 +550,7 @@ internal fun InboxProposalCard(
                         CampusOutlinedButton(
                             label = ignoreLabel,
                             enabled = !proposal.applying,
-                            onClick = { onAction(InboxUiAction.IgnoreProposal(proposal.proposalId)) },
+                            onClick = { onAction(dismissAction) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("inbox_ignore_proposal_${proposal.proposalId}")
@@ -562,7 +576,7 @@ internal fun InboxProposalCard(
                         CampusOutlinedButton(
                             label = ignoreLabel,
                             enabled = !proposal.applying,
-                            onClick = { onAction(InboxUiAction.IgnoreProposal(proposal.proposalId)) },
+                            onClick = { onAction(dismissAction) },
                             modifier = Modifier.testTag("inbox_ignore_proposal_${proposal.proposalId}")
                         )
                     }

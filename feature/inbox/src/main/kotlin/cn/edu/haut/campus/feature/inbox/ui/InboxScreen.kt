@@ -658,7 +658,7 @@ private fun InboxDetailContent(
                         if (detail.retryingOriginal) R.string.cis_inbox_retrying_original
                         else R.string.cis_inbox_retry_original
                     ),
-                    enabled = !detail.retryingOriginal && !detail.reparseInFlight,
+                    enabled = detail.aiProgress == null && !detail.retryingOriginal && !detail.reparseInFlight,
                     onClick = { onAction(InboxUiAction.RetryOriginal) },
                     modifier = Modifier.fillMaxWidth().testTag("inbox_retry_original")
                 )
@@ -669,6 +669,10 @@ private fun InboxDetailContent(
                     detail = detail,
                     onAction = onAction
                 )
+            }
+
+            if (detail.offerAi && detail.proposals.none { it.statusName == "APPLIED" }) {
+                InboxAiReview(detail, onAction)
             }
 
             XPeachSectionHeader(

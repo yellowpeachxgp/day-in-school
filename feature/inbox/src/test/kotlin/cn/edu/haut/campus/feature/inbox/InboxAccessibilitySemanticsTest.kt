@@ -86,6 +86,34 @@ class InboxAccessibilitySemanticsTest {
     val composeRule = createComposeRule()
 
     @Test
+    fun aiEntryRequiresSeparateConsentAndOffersWithdrawalWithoutApplying() {
+        var state by mutableStateOf(InboxPreviewFixtures.aiEntry)
+        val actions = mutableListOf<InboxUiAction>()
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                InboxScreen(state = state, onAction = { actions += it })
+            }
+        }
+        composeRule.onNodeWithTag("inbox_ai_preview").performScrollTo().performClick()
+        assertEquals(InboxUiAction.PreviewAi, actions.single())
+        state = InboxPreviewFixtures.aiReview
+        val preview = checkNotNull(state.detail?.aiPreview)
+        composeRule.onNodeWithText("示例通知原文").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("inbox_ai_cancel").performClick()
+        assertEquals(InboxUiAction.CancelAi(preview), actions.last())
+        assertTrue(actions.none { it is InboxUiAction.SendAi })
+        state = InboxPreviewFixtures.aiEntry
+        composeRule.waitForIdle()
+        state = InboxPreviewFixtures.aiReview
+        composeRule.onNodeWithTag("inbox_ai_send").performClick()
+        assertEquals(InboxUiAction.SendAi(preview), actions.last())
+        state = InboxPreviewFixtures.aiSuggestions
+        composeRule.onNodeWithText("撤销 AI 候选").performScrollTo().performClick()
+        assertEquals(InboxUiAction.WithdrawAi("ai-sample"), actions.last())
+        assertTrue(actions.none { it is InboxUiAction.ConfirmProposal })
+    }
+
+    @Test
     fun emptyScanCanRetryAndRecoveredEvidenceOpensPhysicalPage() {
         var state by mutableStateOf(InboxPreviewFixtures.failedScan)
         val actions = mutableListOf<InboxUiAction>()
