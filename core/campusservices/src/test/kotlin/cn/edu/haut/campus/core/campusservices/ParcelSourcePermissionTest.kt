@@ -43,14 +43,15 @@ class ParcelSourcePermissionTest {
             pickupCode = "A-1-2345", stationName = "本机驿站", itemTitle = "本机备注", rawNotificationText = null
         )
         val numbered = local.copy(id = "other", trackingNumber = "YT123456", carrierCode = "YT",
-            carrierName = "合成快递", pickupCode = null, stationName = null, itemTitle = null)
+            carrierName = "合成快递", pickupCode = null, stationName = ParcelHubEngine.UNKNOWN_STATION,
+            itemTitle = null, rawNotificationText = ParcelHubEngine.LEGACY_ESTIMATE)
         val body = org.json.JSONObject().apply { putParcelSnapshotChanges(listOf(local, numbered)) }
         for (name in listOf("parcel_upserts", "parcel_status_updates")) {
             val rows = body.getJSONArray(name)
             assertEquals(1, rows.length())
             assertEquals(numbered.trackingNumber, rows.getJSONObject(0).getString("tracking_number"))
         }
-        assertTrue(listOf(local.trackingNumber, "A-1-2345", "本机").none { body.toString().contains(it) })
+        assertTrue(listOf(local.trackingNumber, "A-1-2345", "本机", ParcelHubEngine.UNKNOWN_STATION, ParcelHubEngine.LEGACY_ESTIMATE).none { body.toString().contains(it) })
     }
 
     @Test

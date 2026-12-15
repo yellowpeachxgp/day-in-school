@@ -91,6 +91,7 @@ internal fun ParcelHubScreenContent(
     if (showEntryForm) {
         ParcelEntryForm(
             actions = actions,
+            parcels = parcels,
             onDismiss = { showEntryForm = false },
             onSaved = {
                 showEntryForm = false

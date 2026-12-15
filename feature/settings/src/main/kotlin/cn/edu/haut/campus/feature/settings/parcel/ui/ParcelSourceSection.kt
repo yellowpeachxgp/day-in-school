@@ -53,6 +53,5 @@ internal fun ParcelItemEntity.parcelSourceLabel(): String {
     }.distinct().joinToString("、").ifBlank { "来源待核对" }
 }
 
-internal fun ParcelItemEntity.parcelRecordSummary(): String =
-    estimatedDeliveryText.cleanNullableLiteral()?.takeUnless { it == "运输中，预计 1-2 日送达校园驿站" }
-        ?: "尚未核实物流进度"
+internal fun ParcelItemEntity.parcelRecordSummary(): String? =
+    estimatedDeliveryText.cleanNullableLiteral()?.takeUnless { it == ParcelHubEngine.LEGACY_ESTIMATE }

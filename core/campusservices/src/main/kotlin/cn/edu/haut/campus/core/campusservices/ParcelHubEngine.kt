@@ -44,6 +44,8 @@ data class ExtractedPickupInfo(
 
 object ParcelHubEngine {
 
+    const val UNKNOWN_STATION = "驿站待核对"
+    const val LEGACY_ESTIMATE = "运输中，预计 1-2 日送达校园驿站"
     const val MANUAL = "parcel.manual"
     const val NOTIFICATION = "parcel.notification-parser"
     const val XIAOMI = "parcel.xiaomi.personal-assistant"

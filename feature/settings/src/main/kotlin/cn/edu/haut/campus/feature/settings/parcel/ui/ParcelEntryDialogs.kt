@@ -60,6 +60,7 @@ import org.json.JSONArray
 @Composable
 internal fun ParcelEntryForm(
     actions: ParcelHubUiAction,
+    parcels: List<ParcelItemEntity>,
     onDismiss: () -> Unit,
     onSaved: (String) -> Unit
 ) {
@@ -194,6 +195,12 @@ internal fun ParcelEntryForm(
                             saveFailure = it.message
                             return@Button
                         }
+                    // 未知地点不能套用旧版的默认校区。补录时保留已有运单的驿站。
+                    val stationInputForSave = station ?: if (parcels.any { it.trackingNumber == resolvedTracking }) {
+                        null
+                    } else {
+                        ParcelHubEngine.UNKNOWN_STATION
+                    }
                     val carrier = carrierInput.trim()
                     val title = titleInput.trim()
                     saving = true
@@ -204,7 +211,7 @@ internal fun ParcelEntryForm(
                             carrierName = carrier,
                             providerId = if (notice == null) ParcelHubEngine.MANUAL else ParcelHubEngine.NOTIFICATION,
                             pickupCodeInput = pickup,
-                            stationNameInput = station ?: if (ParcelHubEngine.isLocalNumber(resolvedTracking)) "驿站待核对" else null,
+                            stationNameInput = stationInputForSave,
                             itemTitleInput = title,
                             rawNotificationText = notice
                         ).onSuccess { saved ->
@@ -529,7 +536,7 @@ internal fun ParcelTimelineDialog(
 
                 if (points.isEmpty()) {
                     Text(
-                        text = "已保存的信息：${parcel.parcelRecordSummary()}",
+                        text = "已保存的信息：${parcel.parcelRecordSummary() ?: "尚未核实物流进度"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
