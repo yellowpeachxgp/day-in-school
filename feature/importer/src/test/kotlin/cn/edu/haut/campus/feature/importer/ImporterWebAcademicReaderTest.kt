@@ -41,14 +41,13 @@ class ImporterWebAcademicReaderTest {
                 WebAcademicQuery.CALENDAR -> "[]"
                 WebAcademicQuery.GRADES -> page(index, 500, 501)
                 WebAcademicQuery.TARGET_EXAMS -> page(index, 200, 201)
-                WebAcademicQuery.ALL_EXAMS -> page(index, 200, 201, year = 2025)
+                WebAcademicQuery.ALL_EXAMS -> page(index, 200, 201)
             }
         }
         assertTrue(result.complete)
         assertEquals(501, result.grades.rowsOrNull?.size)
         assertEquals(201, result.targetExams.rowsOrNull?.size)
-        assertEquals(201, result.otherExams.rowsOrNull?.size)
-        assertTrue(result.otherExams.rowsOrNull!!.all { it.termId == "2025-2026-1" })
+        assertEquals(0, result.otherExams.rowsOrNull?.size)
         for (query in WebAcademicQuery.entries.filter { it.size > 0 }) {
             assertEquals(listOf(1, 2), requests.filter { it.first == query }.map { it.second })
             val js = buildWebAcademicExtractJs("2026", "3", query, 2)
@@ -132,6 +131,65 @@ class ImporterWebAcademicReaderTest {
             assertEquals(0, result.timetable.rowsOrNull?.size)
             assertNull(result.practices.rowsOrNull)
         }
+    }
+
+    @Test
+    fun rootAndNestedCompletenessFlagsMustBothAgreeWithFinalPage() = runBlocking {
+        for (nested in listOf(false, true)) {
+            for (field in listOf("hasMore", "hasNextPage", "partial", "truncated", "success", "complete", "isLastPage")) {
+                val expected = field in setOf("success", "complete", "isLastPage")
+                fun contradictory(body: String): String = JSONObject(body)
+                    .put(field, if (nested) expected else !expected)
+                    .put("queryModel", JSONObject().put(field, if (nested) !expected else expected)).toString()
+                val result = readWebAcademicSnapshot(term) { query, _ ->
+                    contradictory(if (query == WebAcademicQuery.TIMETABLE) emptyTable else empty)
+                }
+                assertFalse("$nested / $field", result.hasUpdates)
+                assertNull(result.practices.rowsOrNull)
+                assertNull(result.otherExams.rowsOrNull)
+            }
+        }
+    }
+
+    @Test
+    fun hasMoreIsAllowedOnlyWhileCountConfirmsAnotherPage() = runBlocking {
+        for (more in listOf(false, true)) {
+            val result = readWebAcademicSnapshot(term) { query, index ->
+                if (query != WebAcademicQuery.GRADES) return@readWebAcademicSnapshot null
+                val root = JSONObject(page(index, 2, 3))
+                root.getJSONObject("queryModel").put("hasMore", index == 1 && more)
+                root.toString()
+            }
+            if (more) assertEquals(3, result.grades.rowsOrNull?.size)
+            else assertEquals(WebAcademicRows.Partial, result.grades)
+        }
+    }
+
+    @Test
+    fun targetExamRemovalRequiresMatchingFullQueryAndStillKeepsIndependentHistory() = runBlocking {
+        val target = JSONObject(page(1, 2, 1)).getJSONArray("items").getJSONObject(0)
+        val history = JSONObject(page(1, 2, 1, year = 2025)).getJSONArray("items").getJSONObject(0)
+        val all = JSONObject().put("totalResult", 2).put("items", JSONArray().put(target).put(history)).toString()
+        val changed = JSONObject(page(1, 2, 1))
+        changed.getJSONArray("items").getJSONObject(0).put("cdmc", "另一个考场")
+        for (only in listOf(empty, changed.toString(), page(1, 2, 2), page(1, 2, 1))) {
+            val result = readWebAcademicSnapshot(term) { query, _ ->
+                when (query) {
+                    WebAcademicQuery.TARGET_EXAMS -> only
+                    WebAcademicQuery.ALL_EXAMS -> all
+                    else -> null
+                }
+            }
+            assertEquals("2025-2026-1", result.otherExams.rowsOrNull!!.single().termId)
+            if (only == page(1, 2, 1)) assertEquals(term, result.targetExams.rowsOrNull!!.single().termId)
+            else assertEquals(WebAcademicRows.Partial, result.targetExams)
+        }
+        val confirmed = readWebAcademicSnapshot(term) { _, _ -> empty }
+        assertEquals(0, confirmed.targetExams.rowsOrNull?.size)
+        val interrupted = readWebAcademicSnapshot(term) { query, _ ->
+            if (query == WebAcademicQuery.TARGET_EXAMS) empty else null
+        }
+        assertNull(interrupted.targetExams.rowsOrNull)
     }
 
     @Test

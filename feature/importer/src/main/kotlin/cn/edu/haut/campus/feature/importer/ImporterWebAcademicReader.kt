@@ -5,6 +5,7 @@ import cn.edu.haut.campus.core.academic.HautAcademicEndpoints
 import cn.edu.haut.campus.core.academic.HautZfsoftParser
 import cn.edu.haut.campus.core.database.WebAcademicRows
 import cn.edu.haut.campus.core.database.WebAcademicSnapshot
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -41,12 +42,23 @@ internal suspend fun readWebAcademicSnapshot(
         HautZfsoftParser.parseTermCalendarJson(body)
     }
     val grades = readPages(WebAcademicQuery.GRADES, termId, fetch, HautZfsoftParser::parseGradesJson)
-    val targetExams = readPages(WebAcademicQuery.TARGET_EXAMS, termId, fetch) { json ->
+    val targetPage = readPages(WebAcademicQuery.TARGET_EXAMS, termId, fetch) { json ->
         HautZfsoftParser.parseExamsJson(json).also { rows -> require(rows.all { it.termId == termId }) }
     }
-    val otherExams = readPages(WebAcademicQuery.ALL_EXAMS, termId, fetch) { json ->
-        HautZfsoftParser.parseExamsJson(json).filter { it.termId != termId }
+    val allExams = readPages(WebAcademicQuery.ALL_EXAMS, termId, fetch, HautZfsoftParser::parseExamsJson)
+    // 先交叉核对两份目标学期快照，再从历年结果分离其他学期。两个请求的本机读取时间自然不同。
+    val fromAll = allExams.rowsOrNull?.filter { it.termId == termId }
+    val fromTarget = targetPage.rowsOrNull
+    val targetExams = when {
+        fromTarget == null -> targetPage
+        fromAll == null -> WebAcademicRows.Partial
+        fromTarget.map { it.copy(syncedAt = Instant.EPOCH) }.toSet() !=
+            fromAll.map { it.copy(syncedAt = Instant.EPOCH) }.toSet() -> WebAcademicRows.Partial
+        else -> targetPage
     }
+    val otherExams = allExams.rowsOrNull?.let { rows ->
+        WebAcademicRows.Complete(rows.filter { it.termId != termId })
+    } ?: allExams
     return WebAcademicSnapshot(
         termId, timetable, practices, grades, targetExams, otherExams,
         calendar = calendar,
@@ -61,12 +73,6 @@ private inline fun <T> readOrNull(block: () -> T): T? = try {
     throw cancelled
 } catch (_: Exception) {
     null
-}
-
-private fun JSONObject.checkStatus() {
-    require(!has("success") || optBoolean("success", false))
-    require(!optBoolean("partial") && !optBoolean("truncated"))
-    require(isNull("error") || optString("error").isBlank() || opt("error") == false)
 }
 
 /** 课表通常省略学期字段。若有明确学年或学期，须与查询一致，不用默认学期修正异常响应。 */
@@ -84,9 +90,7 @@ private fun <T> readTimetableRows(
 ): WebAcademicRows<T> {
     val rows = root?.optJSONArray(key) ?: return WebAcademicRows.Failed
     return readOrNull {
-        root.checkStatus()
-        root.checkTerm(termId)
-        require(!root.optBoolean("hasMore"))
+        AcademicPageReader.checkWebCompleteness(root, terminal = true)
         if (key == "kbList") {
             for (meta in listOfNotNull(root, root.optJSONObject("queryModel"))) {
                 for (field in listOf("totalResult", "totalCount", "records")) {
@@ -121,7 +125,6 @@ private suspend fun <T> readPages(
         val body = AcademicPageReader.readCountedPages(query.size) { page, _ ->
             val raw = requireNotNull(fetch(query, page))
             val root = JSONObject(raw)
-            root.checkStatus()
             val rows = root.getJSONArray("items")
             receivedList = true
             for (meta in listOfNotNull(root, root.optJSONObject("queryModel"))) {
