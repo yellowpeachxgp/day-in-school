@@ -39,6 +39,8 @@ function blobSha1(bytes) {
 function loginContextRules() {
   const current = fs.readFileSync(new URL("./scan.mjs", import.meta.url), "utf8");
   const previous = current
+    .replace("hasLoginContext(line, login, file)", "hasLoginContext(line, login)")
+    .replace("hasLoginContext(line, needle.value, context.file)", "hasLoginContext(line, needle.value)")
     .replace(/^  if \(!needle \|\| \(needle\.length < 4 .*$/m, "  if (needle.length < 4) return;")
     .replace(/^    if \(!isBusinessLoginOccurrence\(.*\n/m, "")
     .replace("pos = line.indexOf(login, pos + 1);", "pos = line.indexOf(login, pos + login.length);")

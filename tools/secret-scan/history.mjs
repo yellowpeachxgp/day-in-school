@@ -10,7 +10,8 @@ const ALLOWLIST_PATH = "tools/secret-scan/allowlist.txt";
 // 以下冻结版本均已有物理路径检查。运行时账号统一用当前规则，不能恢复旧版漏报。
 const LEGACY_SERVER_PATH_RULE_BLOBS = new Set([
   "dd4cad72c0175a5757fa1685e3a661135658a13f",
-  "d51ae4870bb08f41cff73b33c9fd4da679684fcc"
+  "d51ae4870bb08f41cff73b33c9fd4da679684fcc",
+  "ec0c6edd4f3f35e28be16a68ebc7d870ef23c79e"
 ]);
 // 两仓早期共享的 INF-01 规则版本，以及引入 server-physical-path 之前（如阶段 N R2 `cc2b0ffb`）的冻结规则版本。
 // 二者扫描规则等价，均不含后续新增的 server-physical-path 规则。
