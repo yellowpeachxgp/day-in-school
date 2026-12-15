@@ -5,6 +5,7 @@ import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.inboxDatabase
 import cn.edu.haut.campus.core.inbox.StudyStatus
+import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import cn.edu.haut.campus.core.vault.VaultRuntimeInstaller
 import java.time.Instant
 import java.util.UUID
@@ -13,6 +14,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,7 +27,7 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [31])
+@Config(sdk = [31], application = InboxWorkTestApplication::class)
 class StudySubscriptionTest {
     private val context get() = RuntimeEnvironment.getApplication()
     private val sessions get() = AccountSessionCoordinator.getInstance(context)
@@ -50,7 +52,7 @@ class StudySubscriptionTest {
             check(!failCancel)
             active.removeAll { it.revision == revision }
         }
-        override fun clear() = active.clear()
+        override suspend fun clear() = active.clear()
         override fun post(revision: UUID) {
             count++
         }
@@ -152,6 +154,31 @@ class StudySubscriptionTest {
         assertTrue(store.deliver(0, current.id))
         assertEquals(0, jobs.count)
         assertEquals(deadline.plusSeconds(7200), store.read(0).records.single().task.deadline)
+    }
+
+    @Test
+    fun 真实队列切档与擦除完成后立即没有待执行提醒() = runBlocking {
+        val original = active()
+        InboxRuntime.bind(context, original)
+        val beforeSwitch = AndroidStudyReminders(context, AccountBackgroundScope.from(original))
+        suspend fun enqueue(queue: AndroidStudyReminders) = withContext(Dispatchers.IO) {
+            queue.enqueue(UUID.randomUUID(), 60, 3_600_000L)
+            assertEquals(1, queue.pending().size)
+        }
+        enqueue(beforeSwitch)
+        val other = switch(sessions.createOfflineProfile(original.school, "队列隔离").id)
+        withContext(Dispatchers.IO) { assertTrue(beforeSwitch.pending().isEmpty()) }
+        val runtime = InboxRuntime.bind(context, other)
+        other.repository.campusServicesRepository.completeOnboarding()
+        val queue = AndroidStudyReminders(context, AccountBackgroundScope.from(other))
+        val service = StudySubscription(runtime, other.repository.inboxDatabase, queue, { time })
+        service.confirm(0, emptyList(), course)
+        val revision = service.read(0).records.single().revision
+        service.setReminder(0, revision, 60)
+        assertEquals(mapOf(revision to 60), service.read(0).scheduled)
+        other.repository.profileDataWiper.wipeAllPersonalData()
+        withContext(Dispatchers.IO) { assertTrue(queue.pending().isEmpty()) }
+        assertEquals(0, other.repository.inboxDatabase.vaultDao().countBlobStore())
     }
 
     @Test

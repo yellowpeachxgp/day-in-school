@@ -66,6 +66,13 @@ class InboxRuntime private constructor(
 
     init {
         repository.profileDataWiper.registerBeforeWipeHook("inbox_study") { studyReminders.clear() }
+        sessions.registerLifecycleHook(
+            key = "inbox_study",
+            beforeSwitch = { old ->
+                if (old != null) AndroidStudyReminders(appContext, AccountBackgroundScope.from(old)).clear()
+            },
+            afterSwitch = {}
+        )
     }
 
     fun isCurrent(generation: Long): Boolean = sessionGuard.isCurrent(generation)
@@ -216,9 +223,7 @@ class InboxRuntime private constructor(
         }
 
         fun deactivateCurrent() {
-            val old = synchronized(this) { instance.also { instance = null } }
-            // 旧回调还会校验身份世代，即使此刻系统队列暂不可用也不能跨档投递。
-            runCatching { old?.studyReminders?.clear() }
+            synchronized(this) { instance = null }
         }
     }
 }

@@ -40,7 +40,7 @@ internal interface StudyReminderPort {
     fun pending(): List<StudyAlarm>
     fun enqueue(revision: UUID, minutes: Int, delayMs: Long)
     fun cancel(revision: UUID)
-    fun clear()
+    suspend fun clear()
     fun post(revision: UUID)
 }
 
