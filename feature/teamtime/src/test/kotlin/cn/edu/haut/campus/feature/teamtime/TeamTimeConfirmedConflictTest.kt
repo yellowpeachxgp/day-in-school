@@ -116,7 +116,7 @@ class TeamTimeConfirmedConflictTest {
         compose.onNodeWithTag("teamtime-poll-detail").assertDoesNotExist()
         click("撤回共享")
         compose.onNodeWithText("未共享或已过期").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("已撤回本群忙闲共享。查询共同空闲时间时，你的状态将显示为“未知”，不计入空闲人数。").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("已撤回本群忙闲共享。你暂不计入可参加人数，请重新查询候选时段。").performScrollTo().assertIsDisplayed()
         click("成员与邀请")
         click("退出群组")
         click("确认")
