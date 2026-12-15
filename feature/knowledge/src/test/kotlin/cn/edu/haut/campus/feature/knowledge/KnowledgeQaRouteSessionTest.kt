@@ -157,7 +157,7 @@ class KnowledgeQaRouteSessionTest {
             }
         }
         composeRule.setContent {
-            CourseOriginalRoute(active, source.id, 0, courseId = course.courseId, termId = course.termId,
+            CourseOriginalRoute(active, source.id, 0, lineIndex = 0, courseId = course.courseId, termId = course.termId,
                 revision = source.revision, searchText = "闭包", searchPartIndex = 0, onBack = {})
         }
         waitForText("下一处")

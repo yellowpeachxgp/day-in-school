@@ -61,7 +61,8 @@ private data class OriginalPage(
     val count: Int,
     val image: ImageBitmap?,
     val lines: List<KnowledgeTextLine>,
-    val passages: List<KnowledgePassage>
+    val passages: List<KnowledgePassage>,
+    val initialMatch: Int
 )
 
 /** 问答、课程空间和全局搜索共用同一读档路径。弹层关闭后调用页仍保留输入和滚动位置。 */
@@ -117,8 +118,12 @@ fun CourseOriginalRoute(
                         if (query != null || quote != null) {
                             require(material.extraction?.confirmationState == ExtractionConfirmationState.USER_CONFIRMED)
                         }
-                        val passages = locateKnowledgePassages(lines, query, part, anchor, quote)
-                        if (openedPage == firstPage && (query != null || anchor != null)) require(passages.isNotEmpty())
+                        // 课程搜索提供的首行决定起点，仍允许核对同一块的其余命中。引文始终只看原行。
+                        val passages = locateKnowledgePassages(lines, query, part, anchor.takeIf { query == null }, quote)
+                        val initialMatch = if (anchor == null) 0 else {
+                            passages.flatMap { it.rows }.indexOfFirst { lines[it].lineIndex == anchor }.also { require(it >= 0) }
+                        }
+                        if (openedPage == firstPage && query != null) require(passages.isNotEmpty())
                         val text = material.mimeType.startsWith("text/")
                         val pdf = !text && material.isPdfOriginal
                         val slides = material.kind == CourseMaterialKind.SLIDES && material.extraction == null
@@ -128,7 +133,7 @@ fun CourseOriginalRoute(
                         val image = if (text || slides) null else {
                             renderCourseMaterialOriginalPage(context, bytes, pdf, openedPage).asImageBitmap()
                         }
-                        OriginalPage(material, count, image, lines, passages)
+                        OriginalPage(material, count, image, lines, passages, initialMatch)
                     }
                 }
                 if (session.isCurrent() && repository.profileDataWiper.wipeState.value == start && loaded != null) {
@@ -177,7 +182,7 @@ fun CourseOriginalRoute(
                             }
                             OriginalPassages(
                                 page.lines, page.passages, openedPage, page.image,
-                                initialMatch = selectedByPage[openedPage] ?: 0,
+                                initialMatch = selectedByPage[openedPage] ?: page.initialMatch,
                                 onMatchChanged = { selectedByPage[openedPage] = it }
                             )
                         }

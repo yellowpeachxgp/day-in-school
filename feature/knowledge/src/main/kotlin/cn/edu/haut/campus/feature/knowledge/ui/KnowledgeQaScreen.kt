@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.feature.knowledge.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -160,7 +161,8 @@ fun KnowledgeQaScreen(
     onBack: () -> Unit,
     profileLabel: String = "当前身份",
     onOpenSource: ((KnowledgeQaEvidenceUi) -> Unit)? = null,
-    onStudy: (() -> Unit)? = null
+    onStudy: (() -> Unit)? = null,
+    questionScroll: ScrollState = rememberScrollState()
 ) {
     val resolvedViewState = state.toCampusViewState(onAction)
     val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
@@ -194,7 +196,7 @@ fun KnowledgeQaScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(questionScroll)
                 .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.SectionGap),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
         ) {
