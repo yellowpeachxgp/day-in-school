@@ -450,6 +450,8 @@ class ParcelHubRepository internal constructor(
 
     suspend fun fetchXiaomiParcelDetail(parcelId: String): Result<List<XiaomiTrackPoint>> = withContext(Dispatchers.IO) {
         runCatching {
+            val wipe = runtimePort.wiper.wipeState.value
+            check(wipe.allowsAccess) { "当前档案清除未完成，已暂停更新物流" }
             val parcel = cloudAndParcelDao.getParcelById(parcelId)
                 ?: throw IllegalArgumentException("未找到该包裹记录")
             val prov = runCatching { org.json.JSONObject(parcel.fieldProvenanceJson) }.getOrNull()
@@ -470,9 +472,11 @@ class ParcelHubRepository internal constructor(
                 phone = prov?.optString("phone")?.takeIf { it.isNotBlank() } ?: cred.phones.firstOrNull(),
                 queryChannel = prov?.optString("query_channel")
             )
-            applyXiaomiDetail(parcel, detail)
+            runtimePort.wiper.withProfileDataAccess(wipe.generation, requireConfiguration = false) {
+                applyXiaomiDetail(parcel, detail)
+            } ?: error("档案已变化，已停止更新物流")
             detail.points
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     internal suspend fun applyXiaomiDetail(requested: ParcelItemEntity, detail: XiaomiExpressDetailDto) {
