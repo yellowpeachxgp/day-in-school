@@ -115,7 +115,7 @@ internal fun StudyDialog(
                 }
                 when (action) {
                     StudyAction.FILE -> {
-                        Text("选择 PDF、照片或纯文本，单份不超过 16 MiB。识别结果核对后才参与检索。")
+                        Text("选择 PDF、照片、纯文本或演示文稿，单份不超过 16 MiB。识别结果核对后才参与检索。PPT 和 PPTX 只归档原件并检索标题。")
                         XPeachFilterPill(label = "作为课件归档", selected = form.slides, onClick = { form = form.copy(slides = !form.slides) })
                     }
                     StudyAction.NOTE, StudyAction.ASSIGNMENT -> {

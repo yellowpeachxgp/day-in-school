@@ -40,6 +40,17 @@ interface KnowledgeRepository : AutoCloseable {
         limit: Int = 20
     ): List<KnowledgeSearchHit>
 
+    /** 限定学期后再截取命中，避免另一学期的同名课把当前学期资料挤出首屏。 */
+    suspend fun searchWithinCourse(
+        scope: SchoolAccountScope,
+        text: String,
+        courseId: String,
+        termId: String?,
+        teachingWeek: Int? = null,
+        limit: Int = 20
+    ): List<KnowledgeSearchHit> = searchMaterials(scope, text, courseId, teachingWeek, limit)
+        .filter { it.course.courseId == courseId && it.course.termId == termId }
+
     /**
      * 读取某份资料已归档抽取文本的行级 payload，供问答证据扩展与原文回溯使用。
      * 返回行保持零基 pageIndex/lineIndex；pageIndex 非空时只返回该页。没有抽取结果或资料不存在时返回空列表。

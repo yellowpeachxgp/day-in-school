@@ -153,7 +153,8 @@ class CourseSpaceViewModel(
         val week = _uiState.value.selectedWeek
         searchJob = coroutineScope.launch {
             try {
-                val hits = repository.searchMaterials(
+                val hits = repository.searchWithinCourse(
+                    termId = termId,
                     scope = scope,
                     text = value,
                     courseId = courseId,

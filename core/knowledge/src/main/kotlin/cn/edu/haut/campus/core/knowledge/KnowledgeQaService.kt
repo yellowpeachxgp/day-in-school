@@ -143,13 +143,12 @@ class KnowledgeQaService(
         if (terms.isEmpty()) return emptyList()
         val candidates = linkedMapOf<EvidenceKey, EvidenceCandidate>()
         terms.take(MAX_TERM_QUERIES).forEachIndexed { termIndex, term ->
-            val hits = repository.searchMaterials(
-                scope = request.scope,
-                text = term,
-                courseId = request.courseId,
-                teachingWeek = request.teachingWeek,
-                limit = SEARCH_LIMIT_PER_TERM
-            )
+            val hits = if (request.exactTerm) {
+                repository.searchWithinCourse(request.scope, term, requireNotNull(request.courseId), request.termId,
+                    request.teachingWeek, SEARCH_LIMIT_PER_TERM)
+            } else {
+                repository.searchMaterials(request.scope, term, request.courseId, request.teachingWeek, SEARCH_LIMIT_PER_TERM)
+            }
             hits.forEach { hit ->
                 val pageIndex = hit.pageIndex ?: return@forEach
                 val key = EvidenceKey(hit.materialId, pageIndex)
@@ -180,8 +179,7 @@ class KnowledgeQaService(
                 ?: return@mapIndexedNotNull null
             if (material.scope != request.scope ||
                 (request.courseId != null && material.course.courseId != request.courseId) ||
-                (request.selectedCourse != null && (request.selectedCourse.courseId != material.course.courseId ||
-                    request.selectedCourse.termId != material.course.termId)) ||
+                (request.exactTerm && request.termId != material.course.termId) ||
                 material.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED
             ) return@mapIndexedNotNull null
             val lines = repository.readExtractionLines(

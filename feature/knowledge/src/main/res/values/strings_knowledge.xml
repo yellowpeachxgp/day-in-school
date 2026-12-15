@@ -16,7 +16,7 @@
     <string name="cis_knowledge_space_permission_desc">只在用户选择资料后读取本机文件；不会联网上传。</string>
     <string name="cis_knowledge_space_permission_action">继续授权</string>
     <string name="cis_knowledge_space_login_title">需要先选择学校身份</string>
-    <string name="cis_knowledge_space_login_desc">课程空间按学校账号与个人档案 隔离。</string>
+    <string name="cis_knowledge_space_login_desc">课程空间按学校账号与个人档案隔离。</string>
     <string name="cis_knowledge_space_login_action">去选择身份</string>
     <string name="cis_knowledge_space_unsupported_title">当前学校暂未接入课程空间</string>
     <string name="cis_knowledge_space_unsupported_desc">仍可使用本地时间流；不会上传校园账号或资料。</string>
@@ -25,13 +25,13 @@
     <string name="cis_knowledge_space_stale_title">课程资料索引待刷新</string>
     <string name="cis_knowledge_space_stale_desc">课程资料索引不是最新；重新整理前请以原文为准。</string>
     <string name="cis_knowledge_space_offline_title">离线浏览本机资料</string>
-    <string name="cis_knowledge_space_offline_desc">离线模式：仅显示本机 Vault 中已归档资料。</string>
+    <string name="cis_knowledge_space_offline_desc">离线时仅显示保存在本机的资料。</string>
     <string name="cis_knowledge_space_search_placeholder">搜索课件、PDF、照片或笔记正文</string>
     <string name="cis_knowledge_space_week_all">全部周</string>
     <string name="cis_knowledge_space_week_format">第 %1$d 周</string>
     <string name="cis_knowledge_space_deadlines_title">作业截止</string>
-    <string name="cis_knowledge_space_deadlines_subtitle">同步至课程时间流的近期任务</string>
-    <string name="cis_knowledge_space_in_timeline">已入时间流</string>
+    <string name="cis_knowledge_space_deadlines_subtitle">本课作业与截止时间</string>
+    <string name="cis_knowledge_space_in_timeline">已加入日程</string>
     <string name="cis_knowledge_space_review_title">复习计划</string>
     <string name="cis_knowledge_space_review_subtitle">个人学习安排 · 本地保存</string>
     <string name="cis_knowledge_space_materials_title">课程归档资料</string>
@@ -63,7 +63,7 @@
     <string name="cis_knowledge_qa_permission_desc">只在用户选择资料后读取本机文件；不会自动上传。</string>
     <string name="cis_knowledge_qa_permission_action">继续授权</string>
     <string name="cis_knowledge_qa_login_title">需要先选择学校身份</string>
-    <string name="cis_knowledge_qa_login_desc">课程资料与 BYOK Key 都按 Profile 隔离。</string>
+    <string name="cis_knowledge_qa_login_desc">课程资料与自带的 AI 密钥按个人档案分别保存。</string>
     <string name="cis_knowledge_qa_login_action">去选择身份</string>
     <string name="cis_knowledge_qa_unsupported_title">当前环境不支持课程问答</string>
     <string name="cis_knowledge_qa_unsupported_desc">缺少本地资料索引或文本抽取能力；不会改用云端代理。</string>
@@ -82,7 +82,7 @@
     <string name="cis_knowledge_qa_byok_enabled_desc">将发送到：%1$s；每次仍需预览与单次同意。</string>
     <string name="cis_knowledge_qa_byok_default_endpoint">已配置端点</string>
     <string name="cis_knowledge_qa_byok_disabled_desc">BYOK 默认关闭。开启后仍需逐次预览，不会自动发送。</string>
-    <string name="cis_knowledge_qa_byok_unconfigured_desc">尚未配置 endpoint / Key，问答入口保持不可用。</string>
+    <string name="cis_knowledge_qa_byok_unconfigured_desc">请在 AI 服务中配置服务地址和密钥后使用问答。</string>
     <string name="cis_knowledge_qa_byok_unavailable_hint">未配置或未开启 BYOK 时问答不可用；本页不会代替你保存或上传 Key。</string>
 
     <string name="cis_knowledge_qa_course_all">全部课程</string>
@@ -134,7 +134,7 @@
 
     <!-- 导入课程资料弹窗 -->
     <string name="cis_knowledge_import_dialog_title">导入课程资料</string>
-    <string name="cis_knowledge_import_dialog_desc">选择一份不超过 16 MiB 的 PDF、照片或 UTF-8 文本。照片最多 %1$s 像素。</string>
+    <string name="cis_knowledge_import_dialog_desc">选择一份不超过 16 MiB 的 PDF、照片、演示文稿或 UTF-8 文本。演示文稿仅保存原件。照片最多 %1$s 像素。</string>
     <string name="cis_knowledge_import_course_label">课程名称</string>
     <string name="cis_knowledge_import_week_label">教学周（1–60）</string>
     <string name="cis_knowledge_import_choose_file">选择文件</string>

@@ -20,11 +20,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.currentAccountDatabase
 import cn.edu.haut.campus.core.database.currentAccountScope
@@ -33,6 +35,7 @@ import cn.edu.haut.campus.core.designsystem.components.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.knowledge.CourseMaterial
+import cn.edu.haut.campus.core.knowledge.CourseMaterialKind
 import cn.edu.haut.campus.core.knowledge.KnowledgeRuntimeFactory
 import cn.edu.haut.campus.core.knowledge.KnowledgeTextLine
 import cn.edu.haut.campus.core.knowledge.isPdfOriginal
@@ -40,6 +43,7 @@ import cn.edu.haut.campus.core.textextract.ExtractionConfirmationState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 private data class OriginalPage(
     val material: CourseMaterial,
@@ -62,7 +66,7 @@ fun CourseOriginalRoute(
     searchText: String? = null,
     onConfirm: ((CourseMaterial) -> Unit)? = null,
     onBack: () -> Unit
-) = key(activeSession, materialId, pageIndex, lineIndex, revision) {
+) = key(AccountSessionState.Ready(activeSession), materialId, pageIndex, lineIndex, revision, courseId, termId) {
     val context = LocalContext.current.applicationContext
     val repository = activeSession.repository
     val reader = remember(repository) {
@@ -82,10 +86,11 @@ fun CourseOriginalRoute(
                     reader.readOriginal(materialId, position, courseId, termId, pinnedRevision, anchor, excerpt) { material, lines, bytes ->
                         val text = material.mimeType.startsWith("text/")
                         val pdf = !text && material.isPdfOriginal
+                        val slides = material.kind == CourseMaterialKind.SLIDES && material.extraction == null
                         val count = if (pdf) inspectLocalCoursePdfPageCount(context, bytes) else 1
                         require(position in 0 until count)
                         if (pdf) require((material.extraction?.pageCount ?: 0) <= count)
-                        val image = if (text) null else {
+                        val image = if (text || slides) null else {
                             renderCourseMaterialOriginalPage(context, bytes, pdf, position).asImageBitmap()
                         }
                         OriginalPage(material, count, image, lines)
@@ -107,6 +112,9 @@ fun CourseOriginalRoute(
                 when {
                     unavailable -> Text("无法定位原文。资料可能已删除、已更新，或原件无法读取。请返回重新检索。")
                     page == null -> Text("正在读取本机原件…")
+                    page.material.kind == CourseMaterialKind.SLIDES && page.material.extraction == null -> {
+                        Text("已归档 ${page.material.fileName}。当前无法预览此格式，可从课程空间导出原件，或另存为 PDF 后重新导入以便检索正文。")
+                    }
                     else -> {
                         val course = page.material.course
                         val target = page.lines.firstOrNull {
@@ -126,6 +134,13 @@ fun CourseOriginalRoute(
                             }
                             val initial = if (target == null) 0 else page.lines.indexOf(target) + if (page.image != null) 1 else 0
                             val scroll = rememberLazyListState(initialFirstVisibleItemIndex = initial)
+                            val jobs = rememberCoroutineScope()
+                            if (page.image != null && target != null) {
+                                Row {
+                                    CampusTextButton(label = "查看页图", onClick = { jobs.launch { scroll.scrollToItem(0) } })
+                                    CampusTextButton(label = "定位文字", onClick = { jobs.launch { scroll.scrollToItem(initial) } })
+                                }
+                            }
                             LazyColumn(
                                 state = scroll,
                                 modifier = Modifier.fillMaxWidth().heightIn(max = TouchTargetTokens.StateCardMaxWidth),
@@ -153,7 +168,7 @@ fun CourseOriginalRoute(
             },
             dismissButton = { CampusTextButton(label = "返回", onClick = onBack) },
             confirmButton = {
-                if (onConfirm != null && page?.material?.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED) {
+                if (onConfirm != null && page != null && page.material.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED) {
                     if (checked == page.count) {
                         CampusTextButton(label = "确认全部识别文字", onClick = { onConfirm(page.material) })
                     } else {

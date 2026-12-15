@@ -231,6 +231,25 @@ class VaultKnowledgeRepository internal constructor(
         courseId: String?,
         teachingWeek: Int?,
         limit: Int
+    ): List<KnowledgeSearchHit> = search(scope, text, courseId, teachingWeek, limit, null, false)
+
+    override suspend fun searchWithinCourse(
+        scope: SchoolAccountScope,
+        text: String,
+        courseId: String,
+        termId: String?,
+        teachingWeek: Int?,
+        limit: Int
+    ): List<KnowledgeSearchHit> = search(scope, text, courseId, teachingWeek, limit, termId, true)
+
+    private suspend fun search(
+        scope: SchoolAccountScope,
+        text: String,
+        courseId: String?,
+        teachingWeek: Int?,
+        limit: Int,
+        termId: String?,
+        exactTerm: Boolean
     ): List<KnowledgeSearchHit> {
         requireScope(scope)
         require(limit in 1..50) { "知识搜索 limit 必须在 1..50" }
@@ -246,6 +265,7 @@ class VaultKnowledgeRepository internal constructor(
                 text = text,
                 types = setOf(EntityType.COURSE_MATERIAL, EntityType.COURSE_MATERIAL_PAGE),
                 facetEquals = facetFilters,
+                termId = termId,
                 limit = (limit * 4).coerceAtMost(100)
             )
         )
@@ -254,6 +274,7 @@ class VaultKnowledgeRepository internal constructor(
             val materialId = hit.document.facets["materialId"] ?: continue
             val material = getMaterial(scope, materialId) ?: continue
             if (courseId != null && material.course.courseId != courseId) continue
+            if (exactTerm && material.course.termId != termId) continue
             if (teachingWeek != null && material.course.teachingWeek != teachingWeek) continue
             val indexedPageIndex = hit.document.facets["pageIndex"]?.toIntOrNull()
                 ?.takeIf { hit.document.type == EntityType.COURSE_MATERIAL_PAGE }

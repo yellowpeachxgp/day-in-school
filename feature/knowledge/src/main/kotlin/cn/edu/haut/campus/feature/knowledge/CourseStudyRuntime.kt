@@ -87,7 +87,7 @@ internal class CourseStudyRuntime(context: Context, active: ActiveSession) : Aut
             .distinct().mapNotNull { (id, termId) ->
                 val course = courses[id] ?: return@mapNotNull null
                 val week = terms[termId]?.let { ChronoUnit.WEEKS.between(it.startDate, today).toInt() + 1 } ?: 1
-                CourseAssociation(id, course.name, course.externalId?.take(128), termId, week.coerceIn(1, 60))
+                CourseAssociation(id, course.name, course.externalId?.trim()?.takeIf(String::isNotBlank)?.take(128), termId, week.coerceIn(1, 60))
             }
         val saved = open().use { store ->
             store.listMaterials(scope).map { it.course } + store.listReviewTasks(scope).map { it.course }
@@ -97,7 +97,7 @@ internal class CourseStudyRuntime(context: Context, active: ActiveSession) : Aut
             val term = course.termId?.let(terms::get)
             val label = listOfNotNull(
                 term?.displayName ?: course.termId ?: "本地课程", courses[course.courseId]?.teacher,
-                course.courseCode?.takeIf { it.isNotBlank() }, "班别 " + course.courseId.takeLast(8)
+                course.courseCode?.takeIf { it.isNotBlank() }, "课程标识 " + course.courseId.takeLast(8)
             ).joinToString(" · ")
             val choices = exams.filter { exam ->
                 course.termId == exam.termId && (exam.courseName.trim() == course.courseName.trim() ||

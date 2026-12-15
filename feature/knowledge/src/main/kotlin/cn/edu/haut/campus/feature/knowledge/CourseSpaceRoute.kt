@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
 import cn.edu.haut.campus.core.designsystem.components.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.components.XPeachCard
@@ -85,7 +86,7 @@ fun CourseSpaceRoute(
     courseId: String? = null,
     termId: String? = null,
     onBack: () -> Unit
-) = key(activeSession, courseId, termId) {
+) = key(AccountSessionState.Ready(activeSession), courseId, termId) {
     val context = LocalContext.current.applicationContext
     val runtime = remember { CourseStudyRuntime(context, activeSession) }
     DisposableEffect(runtime) { onDispose { runtime.close() } }
@@ -113,7 +114,7 @@ fun CourseSpaceRoute(
             failed = true
         }
     }
-    val back = {
+    val back: () -> Unit = {
         if (selected != null && (courseId == null || list.orEmpty().size > 1)) selected = null else onBack()
     }
     BackHandler(onBack = back)

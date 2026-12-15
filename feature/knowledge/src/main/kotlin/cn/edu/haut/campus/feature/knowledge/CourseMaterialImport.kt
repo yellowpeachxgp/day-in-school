@@ -21,6 +21,8 @@ import kotlinx.coroutines.runInterruptible
 
 private val materialKinds = mapOf(
     "application/pdf" to CourseMaterialKind.PDF,
+    "application/vnd.ms-powerpoint" to CourseMaterialKind.SLIDES,
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation" to CourseMaterialKind.SLIDES,
     "image/jpeg" to CourseMaterialKind.PHOTO,
     "image/png" to CourseMaterialKind.PHOTO,
     "image/webp" to CourseMaterialKind.PHOTO,

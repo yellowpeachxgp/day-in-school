@@ -53,7 +53,14 @@ class KnowledgeMaterialReader internal constructor(
             } ?: return null
             val content = checkNotNull(bytes)
             if (sha256Hex(content) != snapshot.first.contentSha256) return null
-            val result = render(snapshot.first, snapshot.second, content)
+            // 文本原件直接由校验过的字节复原物理行，同时核对索引，避免正文与旧摘录不符。
+            val lines = if (snapshot.first.mimeType.startsWith("text/")) {
+                if (pageIndex != 0) return null
+                val original = prepareNoteExtraction(content).payload.lines
+                if (original != snapshot.second) return null
+                original
+            } else snapshot.second
+            val result = render(snapshot.first, lines, content)
             return result.takeIf { materialDocuments.readScopedMaterial(materialId, scope) == snapshot.first }
         } finally {
             bytes?.fill(0)

@@ -332,6 +332,7 @@ private fun KnowledgeQaContent(
             QaPreviewBlock(
                 preview = preview,
                 evidence = state.previewEvidence,
+                onOpenSource = onOpenSource,
                 sending = state.sending,
                 onAction = onAction
             )
@@ -440,7 +441,8 @@ internal fun QaPreviewBlock(
     preview: KnowledgeQaPreviewUi,
     evidence: List<KnowledgeQaEvidenceUi>,
     sending: Boolean,
-    onAction: (KnowledgeQaUiAction) -> Unit
+    onAction: (KnowledgeQaUiAction) -> Unit,
+    onOpenSource: ((KnowledgeQaEvidenceUi) -> Unit)? = null
 ) {
     val stackActions = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
 
@@ -501,7 +503,13 @@ internal fun QaPreviewBlock(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold
                 )
-                evidence.forEach { item -> EvidenceSummaryRow(item = item) }
+                evidence.forEach { item ->
+                    EvidenceSummaryRow(item = item)
+                    if (onOpenSource != null) {
+                        CampusTextButton(label = "核对原文 · " + item.locationLabel, enabled = !sending,
+                            onClick = { onOpenSource(item) })
+                    }
+                }
             }
 
             Text(

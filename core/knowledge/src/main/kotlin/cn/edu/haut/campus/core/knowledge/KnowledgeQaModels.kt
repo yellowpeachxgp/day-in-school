@@ -14,12 +14,14 @@ data class KnowledgeQaRequest(
     val courseId: String? = null,
     val teachingWeek: Int? = null,
     val maxEvidence: Int = 6,
-    val selectedCourse: CourseAssociation? = null
+    val termId: String? = null,
+    val exactTerm: Boolean = termId != null
 ) {
     init {
         require(question.isNotBlank() && question.length <= 2_000) { "问答问题为空或过长" }
         require(question.none { it.isISOControl() && it != '\n' && it != '\t' }) { "问答问题包含控制字符" }
         require(courseId == null || courseId.isNotBlank()) { "courseId 不能为空白" }
+        require(!exactTerm || courseId != null) { "限定学期必须指定课程" }
         require(teachingWeek == null || teachingWeek in 1..60) { "教学周必须在 1..60" }
         require(maxEvidence in 1..MAX_EVIDENCE) { "问答证据数量超出范围" }
     }

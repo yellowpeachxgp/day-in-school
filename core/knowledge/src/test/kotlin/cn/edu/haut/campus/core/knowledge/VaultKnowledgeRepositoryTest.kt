@@ -131,6 +131,8 @@ class VaultKnowledgeRepositoryTest {
         assertTrue(first.id != second.id)
         assertEquals(first, repository.getMaterial(scope, first.id))
         assertEquals(2, repository.listMaterials(scope, course.courseId).size)
+        val exact = repository.searchWithinCourse(scope, "学期隔离", course.courseId, "next-term", limit = 1)
+        assertEquals(second.id, exact.single().materialId)
         val output = ByteArrayOutputStream()
         assertEquals(1, repository.exportTermPackage(scope, course, output).materialCount)
         val destination = course.copy(courseId = "other-class", teachingWeek = 1)

@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.currentAccountDatabase
 import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.core.vault.VaultCourseMaterialReader
@@ -34,7 +35,7 @@ fun GlobalSearchRoute(
     onLeaveForHost: (GlobalSearchInputs) -> Unit = {},
     courseSpace: (@Composable (courseId: String, termId: String?, back: () -> Unit) -> Unit)? = null,
     original: (@Composable (target: GlobalSearchUiEffect.NavigateToKnowledge, query: String, back: () -> Unit) -> Unit)? = null,
-) {
+) = key(AccountSessionState.Ready(activeSession)) {
     val sessionKey = globalSearchSessionKey(activeSession.profileId, activeSession.generation)
     val viewModelStoreOwner = rememberGlobalSearchViewModelStoreOwner(sessionKey)
     val factory = remember(sessionKey) {

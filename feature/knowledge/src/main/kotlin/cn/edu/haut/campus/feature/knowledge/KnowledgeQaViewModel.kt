@@ -453,9 +453,8 @@ internal class KnowledgeQaViewModel(
                         courseId = snapshot.selectedCourseId,
                         teachingWeek = null,
                         maxEvidence = 6,
-                        selectedCourse = snapshot.courses.find {
-                            it.id == snapshot.selectedCourseId && it.termId == snapshot.selectedTermId
-                        }?.let { CourseAssociation(it.id, it.name, termId = it.termId, teachingWeek = 1) }
+                        termId = snapshot.selectedTermId,
+                        exactTerm = snapshot.selectedCourseId != null
                     )
                 )
                 val preview = startInCurrentSession { service.preview(preparation) } ?: return@launch

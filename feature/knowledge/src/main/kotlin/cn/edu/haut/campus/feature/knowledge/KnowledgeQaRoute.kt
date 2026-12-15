@@ -110,7 +110,7 @@ fun KnowledgeQaRoute(
         }
         return@key
     }
-    var source by remember(viewModel, state.answer) { mutableStateOf<KnowledgeQaEvidenceUi?>(null) }
+    var source by remember(viewModel, state.answer, state.preview?.id) { mutableStateOf<KnowledgeQaEvidenceUi?>(null) }
     KnowledgeQaScreen(
         state = state, onAction = viewModel::onAction, onBack = onBack,
         profileLabel = activeSession.label, onOpenSource = { source = it }, onStudy = { studying = true }
