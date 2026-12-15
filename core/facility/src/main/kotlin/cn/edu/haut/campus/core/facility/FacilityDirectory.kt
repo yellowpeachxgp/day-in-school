@@ -91,7 +91,12 @@ class FacilityDirectory(schoolId: SchoolId, rows: List<FacilityCatalogEntry>) {
                     sourceReference = "校园云地点初始目录"
                 )
             )
-            return listOf(seats, building) + all.filterNot { it.placeRef == legacy.placeRef }
+            val south = all.singleOrNull { it.placeRef == FacilityIndoorAccess.LEGACY_SOUTH }
+            val entries = listOfNotNull(seats, building, south?.copy(
+                placeRef = FacilityIndoorAccess.CLOUD_SOUTH, previousPlaceRefs = setOf(south.placeRef),
+                catalogVersion = "bootstrap-v1", bootstrap = true
+            ))
+            return entries + all.filterNot { it == legacy || it == south }
         }
     }
 }

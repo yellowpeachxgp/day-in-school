@@ -91,6 +91,7 @@ data class FacilityRadarItemUi(
     val activeTimer: FacilityTimerUi?,
     val mapX: Float?,
     val mapY: Float?,
+    val mapQuery: String? = null,
 )
 
 @Immutable
@@ -122,6 +123,14 @@ data class FacilityRadarUiState(
     val timerDraft: FacilityTimerDraft? = null,
     val reminderAvailability: FacilityReminderAvailability = FacilityReminderAvailability.READY,
     val writesEnabled: Boolean = false,
+    val verifiedOnly: Boolean = false,
+    val favoritesOnly: Boolean = false,
+    val selectedCampus: String? = null,
+    val campuses: List<Pair<String, String>> = emptyList(),
+    val visibleLimit: Int = 12,
+    val supportsIndoor: Boolean = false,
+    val indoorRoom: String = "",
+    val indoorAdvice: String? = null,
     val subscriptionFresh: Boolean = false,
     val working: Boolean = false,
     val errorMessage: String? = null,

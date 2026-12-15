@@ -185,6 +185,22 @@ class FacilityRadarViewModelTest {
     }
 
     @Test
+    fun verifiedAndFavoriteFiltersUseTheSameDirectoryAsTheMap() = runTest {
+        val fake = FakeFacilityRadarRepository().apply { markStudyUnverifiable = true }
+        val vm = FacilityRadarViewModel({ fake }, clock, false)
+        advanceUntilIdle()
+        vm.dispatch(FacilityRadarUiAction.VerifiedOnlyToggled)
+        val ref = vm.uiState.value.entries.single().placeRef
+        assertTrue(ref.endsWith("washer-a"))
+        vm.dispatch(FacilityRadarUiAction.FavoriteToggled(ref))
+        advanceUntilIdle()
+        vm.dispatch(FacilityRadarUiAction.VerifiedOnlyToggled)
+        vm.dispatch(FacilityRadarUiAction.FavoritesOnlyToggled)
+        vm.dispatch(FacilityRadarUiAction.ViewModeSelected(cn.edu.haut.campus.feature.facilityradar.state.FacilityRadarViewMode.MAP))
+        assertEquals(ref, vm.uiState.value.entries.single().placeRef)
+    }
+
+    @Test
     fun correctionKeepsItsOriginalMetricAndCannotFollowASelectionChange() = runTest {
         val fake = FakeFacilityRadarRepository()
         val vm = FacilityRadarViewModel({ fake }, clock, false)

@@ -1,11 +1,16 @@
 package cn.edu.haut.campus.core.facility
 
+import cn.edu.haut.campus.core.campusgraph.IndoorGraphDatapackDecoder
+import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
+import cn.edu.haut.campus.core.packages.datapack.DisDatapackLoader
 import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
+import java.io.File
 import java.nio.file.Files
+import java.time.ZoneOffset
 import java.time.Instant
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -170,6 +175,32 @@ class FacilityRadarModelsTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    @Test
+    fun closedPilotEntranceReplansToOtherEntranceAndExpiryRestoresTheRoute() {
+        val path = "feature/map/src/main/assets/datapacks/haut.indoor.b-t5.json"
+        val bytes = listOf(File(path), File("../../$path")).first { it.isFile }.readBytes()
+        val graph = IndoorGraphDatapackDecoder.decode(DisDatapackLoader.decode(bytes).pack)
+        val directory = FacilityDirectory(
+            LegacyCampusGraphMigration.HAUT_SCHOOL_ID,
+            FacilityDirectory.hautBaseline(LegacyCampusGraphMigration.migrateHautLegacySnapshot())
+        )
+        val now = Instant.parse("2026-12-15T12:00:00Z")
+        val normal = requireNotNull(FacilityIndoorAccess.plan(graph, directory, "5126", emptyList(), now, ZoneOffset.UTC))
+        val closed = baseStatus.copy(
+            placeRef = directory.canonical(requireNotNull(normal.startNode.placeRef)),
+            placeType = "entrance", metric = FacilityStatusMetric.ACCESS,
+            ttlSeconds = FacilityStatusMetric.ACCESS.ttlSeconds, effectiveState = FacilityEffectiveState.CLOSED,
+            latestReportedAt = now, expiresAt = now.plusSeconds(7200)
+        )
+        val alternative = requireNotNull(FacilityIndoorAccess.plan(graph, directory, "5126", listOf(closed), now, ZoneOffset.UTC))
+        assertFalse(normal.startNode.id in alternative.nodeIds)
+        val reopened = FacilityIndoorAccess.plan(graph, directory, "5126", listOf(closed), now.plusSeconds(7200), ZoneOffset.UTC)
+        assertEquals(normal.startNode.id, reopened?.startNode?.id)
+        val both = listOf(closed, closed.copy(placeRef = directory.canonical(requireNotNull(alternative.startNode.placeRef))))
+        assertEquals(null, FacilityIndoorAccess.plan(graph, directory, "5126", both, now, ZoneOffset.UTC))
+        assertEquals(null, FacilityIndoorAccess.plan(graph, directory, "5126", emptyList(), now.plusSeconds(31536000), ZoneOffset.UTC))
     }
 
     @Test

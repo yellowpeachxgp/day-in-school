@@ -7,6 +7,12 @@ sealed interface FacilityRadarUiAction {
     data object LoginRequested : FacilityRadarUiAction
     data object PermissionRequested : FacilityRadarUiAction
     data class ViewModeSelected(val mode: FacilityRadarViewMode) : FacilityRadarUiAction
+    data class CampusSelected(val id: String?) : FacilityRadarUiAction
+    data object VerifiedOnlyToggled : FacilityRadarUiAction
+    data object FavoritesOnlyToggled : FacilityRadarUiAction
+    data object ShowMore : FacilityRadarUiAction
+    data class IndoorRoomChanged(val room: String) : FacilityRadarUiAction
+    data object PlanIndoor : FacilityRadarUiAction
     data class QueryChanged(val value: String) : FacilityRadarUiAction
     data class TypeFilterSelected(val typeKey: String?) : FacilityRadarUiAction
     data class CapabilityFilterSelected(val capability: String?) : FacilityRadarUiAction

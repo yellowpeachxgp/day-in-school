@@ -49,6 +49,7 @@ interface FacilityRadarRepository {
     val scope: SchoolAccountScope
     val zone: ZoneId
 
+    suspend fun indoorGraph(): cn.edu.haut.campus.core.campusgraph.IndoorRouteGraph? = null
     suspend fun catalogEntries(): List<FacilityCatalogEntry>
     suspend fun queryStatuses(placeRefs: List<String>): CommunityResult<FacilityStatusQueryResult>
     suspend fun listReports(placeRef: String): CommunityResult<List<FacilityPlaceReport>>
@@ -102,12 +103,15 @@ class CommunityFacilityRadarRepository internal constructor(
     override val zone: ZoneId,
     private val timerSync: suspend (((List<FacilityTimer>) -> List<FacilityTimer>)?) -> FacilityTimerSnapshot,
     private val loadCatalog: (suspend () -> List<FacilityCatalogEntry>)? = null,
+    private val loadIndoor: suspend () -> cn.edu.haut.campus.core.campusgraph.IndoorRouteGraph? = { null },
     private val recoveryJournal: FacilityRecoveryJournal? = null,
     private val identityCurrent: suspend () -> Boolean = { true },
     private val idempotencyKeyFactory: (String) -> String = { fingerprint -> "fr-" + Digests.sha256Hex(fingerprint).take(40) },
 ) : FacilityRadarRepository {
     private var directory = FacilityDirectory(scope.schoolId, catalog)
     private val catalog get() = directory.entries
+
+    override suspend fun indoorGraph() = loadIndoor()
 
     override suspend fun catalogEntries(): List<FacilityCatalogEntry> {
         val rows = loadCatalog?.invoke() ?: return catalog

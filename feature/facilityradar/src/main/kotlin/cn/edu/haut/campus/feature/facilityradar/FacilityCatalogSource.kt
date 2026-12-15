@@ -3,6 +3,10 @@ package cn.edu.haut.campus.feature.facilityradar
 import android.content.Context
 import cn.edu.haut.campus.core.campusgraph.DisDatapackCampusGraphDecoder
 import cn.edu.haut.campus.core.campusgraph.FacilityNode
+import cn.edu.haut.campus.core.campusgraph.IndoorGraphDatapackDecoder
+import cn.edu.haut.campus.core.campusgraph.IndoorRouteGraph
+import cn.edu.haut.campus.core.facility.FacilityIndoorAccess
+import cn.edu.haut.campus.core.packages.datapack.DisDatapackLoader
 import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
@@ -50,6 +54,18 @@ internal class FacilityCatalogSource(
         else null
     }
     private val baseline by lazy { graph?.let(FacilityDirectory::hautBaseline).orEmpty() }
+
+    /** 使用地图模块随应用打包的同一份室内图，只有用户请求路线才读取。 */
+    suspend fun indoor(): IndoorRouteGraph? = withContext(Dispatchers.IO) {
+        if (school != LegacyCampusGraphMigration.HAUT_SCHOOL_ID) return@withContext null
+        runCatching {
+            context.assets.open("datapacks/haut.indoor.b-t5.json").use { input ->
+                val pack = DisDatapackLoader.decode(input.readBytes()).pack
+                require(pack.schoolId == school.value)
+                IndoorGraphDatapackDecoder.decode(pack).takeIf { it.buildingRef == FacilityIndoorAccess.PILOT_BUILDING }
+            }
+        }.getOrNull()
+    }
 
     suspend fun load(): List<FacilityCatalogEntry> = withContext(Dispatchers.IO) {
         val local = baseline
