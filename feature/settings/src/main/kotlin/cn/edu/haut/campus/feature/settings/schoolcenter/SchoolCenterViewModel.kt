@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.InstalledSchoolDirectory
 import cn.edu.haut.campus.feature.settings.schoolcenter.state.SchoolCenterUiAction
 import cn.edu.haut.campus.feature.settings.schoolcenter.state.SchoolCenterUiEffect
 import cn.edu.haut.campus.feature.settings.schoolcenter.state.SchoolCenterUiState
@@ -40,8 +41,10 @@ class SchoolCenterViewModel(
             viewModelScope.launch {
                 // 有意收集全局 profiles：学校中心本身就是跨账号目录/创建/切换管理页，
                 // 不按当前 Profile 过滤；这不向普通账号数据页扩散。
-                sessions.profiles.collectLatest { profiles ->
-                    mutableUiState.update { it.copy(profiles = profiles) }
+                InstalledSchoolDirectory.state.collectLatest {
+                    sessions.profiles.collectLatest { profiles ->
+                        mutableUiState.update { it.copy(profiles = profiles) }
+                    }
                 }
             }
         }

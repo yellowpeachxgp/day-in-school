@@ -71,6 +71,7 @@ internal fun SchoolCenterScreenContent(
     activeSession: ActiveSession? = null,
     onSwitchProfile: ((String) -> Unit)? = null,
     onAction: (SchoolCenterUiAction) -> Unit = {},
+    packageControls: (@Composable () -> Unit)? = null,
     extensionSlotContent: @Composable () -> Unit = {}
 ) {
     val query = state.query
@@ -195,7 +196,7 @@ internal fun SchoolCenterScreenContent(
                             add(
                                 CampusMapProviderRegistry.Default.capabilityStatus(
                                     selectedSchool.id,
-                                    selectedSchool.primaryCampus?.id ?: SchoolDirectory.HAUT_LIANHUAJIE_CAMPUS_ID
+                                    selectedSchool.primaryCampus?.id
                                 )
                             )
                             listOf(
@@ -337,6 +338,9 @@ internal fun SchoolCenterScreenContent(
                             }
                         }
 
+                        if (packageControls != null) {
+                            item(key = "signed-school-packages") { packageControls() }
+                        }
                         item(key = "directory-intro") {
                             XPeachWell(modifier = Modifier.fillMaxWidth()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
