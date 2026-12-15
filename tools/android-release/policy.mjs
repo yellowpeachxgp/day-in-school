@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 export const repository = 'yellowpeachxgp/day-in-school';
-export const cloudRepository = 'yellowpeachxgp/cloud-in-school';
+export const cloudRepository = repository.split('/')[0] + '/cloud-in-school';
 export const candidatePath = '.github/workflows/android-release-candidate.yml';
 export const packageId = 'cn.edu.haut.campus';
 export const sha256 = data => createHash('sha256').update(data).digest('hex');

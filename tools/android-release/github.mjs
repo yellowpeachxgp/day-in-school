@@ -52,7 +52,7 @@ async function checkMain(request, repo, workflow, sha) {
   requireThat(latest?.repository?.full_name === repo && latest.head_repository?.full_name === repo &&
     latest.path === '.github/workflows/' + workflow && latest.event === 'push' && latest.head_branch === 'main' &&
     latest.head_sha === sha && latest.status === 'completed' && latest.conclusion === 'success',
-  repo + ' 冻结提交缺少成功的主线持续集成记录');
+    repo + ' 冻结提交缺少成功的主线持续集成记录');
 }
 
 export async function checkGate(meta, {

@@ -6,7 +6,7 @@ async function archiveReader(meta, request) {
   const branch = meta.archiveBranch;
   requireThat(typeof branch === 'string' && branch.length <= 200 && !branch.includes('..') &&
     branch.split('/').every(part => /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(part)),
-  '请提供本仓验收归档分支');
+    '请提供本仓验收归档分支');
   const ref = await request('/git/ref/heads/' + branch);
   const commit = ref.object?.sha;
   requireThat(ref.ref === 'refs/heads/' + branch && ref.object?.type === 'commit' &&
@@ -35,7 +35,8 @@ function requirePair(record, meta) {
 
 function identity(id) {
   // 仅使用稳定的脱敏编号，禁止借大小写或首尾空白重复计人。
-  requireThat(typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id),
+  requireThat(typeof id === 'string' && id.length <= 128 &&
+    id.split('/').every(part => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(part)),
     '缺少可追溯的人员或记录编号');
   return id.toLowerCase();
 }
@@ -100,13 +101,13 @@ export async function verifyAcceptance(meta, ticket, request) {
     second.allHighRiskRetested === true && Number.isSafeInteger(final.applicable) && final.applicable > 0 &&
     final.passed === final.applicable && Number.isSafeInteger(second.retested) &&
     second.retested >= Math.ceil(final.applicable / 5) && second.retested <= final.applicable,
-  '缺少完整同包验收或 F2 独立复核');
+    '缺少完整同包验收或 F2 独立复核');
 
   // 生产侧由既有发布负责人核验。健康接口的应用版本不能代替实际部署提交。
   requireRecord(deployment, meta, seen);
   requireThat(deployment.service === 'cloud-in-school' && deployment.target === 'production' &&
     deployment.releaseCommit === meta.cloud && deployment.health === true && deployment.ready === true &&
     deployment.publicReadback === true && deployment.rollbackVerified === true,
-  '国内 Cloud 部署回读与冻结提交不一致或未完成核验');
+    '国内 Cloud 部署回读与冻结提交不一致或未完成核验');
   return { commit: archive.commit, reviewSha256: report.reviewSha256 };
 }

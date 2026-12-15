@@ -90,6 +90,8 @@ test('恢复标签触发、签名包上传、移除旧门禁或引入环境依�
     assert.throws(() => check(flow.replace('on:\n', 'on:\n  push:\n    tags: ["v*"]\n')));
     assert.throws(() => check(flow.replace('    permissions:', '    environment: blocked\n    permissions:')));
   }
+  assert.throws(() => checkSigning(candidate.replace('review_sha256:', 'other_hash:')));
+  assert.throws(() => checkPublishing(publish.replace('archive_branch:', 'other_branch:')));
   assert.throws(() => checkSigning(candidate.replace('lintDebug lintRelease', 'lintDebug')));
   assert.throws(() => checkSigning(candidate.replace('app-release-unsigned.apk', 'app-release.apk')));
   assert.throws(() => checkSigning(candidate.replace('candidate.mjs stage', 'release.mjs publish')));

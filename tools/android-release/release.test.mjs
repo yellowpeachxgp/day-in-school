@@ -106,7 +106,7 @@ test('签名前必须明确确认两人已交叉审阅，不把缺省值或字�
   requireCrossReview({ cross_reviewed: true });
 });
 
-function fixture() {
+function fixture(assemble) {
   const bot = { login: 'github-actions[bot]' };
   const repo = { full_name: repository };
   const run = {
@@ -114,15 +114,19 @@ function fixture() {
     head_sha: android, head_branch: 'main', repository: repo, head_repository: repo,
     status: 'completed', conclusion: 'success', created_at: new Date().toISOString(),
   };
+  const archive = archiveFixture(meta, { run: 51, draft: 23, apk: accepted.apk_sha256, sums: accepted.sums_sha256 });
+  const candidateFiles = assemble ? assemble(archive.reviewHash()) : files;
+  const sums = sha256(candidateFiles.get('SHA256SUMS.txt'));
+  archive.report.final.sumsSha256 = sums;
+  archive.report.second.sumsSha256 = sums;
   const draft = {
     id: 23, draft: true, prerelease: false, tag_name: meta.tag, target_commitish: android,
     name: meta.title, body: notes, author: bot,
-    assets: [...files].map(([filename, bytes], i) => ({
+    assets: [...candidateFiles].map(([filename, bytes], i) => ({
       id: i + 1, uploader: bot, name: filename, digest: 'sha256:' + sha256(bytes), size: bytes.length, state: 'uploaded',
     })),
   };
   const ref = { ref: 'refs/tags/' + meta.tag, object: { type: 'commit', sha: android } };
-  const archive = archiveFixture(meta, { run: 51, draft: 23, apk: accepted.apk_sha256, sums: accepted.sums_sha256 });
   const writes = [];
   const reads = [];
   const handlers = {
@@ -143,16 +147,16 @@ function fixture() {
     },
     async downloadAsset(asset, anonymous = false) {
       reads.push([asset.name, anonymous]);
-      return files.get(asset.name);
+      return candidateFiles.get(asset.name);
     },
     async verifyApk(bytes, reviewSha256) {
       assert.equal(reviewSha256, archive.reviewHash());
       assert.deepEqual(bytes, files.get(name));
-      return files;
+      return assemble ? assemble(reviewSha256) : files;
     },
   };
   const evidence_sha256 = archive.reportHash();
-  const execute = (overrides = {}) => promote(meta, acceptance({ ...accepted, evidence_sha256, ...overrides }), handlers);
+  const execute = (overrides = {}) => promote(meta, acceptance({ ...accepted, sums_sha256: sums, evidence_sha256, ...overrides }), handlers);
   return { run, draft, ref, handlers, writes, reads, execute, archive };
 }
 
@@ -254,4 +258,33 @@ test('制品核对期间或建标后签收记录改变即停止，不公开也�
     assert.equal(f.draft.draft, true);
     assert.equal(f.writes.length, afterTag ? 1 : 0);
   }
+});
+
+test('归档改成另一份合格双审后，即使重算签收摘要也不能沿用旧包清单', async () => {
+  const previous = { tag: 'v1.2.2', cert: sha256('合成上版证书') };
+  const assemble = reviewSha256 => evidenceFiles({ ...meta, reviewSha256 }, files.get(name), 51,
+    previous, 'Signer #1 certificate SHA-256 digest: ' + previous.cert + '\n', 'android.permission.INTERNET');
+  const valid = fixture(assemble);
+  await valid.execute();
+  assert.equal(valid.writes.length, 2);
+
+  const f = fixture(assemble);
+  f.archive.reviews.reviews[0].notes = '换成另一次复核结论';
+  const { report } = f.archive;
+  report.reviewSha256 = report.final.reviewSha256 = report.second.reviewSha256 = f.archive.reviewHash();
+  await assert.rejects(f.execute({ evidence_sha256: f.archive.reportHash() }), /摘要不匹配/);
+  assert.deepEqual(f.writes, []);
+});
+
+test('建标后最后一次复核发现主线或 Cloud 变化则草稿保持私有', async () => {
+  const f = fixture();
+  const phases = [];
+  f.handlers.checkGate = async (_, { tagged }) => {
+    phases.push(tagged);
+    if (tagged) throw new Error('冻结主线已改变');
+  };
+  await assert.rejects(f.execute(), /冻结主线已改变/);
+  assert.deepEqual(phases, [false, false, true]);
+  assert.deepEqual(f.writes.map(([method]) => method), ['POST']);
+  assert.equal(f.draft.draft, true);
 });
