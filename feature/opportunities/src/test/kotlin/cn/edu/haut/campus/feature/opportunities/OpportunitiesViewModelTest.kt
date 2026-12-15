@@ -25,6 +25,11 @@ import cn.edu.haut.campus.core.packages.datapack.OpportunityCategory
 import cn.edu.haut.campus.core.packages.datapack.OpportunityRequirement
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesStatus
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiAction
+import cn.edu.haut.campus.feature.opportunities.state.LinkOperation
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkEffect
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -165,6 +170,31 @@ class OpportunitiesViewModelTest {
             assertTrue(uiItem.materials.single().effectivelyCompleted)
             assertNotNull(uiItem.materials.single().expiresAt)
             assertEquals(OpportunityApplicationStatus.SUBMITTED, uiItem.applicationStatus)
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
+    @Test
+    fun applicationAndSourceRequireCatalogMembershipAndNeverSubmit() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val vm = createViewModel(store, emptyList())
+        try {
+            waitFor { vm.uiState.value.status == OpportunitiesStatus.READY }
+            for (url in listOf(requireNotNull(item.applicationUrl), source.url)) {
+                val opening = async(start = CoroutineStart.UNDISPATCHED) { vm.effects.first() }
+                vm.onAction(OpportunitiesUiAction.Link(item.id, "https://example.com/other", LinkOperation.OPEN))
+                vm.onAction(OpportunitiesUiAction.Link(item.id, url, LinkOperation.OPEN))
+                assertEquals(OpportunityLinkEffect.Open(item.id, url), withTimeout(3000) { opening.await() })
+                vm.onAction(OpportunitiesUiAction.LinkOpenFailed(item.id, url))
+                val draft = requireNotNull(vm.uiState.value.linkFeedback)
+                assertTrue(draft.openFailed && draft.draft.contains(url))
+                val copying = async(start = CoroutineStart.UNDISPATCHED) { vm.effects.first() }
+                vm.onAction(OpportunitiesUiAction.Link(item.id, url, LinkOperation.COPY))
+                assertEquals(url, (withTimeout(3000) { copying.await() } as OpportunityLinkEffect.Copy).text)
+                vm.onAction(OpportunitiesUiAction.CloseLinkFeedback)
+            }
+            assertEquals(null, store.loadOpportunityProgress(scope, pack.packId, item.id))
         } finally {
             vm.closeForSessionEnd()
         }

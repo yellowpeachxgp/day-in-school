@@ -210,6 +210,12 @@ object OpportunitiesPreviewFixtures {
         selectedItemId = "demo-scholarship"
     )
 
+    fun linkFailure() = manualOverride().copy(
+        linkFeedback = cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkFeedback(
+            "demo-scholarship", "https://example.com/apply", "示例申请入口待复核", openFailed = true
+        )
+    )
+
     fun overrideDialog() = manualOverride().copy(
         overrideDraft = ManualOverrideDraft(
             itemId = "demo-scholarship",

@@ -742,6 +742,11 @@ private fun ProcedureSourcesSection(
                         overflow = TextOverflow.Ellipsis
                     )
                     ProceduresAdaptiveActions { actionMod ->
+                        CampusTextButton(
+                            label = stringResource(R.string.cis_procedures_copy_url),
+                            onClick = { onAction(ProceduresUiAction.CopySource(item.id, source.url)) },
+                            modifier = actionMod.testTag("procedure_copy_source_$index")
+                        )
                         CampusOutlinedButton(
                             label = stringResource(R.string.cis_procedures_action_open_official_source),
                             leadingIcon = Icons.AutoMirrored.Rounded.OpenInNew,

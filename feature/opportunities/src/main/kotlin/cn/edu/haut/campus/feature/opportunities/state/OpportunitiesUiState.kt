@@ -60,7 +60,9 @@ data class OpportunityItemUi(
     val manualOverrideReason: String?,
     val missingRequirementIds: List<String>,
     val requirements: List<OpportunityRequirementUi>,
-    val materials: List<OpportunityMaterialUi>
+    val materials: List<OpportunityMaterialUi>,
+    val verifiedAt: String? = null,
+    val reviewBy: String? = null
 ) {
     val requiredMaterialCount: Int get() = materials.count { it.required }
     val completedRequiredMaterialCount: Int get() = materials.count { it.required && it.effectivelyCompleted }
@@ -83,5 +85,14 @@ data class OpportunitiesUiState(
     val selectedItemId: String? = null,
     val notice: String? = null,
     val overrideDraft: ManualOverrideDraft? = null,
-    val busyItemId: String? = null
+    val busyItemId: String? = null,
+    val linkFeedback: OpportunityLinkFeedback? = null
+)
+
+data class OpportunityLinkFeedback(
+    val itemId: String,
+    val url: String,
+    val draft: String,
+    val openFailed: Boolean,
+    val message: String? = null
 )

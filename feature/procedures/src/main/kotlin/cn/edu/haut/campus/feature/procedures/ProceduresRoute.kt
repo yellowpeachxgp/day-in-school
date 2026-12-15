@@ -1,11 +1,7 @@
 package cn.edu.haut.campus.feature.procedures
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.content.ActivityNotFoundException
-import android.net.Uri
+import cn.edu.haut.campus.core.guide.android.GuideWebActions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,8 +96,8 @@ fun ProceduresRoute(
                     }
                 }
                 is ProceduresUiEffect.CopyText -> {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    clipboard?.setPrimaryClip(ClipData.newPlainText(effect.label, effect.text))
+                    val copied = GuideWebActions.copy(context, effect.label, effect.text)
+                    viewModel.onAction(ProceduresUiAction.CopyResult(copied))
                 }
             }
         }
@@ -116,14 +112,5 @@ fun ProceduresRoute(
 
 /** 只响应用户点击，交给系统处理网页地址。 */
 internal fun openProcedureUrl(context: Context, url: String): Boolean {
-    val uri = Uri.parse(url)
-    if (uri.scheme !in setOf("https", "http") || uri.host.isNullOrBlank()) return false
-    return try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        true
-    } catch (error: ActivityNotFoundException) {
-        false
-    } catch (error: SecurityException) {
-        false
-    }
+    return GuideWebActions.open(context, url)
 }

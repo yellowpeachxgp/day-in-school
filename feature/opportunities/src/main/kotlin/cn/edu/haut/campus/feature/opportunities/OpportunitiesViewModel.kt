@@ -24,6 +24,11 @@ import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiState
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityItemUi
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityMaterialUi
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityRequirementUi
+import cn.edu.haut.campus.feature.opportunities.state.LinkOperation
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkEffect
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkFeedback
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -58,6 +63,8 @@ class OpportunitiesViewModel internal constructor(
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val linkEffects = MutableSharedFlow<OpportunityLinkEffect>(extraBufferCapacity = 8)
+    val effects = linkEffects.asSharedFlow()
     private val _uiState = MutableStateFlow(OpportunitiesUiState())
     val uiState = _uiState.asStateFlow()
 
@@ -173,7 +180,49 @@ class OpportunitiesViewModel internal constructor(
                 tracker.setApplicationStatus(accountScope, guidePackage, action.itemId, action.status)
                 showNotice("申请进度已更新")
             }
+            is OpportunitiesUiAction.Link -> handleLink(action.itemId, action.url, action.operation)
+            is OpportunitiesUiAction.LinkOpenFailed -> {
+                if (action.url == CONTRIBUTING_URL) {
+                    _uiState.update { it.copy(linkFeedback = it.linkFeedback?.copy(message = "未能打开贡献指南，请稍后重试")) }
+                } else {
+                    handleLink(action.itemId, action.url, LinkOperation.REPORT, openFailed = true)
+                }
+            }
+            OpportunitiesUiAction.CloseLinkFeedback -> _uiState.update { it.copy(linkFeedback = null) }
+            OpportunitiesUiAction.CopyLinkFeedback -> _uiState.value.linkFeedback?.let {
+                linkEffects.tryEmit(OpportunityLinkEffect.Copy("机会链接纠错草稿", it.draft))
+            }
+            OpportunitiesUiAction.OpenContributionGuide -> _uiState.value.linkFeedback?.let {
+                linkEffects.tryEmit(OpportunityLinkEffect.Open(it.itemId, CONTRIBUTING_URL))
+            }
+            is OpportunitiesUiAction.CopyResult -> {
+                val message = if (action.copied) "已复制到剪贴板" else "复制失败，请重试"
+                _uiState.update { it.copy(notice = message, linkFeedback = it.linkFeedback?.copy(message = message)) }
+            }
             OpportunitiesUiAction.DismissNotice -> _uiState.update { it.copy(notice = null) }
+        }
+    }
+
+    private fun handleLink(itemId: String, url: String, operation: LinkOperation, openFailed: Boolean = false) {
+        val item = guidePackage.opportunityOrNull(itemId) ?: return
+        val metadata = guidePackage.metadataFor(itemId)
+        val label = when {
+            item.applicationUrl == url -> "申请入口"
+            metadata.sources.any { it.url == url } -> "资料来源"
+            else -> return
+        }
+        when (operation) {
+            LinkOperation.OPEN -> linkEffects.tryEmit(OpportunityLinkEffect.Open(itemId, url))
+            LinkOperation.COPY -> linkEffects.tryEmit(OpportunityLinkEffect.Copy(label, url))
+            LinkOperation.REPORT -> {
+                val draft = buildString {
+                    appendLine("请核对《${item.title}》的$label")
+                    appendLine(url)
+                    appendLine("资料版本 ${guidePackage.version} · 核验记录 ${metadata.verifiedAt}")
+                    append("条目 $itemId")
+                }
+                _uiState.update { it.copy(linkFeedback = OpportunityLinkFeedback(itemId, url, draft, openFailed)) }
+            }
         }
     }
 
@@ -260,6 +309,8 @@ class OpportunitiesViewModel internal constructor(
             applicationUrl = item.applicationUrl,
             verificationLevel = metadata.verificationLevel,
             freshness = metadata.freshness,
+            verifiedAt = metadata.verifiedAt.toString(),
+            reviewBy = metadata.reviewBy.toString(),
             sources = metadata.sources,
             packVersion = guidePackage.version,
             artifactSha256Short = guidePackage.artifactSha256.take(12),
@@ -368,6 +419,8 @@ class OpportunitiesViewModel internal constructor(
     }
 
     companion object {
+        private const val CONTRIBUTING_URL = "https://github.com/yellowpeachxgp/day-in-school/blob/main/CONTRIBUTING.md"
+
         fun factory(
             accountScope: SchoolAccountScope,
             guidePackage: GuidePackage,

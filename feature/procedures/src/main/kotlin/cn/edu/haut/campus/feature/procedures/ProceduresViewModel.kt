@@ -175,6 +175,11 @@ class ProceduresViewModel internal constructor(
                 val sources = guidePackage.itemMetadata[action.itemId]?.sources.orEmpty()
                 if (sources.any { it.url == action.url }) emit(ProceduresUiEffect.OpenUrl(action.url, action.itemId))
             }
+            is ProceduresUiAction.CopySource -> {
+                val sources = guidePackage.itemMetadata[action.itemId]?.sources.orEmpty()
+                if (sources.any { it.url == action.url }) emit(ProceduresUiEffect.CopyText("办事指南来源", action.url))
+            }
+            is ProceduresUiAction.CopyResult -> showNotice(if (action.copied) "已复制到剪贴板" else "复制失败，请重试")
             is ProceduresUiAction.LinkOpenFailed -> _uiState.update {
                 it.copy(linkOpenFailure = ProcedureLinkOpenFailure(action.url, action.sourceItemId))
             }
@@ -322,7 +327,6 @@ class ProceduresViewModel internal constructor(
             return
         }
         emit(ProceduresUiEffect.CopyText("办事流程数据纠错草稿", generated))
-        showNotice("反馈草稿已复制；请通过贡献流程手动提交")
     }
 
     private fun launchItemOperation(itemId: String, block: suspend () -> Unit) {

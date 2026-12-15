@@ -177,6 +177,7 @@ fun OpportunitiesScreen(
         }
     }
 
+    state.linkFeedback?.let { LinkFeedbackDialog(it, onAction) }
     state.overrideDraft?.let { draft ->
         ManualOverrideDialog(draft = draft, onAction = onAction)
     }

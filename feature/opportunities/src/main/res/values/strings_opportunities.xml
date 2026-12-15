@@ -78,7 +78,7 @@
     <!-- 申请进度与来源 -->
     <string name="cis_opportunities_section_application_status">申请进度</string>
     <string name="cis_opportunities_section_sources">来源与版本</string>
-    <string name="cis_opportunities_sources_meta_format">可信级别 %1$s · 新鲜度 %2$s · 包版本 %3$s · 摘要 %4$s</string>
+    <string name="cis_opportunities_sources_meta_format">%1$s · %2$s · 资料版本 %3$s · 摘要 %4$s</string>
     <string name="cis_opportunities_source_retrieved_format">%1$s（%2$s 获取）</string>
     <string name="cis_opportunities_application_url_format">公开申请入口：%1$s</string>
     <string name="cis_opportunities_sources_d1_hint">具体名额、评选细则与最终申报入口请以主办方最新公开通知为准。</string>
@@ -122,4 +122,15 @@
 
     <string name="cis_opportunities_freshness_current">复核期内</string>
     <string name="cis_opportunities_freshness_review_due">待重新核验</string>
+    <string name="cis_opportunities_web_dates">最近核验记录 %1$s · 请于 %2$s 前复核</string>
+    <string name="cis_opportunities_open_apply">打开申请入口</string>
+    <string name="cis_opportunities_open_source">打开公开来源</string>
+    <string name="cis_opportunities_copy_url">复制网址</string>
+    <string name="cis_opportunities_link_report">反馈链接失效</string>
+    <string name="cis_opportunities_no_apply">暂未收录申请网址，请查看主办方通知。</string>
+    <string name="cis_opportunities_local_record">进度由你记录。打开网页或标记已提交均不代表主办方已受理。</string>
+    <string name="cis_opportunities_link_failure">设备未能打开网页</string>
+    <string name="cis_opportunities_report_hint">请核对下面的草稿，再复制给资料维护者。没有自动发送。</string>
+    <string name="cis_opportunities_copy_report">复制反馈草稿</string>
+    <string name="cis_opportunities_contribute">查看贡献指南</string>
 </resources>

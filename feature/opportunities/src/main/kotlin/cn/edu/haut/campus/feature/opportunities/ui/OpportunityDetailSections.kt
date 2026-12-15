@@ -54,6 +54,8 @@ import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiAction
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityItemUi
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityMaterialUi
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityRequirementUi
+import cn.edu.haut.campus.feature.opportunities.state.LinkOperation
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkFeedback
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -112,7 +114,7 @@ internal fun OpportunityDetail(
             OpportunitiesAdaptiveActions { actionMod ->
                 CampusOutlinedButton(
                     label = stringResource(R.string.cis_opportunities_action_open_override),
-                    enabled = !busy,
+                    enabled = item.tracked && !busy,
                     onClick = { onAction(OpportunitiesUiAction.OpenOverride(item.id)) },
                     modifier = actionMod.testTag("opportunity_open_override_${item.id}")
                 )
@@ -211,19 +213,23 @@ internal fun OpportunityDetail(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            item.sources.take(3).forEach { source ->
+            if (item.verifiedAt != null && item.reviewBy != null) {
+                Text(
+                    text = stringResource(R.string.cis_opportunities_web_dates, item.verifiedAt, item.reviewBy),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Text(stringResource(R.string.cis_opportunities_local_record), style = MaterialTheme.typography.bodySmall)
+            item.applicationUrl?.let { url ->
+                OpportunityLink(item.id, url, "apply", true, onAction)
+            } ?: Text(stringResource(R.string.cis_opportunities_no_apply), style = MaterialTheme.typography.bodySmall)
+            item.sources.forEachIndexed { index, source ->
                 Text(
                     text = stringResource(R.string.cis_opportunities_source_retrieved_format, source.title, source.retrievedAt),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-            item.applicationUrl?.let { url ->
-                Text(
-                    text = stringResource(R.string.cis_opportunities_application_url_format, url),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = XPeachTheme.readablePrimary
-                )
+                OpportunityLink(item.id, source.url, "source_$index", false, onAction)
             }
             Text(
                 text = stringResource(R.string.cis_opportunities_sources_d1_hint),
@@ -232,6 +238,82 @@ internal fun OpportunityDetail(
             )
         }
     }
+}
+
+@Composable
+private fun OpportunityLink(
+    itemId: String,
+    url: String,
+    tag: String,
+    application: Boolean,
+    onAction: (OpportunitiesUiAction) -> Unit
+) {
+    Text(
+        text = if (application) stringResource(R.string.cis_opportunities_application_url_format, url) else url,
+        style = MaterialTheme.typography.bodySmall,
+        color = XPeachTheme.readablePrimary
+    )
+    OpportunitiesAdaptiveActions { modifier ->
+        CampusOutlinedButton(
+            label = stringResource(
+                if (application) R.string.cis_opportunities_open_apply else R.string.cis_opportunities_open_source
+            ),
+            onClick = { onAction(OpportunitiesUiAction.Link(itemId, url, LinkOperation.OPEN)) },
+            modifier = modifier.testTag("opportunity_open_$tag")
+        )
+        CampusTextButton(
+            label = stringResource(R.string.cis_opportunities_copy_url),
+            onClick = { onAction(OpportunitiesUiAction.Link(itemId, url, LinkOperation.COPY)) },
+            modifier = modifier.testTag("opportunity_copy_$tag")
+        )
+        CampusTextButton(
+            label = stringResource(R.string.cis_opportunities_link_report),
+            onClick = { onAction(OpportunitiesUiAction.Link(itemId, url, LinkOperation.REPORT)) },
+            modifier = modifier.testTag("opportunity_report_$tag")
+        )
+    }
+}
+
+@Composable
+internal fun LinkFeedbackDialog(feedback: OpportunityLinkFeedback, onAction: (OpportunitiesUiAction) -> Unit) {
+    XPeachAlertDialog(
+        onDismissRequest = { onAction(OpportunitiesUiAction.CloseLinkFeedback) },
+        title = {
+            Text(stringResource(
+                if (feedback.openFailed) R.string.cis_opportunities_link_failure else R.string.cis_opportunities_link_report
+            ))
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+            ) {
+                Text(stringResource(R.string.cis_opportunities_report_hint))
+                Text(feedback.draft)
+                feedback.message?.let { Text(it) }
+                CampusOutlinedButton(
+                    label = stringResource(R.string.cis_opportunities_copy_url),
+                    onClick = { onAction(OpportunitiesUiAction.Link(feedback.itemId, feedback.url, LinkOperation.COPY)) }
+                )
+                CampusTextButton(
+                    label = stringResource(R.string.cis_opportunities_contribute),
+                    onClick = { onAction(OpportunitiesUiAction.OpenContributionGuide) }
+                )
+            }
+        },
+        confirmButton = {
+            CampusPrimaryButton(
+                label = stringResource(R.string.cis_opportunities_copy_report),
+                onClick = { onAction(OpportunitiesUiAction.CopyLinkFeedback) }
+            )
+        },
+        dismissButton = {
+            CampusTextButton(
+                label = stringResource(R.string.cis_opportunities_action_cancel),
+                onClick = { onAction(OpportunitiesUiAction.CloseLinkFeedback) }
+            )
+        }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

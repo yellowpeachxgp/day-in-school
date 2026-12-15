@@ -20,5 +20,18 @@ sealed interface OpportunitiesUiAction {
     data class ClearOverride(val itemId: String) : OpportunitiesUiAction
     data object CloseOverride : OpportunitiesUiAction
     data class SetApplicationStatus(val itemId: String, val status: OpportunityApplicationStatus) : OpportunitiesUiAction
+    data class Link(val itemId: String, val url: String, val operation: LinkOperation) : OpportunitiesUiAction
+    data class LinkOpenFailed(val itemId: String, val url: String) : OpportunitiesUiAction
+    data object CloseLinkFeedback : OpportunitiesUiAction
+    data object CopyLinkFeedback : OpportunitiesUiAction
+    data object OpenContributionGuide : OpportunitiesUiAction
+    data class CopyResult(val copied: Boolean) : OpportunitiesUiAction
     data object DismissNotice : OpportunitiesUiAction
+}
+
+enum class LinkOperation { OPEN, COPY, REPORT }
+
+sealed interface OpportunityLinkEffect {
+    data class Open(val itemId: String, val url: String) : OpportunityLinkEffect
+    data class Copy(val label: String, val text: String) : OpportunityLinkEffect
 }

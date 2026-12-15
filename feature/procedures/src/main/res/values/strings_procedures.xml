@@ -161,4 +161,5 @@
     <string name="cis_procedures_verification_distribution_ready">可分发</string>
     <string name="cis_procedures_freshness_current">复核期内</string>
     <string name="cis_procedures_freshness_review_due">待重新核验</string>
+    <string name="cis_procedures_copy_url">复制网址</string>
 </resources>

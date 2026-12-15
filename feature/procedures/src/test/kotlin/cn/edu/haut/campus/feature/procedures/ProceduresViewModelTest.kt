@@ -239,6 +239,9 @@ class ProceduresViewModelTest {
 
             assertEquals(source.url, vm.uiState.value.linkOpenFailure?.url)
             assertNull(vm.uiState.value.feedbackDraft)
+            val copy = async(start = CoroutineStart.UNDISPATCHED) { vm.effects.first() }
+            vm.onAction(ProceduresUiAction.CopySource(item.id, source.url))
+            assertEquals(source.url, (withTimeout(3_000) { copy.await() } as ProceduresUiEffect.CopyText).text)
             vm.onAction(ProceduresUiAction.FeedbackOnLinkFailure)
             val draft = requireNotNull(vm.uiState.value.feedbackDraft)
             assertEquals(ProcedureFeedbackKind.SOURCE_UNAVAILABLE, draft.kind)

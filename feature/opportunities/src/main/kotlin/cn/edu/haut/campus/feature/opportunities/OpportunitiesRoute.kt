@@ -1,5 +1,9 @@
 package cn.edu.haut.campus.feature.opportunities
 
+import androidx.compose.runtime.LaunchedEffect
+import cn.edu.haut.campus.core.guide.android.GuideWebActions
+import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiAction
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -67,6 +71,19 @@ fun OpportunitiesRoute(
         key = sessionKey,
         factory = factory
     )
+    LaunchedEffect(viewModel, context) {
+        viewModel.effects.collect { effect ->
+            when (effect) {
+                is OpportunityLinkEffect.Open -> if (!GuideWebActions.open(context, effect.url)) {
+                    viewModel.onAction(OpportunitiesUiAction.LinkOpenFailed(effect.itemId, effect.url))
+                }
+                is OpportunityLinkEffect.Copy -> {
+                    val copied = GuideWebActions.copy(context, effect.label, effect.text)
+                    viewModel.onAction(OpportunitiesUiAction.CopyResult(copied))
+                }
+            }
+        }
+    }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     OpportunitiesScreen(
