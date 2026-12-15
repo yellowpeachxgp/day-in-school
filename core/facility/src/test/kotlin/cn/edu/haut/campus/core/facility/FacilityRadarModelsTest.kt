@@ -1,6 +1,13 @@
 package cn.edu.haut.campus.core.facility
 
+import cn.edu.haut.campus.core.model.AccountId
+import cn.edu.haut.campus.core.model.CampusId
+import cn.edu.haut.campus.core.model.ProfileId
+import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.core.model.SchoolId
+import java.nio.file.Files
 import java.time.Instant
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -135,6 +142,44 @@ class FacilityRadarModelsTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             correction.copy(correctsReportId = null)
+        }
+    }
+
+    @Test
+    fun freshRepairIsClaimedOnceAcrossRestartAndNeverCrossesCloudUsersOrSubscriptions() = runTest {
+        val root = Files.createTempDirectory("facility-recovery").toFile()
+        val scope = SchoolAccountScope(SchoolId("haut"), AccountId("local"), ProfileId("profile"), CampusId("lianhuajie"))
+        val now = Instant.parse("2026-11-28T11:00:00Z")
+        val subscription = FacilityStatusSubscription(
+            "sub", "haut", baseStatus.placeRef, setOf(FacilityStatusMetric.OPERATION), "IN_APP_NOTIFICATION",
+            "ACTIVE", now.minusSeconds(300), now.minusSeconds(300), null
+        )
+        fun journal(identity: String = "first") = FacilityRecoveryJournal(root, scope, identity)
+        val fault = baseStatus.copy(effectiveState = FacilityEffectiveState.OUT_OF_SERVICE)
+        val restored = baseStatus.copy(aggregationRevision = 8L, latestReportedAt = now)
+        val subscriptions = listOf(subscription, subscription.copy(subscriptionId = "other"))
+        try {
+            assertTrue(journal().reconcile(subscriptions, listOf(fault), now).isEmpty())
+            assertTrue(journal("second").reconcile(subscriptions, listOf(restored), now).isEmpty())
+            assertEquals(setOf(fault.placeRef), journal().reconcile(subscriptions, listOf(restored), now))
+            assertTrue(journal().reconcile(subscriptions, listOf(fault), now).isEmpty())
+            assertTrue(journal().reconcile(subscriptions, listOf(restored), now).isEmpty())
+            assertTrue(journal().reconcile(subscriptions, listOf(fault.copy(aggregationRevision = 9)), now).isEmpty())
+            assertTrue(journal().reconcile(emptyList(), emptyList(), now).isEmpty())
+            assertTrue(journal().reconcile(subscriptions, listOf(restored.copy(aggregationRevision = 10)), now).isEmpty())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun absentExpiryStaleEvidenceAndConflictingMetricsFailClosed() {
+        val now = Instant.parse("2026-11-28T11:00:00Z")
+        assertEquals(FacilityEffectiveState.UNKNOWN, baseStatus.copy(expiresAt = null).projectedAt(now).effectiveState)
+        assertEquals(FacilityEffectiveState.UNKNOWN,
+            baseStatus.copy(provenanceFreshness = FacilityStatusFreshness.STALE).projectedAt(now).effectiveState)
+        assertThrows(IllegalArgumentException::class.java) {
+            baseStatus.copy(effectiveState = FacilityEffectiveState.OPEN)
         }
     }
 

@@ -11,6 +11,8 @@ import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.CloudIdentityRepository
 import cn.edu.haut.campus.core.database.automationScope
 import cn.edu.haut.campus.core.facility.FacilityLocalStores
+import cn.edu.haut.campus.core.facility.FacilityRecoveryJournal
+import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import java.time.Clock
@@ -78,6 +80,9 @@ internal suspend fun createCommunityFacilityRadarRepository(
         client = assembly.client,
         catalog = emptyList(),
         loadCatalog = FacilityCatalogSource(context, activeSession, sessions)::load,
+        recoveryJournal = initialIdentity?.let {
+            FacilityRecoveryJournal(context.filesDir, scope, Digests.sha256Hex(it.apiBaseUrl, it.cloudUserId, it.ssoSubject))
+        },
         identityCurrent = { sessions.currentSnapshot() === activeSession && identityPort.snapshot() == initialIdentity },
         localStores = FacilityLocalStores.fileBacked(context.filesDir, activeSession.profileId),
         scope = scope,

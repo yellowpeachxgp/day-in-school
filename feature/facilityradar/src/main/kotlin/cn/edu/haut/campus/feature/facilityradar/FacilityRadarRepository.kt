@@ -23,6 +23,7 @@ import cn.edu.haut.campus.core.facility.FacilityObservationState
 import cn.edu.haut.campus.core.facility.FacilityPlaceReport
 import cn.edu.haut.campus.core.facility.FacilityPlaceStatus
 import cn.edu.haut.campus.core.facility.FacilityPlaceStatusContract
+import cn.edu.haut.campus.core.facility.FacilityRecoveryJournal
 import cn.edu.haut.campus.core.facility.FacilityReportKind
 import cn.edu.haut.campus.core.facility.FacilityStatusMetric
 import cn.edu.haut.campus.core.facility.FacilityStatusSubscription
@@ -52,6 +53,7 @@ interface FacilityRadarRepository {
     suspend fun queryStatuses(placeRefs: List<String>): CommunityResult<FacilityStatusQueryResult>
     suspend fun listReports(placeRef: String): CommunityResult<List<FacilityPlaceReport>>
     suspend fun listSubscriptions(): CommunityResult<List<FacilityStatusSubscription>>
+    suspend fun recoveredPlaces(snapshots: List<FacilityPlaceStatus>, now: Instant): Set<String> = emptySet()
     suspend fun submitReport(
         placeRef: String,
         metric: FacilityStatusMetric,
@@ -100,6 +102,7 @@ class CommunityFacilityRadarRepository internal constructor(
     override val zone: ZoneId,
     private val timerSync: suspend (((List<FacilityTimer>) -> List<FacilityTimer>)?) -> FacilityTimerSnapshot,
     private val loadCatalog: (suspend () -> List<FacilityCatalogEntry>)? = null,
+    private val recoveryJournal: FacilityRecoveryJournal? = null,
     private val identityCurrent: suspend () -> Boolean = { true },
     private val idempotencyKeyFactory: (String) -> String = { fingerprint -> "fr-" + Digests.sha256Hex(fingerprint).take(40) },
 ) : FacilityRadarRepository {
@@ -313,6 +316,15 @@ class CommunityFacilityRadarRepository internal constructor(
             activeSubscriptions = activeSubscriptions + (receipt.subscriptionId to receipt)
         }
         return result
+    }
+
+    override suspend fun recoveredPlaces(snapshots: List<FacilityPlaceStatus>, now: Instant): Set<String> {
+        val journal = recoveryJournal ?: return emptySet()
+        if (!identityCurrent()) return emptySet()
+        val notices = journal.reconcile(
+            activeSubscriptions.values.toList(), snapshots.filter { it.placeRef in verifiedRefs }, now
+        )
+        return if (identityCurrent()) notices else emptySet()
     }
 
     override suspend fun unsubscribe(subscriptionId: String): CommunityResult<Unit> {
