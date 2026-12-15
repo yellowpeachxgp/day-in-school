@@ -5,6 +5,7 @@ import cn.edu.haut.campus.core.automation.ActionOutcomeStatus
 import cn.edu.haut.campus.core.automation.ActionRisk
 import cn.edu.haut.campus.core.automation.AutomationRule
 import cn.edu.haut.campus.core.automation.AutomationRun
+import cn.edu.haut.campus.core.automation.AutomationRunLink
 import cn.edu.haut.campus.core.automation.BuiltinAutomationTemplates
 import cn.edu.haut.campus.core.automation.BuiltinAutomationTypes
 import cn.edu.haut.campus.core.automation.Certainty
@@ -1062,6 +1063,29 @@ class AutomationViewModelDryRunTest {
         }
     }
 
+    @Test
+    fun clickingAnotherReminderShowsOnlyItsCommittedRun() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val first = AutomationPreviewFixtures.sampleRule.copy(enabled = true)
+            val second = first.copy(id = "second")
+            val gateway = FakeAutomationRuntimeGateway(listOf(first, second))
+            val viewModel = AutomationViewModel(gateway)
+            advanceUntilIdle()
+            for (rule in listOf(first, second)) {
+                val run = sampleRun("run-" + rule.id, rule.id, RunStatus.EXECUTED).copy(dryRun = false)
+                gateway.notificationResult = run
+                viewModel.openNotification(AutomationRunLink("digest", run.runId, baseTime.plusSeconds(60)))
+                advanceUntilIdle()
+                assertEquals(AutomationScreenMode.RUNS, viewModel.uiState.value.mode)
+                assertEquals(rule.id, viewModel.uiState.value.selectedRuleId)
+                assertEquals(listOf(run), viewModel.uiState.value.runs)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private fun sampleRun(
         runId: String,
         ruleId: String,
@@ -1129,6 +1153,8 @@ class AutomationViewModelDryRunTest {
 
         override suspend fun dryRun(rule: AutomationRule): AutomationRun = dryRunHandler(rule)
 
+        var notificationResult: AutomationRun? = null
+        override suspend fun notificationRun(link: AutomationRunLink): AutomationRun? = notificationResult
         override fun observeRuns(ruleId: String): Flow<List<AutomationRun>> = runsFlow
     }
 }

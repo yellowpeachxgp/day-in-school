@@ -110,6 +110,23 @@ class RoomAutomationStoresTest {
     }
 
     @Test
+    fun pauseSurvivesStoreRecreationAndResumeSetsANewCutoff() = runBlocking {
+        val rule = sampleRule().copy(enabled = true)
+        val first = RoomAutomationRuleStore(database, scope) { now }
+        first.upsert(rule)
+        first.upsert(rule.copy(enabled = false))
+        val restored = RoomAutomationRuleStore(database, scope) { now.plusSeconds(7200) }
+        assertFalse(restored.list().single().enabled)
+        assertEquals(null, database.automationDao().getRule(rule.id)?.activatedAtEpochMs)
+        val other = scope.copy(profileId = ProfileId("other"))
+        val foreign = RoomAutomationRuleStore(database, other)
+        assertTrue(runCatching { foreign.upsert(rule.copy(scope = other)) }.isFailure)
+        assertFalse(restored.list().single().enabled)
+        restored.upsert(rule)
+        assertEquals(now.plusSeconds(7200).toEpochMilli(), database.automationDao().getRule(rule.id)?.activatedAtEpochMs)
+    }
+
+    @Test
     fun dedupeRoomStoreRenewsOnlyLiveOwnerAndFencesStaleCompletion() = runBlocking {
         val store = RoomAutomationDedupeStore(database)
         val acquiredAt = now

@@ -2,7 +2,18 @@ package cn.edu.haut.campus.core.automation.android
 
 import android.content.Context
 import androidx.room.withTransaction
+import cn.edu.haut.campus.core.automation.ActionOutcomeStatus
 import cn.edu.haut.campus.core.automation.AutomationEngine
+import cn.edu.haut.campus.core.automation.AutomationKeys
+import cn.edu.haut.campus.core.automation.AutomationRun
+import cn.edu.haut.campus.core.automation.AutomationRunLink
+import cn.edu.haut.campus.core.automation.BuiltinAutomationTemplates
+import cn.edu.haut.campus.core.automation.BuiltinAutomationTypes
+import cn.edu.haut.campus.core.automation.DomainEventTriggerSupport
+import cn.edu.haut.campus.core.events.CanonicalEventEnvelopeCodec
+import cn.edu.haut.campus.core.events.CanonicalJson
+import cn.edu.haut.campus.core.events.DomainEvent
+import cn.edu.haut.campus.core.events.DomainEventCodecRegistry
 import cn.edu.haut.campus.core.automation.AutomationExtensionRegistry
 import cn.edu.haut.campus.core.automation.AutomationRule
 import cn.edu.haut.campus.core.automation.BuiltinActionExecutors
@@ -65,7 +76,7 @@ class AutomationRuntime private constructor(
     private val database: HautDatabase = repository.automationDatabase
     val scope: SchoolAccountScope = repository.automationScope
 
-    private val ruleStore = RoomAutomationRuleStore(database, scope)
+    private val ruleStore = RoomAutomationRuleStore(database, scope, clock::instant)
     private val runStore = RoomAutomationRunStore(database)
     private val dedupeStore = RoomAutomationDedupeStore(database)
     private val checkpointStore = RoomAutomationActionCheckpointStore(database)
@@ -123,7 +134,7 @@ class AutomationRuntime private constructor(
             courseCancellationStatePort = courseCancellationStatePort
         ).all().forEach(registry::registerConditionEvaluator)
         BuiltinActionExecutors(
-            notificationPort = AutomationNotificationPoster(appContext),
+            notificationPort = AutomationNotificationPoster(appContext, accountScope(), clock),
             personalEventStore = personalEventStore,
             refreshPort = homeRefreshPort,
             zoneProvider = zoneProvider
@@ -142,13 +153,30 @@ class AutomationRuntime private constructor(
 
     fun observeRules(): Flow<List<AutomationRule>> = ruleStore.observeRules()
 
-    suspend fun upsertRule(rule: AutomationRule): AutomationWakeSummary {
-        require(rule.scope == scope) { "只能写入当前账号 scope 的自动化规则" }
-        ruleStore.upsert(rule)
-        return processWake("rule-upsert")
+    /** 通知可能比运行记录提交更早被点击，与唤醒串行后才读取最终记录。 */
+    suspend fun notificationRun(link: AutomationRunLink): AutomationRun? = wakeRunner.call {
+        if (!accountScope().isActive(appContext) || !clock.instant().isBefore(link.expiresAt)) return@call null
+        val run = runStore.get(link.runId) ?: return@call null
+        val rule = ruleStore.get(run.ruleId) ?: return@call null
+        val activation = database.automationDao().getRule(rule.id)?.activatedAtEpochMs ?: return@call null
+        run.takeIf {
+            rule.enabled && AutomationKeys.sha256Hex(rule.id) == link.ruleDigest &&
+                !run.dryRun && run.firedAt.toEpochMilli() >= activation &&
+                run.outcomes.any { it.actionType == BuiltinAutomationTypes.ACTION_LOCAL_NOTIFICATION &&
+                    it.status == ActionOutcomeStatus.SUCCESS }
+        }
     }
 
-    suspend fun deleteRule(ruleId: String): AutomationWakeSummary {
+    suspend fun upsertRule(rule: AutomationRule): AutomationWakeSummary = wakeRunner.call {
+        requireCurrent()
+        require(rule.scope == scope) { "只能写入当前档案的规则" }
+        BuiltinAutomationTemplates.validationError(rule)?.let { throw IllegalArgumentException(it) }
+        ruleStore.upsert(rule)
+        rescheduleAfterEdit(rule.id)
+    }
+
+    suspend fun deleteRule(ruleId: String): AutomationWakeSummary = wakeRunner.call {
+        requireCurrent()
         if (ruleStore.get(ruleId) != null) {
             val dao = database.automationDao()
             database.withTransaction {
@@ -158,17 +186,41 @@ class AutomationRuntime private constructor(
                 ruleStore.delete(ruleId)
             }
         }
-        return processWake("rule-delete")
+        rescheduleAfterEdit(ruleId)
     }
 
-    suspend fun setRuleEnabled(ruleId: String, enabled: Boolean): AutomationWakeSummary {
-        val rule = ruleStore.get(ruleId) ?: return processWake("rule-missing")
+    suspend fun setRuleEnabled(ruleId: String, enabled: Boolean): AutomationWakeSummary = wakeRunner.call {
+        requireCurrent()
+        val rule = requireNotNull(ruleStore.get(ruleId)) { "规则不存在，请刷新列表" }
         ruleStore.upsert(rule.copy(enabled = enabled))
-        return processWake(if (enabled) "rule-enable" else "rule-disable")
+        rescheduleAfterEdit(ruleId)
     }
 
-    suspend fun dryRun(rule: AutomationRule, at: Instant = clock.instant()) =
-        engine.dryRun(rule, at)
+    /** 编辑不消费历史事件。暂停和删除立即撤销已投递通知，再按剩余规则重排。 */
+    private suspend fun rescheduleAfterEdit(ruleId: String): AutomationWakeSummary {
+        AutomationNotificationPoster.cancel(appContext, accountScope(), ruleId)
+        val now = clock.instant()
+        val next = planEnabledRules(now).firstOrNull { it.second.fireAt.isAfter(now) }?.second
+        AutomationAlarmScheduler.synchronize(appContext, accountScope(), next)
+        return AutomationWakeSummary(0, 0, 0, 0, next?.fireAt)
+    }
+
+    private fun requireCurrent() {
+        repository.requireActiveSession()
+        check(repository.sessionGeneration == session.generation) { "身份已变更，请重新打开自动化" }
+    }
+
+    suspend fun dryRun(rule: AutomationRule, at: Instant = clock.instant()): AutomationRun {
+        requireCurrent()
+        require(rule.scope == scope) { "只能试运行当前档案的规则" }
+        val trigger = rule.trigger as? TriggerSpec.OnEvent
+        val event = if (rule.enabled && trigger != null &&
+            rule.templateId == BuiltinAutomationTemplates.TEMPLATE_COURSE_CANCELLED_STUDY
+        ) {
+            latestCourseChange(database, scope, trigger)
+        } else null
+        return engine.dryRun(rule, at, event)
+    }
 
     /**
      * 批量唤醒入口：低频粗围栏采样 → outbox at-least-once 消费 → 到期时间触发补处理 → 下一次 inexact 唤醒。
@@ -179,13 +231,24 @@ class AutomationRuntime private constructor(
     }
 
     private suspend fun processWakeExclusive(reason: String): AutomationWakeSummary {
-        val now = clock.instant()
+        requireCurrent()
+        val enabled = ruleStore.list().filter { it.enabled }
+        if (enabled.isEmpty()) {
+            AutomationAlarmScheduler.cancel(appContext, accountScope())
+            return AutomationWakeSummary(0, 0, 0, 0, null)
+        }
         // wipe/账号异常导致周期任务被取消后，任何后续手动或闹钟唤醒都必须自愈 backstop；
         // UPDATE 是幂等重排，不是保活循环。
         AutomationRuntimeCoordinator.schedulePeriodic(appContext, accountScope())
-        val publishedGeofence = runCatching { geofenceMonitor.sampleAndPublish() }.getOrDefault(0)
-        val publishedUtility = runCatching { utilityBalanceProjector.publishChangedBalances() }.getOrDefault(0)
-        val consumed = consumeOutboxExclusive()
+        val publishedGeofence = if (enabled.any { it.trigger is TriggerSpec.Geofence }) {
+            geofenceMonitor.sampleAndPublish()
+        } else 0
+        val publishedUtility = if (enabled.any { it.trigger is TriggerSpec.Threshold }) {
+            utilityBalanceProjector.publishChangedBalances()
+        } else 0
+        val consumed = if (enabled.any { it.trigger is TriggerSpec.Geofence || it.trigger is TriggerSpec.Threshold ||
+                it.trigger is TriggerSpec.OnEvent }) consumeOutboxExclusive() else 0
+        val now = clock.instant()
         val planned = planEnabledRules(now)
         val activationCutoffs = database.automationDao().getRulesSnapshot().associate { row ->
             row.id to row.activatedAtEpochMs?.let(Instant::ofEpochMilli)
@@ -204,7 +267,8 @@ class AutomationRuntime private constructor(
                     source = trigger.source + ":" + reason.take(24)
                 )
             )
-            if (result is TriggerExecutionResult.Executed || result is TriggerExecutionResult.Duplicate) fired++
+            if (result is TriggerExecutionResult.Executed &&
+                result.run.outcomes.any { it.status == ActionOutcomeStatus.SUCCESS }) fired++
         }
         val replanned = planEnabledRules(clock.instant())
         val next = replanned.filter { it.second.fireAt.isAfter(clock.instant()) }
@@ -220,13 +284,17 @@ class AutomationRuntime private constructor(
     }
 
     /** 消费一批当前未 ack 事件；与完整 processWake 共用同一互斥，避免并发 ack/执行交错。 */
-    suspend fun consumeOutboxOnce(): Int = wakeRunner.call { consumeOutboxExclusive() }
+    suspend fun consumeOutboxOnce(): Int = wakeRunner.call {
+        requireCurrent()
+        consumeOutboxExclusive()
+    }
 
     private suspend fun consumeOutboxExclusive(): Int = AutomationOutboxProcessor(
         outbox = outbox,
         ruleStore = ruleStore,
         engine = engine,
         consumerGroup = CONSUMER_GROUP,
+        clock = clock::instant,
         utilitySamplesProvider = { utilityBalanceHistoryProvider.samples() },
         activationCutoffProvider = { ruleId ->
             database.automationDao().getRule(ruleId)?.activatedAtEpochMs?.let(Instant::ofEpochMilli)
@@ -263,23 +331,25 @@ class AutomationRuntime private constructor(
             homeRefreshPort: HomeRefreshActionPort? = null
         ): AutomationRuntime = synchronized(this) {
             val expected = AccountBackgroundScope.from(session)
-            instance?.takeIf { AccountBackgroundScope.from(it.session) == expected }?.let { return@synchronized it }
+            instance?.takeIf { it.session === session }?.let { return@synchronized it }
             AutomationRuntime(context.applicationContext, session, homeRefreshPort).also {
                 instance = it
                 session.repository.profileDataWiper.registerBeforeWipeHook("automation_runtime_wipe") {
                     AutomationRuntimeCoordinator.cancelAll(context.applicationContext, expected)
+                    AutomationNotificationPoster.cancel(context.applicationContext, expected)
                 }
                 AutomationRuntimeCoordinator.schedulePeriodic(context.applicationContext, expected)
             }
         }
 
         fun current(session: ActiveSession): AutomationRuntime? = synchronized(this) {
-            instance?.takeIf { AccountBackgroundScope.from(it.session) == AccountBackgroundScope.from(session) }
+            instance?.takeIf { it.session === session }
         }
 
         suspend fun deactivateCurrent(context: Context) {
             val old = synchronized(this) { instance.also { instance = null } } ?: return
             AutomationRuntimeCoordinator.cancelAll(context.applicationContext, AccountBackgroundScope.from(old.session))
+            AutomationNotificationPoster.cancel(context.applicationContext, old.accountScope())
             AutomationAlarmScheduler.cancel(context.applicationContext, AccountBackgroundScope.from(old.session))
             // Runtime 独占一个 outbox 门面；账号切换时必须摘除强引用 observer，避免被长寿命数据库 tracker 钉住。
             old.outbox.close()
@@ -321,3 +391,20 @@ private class RepositoryDataFreshnessPort(
         )
     }
 }
+
+/** 试跑读取已提交的最近一次课程变更（含已消费事件），不改变消费进度、不伪造停课。 */
+internal suspend fun latestCourseChange(
+    database: HautDatabase,
+    scope: SchoolAccountScope,
+    trigger: TriggerSpec.OnEvent
+): DomainEvent.CourseChanged? = database.vaultDao().getOutboxSnapshot().asSequence()
+    .filter { it.eventType == "course.changed" }
+    .mapNotNull { row ->
+        runCatching {
+            DomainEventCodecRegistry.DEFAULT.decode(
+                CanonicalEventEnvelopeCodec.decode(CanonicalJson.of(row.envelopeJson))
+            ) as? DomainEvent.CourseChanged
+        }.getOrNull()
+    }
+    .filter { it.scope == scope && DomainEventTriggerSupport.matches(trigger, it) }
+    .maxByOrNull { it.occurredAt }

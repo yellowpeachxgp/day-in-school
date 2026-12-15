@@ -107,8 +107,8 @@ class AutomationRestoreReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val sessions = AccountSessionCoordinator.getInstance(context.applicationContext)
-                val active = runCatching { sessions.initialize() }.getOrNull()
-                if (active != null) {
+                val restored = sessions.initialize()
+                sessions.withActiveSession(restored.profileId, restored.generation) { active ->
                     val runtime = AutomationRuntime.current(active) ?: AutomationRuntime.bind(context.applicationContext, active)
                     runtime.processWake("restore")
                 }

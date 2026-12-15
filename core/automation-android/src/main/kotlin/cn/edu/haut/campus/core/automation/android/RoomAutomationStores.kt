@@ -48,6 +48,7 @@ class RoomAutomationRuleStore(
     override suspend fun upsert(rule: AutomationRule) {
         require(rule.scope == scope) { "AutomationRuleStore 只能写入本 profile scope" }
         val existing = dao.getRule(rule.id)
+        require(existing == null || existing.inScope(scope)) { "不能覆盖另一档案的同名规则" }
         val payload = AutomationJsonCodec.encodeRulePayload(rule)
         val nowMs = clock().toEpochMilli()
         val activatedAtMs = if (!rule.enabled) {
