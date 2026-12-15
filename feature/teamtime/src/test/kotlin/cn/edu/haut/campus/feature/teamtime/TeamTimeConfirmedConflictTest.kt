@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.room.Room
+import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.community.CommunityCacheIdentity
 import cn.edu.haut.campus.core.community.CommunityClient
 import cn.edu.haut.campus.core.community.CommunityFeatureGate
@@ -39,6 +41,11 @@ import cn.edu.haut.campus.core.timeline.TimelineEventId
 import cn.edu.haut.campus.core.timeline.TimelineFilter
 import cn.edu.haut.campus.core.timeline.TimelineKind
 import cn.edu.haut.campus.core.timeline.TimelineService
+import cn.edu.haut.campus.core.vault.PersonalEventSnapshotStore
+import cn.edu.haut.campus.core.vault.RoomEventOutbox
+import cn.edu.haut.campus.core.vault.RoomPersonalEventStore
+import cn.edu.haut.campus.core.vault.RoomSearchIndex
+import cn.edu.haut.campus.core.vault.RoomVaultJournal
 import cn.edu.haut.campus.feature.teamtime.ui.TeamTimeGroupControls
 import cn.edu.haut.campus.feature.teamtime.ui.TeamTimeScreen
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
@@ -50,12 +57,15 @@ import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -70,32 +80,7 @@ class TeamTimeConfirmedConflictTest {
     fun confirmedMeetingConflictGolden() {
         val cloud = PollFixture()
         val selected = mutableStateOf(cloud.organizer)
-        compose.setContent {
-            CampusPreviewHarness(reduceMotion = true) {
-                val person = selected.value
-                val sessionKey = teamTimeSessionKey(person.scope.profileId.value, 1L)
-                key(sessionKey) {
-                    val owner = rememberTeamTimeViewModelStoreOwner(sessionKey)
-                    val repository = remember { cloud.repository(person) }
-                    val model: TeamTimeViewModel = viewModel(owner, key = sessionKey, factory = TeamTimeViewModel.factory({ repository }, clock))
-                    val state by model.uiState.collectAsState()
-                    TeamTimeScreen(
-                        state = state,
-                        onAction = model::dispatch,
-                        groupControls = {
-                            TeamTimeGroupControls(
-                                port = requireNotNull(repository.groupMembership),
-                                groupId = state.selectedGroupId,
-                                enabled = !state.working,
-                                onJoined = model::onGroupJoined,
-                                onLeft = model::onGroupLeft,
-                                onRosterChanged = model::onGroupRosterChanged,
-                            )
-                        },
-                    )
-                }
-            }
-        }
+        render(cloud, selected)
 
         click(pollTitle)
         compose.onAllNodesWithText("确认此时段")[0].performScrollTo().performClick()
@@ -142,18 +127,162 @@ class TeamTimeConfirmedConflictTest {
         assertEquals(listOf("POST", "PUT", "DELETE", "DELETE"), cloud.mutations)
     }
 
+    @Test
+    fun memberCanChangeVoteAndEachProfileAddsOnlyItsOwnConfirmedMeeting() {
+        val cloud = PollFixture()
+        val selected = mutableStateOf(cloud.member)
+        render(cloud, selected)
+
+        click(pollTitle)
+        compose.onNodeWithText("确认此时段").assertDoesNotExist()
+        compose.onAllNodesWithText("投此项")[0].performScrollTo().performClick()
+        click("投此项")
+        click("刷新投票")
+        compose.onNodeWithText("1 票 · 我的选择").performScrollTo().assertIsDisplayed()
+        assertEquals(otherOption, cloud.memberVote)
+
+        compose.runOnIdle {
+            cloud.organizer.events.failWrite = true
+            selected.value = cloud.organizer
+        }
+        click(pollTitle)
+        compose.onAllNodesWithText("确认此时段")[0].performScrollTo().performClick()
+        compose.onNodeWithText("添加到日程").performScrollTo().assertIsDisplayed()
+        click("添加到日程")
+        assertTrue(cloud.organizer.events.writes.isEmpty())
+        compose.onNodeWithText("确认此时段").assertDoesNotExist()
+        compose.onNodeWithText("投此项").assertDoesNotExist()
+
+        compose.runOnIdle { selected.value = cloud.member }
+        click(pollTitle)
+        click("添加到日程")
+        compose.onNodeWithText("本机日程中已有这项活动。").performScrollTo().assertIsDisplayed()
+        assertEquals(cloud.member.scope, cloud.member.events.writes.single().scope)
+        assertEquals(meetingStart, cloud.member.events.writes.single().start)
+        assertTrue(cloud.organizer.events.writes.isEmpty())
+
+        compose.runOnIdle {
+            cloud.organizer.events.failWrite = false
+            selected.value = cloud.organizer
+        }
+        compose.onNodeWithText("待添加到我的日程").performScrollTo().assertIsDisplayed()
+        click(pollTitle)
+        click("添加到日程")
+        click("刷新投票")
+        compose.onNodeWithText("添加到日程").assertDoesNotExist()
+        assertEquals(cloud.organizer.scope, cloud.organizer.events.writes.single().scope)
+        assertEquals(cloud.member.events.writes.single().id, cloud.organizer.events.writes.single().id)
+        assertEquals(listOf("POST", "POST", "POST"), cloud.mutations)
+    }
+
+    @Test
+    fun roomReopenAfterFailedConfirmationAndRepeatedAddsKeepsOneJournalEntry() = runBlocking {
+        val cloud = PollFixture()
+        val person = cloud.organizer
+        person.events.failWrite = true
+        val result = cloud.repository(person).confirm(groupId, pollId, firstOption)
+        assertEquals(TeamTimeScheduleState.PENDING, (result as CommunityResult.Success).value.poll.schedule)
+
+        val context = RuntimeEnvironment.getApplication()
+        val name = "teamtime-${java.util.UUID.randomUUID()}.db"
+        try {
+            repeat(2) { pass ->
+                val database = Room.databaseBuilder(context, HautDatabase::class.java, name)
+                    .allowMainThreadQueries().build()
+                try {
+                    val index = RoomSearchIndex(database)
+                    val journal = RoomVaultJournal(
+                        database = database,
+                        outbox = RoomEventOutbox(database),
+                        snapshotStores = listOf(PersonalEventSnapshotStore(database, index)),
+                        searchIndex = index,
+                    )
+                    val store = RoomPersonalEventStore(database, person.scope, journal, index)
+                    val repository = cloud.repository(person, store)
+                    val poll = (repository.getPoll(groupId, pollId) as CommunityResult.Success).value
+                    val expected = if (pass == 0) TeamTimeScheduleState.PENDING else TeamTimeScheduleState.ADDED
+                    assertEquals(expected, poll.schedule)
+                    val attempts = List(3) {
+                        launch { assertEquals(TeamTimeScheduleState.ADDED, repository.addToSchedule(poll)) }
+                    }
+                    attempts.forEach { it.join() }
+
+                    val dao = database.vaultDao()
+                    val row = dao.getPersonalEventsSnapshot().single()
+                    assertEquals("personal:group-meeting-$eventId", row.id)
+                    assertEquals(meetingStart.toEpochMilli(), row.startAtEpochMs)
+                    assertEquals(meetingEnd.toEpochMilli(), row.endAtEpochMs)
+                    assertEquals(1L, row.revision)
+                    assertEquals(1, dao.countEntityJournal())
+                    assertEquals(1, dao.countDomainOutbox())
+                    assertEquals(1, dao.countActiveSearchDocs())
+                } finally {
+                    database.close()
+                }
+            }
+            assertEquals(listOf("POST"), cloud.mutations)
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun lostConfirmationReceiptReadsBackFinalTimeWithoutReconfirming() {
+        val cloud = PollFixture().apply { loseConfirmationReceipt = true }
+        render(cloud, mutableStateOf(cloud.organizer))
+        click(pollTitle)
+        compose.onAllNodesWithText("确认此时段")[0].performScrollTo().performClick()
+        compose.onNodeWithText(meetingLabel).performScrollTo().assertIsDisplayed()
+        assertTrue(cloud.organizer.events.writes.isEmpty())
+        click("添加到日程")
+        compose.onNodeWithText("添加到日程").assertDoesNotExist()
+        assertEquals(meetingStart, cloud.organizer.events.writes.single().start)
+        assertEquals(listOf("POST"), cloud.mutations)
+    }
+
+    private fun render(cloud: PollFixture, selected: androidx.compose.runtime.State<Person>) {
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                val person = selected.value
+                val sessionKey = teamTimeSessionKey(person.scope.profileId.value, 1L)
+                key(sessionKey) {
+                    val owner = rememberTeamTimeViewModelStoreOwner(sessionKey)
+                    val repository = remember { cloud.repository(person) }
+                    val model: TeamTimeViewModel = viewModel(owner, key = sessionKey, factory = TeamTimeViewModel.factory({ repository }, clock))
+                    val state by model.uiState.collectAsState()
+                    TeamTimeScreen(
+                        state = state,
+                        onAction = model::dispatch,
+                        groupControls = {
+                            TeamTimeGroupControls(
+                                port = requireNotNull(repository.groupMembership),
+                                groupId = state.selectedGroupId,
+                                enabled = !state.working,
+                                onJoined = model::onGroupJoined,
+                                onLeft = model::onGroupLeft,
+                                onRosterChanged = model::onGroupRosterChanged,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+
     private fun click(text: String) = compose.onNodeWithText(text).performScrollTo().performClick()
 
     private class PollFixture {
         val organizer = Person("组织者", "source-a", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", organizerMembership, "OWNER")
         val member = Person("成员乙", "source-b", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", memberMembership, "MEMBER")
         private var confirmed = false
+        var memberVote: String? = null
+        var loseConfirmationReceipt = false
         private var shared = false
         private var activeMember = true
         private var conflictTime: String? = null
         val mutations = mutableListOf<String>()
 
-        fun repository(person: Person): CommunityTeamTimeRepository {
+        fun repository(person: Person, roomStore: RoomPersonalEventStore? = null): CommunityTeamTimeRepository {
             val identity = CommunityCacheIdentity(person.cloudId, 1L)
             val credential = "synthetic-" + person.scope.profileId.value
             val client = CommunityClient(
@@ -169,8 +298,12 @@ class TeamTimeConfirmedConflictTest {
                 },
             )
             return CommunityTeamTimeRepository(
-                client, { person.cloudId }, person.timeline, person.events, person.scope, ZoneOffset.UTC, clock,
+                client, { person.cloudId }, person.timeline, roomStore ?: person.events, person.scope, ZoneOffset.UTC, clock,
                 groupMembership = client.groupMembership(identity) { true },
+                readPersonalEvent = { id ->
+                    if (roomStore != null) roomStore.readDraft(id)?.draft
+                    else person.events.writes.singleOrNull { it.id == id }
+                },
             )
         }
 
@@ -184,8 +317,16 @@ class TeamTimeConfirmedConflictTest {
                     else "[]"
                 "GET" to "/api/v1/groups/$groupId/members" ->
                     listOf(organizer, member).filter { it == organizer || activeMember }.joinToString(",", "[", "]") { memberData(it) }
-                "GET" to "/api/v1/groups/$groupId/polls" -> "[${pollData()}]"
-                "GET" to "/api/v1/polls/$pollId" -> pollData()
+                "GET" to "/api/v1/groups/$groupId/polls" -> "[${pollData(person)}]"
+                "GET" to "/api/v1/polls/$pollId" -> pollData(person)
+                "POST" to "/api/v1/polls/$pollId/votes" -> {
+                    assertEquals(member, person)
+                    assertTrue(!confirmed)
+                    val body = requireNotNull(Json.parse(requireNotNull(request.body)).asObjOrNull)
+                    assertEquals(setOf("option_id"), body.fields.keys)
+                    memberVote = requireNotNull(body.str("option_id"))
+                    """{"poll":${pollData(person)}}"""
+                }
                 "POST" to "/api/v1/polls/$pollId/confirm" -> {
                     assertEquals(organizer, person)
                     val body = Json.parse(requireNotNull(request.body)).asObjOrNull!!
@@ -193,7 +334,13 @@ class TeamTimeConfirmedConflictTest {
                     assertEquals(firstOption, body.str("option_id"))
                     assertTrue(!confirmed)
                     confirmed = true
-                    """{"poll":${pollData()},"confirmed_event":{"event_id":"$eventId","poll_id":"$pollId","option_id":"$firstOption","group_id":"$groupId","school_id":"haut","start_at":"$meetingStart","end_at":"$meetingEnd","status":"CONFIRMED","confirmed_by_member_id":"$organizerMembership","confirmed_at":"$confirmedAt"}}"""
+                    if (loseConfirmationReceipt) {
+                        return CommunityHttpResponse(
+                            503,
+                            """{"ok":false,"code":"STORAGE_COMMIT_UNKNOWN","request_id":"synthetic-lost","error":{"code":"STORAGE_COMMIT_UNKNOWN","message":"结果待核对"}}""",
+                        )
+                    }
+                    """{"poll":${pollData(person)},"confirmed_event":{"event_id":"$eventId","poll_id":"$pollId","option_id":"$firstOption","group_id":"$groupId","school_id":"haut","start_at":"$meetingStart","end_at":"$meetingEnd","status":"CONFIRMED","confirmed_by_member_id":"$organizerMembership","confirmed_at":"$confirmedAt"}}"""
                 }
                 "PUT" to "/api/v1/groups/$groupId/availability/me" -> {
                     assertEquals(member, person)
@@ -228,14 +375,18 @@ class TeamTimeConfirmedConflictTest {
             return """{"member_id":"${person.membershipId}","group_id":"$groupId","school_id":"haut","cloud_user_id":"${person.cloudId}","role":"${person.role}","display_name":"${person.label}","sharing_level":"$sharing","status":"ACTIVE"}"""
         }
 
-        private fun pollData(): String {
+        private fun pollData(person: Person): String {
+            val mine = memberVote?.takeIf { person == member }?.let { ""","my_vote_option_id":"$it"""" }.orEmpty()
+            val changed = memberVote == otherOption
+            val firstVoters = if (changed) """["$organizerMembership"]""" else """["$organizerMembership","$memberMembership"]"""
+            val otherVoters = if (changed) """["$memberMembership"]""" else "[]"
             val status = if (confirmed) "CONFIRMED" else "OPEN"
             val confirmation = if (confirmed) ""","confirmed_option_id":"$firstOption","confirmed_event_id":"$eventId","confirmed_at":"$confirmedAt"""" else ""
             val conflict = conflictTime?.let { ""","last_conflict_detected_at":"$it"""" }.orEmpty()
             return """{"poll_id":"$pollId","group_id":"$groupId","school_id":"haut","title":"$pollTitle","status":"$status","options":[
-                {"option_id":"$firstOption","start_at":"$meetingStart","end_at":"$meetingEnd","vote_count":2,"voter_member_ids":["$organizerMembership","$memberMembership"]},
-                {"option_id":"$otherOption","start_at":"2026-12-02T10:00:00Z","end_at":"2026-12-02T11:00:00Z","vote_count":0,"voter_member_ids":[]}],
-                "created_by_member_id":"$organizerMembership","created_at":"2026-11-29T10:00:00Z","voting_deadline_at":"2026-12-01T09:00:00Z"$confirmation$conflict}"""
+                {"option_id":"$firstOption","start_at":"$meetingStart","end_at":"$meetingEnd","vote_count":${if (changed) 1 else 2},"voter_member_ids":$firstVoters},
+                {"option_id":"$otherOption","start_at":"2026-12-02T10:00:00Z","end_at":"2026-12-02T11:00:00Z","vote_count":${if (changed) 1 else 0},"voter_member_ids":$otherVoters}],
+                "created_by_member_id":"$organizerMembership","created_at":"2026-11-29T10:00:00Z","voting_deadline_at":"2026-12-01T09:00:00Z"$confirmation$conflict$mine}"""
         }
     }
 
@@ -255,8 +406,10 @@ class TeamTimeConfirmedConflictTest {
     }
 
     private class RecordingEvents : PersonalEventStore {
+        var failWrite = false
         val writes = mutableListOf<PersonalEventDraft>()
         override suspend fun upsert(event: PersonalEventDraft, actor: Actor): TimelineEventId {
+            check(!failWrite) { "模拟本机写入失败" }
             assertEquals(Actor.USER, actor)
             writes += event
             return requireNotNull(event.id)
