@@ -680,6 +680,8 @@ private fun GradesContentBody(
                                 retakeStrategy = RetakeInclusionStrategy.HIGHEST_ATTEMPT,
                                 officialSnapshot = officialSnapshot,
                                 privacyMasked = privacyMasked,
+                                report = state.degreeReport,
+                                issue = state.degreeIssue,
                                 studentMajor = studentProfile?.major,
                                 competitions = prefs.campusCommunityCatalog.competitions,
                                 navigateToCompetitions = navigateToCompetitions

@@ -106,7 +106,7 @@ internal class ScopedCourseSandboxRuntime(
                 draftEntryCount = draft.entries.size
             )
         val grades = active.gradesRepository.gradeAttemptsFlow.first()
-        val audit = if (grades.isEmpty()) null else degree.auditActivePlan(grades, today)
+        val audit = degree.auditActivePlan(grades, today)
         CourseSandboxInput(
             scope = accountScope,
             termId = termId,
