@@ -25,7 +25,12 @@ class CommunityContractParityTest {
 
     @Test
     fun handwrittenOperationTableHasStructuralParityWithOpenApi() {
-        val contractOperations = extractCommunityOperations(Files.readString(Path.of("contracts/openapi/cloud-v1.yaml")))
+        val yaml = Files.readString(Path.of("contracts/openapi/cloud-v1.yaml"))
+        // CT-J23 在首份权威契约中为 planned。排班接口也逐项比对，不把计划状态当作上线证明。
+        val active = extractCommunityOperations(yaml)
+        val plannedShifts = extractCommunityOperations(yaml, setOf("planned"))
+            .filterValues { "/shifts" in it.path }
+        val contractOperations = active + plannedShifts
         val localOperations = CommunityOperation.all.associateBy { it.operationId }
 
         assertEquals("structural parity: contract operation ids must match handwritten client ids", contractOperations.keys, localOperations.keys)
@@ -43,7 +48,10 @@ class CommunityContractParityTest {
             )
             assertEquals(operationId + " success envelope", contract.successEnvelopes.single(), local.successEnvelope)
             assertEquals(operationId + " idempotency", contract.idempotencyRequired, local.idempotencyRequired)
-            assertEquals(operationId + " runtime status", "active", contract.status)
+            if (operationId in plannedShifts) {
+                assertEquals(CommunityFeature.SHIFTS, local.feature)
+                assertEquals("planned", contract.status)
+            } else assertEquals(operationId + " runtime status", "active", contract.status)
         }
     }
 
