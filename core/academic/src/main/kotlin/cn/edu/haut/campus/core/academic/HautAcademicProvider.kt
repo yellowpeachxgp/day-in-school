@@ -424,7 +424,7 @@ object HautLiveAcademicClient {
         xnm: String = "",
         xqm: String = ""
     ): String =
-        AcademicPageReader.readCountedPages(pageSize = 200) { page, size ->
+        readScopedPages(xnm, xqm) { page, size ->
             val response = request(
                 url = HautAcademicEndpoints.BASE_URL + path,
                 method = "POST", cookieJar = cookieJar,
@@ -443,16 +443,21 @@ object HautLiveAcademicClient {
                 429 -> throw AcademicReadException("RATE_LIMITED", "学校要求降低请求频率，请稍后再试")
                 else -> throw AcademicReadException("PARTIAL_RESPONSE", "学校数据查询未完成，已保留之前的数据")
             }
-            val root = JSONObject(response.body)
-            for (meta in listOfNotNull(root, root.optJSONObject("queryModel"))) {
-                if (xnm.isBlank() && xqm.isBlank()) {
-                    if (meta.optString("xnm").isNotBlank() || meta.optString("xqm").isNotBlank()) {
-                        throw AcademicReadException("PARTIAL_RESPONSE", "历年查询被限制为单学期")
-                    }
-                } else AcademicPageReader.checkTermMetadata(meta, HautAcademicEndpoints.toTermId(xnm, xqm))
-            }
             response.body
         }
+
+    internal suspend fun readScopedPages(
+        xnm: String,
+        xqm: String,
+        fetch: suspend (page: Int, size: Int) -> String
+    ): String {
+        val requestedTermId = if (xnm.isBlank() && xqm.isBlank()) null else HautAcademicEndpoints.toTermId(xnm, xqm)
+        return AcademicPageReader.readCountedPages(pageSize = 200) { page, size ->
+            val body = fetch(page, size)
+            HautZfsoftParser.checkQueryTermScope(JSONObject(body), requestedTermId)
+            body
+        }
+    }
 
     private fun normalizeRedirectUrl(rawLocation: String, baseHostUrl: String): String =
         HautAcademicUrlPolicy.resolve(rawLocation, baseHostUrl)
@@ -526,6 +531,19 @@ data class UnscheduledAcademicCourse(
  * 独立编写的正方教务 JSON 与 CSV 解析器（基于河南工业大学真实教务接口报文核验）。
  */
 object HautZfsoftParser {
+    private val termFilterFields = listOf("xnm", "xqm", "xnmc", "xnmmc", "xqmmc")
+
+    /** 合并分页前逐页校验。请求学期为空表示历年查询，明细行的学期标签不属于查询条件。 */
+    fun checkQueryTermScope(root: JSONObject, requestedTermId: String?) {
+        for (meta in listOfNotNull(root, root.optJSONObject("queryModel"))) {
+            if (requestedTermId != null) {
+                AcademicPageReader.checkTermMetadata(meta, requestedTermId)
+            } else if (termFilterFields.any { meta.optString(it).isNotBlank() }) {
+                throw AcademicReadException("PARTIAL_RESPONSE", "历年查询被限定了学年或学期，已保留之前的数据")
+            }
+        }
+    }
+
     private val teachingWeekSegment = Regex(
         """第? *([0-9]{1,2})(?: *- *([0-9]{1,2}))? *(?:周 *)?(?:[单双]周?|\([单双]周?\)|（[单双]周?）)?"""
     )

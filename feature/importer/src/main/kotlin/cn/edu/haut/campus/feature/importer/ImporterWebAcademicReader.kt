@@ -97,14 +97,7 @@ private suspend fun <T> readPages(
             val root = JSONObject(raw)
             val rows = root.getJSONArray("items")
             receivedList = true
-            for (meta in listOfNotNull(root, root.optJSONObject("queryModel"))) {
-                if (query.allTerms) {
-                    // 查询被服务端收窄到单学期时，不能拿它替换历年成绩或其他学期考试。
-                    require(meta.optString("xnm").isBlank() && meta.optString("xqm").isBlank())
-                } else {
-                    AcademicPageReader.checkTermMetadata(meta, termId)
-                }
-            }
+            HautZfsoftParser.checkQueryTermScope(root, if (query.allTerms) null else termId)
             for (index in 0 until rows.length()) {
                 val item = rows.getJSONObject(index)
                 require(!item.isNull("kcmc"))
