@@ -26,8 +26,9 @@ data class LibraryDelegationResult(
 )
 
 private fun delegationResult(plan: LibraryBookingPlanEntity?): LibraryDelegationResult {
-    val state = when (plan?.status) {
-        "CANCELLED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> LibraryDelegationState.STOPPED
+    if (plan == null) return LibraryDelegationResult(LibraryDelegationState.RESULT_UNKNOWN)
+    val state = when (plan.status) {
+        "CANCELLED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED", "SCHOOL_CANCELLED" -> LibraryDelegationState.STOPPED
         "RESULT_UNKNOWN" -> if (plan.fireStatus == "STOP_PROCESSING") {
             LibraryDelegationState.PROCESSING
         } else LibraryDelegationState.RESULT_UNKNOWN
@@ -393,11 +394,12 @@ class LibraryBookingExecutionEngine internal constructor(
             )
             if (replaceOwnedPlan(owner, current, pending, school) == null) return notSent
             withContext(Dispatchers.IO) {
-                // 两个停止端点中任一受理都可能返回 true，不能作为最终停止的证据。
+                // 任务停止已覆盖父计划及未派发的子任务。仅在没有任务号时改用计划停止，每次只写一次。
+                val jobId = current.cloudJobId?.trim()?.takeUnless { it.isEmpty() || it.startsWith("cjob_") }
                 CampusCloudOidcHelper.stopCloudDelegationWithoutLiveSeatCancel(
                     accessToken = token,
-                    cloudJobId = current.cloudJobId,
-                    planId = current.id,
+                    cloudJobId = jobId,
+                    planId = if (jobId == null) current.id else null,
                     cloudBaseUrl = session.apiBaseUrl,
                     httpTransport = cloudHttpTransportForTest
                 )
@@ -515,7 +517,7 @@ class LibraryBookingExecutionEngine internal constructor(
     ): LibraryDelegationResult {
         val (owner, current) = ownedPlan(expected.id, expected, cloud, school) ?: return delegationResult(null)
         if (current.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName ||
-            current.status !in setOf("RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN")
+            current.status !in setOf("RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN", "CANCEL_RESULT_UNKNOWN")
         ) return delegationResult(current)
         val token = delegationToken(owner) ?: return delegationResult(null)
         return readDelegation(owner, current, token)
@@ -638,7 +640,7 @@ private fun LibraryBookingPlanEntity.resolveDelegationSnapshot(root: JSONObject)
     if (data.getJSONObject("user").textValue("cloud_user_id") != ownerCloudUserId) return null
     val jobs = data.getJSONArray("reservation_jobs").rows()
     val parents = data.getJSONArray("reservation_plans").rows()
-    val jobId = cloudJobId?.takeUnless { it.isBlank() || it.startsWith("cjob_") }
+    val jobId = cloudJobId?.trim()?.takeUnless { it.isBlank() || it.startsWith("cjob_") }
     val parent = if (jobId != null) {
         val job = jobs.singleOrNull { it.textValue("id") == jobId } ?: return null
         val parentId = job.textValue("plan_id") ?: return null
@@ -674,13 +676,26 @@ private fun LibraryBookingPlanEntity.resolveDelegationSnapshot(root: JSONObject)
         stateVersion = stateVersion + 1,
         updatedAtEpochMillis = System.currentTimeMillis()
     )
+    val reservation = job.optJSONObject("school_reservation") ?: job.optJSONObject("schoolReservation")
+    if (reservation?.textValue("job_id")?.let { it != remoteId } == true) return null
+    val receiptId = reservation?.textValue("external_booking_id")
+    if (state == "SCHOOL_CANCELLED" && display == "SCHOOL_CANCELLED" && cancellation == "SCHOOL_CANCELLED" &&
+        inactive && receiptId != null && reservation?.textValue("official_status") == "SCHOOL_CANCELLED" &&
+        (externalBookingId == null || externalBookingId == receiptId) &&
+        (job.textValue("external_booking_id") ?: receiptId) == receiptId
+    ) return updated.copy(
+        status = "SCHOOL_CANCELLED", fireStatus = "SCHOOL_CANCELLED", externalBookingId = receiptId,
+        lastDiagnosticMessage = "已查到原预约的学校退座回执"
+    )
+    // 未知退座必须等到同一预约的退座回执，旧确认或仅停止委托都不能覆盖它。
+    if (status == "CANCEL_RESULT_UNKNOWN") return null
     if (state == "CANCEL_RESULT_UNKNOWN" || display == "CANCEL_RESULT_UNKNOWN" ||
         cancellation in setOf("CANCEL_IN_PROGRESS", "CANCEL_RESULT_UNKNOWN")
     ) return updated.copy(
         status = "CANCEL_RESULT_UNKNOWN", fireStatus = "CANCEL_RESULT_UNKNOWN",
+        externalBookingId = externalBookingId ?: receiptId,
         lastDiagnosticMessage = "学校退座结果待查，请前往学校官方页面核实"
     )
-    val reservation = job.optJSONObject("school_reservation") ?: job.optJSONObject("schoolReservation")
     if (state in setOf("CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED") && execution == "SCHOOL_CONFIRMED") {
         val evidence = reservation?.optJSONObject("confirmed_booking_evidence")
         fun confirmed(field: String) = reservation?.textValue(field) ?: evidence?.textValue(field)
@@ -688,16 +703,24 @@ private fun LibraryBookingPlanEntity.resolveDelegationSnapshot(root: JSONObject)
         val seat = confirmed("seat_alias") ?: return null
         val area = confirmed("region_alias") ?: return null
         val hash = confirmed("evidence_sha256") ?: return null
+        val simulated = booking.startsWith("haut_mock_")
         if (booking == remoteId || booking == parentId || booking.startsWith("cjob_") ||
-            booking.startsWith("plan_") || booking.startsWith("haut_") || cancellation == "SCHOOL_CANCELLED" ||
+            booking.startsWith("plan_") || (booking.startsWith("haut_") && !simulated) ||
+            (job.textValue("capability") == "MOCK_ONLY" && !simulated) ||
+            (job.textValue("external_booking_id")?.let { it != booking } == true) ||
+            cancellation == "SCHOOL_CANCELLED" ||
             display !in setOf("CONFIRMED", "SCHOOL_CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED")
         ) return null
         val confirmedStatus = if (inactive) "DELEGATION_STOPPED_SCHOOL_CONFIRMED" else "CONFIRMED"
         return updated.copy(
             status = confirmedStatus, fireStatus = confirmedStatus, externalBookingId = booking, evidenceSha256 = hash,
             preferredSeatLabel = seat, preferredAreaName = area,
-            lastDiagnosticMessage = if (inactive) "委托已停止，学校已确认预约，未发起退座"
-                else "学校已确认预约，后续委托是否停止仍待核实"
+            lastDiagnosticMessage = when {
+                simulated && inactive -> "模拟委托已停止，已取得模拟预约回执"
+                simulated -> "已取得模拟预约回执，后续委托是否停止仍待核实"
+                inactive -> "委托已停止，学校已确认预约，未发起退座"
+                else -> "学校已确认预约，后续委托是否停止仍待核实"
+            }
         )
     }
     if (state == "EXECUTING" || execution == "DISPATCH_INTENT") {

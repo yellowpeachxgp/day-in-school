@@ -354,6 +354,7 @@ private fun LibrarySeatScheduledPlanItem(
     onStopPlan: (LibraryBookingPlanEntity) -> Unit,
     onVerifyUnknownPlan: (LibraryBookingPlanEntity) -> Unit
 ) {
+    val simulated = plan.externalBookingId?.startsWith("haut_mock_") == true
     val friendlyStatus = if (busy) "处理中" else when (plan.status) {
         "ARMED", "PRECHECK_OK", "FINAL_CHECK_OK" ->
             if (plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) "云端排队" else "等待提醒"
@@ -378,7 +379,11 @@ private fun LibrarySeatScheduledPlanItem(
     }
     val cleanAreaName = plan.preferredAreaName.cleanNullLiteral("图书馆自习区")
     val cleanSeatLabel = plan.preferredSeatLabel.cleanNullLiteral("未指定")
-    val cleanDiag = plan.lastDiagnosticMessage.cleanNullableLiteral() ?: "等待预约时间"
+    val cleanDiag = when {
+        simulated -> "模拟记录，仅供演练"
+        plan.status == "DELEGATION_STOPPED_RESULT_UNKNOWN" -> "委托结果待查，请核实学校和云端记录"
+        else -> plan.lastDiagnosticMessage.cleanNullableLiteral() ?: "等待预约时间"
+    }
     val repeatBadge = if (plan.repeatDays > 1 && plan.remainingDays > 0) {
         " · 连续${plan.repeatDays}天(剩${plan.remainingDays}天)"
     } else {
@@ -407,7 +412,7 @@ private fun LibrarySeatScheduledPlanItem(
                 fontWeight = FontWeight.Bold
             )
             XPeachStatusBadge(
-                text = friendlyStatus,
+                text = if (simulated) "模拟 · $friendlyStatus" else friendlyStatus,
                 containerColor = when (plan.status) {
                     "CONFIRMED", "REMINDER_SENT" -> XPeachTheme.successContainer
                     "DELEGATION_STOPPED_SCHOOL_CONFIRMED", "NEEDS_RECONFIRMATION",
@@ -458,7 +463,7 @@ private fun LibrarySeatScheduledPlanItem(
             color = XPeachTheme.readablePrimary
         )
 
-        val cautionText = when (plan.status) {
+        val cautionText = if (simulated) null else when (plan.status) {
             "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> "如需退座，请在学校官方页面手动办理"
             "RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN" -> "请核实学校记录，核实前不要重复提交"
             else -> actionPresentation.cautionCaption
@@ -472,13 +477,19 @@ private fun LibrarySeatScheduledPlanItem(
         }
 
         when {
-            plan.status in setOf("CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED", "CANCEL_RESULT_UNKNOWN") -> {
+            busy -> Text("正在核实任务状态…", style = MaterialTheme.typography.labelSmall)
+            plan.status == "CANCEL_RESULT_UNKNOWN" -> {
+                if (plan.needsReadOnlyVerification()) {
+                    CampusOutlinedButton(label = "刷新核实状态", onClick = { onVerifyUnknownPlan(plan) })
+                }
+                if (!simulated) CampusTextButton(label = "前往学校管理座位", onClick = onOpenOfficialManagement)
+            }
+            plan.status in setOf("CONFIRMED", "DELEGATION_STOPPED_SCHOOL_CONFIRMED") && !simulated -> {
                 CampusOutlinedButton(
                     label = "前往学校管理座位",
                     onClick = onOpenOfficialManagement
                 )
             }
-            busy -> Text("正在核实任务状态…", style = MaterialTheme.typography.labelSmall)
             plan.status in setOf("RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN") -> {
                 CampusOutlinedButton(
                     label = "刷新核实状态",
