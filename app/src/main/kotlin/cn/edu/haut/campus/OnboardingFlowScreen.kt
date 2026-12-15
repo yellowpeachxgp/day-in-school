@@ -26,6 +26,7 @@ import cn.edu.haut.campus.core.academic.HautLiveSyncResult
 import cn.edu.haut.campus.core.academic.syncSummaryText
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.TimetableDemoProfile
 import cn.edu.haut.campus.core.designsystem.WallpaperThemeEngine
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
 import cn.edu.haut.campus.core.designsystem.tokens.ColorTokens
@@ -34,6 +35,7 @@ import cn.edu.haut.campus.core.location.CampusMapNavigator
 import cn.edu.haut.campus.core.model.SchoolProfile
 import cn.edu.haut.campus.core.reminder.ReminderPermissions
 import cn.edu.haut.campus.ui.onboarding.OnboardingAcademicSyncUiState
+import cn.edu.haut.campus.ui.onboarding.OnboardingDemoDialog
 import cn.edu.haut.campus.ui.onboarding.OnboardingFlowContent
 import cn.edu.haut.campus.widget.common.WidgetRefreshCoordinator
 import kotlinx.coroutines.CancellationException
@@ -72,7 +74,7 @@ enum class OnboardingWizardStep(
         stepNumber = 4,
         shortTitle = "导入课表",
         headline = "导入课表与成绩",
-        subtitle = "支持教务登录同步、文件导入或加载演示课表"
+        subtitle = "选择导入方式，也可以稍后再导入"
     );
 }
 
@@ -144,7 +146,8 @@ internal fun OnboardingFlowScreenHost(
     repository: CampusRepository? = null,
     onOpenSchoolCenter: () -> Unit = {},
     onOpenAdvancedImporter: () -> Unit = {},
-    initialStepIndex: Int = 0
+    initialStepIndex: Int = 0,
+    openDemoProfile: () -> TimetableDemoProfile = { checkNotNull(repository).timetableRepository.openDemoProfile() }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -159,7 +162,7 @@ internal fun OnboardingFlowScreenHost(
     val latestActiveStep by rememberUpdatedState(activeStep)
     val latestSchoolId by rememberUpdatedState(activeSchool.id)
 
-    var bannerMessage by remember { mutableStateOf<String?>(null) }
+    var bannerMessage by remember(activeStep, activeSchool.id, repository) { mutableStateOf<String?>(null) }
     var bannerTone by remember { mutableStateOf(XPeachFeedbackTone.INFO) }
     var academicSyncState by remember { mutableStateOf(OnboardingAcademicSyncUiState()) }
     var syncJob by remember { mutableStateOf<Job?>(null) }
@@ -242,12 +245,16 @@ internal fun OnboardingFlowScreenHost(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // 离开第 4 步、切换学校或引导页退栈时立即取消教务同步，防止旧请求继续写库、落盘凭据或强退引导
-    DisposableEffect(activeStep, activeSchool.id) {
+    // 离开第 4 步、切换学校或账号、引导页退栈时立即取消教务同步，防止旧请求继续写库、落盘凭据或强退引导
+    DisposableEffect(activeStep, activeSchool.id, repository) {
         onDispose { cancelAcademicSync() }
     }
 
-    BackHandler(enabled = currentStepIndex > 0) {
+    // 演示只属于当前引导步骤和账号，不能随页面重建或切换学校恢复。
+    var demoProfile by remember(activeStep, activeSchool.id, repository) { mutableStateOf<TimetableDemoProfile?>(null) }
+    demoProfile?.let { OnboardingDemoDialog(it, onExit = { demoProfile = null }) }
+
+    BackHandler(enabled = currentStepIndex > 0 && demoProfile == null) {
         navigateToStep(currentStepIndex - 1)
     }
 
@@ -470,12 +477,17 @@ internal fun OnboardingFlowScreenHost(
             }
         },
         onOpenAdvancedImporter = onOpenAdvancedImporter,
-        onLoadDemoSeedData = {
+        onPreviewDemo = {
+            if (latestActiveStep != OnboardingWizardStep.ACADEMIC_DATA_SETUP ||
+                latestSchoolId != SchoolDirectory.HAUT_SCHOOL_ID || demoProfile != null
+            ) return@OnboardingFlowContent
             cancelAcademicSync()
-            scope.launch {
-                runCatching { repository?.timetableRepository?.resetToDemoSeedData() }
-                syncGateway.completeOnboarding()
-                syncGateway.requestWidgetRefresh()
+            try {
+                demoProfile = openDemoProfile()
+                bannerMessage = null
+            } catch (_: Exception) {
+                bannerTone = XPeachFeedbackTone.WARNING
+                bannerMessage = context.getString(R.string.cis_onboarding_demo_failed)
             }
         }
     )
