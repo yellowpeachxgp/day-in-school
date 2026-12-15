@@ -33,7 +33,6 @@ import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.CampusCompetitionItem
 import cn.edu.haut.campus.core.model.CampusMajorTrack
 import cn.edu.haut.campus.core.model.GradeAttempt
-import cn.edu.haut.campus.core.model.OfficialGpaSnapshot
 import cn.edu.haut.campus.core.model.RetakeInclusionStrategy
 import cn.edu.haut.campus.core.plan.AttemptAggregator
 import cn.edu.haut.campus.core.plan.Provenance
@@ -44,7 +43,6 @@ import cn.edu.haut.campus.feature.grades.R
 internal fun AcademicPlanProgressSection(
     attempts: List<GradeAttempt>,
     retakeStrategy: RetakeInclusionStrategy,
-    officialSnapshot: OfficialGpaSnapshot?,
     privacyMasked: Boolean,
     report: cn.edu.haut.campus.core.plan.AuditReport? = null,
     issue: String? = null,

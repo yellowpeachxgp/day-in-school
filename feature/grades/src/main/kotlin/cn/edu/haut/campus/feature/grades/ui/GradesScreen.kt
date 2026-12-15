@@ -64,15 +64,11 @@ import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedContent
 import cn.edu.haut.campus.core.designsystem.tokens.ReducedAnimatedVisibility
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.domain.GpaCalculator
-import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.model.AcademicTermResolver
-import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.CourseCategory
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.OfficialGpaSnapshot
 import cn.edu.haut.campus.core.model.RetakeInclusionStrategy
-import cn.edu.haut.campus.core.selection.SelectionDraft
-import cn.edu.haut.campus.core.selection.SelectionScope
 import cn.edu.haut.campus.feature.grades.R
 import cn.edu.haut.campus.feature.grades.state.GradesScreenStatus
 import cn.edu.haut.campus.feature.grades.state.GradesUiAction
@@ -87,7 +83,6 @@ import cn.edu.haut.campus.feature.grades.ui.components.GradesGpaSummaryCard
 import cn.edu.haut.campus.feature.grades.ui.components.GradesStatusBanner
 import cn.edu.haut.campus.feature.grades.ui.components.GradesStatusScaffold
 import cn.edu.haut.campus.feature.grades.ui.components.GradesTermMismatchBanner
-import cn.edu.haut.campus.feature.grades.ui.components.SelectionDraftSection
 import java.time.Instant
 import java.time.ZonedDateTime
 
@@ -97,7 +92,8 @@ fun GradesScreen(
     onAction: (GradesUiAction) -> Unit,
     modifier: Modifier = Modifier,
     resetTrigger: Int = 0,
-    onNavigateToDegree: (() -> Unit)? = null
+    onNavigateToDegree: (() -> Unit)? = null,
+    onNavigateToSandbox: (() -> Unit)? = null
 ) {
     when (state.status) {
         GradesScreenStatus.LOADING,
@@ -115,7 +111,8 @@ fun GradesScreen(
             onAction = onAction,
             modifier = modifier,
             resetTrigger = resetTrigger,
-            onNavigateToDegree = onNavigateToDegree
+            onNavigateToDegree = onNavigateToDegree,
+            onNavigateToSandbox = onNavigateToSandbox
         )
     }
 }
@@ -127,7 +124,8 @@ private fun GradesContentBody(
     onAction: (GradesUiAction) -> Unit,
     modifier: Modifier = Modifier,
     resetTrigger: Int = 0,
-    onNavigateToDegree: (() -> Unit)? = null
+    onNavigateToDegree: (() -> Unit)? = null,
+    onNavigateToSandbox: (() -> Unit)? = null
 ) {
     val scrollState = rememberScrollState()
     val navigateToImporter: () -> Unit = { onAction(GradesUiAction.OpenImporter) }
@@ -142,8 +140,6 @@ private fun GradesContentBody(
     val attempts = state.attempts
     val examSchedules = state.examSchedules
     val examTermReviewAudits = state.examTermReviewAudits
-    val courses = state.courses
-    val scheduleRules = state.scheduleRules
     val prefs = state.prefs
     val studentProfile = state.studentProfile
     val activeFocusSession = state.activeFocusSession
@@ -379,18 +375,6 @@ private fun GradesContentBody(
                         )
                     }
                 }
-            }
-
-            val effectiveSelectionTermId = latestTermId.ifBlank { AcademicTermResolver.defaultTermId() }
-            val selectionScope = remember(effectiveSelectionTermId) {
-                SelectionScope(
-                    schoolId = SchoolDirectory.HAUT_SCHOOL_ID,
-                    accountId = AccountId("active-local-profile"),
-                    termId = effectiveSelectionTermId.ifBlank { "current" }
-                )
-            }
-            var hoistedSelectionDraft by remember(selectionScope) {
-                mutableStateOf(SelectionDraft.empty(selectionScope))
             }
 
             val slideInSpec = tween<androidx.compose.ui.unit.IntOffset>(
@@ -678,7 +662,6 @@ private fun GradesContentBody(
                             AcademicPlanProgressSection(
                                 attempts = attempts,
                                 retakeStrategy = RetakeInclusionStrategy.HIGHEST_ATTEMPT,
-                                officialSnapshot = officialSnapshot,
                                 privacyMasked = privacyMasked,
                                 report = state.degreeReport,
                                 issue = state.degreeIssue,
@@ -688,13 +671,24 @@ private fun GradesContentBody(
                             )
                         }
                         else -> {
-                            SelectionDraftSection(
-                                scope = selectionScope,
-                                draft = hoistedSelectionDraft,
-                                onDraftChange = { hoistedSelectionDraft = it },
-                                courses = courses,
-                                scheduleRules = scheduleRules
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                                Text("选课沙盘 · " + activeTermId, style = MaterialTheme.typography.titleMedium)
+                                Text("沙盘与本学期的选课草稿共用候选目录。已排课程用于判断冲突，保存方案不会改动课表或成绩。")
+                                if (!privacyMasked) {
+                                    state.degreeReport?.let { audit ->
+                                        Text("毕业还差 " + audit.totalRemainingCredits.toPlainString() + " 学分")
+                                        audit.gaps.forEach { gap ->
+                                            Text(gap.title + " · 尚缺 " + gap.missingCredits.toPlainString() +
+                                                " 学分 " + gap.pendingCourses.joinToString("、") { it.name })
+                                        }
+                                    }
+                                }
+                                if (onNavigateToSandbox != null) {
+                                    CampusTextButton(label = "打开候选目录与选课草稿", onClick = onNavigateToSandbox)
+                                } else {
+                                    Text("请从课表页打开「选课沙盘」录入教学班、对比方案和导出草稿。")
+                                }
+                            }
                         }
                     }
                 }

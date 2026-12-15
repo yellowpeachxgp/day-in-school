@@ -27,7 +27,12 @@ data class SandboxConstraintUi(
     val allowUnknownTravel: Boolean = false,
     val maxSectionsPerDay: Int = 8,
     val preferDegreeRequirements: Boolean = true,
-    val maxSolutions: Int = 3
+    val maxSolutions: Int = 3,
+    val required: Set<String> = emptySet(),
+    val manualFull: Set<Pair<String, String>> = emptySet(),
+    val keepFridayAfternoonFree: Boolean = false,
+    val preferLunchBreak: Boolean = false,
+    val useDraft: Boolean = true
 )
 
 @Immutable
@@ -62,7 +67,9 @@ data class SavedScenarioUi(
     val updatedLabel: String,
     /** 数据质量计数（学分/容量/周次未知教学班数）；对比与列表都显式展示，不藏在成本里。 */
     val unknownLabel: String,
-    val selectedForCompare: Boolean
+    val selectedForCompare: Boolean,
+    val checklist: String? = null,
+    val courses: List<String> = emptyList()
 )
 
 @Immutable
@@ -101,7 +108,8 @@ data class CourseSandboxUiState(
     val catalogAvailable: Boolean = true,
     val canSolve: Boolean = true,
     val localCandidates: LocalCandidatesUi? = null,
-    val candidateConflictMessages: List<String> = emptyList()
+    val candidateConflictMessages: List<String> = emptyList(),
+    val catalog: PlanningCatalogUi? = null
 ) {
     val comparisonScenarios: List<SavedScenarioUi> get() = savedScenarios.filter { it.id in compareScenarioIds }
 }

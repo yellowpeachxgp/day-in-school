@@ -2,6 +2,11 @@ package cn.edu.haut.campus
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
@@ -83,21 +88,18 @@ class DegreeAppNavigationTest {
             app.enterText("合成课程可计入开放选修")
             app.clickExact("记录认定")
             app.requireText("人工认定已记录并写入变更历史")
-            app.scrollToText("剩余缺口 4", forward = false)
-            app.requireText("已修 7 / 11 学分")
+            app.scrollToText("已修 7 / 11 学分，剩余缺口 4", forward = false)
             app.scrollToText("当前处理：开放选修；依据：合成课程可计入开放选修")
             app.clickExact("撤销认定")
             app.requireText("已撤销人工认定")
-            app.scrollToText("剩余缺口 6", forward = false)
-            app.requireText("已修 5 / 11 学分")
+            app.scrollToText("已修 5 / 11 学分，剩余缺口 6", forward = false)
 
             app.clickExact("返回")
             app.requireText("导出CSV")
             app.clickExact("毕业进度")
             app.requireText("已修 5 / 11 学分")
-            app.clickExact("导入方案")
-            app.enterText(planJson.replace("degree-host-fixture", "degree-expired-fixture"))
-            val staleSubmit = app.captureClick("导入")
+            app.previewPlan(planJson.replace("degree-host-fixture", "degree-expired-fixture"))
+            val staleSubmit = app.captureClick("确认导入")
 
             val second = sessionTask { sessions.switchProfile(secondId) }
             app.openDegreeFromGrades()
@@ -129,10 +131,29 @@ class DegreeAppNavigationTest {
     }
 
     private fun ComposeSemanticsHarness.importPlan(json: String) {
+        previewPlan(json)
+        clickExact("确认导入")
+    }
+
+    private fun ComposeSemanticsHarness.previewPlan(json: String) {
         clickExact("导入方案")
-        requireText("粘贴 univ-training-plan/v1 JSON")
-        enterText(json)
-        clickExact("导入")
+        val label = "粘贴或修改表格，也可粘贴旧版方案"
+        requireText(label)
+        // 向导同时有专业、年份、版本和表格输入框。只在对应标签的语义子树内定位。
+        fun containsLabel(node: SemanticsNode): Boolean =
+            node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true ||
+                node.children.any(::containsLabel)
+        val editor = nodes().single {
+            it.config.getOrNull(SemanticsActions.SetText)?.action != null &&
+                !it.config.contains(SemanticsProperties.Disabled) && containsLabel(it)
+        }
+        assertTrue("向导应接收合成方案", editor.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(json)))
+        pump()
+        clickExact("预览核对")
+        requireText("核对后再保存 · 合成培养方案 · 2023.1")
+        requireText("学科基础 · 必修 · 需 9 学分")
+        requireText("开放选修 · 通识 · 需 2 学分")
+        requireText("确认导入")
     }
 
     private suspend fun prepare(session: ActiveSession, grades: List<GradeAttempt>) {

@@ -203,6 +203,8 @@ class ScopedCourseSandboxRuntimeTest {
             model.onAction(CourseSandboxUiAction.SaveGeneratedPlanClicked(0))
             waitFor(model) { it.notice?.contains("已保存本地候选方案") == true }
             val latest = reopened.list().single { it.selections.single().slots.single().weekday == 4 }
+            assertTrue(original.id != latest.id)
+            assertEquals(2, reopened.load(original.id)?.selections?.single()?.slots?.single()?.weekday)
             model.onAction(CourseSandboxUiAction.ExportScenarioClicked(latest.id))
             waitFor(model) { it.notice?.contains("本地选课草稿（版本 2）") == true }
             val replaced = reopened.loadPage().input.draft

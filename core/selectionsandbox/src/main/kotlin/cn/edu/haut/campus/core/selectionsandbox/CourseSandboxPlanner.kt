@@ -576,15 +576,8 @@ object CourseSandboxPlanner {
                 requirementGaps = matchByOffering[option.offeringId]?.gaps.orEmpty()
             )
         }
-        val stable = listOf(
-            input.scope.schoolId.value,
-            input.scope.accountId.value,
-            input.scope.profileId.value,
-            input.termId,
-            plan.solution.signature
-        ).joinToString("\u001f")
-        return CourseSandboxScenario(
-            id = "scs-" + Digests.sha256Hex(stable).take(24),
+        val snapshot = CourseSandboxScenario(
+            id = "pending",
             name = name,
             scope = input.scope,
             termId = input.termId,
@@ -600,6 +593,10 @@ object CourseSandboxPlanner {
             constraints = input.constraints,
             sourceDraftRevision = input.draft.revision
         )
+        // 求解签名只标识课程和班次。同班改时间、容量或认定时保留新旧两份，重按保存仍幂等。
+        val identity = snapshot.copy(name = "方案", createdAt = Instant.EPOCH, updatedAt = Instant.EPOCH)
+        val digest = Digests.sha256Hex(CourseSandboxScenarioCodec.toCanonicalText(identity))
+        return snapshot.copy(id = "scs-" + digest.take(24))
     }
 
 
