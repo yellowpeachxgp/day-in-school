@@ -45,6 +45,9 @@ import cn.edu.haut.campus.feature.settings.R
 @Composable
 internal fun PublishMomentsPostDialog(
     isCloudSignedIn: Boolean = true,
+    onLogin: () -> Unit = {},
+    submitting: Boolean = false,
+    failure: String? = null,
     onDismiss: () -> Unit,
     onSubmit: (
         type: MomentsPostType,
@@ -86,9 +89,9 @@ internal fun PublishMomentsPostDialog(
                 XPeachWell(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = if (isCloudSignedIn) {
-                            "当前已登录云端账号：发布后绑定您的云端身份，换机重装后仍可结案、删除及审批联系申请。"
+                            "发布后可用同一云账号在其他设备管理。标题、地点、描述和备注会公开，请保留核对特征。"
                         } else {
-                            "身份要求：发布寻物或招领信息需先在「我的 → 云端账号」登录账号，以保障跨设备结案、删除与隐私审批权限。"
+                            "请先登录云账号。登录后回到这份草稿，确认后再发布。草稿仅在本页暂存。"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isCloudSignedIn) {
@@ -231,23 +234,30 @@ internal fun PublishMomentsPostDialog(
             }
         },
         confirmButton = {
-            CampusPrimaryButton(
-                label = "发布",
-                enabled = isCloudSignedIn && title.trim().isNotEmpty() && contact.trim().isNotEmpty(),
-                onClick = {
-                    onSubmit(
-                        postType,
-                        title,
-                        category,
-                        campus,
-                        location.ifBlank { "校内" },
-                        description,
-                        contact,
-                        rewardNote,
-                        contactVisibility
-                    )
-                }
-            )
+            Column {
+                if (failure != null) Text(failure, color = MaterialTheme.colorScheme.error)
+                CampusPrimaryButton(
+                    label = when {
+                        !isCloudSignedIn -> "登录后继续"
+                        submitting -> "发布中"
+                        else -> "发布"
+                    },
+                    enabled = !submitting && (!isCloudSignedIn || (title.isNotBlank() && contact.isNotBlank())),
+                    onClick = {
+                        if (!isCloudSignedIn) onLogin() else onSubmit(
+                            postType,
+                            title,
+                            category,
+                            campus,
+                            location.ifBlank { "校内" },
+                            description,
+                            contact,
+                            rewardNote,
+                            contactVisibility
+                        )
+                    }
+                )
+            }
         },
         dismissButton = {
             CampusTextButton(

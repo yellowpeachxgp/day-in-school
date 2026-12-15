@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.database
 
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import cn.edu.haut.campus.core.campusservices.CampusCloudOidcHelper
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
@@ -24,38 +25,46 @@ class MomentsRepository internal constructor(
     private suspend fun resolveValidCloudAccessToken(forceRefresh: Boolean): String =
         runtimePort.resolveValidCloudAccessToken(forceRefresh)
 
-    /**
-     * 刷新校园互助广场（失物招领、二手教材、随身防丢码）云端快照并与本地草稿/发布记录合并。
-     */
-    suspend fun refreshCampusMomentsSnapshot(): Result<cn.edu.haut.campus.core.model.CampusMomentsSnapshot> =
+    private suspend fun viewerGeneration(): Long =
+        preferences.data.first()[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L
+
+    private fun Preferences.requireViewer(generation: Long) {
+        check((this[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L) == generation) {
+            "云端账号已变化，请刷新后核对结果"
+        }
+    }
+
+    private suspend fun viewerToken(generation: Long): String {
+        val token = resolveValidCloudAccessToken(forceRefresh = false)
+        preferences.data.first().requireViewer(generation)
+        return token
+    }
+
+    /** 帖子归属只取当前云端投影。离线访客仍可查看去除私密字段的缓存。 */
+    suspend fun refreshCampusMomentsSnapshot(requireSignedIn: Boolean = false): Result<cn.edu.haut.campus.core.model.CampusMomentsSnapshot> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val generation = viewerGeneration()
                 val currentPrefs = preferencesFlow.first()
                 val baseUrl = NetworkProxyConfig.normalizeCloudApiBaseUrl(
                     currentPrefs.networkProxyConfig.customCloudApiBaseUrl
                 )
-                val token = resolveValidCloudAccessToken(forceRefresh = false)
-                val (remoteSnap, _) = CampusCloudOidcHelper.fetchMomentsSnapshot(
+                val token = viewerToken(generation)
+                check(!requireSignedIn || token.isNotBlank()) { "登录状态已失效，请重新登录云账号" }
+                val remote = CampusCloudOidcHelper.fetchMomentsSnapshot(
+                    httpTransport = cloudHttpTransportForTest,
                     cloudBaseUrl = baseUrl,
                     bearerToken = token.takeIf { it.isNotBlank() }
-                ) ?: (currentPrefs.campusMomentsSnapshot to "")
+                )?.first
                 val localSnap = currentPrefs.campusMomentsSnapshot
-                val hasLiveRemote = token.isNotBlank() && remoteSnap.updatedAt.isNotBlank()
-                val mergedPosts = if (hasLiveRemote) {
-                    remoteSnap.posts
-                } else {
-                    remoteSnap.posts + localSnap.posts.filter { lp -> remoteSnap.posts.none { it.id == lp.id } }
+                val remoteSnap = remote ?: if (token.isBlank()) localSnap else error("未能确认当前账号的失物记录，请联网刷新")
+                check(!requireSignedIn || remoteSnap.posts.none { it.viewerRole == "GUEST" }) {
+                    "云端未确认当前身份，请重新登录"
                 }
                 val mergedBooks = (remoteSnap.bookListings + localSnap.bookListings.filter { lb -> remoteSnap.bookListings.none { it.id == lb.id } })
                 val mergedTags = (remoteSnap.antiLostTags + localSnap.antiLostTags.filter { lt -> remoteSnap.antiLostTags.none { it.tagCode.equals(lt.tagCode, ignoreCase = true) } })
-                val serverOwnerIds = mergedPosts.filter { it.isOwner }.map { it.id }.toSet()
-                val effectiveMyPostIds = if (token.isNotBlank() && serverOwnerIds.isNotEmpty()) {
-                    serverOwnerIds
-                } else {
-                    localSnap.myPostIds + serverOwnerIds
-                }
+                val effectiveMyPostIds = remoteSnap.posts.filter { it.isOwner }.map { it.id }.toSet()
                 val rawFinalSnap = remoteSnap.copy(
-                    posts = mergedPosts,
                     bookListings = mergedBooks,
                     antiLostTags = mergedTags,
                     favoritePostIds = localSnap.favoritePostIds,
@@ -70,6 +79,7 @@ class MomentsRepository internal constructor(
                     CampusCloudOidcHelper.sanitizeMomentsSnapshotForViewerReset(rawFinalSnap)
                 }
                 preferences.edit { prefs ->
+                    prefs.requireViewer(generation)
                     prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
                         CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(finalSnap)
                     if (token.isNotBlank()) {
@@ -94,11 +104,12 @@ class MomentsRepository internal constructor(
         contactVisibility: String = "PUBLIC"
     ): Result<cn.edu.haut.campus.core.model.MomentsPostItem> = withContext(Dispatchers.IO) {
         runCatching {
+            val generation = viewerGeneration()
             val cleanTitle = title.trim().take(64)
             require(cleanTitle.isNotEmpty()) { "请填写物品名称或标题" }
             val cleanContact = contact.trim().take(64)
             require(cleanContact.isNotEmpty()) { "请填写联系方式" }
-            val token = resolveValidCloudAccessToken(forceRefresh = false)
+            val token = viewerToken(generation)
             if (token.isBlank()) {
                 throw IllegalStateException("发布寻物或招领信息需先在「我的 → 云端账号」中登录账号，以便后续跨设备结案、删除与审批联系申请")
             }
@@ -138,11 +149,13 @@ class MomentsRepository internal constructor(
                 bearerToken = token,
                 contactVisibility = normalizedVisibility
             ) ?: throw IllegalStateException("网络未连接或云端认证已失效，失物招领发布未能提交")
+            check(cloudSaved.isOwner && cloudSaved.id == postId) { "未确认发布归属，请先刷新我的发布" }
             val curSnap = prefsState.campusMomentsSnapshot
             val nextPosts = listOf(cloudSaved) + curSnap.posts.filterNot { it.id == cloudSaved.id }
             val nextMyIds = curSnap.myPostIds + cloudSaved.id
             val nextSnap = curSnap.copy(posts = nextPosts, myPostIds = nextMyIds)
             preferences.edit { prefs ->
+                prefs.requireViewer(generation)
                 prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
                     CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
                 prefs[CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS] = encodeCsvSet(nextMyIds)
@@ -158,6 +171,7 @@ class MomentsRepository internal constructor(
         clientMessageId: String? = null
     ): Result<cn.edu.haut.campus.core.model.MomentsPostItem> = withContext(Dispatchers.IO) {
         runCatching {
+            val generation = viewerGeneration()
             val cleanContent = content.trim().take(240)
             require(cleanContent.isNotEmpty()) { "请输入线索或留言内容" }
             val profile = studentProfileFlow.first()
@@ -166,7 +180,7 @@ class MomentsRepository internal constructor(
             val baseUrl = NetworkProxyConfig.normalizeCloudApiBaseUrl(
                 prefsState.networkProxyConfig.customCloudApiBaseUrl
             )
-            val token = resolveValidCloudAccessToken(forceRefresh = false)
+            val token = viewerToken(generation)
             val cloudUpdated = CampusCloudOidcHelper.addMomentsCommentToCloud(
                 postId = postId,
                 authorName = authorName,
@@ -178,9 +192,11 @@ class MomentsRepository internal constructor(
                 httpTransport = cloudHttpTransportForTest
             ) ?: throw IllegalStateException("网络未连接或服务端拒绝（如已被发起人屏蔽），留言未能提交，请联网重试")
             val curSnap = prefsState.campusMomentsSnapshot
+            check(cloudUpdated.id == postId) { "未确认留言目标，请刷新核对" }
             val nextPosts = curSnap.posts.map { if (it.id == postId) cloudUpdated else it }
             val nextSnap = curSnap.copy(posts = nextPosts)
             preferences.edit { prefs ->
+                prefs.requireViewer(generation)
                 prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
                     CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
             }
@@ -195,11 +211,12 @@ class MomentsRepository internal constructor(
         clientMessageId: String? = null
     ): Result<CampusCloudOidcHelper.MomentsContactRequestDto> = withContext(Dispatchers.IO) {
         runCatching {
+            val generation = viewerGeneration()
             val cleanMsg = message.trim().take(240)
             require(cleanMsg.isNotEmpty()) { "请填写认领说明或物品特征" }
             val cleanContact = contactInfo.trim().take(64)
             require(cleanContact.isNotEmpty()) { "请填写您的联系方式（仅发起人可见）" }
-            val token = resolveValidCloudAccessToken(forceRefresh = false)
+            val token = viewerToken(generation)
             if (token.isBlank()) {
                 throw IllegalStateException("发送私密联系申请需先在「我的 → 云端账号」中登录账号；未登录时仅可查看公开联系方式或发表公开线索")
             }
@@ -222,7 +239,8 @@ class MomentsRepository internal constructor(
                 cloudBaseUrl = baseUrl,
                 httpTransport = cloudHttpTransportForTest
             ) ?: throw IllegalStateException("联系申请提交失败：可能网络未连接、无法向本人发起申请、该帖已结案或发起人已屏蔽申请")
-            runCatching { refreshCampusMomentsSnapshot() }
+            preferences.data.first().requireViewer(generation)
+            refreshCampusMomentsSnapshot()
             dto
         }
     }
@@ -230,7 +248,8 @@ class MomentsRepository internal constructor(
     suspend fun fetchMomentsContactRequestsResult(
         postId: String
     ): CampusCloudOidcHelper.MomentsContactRequestsListResult = withContext(Dispatchers.IO) {
-        val token = resolveValidCloudAccessToken(forceRefresh = false)
+        val generation = viewerGeneration()
+        val token = viewerToken(generation)
         if (token.isBlank()) return@withContext CampusCloudOidcHelper.MomentsContactRequestsListResult()
         val prefsState = preferencesFlow.first()
         val baseUrl = NetworkProxyConfig.normalizeCloudApiBaseUrl(
@@ -241,7 +260,7 @@ class MomentsRepository internal constructor(
             bearerToken = token,
             cloudBaseUrl = baseUrl,
             httpTransport = cloudHttpTransportForTest
-        )
+        ).takeIf { viewerGeneration() == generation } ?: CampusCloudOidcHelper.MomentsContactRequestsListResult()
     }
 
     suspend fun fetchMomentsContactRequests(
@@ -254,9 +273,10 @@ class MomentsRepository internal constructor(
         claimToken: String
     ): Result<cn.edu.haut.campus.core.model.MomentsPostItem> = withContext(Dispatchers.IO) {
         runCatching {
+            val generation = viewerGeneration()
             val cleanClaimToken = claimToken.trim()
-            require(cleanClaimToken.length >= 32) { "仅支持使用发帖时签发的原始高熵所有权凭证（32位以上）认领；无凭证历史旧帖请申请管理员人工核验" }
-            val token = resolveValidCloudAccessToken(forceRefresh = false)
+            require(cleanClaimToken.isEmpty() || cleanClaimToken.length >= 32) { "请完整输入发帖时保存的认领码，至少 32 位" }
+            val token = viewerToken(generation)
             if (token.isBlank()) {
                 throw IllegalStateException("认领历史旧帖管理权需先登录云端账号")
             }
@@ -269,12 +289,13 @@ class MomentsRepository internal constructor(
                 claimToken = cleanClaimToken,
                 bearerToken = token,
                 cloudBaseUrl = baseUrl
-            ) ?: throw IllegalStateException("高熵所有权凭证核验未通过；为防冒领已关闭联系方式/脱敏学号自助认领，请提交管理员人工核验")
+            ) ?: throw IllegalStateException("未能确认旧帖归属。请检查原云账号或认领码，也可在帖内举报并说明情况")
             val curSnap = prefsState.campusMomentsSnapshot
             val nextPosts = curSnap.posts.map { if (it.id == postId) claimedPost else it }
             val nextMyIds = curSnap.myPostIds + claimedPost.id
             val nextSnap = curSnap.copy(posts = nextPosts, myPostIds = nextMyIds)
             preferences.edit { prefs ->
+                prefs.requireViewer(generation)
                 prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
                     CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
                 prefs[CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS] = encodeCsvSet(nextMyIds)
@@ -292,7 +313,8 @@ class MomentsRepository internal constructor(
         clientMessageId: String? = null
     ): Result<CampusCloudOidcHelper.MomentsContactRequestDto> = withContext(Dispatchers.IO) {
         runCatching {
-            val token = resolveValidCloudAccessToken(forceRefresh = false)
+            val generation = viewerGeneration()
+            val token = viewerToken(generation)
             require(token.isNotBlank()) { "请先登录云端账号后再处理联系申请" }
             val prefsState = preferencesFlow.first()
             val baseUrl = NetworkProxyConfig.normalizeCloudApiBaseUrl(
@@ -309,7 +331,8 @@ class MomentsRepository internal constructor(
                 cloudBaseUrl = baseUrl,
                 httpTransport = cloudHttpTransportForTest
             ) ?: throw IllegalStateException("处理联系申请失败，请检查网络连接或权限")
-            runCatching { refreshCampusMomentsSnapshot() }
+            preferences.data.first().requireViewer(generation)
+            refreshCampusMomentsSnapshot()
             dto
         }
     }
@@ -319,12 +342,14 @@ class MomentsRepository internal constructor(
         reason: String = "用户举报不良或虚假失物招领信息"
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
+            val generation = viewerGeneration()
             val prefsState = preferencesFlow.first()
             val baseUrl = NetworkProxyConfig.normalizeCloudApiBaseUrl(
                 prefsState.networkProxyConfig.customCloudApiBaseUrl
             )
-            val token = resolveValidCloudAccessToken(forceRefresh = false)
+            val token = viewerToken(generation)
             val ok = CampusCloudOidcHelper.mutateMomentsPostOnCloud(
+                httpTransport = cloudHttpTransportForTest,
                 postId = postId,
                 action = "REPORT",
                 cloudBaseUrl = baseUrl,
@@ -339,26 +364,30 @@ class MomentsRepository internal constructor(
     }
 
     suspend fun toggleMomentsPostLike(postId: String) {
+        val generation = viewerGeneration()
         val prefsState = preferencesFlow.first()
         val baseUrl = NetworkProxyConfig.normalizeCloudApiBaseUrl(
             prefsState.networkProxyConfig.customCloudApiBaseUrl
         )
         val token = resolveValidCloudAccessToken(forceRefresh = false)
+        if (viewerGeneration() != generation) return
         val ok = withContext(Dispatchers.IO) {
             CampusCloudOidcHelper.mutateMomentsPostOnCloud(
+                httpTransport = cloudHttpTransportForTest,
                 postId = postId,
                 action = "LIKE",
                 cloudBaseUrl = baseUrl,
                 bearerToken = token.takeIf { it.isNotBlank() }
             )
         }
-        if (ok) {
+        if (ok && viewerGeneration() == generation) {
             val curSnap = prefsState.campusMomentsSnapshot
             val nextPosts = curSnap.posts.map {
                 if (it.id == postId) it.copy(likesCount = it.likesCount + 1) else it
             }
             val nextSnap = curSnap.copy(posts = nextPosts)
             preferences.edit { prefs ->
+                if ((prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L) != generation) return@edit
                 prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
                     CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
             }
@@ -366,23 +395,27 @@ class MomentsRepository internal constructor(
     }
 
     suspend fun toggleMomentsPostFavorite(postId: String) {
+        val generation = viewerGeneration()
         val prefsState = preferencesFlow.first()
         val curFavs = prefsState.campusMomentsSnapshot.favoritePostIds
         val nextFavs = if (postId in curFavs) curFavs - postId else curFavs + postId
         preferences.edit { prefs ->
+            if ((prefs[CampusRepositoryPrefKeys.CLOUD_IDENTITY_GENERATION] ?: 0L) != generation) return@edit
             prefs[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS] = encodeCsvSet(nextFavs)
         }
     }
 
-    suspend fun toggleMomentsPostResolved(postId: String): Result<Boolean> = withContext(Dispatchers.IO) {
+    suspend fun toggleMomentsPostResolved(postId: String, expectedResolved: Boolean? = null): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
+            val generation = viewerGeneration()
             val prefsState = preferencesFlow.first()
             val curSnap = prefsState.campusMomentsSnapshot
             val target = curSnap.posts.firstOrNull { it.id == postId }
                 ?: throw IllegalArgumentException("未找到该帖子")
+            check(expectedResolved == null || expectedResolved == target.isResolved) { "帖子状态已变化，请刷新后重新确认" }
             val nextStatus = if (target.isResolved) "OPEN" else "RESOLVED"
             val nextAction = if (nextStatus == "RESOLVED") "RESOLVE" else "REOPEN"
-            val token = resolveValidCloudAccessToken(forceRefresh = false)
+            val token = viewerToken(generation)
             if (token.isBlank()) {
                 throw IllegalStateException("结案或重开帖子需先登录云端账号验证发起人身份")
             }
@@ -390,6 +423,7 @@ class MomentsRepository internal constructor(
                 prefsState.networkProxyConfig.customCloudApiBaseUrl
             )
             val ok = CampusCloudOidcHelper.mutateMomentsPostOnCloud(
+                httpTransport = cloudHttpTransportForTest,
                 postId = postId,
                 action = nextAction,
                 cloudBaseUrl = baseUrl,
@@ -403,6 +437,7 @@ class MomentsRepository internal constructor(
             }
             val nextSnap = curSnap.copy(posts = nextPosts)
             preferences.edit { prefs ->
+                prefs.requireViewer(generation)
                 prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
                     CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
             }
@@ -412,8 +447,9 @@ class MomentsRepository internal constructor(
 
     suspend fun deleteMomentsPost(postId: String): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
+            val generation = viewerGeneration()
             val prefsState = preferencesFlow.first()
-            val token = resolveValidCloudAccessToken(forceRefresh = false)
+            val token = viewerToken(generation)
             if (token.isBlank()) {
                 throw IllegalStateException("删除帖子需先登录云端账号验证发起人身份")
             }
@@ -421,6 +457,7 @@ class MomentsRepository internal constructor(
                 prefsState.networkProxyConfig.customCloudApiBaseUrl
             )
             val ok = CampusCloudOidcHelper.mutateMomentsPostOnCloud(
+                httpTransport = cloudHttpTransportForTest,
                 postId = postId,
                 action = "DELETE",
                 cloudBaseUrl = baseUrl,
@@ -434,9 +471,12 @@ class MomentsRepository internal constructor(
             val nextMyIds = curSnap.myPostIds - postId
             val nextSnap = curSnap.copy(posts = nextPosts, myPostIds = nextMyIds)
             preferences.edit { prefs ->
+                prefs.requireViewer(generation)
                 prefs[CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON] =
                     CampusCloudOidcHelper.encodeMomentsSnapshotJsonString(nextSnap)
                 prefs[CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS] = encodeCsvSet(nextMyIds)
+                prefs[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS] =
+                    encodeCsvSet(decodeCsvSet(prefs[CampusRepositoryPrefKeys.MOMENTS_FAVORITE_POST_IDS]) - postId)
             }
             true
         }

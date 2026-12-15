@@ -3499,18 +3499,23 @@ object CampusCloudOidcHelper {
     // --- Campus Moments (Lost & Found Plaza, Second-Hand Textbooks, Anti-Lost QR Tags) ---
     fun fetchMomentsSnapshot(
         cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL,
-        bearerToken: String? = null
+        bearerToken: String? = null,
+        httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)? = null
     ): Pair<CampusMomentsSnapshot, String>? = runCatching {
         val cleanBase = cloudBaseUrl.trimEnd('/')
-        val raw = httpJsonRequest(
-            method = "GET",
-            url = "$cleanBase/api/v1/moments/snapshot",
-            bodyJson = null,
-            bearerToken = bearerToken?.takeIf { it.isNotBlank() }
+        val transport = httpTransport ?: ::httpJsonRequest
+        val raw = transport(
+            "GET",
+            "$cleanBase/api/v1/moments/snapshot",
+            null,
+            bearerToken?.takeIf { it.isNotBlank() },
+            emptyMap()
         )
         val root = JSONObject(raw)
         if (!root.optBoolean("ok", false)) return null
         val data = root.optJSONObject("data") ?: return null
+        // 缺少帖子集合不能当作「已清空」。空数组则是另一台设备删除最后一帖后的有效结果。
+        if (data.optJSONArray("posts") == null) return null
         val snap = parseMomentsSnapshotJson(data) ?: return null
         snap to data.toString()
     }.getOrNull()
@@ -3586,21 +3591,36 @@ object CampusCloudOidcHelper {
         action: String,
         cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL,
         bearerToken: String? = null,
-        reason: String? = null
+        reason: String? = null,
+        httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)? = null
     ): Boolean = runCatching {
         val cleanBase = cloudBaseUrl.trimEnd('/')
         val bodyObj = JSONObject().put("action", action)
         if (!reason.isNullOrBlank()) {
             bodyObj.put("reason", reason.trim())
         }
-        val raw = httpJsonRequest(
-            method = "POST",
-            url = "$cleanBase/api/v1/moments/posts/${Uri.encode(postId)}/action",
-            bodyJson = bodyObj.toString(),
-            bearerToken = bearerToken?.takeIf { it.isNotBlank() }
+        val transport = httpTransport ?: ::httpJsonRequest
+        val raw = transport(
+            "POST",
+            "$cleanBase/api/v1/moments/posts/${Uri.encode(postId)}/action",
+            bodyObj.toString(),
+            bearerToken?.takeIf { it.isNotBlank() },
+            emptyMap()
         )
-        JSONObject(raw).optBoolean("ok", false)
+        matchesMomentsReceipt(JSONObject(raw), postId, action)
     }.getOrDefault(false)
+
+    internal fun matchesMomentsReceipt(root: JSONObject, postId: String, action: String): Boolean {
+        if (!root.optBoolean("ok") || postId.isBlank()) return false
+        val data = root.optJSONObject("data") ?: return false
+        if (action == "DELETE") return data.optCleanString("deleted_id") == postId
+        if (data.optCleanString("id") != postId) return false
+        return when (action) {
+            "RESOLVE" -> data.optCleanString("status") == "RESOLVED"
+            "REOPEN" -> data.optCleanString("status") == "OPEN"
+            else -> true
+        }
+    }
 
     data class MomentsContactRequestDto(
         val id: String,
@@ -3735,7 +3755,8 @@ object CampusCloudOidcHelper {
         val isOwner: Boolean = false,
         val canManage: Boolean = false,
         val isLegacyUnowned: Boolean = false,
-        val requests: List<MomentsContactRequestDto> = emptyList()
+        val requests: List<MomentsContactRequestDto> = emptyList(),
+        val loaded: Boolean = false
     )
 
     fun claimLegacyMomentsPostOnCloud(
@@ -3745,11 +3766,11 @@ object CampusCloudOidcHelper {
         cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL
     ): MomentsPostItem? = runCatching {
         val cleanToken = claimToken.trim()
-        if (bearerToken.isBlank() || cleanToken.length < 32) return null
+        if (bearerToken.isBlank() || (cleanToken.isNotEmpty() && cleanToken.length < 32)) return null
         val cleanBase = cloudBaseUrl.trimEnd('/')
-        val bodyObj = JSONObject()
-            .put("action", "CLAIM_OWNERSHIP")
-            .put("claim_token", cleanToken)
+        val bodyObj = JSONObject().put("action", "CLAIM_OWNERSHIP")
+        // 无认领码时只由服务端核验可信的唯一登录绑定。
+        if (cleanToken.isNotEmpty()) bodyObj.put("claim_token", cleanToken)
         val raw = httpJsonRequest(
             method = "POST",
             url = "$cleanBase/api/v1/moments/posts/${Uri.encode(postId)}/action",
@@ -3759,6 +3780,7 @@ object CampusCloudOidcHelper {
         val root = JSONObject(raw)
         if (!root.optBoolean("ok", false)) return null
         parseMomentsPostJson(root.optJSONObject("data") ?: return null)
+            ?.takeIf { it.id == postId && it.isOwner }
     }.getOrNull()
 
     fun fetchMomentsContactRequestsResultFromCloud(
@@ -3777,16 +3799,23 @@ object CampusCloudOidcHelper {
             bearerToken,
             emptyMap()
         )
-        val root = JSONObject(raw)
-        if (!root.optBoolean("ok", false)) return MomentsContactRequestsListResult()
-        val dataObj = root.optJSONObject("data") ?: return MomentsContactRequestsListResult()
+        parseContactRequests(postId, JSONObject(raw))
+    }.getOrDefault(MomentsContactRequestsListResult())
+
+    internal fun parseContactRequests(postId: String, root: JSONObject): MomentsContactRequestsListResult {
+        val unavailable = MomentsContactRequestsListResult()
+        if (!root.optBoolean("ok", false)) return unavailable
+        val dataObj = root.optJSONObject("data") ?: return unavailable
+        if (postId.isBlank() || dataObj.optCleanString("post_id") != postId) return unavailable
         val isOwner = dataObj.optBoolean("is_owner", false)
         val canManage = dataObj.optBoolean("can_manage", isOwner)
         val isLegacyUnowned = dataObj.optBoolean("is_legacy_unowned", false)
-        val arr = dataObj.optJSONArray("requests") ?: JSONArray()
+        val arr = dataObj.optJSONArray("requests") ?: return unavailable
         val requests = buildList {
             for (i in 0 until arr.length()) {
-                val d = arr.optJSONObject(i) ?: continue
+                val d = arr.optJSONObject(i) ?: return unavailable
+                if (d.optCleanString("post_id") != postId || d.optCleanString("id").isBlank()) return unavailable
+                if (d.optCleanString("status") !in setOf("PENDING", "APPROVED", "REJECTED", "BLOCKED")) return unavailable
                 add(
                     parseMomentsContactRequestDto(
                         d = d,
@@ -3797,13 +3826,14 @@ object CampusCloudOidcHelper {
                 )
             }
         }
-        MomentsContactRequestsListResult(
+        return MomentsContactRequestsListResult(
             isOwner = isOwner,
-            canManage = canManage,
+            canManage = canManage && (isOwner || isLegacyUnowned),
             isLegacyUnowned = isLegacyUnowned,
-            requests = requests
+            requests = requests,
+            loaded = true
         )
-    }.getOrDefault(MomentsContactRequestsListResult())
+    }
 
     fun fetchMomentsContactRequestsFromCloud(
         postId: String,
@@ -3847,7 +3877,7 @@ object CampusCloudOidcHelper {
             fallbackSenderName = "河工大同学",
             fallbackStatus = action,
             fallbackId = requestId
-        )
+        ).takeIf { d.optCleanString("post_id") == postId && d.optCleanString("id") == requestId }
     }.getOrNull()
 
     fun publishMomentsBookToCloud(
@@ -3976,13 +4006,7 @@ object CampusCloudOidcHelper {
                 post.contact
             }
             val safeComments = post.comments.filterNot { isLegacyPrivateMomentsCommentContent(it.content) }
-            val safeMatchedClues = post.matchedClues.map { clue ->
-                if (clue.contact.contains("申请") || clue.contact == cn.edu.haut.campus.core.model.MASKED_ON_REQUEST_MOMENTS_CONTACT) {
-                    clue
-                } else {
-                    clue
-                }
-            }
+            val safeMatchedClues = post.matchedClues.map { it.copy(contact = "") }
             post.copy(
                 contact = safeContact,
                 hasProtectedContact = isProtectedContact,
@@ -4363,7 +4387,7 @@ object CampusCloudOidcHelper {
             }
             CampusMomentsSnapshot(
                 updatedAt = data.optCleanString("updated_at"),
-                posts = parsedPosts.ifEmpty { PresetCampusMomentsCatalog.defaultPosts },
+                posts = parsedPosts,
                 bookListings = parsedBooks.ifEmpty { PresetCampusMomentsCatalog.defaultBookListings },
                 antiLostTags = parsedTags.ifEmpty { PresetCampusMomentsCatalog.defaultAntiLostTags },
                 isbnCatalog = parsedIsbn.ifEmpty { PresetCampusMomentsCatalog.defaultIsbnCatalog }

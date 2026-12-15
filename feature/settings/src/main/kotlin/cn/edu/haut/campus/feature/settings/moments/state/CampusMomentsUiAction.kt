@@ -57,7 +57,7 @@ interface CampusMomentsUiAction {
     ): Result<Boolean>
     suspend fun toggleMomentsPostLike(postId: String)
     suspend fun toggleMomentsPostFavorite(postId: String)
-    suspend fun toggleMomentsPostResolved(postId: String): Result<Boolean>
+    suspend fun toggleMomentsPostResolved(postId: String, expectedResolved: Boolean): Result<Boolean>
     suspend fun deleteMomentsPost(postId: String): Result<Boolean>
     suspend fun publishMomentsBookListing(
         title: String,
