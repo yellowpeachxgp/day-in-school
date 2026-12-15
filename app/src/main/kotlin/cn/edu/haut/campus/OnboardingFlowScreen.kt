@@ -25,6 +25,7 @@ import cn.edu.haut.campus.core.academic.HautLiveSyncResult
 import cn.edu.haut.campus.core.academic.syncSummaryText
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.WallpaperReadScope
 import cn.edu.haut.campus.core.database.TimetableDemoProfile
 import cn.edu.haut.campus.core.designsystem.WallpaperThemeEngine
 import cn.edu.haut.campus.core.designsystem.XPeachFeedbackTone
@@ -218,26 +219,33 @@ internal fun OnboardingFlowScreenHost(
         }
     }
 
+    var pendingWallpaperRead by remember(repository) { mutableStateOf<WallpaperReadScope?>(null) }
+
+    fun applyWallpaper(read: WallpaperReadScope, errorText: Int, load: suspend WallpaperReadScope.() -> String?) {
+        scope.launch {
+            val message = try {
+                read.load()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            bannerTone = if (message == null) XPeachFeedbackTone.WARNING else XPeachFeedbackTone.SUCCESS
+            bannerMessage = message ?: context.getString(errorText)
+        }
+    }
+
     val wallpaperPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                WallpaperThemeEngine.importWallpaperAndExtractPalette(context, uri)
-                    .onSuccess { imported ->
-                        repository?.campusServicesRepository?.saveCustomWallpaperTheme(
-                            localPath = imported.localFilePath,
-                            primarySeedArgb = imported.primarySeedArgb,
-                            extractedSwatches = imported.extractedSwatches,
-                            enableLiquidGlass = true
-                        )
-                        bannerTone = XPeachFeedbackTone.SUCCESS
-                        bannerMessage = imported.statusMessage
-                    }
-                    .onFailure {
-                        bannerTone = XPeachFeedbackTone.WARNING
-                        bannerMessage = context.getString(R.string.cis_onboarding_wallpaper_read_failed)
-                    }
+        val read = pendingWallpaperRead
+        pendingWallpaperRead = null
+        if (uri != null && read != null && repository != null) {
+            applyWallpaper(read, R.string.cis_onboarding_wallpaper_read_failed) {
+                val image = WallpaperThemeEngine.importWallpaperAndExtractPalette(context, uri).getOrThrow()
+                image.statusMessage.takeIf {
+                    commit(repository, image.localFilePath, image.primarySeedArgb, image.extractedSwatches, true)
+                }
             }
         }
     }
@@ -304,40 +312,34 @@ internal fun OnboardingFlowScreenHost(
             }
         },
         onSyncDesktopWallpaper = {
-            scope.launch {
-                WallpaperThemeEngine.syncSystemDesktopWallpaper(context)
-                    .onSuccess { res ->
-                        repository?.campusServicesRepository?.saveCustomWallpaperTheme(
-                            localPath = res.localFilePath,
-                            primarySeedArgb = res.primarySeedArgb,
-                            extractedSwatches = res.extractedSwatches,
-                            enableLiquidGlass = true
-                        )
-                        bannerTone = XPeachFeedbackTone.SUCCESS
-                        bannerMessage = res.statusMessage
+            if (repository != null) WallpaperReadScope.capture(repository)?.let { read ->
+                applyWallpaper(read, R.string.cis_onboarding_desktop_wallpaper_failed) {
+                    val image = WallpaperThemeEngine.syncSystemDesktopWallpaper(context).getOrThrow()
+                    image.statusMessage.takeIf {
+                        commit(repository, image.localFilePath, image.primarySeedArgb, image.extractedSwatches, true)
                     }
-                    .onFailure {
-                        bannerTone = XPeachFeedbackTone.WARNING
-                        bannerMessage = context.getString(R.string.cis_onboarding_desktop_wallpaper_failed)
-                    }
+                }
             }
         },
         onExtractDesktopColors = {
-            scope.launch {
-                WallpaperThemeEngine.extractSystemDesktopColorsOnly(context)
-                    .onSuccess { swatches ->
-                        val primarySeed = swatches.firstOrNull() ?: ColorTokens.FallbackAccentSeedArgb
-                        repository?.campusServicesRepository?.saveExtractedDesktopSwatches(primarySeed, swatches)
-                        bannerTone = XPeachFeedbackTone.SUCCESS
-                        bannerMessage = context.getString(R.string.cis_onboarding_desktop_color_applied)
+            if (repository != null) WallpaperReadScope.capture(repository)?.let { read ->
+                applyWallpaper(read, R.string.cis_onboarding_desktop_color_failed) {
+                    val colors = WallpaperThemeEngine.extractSystemDesktopColorsOnly(context).getOrThrow()
+                    val primary = colors.firstOrNull() ?: ColorTokens.FallbackAccentSeedArgb
+                    context.getString(R.string.cis_onboarding_desktop_color_applied).takeIf {
+                        commit(repository, null, primary, colors)
                     }
-                    .onFailure {
-                        bannerTone = XPeachFeedbackTone.WARNING
-                        bannerMessage = context.getString(R.string.cis_onboarding_desktop_color_failed)
-                    }
+                }
             }
         },
-        onPickGalleryWallpaper = { wallpaperPickerLauncher.launch("image/*") },
+        onPickGalleryWallpaper = {
+            if (pendingWallpaperRead == null && repository != null) {
+                WallpaperReadScope.capture(repository)?.let { read ->
+                    pendingWallpaperRead = read
+                    wallpaperPickerLauncher.launch("image/*")
+                }
+            }
+        },
         onClearWallpaper = {
             scope.launch {
                 repository?.campusServicesRepository?.clearCustomWallpaperTheme()

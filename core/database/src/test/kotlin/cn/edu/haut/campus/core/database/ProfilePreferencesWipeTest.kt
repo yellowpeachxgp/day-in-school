@@ -8,6 +8,9 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.util.Base64
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -68,6 +71,57 @@ class ProfilePreferencesWipeTest {
         assertEquals(file.absolutePath, owner.dataStore.data.first()[pathKey])
         assertFalse(owner.dataStore.data.first().asMap().values.any { it.toString().contains(draft) })
         return file
+    }
+
+    @Test
+    fun latePickerDesktopAndColorResultsCannotRepopulateAfterAnotherWipeInSameSession() = runBlocking {
+        val repo = fixture.repository
+        val session = checkNotNull(repo.sessionGeneration)
+        // 两端都是已清除，单独比较阶段或会话均无法识别迟到回调。
+        wiper.wipeAllPersonalData()
+        val start = wiper.wipeState.value
+        val release = CompletableDeferred<Unit>()
+        val callbacks = listOf(draft to false, draft to true, null to false).map { (path, glass) ->
+            async(start = CoroutineStart.UNDISPATCHED) {
+                val read = checkNotNull(WallpaperReadScope.capture(repo))
+                release.await()
+                read.commit(repo, path, 0xFF123456L, listOf(0xFF123456L), glass)
+            }
+        }
+
+        wiper.wipeAllPersonalData()
+        assertEquals(session, repo.sessionGeneration)
+        assertEquals(start.phase, wiper.wipeState.value.phase)
+        assertTrue(start.generation < wiper.wipeState.value.generation)
+        val dir = File(context.filesDir, "wallpapers")
+        val files = dir.list().orEmpty().toSet()
+        val cleared = fixture.dataStore.data.first()
+        release.complete(Unit)
+        callbacks.forEach { assertFalse(it.await()) }
+        assertEquals(files, dir.list().orEmpty().toSet())
+        assertEquals(cleared, fixture.dataStore.data.first())
+        assertNull(cleared[pathKey])
+        assertNull(cleared[CampusRepositoryPrefKeys.EXTRACTED_WALLPAPER_COLORS])
+        assertNull(cleared[CampusRepositoryPrefKeys.CUSTOM_THEME_SEED_ARGB])
+
+        val fresh = checkNotNull(WallpaperReadScope.capture(repo))
+        assertTrue(fresh.commit(repo, draft, 1L, listOf(1L)))
+        val image = File(checkNotNull(fixture.dataStore.data.first()[pathKey]))
+        images.add(image)
+        assertTrue(image.isFile)
+    }
+
+    @Test
+    fun wallpaperReadCannotBeUsedByAnotherProfileWithMatchingGenerations() = runBlocking {
+        val other = RepairTestFixture.create(context, "prof_other_wallpaper_read")
+        try {
+            val read = checkNotNull(WallpaperReadScope.capture(fixture.repository))
+            val before = other.dataStore.data.first()
+            assertFalse(read.commit(other.repository, draft, 1L, listOf(1L)))
+            assertEquals(before, other.dataStore.data.first())
+        } finally {
+            other.close()
+        }
     }
 
     @Test
