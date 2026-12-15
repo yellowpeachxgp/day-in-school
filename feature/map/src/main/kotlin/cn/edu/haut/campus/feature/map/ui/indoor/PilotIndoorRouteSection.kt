@@ -207,7 +207,7 @@ internal fun PilotIndoorRouteSection(
                     }
                 }
 
-                if (selectedRoom != null && targetNode == null) {
+                if (selectedRoom != null && targetNode == null && route == null) {
                     CampusStateView(
                         state = CampusViewState.Partial(
                             title = stringResource(R.string.cis_indoor_pilot_unmapped_title),
