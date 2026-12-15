@@ -59,12 +59,14 @@ object ExtensionSlotSdk {
     fun simulate(
         contribution: ExtensionUiContribution,
         commandName: String,
-        boundRoutes: Set<String>
+        boundRoutes: Set<String>,
+        cardIndex: Int = 0
     ): DeclarativeCommandDecision {
         val policy = ExtensionSlotPolicies.policyFor(contribution.slotId) ?: return unknownSlot()
         if (contribution.status == ExtensionContributionStatus.PERMISSION_DENIED) return missingRenderPermission()
         val card = contribution.card
-        if (contribution.status != ExtensionContributionStatus.READY || card == null || card.slot != policy.slotId ||
+        if (cardIndex !in 0 until policy.maxItems ||
+            contribution.status != ExtensionContributionStatus.READY || card == null || card.slot != policy.slotId ||
             card.nodes.take(policy.maxNodes).none { it is FeatureUiNode.ActionButtonNode && it.command == commandName }
         ) {
             return DeclarativeCommandDecision.Blocked(SLOT_UNAVAILABLE, "当前卡片没有可用的操作按钮")

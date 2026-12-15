@@ -1,0 +1,8 @@
+{
+  "home.cards": ["parcel.hub", "library.seats", "library.catalog"],
+  "campus.services": [],
+  "library.actions": ["settings.extensions"],
+  "parcel.cards": [],
+  "parcel.providers": [],
+  "settings.entries": ["settings.extensions", "parcel.hub", "library.seats", "library.catalog", "campus.services"]
+}
