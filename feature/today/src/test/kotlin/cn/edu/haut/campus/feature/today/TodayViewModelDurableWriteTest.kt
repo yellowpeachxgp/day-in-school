@@ -9,6 +9,7 @@ import androidx.room.Room
 import cn.edu.haut.campus.core.database.AccountProfileEntity
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
 import cn.edu.haut.campus.core.database.toEntity
 import cn.edu.haut.campus.core.model.ClassOccurrence
 import cn.edu.haut.campus.core.model.ClassStatus
@@ -136,6 +137,56 @@ class TodayViewModelDurableWriteTest {
             ScheduleOutcome.Failed("TEST_NOOP")
 
         override fun cancel(taskId: String, generation: Int) = Unit
+    }
+
+    @Test
+    fun seatStopUsesClickedRowAndKeepsFeedbackAfterTheCardDisappears() = runBlocking {
+        val fixture = DurableWriteViewModelFixture.create(
+            RuntimeEnvironment.getApplication(), "prof_today_seat_" + System.nanoTime()
+        )
+        val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val dao = fixture.database.cloudAndParcelDao()
+            val plan = LibraryBookingPlanEntity(
+                id = "fixture-reminder", schoolId = fixture.profile.schoolId, executionMode = "MANUAL_REMINDER",
+                targetLocalDate = "2099-12-16", targetLocalTime = "08:33", timezoneId = "Asia/Shanghai",
+                precheckAtEpochMillis = 1, finalCheckAtEpochMillis = 2, fireAtEpochMillis = 3,
+                precheckStatus = "ARMED", finalCheckStatus = "ARMED", fireStatus = "ARMED",
+                preferredAreaName = "合成阅览室", preferredSeatLabel = "模拟座位", allowAlternativeSeat = false,
+                cloudJobId = null, externalBookingId = null, evidenceSha256 = null, priceMicropeach = 0,
+                paymentState = "NOT_REQUIRED", status = "ARMED", stateVersion = 1, generation = 1,
+                lastDiagnosticMessage = null, createdAtEpochMillis = 1, updatedAtEpochMillis = 1
+            )
+            dao.upsertLibraryBookingPlan(plan)
+            val executor = TodayWriteExecutor(writeScope, object : TodaySessionWriteRunner {
+                override suspend fun <T : Any> withActiveSessionWrite(
+                    profileId: String, sessionGeneration: Long, write: suspend () -> T
+                ): T = write()
+            })
+            val vm = fixture.startViewModel(createReminderCoordinator(fixture), executor)
+            withTimeout(10_000L) { vm.uiState.first { plan in it.bookingPlans } }
+            vm.onAction(TodayUiAction.StopSeatDelegation(plan.copy(generation = 0)))
+            assertTrue(vm.uiState.value.seatStopFeedback.orEmpty().contains("未发出"))
+            assertEquals(plan, dao.getLibraryBookingPlanById(plan.id))
+            vm.onAction(TodayUiAction.StopSeatDelegation(plan))
+            val stopped = withTimeout(10_000L) {
+                vm.uiState.first { it.seatStopFeedback.orEmpty().contains("委托已停止") }
+            }
+            assertEquals(null, stopped.stoppingSeatPlanId)
+            assertEquals("CANCELLED", dao.getLibraryBookingPlanById(plan.id)?.status)
+            vm.onAction(TodayUiAction.DismissSeatStopFeedback)
+            assertEquals(null, vm.uiState.value.seatStopFeedback)
+
+            val inFlight = plan.copy(status = "EXECUTING", fireStatus = "DISPATCH_INTENT", generation = 3)
+            dao.upsertLibraryBookingPlan(inFlight)
+            withTimeout(10_000L) { vm.uiState.first { inFlight in it.bookingPlans } }
+            vm.onAction(TodayUiAction.StopSeatDelegation(inFlight))
+            withTimeout(10_000L) { vm.uiState.first { it.seatStopFeedback.orEmpty().contains("停止结果待查") } }
+            assertEquals("DELEGATION_STOPPED_RESULT_UNKNOWN", dao.getLibraryBookingPlanById(plan.id)?.status)
+        } finally {
+            writeScope.coroutineContext.job.cancelAndJoin()
+            fixture.close()
+        }
     }
 
     @Test

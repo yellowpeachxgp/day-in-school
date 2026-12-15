@@ -2,6 +2,8 @@ package cn.edu.haut.campus.feature.today
 
 import androidx.lifecycle.ViewModel
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
+import cn.edu.haut.campus.core.database.LibraryDelegationState
 import cn.edu.haut.campus.core.domain.ReminderPlanner
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.ReminderEventOverride
@@ -24,6 +26,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,9 +130,8 @@ class TodayViewModel internal constructor(
                 emit(TodayUiEffect.RefreshWidgets)
                 _uiState.update { it.copy(dynamicSyncBanner = "快递已更新") }
             }
-            is TodayUiAction.StopSeatDelegation -> launchOperation {
-                repository.libraryBookingExecutionEngine.stopInFlightOrQueuedDelegation(action.planId)
-            }
+            is TodayUiAction.StopSeatDelegation -> stopSeatDelegation(action.plan)
+            TodayUiAction.DismissSeatStopFeedback -> _uiState.update { it.copy(seatStopFeedback = null) }
             is TodayUiAction.SaveHomeCardLayout -> launchOperation {
                 repository.campusServicesRepository.updateHomeCardLayout(action.order, action.hidden, action.fullWidth)
             }
@@ -280,6 +283,50 @@ class TodayViewModel internal constructor(
                     }
                 }
             )
+        }
+    }
+
+    @Synchronized
+    private fun stopSeatDelegation(plan: LibraryBookingPlanEntity) {
+        if (_uiState.value.stoppingSeatPlanId != null) return
+        val notSent = "停止请求未发出，请核对账号和预约计划"
+        val unknown = "停止结果待查，请到选座页核实，请勿重复提交"
+        if (plan !in _uiState.value.bookingPlans ||
+            plan.status !in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK", "EXECUTING", "NEEDS_RECONFIRMATION")
+        ) {
+            _uiState.update { it.copy(seatStopFeedback = notSent) }
+            return
+        }
+        _uiState.update { it.copy(stoppingSeatPlanId = plan.id, seatStopFeedback = null) }
+        launchOperation {
+            val feedback = try {
+                val result = repository.libraryBookingExecutionEngine.stopBookingDelegation(plan)
+                val latest = result.plan
+                when (result.state) {
+                    LibraryDelegationState.NOT_SENT -> notSent
+                    LibraryDelegationState.PROCESSING -> "云端任务处理中，请到选座页核实停止结果"
+                    LibraryDelegationState.RESULT_UNKNOWN -> when (latest?.status) {
+                        "CANCEL_RESULT_UNKNOWN" -> "退座结果待查，请到选座页核实"
+                        "CONFIRMED" -> if (latest.externalBookingId?.startsWith("haut_mock_") == true) {
+                            "模拟预约已确认，后续委托是否停止仍待查"
+                        } else "预约已确认，后续委托是否停止仍待查"
+                        else -> unknown
+                    }
+                    LibraryDelegationState.STOPPED -> when {
+                        latest == null || latest.id != plan.id -> unknown
+                        latest.externalBookingId?.startsWith("haut_mock_") == true -> "模拟委托已停止"
+                        latest.status == "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> "委托已停止，学校已确认预约，未发起退座"
+                        latest.status == "SCHOOL_CANCELLED" -> "已查到原预约的学校退座回执"
+                        latest.status == "CANCELLED" -> "委托已停止，未发起学校退座"
+                        else -> unknown
+                    }
+                }
+            } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+                unknown
+            }
+            ensureSessionCurrent()
+            _uiState.update { it.copy(stoppingSeatPlanId = null, seatStopFeedback = feedback) }
         }
     }
 
