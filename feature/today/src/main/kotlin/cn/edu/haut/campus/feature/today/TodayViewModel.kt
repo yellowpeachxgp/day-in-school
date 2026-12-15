@@ -1,8 +1,10 @@
 package cn.edu.haut.campus.feature.today
 
 import androidx.lifecycle.ViewModel
-import cn.edu.haut.campus.core.database.StationPickup
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.ParcelSyncStatus
+import cn.edu.haut.campus.core.database.StationPickup
+import cn.edu.haut.campus.core.database.refreshParcels
 import cn.edu.haut.campus.core.domain.ReminderPlanner
 import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.ReminderEventOverride
@@ -19,6 +21,7 @@ import cn.edu.haut.campus.feature.today.state.TodayWriteOperation
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -53,6 +56,7 @@ class TodayViewModel internal constructor(
     private val expectedProfileId: String = repository.profileId
     private val expectedSessionGeneration: Long? = repository.sessionGeneration
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val refreshingParcels = AtomicBoolean(false)
     private val writeSequence = AtomicLong(0L)
 
     private val _uiState = MutableStateFlow(TodayUiState())
@@ -124,12 +128,17 @@ class TodayViewModel internal constructor(
                 emit(TodayUiEffect.NavigateToParcelHub)
             }
             TodayUiAction.SyncParcels -> launchOperation {
-                _uiState.update { it.copy(dynamicSyncBanner = "正在同步快递…") }
-                runCatching { repository.parcelHubRepository.syncXiaomiExpressPackages() }
-                runCatching { repository.syncOrchestrator.syncWithCampusCloud() }
-                ensureSessionCurrent()
-                emit(TodayUiEffect.RefreshWidgets)
-                _uiState.update { it.copy(dynamicSyncBanner = "快递已更新") }
+                if (!refreshingParcels.compareAndSet(false, true)) return@launchOperation
+                try {
+                    _uiState.update { it.copy(dynamicSyncBanner = "正在同步快递…") }
+                    val results = repository.refreshParcels()
+                    ensureSessionCurrent()
+                    if (results.any { it.status == ParcelSyncStatus.SUCCESS }) emit(TodayUiEffect.RefreshWidgets)
+                    val message = results.joinToString("\n") { it.summary() }
+                    _uiState.update { it.copy(dynamicSyncBanner = message) }
+                } finally {
+                    refreshingParcels.set(false)
+                }
             }
             is TodayUiAction.StopSeatDelegation -> launchOperation {
                 repository.libraryBookingExecutionEngine.stopInFlightOrQueuedDelegation(action.planId)

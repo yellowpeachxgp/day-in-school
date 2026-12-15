@@ -35,9 +35,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
-import cn.edu.haut.campus.core.database.ParcelPickupResult
-import cn.edu.haut.campus.core.database.StationPickup
 import cn.edu.haut.campus.core.database.ParcelItemEntity
+import cn.edu.haut.campus.core.database.ParcelPickupResult
+import cn.edu.haut.campus.core.database.ParcelSyncSource
+import cn.edu.haut.campus.core.database.ParcelSyncStatus
+import cn.edu.haut.campus.core.database.StationPickup
 import cn.edu.haut.campus.core.database.isInTransitUi
 import cn.edu.haut.campus.core.database.isPendingPickup
 import cn.edu.haut.campus.core.database.isPickedUpUi
@@ -77,7 +79,7 @@ internal fun ParcelHubScreenContent(
     var showXiaomiLoginDialog by remember { mutableStateOf(false) }
     var phoneManageAccount by remember { mutableStateOf<XiaomiAccountCredential?>(null) }
     var detailParcel by remember { mutableStateOf<ParcelItemEntity?>(null) }
-    var syncingXiaomi by remember { mutableStateOf(false) }
+    var syncingParcels by remember { mutableStateOf(false) }
     var aiConsentGranted by remember { mutableStateOf(false) }
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
 
@@ -97,6 +99,21 @@ internal fun ParcelHubScreenContent(
                 feedbackBanner = "未能确认取件结果，请核对列表后重试"
             } finally {
                 pickupBusy = false
+            }
+        }
+    }
+
+    fun refreshSource(source: ParcelSyncSource, showList: Boolean = false) {
+        if (syncingParcels) return
+        syncingParcels = true
+        feedbackBanner = "正在更新${source.label}…"
+        scope.launch {
+            try {
+                val result = actions.refreshParcelSource(source)
+                feedbackBanner = result.summary()
+                if (showList && result.status == ParcelSyncStatus.SUCCESS) selectedTab = 0
+            } finally {
+                syncingParcels = false
             }
         }
     }
@@ -214,6 +231,22 @@ internal fun ParcelHubScreenContent(
                         }
                     }
 
+                    if (state.syncHistory.isNotEmpty()) {
+                        XPeachCard(modifier = Modifier.fillMaxWidth()) {
+                            state.syncHistory.forEach { result ->
+                                Text(result.summary(), style = MaterialTheme.typography.bodySmall)
+                                TextButton(
+                                    enabled = !syncingParcels,
+                                    onClick = { refreshSource(result.source) },
+                                    modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
+                                ) {
+                                    val action = if (result.canRetry) "重试" else "更新"
+                                    Text("$action${result.source.label}")
+                                }
+                            }
+                        }
+                    }
+
                     state.pickupUndo?.let { receipt ->
                         TextButton(
                             enabled = !pickupBusy,
@@ -228,18 +261,10 @@ internal fun ParcelHubScreenContent(
                         0 -> {
                             XiaomiQuickConnectCard(
                                 xiaomiAccounts = xiaomiAccounts,
-                                syncing = syncingXiaomi,
+                                syncing = syncingParcels,
                                 onOpenLogin = { showXiaomiLoginDialog = true },
                                 onManagePhones = { acc -> phoneManageAccount = acc },
-                                onSyncNow = {
-                                    scope.launch {
-                                        syncingXiaomi = true
-                                        actions.syncXiaomiExpressPackages()
-                                            .onSuccess { res -> feedbackBanner = res.message }
-                                            .onFailure { err -> feedbackBanner = "小米快递同步失败：${err.message}" }
-                                        syncingXiaomi = false
-                                    }
-                                }
+                                onSyncNow = { refreshSource(ParcelSyncSource.XIAOMI) }
                             )
 
                             ParcelSummaryActionCard(
@@ -288,17 +313,9 @@ internal fun ParcelHubScreenContent(
                         1 -> {
                             XiaomiPhoneSyncIntroCard(
                                 hasAccounts = xiaomiAccounts.isNotEmpty(),
-                                syncing = syncingXiaomi,
+                                syncing = syncingParcels,
                                 onOpenLogin = { showXiaomiLoginDialog = true },
-                                onSyncAll = {
-                                    scope.launch {
-                                        syncingXiaomi = true
-                                        actions.syncXiaomiExpressPackages()
-                                            .onSuccess { res -> feedbackBanner = res.message }
-                                            .onFailure { err -> feedbackBanner = "同步失败：${err.message}" }
-                                        syncingXiaomi = false
-                                    }
-                                }
+                                onSyncAll = { refreshSource(ParcelSyncSource.XIAOMI) }
                             )
 
                             parcelProvidersContent()
@@ -322,22 +339,9 @@ internal fun ParcelHubScreenContent(
                             for (acc in xiaomiAccounts) {
                                 XiaomiAccountCard(
                                     account = acc,
-                                    syncing = syncingXiaomi,
+                                    syncing = syncingParcels,
                                     onManagePhones = { phoneManageAccount = acc },
-                                    onSync = {
-                                        scope.launch {
-                                            syncingXiaomi = true
-                                            actions.syncXiaomiExpressPackages()
-                                                .onSuccess { res ->
-                                                    feedbackBanner = res.message
-                                                    selectedTab = 0
-                                                }
-                                                .onFailure { err ->
-                                                    feedbackBanner = "同步失败：${err.message}"
-                                                }
-                                            syncingXiaomi = false
-                                        }
-                                    },
+                                    onSync = { refreshSource(ParcelSyncSource.XIAOMI, showList = true) },
                                     onRemove = {
                                         scope.launch {
                                             actions.removeXiaomiAccount(acc.id)
@@ -395,12 +399,7 @@ internal fun ParcelHubScreenContent(
                         reloadXiaomiAccounts()
                         showXiaomiLoginDialog = false
                         if (saved.phones.isNotEmpty()) {
-                            feedbackBanner = "已登录 ${saved.label} 并自动识别手机号 ${saved.maskedPhonesSummary}，正在同步快递…"
-                            syncingXiaomi = true
-                            actions.syncXiaomiExpressPackages()
-                                .onSuccess { sum -> feedbackBanner = sum.message }
-                                .onFailure { err -> feedbackBanner = "已登录 ${saved.label}，自动同步提示：${err.message}" }
-                            syncingXiaomi = false
+                            refreshSource(ParcelSyncSource.XIAOMI)
                         } else {
                             feedbackBanner = "小米账号登录成功！请继续在弹出面板中绑定您的收件手机号。"
                             phoneManageAccount = saved

@@ -9,6 +9,7 @@ import androidx.room.Room
 import cn.edu.haut.campus.core.database.AccountProfileEntity
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.database.ParcelItemEntity
 import cn.edu.haut.campus.core.database.toEntity
 import cn.edu.haut.campus.core.model.ClassOccurrence
 import cn.edu.haut.campus.core.model.ClassStatus
@@ -136,6 +137,44 @@ class TodayViewModelDurableWriteTest {
             ScheduleOutcome.Failed("TEST_NOOP")
 
         override fun cancel(taskId: String, generation: Int) = Unit
+    }
+
+    @Test
+    fun parcelActionsRequireVisibleConfirmationAndNeverReportUnboundSourcesAsUpdated() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val fixture = DurableWriteViewModelFixture.create(context, "prof_today_parcel_" + System.nanoTime())
+        try {
+            val dao = fixture.database.cloudAndParcelDao()
+            val viewModel = fixture.startViewModel(createReminderCoordinator(fixture), TodayWriteExecutor.android(context))
+            viewModel.onAction(TodayUiAction.SyncParcels)
+            val result = withTimeout(10_000L) {
+                viewModel.uiState.first { it.dynamicSyncBanner?.contains("校园云快递") == true }
+            }
+            val banner = requireNotNull(result.dynamicSyncBanner)
+            assertTrue(banner.contains("未绑定收件手机号"))
+            assertTrue(banner.contains("未绑定通行证"))
+            assertFalse(banner.contains("快递已更新"))
+
+            repeat(6) { n ->
+                dao.upsertParcelItem(
+                    ParcelItemEntity(
+                        id = "test$n", trackingNumber = "SF1000000$n", carrierName = "快递", carrierCode = "SF",
+                        status = "READY_FOR_PICKUP", pickupCode = null, stationName = "北苑驿站", itemTitle = null,
+                        estimatedDeliveryText = "待取", sourcesJson = "[]", fieldProvenanceJson = "{}",
+                        checkpointsJson = "[]", createdAtEpochMillis = 1L, updatedAtEpochMillis = n.toLong()
+                    )
+                )
+            }
+            val visible = withTimeout(10_000L) { viewModel.uiState.first { it.parcelItems.size == 6 } }.parcelItems
+            viewModel.onAction(TodayUiAction.MarkStationParcelsPickedUp("北苑驿站"))
+            val hub = fixture.repository.parcelHubRepository
+            val selection = requireNotNull(hub.takePickupConfirmation())
+            assertEquals(visible.take(4), selection.items)
+            assertEquals(visible, dao.getParcelItemsSnapshot())
+            assertTrue(hub.takePickupConfirmation() == null)
+        } finally {
+            fixture.close()
+        }
     }
 
     @Test

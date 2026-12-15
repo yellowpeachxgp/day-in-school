@@ -308,6 +308,7 @@ class CampusRepository internal constructor(
     )
 
     init {
+        profileDataWiper.registerBeforeWipeHook("parcel_actions_wipe") { parcelHubRepository.clearLocalParcelActions() }
         profileDataWiper.registerBeforeWipeHook("utility_account_wipe") { utilityAccountStore.wipeAll() }
         profileDataWiper.registerBeforeWipeHook("xiaomi_account_wipe") { xiaomiAccountVault.wipeAll() }
         profileDataWiper.registerBeforeWipeHook("school_web_session_wipe") {

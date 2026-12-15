@@ -427,6 +427,19 @@ class CampusRepositoryW005c5SyncCharacterizationTest {
         assertFalse("hook 必须位于复核后、首写前", hookSawParcel)
         assertNotNull(dao.getParcelByTrackingNumber("trk_c5_sync"))
         repo.syncCommitBarrierHookForTest = null
+        assertEquals(1, result.getOrThrow().addedParcelCount)
+        val repeated = repo.refreshParcels(ParcelSyncSource.CLOUD).single()
+        assertEquals(ParcelSyncStatus.SUCCESS, repeated.status)
+        assertEquals(0, repeated.addedCount)
+        val saved = requireNotNull(repeated.lastSuccessEpochMillis)
+        val cached = dao.getParcelItemsSnapshot()
+        repo.cloudHttpTransportForTest = { _, _, _, _, _ ->
+            syncPayloadWithJobAndParcel(cloudUserId).replace("parcels", "omitted")
+        }
+        val incomplete = repo.refreshParcels(ParcelSyncSource.CLOUD).single()
+        assertTrue(incomplete.canRetry)
+        assertEquals(saved, incomplete.lastSuccessEpochMillis)
+        assertEquals(cached, dao.getParcelItemsSnapshot())
         repo.cloudHttpTransportForTest = null
     }
 }
