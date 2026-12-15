@@ -1,0 +1,148 @@
+name: Android 正式签名候选
+run-name: 签名候选 ${{ inputs.tag_name }} · ${{ inputs.android_sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: '尚未创建的正式标签，须与版本配置及更新说明一致'
+        type: string
+        required: true
+      android_sha:
+        description: '已冻结的 Android 主线完整提交'
+        type: string
+        required: true
+      cloud_sha:
+        description: '与 Android 配对冻结的 Cloud 完整提交'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-official-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_INPUTS: ${{ toJSON(inputs) }}
+
+jobs:
+  build:
+    if: github.repository == 'yellowpeachxgp/day-in-school' && github.ref == 'refs/heads/main' && github.sha == inputs.android_sha && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      unsigned_id: ${{ steps.unsigned.outputs.artifact-id }}
+      unsigned_digest: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - name: 检出冻结提交
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: 配置 JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: 配置 Gradle 缓存
+        uses: gradle/actions/setup-gradle@v6
+      - name: 核对候选标签与实际构建版本
+        shell: bash
+        run: |
+          ./gradlew --no-daemon -q printVersion | grep -E '^VERSION_(NAME|CODE)=' > "$RUNNER_TEMP/version.txt"
+          node tools/android-release/candidate.mjs version
+      - name: 在无签名凭据的运行器执行质量门禁
+        shell: bash
+        run: |
+          ./gradlew --no-daemon :core:model:test :core:domain:test :core:academic-protocols:test :core:school-packages:test :core:academic-plan:test :core:selection:test testDebugUnitTest --stacktrace
+          ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease --stacktrace
+          ./gradlew --no-daemon lintDebug lintRelease --stacktrace
+          git diff --exit-code HEAD -- core/database/schemas
+          test -z "$(git ls-files --others --exclude-standard core/database/schemas)"
+      - name: 固定未签名包摘要
+        id: digest
+        run: |
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$apk" && test ! -L "$apk"
+          echo "sha256=$(sha256sum "$apk" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: 短期中转未签名构建
+        id: unsigned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ github.run_id }}
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+      - name: 保存测试与静态分析报告
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-release-quality-reports
+          path: |
+            **/build/reports/tests/**
+            **/build/test-results/**
+            **/build/reports/lint-results-*
+          if-no-files-found: warn
+          retention-days: 30
+
+  # 环境仅放行 main，签名凭据只保存在此环境。必须要求独立审批并禁止自审。
+  # 写权限用于私有草稿。签名 APK 不得放入公开仓库的 Actions 制品。
+  sign-and-stage:
+    needs: build
+    environment: android-signing
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: 在独立运行器检出冻结的核验脚本和许可证
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: 按不可变编号接收本次构建
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.unsigned_id }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/unsigned
+      - name: 复核审批、未签名包、旧版签名与主线状态
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UNSIGNED_SHA256: ${{ needs.build.outputs.unsigned_digest }}
+        run: node tools/android-release/candidate.mjs preflight
+      - name: 在临时目录签名并立即销毁密钥副本
+        shell: bash
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in SIGNING_KEYSTORE_BASE64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD; do
+            test -n "${!name}" || { echo '正式签名配置不完整'; exit 1; }
+          done
+          dir=$(mktemp -d "$RUNNER_TEMP/signing.XXXXXXXX")
+          trap 'rm -rf -- "$dir"' EXIT
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$dir/release.jks"
+          unset SIGNING_KEYSTORE_BASE64
+          keytool -exportcert -keystore "$dir/release.jks" -storepass:env SIGNING_STORE_PASSWORD \
+            -alias "$SIGNING_KEY_ALIAS" -file "$dir/cert.der" > "$dir/keytool.log" 2>&1
+          test "$(sha256sum "$dir/cert.der" | cut -d ' ' -f1)" = "$(cat "$RUNNER_TEMP/previous-cert.sha256")"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$dir/release.jks" \
+            --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled true \
+            --out "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" > "$dir/sign.log" 2>&1
+          rm -f -- "$RUNNER_TEMP/signed.apk.idsig"
+      - name: 复验并存入私有发行草稿
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/android-release/candidate.mjs stage
+      - name: 清理签名现场
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP"/signing.???????? "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/signed.apk.idsig"
