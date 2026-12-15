@@ -92,8 +92,8 @@
     <string name="cis_automation_tpl_rain_action">发送本地通知 + 刷新首页卡片</string>
 
     <string name="cis_automation_tpl_commute_trigger">课程/实践课前 60 分钟</string>
-    <string name="cis_automation_tpl_commute_condition">跨校区通勤 1–120 分钟（无路线证据按未知跳过）</string>
-    <string name="cis_automation_tpl_commute_action">发送本地通知 + 刷新首页卡片</string>
+    <string name="cis_automation_tpl_commute_condition">跨校区单程 1–120 分钟，需填写用时并确认课程教学楼</string>
+    <string name="cis_automation_tpl_commute_action">发送本地通知</string>
 
     <string name="cis_automation_tpl_utility_trigger">每周五 17:30 定时</string>
     <string name="cis_automation_tpl_utility_condition">周五 + 7 天内电表余额低于 20 度</string>
@@ -101,7 +101,7 @@
 
     <string name="cis_automation_tpl_cancel_trigger">监听课程变更事件（course.changed）</string>
     <string name="cis_automation_tpl_cancel_condition">差异中明确包含临时停课语义</string>
-    <string name="cis_automation_tpl_cancel_action">发送本地通知 + 创建 90 分钟自习日程</string>
+    <string name="cis_automation_tpl_cancel_action">发送自习建议，不自动创建日程</string>
 
     <string name="cis_automation_tpl_generic_trigger">按模板内置触发器配置</string>
     <string name="cis_automation_tpl_generic_condition">证据齐全且新鲜时才通过</string>
@@ -157,9 +157,10 @@
     <string name="cis_automation_cond_commute_title">跨校区通勤时长</string>
     <string name="cis_automation_cond_commute_sub">路线证据缺失时按未知跳过，不猜测通勤时间</string>
     <string name="cis_automation_field_commute_from">起点校区 ID（可留空）</string>
+    <string name="cis_automation_field_travel_minutes">跨校单程需要几分钟</string>
     <string name="cis_automation_field_commute_min">通勤下限（分钟）</string>
     <string name="cis_automation_field_commute_max">通勤上限（分钟）</string>
-    <string name="cis_automation_commute_hint">跨校区路线证据不足时按未知处理且不触发；设置非零下限可表达“确需跨校区通勤”。</string>
+    <string name="cis_automation_commute_hint">填写单程分钟数。起点留空时使用档案或已选校区。课前提醒从该课教学楼确定终点，试运行取未来 36 小时内的下一节课。同校、缺少楼号或未填时长时不提醒。</string>
     <string name="cis_automation_cond_freshness_title">数据新鲜度门槛</string>
     <string name="cis_automation_cond_freshness_sub">课表缓存超过上限小时数即视为陈旧并阻止触发</string>
     <string name="cis_automation_field_freshness_hours">课表允许最大陈旧时长（小时）</string>

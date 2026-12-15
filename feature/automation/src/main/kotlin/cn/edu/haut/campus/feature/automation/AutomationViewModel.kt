@@ -397,7 +397,10 @@ class AutomationViewModel internal constructor(
 }
 
 /** 表单可识别字段尽量回填；无法表达的高级条件/动作放入 preserved*，保存时原样保留。 */
-fun draftFromRule(rule: AutomationRule): AutomationEditorDraft {
+fun draftFromRule(rule: AutomationRule): AutomationEditorDraft =
+    draftFromEffectiveRule(BuiltinAutomationTemplates.effectiveRule(rule))
+
+private fun draftFromEffectiveRule(rule: AutomationRule): AutomationEditorDraft {
     val base = AutomationEditorDraft(
         id = rule.id,
         name = rule.name,
@@ -467,6 +470,11 @@ fun draftFromRule(rule: AutomationRule): AutomationEditorDraft {
         focusPeriod = BuiltinAutomationTypes.CONDITION_FOCUS_PERIOD in conditionTypes,
         commuteTime = commuteSpec != null,
         commuteFromCampusText = commuteSpec?.config?.str("fromCampus").orEmpty(),
+        quietEnabled = rule.quietHours != null,
+        quietStartText = rule.quietHours?.window?.start?.toString() ?: triggered.quietStartText,
+        quietEndText = rule.quietHours?.window?.end?.toString() ?: triggered.quietEndText,
+        quietZone = rule.quietHours?.zone ?: triggered.quietZone,
+        travelMinutesText = commuteSpec?.config?.obj("travelMinutes")?.intOrNull()?.toString().orEmpty(),
         commuteMinMinutesText = commuteSpec?.config?.obj("minMinutes")?.intOrNull()?.toString() ?: "0",
         commuteMaxMinutesText = commuteSpec?.config?.obj("maxMinutes")?.intOrNull()?.toString() ?: triggered.commuteMaxMinutesText,
         dataFreshness = freshnessSpec != null,
@@ -494,7 +502,10 @@ fun draftFromRule(rule: AutomationRule): AutomationEditorDraft {
         eventTitle = eventSpec?.config?.str("title") ?: triggered.eventTitle,
         eventStartMinutesText = eventSpec?.config?.obj("startInMinutes")?.intOrNull()?.toString() ?: triggered.eventStartMinutesText,
         eventDurationMinutesText = eventSpec?.config?.obj("durationMinutes")?.intOrNull()?.toString() ?: triggered.eventDurationMinutesText,
-        refreshHome = rule.actions.any { it.type == BuiltinAutomationTypes.ACTION_REFRESH_HOME },
+        refreshHome = rule.actions.any {
+            it.type == BuiltinAutomationTypes.ACTION_REFRESH_HOME &&
+                (rule.templateId == null || it.config.obj("requested")?.boolOrNull() == true)
+        },
         preservedConditions = rule.conditions.filter { it.type !in formConditionTypes },
         preservedActions = rule.actions.filter { it.type !in formActionTypes }
     )
