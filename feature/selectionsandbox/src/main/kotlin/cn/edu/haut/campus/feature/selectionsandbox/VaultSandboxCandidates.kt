@@ -11,7 +11,8 @@ import cn.edu.haut.campus.core.vault.EntityWriter
 internal class VaultSandboxCandidates(
     private val scope: SchoolAccountScope,
     private val documents: VersionedSelectionScenarioDocumentStore,
-    private val writer: EntityWriter
+    private val writer: EntityWriter,
+    private val now: () -> java.time.Instant = java.time.Instant::now
 ) {
     suspend fun read(termId: String): String {
         val id = documentId(termId)
@@ -21,6 +22,9 @@ internal class VaultSandboxCandidates(
         require(decodeScope(document.requiredField("scope")) == scope) { "本地候选账号不匹配" }
         return document.requiredString("text")
     }
+
+    suspend fun updatedAt(termId: String): java.time.Instant? =
+        documents.readDocument(documentId(termId))?.nullableLong("savedAt")?.let(java.time.Instant::ofEpochMilli)
 
     suspend fun save(termId: String, text: String) {
         if (read(termId) == text) return
@@ -38,6 +42,7 @@ internal class VaultSandboxCandidates(
                     "id" to JsonValue.Str(id),
                     "scope" to encodeScope(scope),
                     "revision" to JsonValue.Num(revision.toString()),
+                    "savedAt" to JsonValue.Num(now().toEpochMilli().toString()),
                     "text" to JsonValue.Str(text)
                 )
             )
