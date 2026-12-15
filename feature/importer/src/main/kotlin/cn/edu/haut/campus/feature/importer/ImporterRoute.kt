@@ -20,6 +20,7 @@ import cn.edu.haut.campus.core.academic.syncSummaryText
 import cn.edu.haut.campus.core.campusservices.SchoolWebSessionManager
 import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
+import cn.edu.haut.campus.core.database.CourseImportConflictException
 import cn.edu.haut.campus.core.designsystem.components.CampusViewState
 import cn.edu.haut.campus.core.model.AcademicTermResolver
 import cn.edu.haut.campus.core.model.Actor
@@ -409,11 +410,19 @@ internal fun ImporterRoute(
         onCommitDiffImport = {
             val preview = diffPreview ?: return@ImporterUiActions
             scope.launch {
-                repository.timetableRepository.commitCourseImportDiffWithActor(
-                    preview = preview,
-                    overwriteUserConflicts = overwriteUserEdits,
-                    actor = Actor.USER
-                )
+                try {
+                    repository.timetableRepository.commitCourseImportDiffWithActor(
+                        preview = preview,
+                        overwriteUserConflicts = overwriteUserEdits,
+                        actor = Actor.USER
+                    )
+                } catch (conflict: CourseImportConflictException) {
+                    diffPreview = null
+                    pendingInterchangeMeta = null
+                    statusBannerTone = ImporterBannerTone.WARNING
+                    statusBanner = conflict.message
+                    return@launch
+                }
                 val calMeta = pendingInterchangeMeta
                 if (calMeta != null && calMeta.hasCalendarMetadata && applyInterchangeCalendar) {
                     repository.termRepository.applyInterchangeCalendarMetadata(
