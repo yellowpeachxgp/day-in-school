@@ -1,6 +1,8 @@
 package cn.edu.haut.campus.feature.teamtime
 
 import cn.edu.haut.campus.core.community.CommunityClient
+import cn.edu.haut.campus.core.community.CommunityError
+import cn.edu.haut.campus.core.community.CommunityErrorKind
 import cn.edu.haut.campus.core.community.CommunityFeatureGate
 import cn.edu.haut.campus.core.community.CommunityHttpRequest
 import cn.edu.haut.campus.core.community.CommunityHttpResponse
@@ -27,6 +29,7 @@ import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.timeline.BusyBlock
 import cn.edu.haut.campus.core.timeline.BusyLevel
 import cn.edu.haut.campus.core.timeline.TimeWindow
+import cn.edu.haut.campus.feature.teamtime.state.TeamTimeRange
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeStatus
 import cn.edu.haut.campus.feature.teamtime.state.TeamTimeUiAction
 import java.time.Clock
@@ -153,6 +156,7 @@ class TeamTimeViewModelTest {
                 cloudUserIdProvider = { "cloud-a" },
                 timelineService = emptyTimeline,
                 personalEventStore = null,
+                readPersonalEvent = { null },
                 scope = scope,
                 zone = zone,
                 clock = clock,
@@ -198,7 +202,7 @@ class TeamTimeViewModelTest {
 
         assertFalse("云端把过期/不足共享标成 UNKNOWN 后不得继续投影为已共享", state.share.shared)
         assertEquals("未共享或已过期", state.share.statusLabel)
-        assertEquals("本次查询中，你的忙闲状态为“未知”，不计入空闲人数。", state.share.detailLabel)
+        assertTrue(state.share.detailLabel.contains("暂不计入可参加人数"))
     }
 
     @Test
@@ -215,7 +219,7 @@ class TeamTimeViewModelTest {
 
         assertFalse(state.share.shared)
         assertEquals("共享已过期", state.share.statusLabel)
-        assertEquals("共享已过期。你的忙闲状态为“未知”，不计入空闲人数。", state.share.detailLabel)
+        assertTrue(state.share.detailLabel.contains("暂不计入可参加人数"))
     }
 
     @Test
@@ -243,6 +247,96 @@ class TeamTimeViewModelTest {
         assertEquals(2, fake.createdPollCandidates)
     }
 
+    @Test
+    fun nextWeekFiveOfSixForTwoHoursRechecksWithdrawalsBeforeCreation() = runTest {
+        val fake = FakeTeamTimeRepository()
+        fake.memberList = fake.memberList + (3..6).map {
+            TeamTimeMember("member-$it", "group-a", "cloud-$it", null, "MEMBER", "BUSY_BLOCKS_30MIN", "ACTIVE")
+        }
+        fake.candidates = (0..8).map { index ->
+            val start = Instant.parse("2026-12-01T10:00:00Z").plusSeconds(index * 1800L)
+            TeamTimeCandidate(
+                start, start.plusSeconds(7200), 5, 0, 1, 6,
+                fake.memberList.map {
+                    val status = if (it.sharesBusyBlocks) TeamTimeAvailabilityStatus.AVAILABLE else TeamTimeAvailabilityStatus.UNKNOWN
+                    TeamTimeMemberAvailability(it.memberId, status, it.sharingLevel)
+                },
+            )
+        }
+        val model = TeamTimeViewModel({ fake }, clock)
+        advanceUntilIdle()
+        model.dispatch(TeamTimeUiAction.RangeSelected(TeamTimeRange.NEXT_WEEK))
+        advanceUntilIdle()
+        assertTrue(fake.lastSharedBlocks.isEmpty())
+        model.dispatch(TeamTimeUiAction.DurationSelected(120))
+        model.dispatch(TeamTimeUiAction.MinAttendeesChanged(7))
+        assertEquals(6, model.uiState.value.minAttendees)
+        model.dispatch(TeamTimeUiAction.MinAttendeesChanged(5))
+        model.dispatch(TeamTimeUiAction.QueryAvailabilityClicked)
+        advanceUntilIdle()
+        assertEquals(Instant.parse("2026-11-30T00:00:00Z"), fake.lastQueryWindow?.start)
+        assertEquals(Instant.parse("2026-12-07T00:00:00Z"), fake.lastQueryWindow?.end)
+        assertEquals(120, fake.lastQueryDuration)
+        assertEquals(5, fake.lastQueryMinimum)
+        assertEquals(2, model.uiState.value.pageCount)
+        assertTrue(model.uiState.value.visibleCandidates.all { it.quorumLabel.contains("5/6") })
+        model.dispatch(TeamTimeUiAction.CandidateToggled(fake.candidates.first().key))
+        model.dispatch(TeamTimeUiAction.CandidatePageChanged(1))
+        val last = model.uiState.value.visibleCandidates.single()
+        model.dispatch(TeamTimeUiAction.CandidateToggled(last.key))
+        model.dispatch(TeamTimeUiAction.PollTitleChanged("课程项目讨论"))
+        assertTrue(model.uiState.value.canCreatePoll)
+
+        // 另一位成员撤回，当前只有四人共享，原查询的两项都不再满足。
+        fake.candidates = emptyList()
+        model.dispatch(TeamTimeUiAction.CreatePollClicked)
+        advanceUntilIdle()
+        assertEquals(0, fake.createdPollCandidates)
+        assertEquals(2, fake.queryCount)
+        assertTrue(model.uiState.value.candidates.isEmpty())
+        assertTrue(model.uiState.value.notice.orEmpty().contains("重新查询"))
+    }
+
+    @Test
+    fun uncertainWithdrawalChecksCurrentMemberWithoutRepeatingDelete() = runTest {
+        val fake = FakeTeamTimeRepository().apply { loseWithdrawalReceipt = true }
+        val model = TeamTimeViewModel({ fake }, clock)
+        advanceUntilIdle()
+        assertTrue(model.uiState.value.share.shared)
+        model.dispatch(TeamTimeUiAction.WithdrawSharingClicked)
+        advanceUntilIdle()
+        assertFalse(model.uiState.value.share.shared)
+        assertFalse(model.uiState.value.share.canWithdraw)
+        assertTrue(model.uiState.value.notice.orEmpty().contains("已核对"))
+        assertEquals(1, fake.withdrawals)
+    }
+
+    @Test
+    fun withdrawalInvalidatesSelectedCandidatesEvenIfMemberReadLags() = runTest {
+        val fake = FakeTeamTimeRepository()
+        fake.candidates = fake.candidates.map { it.copy(memberResults = emptyList()) }
+        val model = TeamTimeViewModel({ fake }, clock)
+        advanceUntilIdle()
+        model.dispatch(TeamTimeUiAction.QueryAvailabilityClicked)
+        advanceUntilIdle()
+        model.dispatch(TeamTimeUiAction.PollTitleChanged("复习碰头"))
+        fake.candidates.forEach { model.dispatch(TeamTimeUiAction.CandidateToggled(it.key)) }
+        assertTrue(model.uiState.value.canCreatePoll)
+        model.dispatch(TeamTimeUiAction.WithdrawSharingClicked)
+        model.dispatch(TeamTimeUiAction.WithdrawSharingClicked)
+        advanceUntilIdle()
+        val state = model.uiState.value
+        assertEquals(1, fake.withdrawals)
+        assertFalse(state.share.shared)
+        assertEquals(0, state.sharingMemberCount)
+        assertTrue(state.candidates.isEmpty())
+        assertFalse(state.canCreatePoll)
+        assertTrue(state.share.detailLabel.contains("未知"))
+        model.dispatch(TeamTimeUiAction.CreatePollClicked)
+        advanceUntilIdle()
+        assertEquals(0, fake.createdPollCandidates)
+    }
+
     private inner class FakeTeamTimeRepository : TeamTimeRepository {
         override val scope: SchoolAccountScope = this@TeamTimeViewModelTest.scope
         override val zone: ZoneId = this@TeamTimeViewModelTest.zone
@@ -255,7 +349,7 @@ class TeamTimeViewModelTest {
             memberCount = 2,
             myRole = "OWNER",
         )
-        private val memberList = listOf(
+        var memberList = listOf(
             TeamTimeMember("member-a", "group-a", "cloud-a", "我", "OWNER", "BUSY_BLOCKS_30MIN", "ACTIVE"),
             TeamTimeMember("member-b", "group-a", "cloud-b", "同学", "MEMBER", "NONE", "ACTIVE"),
         )
@@ -263,7 +357,7 @@ class TeamTimeViewModelTest {
             BusyBlock(Instant.parse("2026-12-01T10:00:00Z"), Instant.parse("2026-12-01T10:30:00Z"), BusyLevel.BUSY),
             BusyBlock(Instant.parse("2026-12-02T12:00:00Z"), Instant.parse("2026-12-02T13:00:00Z"), BusyLevel.BUSY),
         )
-        val candidates = listOf(
+        var candidates = listOf(
             TeamTimeCandidate(
                 startAt = Instant.parse("2026-12-01T14:00:00Z"),
                 endAt = Instant.parse("2026-12-01T15:00:00Z"),
@@ -293,6 +387,12 @@ class TeamTimeViewModelTest {
         var lastShareWindowEnd: Instant? = null
         var shareExpiresAt: Instant = Instant.parse("2026-12-08T12:30:00Z")
         var lastSharedBlocks: List<BusyBlock> = emptyList()
+        var queryCount = 0
+        var withdrawals = 0
+        var loseWithdrawalReceipt = false
+        var lastQueryWindow: TimeWindow? = null
+        var lastQueryDuration = 0
+        var lastQueryMinimum = 0
         var createdPollCandidates: Int = 0
         var listGroupsNotEnabled: Boolean = false
         var currentGroups = listOf(group)
@@ -321,14 +421,29 @@ class TeamTimeViewModelTest {
             )
         }
 
-        override suspend fun withdrawMyBusyBlocks(groupId: String): CommunityResult<Unit> = success(Unit)
+        override suspend fun withdrawMyBusyBlocks(groupId: String): CommunityResult<Unit> {
+            withdrawals++
+            if (loseWithdrawalReceipt) {
+                memberList = memberList.map { it.copy(sharingLevel = "NONE") }
+                return CommunityResult.Failure(
+                    CommunityError(CommunityErrorKind.NETWORK, "NETWORK_UNAVAILABLE", "回执丢失"),
+                )
+            }
+            return success(Unit)
+        }
 
         override suspend fun queryAvailability(
             groupId: String,
             window: TimeWindow,
             durationMinutes: Int,
             minAttendees: Int,
-        ): CommunityResult<List<TeamTimeCandidate>> = success(candidates)
+        ): CommunityResult<List<TeamTimeCandidate>> {
+            queryCount++
+            lastQueryWindow = window
+            lastQueryDuration = durationMinutes
+            lastQueryMinimum = minAttendees
+            return success(candidates)
+        }
 
         override suspend fun listPolls(groupId: String, cursor: String?) = success(
             TeamTimePollPage(listOfNotNull(createdPoll?.takeIf { it.groupId == groupId }?.summary()), null),
@@ -376,7 +491,10 @@ class TeamTimeViewModelTest {
         override suspend fun vote(pollId: String, optionId: String): CommunityResult<TeamTimePoll> =
             success(checkNotNull(createdPoll).copy(myVoteOptionId = optionId))
 
-        override suspend fun confirm(pollId: String, optionId: String): CommunityResult<TeamTimeConfirmation> =
+        override suspend fun addToSchedule(poll: TeamTimePoll): TeamTimeScheduleState =
+            error("本测试不应补写")
+
+        override suspend fun confirm(groupId: String, pollId: String, optionId: String): CommunityResult<TeamTimeConfirmation> =
             throw UnsupportedOperationException("本测试不覆盖 confirm")
     }
 
