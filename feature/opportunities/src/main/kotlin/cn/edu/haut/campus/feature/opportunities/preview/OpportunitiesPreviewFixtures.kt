@@ -172,6 +172,18 @@ object OpportunitiesPreviewFixtures {
         selectedItemId = "demo-scholarship"
     )
 
+    fun readOnlyHistory(): OpportunitiesUiState {
+        val current = item(tracked = true).copy(
+            archivedRecords = listOf("只读历史 · 合成证书依据 · 不计入当前资格和材料")
+        )
+        return OpportunitiesUiState(
+            status = OpportunitiesStatus.READY,
+            totalCount = 1,
+            items = listOf(current),
+            selectedItemId = current.id
+        )
+    }
+
     fun userAttestationStillNeedsVerification(): OpportunitiesUiState {
         val base = item(tracked = true, eligibility = EligibilityState.NEEDS_VERIFICATION)
         val attested = base.copy(
@@ -339,6 +351,12 @@ private fun OpportunitiesPreviewComputedEvidence() {
 @Composable
 private fun OpportunitiesPreviewTrackedProgress() {
     OpportunitiesScreen(state = OpportunitiesPreviewFixtures.trackedProgressExpiredMaterial(), onAction = {}, onBack = {})
+}
+
+@Preview(showBackground = true, name = "换版后查看旧版个人记录")
+@Composable
+private fun OpportunitiesPreviewReadOnlyHistory() {
+    OpportunitiesScreen(state = OpportunitiesPreviewFixtures.readOnlyHistory(), onAction = {}, onBack = {})
 }
 
 @Preview(showBackground = true, name = "user-attestation-still-needs-verification")

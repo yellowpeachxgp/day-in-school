@@ -113,6 +113,29 @@ class OpportunitiesSemanticsTest {
     }
 
     @Test
+    @Config(sdk = [36], qualifiers = OPPORTUNITIES_SEMANTICS_FONT_200_QUALIFIERS)
+    fun oldCertificateCanBeReadAndCollapsedWithoutDispatchingAnEdit() {
+        val actions = mutableListOf<OpportunitiesUiAction>()
+        val state = OpportunitiesPreviewFixtures.readOnlyHistory()
+        val item = state.items.single()
+        composeRule.setContent {
+            CampusPreviewHarness(fontScale = 2f, reduceMotion = true) {
+                OpportunitiesScreen(state, { actions += it }, {})
+            }
+        }
+        composeRule.onNodeWithTag("opportunities_catalog_list").performScrollToKey(item.id)
+        val toggle = composeRule.onNodeWithTag("opportunity_history_${item.id}")
+        toggle.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(TouchTargetTokens.MinInteractive)
+        val evidence = composeRule.onAllNodesWithText("合成证书依据", substring = true)
+        assertTrue(evidence.fetchSemanticsNodes().isEmpty())
+        toggle.performClick()
+        assertEquals(1, evidence.fetchSemanticsNodes().size)
+        toggle.performScrollTo().assertIsDisplayed().performClick()
+        assertTrue(evidence.fetchSemanticsNodes().isEmpty())
+        assertTrue(actions.isEmpty())
+    }
+
+    @Test
     fun applicationAndSourceActionsAreReachableFromDetails() {
         val actions = mutableListOf<OpportunitiesUiAction>()
         composeRule.setContent {

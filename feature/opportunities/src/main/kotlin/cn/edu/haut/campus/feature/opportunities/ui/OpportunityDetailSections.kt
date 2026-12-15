@@ -16,6 +16,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -144,6 +148,25 @@ internal fun OpportunityDetail(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                }
+            }
+        }
+
+        if (item.archivedRecords.isNotEmpty()) {
+            var expanded by remember(item.id, item.archivedRecords) { mutableStateOf(false) }
+            CampusTextButton(
+                label = stringResource(
+                    if (expanded) R.string.cis_opportunities_hide_history else R.string.cis_opportunities_show_history
+                ),
+                enabled = true,
+                onClick = { expanded = !expanded },
+                modifier = Modifier.testTag("opportunity_history_${item.id}")
+            )
+            if (expanded) {
+                item.archivedRecords.forEach { record ->
+                    XPeachWell(modifier = Modifier.fillMaxWidth(), containerColor = XPeachTheme.elevatedWellColor) {
+                        Text(text = record, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
         }

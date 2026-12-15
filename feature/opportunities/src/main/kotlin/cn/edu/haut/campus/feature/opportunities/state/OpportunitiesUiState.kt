@@ -71,7 +71,8 @@ data class OpportunityItemUi(
     val reviewBy: String? = null,
     val zone: ZoneId = HAUT_ZONE_ID,
     val revision: Long? = null,
-    val tasks: List<OpportunityTask> = emptyList()
+    val tasks: List<OpportunityTask> = emptyList(),
+    val archivedRecords: List<String> = emptyList()
 ) {
     val requiredMaterialCount: Int get() = materials.count { it.required }
     val completedRequiredMaterialCount: Int get() = materials.count { it.required && it.effectivelyCompleted }
