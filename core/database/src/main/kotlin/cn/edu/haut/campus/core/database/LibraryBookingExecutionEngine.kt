@@ -646,6 +646,10 @@ private fun JSONArray.rows(): List<JSONObject> = List(length()) { getJSONObject(
 private fun JSONObject.textValue(name: String): String? =
     (opt(name) as? String)?.trim()?.takeUnless { it.isEmpty() || it.equals("null", ignoreCase = true) }
 
+// 云端先修改内存，再严格落盘并删除标记。只有缺省或显式 false 可继续核实。
+private fun JSONObject.hasUnpersistedStop(): Boolean =
+    has("_stopPersistencePending") && opt("_stopPersistencePending") != false
+
 /** 只认同一账号、同一子任务和禁用的父计划。缺行、同日别单或只返回受理均不能证明已经停止。 */
 private fun LibraryBookingPlanEntity.resolveDelegationSnapshot(root: JSONObject): LibraryBookingPlanEntity? {
     if (root.opt("ok") != true) return null
@@ -667,22 +671,35 @@ private fun LibraryBookingPlanEntity.resolveDelegationSnapshot(root: JSONObject)
         it.textValue("booking_local_date") == targetLocalDate && (jobId == null || it.textValue("id") == jobId)
     } ?: return null
     val remoteId = job.textValue("id") ?: return null
-    for (row in listOf(job, parent)) {
-        if (row.textValue("student_no")?.let { it != ownerStudentId } == true ||
+    // 停止按整组计划提交。任一同计划任务仍待落盘时，不得把快照中的确认、退座或停止写成回执。
+    val enabled = parent.opt("enabled") as? Boolean ?: return null
+    val intent = parent.opt("user_intent_state")
+    when (intent) {
+        "STOP_REQUESTED", "REVOKED" -> if (enabled) return null
+        "ACTIVE" -> if (!enabled) return null
+        else -> return null
+    }
+    for (row in children + parent) {
+        if (row.hasUnpersistedStop() ||
+            row.opt("user_intent_state") != intent ||
+            row.textValue("student_no")?.let { it != ownerStudentId } == true ||
             row.textValue("school_id")?.let { it != schoolId } == true ||
             row.textValue("cloud_user_id")?.let { it != ownerCloudUserId } == true
         ) return null
+    }
+    // 快照中的任务还携带父计划投影，不能用投影填补父行缺失的意图或忽略两者冲突。
+    for (child in children) {
+        if (child.has("parent_plan_enabled") && child.opt("parent_plan_enabled") != enabled) return null
+        if (child.has("parent_plan_user_intent_state") && child.opt("parent_plan_user_intent_state") != intent) return null
     }
     val state = job.textValue("state") ?: return null
     val display = job.textValue("display_status") ?: state
     val execution = job.textValue("external_execution_state")
     val cancellation = job.textValue("school_cancellation_state")
-    val inactive = parent.opt("enabled") == false && parent.textValue("user_intent_state") != "ACTIVE" &&
-        job.textValue("user_intent_state") != "ACTIVE" &&
-        children.filterNot { it === job }.all {
-            it.textValue("state") in setOf("CANCELLED", "EXPIRED", "FAILED", "SCHOOL_CANCELLED", "CONFIRMED") &&
-                it.textValue("external_execution_state") !in setOf("DISPATCH_INTENT", "RESULT_UNKNOWN")
-        }
+    val inactive = !enabled && children.filterNot { it === job }.all {
+        it.textValue("state") in setOf("CANCELLED", "EXPIRED", "FAILED", "SCHOOL_CANCELLED", "CONFIRMED") &&
+            it.textValue("external_execution_state") !in setOf("DISPATCH_INTENT", "RESULT_UNKNOWN")
+    }
     val updated = copy(
         cloudJobId = remoteId,
         remainingDays = 0,
