@@ -38,6 +38,8 @@ import cn.edu.haut.campus.core.database.AppPreferencesState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.CloudIdentityBindingEntity
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
+import cn.edu.haut.campus.core.database.LibraryDelegationResult
+import cn.edu.haut.campus.core.database.LibraryDelegationState
 import cn.edu.haut.campus.core.database.LibrarySeatCloudScope
 import cn.edu.haut.campus.core.database.LibrarySeatPagePlans
 import cn.edu.haut.campus.feature.settings.library.seat.state.BookingSubmissionIdentity
@@ -245,10 +247,46 @@ class LibrarySeatRouteAccountSwitchTest {
         compose.onNodeWithText("合成记录区 · ${SeatActions.HISTORY_TITLE}号座").assertIsDisplayed()
     }
 
-    private fun showBooking(failOverview: Boolean = false): SeatActions {
+    @Test
+    fun stopShowsProgressThenReportsAnUnsentRequestWithoutSuccessFallback() {
+        val actions = showBooking(cloudStatus = "EXECUTING")
+        compose.onNodeWithText("停止委托").performScrollTo().performClick()
+        compose.onNodeWithText("正在核实任务状态…").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("停止委托").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(1, actions.stopCalls)
+            actions.stopReply.complete(LibraryDelegationResult(LibraryDelegationState.NOT_SENT))
+        }
+        compose.onNodeWithText("停止请求未发出，请核对当前账号和任务状态").assertIsDisplayed()
+        compose.onAllNodesWithText("委托已停止", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun unknownCloudTaskOnlyUsesVerificationAndNeverReplaysTheStopQueue() {
+        val actions = showBooking(failOverview = true, cloudStatus = "DELEGATION_STOPPED_RESULT_UNKNOWN")
+        compose.onNodeWithText("刷新核实状态").performScrollTo().performClick()
+        compose.onNodeWithText("委托结果待查，请核实云端任务和学校记录，请勿重复提交").assertIsDisplayed()
+        compose.onNodeWithText("预约核实失败，当前状态待查").assertIsDisplayed()
+        compose.onAllNodesWithText("待执行 1").assertCountEquals(0)
+        compose.runOnIdle {
+            assertEquals(1, actions.verifyCalls)
+            assertEquals(0, actions.stopCalls)
+            assertEquals(0, actions.syncCalls)
+            assertTrue(actions.overviewReads.size >= 2)
+        }
+    }
+
+    private fun showBooking(failOverview: Boolean = false, cloudStatus: String? = null): SeatActions {
         val owner = owner("甲", "甲已核验")
-        val cloud = MutableStateFlow(LibrarySeatCloudScope(owner.profileId, 0L, null))
-        val plan = historyPlan(owner, "2041-05-08", "甲侧座位", "合成计划")
+        val cloud = MutableStateFlow(
+            if (cloudStatus == null) LibrarySeatCloudScope(owner.profileId, 0L, null)
+            else cloud(owner, "合成云账号", 2L)
+        )
+        val history = historyPlan(owner, "2041-05-08", "甲侧座位", "合成计划")
+        val plan = if (cloudStatus == null) history else history.copy(
+            status = cloudStatus, fireStatus = cloudStatus, executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName,
+            cloudJobId = "fixture-job", ownerCloudUserId = "合成云账号"
+        )
         val actions = SeatActions(owner).also { it.failOverview = failOverview }
         showRoute(
             MutableStateFlow(owner), MutableStateFlow(preferencesFor(owner)), cloud,
@@ -378,6 +416,10 @@ class LibrarySeatRouteAccountSwitchTest {
         private var reply = CompletableDeferred<LibrarySeatSessionState>()
         var requestedStudent: String? = null
             private set
+        var stopCalls = 0
+        var verifyCalls = 0
+        var syncCalls = 0
+        val stopReply = CompletableDeferred<LibraryDelegationResult>()
         var failOverview = false
         val overviewReads = mutableListOf<LibrarySeatSessionOwner>()
 
@@ -414,8 +456,10 @@ class LibrarySeatRouteAccountSwitchTest {
         override suspend fun loadLibraryPlanningRegions(date: String, refresh: Boolean): Result<List<LibraryStudyRegionItem>> =
             Result.success(emptyList())
 
-        override suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> =
-            Result.failure(IllegalStateException("合成离线环境"))
+        override suspend fun syncWithCampusCloud(): Result<CloudSyncSnapshotResult> {
+            syncCalls++
+            return Result.failure(IllegalStateException("合成离线环境"))
+        }
 
         override suspend fun clearLibrarySeatSession(): Unit = unexpected()
         override suspend fun executeLibrarySeatAction(action: LibrarySeatActionType, bookingId: Long?): Result<LibrarySeatActionOutcome> =
@@ -433,7 +477,15 @@ class LibrarySeatRouteAccountSwitchTest {
         ): Result<LibraryBookingPlanEntity> = unexpected()
         override suspend fun executeCloudBookingPlanNow(planId: String, nowEpochMillis: Long): Result<LibraryBookingPlanEntity> =
             unexpected()
-        override suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity? = unexpected()
+        override suspend fun stopBookingDelegation(plan: LibraryBookingPlanEntity, scope: LibrarySeatPlanScope): LibraryDelegationResult {
+            stopCalls++
+            return stopReply.await()
+        }
+
+        override suspend fun verifyBookingDelegation(plan: LibraryBookingPlanEntity, scope: LibrarySeatPlanScope): LibraryDelegationResult {
+            verifyCalls++
+            return LibraryDelegationResult(LibraryDelegationState.RESULT_UNKNOWN)
+        }
         override suspend fun cancelActiveLibrarySeatBooking(planId: String?, bookingId: String?): Result<String> = unexpected()
         override suspend fun rescheduleActiveLocalBookingPlans(): Unit = unexpected()
         override suspend fun reconfirmAndRestoreCloudBookingPlans(): Result<CloudSyncSnapshotResult> = unexpected()
