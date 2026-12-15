@@ -38,7 +38,9 @@ data class CourseSearchHitUi(
     val locationLabel: String,
     val needsConfirmation: Boolean,
     val pageIndex: Int? = null,
-    val lineIndex: Int? = null
+    val lineIndex: Int? = null,
+    val revision: Long? = null,
+    val partIndex: Int? = null
 )
 
 @Immutable
@@ -85,3 +87,17 @@ data class CourseSpaceUiState(
     val notice: String? = null,
     val exportEnabled: Boolean = true
 )
+
+/** 只从当前可见结果恢复定位参数。复习卡与资料卡不能误用搜索框中的文字。 */
+internal fun CourseSpaceUiState.searchTarget(id: String): CourseSpaceUiEffect.OpenMaterial? {
+    val hit = searchHits.singleOrNull { it.id == id } ?: return null
+    if (query.isBlank()) return null
+    return CourseSpaceUiEffect.OpenMaterial(
+        materialId = hit.materialId,
+        pageIndex = hit.pageIndex,
+        lineIndex = hit.lineIndex,
+        revision = hit.revision,
+        searchText = query.takeIf { hit.pageIndex != null },
+        partIndex = hit.partIndex
+    )
+}

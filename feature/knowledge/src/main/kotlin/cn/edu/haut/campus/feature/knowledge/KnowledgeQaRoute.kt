@@ -151,7 +151,7 @@ private fun KnowledgeQaPanel(
     source?.let { hit ->
         CourseOriginalRoute(
             activeSession, hit.materialId, hit.pageIndex, hit.lineIndex,
-            hit.courseId, hit.termId, hit.revision, hit.excerpt, onBack = { source = null }
+            hit.courseId, hit.termId, hit.revision, hit.excerpt, allowCourseLink = true, onBack = { source = null }
         )
     }
 

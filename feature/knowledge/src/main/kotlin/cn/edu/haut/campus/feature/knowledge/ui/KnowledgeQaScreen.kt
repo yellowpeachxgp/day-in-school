@@ -505,7 +505,9 @@ internal fun QaPreviewBlock(
                 )
                 evidence.forEach { item ->
                     EvidenceSummaryRow(item = item)
-                    if (onOpenSource != null) {
+                    if (onOpenSource != null && (item.lineIndex == null || item.needsConfirmation)) {
+                        Text("没有已核对的原文行，当前摘录仅供参考。", style = MaterialTheme.typography.bodySmall)
+                    } else if (onOpenSource != null) {
                         CampusTextButton(label = "核对原文 · " + item.locationLabel, enabled = !sending,
                             onClick = { onOpenSource(item) })
                     }
@@ -672,7 +674,8 @@ internal fun QaAnswerBlock(answer: KnowledgeQaAnswerUi, onOpenSource: ((Knowledg
                     Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
                         if (answer.insufficientEvidence) {
                             Text(
-                                text = stringResource(R.string.cis_knowledge_qa_answer_insufficient),
+                                text = if (answer.evidence.isEmpty()) "本次回答没有可核对的资料出处，以下内容仅为模型补充。"
+                                else stringResource(R.string.cis_knowledge_qa_answer_insufficient),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = XPeachTheme.onWarnContainer
                             )
