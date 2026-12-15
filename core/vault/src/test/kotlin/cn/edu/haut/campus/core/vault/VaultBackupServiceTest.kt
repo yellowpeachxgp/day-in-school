@@ -295,6 +295,94 @@ class VaultBackupServiceTest {
     }
 
     @Test
+    fun previewMatchesEveryMergeAndReplaceActionIncludingLocalOnlyAttachments() = runBlocking {
+        seedPortableRows()
+        val backup = exportBackup().first
+        database.campusDao().upsertCourse(courseRow().copy(name = "本机课程"))
+        database.campusDao().upsertCourse(courseRow().copy(id = "local-only", name = "本机独有"))
+        database.vaultDao().deletePersonalEventById("pe-1")
+        val blobs = VaultBlobStore(database)
+        val extra = blobs.put("独有附件".toByteArray(), "text/plain", scope)
+        val preview = service.inspect(backup.inputStream(), passphrase)
+        val key = preview.conflicts.single().key
+        val choices = mapOf(key to BackupConflictResolution.KEEP_EXISTING)
+        val merge = BackupRestorePlan(preview.rows, RestoreMode.MERGE, choices)
+        assertEquals(1, merge.inserted)
+        assertEquals(3, merge.kept)
+        assertEquals(0, merge.removed)
+        assertEquals(RestoreRowAction.KEEP, merge.actions[key])
+        assertTrue(merge.removedAttachments.isEmpty())
+        assertTrue(runCatching {
+            service.restore(preview, RestoreMode.REPLACE, choices)
+        }.exceptionOrNull() is BackupValidationException)
+
+        val merged = service.restore(preview, RestoreMode.MERGE, choices)
+        assertMatchesPlan(merge, merged)
+        assertEquals("本机课程", database.campusDao().getCourseById("course-1")?.name)
+        assertNotNull(blobs.get(extra.blobId, scope))
+        assertNotNull(database.vaultDao().getPersonalEvent("pe-1"))
+
+        val next = service.inspect(backup.inputStream(), passphrase)
+        val replace = BackupRestorePlan(next.rows, RestoreMode.REPLACE, emptyMap())
+        assertEquals(2, replace.removed)
+        assertEquals(RestoreRowAction.UPDATE, replace.actions[key])
+        assertEquals(extra.byteCount, replace.removedAttachments.single().localAttachmentBytes)
+        assertTrue(replace.removedAttachments.single().key.primaryKey.contains(extra.blobId))
+        val replaced = service.restore(next, RestoreMode.REPLACE, emptyMap())
+        assertMatchesPlan(replace, replaced)
+        assertNull(database.campusDao().getCourseById("local-only"))
+        assertEquals(courseRow().name, database.campusDao().getCourseById("course-1")?.name)
+        assertNull(blobs.get(extra.blobId, scope))
+        assertEquals(1, blobs.count())
+    }
+
+    private fun assertMatchesPlan(plan: BackupRestorePlan, report: RestoreReport) {
+        assertEquals(0, plan.pending)
+        assertEquals(plan.mode, report.mode)
+        assertEquals(plan.inserted, report.insertedRows)
+        assertEquals(plan.updated, report.updatedRows)
+        assertEquals(plan.kept, report.keptExistingRows)
+        assertEquals(plan.unchanged, report.unchangedRows)
+        assertEquals(plan.removed, report.removedRows)
+        assertEquals(plan.actions.size, report.insertedRows + report.updatedRows + report.keptExistingRows +
+            report.unchangedRows + report.removedRows)
+    }
+
+    @Test
+    fun changedCiphertextInvalidatesPreviewAndClearsPreparedAttachments() = runBlocking {
+        seedPortableRows()
+        val first = exportBackup().first
+        val preview = service.inspect(first.inputStream(), passphrase)
+        preview.verifySource(first.inputStream())
+        val other = exportBackup().first
+        assertTrue(runCatching { preview.verifySource(other.inputStream()) }.exceptionOrNull() is BackupSourceChangedException)
+        assertTrue(preview.preparedArchive.blobs.values.single().all { it == 0.toByte() })
+        assertTrue(runCatching {
+            service.restore(preview, RestoreMode.REPLACE, emptyMap())
+        }.exceptionOrNull() is BackupRestoreStaleException)
+        assertEquals("frozen-token", database.campusDao().getOccurrenceOverrideById("ov-1")?.mutationToken)
+        assertEquals(0, database.vaultDao().countEntityJournal())
+    }
+
+    @Test
+    fun mergeRollsBackEarlierChangesWhenUniqueIndexWouldRemoveAnotherLocalKey() = runBlocking {
+        database.campusDao().upsertCourse(courseRow())
+        database.cloudAndParcelDao().upsertParcelItem(parcelRow())
+        val backup = exportBackup().first
+        database.campusDao().upsertCourse(courseRow().copy(name = "本机版本"))
+        database.cloudAndParcelDao().upsertParcelItem(parcelRow().copy(id = "local-parcel"))
+        val preview = service.inspect(backup.inputStream(), passphrase)
+        val choices = mapOf(preview.conflicts.single().key to BackupConflictResolution.USE_BACKUP)
+        assertTrue(runCatching {
+            service.restore(preview, RestoreMode.MERGE, choices)
+        }.exceptionOrNull() is BackupValidationException)
+        assertEquals("本机版本", database.campusDao().getCourseById("course-1")?.name)
+        assertEquals("local-parcel", database.cloudAndParcelDao().getParcelByTrackingNumber("trk-1")?.id)
+        assertEquals(0, database.vaultDao().countEntityJournal())
+        assertEquals(0, database.vaultDao().countDomainOutbox())
+    }
+
+    @Test
     fun backupSchemaContainsNoCredentialCookieAiKeyOrDeviceAuthTables() = runBlocking {
         seedPortableRows()
         val backup = exportBackup().first

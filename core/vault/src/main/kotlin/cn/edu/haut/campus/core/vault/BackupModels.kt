@@ -3,6 +3,7 @@ package cn.edu.haut.campus.core.vault
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.MessageDigest
 import java.time.Instant
 
 /** dis-backup/v1 的可移植数据分类。设备本地授权、运行时调度态和派生索引刻意不属于任何分类。 */
@@ -116,6 +117,8 @@ class RestorePreview internal constructor(
     val scope: SchoolAccountScope,
     val tablePreviews: List<BackupTablePreview>,
     val conflicts: List<BackupRowConflict>,
+    val rows: List<RestoreRowPreview>,
+    private val sourceDigest: ByteArray,
     val insertCount: Int,
     val unchangedCount: Int,
     val removableCount: Int,
@@ -124,8 +127,33 @@ class RestorePreview internal constructor(
 ) {
     val requiresConflictResolution: Boolean get() = conflicts.isNotEmpty()
 
+    @Volatile
+    internal var discarded: Boolean = false
+        private set
+
+    /** 重新打开原文档逐块核对密文，覆盖同一 URI、同名甚至相同条目数的换包。 */
+    fun verifySource(input: InputStream) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > BackupFormatConstants.MAX_ARCHIVE_BYTES * 2) rejectSource()
+            digest.update(buffer, 0, count)
+        }
+        if (discarded || !digest.digest().contentEquals(sourceDigest)) rejectSource()
+    }
+
+    private fun rejectSource(): Nothing {
+        discardSensitiveMaterial()
+        throw BackupSourceChangedException()
+    }
+
     /** 恢复完成或放弃后主动清零 blob 明文引用；文本行仍按普通 Kotlin 对象等待 GC。 */
     fun discardSensitiveMaterial() {
+        discarded = true
         preparedArchive.blobs.values.forEach { it.fill(0) }
     }
 }
@@ -153,6 +181,9 @@ interface BackupService {
     ): BackupManifest
 
     suspend fun inspect(input: InputStream, passphrase: CharArray): RestorePreview
+
+    /** 只补齐搜索投影，不重新写入备份或触发预约调度。 */
+    suspend fun refreshSearchIndex()
 
     suspend fun restore(
         preview: RestorePreview,
@@ -203,6 +234,9 @@ class BackupIdentityMismatchException :
 
 class BackupRestoreConflictException(val missing: List<BackupRowKey>) :
     BackupException("MERGE 恢复缺少 " + missing.size + " 条冲突行选择")
+
+class BackupSourceChangedException :
+    BackupException("备份文件已变更，请重新检查并确认恢复内容")
 
 class BackupRestoreStaleException :
     BackupException("预览后本地数据已变化，请重新检查备份后再恢复")
