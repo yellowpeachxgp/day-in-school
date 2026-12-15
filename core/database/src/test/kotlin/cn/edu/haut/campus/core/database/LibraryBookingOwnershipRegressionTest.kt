@@ -449,14 +449,14 @@ class LibraryBookingOwnershipRegressionTest {
         assertEquals(pending, dao.getLibraryBookingPlanById(original.id))
         assertEquals(1, reads.get())
 
-        suspend fun expectUnknown(label: String, snapshot: String) {
+        suspend fun expectUnknown(label: String, snapshot: String, expected: LibraryBookingPlanEntity = pending) {
             reply.set(snapshot)
             val before = reads.get()
-            val result = engine.verifyBookingDelegation(pending, cloud, owner)
+            val result = engine.verifyBookingDelegation(expected, cloud, owner)
             assertEquals(label, before + 1, reads.get())
             assertEquals(label, LibraryDelegationState.RESULT_UNKNOWN, result.state)
-            assertEquals(label, pending, result.plan)
-            assertEquals(label, pending, dao.getLibraryBookingPlanById(original.id))
+            assertEquals(label, expected, result.plan)
+            assertEquals(label, expected, dao.getLibraryBookingPlanById(original.id))
         }
         for (index in 0..2) {
             fun change(update: (JSONObject) -> Unit) = stopSnapshot { parent, job, sibling ->
@@ -478,15 +478,26 @@ class LibraryBookingOwnershipRegressionTest {
             sibling.put("external_execution_state", "DISPATCH_INTENT")
         })
         val booking = "fixture-reservation"
-        fun cancelSnapshot(pendingWrite: Boolean) = stopSnapshot("REVOKED") { _, job, sibling ->
+        fun cancelSnapshot(
+            change: (JSONObject, JSONObject, JSONObject) -> Unit = { _, _, _ -> }
+        ) = stopSnapshot("REVOKED") { _, job, sibling ->
+            val receipt = JSONObject().put("job_id", "fixture-job").put("plan_id", "fixture-parent")
+                .put("external_booking_id", booking).put("official_status", "SCHOOL_CANCELLED")
             job.put("state", "SCHOOL_CANCELLED").put("display_status", "SCHOOL_CANCELLED")
                 .put("external_execution_state", "SCHOOL_CONFIRMED")
-                .put("school_cancellation_state", "SCHOOL_CANCELLED")
-                .put("school_reservation", JSONObject().put("job_id", "fixture-job")
-                    .put("external_booking_id", booking).put("official_status", "SCHOOL_CANCELLED"))
-            if (pendingWrite) sibling.put("_stopPersistencePending", true)
+                .put("school_cancellation_state", "SCHOOL_CANCELLED").put("school_reservation", receipt)
+            change(job, receipt, sibling)
         }
-        expectUnknown("续期任务未落盘时不得确认退座", cancelSnapshot(true))
+        val pendingSibling = cancelSnapshot { _, _, sibling -> sibling.put("_stopPersistencePending", true) }
+        expectUnknown("续期任务未落盘时不得确认退座", pendingSibling)
+        expectUnknown("同组其他回执尚未落盘", cancelSnapshot { _, _, sibling ->
+            sibling.put("schoolReservation", JSONObject().put("_stopPersistencePending", true))
+        })
+        expectUnknown("嵌套回执不能把相互矛盾的状态写成已确认", cancelSnapshot { job, receipt, _ ->
+            job.put("state", "CONFIRMED").put("display_status", "CONFIRMED")
+                .put("school_cancellation_state", "NOT_REQUESTED")
+            receipt.put("seat_alias", "合成座位").put("region_alias", "合成阅览区").put("evidence_sha256", "合成证据")
+        })
         reply.set(stopSnapshot { _, job, _ ->
             job.put("state", "EXECUTING").put("display_status", "DELEGATION_STOPPED_RESULT_UNKNOWN")
                 .put("external_execution_state", "DISPATCH_INTENT")
@@ -508,9 +519,57 @@ class LibraryBookingOwnershipRegressionTest {
             status = "CANCEL_RESULT_UNKNOWN", fireStatus = "CANCEL_RESULT_UNKNOWN", externalBookingId = booking
         )
         dao.upsertLibraryBookingPlan(unknownCancel)
-        reply.set(cancelSnapshot(true))
-        assertEquals(unknownCancel, engine.verifyBookingDelegation(unknownCancel, cloud, owner).plan)
-        reply.set(cancelSnapshot(false))
+        expectUnknown("续期任务仍待落盘", pendingSibling, unknownCancel)
+        for (value in listOf(true, "false", 0, JSONObject.NULL)) {
+            val snapshot = cancelSnapshot { _, receipt, _ -> receipt.put("_stopPersistencePending", value) }
+            expectUnknown("学校回执待落盘或标记无效", snapshot, unknownCancel)
+        }
+        for ((key, value) in listOf(
+            "cloud_user_id" to "foreign", "school_id" to "other-school", "student_no" to "other-student",
+            "plan_id" to "another-parent", "job_id" to "another-task", "job_id" to 1,
+            "school_cancellation_state" to "CANCEL_RESULT_UNKNOWN", "official_status" to "CONFIRMED",
+            "external_booking_id" to "different", "external_booking_id" to JSONObject.NULL
+        )) {
+            val snapshot = cancelSnapshot { _, receipt, _ -> receipt.put(key, value) }
+            expectUnknown("学校回执字段不一致：$key", snapshot, unknownCancel)
+        }
+        expectUnknown("不得在两份学校回执中择一", cancelSnapshot { job, _, _ ->
+            job.put("schoolReservation", JSONObject().put("plan_id", "other-parent"))
+        }, unknownCancel)
+        expectUnknown("任务与学校预约号不一致", cancelSnapshot { job, _, _ ->
+            job.put("external_booking_id", "other-booking")
+        }, unknownCancel)
+        expectUnknown("旧确认凭据不是同一笔预约", cancelSnapshot { _, receipt, _ ->
+            receipt.put("confirmed_booking_evidence", JSONObject().put("external_booking_id", "other-booking"))
+        }, unknownCancel)
+        expectUnknown("目标任务还在派发", cancelSnapshot { job, _, _ ->
+            job.put("external_execution_state", "DISPATCH_INTENT")
+        }, unknownCancel)
+        expectUnknown("续期任务误用目标任务回执", cancelSnapshot { _, receipt, sibling ->
+            sibling.put("school_reservation", receipt)
+        }, unknownCancel)
+        expectUnknown("原确认凭据仍待落盘", cancelSnapshot { _, receipt, _ ->
+            receipt.put("confirmed_booking_evidence", JSONObject().put("_stopPersistencePending", true))
+        }, unknownCancel)
+        expectUnknown("重复任务编号", cancelSnapshot { _, _, sibling ->
+            sibling.put("id", "fixture-job")
+        }, unknownCancel)
+        expectUnknown("退座展示状态不明确", cancelSnapshot { job, _, _ ->
+            job.put("display_status", JSONObject.NULL)
+        }, unknownCancel)
+        // 老版回执不含可选计划编号和持久化标记，仍能凭唯一任务及一致的原预约号核实。
+        reply.set(cancelSnapshot { _, receipt, _ -> receipt.remove("plan_id") })
+        val legacy = engine.verifyBookingDelegation(unknownCancel, cloud, owner)
+        assertEquals("SCHOOL_CANCELLED", legacy.plan?.status)
+        assertEquals(booking, legacy.plan?.externalBookingId)
+        assertEquals(legacy.plan, dao.getLibraryBookingPlanById(original.id))
+        dao.upsertLibraryBookingPlan(unknownCancel)
+        reply.set(cancelSnapshot { job, receipt, _ ->
+            job.remove("school_reservation")
+            job.put("schoolReservation", receipt.put("_stopPersistencePending", false)
+                .put("school_cancellation_state", "SCHOOL_CANCELLED").put("school_id", original.schoolId)
+                .put("cloud_user_id", original.ownerCloudUserId).put("student_no", original.ownerStudentId))
+        })
         val cancelled = engine.verifyBookingDelegation(unknownCancel, cloud, owner)
         assertEquals(LibraryDelegationState.STOPPED, cancelled.state)
         assertEquals("SCHOOL_CANCELLED", cancelled.plan?.status)
