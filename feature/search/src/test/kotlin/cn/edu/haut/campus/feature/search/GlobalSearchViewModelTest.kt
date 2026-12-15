@@ -332,7 +332,7 @@ class GlobalSearchViewModelTest {
             val hit = courseHit("material-1/page-$index-part-0", EntityType.COURSE_MATERIAL_PAGE)
             hit.copy(
                 document = hit.document.copy(
-                    facets = mapOf("materialId" to "material-1") +
+                    facets = mapOf("materialId" to "material-1", "courseId" to "class-b") +
                         (pageIndex?.let { mapOf("pageIndex" to it) } ?: emptyMap()),
                 ),
                 channel = if (index == 2) SearchHitChannel.TITLE else SearchHitChannel.BODY,
@@ -366,7 +366,7 @@ class GlobalSearchViewModelTest {
         viewModel.dispatch(GlobalSearchUiAction.ResultLocateClicked(located))
         runCurrent()
         assertTrue(effect.isCompleted)
-        assertEquals(GlobalSearchUiEffect.NavigateToKnowledge("material-1", 2, located.searchGeneration), effect.await())
+        assertEquals(GlobalSearchUiEffect.NavigateToKnowledge("material-1", 2, located.searchGeneration, located.termLabel, "class-b"), effect.await())
     }
 
     @Test
@@ -382,7 +382,7 @@ class GlobalSearchViewModelTest {
         advanceUntilIdle()
 
         assertTrue(effectDeferred.isCompleted)
-        assertEquals(GlobalSearchUiEffect.NavigateToTimetable("course-1", hit.searchGeneration), effectDeferred.getCompleted())
+        assertEquals(GlobalSearchUiEffect.NavigateToTimetable("course-1", hit.searchGeneration, "2025-2026-1"), effectDeferred.getCompleted())
     }
 
     @Test
@@ -543,7 +543,7 @@ class GlobalSearchViewModelTest {
 
         viewModel.dispatch(GlobalSearchUiAction.ResultLocateClicked(found))
         runCurrent()
-        assertEquals(GlobalSearchUiEffect.NavigateToKnowledge("fixture-material", null, found.searchGeneration), effects.await())
+        assertEquals(GlobalSearchUiEffect.NavigateToKnowledge("fixture-material", null, found.searchGeneration, found.termLabel), effects.await())
     }
 
     @Test
@@ -627,7 +627,7 @@ class GlobalSearchViewModelTest {
 
             model.dispatch(GlobalSearchUiAction.ResultLocateClicked(fresh))
             runCurrent()
-            assertEquals(GlobalSearchUiEffect.NavigateToTimetable(fresh.ref.id, fresh.searchGeneration), result.await())
+            assertEquals(GlobalSearchUiEffect.NavigateToTimetable(fresh.ref.id, fresh.searchGeneration, fresh.termLabel), result.await())
         }
     }
 

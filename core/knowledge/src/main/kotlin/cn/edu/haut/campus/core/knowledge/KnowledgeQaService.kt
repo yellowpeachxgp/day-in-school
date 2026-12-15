@@ -210,7 +210,8 @@ class KnowledgeQaService(
                     bounds = anchorLine?.bounds,
                     coordinateSpace = anchorLine?.coordinateSpace,
                     confirmationState = material.extraction?.confirmationState,
-                    retrievalTerms = candidate.terms.toList()
+                    retrievalTerms = candidate.terms.toList(),
+                    materialRevision = material.revision
                 )
             }
         }

@@ -41,7 +41,8 @@ data class KnowledgeQaEvidence(
     val bounds: KnowledgeTextBounds?,
     val coordinateSpace: KnowledgeCoordinateSpace?,
     val confirmationState: ExtractionConfirmationState?,
-    val retrievalTerms: List<String>
+    val retrievalTerms: List<String>,
+    val materialRevision: Long? = null
 ) {
     init {
         require(id.matches(Regex("E[1-9][0-9]*"))) { "问答证据 ID 非法" }

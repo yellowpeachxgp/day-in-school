@@ -151,6 +151,19 @@ class VaultKnowledgeRepositoryTest {
         assertEquals(ExtractionConfirmationState.USER_CONFIRMED, hits[0].confirmationState)
 
         assertEquals(ExtractionConfirmationState.USER_CONFIRMED, confirmed.extraction?.confirmationState)
+        val reader = KnowledgeRuntimeFactory.createMaterialReader(database, scope)
+        suspend fun locate(page: Int = 2, id: String = course.courseId, term: String? = course.termId,
+                           revision: Long = confirmed.revision, excerpt: String = "矩阵") =
+            reader.readOriginal(material.id, page, id, term, revision, 1, excerpt) { _, lines, bytes ->
+                assertTrue(bytes.contentEquals(byteArrayOf(1, 2, 3, 4)))
+                lines.single { it.lineIndex == 1 }.text
+            }
+        assertEquals("矩阵可对角化的判定", locate())
+        assertNull(locate(page = 1))
+        assertNull(locate(id = "another-class"))
+        assertNull(locate(term = "another-term"))
+        assertNull(locate(revision = material.revision))
+        assertNull(locate(excerpt = "另一个段落"))
         assertEquals(2L, confirmed.revision)
         assertEquals(2, database.vaultDao().countEntityJournal())
         repository.setExtractionConfirmed(scope, material.id, confirmed = false)
@@ -245,6 +258,8 @@ class VaultKnowledgeRepositoryTest {
         journal.revert(history[0].changeId, Actor.USER)
 
         assertNull(repository.getMaterial(scope, material.id))
+        assertNull(KnowledgeRuntimeFactory.createMaterialReader(database, scope)
+            .readOriginal(material.id, 0) { _, _, _ -> "已删除" })
         assertTrue(repository.searchMaterials(scope, "撤销搜索").isEmpty())
     }
 

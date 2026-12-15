@@ -670,7 +670,12 @@ internal class KnowledgeQaViewModel(
             courseName = evidence.course.courseName,
             locationLabel = location,
             excerpt = evidence.excerpt,
-            needsConfirmation = evidence.confirmationState == ExtractionConfirmationState.UNCONFIRMED
+            needsConfirmation = evidence.confirmationState == ExtractionConfirmationState.UNCONFIRMED,
+            courseId = evidence.course.courseId,
+            termId = evidence.course.termId,
+            pageIndex = evidence.pageIndex,
+            lineIndex = evidence.lineIndex,
+            revision = evidence.materialRevision
         )
     }
 

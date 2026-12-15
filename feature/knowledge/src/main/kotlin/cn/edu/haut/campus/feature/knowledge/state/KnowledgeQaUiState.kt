@@ -64,7 +64,12 @@ data class KnowledgeQaEvidenceUi(
     val courseName: String,
     val locationLabel: String,
     val excerpt: String,
-    val needsConfirmation: Boolean
+    val needsConfirmation: Boolean,
+    val courseId: String? = null,
+    val termId: String? = null,
+    val pageIndex: Int = 0,
+    val lineIndex: Int? = null,
+    val revision: Long? = null
 )
 
 @Immutable

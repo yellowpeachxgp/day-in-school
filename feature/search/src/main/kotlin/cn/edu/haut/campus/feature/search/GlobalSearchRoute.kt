@@ -32,6 +32,8 @@ fun GlobalSearchRoute(
     initialInputs: GlobalSearchInputs = GlobalSearchInputs(),
     hideGradeScores: Boolean = false,
     onLeaveForHost: (GlobalSearchInputs) -> Unit = {},
+    courseSpace: (@Composable (courseId: String, termId: String?, back: () -> Unit) -> Unit)? = null,
+    original: (@Composable (target: GlobalSearchUiEffect.NavigateToKnowledge, query: String, back: () -> Unit) -> Unit)? = null,
 ) {
     val sessionKey = globalSearchSessionKey(activeSession.profileId, activeSession.generation)
     val viewModelStoreOwner = rememberGlobalSearchViewModelStoreOwner(sessionKey)
@@ -49,6 +51,8 @@ fun GlobalSearchRoute(
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var material by remember(sessionKey) { mutableStateOf<GlobalSearchUiEffect.NavigateToKnowledge?>(null) }
+    var course by remember(sessionKey) { mutableStateOf<GlobalSearchUiEffect.NavigateToTimetable?>(null) }
+    val hasCourseSpace by rememberUpdatedState(courseSpace != null)
     val back by rememberUpdatedState(onBack)
     val timetable by rememberUpdatedState(onNavigateToTimetable)
     val grades by rememberUpdatedState(onNavigateToGrades)
@@ -65,8 +69,13 @@ fun GlobalSearchRoute(
             when (effect) {
                 GlobalSearchUiEffect.NavigateBack -> back()
                 is GlobalSearchUiEffect.NavigateToTimetable -> {
-                    saveInputs(viewModel.uiState.value.inputs())
-                    timetable(effect.courseId)
+                    if (hasCourseSpace && effect.isCourse) {
+                        viewModel.dispatch(GlobalSearchUiAction.HistoryDismissed)
+                        course = effect
+                    } else {
+                        saveInputs(viewModel.uiState.value.inputs())
+                        timetable(effect.courseId)
+                    }
                 }
                 is GlobalSearchUiEffect.NavigateToGrades -> {
                     saveInputs(viewModel.uiState.value.inputs())
@@ -91,7 +100,10 @@ fun GlobalSearchRoute(
     }
 
     val target = material
-    if (target != null) {
+    val selected = course
+    if (selected != null && courseSpace != null) {
+        courseSpace(selected.courseId, selected.termId) { course = null }
+    } else if (target != null && original == null) {
         key(sessionKey, target) {
             val reader = remember {
                 val repository = activeSession.repository
@@ -112,5 +124,8 @@ fun GlobalSearchRoute(
             errorMessage = null,
         )
         GlobalSearchScreen(state = visible, onAction = viewModel::dispatch)
+        if (target != null && original != null) {
+            original(target, state.query) { material = null }
+        }
     }
 }

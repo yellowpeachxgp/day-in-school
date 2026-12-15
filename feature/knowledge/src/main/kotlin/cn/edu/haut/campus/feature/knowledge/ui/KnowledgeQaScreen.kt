@@ -158,7 +158,8 @@ fun KnowledgeQaScreen(
     state: KnowledgeQaUiState,
     onAction: (KnowledgeQaUiAction) -> Unit,
     onBack: () -> Unit,
-    profileLabel: String = "当前身份"
+    profileLabel: String = "当前身份",
+    onOpenSource: ((KnowledgeQaEvidenceUi) -> Unit)? = null
 ) {
     val resolvedViewState = state.toCampusViewState(onAction)
     val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
@@ -208,7 +209,7 @@ fun KnowledgeQaScreen(
                 overlayContentOnPartialAndStale = true,
                 overlayContentOnOffline = true
             ) {
-                KnowledgeQaContent(state = state, onAction = onAction)
+                KnowledgeQaContent(state = state, onAction = onAction, onOpenSource = onOpenSource)
             }
 
             Text(
@@ -261,6 +262,7 @@ private fun QaBackIconButton(onClick: () -> Unit) {
 
 @Composable
 private fun KnowledgeQaContent(
+    onOpenSource: ((KnowledgeQaEvidenceUi) -> Unit)?,
     state: KnowledgeQaUiState,
     onAction: (KnowledgeQaUiAction) -> Unit
 ) {
@@ -332,7 +334,7 @@ private fun KnowledgeQaContent(
         }
 
         state.answer?.let { answer ->
-            QaAnswerBlock(answer = answer)
+            QaAnswerBlock(answer = answer, onOpenSource = onOpenSource)
         }
     }
 }
@@ -623,7 +625,7 @@ private fun EvidenceSummaryRow(item: KnowledgeQaEvidenceUi) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun QaAnswerBlock(answer: KnowledgeQaAnswerUi) {
+internal fun QaAnswerBlock(answer: KnowledgeQaAnswerUi, onOpenSource: ((KnowledgeQaEvidenceUi) -> Unit)? = null) {
     var openedSource by remember(answer) { mutableStateOf<KnowledgeQaEvidenceUi?>(null) }
     val sources = answer.evidence.associateBy { it.id }
     val isDark = XPeachTheme.isDark
@@ -719,7 +721,7 @@ internal fun QaAnswerBlock(answer: KnowledgeQaAnswerUi) {
                                     detailHint = stringResource(R.string.cis_knowledge_qa_quote_detail_hint)
                                 )
                                 ProvenanceBadge(
-                                    kind = ProvenanceBadgeKind.OFFICIAL,
+                                    kind = ProvenanceBadgeKind.USER_REPORTED,
                                     compact = true,
                                     customLabel = stringResource(R.string.cis_knowledge_qa_quote_citation_badge)
                                 )
@@ -752,7 +754,7 @@ internal fun QaAnswerBlock(answer: KnowledgeQaAnswerUi) {
                                     source.title,
                                     source.locationLabel
                                 ),
-                                onClick = { openedSource = source }
+                                onClick = { if (onOpenSource == null) openedSource = source else onOpenSource(source) }
                             )
                         }
                     }
