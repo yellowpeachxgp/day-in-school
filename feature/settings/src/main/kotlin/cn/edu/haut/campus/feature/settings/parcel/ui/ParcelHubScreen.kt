@@ -77,7 +77,7 @@ internal fun ParcelHubScreenContent(
 
     var xiaomiAccounts by remember { mutableStateOf(actions.getXiaomiAccounts()) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showEntryForm by remember { mutableStateOf(false) }
     var showXiaomiLoginDialog by remember { mutableStateOf(false) }
     var phoneManageAccount by remember { mutableStateOf<XiaomiAccountCredential?>(null) }
     var detailParcel by remember { mutableStateOf<ParcelItemEntity?>(null) }
@@ -128,6 +128,19 @@ internal fun ParcelHubScreenContent(
         pendingPickup = actions.takePickupConfirmation()
         actions.ensureDefaultReferencePluginsInstalled()
         reloadXiaomiAccounts()
+    }
+
+    if (showEntryForm) {
+        ParcelEntryForm(
+            actions = actions,
+            onDismiss = { showEntryForm = false },
+            onSaved = {
+                showEntryForm = false
+                selectedTab = 0
+                feedbackBanner = "快递记录已保存"
+            }
+        )
+        return
     }
 
     val readyParcels = remember(parcels) { parcels.filter { it.isPendingPickup() } }
@@ -273,7 +286,7 @@ internal fun ParcelHubScreenContent(
                                 readyCount = readyParcels.size,
                                 inTransitCount = inTransitParcels.size,
                                 largeFont = largeFont,
-                                onAddClick = { showAddDialog = true }
+                                onAddClick = { showEntryForm = true }
                             )
 
                             parcelCardsContent()
@@ -313,7 +326,7 @@ internal fun ParcelHubScreenContent(
                         }
 
                         1 -> {
-                            ParcelSourceSection(onAdd = { showAddDialog = true })
+                            ParcelSourceSection(onAdd = { showEntryForm = true })
                             if (ParcelHubEngine.xiaomiSyncAvailable) XiaomiPhoneSyncIntroCard(
                                 hasAccounts = xiaomiAccounts.isNotEmpty(),
                                 syncing = syncingParcels,
@@ -437,18 +450,6 @@ internal fun ParcelHubScreenContent(
             actions = actions,
             onDismiss = { detailParcel = null },
             onMessage = { msg -> feedbackBanner = msg }
-        )
-    }
-
-    if (showAddDialog) {
-        AddParcelDialog(
-            actions = actions,
-            onDismiss = { showAddDialog = false },
-            onSaved = { msg ->
-                showAddDialog = false
-                feedbackBanner = msg
-            },
-            onError = { msg -> feedbackBanner = msg }
         )
     }
 }

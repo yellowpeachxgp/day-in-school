@@ -47,10 +47,10 @@ class ParcelEntryBusinessTest {
         }
     }
 
-    private fun open() {
+    private fun open(parcels: List<ParcelItemEntity> = emptyList()) {
         compose.setContent {
             CampusPreviewHarness(reduceMotion = true) {
-                ParcelHubScreenContent(state = ParcelHubPreviewFixtures.content, actions = actions, onBack = {})
+                ParcelHubScreenContent(state = ParcelHubPreviewFixtures.content.copy(parcels = parcels), actions = actions, onBack = {})
             }
         }
     }
@@ -79,6 +79,17 @@ class ParcelEntryBusinessTest {
             assertEquals("parcel.notification-parser", entry.source)
             assertEquals("A-1-2345", entry.pickup)
         }
+    }
+
+    @Test
+    fun pickedUpHistoryDoesNotExposeTheRetainedCodeOrOfferUnverifiedTracking() {
+        val picked = ParcelHubPreviewFixtures.sampleReadyParcel.copy(
+            status = "PICKED_UP", sourcesJson = """["MANUAL"]""", estimatedDeliveryText = "已取件"
+        )
+        open(listOf(picked))
+        compose.onNodeWithText("手动录入").assertExists()
+        compose.onNodeWithText(requireNotNull(picked.pickupCode), substring = true).assertDoesNotExist()
+        compose.onNodeWithText("刷新完整物流轨迹").assertDoesNotExist()
     }
 
     @Test

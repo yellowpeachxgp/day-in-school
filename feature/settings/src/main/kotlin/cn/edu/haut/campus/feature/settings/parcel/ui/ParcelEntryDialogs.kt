@@ -1,5 +1,10 @@
 package cn.edu.haut.campus.feature.settings.parcel.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -52,12 +57,12 @@ import cn.edu.haut.campus.feature.settings.root.data.ui.isSecondaryLargeFontScal
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AddParcelDialog(
+internal fun ParcelEntryForm(
     actions: ParcelHubUiAction,
     onDismiss: () -> Unit,
-    onSaved: (String) -> Unit,
-    onError: (String) -> Unit
+    onSaved: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var trackingInput by remember { mutableStateOf("") }
@@ -73,98 +78,108 @@ internal fun AddParcelDialog(
         ParcelHubEngine.resolvePickupCodeFromText(smsInput)
     }
 
-    XPeachAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("手动录入或粘贴取件通知") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
-            ) {
-                OutlinedTextField(
-                    value = smsInput,
-                    enabled = !saving,
-                    onValueChange = { smsInput = it },
-                    label = { Text("粘贴取件通知（选填）") },
-                    shape = RoundedCornerShape(RadiusTokens.Control),
-                    modifier = Modifier.fillMaxWidth().testTag("parcel-notice")
-                )
-                if (smsInput.isNotBlank()) {
-                    XPeachWell(modifier = Modifier.fillMaxWidth()) {
-                        if (previewExtracted != null) {
-                            Text(
-                                text = "已识别取件码：${previewExtracted.pickupCode} · 驿站：${previewExtracted.stationName ?: "待填写"}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = XPeachTheme.readablePrimary
-                            )
-                        } else {
-                            Text(
-                                text = "未能安全识别取件码，请清空通知后手动填写",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+    // 六个输入项与识别结果共用一个滚动区。确认及取消始终在键盘上方。
+    BackHandler { if (!saving) onDismiss() }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(XPeachTheme.pageContainerBackground)
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.SectionGap),
+        verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+    ) {
+        Text("手动录入或粘贴取件通知", style = MaterialTheme.typography.titleMedium)
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)
+        ) {
+            OutlinedTextField(
+                value = smsInput,
+                enabled = !saving,
+                onValueChange = { smsInput = it },
+                label = { Text("粘贴取件通知（选填）") },
+                shape = RoundedCornerShape(RadiusTokens.Control),
+                modifier = Modifier.fillMaxWidth().testTag("parcel-notice")
+            )
+            if (smsInput.isNotBlank()) {
+                XPeachWell(modifier = Modifier.fillMaxWidth()) {
+                    if (previewExtracted != null) {
+                        Text(
+                            text = "已识别取件码：${previewExtracted.pickupCode} · 驿站：${previewExtracted.stationName ?: "待填写"}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = XPeachTheme.readablePrimary
+                        )
+                    } else {
+                        Text(
+                            text = "未能安全识别取件码，请清空通知后手动填写",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
-                if (smsInput.isNotBlank()) {
-                    TextButton(onClick = { smsInput = "" }, enabled = !saving) { Text("清空通知") }
-                }
-                OutlinedTextField(
-                    value = trackingInput,
-                    enabled = !saving,
-                    onValueChange = { trackingInput = it },
-                    label = { Text("运单号（有取件码可留空）") },
-                    placeholder = { Text("如 SF1234567890") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(RadiusTokens.Control),
-                    modifier = Modifier.fillMaxWidth().testTag("parcel-number")
-                )
-                Text(
-                    "相同运单号会合并。没有运单号时每次新建一件。手填内容优先于识别结果。",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                OutlinedTextField(
-                    value = pickupInput,
-                    enabled = !saving,
-                    onValueChange = { pickupInput = it },
-                    label = { Text("取件码（选填）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("parcel-pickup")
-                )
-                OutlinedTextField(
-                    value = stationInput,
-                    enabled = !saving,
-                    onValueChange = { stationInput = it },
-                    label = { Text("驿站或快递柜（选填）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("parcel-station")
-                )
-                OutlinedTextField(
-                    value = carrierInput,
-                    enabled = !saving,
-                    onValueChange = { carrierInput = it },
-                    label = { Text("快递公司") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(RadiusTokens.Control),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = titleInput,
-                    enabled = !saving,
-                    onValueChange = { titleInput = it },
-                    label = { Text("物品备注（选填）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(RadiusTokens.Control),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    if (trackingInput.isBlank()) "未填运单号，只在本机保存。通知原文不保存。" else "请核对后保存。已绑定校园云时，包裹信息可能随账号同步。通知原文不保存。",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                saveFailure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-        },
-        confirmButton = {
+            if (smsInput.isNotBlank()) {
+                TextButton(onClick = { smsInput = "" }, enabled = !saving) { Text("清空通知") }
+            }
+            OutlinedTextField(
+                value = trackingInput,
+                enabled = !saving,
+                onValueChange = { trackingInput = it },
+                label = { Text("运单号（有取件码可留空）") },
+                placeholder = { Text("如 SF1234567890") },
+                singleLine = true,
+                shape = RoundedCornerShape(RadiusTokens.Control),
+                modifier = Modifier.fillMaxWidth().testTag("parcel-number")
+            )
+            Text(
+                "相同运单号会合并。没有运单号时每次新建一件。手填内容优先于识别结果。",
+                style = MaterialTheme.typography.bodySmall
+            )
+            OutlinedTextField(
+                value = pickupInput,
+                enabled = !saving,
+                onValueChange = { pickupInput = it },
+                label = { Text("取件码（选填）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("parcel-pickup")
+            )
+            OutlinedTextField(
+                value = stationInput,
+                enabled = !saving,
+                onValueChange = { stationInput = it },
+                label = { Text("驿站或快递柜（选填）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("parcel-station")
+            )
+            OutlinedTextField(
+                value = carrierInput,
+                enabled = !saving,
+                onValueChange = { carrierInput = it },
+                label = { Text("快递公司") },
+                singleLine = true,
+                shape = RoundedCornerShape(RadiusTokens.Control),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = titleInput,
+                enabled = !saving,
+                onValueChange = { titleInput = it },
+                label = { Text("物品备注（选填）") },
+                singleLine = true,
+                shape = RoundedCornerShape(RadiusTokens.Control),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                if (trackingInput.isBlank()) "未填运单号，只在本机保存。通知原文不保存。" else "请核对后保存。已绑定校园云时，包裹信息可能随账号同步。通知原文不保存。",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        saveFailure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
+        ) {
             Button(
                 enabled = !saving && (smsInput.isBlank() || previewExtracted != null) &&
                     (trackingInput.isNotBlank() || pickupInput.isNotBlank() || previewExtracted != null),
@@ -197,20 +212,18 @@ internal fun AddParcelDialog(
                             onSaved(
                                 "已保存快递" + (saved.pickupCode?.takeIf { saved.isPendingPickup() }?.let { " · 取件码 $it" } ?: " ${saved.trackingNumber}")
                             )
-                        }.onFailure { err ->
+                        }.onFailure {
                             saving = false
                             val message = "保存失败，请核对运单和当前账号后重试"
                             saveFailure = message
-                            onError(message)
                         }
                     }
                 }
             ) {
                 Text(if (saving) "正在保存…" else "保存快递")
             }
-        },
-        dismissButton = {
             TextButton(
+                enabled = !saving,
                 onClick = onDismiss,
                 modifier = Modifier.defaultMinSize(
                     minWidth = TouchTargetTokens.TextActionButtonMinWidth,
@@ -220,7 +233,7 @@ internal fun AddParcelDialog(
                 Text(stringResource(R.string.settings_sec_action_cancel))
             }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
