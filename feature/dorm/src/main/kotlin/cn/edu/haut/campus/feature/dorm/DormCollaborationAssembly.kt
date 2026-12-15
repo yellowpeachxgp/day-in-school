@@ -43,6 +43,7 @@ class DormCollaborationRuntime(
     val groupMembership: GroupMembershipPort? = null,
     internal val initialGroupId: String? = null,
     internal val rotationScope: String? = null,
+    internal val servicePartition: String = "",
 ) {
     internal val rotations = (collaborationPort as? CommunityDormCollaborationAdapter)?.let {
         DormRotationPort(it::renew)
@@ -105,6 +106,7 @@ internal object DormCollaborationAssembly {
             initialGroupId = if (background) null else DormLoginReturn.consume(
                 dormSessionKey(repository.profileId, sessionGeneration), initialIdentity?.cloudUserId, baseUrl,
             ),
+            servicePartition = cn.edu.haut.campus.core.model.json.Digests.sha256Hex(baseUrl),
             rotationScope = initialIdentity?.let { identity ->
                 cn.edu.haut.campus.core.model.json.Digests.sha256Hex(
                     repository.profileId, sessionGeneration.toString(), identity.cloudUserId,

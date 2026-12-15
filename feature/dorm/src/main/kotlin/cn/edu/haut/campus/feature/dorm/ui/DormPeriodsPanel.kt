@@ -2,8 +2,6 @@ package cn.edu.haut.campus.feature.dorm.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -33,7 +31,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DormPeriodsPanel(
     snapshot: DormSnapshot,
@@ -101,11 +98,10 @@ internal fun DormPeriodsPanel(
                         val date = Instant.parse(entry.occurredAt).atZone(zone).toLocalDate()
                         Text("$date　${entry.title}　${formatFenAsYuan(entry.amountFen)}")
                         if (entry.kind == DormLedgerEntryKind.EXPENSE) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
-                                CampusTextButton("按此笔填新账", {
-                                    edit(LedgerEntryDraft(title = entry.title, amountYuan = java.math.BigDecimal.valueOf(entry.amountFen, 2).toPlainString()))
-                                }, enabled = draft == LedgerEntryDraft())
-                            }
+                            CampusTextButton("按此笔填新账", {
+                                val amount = java.math.BigDecimal.valueOf(entry.amountFen, 2).toPlainString()
+                                edit(LedgerEntryDraft(title = entry.title, amountYuan = amount))
+                            }, enabled = draft == LedgerEntryDraft())
                         }
                     }
                 }

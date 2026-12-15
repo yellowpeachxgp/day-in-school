@@ -97,7 +97,7 @@ internal class DormPrivateStore(
     private val scope = repo.currentAccountScope
     private val database = repo.currentAccountDatabase
     private val vault = VaultBlobStore(database)
-    private val ownerId = Digests.sha256Hex("dorm-local-v1", user, group, member)
+    private val ownerId = Digests.sha256Hex("dorm-local-v1", runtime.servicePartition, user, group, member)
     private val mime = "application/vnd.dayinschool.dorm-private-v1"
 
     private suspend fun <T> access(block: suspend () -> T): T = withContext(Dispatchers.IO) {

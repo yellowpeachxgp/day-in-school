@@ -541,6 +541,7 @@ class DormViewModel(
     ) {
         val state = mutableState.value
         if (state.actionInFlight || state.loading || state.snapshot?.staleness == Staleness.STALE ||
+            state.status !in setOf(DormScreenStatus.EMPTY, DormScreenStatus.CONTENT, DormScreenStatus.PARTIAL) ||
             DormPart.MEMBERS in state.snapshot?.failedParts.orEmpty()) return
         mutableState.update { it.copy(actionInFlight = true, notice = null) }
         viewModelScope.launch {

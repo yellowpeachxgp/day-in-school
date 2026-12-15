@@ -70,7 +70,7 @@ internal fun DormPrivatePanel(
             var show by remember { mutableStateOf(false) }
             CampusTextButton(if (repairs) "本机故障照片" else "本机账单和收据", { show = !show })
             if (show) {
-                Text("每条可保存一张本人选择的图片，最多 4 兆。不发给群成员，可能随资料库备份。请先遮盖隐私信息。")
+                Text("每条可保存一张本人选择的图片，最多 4 兆字节。不发给群成员，可能随资料库备份。请先遮盖隐私信息。")
                 var selected by remember { mutableStateOf<String?>(null) }
                 records.forEach { (id, title) ->
                     CampusTextButton(title, { selected = if (id == selected) null else id })
@@ -125,7 +125,7 @@ private fun PurchasePanel(
         items.map { if (it == original) replacement else it }
     XPeachCard(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
-            Text("清单只在本机供本人使用，不占用其他室友的名额。确认记账后，费用才进入群账本。")
+            Text("清单仅本人可见，可随资料库备份。认领结果不共享，确认记账后费用才进入群账本。")
             message?.let { Text(it) }
             if (rows == null) {
                 if (!busy) CampusTextButton("重新读取清单", { run {} })
