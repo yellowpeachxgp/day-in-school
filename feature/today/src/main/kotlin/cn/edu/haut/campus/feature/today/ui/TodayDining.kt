@@ -178,6 +178,18 @@ internal fun TodayDiningRecommendHeroCard(
     }
 }
 
+internal fun diningPriceLabel(price: Int, review: CanteenDishReview?): String {
+    val whenRecorded = review?.takeIf { it.priceYuan == price && it.updatedAtEpochMs > 0L }?.let {
+        java.time.Instant.ofEpochMilli(it.updatedAtEpochMs)
+            .atZone(cn.edu.haut.campus.core.model.HAUT_ZONE_ID).toLocalDate()
+    }
+    return when {
+        whenRecorded != null -> "¥$price · 本人记录 $whenRecorded"
+        review?.priceYuan == price -> "¥$price · 本人记录，日期未知"
+        else -> "¥$price · 内置参考价，日期未知"
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CampusDiningRecommendationDialog(
@@ -248,6 +260,10 @@ internal fun CampusDiningRecommendationDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Regular)
             ) {
+                Text(
+                    "推荐根据校区、课表和本机评价生成。菜单与评分含内置样例，采集日期未提供，不能确认当前营业或供应。",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 XPeachSegmentedTabs(
                     items = listOf("下课推荐", "饭菜打星 (${userReviews.size})"),
                     selectedIndex = selectedDialogTab,
@@ -468,7 +484,7 @@ internal fun CampusDiningRecommendationDialog(
                             compact = true,
                             onClick = { selectedCanteenFilter = null }
                         )
-                        for (canteen in CampusDiningRecommender.CANTEENS) {
+                        for (canteen in CampusDiningRecommender.OPERATING_CANTEENS) {
                             XPeachFilterPill(
                                 label = canteen.shortName,
                                 selected = selectedCanteenFilter == canteen.buildingId,
@@ -515,7 +531,7 @@ internal fun CampusDiningRecommendationDialog(
                                         )
                                         dish.priceYuan?.let { p ->
                                             Text(
-                                                text = "¥$p",
+                                                text = diningPriceLabel(p, dish.myReview),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = XPeachTheme.readablePrimary
@@ -746,7 +762,7 @@ internal fun DishReviewEditorDialog(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)
                     ) {
-                        for (canteen in CampusDiningRecommender.CANTEENS) {
+                        for (canteen in CampusDiningRecommender.OPERATING_CANTEENS) {
                             XPeachFilterPill(
                                 label = canteen.shortName,
                                 selected = canteenId == canteen.buildingId,

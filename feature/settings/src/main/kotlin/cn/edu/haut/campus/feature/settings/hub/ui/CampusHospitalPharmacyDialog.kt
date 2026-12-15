@@ -63,6 +63,7 @@ fun CampusHospitalPharmacyDialog(
     val parentConfiguration = LocalConfiguration.current
     val isLargeFont = parentDensity.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
 
+    val today = java.time.LocalDate.now(cn.edu.haut.campus.core.model.HAUT_ZONE_ID)
     val filteredItems = remember(searchQuery, selectedCategory) {
         CampusHospitalPharmacyCatalog.search(
             query = searchQuery,
@@ -214,6 +215,12 @@ fun CampusHospitalPharmacyDialog(
                     }
                 }
 
+                Text("仅供核对历史医保前公示价，可能已经过期。当前价格及库存未知，不提供用药建议。可同时输入药名和规格。")
+                CampusTextButton(
+                    label = "反馈目录更正",
+                    onClick = { onOpenUrl("校医院目录更正", CampusHospitalPharmacyCatalog.CORRECTION_URL) }
+                )
+                Text("反馈时可注明原图页码、药名和规格。请勿提交个人病历、处方或身份信息。", style = MaterialTheme.typography.labelSmall)
                 XPeachSearchField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
@@ -254,6 +261,7 @@ fun CampusHospitalPharmacyDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                if (filteredItems.isEmpty()) Text("当前目录没有匹配项，请更换关键词或清除分类。")
                 for (item in filteredItems) {
                     XPeachWell(
                         modifier = Modifier.fillMaxWidth(),
@@ -322,6 +330,10 @@ fun CampusHospitalPharmacyDialog(
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = CampusHospitalPharmacyCatalog.sourceLabel(item, today),
+                                    style = MaterialTheme.typography.labelSmall
                                 )
                                 item.verificationNote?.let { vNote ->
                                     Text(
