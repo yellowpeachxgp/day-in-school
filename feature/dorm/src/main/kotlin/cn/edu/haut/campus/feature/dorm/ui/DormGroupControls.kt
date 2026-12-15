@@ -59,9 +59,10 @@ internal fun DormGroupControls(
     onJoined: (String) -> Unit,
     onLeft: (String) -> Unit,
     onRosterChanged: (String, GroupMemberRoster?) -> Unit,
+    inviteZone: ZoneId = ZoneId.systemDefault(),
 ) {
     key(port, groupId) {
-        GroupControlContent(port, groupId, enabled, onJoined, onLeft, onRosterChanged)
+        GroupControlContent(port, groupId, enabled, onJoined, onLeft, onRosterChanged, inviteZone)
     }
 }
 
@@ -74,6 +75,7 @@ private fun GroupControlContent(
     onJoined: (String) -> Unit,
     onLeft: (String) -> Unit,
     onRosterChanged: (String, GroupMemberRoster?) -> Unit,
+    inviteZone: ZoneId,
 ) {
     val scope = rememberCoroutineScope()
     var panel by remember { mutableStateOf<GroupPanel?>(null) }
@@ -245,7 +247,7 @@ private fun GroupControlContent(
                         )
                     }
                 } else if (members != null) {
-                    MemberRoster(members, receipt, !working && enabled) { member, role ->
+                    MemberRoster(members, receipt, !working && enabled, inviteZone) { member, role ->
                         change = MemberChange(member, role, newGroupRequestKey())
                         message = null
                     }
@@ -410,6 +412,7 @@ private fun MemberRoster(
     roster: GroupMemberRoster,
     receipt: GroupInviteReceipt?,
     enabled: Boolean,
+    inviteZone: ZoneId,
     onChange: (GroupMemberInfo, GroupMemberRole?) -> Unit,
 ) {
     Text(
@@ -418,7 +421,7 @@ private fun MemberRoster(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     receipt?.let { invite ->
-        val expires = DateTimeFormatter.ofPattern("MM-dd HH:mm z").withZone(ZoneId.systemDefault()).format(invite.expiresAt)
+        val expires = DateTimeFormatter.ofPattern("MM-dd HH:mm z").withZone(inviteZone).format(invite.expiresAt)
         XPeachWell(
             modifier = Modifier.fillMaxWidth(),
             containerColor = MaterialTheme.colorScheme.primaryContainer,
