@@ -38,8 +38,8 @@ class CommunityDormCollaborationAdapterTest {
     @Test
     fun createLedgerEntryUsesCoreLedgerLargestRemainderAndValidatesCloudShares() = runTest {
         val transport = QueueTransport(
-            CommunityHttpResponse(200, envelope(jsonMembers())),
-            CommunityHttpResponse(200, envelope(jsonLedgerEntry(shares = listOf(334L, 333L, 333L)))),
+            CommunityHttpResponse(200, envelope(jsonMembers(listOf(member3, member1, member2)))),
+            CommunityHttpResponse(200, envelope(jsonLedgerEntry(shares = listOf(334L, 333L, 333L), selected = true))),
         )
         val adapter = CommunityDormCollaborationAdapter(client(transport))
         val input = DormLedgerEntryInput(
@@ -47,7 +47,8 @@ class CommunityDormCollaborationAdapterTest {
             amountFen = 1000L,
             paidByMemberId = member1,
             occurredAt = "2026-11-20T12:00:00Z",
-            splitRule = DormSplitRule(DormSplitRuleType.EQUAL),
+            splitRule = DormSplitRule(DormSplitRuleType.SELECTED, listOf(member1, member2, member3)),
+            requireFullRoster = true,
         )
 
         val entry = adapter.createLedgerEntry(groupId, input, "test-idempotency-key")
@@ -62,7 +63,51 @@ class CommunityDormCollaborationAdapterTest {
         assertEquals("test-idempotency-key", create.headers["Idempotency-Key"])
         val body = Json.parse(create.body.orEmpty()).asObjOrNull ?: error("request body must be object")
         assertEquals("1000", (body.fields.getValue("amount_fen") as JsonValue.Num).literal)
-        assertEquals("EQUAL", body.obj("split_rule")?.str("type"))
+        val rule = checkNotNull(body.obj("split_rule"))
+        assertEquals("SELECTED", rule.str("type"))
+        assertEquals(JsonValue.Arr(listOf(member1, member2, member3).map { str(it) }),
+            rule.fields["participant_member_ids"])
+    }
+
+    @Test
+    fun 两人等额预览后第三人在末页加入或同人数换人都不发送记账请求() = runTest {
+        val ids = listOf(member1, member2)
+        val rule = buildDormSplitRule(DormSplitRuleType.EQUAL, ids, emptySet(), emptyMap(), emptyMap())
+        assertEquals(listOf(500L, 500L), calculateDormShares(1000L, rule, ids).map { it.amountFen })
+        val input = DormLedgerEntryInput("公共洗衣液", 1000L, member1, "2026-11-20T12:00:00Z", rule,
+            requireFullRoster = true)
+        for (pages in listOf(
+            listOf(envelope(jsonMembers(ids), next = "more"), envelope(jsonMembers(listOf(member3)))),
+            listOf(envelope(jsonMembers(listOf(member1, member3)))),
+            listOf(envelope(jsonMembers(listOf(member1)))),
+        )) {
+            val transport = QueueTransport(*pages.map { CommunityHttpResponse(200, it) }.toTypedArray())
+            val adapter = CommunityDormCollaborationAdapter(client(transport))
+            val error = runCatching { adapter.createLedgerEntry(groupId, input, "preview-only") }.exceptionOrNull()
+            assertTrue(error is DormLedgerRosterChanged)
+            assertEquals(ROSTER_REVIEW_NOTICE, error?.message)
+            assertEquals(List(pages.size) { "GET" }, transport.requests.map { it.method })
+            assertTrue(transport.requests.all { "/members" in it.url })
+        }
+    }
+
+    @Test
+    fun 指定两人不受第三人加入影响且未冻结的全员规则禁止写入() = runTest {
+        val transport = QueueTransport(
+            CommunityHttpResponse(200, envelope(jsonMembers())),
+            CommunityHttpResponse(200, envelope(jsonLedgerEntry(listOf(500, 500), selected = true))),
+        )
+        val adapter = CommunityDormCollaborationAdapter(client(transport))
+        val input = DormLedgerEntryInput("公共洗衣液", 1000L, member1, "2026-11-20T12:00:00Z",
+            DormSplitRule(DormSplitRuleType.EQUAL))
+        assertTrue(runCatching { adapter.createLedgerEntry(groupId, input, "missing-roster") }.exceptionOrNull()
+            is DormLedgerRosterChanged)
+        assertTrue(transport.requests.isEmpty())
+        val subset = input.copy(splitRule = DormSplitRule(DormSplitRuleType.SELECTED, listOf(member1, member2)))
+        val receipt = adapter.createLedgerEntry(groupId, subset, "explicit-subset")
+        assertEquals(listOf(member1, member2), receipt.shares.map { it.participantMemberId })
+        assertEquals(listOf("GET", "POST"), transport.requests.map { it.method })
+        assertFalse(transport.requests.last().body.orEmpty().contains(member3))
     }
 
     @Test
@@ -77,7 +122,8 @@ class CommunityDormCollaborationAdapterTest {
             amountFen = 1000L,
             paidByMemberId = member1,
             occurredAt = "2026-11-20T12:00:00Z",
-            splitRule = DormSplitRule(DormSplitRuleType.EQUAL),
+            splitRule = DormSplitRule(DormSplitRuleType.SELECTED, listOf(member1, member2, member3)),
+            requireFullRoster = true,
         )
 
         try {
@@ -406,9 +452,9 @@ class CommunityDormCollaborationAdapterTest {
         ),
     )
 
-    private fun jsonMembers(): String = Json.canonical(
+    private fun jsonMembers(ids: List<String> = listOf(member1, member2, member3)): String = Json.canonical(
         JsonValue.Arr(
-            listOf(member1, member2, member3).map { id ->
+            ids.map { id ->
                 obj(
                     "member_id" to str(id),
                     "group_id" to str(groupId),
@@ -425,8 +471,9 @@ class CommunityDormCollaborationAdapterTest {
         ),
     )
 
-    private fun jsonLedgerEntry(shares: List<Long>): String {
-        val shareRows = listOf(member1, member2, member3).mapIndexed { index, id ->
+    private fun jsonLedgerEntry(shares: List<Long>, selected: Boolean = false): String {
+        val participants = listOf(member1, member2, member3).take(shares.size)
+        val shareRows = participants.mapIndexed { index, id ->
             obj(
                 "participant_member_id" to str(id),
                 "amount_fen" to num(shares[index]),
@@ -445,7 +492,10 @@ class CommunityDormCollaborationAdapterTest {
                 "amount_fen" to num(1000L),
                 "paid_by_member_id" to str(member1),
                 "occurred_at" to str("2026-11-20T12:00:00Z"),
-                "split_rule" to obj("type" to str("EQUAL")),
+                "split_rule" to if (selected) obj(
+                    "type" to str("SELECTED"),
+                    "participant_member_ids" to JsonValue.Arr(participants.map { str(it) }),
+                ) else obj("type" to str("EQUAL")),
                 "shares" to JsonValue.Arr(shareRows),
                 "created_by_member_id" to str(member1),
                 "created_at" to str("2026-11-20T12:00:01Z"),

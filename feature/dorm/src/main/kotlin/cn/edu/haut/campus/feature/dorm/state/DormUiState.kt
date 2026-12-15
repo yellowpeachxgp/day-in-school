@@ -32,6 +32,8 @@ data class LedgerEntryDraft(
     val paidByMemberId: String? = null,
     val note: String = "",
     val splitType: DormSplitRuleType = DormSplitRuleType.EQUAL,
+    /** 首次等额预览的在群成员编号，刷新和普通编辑不得改动。 */
+    val equalMemberIds: List<String> = emptyList(),
     val selectedParticipantIds: Set<String> = emptySet(),
     val ratioWeightTexts: Map<String, String> = emptyMap(),
     val stayDayTexts: Map<String, String> = emptyMap(),
@@ -86,6 +88,7 @@ sealed interface DormUiAction {
     data object CreateDormGroup : DormUiAction
 
     data class UpdateLedgerDraft(val draft: LedgerEntryDraft) : DormUiAction
+    data object ReviewEqualSplit : DormUiAction
     data object SubmitLedgerEntry : DormUiAction
     data class ReverseLedgerEntry(val entryId: String) : DormUiAction
     data object ProposeSettlement : DormUiAction

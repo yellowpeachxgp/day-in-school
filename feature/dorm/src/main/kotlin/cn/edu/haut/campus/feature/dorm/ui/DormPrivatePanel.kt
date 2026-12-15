@@ -31,6 +31,9 @@ import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.feature.dorm.DormCollaborationRuntime
 import cn.edu.haut.campus.feature.dorm.DormPrivateStore
 import cn.edu.haut.campus.feature.dorm.DormPurchase
+import cn.edu.haut.campus.feature.dorm.DormLedgerRosterChanged
+import cn.edu.haut.campus.feature.dorm.ROSTER_REVIEW_NOTICE
+import cn.edu.haut.campus.feature.dorm.activeLedgerIds
 import cn.edu.haut.campus.feature.dorm.PurchaseStage
 import cn.edu.haut.campus.feature.dorm.calculateDormShares
 import cn.edu.haut.campus.feature.dorm.formatFenAsYuan
@@ -99,7 +102,7 @@ private fun PurchasePanel(
     var name by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var confirm by remember { mutableStateOf<DormPurchase?>(null) }
+    var confirm by remember { mutableStateOf<Pair<DormPurchase, List<String>>?>(null) }
     fun run(block: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -119,7 +122,7 @@ private fun PurchasePanel(
     }
     LaunchedEffect(store) { run {} }
     val items = rows.orEmpty()
-    val participants = snapshot.members.filter { it.isActive }.map { it.memberId }
+    val participants = snapshot.members.activeLedgerIds()
     val enabled = !busy && !state.actionInFlight && !state.loading
     fun changed(original: DormPurchase, replacement: DormPurchase) =
         items.map { if (it == original) replacement else it }
@@ -171,7 +174,7 @@ private fun PurchasePanel(
                             if (ready == null) Text("成员有变化，请先核对原账，不能按新名单重试。")
                             else CampusOutlinedButton(
                                 if (item.stage == PurchaseStage.BOUGHT) "核对费用" else "核对并重试原记账",
-                                { confirm = item }, enabled = enabled,
+                                { confirm = item to participants }, enabled = enabled,
                             )
                         }
                         PurchaseStage.POSTED -> Unit
@@ -185,10 +188,17 @@ private fun PurchasePanel(
             }
         }
     }
-    confirm?.let { item ->
-        val prepared = item.prepare(participants)
-        val input = prepared.input(member, participants)
-        val shares = calculateDormShares(input.amountFen, input.splitRule, participants)
+    confirm?.let { (item, frozen) ->
+        if (frozen != participants) {
+            LaunchedEffect(frozen, participants) {
+                confirm = null
+                message = ROSTER_REVIEW_NOTICE
+            }
+            return@let
+        }
+        val prepared = item.prepare(frozen)
+        val input = prepared.input(member, frozen)
+        val shares = calculateDormShares(input.amountFen, input.splitRule, frozen)
         XPeachAlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text("确认将「${item.name}」记入群账本") },
@@ -203,7 +213,15 @@ private fun PurchasePanel(
                     run {
                         val pending = changed(item, prepared)
                         store.replace(items, pending)
-                        val result = runtime.collaborationPort.createLedgerEntry(group, input, "dorm-purchase-${item.id}")
+                        val result = try {
+                            runtime.collaborationPort.createLedgerEntry(group, input, "dorm-purchase-${item.id}")
+                        } catch (_: DormLedgerRosterChanged) {
+                            // 只有首次请求确定未发出时才恢复可编辑状态。历史结果未知的记录仍按原名单核对。
+                            if (item.stage == PurchaseStage.BOUGHT) store.replace(pending, items)
+                            message = ROSTER_REVIEW_NOTICE
+                            refresh(ROSTER_REVIEW_NOTICE)
+                            return@run
+                        }
                         check(result.groupId == group && result.schoolId == snapshot.groups.single { it.groupId == group }.schoolId &&
                             result.paidByMemberId == member && result.amountFen == input.amountFen && result.shares == shares)
                         store.replace(pending, changed(item, prepared.copy(stage = PurchaseStage.POSTED)))

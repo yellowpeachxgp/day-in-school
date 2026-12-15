@@ -71,6 +71,7 @@ import cn.edu.haut.campus.feature.dorm.DormLedgerBalances
 import cn.edu.haut.campus.feature.dorm.DormLedgerEntry
 import cn.edu.haut.campus.feature.dorm.DormLedgerEntryInput
 import cn.edu.haut.campus.feature.dorm.DormLedgerEntryKind
+import cn.edu.haut.campus.feature.dorm.DormLedgerRosterChanged
 import cn.edu.haut.campus.feature.dorm.DormMember
 import cn.edu.haut.campus.feature.dorm.DormMemberBalance
 import cn.edu.haut.campus.feature.dorm.DormPart
@@ -269,8 +270,16 @@ class CommunityDormCollaborationAdapter(
         input: DormLedgerEntryInput,
         idempotencyKey: String,
     ): DormLedgerEntry {
+        // 禁止把未定名单的等额规则直接发给服务端。分页复核后即使有人加入，写入仍绑定原名单。
+        if (input.splitRule.type == DormSplitRuleType.EQUAL) throw DormLedgerRosterChanged()
+        val rule = if (input.requireFullRoster) {
+            input.splitRule.copy(participantMemberIds = input.splitRule.participantMemberIds.sorted())
+        } else input.splitRule
         val activeMemberIds = loadActiveMemberIds(groupId)
-        val expectedShares = calculateDormShares(input.amountFen, input.splitRule, activeMemberIds)
+        if (input.requireFullRoster && rule.participantMemberIds != activeMemberIds.sorted()) {
+            throw DormLedgerRosterChanged()
+        }
+        val expectedShares = calculateDormShares(input.amountFen, rule, activeMemberIds)
         val result = client.createLedgerEntry(
             groupId = groupId,
             request = CreateLedgerEntryRequest(
@@ -278,7 +287,7 @@ class CommunityDormCollaborationAdapter(
                 amountFen = input.amountFen,
                 paidByMemberId = input.paidByMemberId,
                 occurredAt = input.occurredAt,
-                splitRule = input.splitRule.toCommunityInput(),
+                splitRule = rule.toCommunityInput(),
                 entryKind = input.entryKind.name,
                 note = input.note,
             ),
@@ -289,7 +298,11 @@ class CommunityDormCollaborationAdapter(
             throw DormCollaborationException(DormErrorKind.CONTRACT, "账本回执与提交不一致，请核对原记录")
         }
         validateCloudLedgerEntryInvariants(entry)
-        validateCloudSharesMatchCoreLedger(input.amountFen, input.splitRule, activeMemberIds, entry.shares)
+        if (input.requireFullRoster && (entry.splitRule.type != DormSplitRuleType.SELECTED ||
+                entry.splitRule.participantMemberIds.sorted() != rule.participantMemberIds)) {
+            throw DormCollaborationException(DormErrorKind.CONTRACT, "账本回执的参与人和预览不一致，请先核对原记录")
+        }
+        validateCloudSharesMatchCoreLedger(input.amountFen, rule, activeMemberIds, entry.shares)
         if (entry.shares != expectedShares) {
             throw DormCollaborationException(DormErrorKind.CONTRACT, "云端分摊结果与本地预览不一致", retryable = false)
         }

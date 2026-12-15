@@ -72,7 +72,8 @@ class DormViewModel(
             }
             is DormUiAction.UpdateNewGroupName -> mutableState.update { it.copy(newGroupName = action.value.take(80)) }
             DormUiAction.CreateDormGroup -> createDormGroup()
-            is DormUiAction.UpdateLedgerDraft -> mutableState.update { it.copy(ledgerDraft = action.draft) }
+            is DormUiAction.UpdateLedgerDraft -> updateLedgerDraft(action.draft)
+            DormUiAction.ReviewEqualSplit -> updateLedgerDraft(mutableState.value.ledgerDraft, review = true)
             DormUiAction.SubmitLedgerEntry -> submitLedgerEntry()
             is DormUiAction.ReverseLedgerEntry -> reverseLedgerEntry(action.entryId)
             DormUiAction.ProposeSettlement -> proposeSettlement()
@@ -256,6 +257,26 @@ class DormViewModel(
             )
             check(group.schoolId == schoolId)
             requestedGroupId = group.groupId
+        }
+    }
+
+    private fun updateLedgerDraft(draft: LedgerEntryDraft, review: Boolean = false) {
+        mutableState.update { state ->
+            val members = state.snapshot?.members.orEmpty()
+            val equal = draft.splitType == DormSplitRuleType.EQUAL && draft.amountYuan.isNotBlank()
+            val frozen = state.ledgerDraft.equalMemberIds
+            val ids = when {
+                !equal -> emptyList()
+                review || frozen.isEmpty() -> members.activeLedgerIds()
+                else -> frozen
+            }
+            val payer = if (equal && draft.paidByMemberId == null) {
+                members.firstOrNull { it.isActive }?.memberId
+            } else draft.paidByMemberId
+            state.copy(
+                ledgerDraft = draft.copy(equalMemberIds = ids, paidByMemberId = payer),
+                notice = if (review) "已按当前名单重新预览，请核对垫付人和每人金额后再提交。" else state.notice,
+            )
         }
     }
 
@@ -510,7 +531,10 @@ class DormViewModel(
         val amountFen = parseYuanToFen(draft.amountYuan)
         val payer = draft.paidByMemberId ?: activeMembers.first().memberId
         require(activeMembers.any { it.memberId == payer }) { "请选择仍在群内的垫付人" }
-        val activeIds = activeMembers.map { it.memberId }.toSet()
+        val activeIds = members.activeLedgerIds()
+        if (draft.splitType == DormSplitRuleType.EQUAL) {
+            require(draft.equalMemberIds == activeIds) { ROSTER_REVIEW_NOTICE }
+        }
         val selected = when (draft.splitType) {
             DormSplitRuleType.SELECTED -> draft.selectedParticipantIds
             DormSplitRuleType.RATIOS -> draft.ratioWeightTexts.filterValues { it.isNotBlank() && it != "0" }.keys
@@ -519,7 +543,8 @@ class DormViewModel(
         }
         require(activeIds.containsAll(selected)) { "有分摊成员已离群，请重新核对参与人。" }
         val rule = buildDormSplitRule(
-            draft.splitType, activeIds, draft.selectedParticipantIds, draft.ratioWeightTexts, draft.stayDayTexts,
+            draft.splitType, if (draft.splitType == DormSplitRuleType.EQUAL) draft.equalMemberIds else activeIds,
+            draft.selectedParticipantIds, draft.ratioWeightTexts, draft.stayDayTexts,
         )
         require(draft.title.isNotBlank()) { "请填写账本标题" }
         return DormLedgerEntryInput(
@@ -528,6 +553,7 @@ class DormViewModel(
             paidByMemberId = payer,
             occurredAt = draft.occurredAtIso ?: Instant.now(clock).toString(),
             splitRule = rule,
+            requireFullRoster = draft.splitType == DormSplitRuleType.EQUAL,
             entryKind = if (amountFen < 0L) DormLedgerEntryKind.REFUND else DormLedgerEntryKind.EXPENSE,
             note = draft.note.trim().takeIf { it.isNotEmpty() },
         )
@@ -553,7 +579,10 @@ class DormViewModel(
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 mutableState.update { it.copy(actionInFlight = false) }
-                if (repair && error is Exception && (error as? DormCollaborationException)?.kind !in
+                if (error is DormLedgerRosterChanged) {
+                    // 仅补读，保留输入和原预览。重新预览后仍需本人再次提交。
+                    refresh(notice = ROSTER_REVIEW_NOTICE)
+                } else if (repair && error is Exception && (error as? DormCollaborationException)?.kind !in
                     setOf(DormErrorKind.AUTHENTICATION_REQUIRED, DormErrorKind.PERMISSION_DENIED)) {
                     mutableState.update {
                         it.copy(notice = "报修操作结果待核对，请刷新报修记录。原草稿保留，重试同一内容不会更换请求编号。")

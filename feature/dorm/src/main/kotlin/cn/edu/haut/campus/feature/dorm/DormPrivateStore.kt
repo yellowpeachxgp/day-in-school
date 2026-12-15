@@ -50,6 +50,7 @@ internal data class DormPurchase(
         return DormLedgerEntryInput(
             name, checkNotNull(amountFen), payer, checkNotNull(boughtAt).toString(),
             DormSplitRule(DormSplitRuleType.SELECTED, participantMemberIds = participants.sorted()),
+            requireFullRoster = true,
         )
     }
 }
