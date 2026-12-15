@@ -119,6 +119,7 @@ class CommunityFacilityRadarRepository internal constructor(
         queryRevision++
         verifiedRefs = emptySet()
         verifiedReports = emptyMap()
+        subscriptionsConfirmed = false
         activeSubscriptions = emptyMap()
         directory = FacilityDirectory(scope.schoolId, rows)
         return catalog
@@ -126,6 +127,7 @@ class CommunityFacilityRadarRepository internal constructor(
 
     private var verifiedRefs = emptySet<String>()
     private var verifiedReports = emptyMap<String, FacilityPlaceReport>()
+    private var subscriptionsConfirmed = false
     private var activeSubscriptions = emptyMap<String, FacilityStatusSubscription>()
     private var queryRevision = 0L
 
@@ -162,7 +164,8 @@ class CommunityFacilityRadarRepository internal constructor(
                             if (!row.matches(status.schoolId, status.campusId, status.placeType)) return unavailable()
                             statuses += status
                         }
-                        if (metadata == null || collected.staleness == Staleness.STALE) metadata = collected
+                        if (metadata == null || collected.staleness == Staleness.STALE ||
+                            (metadata.staleness == Staleness.FRESH && collected.staleness == Staleness.UNKNOWN)) metadata = collected
                     }
                     is CommunityResult.Failure -> return collected
                     is CommunityResult.Disabled -> return collected
@@ -230,6 +233,7 @@ class CommunityFacilityRadarRepository internal constructor(
     }
 
     override suspend fun listSubscriptions(): CommunityResult<List<FacilityStatusSubscription>> {
+        subscriptionsConfirmed = false
         activeSubscriptions = emptyMap()
         val revision = queryRevision
         val page = collectPages { cursor ->
@@ -240,7 +244,10 @@ class CommunityFacilityRadarRepository internal constructor(
             if (revision != queryRevision || subscriptions.any {
                     it.schoolId != scope.schoolId.value || it.placeRef?.substringBefore('/')?.let { id -> id != it.schoolId } == true
                 }) return@checked false
-            if (fresh) activeSubscriptions = subscriptions.filter { it.active }.associateBy { it.subscriptionId }
+            if (fresh) {
+                subscriptionsConfirmed = true
+                activeSubscriptions = subscriptions.filter { it.active }.associateBy { it.subscriptionId }
+            }
             true
         }
     }
@@ -303,7 +310,7 @@ class CommunityFacilityRadarRepository internal constructor(
     ): CommunityResult<FacilityStatusSubscription> {
         require(idempotencyKey.length in 8..128) { "订阅幂等键长度必须在 8..128" }
         val entry = catalog.singleOrNull { it.placeRef == placeRef } ?: return unavailable()
-        if (placeRef !in verifiedRefs || !identityCurrent() || metrics.isEmpty() ||
+        if (!subscriptionsConfirmed || placeRef !in verifiedRefs || !identityCurrent() || metrics.isEmpty() ||
             activeSubscriptions.values.any { it.placeRef == placeRef && it.active }) return unavailable()
         val result = client.createPlaceStatusSubscription(
             request = CreatePlaceStatusSubscriptionRequest(
@@ -324,7 +331,7 @@ class CommunityFacilityRadarRepository internal constructor(
 
     override suspend fun recoveredPlaces(snapshots: List<FacilityPlaceStatus>, now: Instant): Set<String> {
         val journal = recoveryJournal ?: return emptySet()
-        if (!identityCurrent()) return emptySet()
+        if (!subscriptionsConfirmed || !identityCurrent()) return emptySet()
         val notices = journal.reconcile(
             activeSubscriptions.values.toList(), snapshots.filter { it.placeRef in verifiedRefs }, now
         )
@@ -371,7 +378,8 @@ class CommunityFacilityRadarRepository internal constructor(
         while (true) {
             when (val page = fetch(cursor)) {
                 is CommunityResult.Success -> {
-                    if (first == null || page.staleness == Staleness.STALE) first = page.value
+                    if (first == null || page.staleness == Staleness.STALE ||
+                        (first.staleness == Staleness.FRESH && page.staleness == Staleness.UNKNOWN)) first = page.value
                     all += page.value.items
                     val next = page.value.nextCursor?.takeIf { it.isNotBlank() } ?: break
                     if (!seenCursors.add(next)) {

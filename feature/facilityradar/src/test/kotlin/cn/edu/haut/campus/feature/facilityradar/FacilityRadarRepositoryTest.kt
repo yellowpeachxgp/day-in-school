@@ -146,6 +146,7 @@ class FacilityRadarRepositoryTest {
         }]"""
         val transport = ScriptedTransport(
             CommunityHttpResponse(200, successBody(operation("OUT_OF_SERVICE", 3, "2026-11-28T11:00:00Z"))),
+            CommunityHttpResponse(200, successBody("[]")),
             CommunityHttpResponse(201, successBody(receipt)),
             CommunityHttpResponse(200, successBody(operation("WORKING", 4, "2026-11-28T11:59:00Z"))),
             CommunityHttpResponse(200, successBody("[$receipt]"))
@@ -154,6 +155,7 @@ class FacilityRadarRepositoryTest {
         try {
             val repo = repository(transport, FacilityRecoveryJournal(root, scope, "first"))
             val fault = repo.queryStatuses(listOf(washerRef)) as CommunityResult.Success
+            assertTrue(repo.listSubscriptions() is CommunityResult.Success)
             assertTrue(repo.subscribe(washerRef, setOf(FacilityStatusMetric.OPERATION), "subscription-1") is CommunityResult.Success)
             assertTrue(repo.recoveredPlaces(fault.value.statuses, now).isEmpty())
             val reopened = repository(transport, FacilityRecoveryJournal(root, scope, "first"))
@@ -161,7 +163,7 @@ class FacilityRadarRepositoryTest {
             assertTrue(reopened.listSubscriptions() is CommunityResult.Success)
             assertEquals(setOf(washerRef), reopened.recoveredPlaces(restored.value.statuses, now))
             assertTrue(reopened.recoveredPlaces(restored.value.statuses, now).isEmpty())
-            assertEquals(4, transport.requests.size)
+            assertEquals(5, transport.requests.size)
         } finally {
             root.deleteRecursively()
         }

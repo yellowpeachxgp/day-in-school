@@ -20,6 +20,7 @@ import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.core.packages.datapack.DataPackTrustRoot
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackKind
 import cn.edu.haut.campus.core.packages.datapack.catalog.CatalogException
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -78,6 +79,7 @@ internal class FacilityCatalogSource(
         }
         val projector = FacilityCatalogProjector()
         val decoder = DisDatapackCampusGraphDecoder()
+        val today = LocalDate.now(session.repository.timeZone)
         val rows = installed.filter { !it.retired && it.publisherTrusted }.flatMap { record ->
             try {
                 val content = catalog.readInstalled(record.packId)
@@ -89,9 +91,9 @@ internal class FacilityCatalogSource(
                     else -> null
                 }
                 decoder.decode(content.pack).filterIsInstance<FacilityNode>().map { node ->
-                    val entry = projector.projectFacility(graph, node)
+                    val entry = projector.projectFacility(graph, node, today)
                     entry.copy(
-                        catalogWarning = warning,
+                        catalogWarning = warning ?: entry.catalogWarning,
                         locationLabel = if (entry.buildingName == null) "校区 ${entry.campusId} · 详细位置待核实"
                             else entry.locationLabel
                     )

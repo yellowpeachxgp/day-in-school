@@ -281,7 +281,7 @@ data class FacilityStatusSubscription(
     val updatedAt: Instant,
     val cancelledAt: Instant?,
 ) {
-    val active: Boolean get() = status == "ACTIVE"
+    val active: Boolean get() = status == "ACTIVE" && cancelledAt == null
 
     init {
         require(deliveryChannel == "IN_APP_NOTIFICATION") { "未知设施订阅投递通道" }
