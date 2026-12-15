@@ -1,0 +1,67 @@
+{
+  "manifest": {
+    "format": "dis-campus-plugin/v1",
+    "id": "org.example.sample-school",
+    "version": "1.1.0",
+    "type": "school-profile",
+    "publisher": "example-offline-campus",
+    "license": "Apache-2.0",
+    "targets": [
+      {
+        "schoolId": "sample-academy",
+        "provider": "sample-offline-academic"
+      }
+    ],
+    "minHostApi": 1,
+    "minAppVersionCode": 1,
+    "capabilities": [
+      "TIMETABLE_READ",
+      "CAMPUS_MAP",
+      "GRADES_READ"
+    ],
+    "requiredPermissions": [],
+    "files": {
+      "profile/school.json": "a5dfe57ea9dd36623c5ffd80bfcdf22a1c289a19d147ef1b04688233520567a7"
+    },
+    "verification": {
+      "level": "UNVERIFIED",
+      "fixtureDigest": "a5dfe57ea9dd36623c5ffd80bfcdf22a1c289a19d147ef1b04688233520567a7"
+    }
+  },
+  "profile": {
+    "schoolId": "sample-academy",
+    "displayName": "云杉学院（合成新版）",
+    "aliases": [
+      "云杉",
+      "合成第二校"
+    ],
+    "campuses": [
+      {
+        "id": "sample-main",
+        "name": "松林校区",
+        "timeZone": "Asia/Shanghai"
+      },
+      {
+        "id": "sample-east",
+        "name": "东园校区",
+        "timeZone": "Asia/Shanghai"
+      }
+    ],
+    "provider": "sample-offline-academic",
+    "protocol": "EAMS",
+    "guide": "模拟资料，未经核验。借阅咨询已迁至松林校区新馆。",
+    "landmarks": [
+      {
+        "label": "校门",
+        "x": 18,
+        "y": 78
+      },
+      {
+        "label": "新馆",
+        "x": 71,
+        "y": 32
+      }
+    ]
+  },
+  "signature": "xqqP1lDUvPSEkdT08BWlLK+iE3FBovsMpXM+btwvhcF08CgNlXWyp53eyZmgCuAtthmerVl9j/PN4cWAH+N8Cg=="
+}
