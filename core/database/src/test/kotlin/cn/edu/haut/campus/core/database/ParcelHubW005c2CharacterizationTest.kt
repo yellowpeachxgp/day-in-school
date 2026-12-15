@@ -112,6 +112,50 @@ class ParcelHubW005c2CharacterizationTest {
     }
 
     @Test
+    fun d05_explicit_import_merges_by_waybill_keeps_both_sources_and_rejects_ambiguous_input() = runBlocking {
+        val hub = repo.parcelHubRepository
+        val first = hub.upsertParcelItemFromInput(
+            "sf-123 456", carrierName = "合成快递", itemTitleInput = "教材"
+        ).getOrThrow()
+        val text = "【校园驿站】取件码 A-1-2345，合成通知原文"
+        val denied = hub.upsertParcelItemFromInput(
+            "SF123456", providerId = "parcel.notification-parser", rawNotificationText = "登录验证码。$text"
+        )
+        assertTrue(denied.isFailure)
+        for (provider in listOf("parcel.xiaomi.personal-assistant", "parcel.campus-station", "parcel.jd.orders",
+            "parcel.kd100", "parcel.taobao.cainiao", "parcel.pdd.orders", "parcel.unknown")) {
+            assertTrue(hub.upsertParcelItemFromInput("SF123456", providerId = provider).isFailure)
+        }
+        assertEquals(listOf(first), parcelDao.getParcelItemsSnapshot())
+        repeat(2) {
+            hub.upsertParcelItemFromInput(
+                "SF123456", carrierName = "", providerId = "parcel.notification-parser",
+                stationNameInput = "手动更正驿站", rawNotificationText = text
+            ).getOrThrow()
+        }
+        val saved = parcelDao.getParcelItemsSnapshot().single()
+        assertEquals(first.id, saved.id)
+        assertEquals("教材", saved.itemTitle)
+        assertEquals("合成快递", saved.carrierName)
+        assertEquals("手动更正驿站", saved.stationName)
+        assertEquals("A-1-2345", saved.pickupCode)
+        assertTrue(saved.isPendingPickup())
+        assertFalse(saved.toString().contains("合成通知原文"))
+        val sources = org.json.JSONArray(saved.sourcesJson)
+        assertEquals(2, sources.length())
+        assertEquals(setOf("parcel.manual", "parcel.notification-parser"),
+            (0 until sources.length()).map { sources.getJSONObject(it).getString("provider_id") }.toSet())
+
+        val second = hub.upsertParcelItemFromInput(
+            "YT123456", pickupCodeInput = saved.pickupCode, stationNameInput = saved.stationName
+        ).getOrThrow()
+        assertNotEquals(first.id, second.id)
+        assertEquals(2, hub.parcelItemsFlow.first().count { it.isPendingPickup() })
+        hub.markParcelPickedUp(second.id)
+        assertEquals(first.id, hub.parcelItemsFlow.first().single { it.isPendingPickup() }.id)
+    }
+
+    @Test
     fun w005c2_manual_parcel_upsert_merge_pickup_batch_and_delete_snapshot() = runBlocking {
         val notifications = mutableListOf<String>()
         repo.onScheduleOrPolicyChangedListener = { reason -> notifications += reason }

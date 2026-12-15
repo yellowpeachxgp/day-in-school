@@ -191,36 +191,36 @@
 
     <!-- 快递聚合页 -->
     <string name="settings_sec_parcel_title">我的快递</string>
-    <string name="settings_sec_parcel_subtitle">物流进度与驿站取件码</string>
+    <string name="settings_sec_parcel_subtitle">已保存的运单与取件码</string>
     <string name="settings_sec_parcel_tab_list">我的快递 (%1$d)</string>
-    <string name="settings_sec_parcel_tab_phones">手机号绑定 (%1$d)</string>
+    <string name="settings_sec_parcel_tab_phones">快递来源</string>
     <string name="settings_sec_parcel_tab_stations">按驿站查看</string>
     <string name="settings_sec_parcel_summary_counts">待取件 %1$d 件 · 在途 %2$d 件</string>
-    <string name="settings_sec_parcel_summary_desc">支持手机号自动同步快递，或粘贴取件短信识别取件码</string>
+    <string name="settings_sec_parcel_summary_desc">手动填写或粘贴取件通知。记录可离线查看，取件前请核对最新通知。</string>
     <string name="settings_sec_parcel_add_btn">添加快递</string>
     <string name="settings_sec_parcel_empty_title">当前暂无快递记录</string>
-    <string name="settings_sec_parcel_empty_desc">可在上方登录小米账号并绑定收件手机号自动同步快递，或点击「添加快递」粘贴驿站短信。</string>
+    <string name="settings_sec_parcel_empty_desc">点击「添加快递」手动填写或粘贴自己的取件通知。可在「快递来源」查看各平台的接入情况。</string>
     <string name="settings_sec_parcel_pickup_code">取件码：%1$s</string>
     <string name="settings_sec_parcel_station_label">驿站：%1$s</string>
     <string name="settings_sec_parcel_mark_picked">已取件</string>
-    <string name="settings_sec_parcel_latest_status">最新动态：%1$s</string>
+    <string name="settings_sec_parcel_latest_status">已保存的信息：%1$s</string>
     <string name="settings_sec_parcel_tracking_number">运单号：%1$s</string>
-    <string name="settings_sec_parcel_timeline_btn">物流轨迹</string>
-    <string name="settings_sec_parcel_quick_connect_title">自动同步全网快递</string>
-    <string name="settings_sec_parcel_quick_connect_desc">登录小米账号并绑定收件手机号，自动拉取顺丰、京东、菜鸟等快递与取件码</string>
+    <string name="settings_sec_parcel_timeline_btn">查看记录</string>
+    <string name="settings_sec_parcel_quick_connect_title">小米快递</string>
+    <string name="settings_sec_parcel_quick_connect_desc">小米账号仅适用于该来源，其他平台需要各自授权。</string>
     <string name="settings_sec_parcel_quick_connected_summary">已连接 %1$d 个账号 · 绑定号码：%2$s</string>
     <string name="settings_sec_parcel_login_xiaomi">登录小米账号</string>
     <string name="settings_sec_parcel_syncing">正在同步…</string>
     <string name="settings_sec_parcel_sync_btn">同步快递</string>
-    <string name="settings_sec_parcel_sync_all_btn">同步全部快递</string>
+    <string name="settings_sec_parcel_sync_all_btn">同步小米快递</string>
     <string name="settings_sec_parcel_manage_phones">管理手机号</string>
     <string name="settings_sec_parcel_switch_account">切换账号</string>
-    <string name="settings_sec_parcel_logout_account">退出账号</string>
+    <string name="settings_sec_parcel_logout_account">从本机移除</string>
     <string name="settings_sec_parcel_station_view_title">按驿站查看取件码</string>
     <string name="settings_sec_parcel_station_all_picked">全部已取</string>
-    <string name="settings_sec_parcel_route_reminder_title">顺路取件提醒</string>
-    <string name="settings_sec_parcel_route_reminder_desc">根据下课地点与宿舍位置，推荐顺路取件的驿站顺序。</string>
-    <string name="settings_sec_parcel_common_stations_title">校园常用快递驿站</string>
+    <string name="settings_sec_parcel_route_reminder_title">顺路取件提醒尚未开放</string>
+    <string name="settings_sec_parcel_route_reminder_desc">暂不提供路线推荐或到站提醒。</string>
+    <string name="settings_sec_parcel_common_stations_title">驿站信息</string>
     <string name="settings_sec_parcel_loading_title">正在读取本地快递与驿站记录</string>
 
     <!-- 自习专注页 -->

@@ -2856,7 +2856,8 @@ object CampusCloudOidcHelper {
             val parcelStatusUpdates = JSONArray()
             for (p in localParcels) {
                 val cleanTracking = p.trackingNumber.cleanNullLiteral()
-                if (cleanTracking.isBlank()) continue
+                // 无运单号的本机记录不能充当真实运单，也不随取件状态上传。
+                if (cleanTracking.isBlank() || ParcelHubEngine.isLocalNumber(cleanTracking)) continue
                 parcelUpserts.put(
                     JSONObject()
                         .put("tracking_number", cleanTracking)
