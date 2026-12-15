@@ -16,6 +16,7 @@ import cn.edu.haut.campus.core.campusservices.TripleScheduleStage
 import cn.edu.haut.campus.core.database.AccountSessionState
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
+import cn.edu.haut.campus.core.database.LibraryDelegationResult
 import cn.edu.haut.campus.core.database.LibrarySeatCloudScope
 import cn.edu.haut.campus.feature.settings.library.seat.state.BookingSubmissionIdentity
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatPlanScope
@@ -123,8 +124,10 @@ class LibrarySeatViewModel(
         repository.libraryBookingExecutionEngine.advanceBookingPlanStage(planId, stage, nowEpochMillis, expectedCloud, expectedPlanGeneration)
     override suspend fun executeCloudBookingPlanNow(planId: String, nowEpochMillis: Long): Result<LibraryBookingPlanEntity> =
         repository.libraryBookingExecutionEngine.executeCloudBookingPlanNow(planId, nowEpochMillis)
-    override suspend fun stopInFlightOrQueuedDelegation(planId: String): LibraryBookingPlanEntity? =
-        repository.libraryBookingExecutionEngine.stopInFlightOrQueuedDelegation(planId)
+    override suspend fun stopBookingDelegation(plan: LibraryBookingPlanEntity, scope: LibrarySeatPlanScope): LibraryDelegationResult =
+        repository.libraryBookingExecutionEngine.stopBookingDelegation(plan, scope.cloud, scope.schoolOwner)
+    override suspend fun verifyBookingDelegation(plan: LibraryBookingPlanEntity, scope: LibrarySeatPlanScope): LibraryDelegationResult =
+        repository.libraryBookingExecutionEngine.verifyBookingDelegation(plan, scope.cloud, scope.schoolOwner)
     override suspend fun cancelActiveLibrarySeatBooking(planId: String?, bookingId: String?): Result<String> =
         repository.libraryBookingPlanRepository.cancelActiveLibrarySeatBooking(planId, bookingId)
     override suspend fun rescheduleActiveLocalBookingPlans() = repository.libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans()

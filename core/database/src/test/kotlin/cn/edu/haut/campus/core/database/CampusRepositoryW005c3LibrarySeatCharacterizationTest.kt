@@ -348,6 +348,73 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         assertEquals(setOf(local.id, cloudA.id, cloudB.id), dao.getLibraryBookingPlansSnapshot().map { it.id }.toSet())
     }
 
+    @Test
+    fun stopUsesTheClickedGenerationThenOnlyReadsTheSameCloudTaskUntilProvenStopped() = runBlocking {
+        val school = subjectSnapshot("fixture-student-a")
+        val seats = repo.librarySeatRepository
+        seats.readTransportForTest = SeatFixtureTransport(school, subjectSnapshot("fixture-student-b"))
+        seats.saveLibrarySeatCredentialsAndLogin(school.userInfo.userNo, "合成读取夹具")
+        val owner = checkNotNull(seats.confirmedSessionOwners.value)
+        val dao = fixture.database.cloudAndParcelDao()
+        val engine = repo.libraryBookingExecutionEngine
+        val plan = storedPagePlan("fixture-plan", owner.studentNo, "fixture-cloud").copy(
+            status = "ARMED", fireStatus = "ARMED", cloudJobId = "fixture-job", remainingDays = 3
+        )
+        val writes = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val response = java.util.concurrent.atomic.AtomicReference("")
+        repo.cloudHttpTransportForTest = { method, url, _, _, _ ->
+            when {
+                url.endsWith("/cancel") || method == "DELETE" || url.endsWith("/cancel-seat") ||
+                    url.endsWith("/execute-now") || url.endsWith("/reservation-plans") -> {
+                    writes.add("$method ${url.substringAfter("/api/v1/")}")
+                    """{"ok":true}"""
+                }
+                method == "GET" && url.endsWith("/sync/snapshot") -> response.get()
+                else -> """{"ok":false}"""
+            }
+        }
+        repo.cloudIdentityRepository.saveVerifiedXpeachCloudAccount(XpeachCloudAccountProfile(
+            cloudUserId = "fixture-cloud", ssoIssuer = "合成发行方", ssoSubject = "合成主体",
+            displayName = "合成用户", peachBalanceMicropeach = 0, holdSupported = false,
+            accessToken = syntheticCloudBearer("fixture-cloud"), refreshToken = "", linkedAtEpochMillis = 0
+        ))
+        val cloud = repo.libraryBookingPlanRepository.librarySeatPageCloudScopes.first()
+        dao.upsertLibraryBookingPlan(plan)
+        assertEquals(LibraryDelegationState.NOT_SENT, engine.stopBookingDelegation(
+            plan.copy(generation = plan.generation + 1), cloud, owner
+        ).state)
+        assertEquals(LibraryDelegationState.NOT_SENT, engine.stopBookingDelegation(
+            plan, cloud.copy(generation = cloud.generation + 1), owner
+        ).state)
+        assertTrue(writes.isEmpty())
+        assertEquals(plan, dao.getLibraryBookingPlanById(plan.id))
+
+        fun snapshot(job: String, state: String, execution: String, enabled: Boolean) = """
+            {"ok":true,"data":{"user":{"cloud_user_id":"fixture-cloud"},
+             "reservation_plans":[{"id":"fixture-plan","enabled":$enabled}],
+             "reservation_jobs":[{"id":"$job","plan_id":"fixture-plan","booking_local_date":"2041-07-01",
+              "state":"$state","external_execution_state":"$execution","user_intent_state":"STOP_REQUESTED"}]}}
+        """.trimIndent()
+        response.set(snapshot("other-job", "CANCELLED", "NOT_DISPATCHED", false))
+        val ambiguous = engine.stopBookingDelegation(plan, cloud, owner)
+        assertEquals(LibraryDelegationState.RESULT_UNKNOWN, ambiguous.state)
+        val pending = checkNotNull(ambiguous.plan)
+        assertEquals("RESULT_UNKNOWN", pending.status)
+        assertEquals(pending, dao.getLibraryBookingPlanById(plan.id))
+        response.set(snapshot("fixture-job", "CANCELLED", "NOT_DISPATCHED", true))
+        assertEquals(LibraryDelegationState.RESULT_UNKNOWN, engine.verifyBookingDelegation(pending, cloud, owner).state)
+        response.set(snapshot("fixture-job", "EXECUTING", "DISPATCH_INTENT", false))
+        val processing = engine.verifyBookingDelegation(pending, cloud, owner)
+        assertEquals(LibraryDelegationState.PROCESSING, processing.state)
+        response.set(snapshot("fixture-job", "CANCELLED", "NOT_DISPATCHED", false))
+        val stopped = engine.verifyBookingDelegation(checkNotNull(processing.plan), cloud, owner)
+        assertEquals(LibraryDelegationState.STOPPED, stopped.state)
+        assertEquals("CANCELLED", stopped.plan?.status)
+        assertEquals(0, stopped.plan?.remainingDays)
+        assertEquals(stopped.plan, dao.getLibraryBookingPlanById(plan.id))
+        assertEquals(listOf("POST reservation-jobs/fixture-job/cancel", "DELETE reservation-plans/fixture-plan"), writes)
+    }
+
     private fun storedPagePlan(id: String, student: String, cloud: String? = null) = LibraryBookingPlanEntity(
         id = id, schoolId = fixture.profile.schoolId,
         executionMode = if (cloud == null) BookingExecutionMode.MANUAL_REMINDER.wireName else BookingExecutionMode.CLOUD_HOSTED.wireName,

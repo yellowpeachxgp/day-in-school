@@ -303,8 +303,9 @@ internal fun LibrarySeatConfirmAndPermissionsCard(
 internal fun LibrarySeatScheduledPlansCard(
     bookingPlans: List<LibraryBookingPlanEntity>,
     onOpenOfficialManagement: () -> Unit,
-    onStopPlan: (plan: LibraryBookingPlanEntity, successFallbackMessage: String) -> Unit,
-    onVerifyUnknownPlan: () -> Unit,
+    busyPlanIds: Set<String>,
+    onStopPlan: (LibraryBookingPlanEntity) -> Unit,
+    onVerifyUnknownPlan: (LibraryBookingPlanEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     XPeachCard(modifier = modifier.fillMaxWidth()) {
@@ -333,6 +334,7 @@ internal fun LibrarySeatScheduledPlansCard(
                         LibrarySeatScheduledPlanItem(
                             plan = plan,
                             onOpenOfficialManagement = onOpenOfficialManagement,
+                            busy = plan.id in busyPlanIds,
                             onStopPlan = onStopPlan,
                             onVerifyUnknownPlan = onVerifyUnknownPlan
                         )
@@ -348,10 +350,11 @@ internal fun LibrarySeatScheduledPlansCard(
 private fun LibrarySeatScheduledPlanItem(
     plan: LibraryBookingPlanEntity,
     onOpenOfficialManagement: () -> Unit,
-    onStopPlan: (plan: LibraryBookingPlanEntity, successFallbackMessage: String) -> Unit,
-    onVerifyUnknownPlan: () -> Unit
+    busy: Boolean,
+    onStopPlan: (LibraryBookingPlanEntity) -> Unit,
+    onVerifyUnknownPlan: (LibraryBookingPlanEntity) -> Unit
 ) {
-    val friendlyStatus = when (plan.status) {
+    val friendlyStatus = if (busy) "处理中" else when (plan.status) {
         "ARMED", "PRECHECK_OK", "FINAL_CHECK_OK" ->
             if (plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName) "云端排队" else "等待提醒"
         "EXECUTING" -> "正在执行"
@@ -359,13 +362,13 @@ private fun LibrarySeatScheduledPlanItem(
         "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> "委托已停·预约已成"
         "SCHOOL_CANCELLED" -> "已退座释放"
         "CANCEL_RESULT_UNKNOWN" -> "退座待核对"
-        "RESULT_UNKNOWN" -> "结果待核对"
-        "DELEGATION_STOPPED_RESULT_UNKNOWN" -> "已停委托·待核对"
+        "RESULT_UNKNOWN" -> if (plan.fireStatus == "STOP_PROCESSING") "云端处理中" else "结果待查"
+        "DELEGATION_STOPPED_RESULT_UNKNOWN" -> "结果待查"
         "NEEDS_RECONFIRMATION" -> "待重确认授权"
         "REMINDER_SENT" -> "已发送提醒"
         "EXPIRED" -> "已过窗口"
         "FAILED" -> "未抢到"
-        "CANCELLED" -> "已取消"
+        "CANCELLED" -> "已停止"
         else -> "状态待核实"
     }
     val friendlyMode = when (plan.executionMode) {
@@ -455,7 +458,12 @@ private fun LibrarySeatScheduledPlanItem(
             color = XPeachTheme.readablePrimary
         )
 
-        actionPresentation.cautionCaption?.let { caution ->
+        val cautionText = when (plan.status) {
+            "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> "如需退座，请在学校官方页面手动办理"
+            "RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN" -> "请核实学校记录，核实前不要重复提交"
+            else -> actionPresentation.cautionCaption
+        }
+        cautionText?.let { caution ->
             Text(
                 text = caution,
                 style = MaterialTheme.typography.labelSmall,
@@ -470,35 +478,32 @@ private fun LibrarySeatScheduledPlanItem(
                     onClick = onOpenOfficialManagement
                 )
             }
-            plan.status == "EXECUTING" || plan.fireStatus.startsWith("DISPATCH_INTENT") -> {
-                CampusOutlinedButton(
-                    label = actionPresentation.primaryButtonLabel,
-                    onClick = {
-                        onStopPlan(plan, "已停止后续尝试与续期；若单次请求已发出请核实学校端记录")
-                    }
-                )
-            }
-            plan.status == "NEEDS_RECONFIRMATION" -> {
-                CampusTextButton(
-                    label = actionPresentation.secondaryButtonLabel ?: "取消排队委托",
-                    onClick = { onStopPlan(plan, "已取消该待确认任务") }
-                )
-            }
-            plan.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK") -> {
-                CampusTextButton(
-                    label = actionPresentation.secondaryButtonLabel ?: "取消排队委托",
-                    onClick = { onStopPlan(plan, "已停止该预约计划") }
-                )
-            }
+            busy -> Text("正在核实任务状态…", style = MaterialTheme.typography.labelSmall)
             plan.status in setOf("RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN") -> {
                 CampusOutlinedButton(
-                    label = actionPresentation.primaryButtonLabel,
-                    onClick = onVerifyUnknownPlan
+                    label = "刷新核实状态",
+                    onClick = { onVerifyUnknownPlan(plan) }
+                )
+            }
+            plan.status == "EXECUTING" || plan.fireStatus.startsWith("DISPATCH_INTENT") -> {
+                CampusOutlinedButton(
+                    label = "停止委托",
+                    onClick = { onStopPlan(plan) }
+                )
+            }
+            plan.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK", "NEEDS_RECONFIRMATION") -> {
+                CampusTextButton(
+                    label = actionPresentation.secondaryButtonLabel ?: "取消排队委托",
+                    onClick = { onStopPlan(plan) }
                 )
             }
         }
     }
 }
+
+internal fun LibraryBookingPlanEntity.needsReadOnlyVerification(): Boolean =
+    executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName &&
+        status in setOf("RESULT_UNKNOWN", "DELEGATION_STOPPED_RESULT_UNKNOWN", "CANCEL_RESULT_UNKNOWN")
 
 private fun formatStageStatusLabel(prefix: String, rawStatus: String): String {
     val label = when {

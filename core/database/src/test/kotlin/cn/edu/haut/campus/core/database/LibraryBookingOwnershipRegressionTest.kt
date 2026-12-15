@@ -243,6 +243,71 @@ class LibraryBookingOwnershipRegressionTest {
     }
 
     @Test
+    fun lostStopReplySurvivesRestartAndCannotLaunchAnotherWrite() = runBlocking {
+        val writes = AtomicInteger()
+        bindCloud { method, url ->
+            if (url.endsWith("/cancel") || url.endsWith("/cancel-seat") || method == "DELETE") {
+                writes.incrementAndGet()
+                throw java.net.SocketTimeoutException("合成停止回执超时")
+            }
+            notFound
+        }
+        val original = createPlan().getOrThrow().copy(
+            executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName,
+            cloudJobId = "fixture-job", ownerCloudUserId = "fixture-cloud-owner"
+        )
+        dao.upsertLibraryBookingPlan(original)
+        val pending = checkNotNull(engine.stopInFlightOrQueuedDelegation(original.id))
+        assertEquals("RESULT_UNKNOWN", pending.status)
+        assertEquals(2, writes.get())
+        reopenRepository { method, _, _, _, _ ->
+            if (method != "GET") writes.incrementAndGet()
+            notFound
+        }
+        engine.rescheduleActiveLocalBookingPlans(beforeBooking)
+        assertEquals(pending, engine.stopInFlightOrQueuedDelegation(original.id))
+        assertEquals(pending, dao.getLibraryBookingPlanById(original.id))
+        assertFalse(hasFireAlarm(pending))
+        assertTrue(createPlan().isFailure)
+        assertEquals(2, writes.get())
+    }
+
+    @Test
+    fun cloudReadbackKeepsTheSchoolReceiptWhenConfirmationWonTheRace() = runBlocking {
+        val seatWrites = AtomicInteger()
+        bindCloud { method, url ->
+            when {
+                url.endsWith("/cancel-seat") || url.endsWith("/execute-now") -> {
+                    seatWrites.incrementAndGet()
+                    notFound
+                }
+                method == "GET" && url.endsWith("/sync/snapshot") -> """
+                    {"ok":true,"data":{"user":{"cloud_user_id":"fixture-cloud-owner"},
+                     "reservation_plans":[{"id":"fixture-parent","enabled":false}],
+                     "reservation_jobs":[{"id":"fixture-job","plan_id":"fixture-parent",
+                      "booking_local_date":"$day","state":"CONFIRMED","user_intent_state":"REVOKED",
+                      "external_execution_state":"SCHOOL_CONFIRMED","school_reservation":{
+                      "external_booking_id":"fixture-booking","seat_alias":"合成座位","region_alias":"合成阅览区",
+                      "evidence_sha256":"fixture-evidence"}}]}}
+                """.trimIndent()
+                else -> notFound
+            }
+        }
+        val original = createPlan().getOrThrow().copy(
+            executionMode = BookingExecutionMode.CLOUD_HOSTED.wireName,
+            cloudJobId = "fixture-job", ownerCloudUserId = "fixture-cloud-owner",
+            status = "EXECUTING", fireStatus = "DISPATCH_INTENT"
+        )
+        dao.upsertLibraryBookingPlan(original)
+        val stopped = checkNotNull(engine.stopInFlightOrQueuedDelegation(original.id))
+        assertEquals("DELEGATION_STOPPED_SCHOOL_CONFIRMED", stopped.status)
+        assertEquals("fixture-booking", stopped.externalBookingId)
+        assertEquals("fixture-evidence", stopped.evidenceSha256)
+        assertEquals(stopped, dao.getLibraryBookingPlanById(original.id))
+        assertEquals(0, seatWrites.get())
+    }
+
+    @Test
     fun acceptedCloudCreateAfterAcademicSwitchDoesNotInsertOldTask() = runBlocking {
         assertLateCreateIsDiscarded(erase = false)
     }

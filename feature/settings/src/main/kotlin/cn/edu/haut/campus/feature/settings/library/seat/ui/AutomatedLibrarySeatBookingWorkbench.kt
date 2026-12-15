@@ -43,9 +43,12 @@ import cn.edu.haut.campus.core.campusservices.LibrarySeatSessionState
 import cn.edu.haut.campus.core.campusservices.LibraryStudyRegionItem
 import cn.edu.haut.campus.core.database.CloudIdentityBindingEntity
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
+import cn.edu.haut.campus.core.database.LibraryDelegationResult
+import cn.edu.haut.campus.core.database.LibraryDelegationState
 import cn.edu.haut.campus.core.database.LibrarySeatAlarmSubsystem
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.feature.settings.library.seat.state.BookingSubmissionIdentity
+import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatPlanScope
 import cn.edu.haut.campus.feature.settings.library.seat.state.LibrarySeatUiAction
 import cn.edu.haut.campus.feature.settings.library.seat.state.verifiedSchoolOwner
 import cn.edu.haut.campus.feature.settings.library.state.BookingIdentityContext
@@ -55,7 +58,9 @@ import cn.edu.haut.campus.feature.settings.library.state.LibraryBookingDateState
 import cn.edu.haut.campus.feature.settings.library.state.LibraryBookingPlanSubmitter
 import cn.edu.haut.campus.feature.settings.library.state.LibraryBookingSubmitStateMachine
 import cn.edu.haut.campus.feature.settings.library.state.parseLibrarySeatPreferences
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.Clock
@@ -65,6 +70,7 @@ import java.time.LocalTime
 @Composable
 internal fun AutomatedLibrarySeatBookingWorkbench(
     actions: LibrarySeatUiAction,
+    planScope: LibrarySeatPlanScope,
     sessionState: LibrarySeatSessionState,
     seatOverview: LibrarySeatOverviewSnapshot?,
     bookingPlans: List<LibraryBookingPlanEntity>,
@@ -82,6 +88,47 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
     initialMockDrillStep: Int = 0
 ) {
     val scope = rememberCoroutineScope()
+    var busyPlanIds by remember(planScope) { mutableStateOf(emptySet<String>()) }
+
+    fun handleDelegation(plan: LibraryBookingPlanEntity, verify: Boolean) {
+        if (plan.id in busyPlanIds) return
+        if (verify) {
+            if (planScope.schoolOwner != null) onRefreshSeatOverview()
+            if (plan.executionMode != BookingExecutionMode.CLOUD_HOSTED.wireName) {
+                if (planScope.schoolOwner == null) onRequireLogin()
+                return
+            }
+        }
+        busyPlanIds = busyPlanIds + plan.id
+        scope.launch {
+            try {
+                val result = try {
+                    if (verify) actions.verifyBookingDelegation(plan, planScope)
+                    else actions.stopBookingDelegation(plan, planScope)
+                } catch (_: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    LibraryDelegationResult(LibraryDelegationState.RESULT_UNKNOWN)
+                }
+                when (result.state) {
+                    LibraryDelegationState.NOT_SENT -> onFeedback(false, "停止请求未发出，请核对当前账号和任务状态")
+                    LibraryDelegationState.PROCESSING -> onFeedback(false, "云端任务处理中，停止结果待查")
+                    LibraryDelegationState.RESULT_UNKNOWN -> onFeedback(false, when (result.plan?.status) {
+                        "CONFIRMED" -> "学校已确认预约，后续委托是否停止仍待核实"
+                        "CANCEL_RESULT_UNKNOWN" -> "学校退座结果待查，请前往学校官方页面核实"
+                        else -> "委托结果待查，请核实云端任务和学校记录，请勿重复提交"
+                    })
+                    LibraryDelegationState.STOPPED -> when (result.plan?.takeIf { it.id == plan.id }?.status) {
+                        "DELEGATION_STOPPED_SCHOOL_CONFIRMED" -> onFeedback(true, "委托已停止，学校已确认预约，未发起退座")
+                        "CANCELLED" -> onFeedback(true, "委托已停止，未发起学校退座")
+                        else -> onFeedback(false, "停止结果待查，请核实任务状态")
+                    }
+                }
+            } finally {
+                busyPlanIds = busyPlanIds - plan.id
+            }
+        }
+    }
+
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val recentRecord = remember(seatOverview) {
@@ -331,6 +378,10 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
             cloudBinding = cloudBinding,
             onSyncCloudRecords = {
                 scope.launch {
+                    if (busyPlanIds.isNotEmpty() || bookingPlans.any { it.needsReadOnlyVerification() }) {
+                        onFeedback(false, "有委托结果待查，请在对应任务中核实状态")
+                        return@launch
+                    }
                     actions.syncWithCampusCloud().fold(
                         onSuccess = { onFeedback(true, "已同步已有云端预约记录") },
                         onFailure = { onFeedback(false, it.message ?: "同步云端记录失败") }
@@ -489,17 +540,9 @@ internal fun AutomatedLibrarySeatBookingWorkbench(
         LibrarySeatScheduledPlansCard(
             bookingPlans = bookingPlans,
             onOpenOfficialManagement = onOpenOfficialManagement,
-            onStopPlan = { plan, fallbackMessage ->
-                scope.launch {
-                    val stopped = actions.stopInFlightOrQueuedDelegation(plan.id)
-                    onFeedback(true, stopped?.lastDiagnosticMessage ?: fallbackMessage)
-                }
-            },
-            onVerifyUnknownPlan = {
-                onRefreshSeatOverview()
-                scope.launch { runCatching { actions.syncWithCampusCloud() } }
-                onFeedback(true, "已发起状态核实，请查看当前有效预约与列表状态")
-            }
+            busyPlanIds = busyPlanIds,
+            onStopPlan = { handleDelegation(it, verify = false) },
+            onVerifyUnknownPlan = { handleDelegation(it, verify = true) }
         )
 
         Spacer(modifier = Modifier.height(SpacingTokens.Xl))

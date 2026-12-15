@@ -132,6 +132,8 @@ internal fun LibrarySeatBookingScreenContent(
         else -> currentSession ?: LibrarySeatSessionState.Refreshing("正在核对当前账号的预约记录…")
     }
     val bookingPlans = visiblePlans?.data?.plans.orEmpty()
+    // 通用同步包含撤回队列。待查期间只允许用户按原任务核实，不能用双向同步轮询。
+    val canSyncPlans = visiblePlans != null && bookingPlans.none { it.needsReadOnlyVerification() }
     var overview by remember(actions, planScope) { mutableStateOf(SeatOverviewRead()) }
     var actionFeedbackBanner by remember(actions, planScope) { mutableStateOf<Pair<Boolean, String>?>(null) }
     var nowEpochMs by remember(clock) { mutableLongStateOf(clock.millis()) }
@@ -227,6 +229,7 @@ internal fun LibrarySeatBookingScreenContent(
             for (plan in bookingPlans) {
                 if (plan.status in setOf("CANCELLED", "CONFIRMED", "FAILED", "EXPIRED")) continue
                 val isCloudPlan = plan.executionMode.equals(BookingExecutionMode.CLOUD_HOSTED.wireName, ignoreCase = true)
+                if (isCloudPlan && !canSyncPlans) continue
                 when {
                     now >= plan.fireAtEpochMillis && plan.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK") -> {
                         if (isCloudPlan) {
@@ -269,8 +272,8 @@ internal fun LibrarySeatBookingScreenContent(
         }
     }
 
-    LaunchedEffect(actions) {
-        runCatching { actions?.syncWithCampusCloud() }
+    LaunchedEffect(actions, planScope) {
+        if (canSyncPlans) runCatching { actions?.syncWithCampusCloud() }
     }
     LaunchedEffect(actions, observedScope != null, candidateOwner, clearingSession, awaitingBinding) {
         if (sessionResult == null || sessionResult?.first != candidateOwner) {
@@ -299,7 +302,7 @@ internal fun LibrarySeatBookingScreenContent(
             .imePadding()
     ) {
         val activePlanCount = bookingPlans.count {
-            it.status !in setOf("CANCELLED", "CONFIRMED", "FAILED", "EXPIRED", "SCHOOL_CANCELLED")
+            it.status in setOf("ARMED", "PRECHECK_OK", "FINAL_CHECK_OK") && !it.fireStatus.startsWith("DISPATCH_INTENT")
         }
         XPeachTopBar(
             title = if (selectedBookingViewMode == 1) {
@@ -433,6 +436,7 @@ internal fun LibrarySeatBookingScreenContent(
                         key(actions, planScope) {
                             AutomatedLibrarySeatBookingWorkbench(
                                 actions = actions,
+                                planScope = visiblePlans.scope,
                                 sessionState = sessionState,
                                 seatOverview = overview.snapshot,
                                 bookingPlans = bookingPlans,
