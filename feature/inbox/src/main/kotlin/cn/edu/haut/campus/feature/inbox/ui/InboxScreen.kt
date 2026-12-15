@@ -90,11 +90,13 @@ import cn.edu.haut.campus.feature.inbox.state.InboxUiState
 fun InboxScreen(
     state: InboxUiState,
     canReadOriginal: (StoredBlobRef) -> Boolean = { false },
+    onOpenStudy: ((String) -> Unit)? = null,
     onAction: (InboxUiAction) -> Unit
 ) {
     InboxScreenContent(
         state = state,
         canReadOriginal = canReadOriginal,
+        onOpenStudy = onOpenStudy,
         onAction = onAction
     )
 }
@@ -103,6 +105,7 @@ fun InboxScreen(
 internal fun InboxScreenContent(
     state: InboxUiState,
     canReadOriginal: (StoredBlobRef) -> Boolean = { false },
+    onOpenStudy: ((String) -> Unit)? = null,
     onAction: (InboxUiAction) -> Unit
 ) {
     Surface(
@@ -117,10 +120,11 @@ internal fun InboxScreenContent(
                 detail = detail,
                 message = state.message,
                 canReadOriginal = canReadOriginal,
+                onOpenStudy = onOpenStudy,
                 onAction = onAction
             )
         } else {
-            InboxListContent(state = state, onAction = onAction)
+            InboxListContent(state = state, onOpenStudy = onOpenStudy, onAction = onAction)
         }
     }
 }
@@ -206,6 +210,7 @@ internal fun InboxUiState.toCampusViewState(
 @Composable
 private fun InboxListContent(
     state: InboxUiState,
+    onOpenStudy: ((String) -> Unit)?,
     onAction: (InboxUiAction) -> Unit
 ) {
     val viewState = state.toCampusViewState(onAction)
@@ -228,6 +233,15 @@ private fun InboxListContent(
                     onClick = { onAction(InboxUiAction.Back) },
                     testTag = "inbox_back_button"
                 )
+            },
+            actions = {
+                if (onOpenStudy != null) {
+                    CampusOutlinedButton(
+                        label = stringResource(R.string.study_entry),
+                        onClick = { onOpenStudy("") },
+                        modifier = Modifier.testTag("inbox_study_entry")
+                    )
+                }
             }
         )
 
@@ -511,6 +525,7 @@ private fun InboxDetailContent(
     detail: InboxDetailUiModel,
     message: String?,
     canReadOriginal: (StoredBlobRef) -> Boolean,
+    onOpenStudy: ((String) -> Unit)?,
     onAction: (InboxUiAction) -> Unit
 ) {
     var focusedProposalId by remember(detail.itemId) { mutableStateOf<String?>(null) }
@@ -630,6 +645,14 @@ private fun InboxDetailContent(
                 InboxMessageBanner(
                     message = bannerMessage,
                     onDismiss = { onAction(InboxUiAction.ClearMessage) }
+                )
+            }
+
+            if (onOpenStudy != null && detail.extractedText.isNotBlank()) {
+                CampusOutlinedButton(
+                    label = stringResource(R.string.study_from_original),
+                    onClick = { onOpenStudy(detail.extractedText) },
+                    modifier = Modifier.testTag("inbox_study_original")
                 )
             }
 
@@ -782,7 +805,7 @@ private fun InboxMessageBanner(
 }
 
 @Composable
-private fun InboxBackIconButton(
+internal fun InboxBackIconButton(
     contentDescription: String,
     onClick: () -> Unit,
     testTag: String
