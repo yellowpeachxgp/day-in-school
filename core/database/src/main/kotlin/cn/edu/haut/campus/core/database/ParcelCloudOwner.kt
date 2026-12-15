@@ -23,3 +23,10 @@ internal fun JSONObject.withParcelOwner(previous: ParcelItemEntity?, account: St
     if (tag != null) put(OWNER, tag)
     return toString()
 }
+
+/** 本机来源归档案所有。旧云端记录没有可靠归属时，不向任一新绑定身份展示。 */
+internal fun ParcelItemEntity.visibleToParcelAccount(account: String?): Boolean {
+    val data = runCatching { JSONObject(fieldProvenanceJson) }.getOrNull() ?: return false
+    if (data.has(OWNER)) return belongsToParcelAccount(account.orEmpty())
+    return data.optString("provider_id") != "parcel.cloud-sync" && !sourcesJson.contains("parcel.cloud-sync")
+}

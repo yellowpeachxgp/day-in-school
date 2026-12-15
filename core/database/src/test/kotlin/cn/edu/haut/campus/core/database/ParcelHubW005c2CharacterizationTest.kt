@@ -273,6 +273,30 @@ class ParcelHubW005c2CharacterizationTest {
     }
 
     @Test
+    fun switchingCloudAccountHidesOldTrackingAndRejectsStaleActions() = runBlocking {
+        val hub = repo.parcelHubRepository
+        val owner = CloudIdentityBindingEntity("fixture", "first", "issuer", "first", "甲", 0L,
+            linkedAtEpochMillis = 1L, updatedAtEpochMillis = 1L)
+        val local = hub.upsertParcelItemFromInput("SF10000005").getOrThrow()
+        parcelDao.upsertCloudIdentityBinding(owner)
+        val first = hub.upsertParcelItemFromInput("SF10000006", pickupCodeInput = "A-1-0004", stationNameInput = "北苑").getOrThrow()
+        val second = hub.upsertParcelItemFromInput("SF10000007", pickupCodeInput = "A-1-0005").getOrThrow()
+        val stale = requireNotNull(StationPickup.fromVisible("北苑", hub.parcelItemsFlow.first()))
+        assertEquals(1, hub.markParcelPickedUp(second.id).updatedCount)
+        val receipt = requireNotNull(hub.pickupUndo.value)
+        parcelDao.upsertCloudIdentityBinding(owner.copy(cloudUserId = "second", ssoSubject = "second"))
+        assertEquals(listOf(local), hub.parcelItemsFlow.first())
+        assertEquals(0, hub.markParcelPickedUp(first.id).updatedCount)
+        assertEquals(0, hub.markAllStationParcelsPickedUp(stale).updatedCount)
+        assertEquals(0, hub.undoParcelPickup(receipt).updatedCount)
+        hub.deleteParcelById(first.id)
+        assertEquals(first, parcelDao.getParcelById(first.id))
+        assertTrue(requireNotNull(parcelDao.getParcelById(second.id)).isPickedUpUi())
+        parcelDao.upsertCloudIdentityBinding(owner)
+        assertEquals(3, hub.parcelItemsFlow.first().size)
+    }
+
+    @Test
     fun w005c2_manual_parcel_rejects_invalid_tracking_and_unauthorized_provider() = runBlocking {
         val invalidTracking = repo.parcelHubRepository.upsertParcelItemFromInput(" abc ")
         assertTrue(invalidTracking.isFailure)
