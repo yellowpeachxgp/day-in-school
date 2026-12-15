@@ -115,6 +115,8 @@ class ClosedCanteenActivePathTest {
         )
         val aggregated = CampusDiningRecommender.aggregateDishRatings(reviews)
         assertTrue(aggregated.any { it.canteenBuildingId == "b_custom_vendor_x" })
+        val personal = CampusDiningRecommender.aggregateDishRatings(reviews, "b_custom_vendor_x").single()
+        assertEquals("rev_custom", personal.myReview?.id)
         assertTrue(aggregated.none { it.canteenBuildingId == "b_canteen2" })
 
         // 按餐厅过滤路径同样生效

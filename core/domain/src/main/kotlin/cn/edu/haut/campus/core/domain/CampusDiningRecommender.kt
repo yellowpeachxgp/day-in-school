@@ -477,7 +477,10 @@ object CampusDiningRecommender {
         for ((key, list) in reviewsByKey) {
             if (key in handledKeys) continue
             val latest = list.maxByOrNull { it.updatedAtEpochMs } ?: continue
-            if (latest.canteenBuildingId !in canteenMap) continue
+            // 未收录的自建档口仍保留个人评价，只有明确停业的餐厅退出聚合。
+            if (latest.canteenBuildingId in CLOSED_CANTEEN_BUILDING_IDS ||
+                CANTEENS.any { it.buildingId == latest.canteenBuildingId && !it.isOperating }
+            ) continue
             if (canteenBuildingIdFilter != null && latest.canteenBuildingId != canteenBuildingIdFilter) continue
             val shortName = canteenMap[latest.canteenBuildingId]?.shortName ?: "食堂"
             val avg = list.map { it.stars }.average().toFloat().coerceIn(1f, 5f)
