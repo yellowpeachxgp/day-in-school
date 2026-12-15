@@ -352,7 +352,7 @@ internal fun MomentsPostDetailDialog(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "${clue.location} · ${clue.contact}",
+                                text = "${clue.location} · 查看原帖",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
