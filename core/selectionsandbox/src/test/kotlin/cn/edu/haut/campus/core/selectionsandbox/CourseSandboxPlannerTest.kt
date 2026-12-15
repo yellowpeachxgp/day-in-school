@@ -151,6 +151,22 @@ class CourseSandboxPlannerTest {
         assertTrue(exported.entries.all { it.action == cn.edu.haut.campus.core.selection.SelectionAction.ENROLL })
     }
 
+    @Test
+    fun replacementReleasesOnlyUnavailableClassAndKeepsOriginalSnapshot() {
+        val source = input(listOf(draftEntry("off-cs101", "cs101-a", "程序设计基础"),
+            draftEntry("off-mus101", "mus101-a", "音乐欣赏", 1, 3, 4)))
+        val plan = CourseSandboxPlanner.evaluate(source).generatedPlans.single()
+        val saved = CourseSandboxPlanner.scenarioFromPlan(source, plan, "原方案", java.time.Instant.EPOCH)
+        val updated = source.replan(setOf("off-cs101" to "cs101-a"), saved)
+        val alternative = CourseSandboxPlanner.evaluate(updated).generatedPlans.first()
+        val selected = alternative.solution.selections.map { it.option.id }
+        assertTrue("cs101-b" in selected && "mus101-a" in selected)
+        assertTrue(saved.toManualCsv().contains("cs101-a"))
+        assertTrue(saved.toManualCsv().contains("未提交"))
+        assertEquals(2, source.draft.entries.size)
+        assertEquals(2, source.offerings.first().classes.size)
+    }
+
     private fun assertCreditsEqual(expected: String, actual: BigDecimal) {
         assertEquals("学分数值不等，expected=" + expected + " actual=" + actual.toPlainString(), 0, BigDecimal(expected).compareTo(actual))
     }

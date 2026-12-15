@@ -34,7 +34,9 @@ data class SandboxConstraints(
     val allowUnknownTravel: Boolean = false,
     val maxSectionsPerDay: Int = 8,
     val preferDegreeRequirements: Boolean = true,
-    val maxSolutions: Int = 3
+    val maxSolutions: Int = 3,
+    val keepFridayAfternoonFree: Boolean = false,
+    val preferLunchBreak: Boolean = false
 ) {
     init {
         require(creditMinimum.signum() >= 0 && creditMaximum.signum() >= 0) { "学分范围不能为负" }
@@ -73,7 +75,9 @@ data class CourseSandboxInput(
     val locationResolver: SandboxLocationResolver = SandboxLocationResolver.RAW_ROOM_ONLY,
     val fixedOccupancy: List<FixedOccupancy> = emptyList(),
     val fixedEvents: List<TimelineEvent> = emptyList(),
-    val catalogAvailable: Boolean = true
+    val catalogAvailable: Boolean = true,
+    /** 替补时尽量保留原方案的教学班，不修改原草稿或已存方案。 */
+    val preferredClassIds: Map<String, String> = emptyMap()
 ) {
     init {
         require(termId.isNotBlank()) { "选课沙盘必须绑定学期" }

@@ -32,21 +32,12 @@ import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.core.model.CampusCompetitionItem
 import cn.edu.haut.campus.core.model.CampusMajorTrack
-import cn.edu.haut.campus.core.model.CourseCategory
 import cn.edu.haut.campus.core.model.GradeAttempt
 import cn.edu.haut.campus.core.model.OfficialGpaSnapshot
 import cn.edu.haut.campus.core.model.RetakeInclusionStrategy
 import cn.edu.haut.campus.core.plan.AttemptAggregator
-import cn.edu.haut.campus.core.plan.CompletedCourse
-import cn.edu.haut.campus.core.plan.DegreeProgressCalculator
-import cn.edu.haut.campus.core.plan.PlanCourseRef
-import cn.edu.haut.campus.core.plan.PlanSource
 import cn.edu.haut.campus.core.plan.Provenance
-import cn.edu.haut.campus.core.plan.RequirementGroup
-import cn.edu.haut.campus.core.plan.RequirementKind
-import cn.edu.haut.campus.core.plan.TrainingPlan
 import cn.edu.haut.campus.feature.grades.R
-import java.math.BigDecimal
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -55,6 +46,8 @@ internal fun AcademicPlanProgressSection(
     retakeStrategy: RetakeInclusionStrategy,
     officialSnapshot: OfficialGpaSnapshot?,
     privacyMasked: Boolean,
+    report: cn.edu.haut.campus.core.plan.AuditReport? = null,
+    issue: String? = null,
     studentMajor: String? = null,
     competitions: List<CampusCompetitionItem> = emptyList(),
     navigateToCompetitions: () -> Unit = {}
@@ -63,55 +56,7 @@ internal fun AcademicPlanProgressSection(
     val aggregation = remember(attempts, retakeStrategy) {
         AttemptAggregator.aggregate(attempts, retakeStrategy)
     }
-    val completedCourses = remember(aggregation) {
-        aggregation.decisions.mapNotNull { decision ->
-            if (decision.creditedCredits > BigDecimal.ZERO) {
-                CompletedCourse(
-                    courseKey = decision.courseKey,
-                    courseName = decision.courseName,
-                    credits = decision.creditedCredits
-                )
-            } else null
-        }
-    }
-    val estimatedPlan = remember(attempts) {
-        val groups = CourseCategory.entries.map { cat ->
-            val refs = attempts.filter { it.category == cat }
-                .distinctBy { it.courseKey }
-                .map { PlanCourseRef(code = it.courseKey, name = it.name) }
-            val kind = when (cat) {
-                CourseCategory.COMPULSORY -> RequirementKind.REQUIRED
-                CourseCategory.ELECTIVE -> RequirementKind.ELECTIVE
-                CourseCategory.PUBLIC_ELECTIVE -> RequirementKind.GENERAL
-                CourseCategory.PRACTICE -> RequirementKind.PRACTICE
-            }
-            val defaultTarget = when (cat) {
-                CourseCategory.COMPULSORY -> BigDecimal("90.0")
-                CourseCategory.ELECTIVE -> BigDecimal("30.0")
-                CourseCategory.PRACTICE -> BigDecimal("24.0")
-                CourseCategory.PUBLIC_ELECTIVE -> BigDecimal("14.0")
-            }
-            RequirementGroup(
-                id = "group-${cat.name.lowercase()}",
-                title = cat.label,
-                kind = kind,
-                requiredCredits = defaultTarget,
-                courses = refs
-            )
-        }
-        TrainingPlan(
-            id = "local-reference-plan",
-            title = "培养方案",
-            version = "参考方案",
-            applicableGradeYears = setOf(1, 2, 3, 4),
-            source = PlanSource.UNKNOWN,
-            confirmedForStudent = false,
-            groups = groups
-        )
-    }
-    val degreeProgress = remember(estimatedPlan, completedCourses) {
-        DegreeProgressCalculator.evaluate(estimatedPlan, completedCourses)
-    }
+    val recognized = report?.totalEarnedCredits ?: aggregation.totalCreditedCredits
 
     Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)) {
         XPeachCard(modifier = Modifier.fillMaxWidth()) {
@@ -127,15 +72,15 @@ internal fun AcademicPlanProgressSection(
                     modifier = Modifier.semantics { heading() }
                 )
                 ProvenanceBadge(
-                    kind = if (officialSnapshot != null) ProvenanceBadgeKind.OFFICIAL else ProvenanceBadgeKind.DERIVED,
+                    kind = if (report == null || report.trust == Provenance.ESTIMATED) ProvenanceBadgeKind.ESTIMATED else ProvenanceBadgeKind.DERIVED,
                     compact = true
                 )
             }
             Spacer(modifier = Modifier.height(SpacingTokens.Sm))
             Text(
                 text = buildString {
-                    append("已获学分：")
-                    append(if (privacyMasked) "∗∗.∗" else "${aggregation.totalCreditedCredits.toPlainString()} 学分")
+                    append(if (report == null) "成绩学分估算：" else "方案认定学分：")
+                    append(if (privacyMasked) "∗∗.∗" else "${recognized.toPlainString()} 学分")
                     append("\n重修/补考：${aggregation.multiAttemptCourseCount} 门")
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -165,13 +110,13 @@ internal fun AcademicPlanProgressSection(
                         modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = stringResource(R.string.cis_grades_plan_progress_sub),
+                        text = issue ?: report?.let { "当前方案 · " + it.planVersion } ?: "未激活方案，暂不能核算毕业要求",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 ProvenanceBadge(
-                    kind = when (degreeProgress.provenance) {
+                    kind = when (report?.trust ?: Provenance.ESTIMATED) {
                         Provenance.OFFICIAL -> ProvenanceBadgeKind.OFFICIAL
                         Provenance.DERIVED -> ProvenanceBadgeKind.DERIVED
                         Provenance.ESTIMATED -> ProvenanceBadgeKind.ESTIMATED
@@ -180,7 +125,7 @@ internal fun AcademicPlanProgressSection(
                 )
             }
             Spacer(modifier = Modifier.height(SpacingTokens.Md))
-            degreeProgress.groups.forEachIndexed { idx, grp ->
+            report?.groups.orEmpty().forEachIndexed { idx, grp ->
                 if (idx > 0) {
                     XPeachInsetDivider(verticalPadding = SpacingTokens.Xxs)
                 }
@@ -240,7 +185,13 @@ internal fun AcademicPlanProgressSection(
             }
             Spacer(modifier = Modifier.height(SpacingTokens.Xs))
             Text(
-                text = stringResource(R.string.cis_grades_plan_reference_disclaimer),
+                text = when {
+                    issue != null -> "读取恢复前不展示毕业缺口"
+                    report == null -> "仅按成绩估算，导入并激活培养方案后可查看各组缺口"
+                    privacyMasked -> report.personalPlanningDisclaimer
+                    else -> "总要求 " + report.totalRequiredCredits.toPlainString() + " 学分，还差 " +
+                        report.totalRemainingCredits.toPlainString() + " 学分。 " + report.personalPlanningDisclaimer
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
