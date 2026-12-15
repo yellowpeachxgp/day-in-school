@@ -27,7 +27,8 @@ internal class SchedulePreview(private val state: TimetableUiState) {
         val end: LocalTime?,
         val startPeriod: Int,
         val endPeriod: Int,
-        val conflicts: List<String>
+        val conflicts: List<String>,
+        val week: Int? = null
     ) {
         val time: String get() = if (start != null && end != null && start < end) {
             "${start.format(PERIOD_TIME_FMT)}–${end.format(PERIOD_TIME_FMT)}"
@@ -65,7 +66,7 @@ internal class SchedulePreview(private val state: TimetableUiState) {
             val week = effective.teachingWeek
             if (week == null || effective.status == TermDateStatus.HOLIDAY_NO_CLASS) return@flatMap emptyList()
             rules.filter { it.weekday == effective.weekdayUsed && week in it.weeks }.map {
-                slot(date, it.startPeriod, it.endPeriod, it.customStartTime, it.customEndTime)
+                slot(date, it.startPeriod, it.endPeriod, it.customStartTime, it.customEndTime).copy(week = week)
             }
         }.sortedWith(compareBy<Slot> { it.date }.thenBy { it.start })
     }

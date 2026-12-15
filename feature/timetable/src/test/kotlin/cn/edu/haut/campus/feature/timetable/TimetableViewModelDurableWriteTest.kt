@@ -415,4 +415,75 @@ class TimetableViewModelDurableWriteTest {
             fixture.close()
         }
     }
+    @Test
+    fun removeOneOfThreeDaysKeepsOtherTimesAndLastRemovalReturnsToPending() = runBlocking {
+        val fixture = DurableWriteViewModelFixture.create(
+            RuntimeEnvironment.getApplication(),
+            "prof_tt_matrix_" + System.nanoTime()
+        )
+        val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val executor = TimetableWriteExecutor(
+                writeScope = writeScope,
+                runner = object : TimetableSessionWriteRunner {
+                    override suspend fun <T : Any> withActiveSessionWrite(
+                        profileId: String,
+                        sessionGeneration: Long,
+                        write: suspend () -> T
+                    ): T? = write()
+                }
+            )
+            val viewModel = fixture.startViewModel(executor)
+            val matrixOperationKey = "matrix-operation"
+            val entity = UnscheduledAcademicCourseEntity(
+                termId = "2026-2027-1",
+                sourceKey = "matrix-source-key",
+                sourceId = "matrix-source",
+                name = "矩阵实践课",
+                teacher = "合成教师",
+                creditPlain = "2.0",
+                rawWeeks = "14-16周",
+                category = "集中实践",
+                syncedAtEpochMilli = 1L
+            )
+            fixture.dao.upsertUnscheduledCourses(listOf(entity))
+            val uiModel = UnscheduledPracticalCourseUiModel(
+                termId = entity.termId,
+                sourceKey = entity.sourceKey,
+                sourceId = entity.sourceId,
+                name = entity.name,
+                teacher = entity.teacher,
+                creditPlain = entity.creditPlain,
+                rawWeeks = entity.rawWeeks,
+                category = entity.category,
+                syncedAtEpochMilli = entity.syncedAtEpochMilli
+            )
+
+            val threeDays = listOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY)
+            viewModel.onAction(TimetableUiAction.SchedulePracticalCourseMatrix(
+                uiModel, threeDays.map { day ->
+                    OccurrenceRule(day, 4, 6, setOf(14, 15, 16), "实训楼", LocalTime.of(11, 25), LocalTime.of(15, 10))
+                }, matrixOperationKey
+            ))
+            withTimeout(10_000L) { viewModel.uiState.first { it.writeCompletions[matrixOperationKey]?.isSuccess == true } }
+            val before = fixture.dao.getRulesSnapshot()
+            assertEquals(3, before.size)
+            val middle = before.single { it.weekdayIso == 3 }
+            suspend fun remove(id: String) {
+                val token = "remove-$id"
+                viewModel.onAction(TimetableUiAction.DeleteCourseScheduleRule(id, token))
+                withTimeout(10_000L) { viewModel.uiState.first { it.writeCompletions[token]?.isSuccess == true } }
+            }
+            remove(middle.id)
+            val remaining = fixture.dao.getRulesSnapshot()
+            assertEquals(before.toSet() - middle, remaining.toSet())
+            assertTrue(fixture.dao.getUnscheduledCoursesSnapshot().isEmpty())
+            for (rule in remaining) remove(rule.id)
+            assertTrue(fixture.dao.getRulesSnapshot().isEmpty())
+            assertEquals(entity.sourceKey, fixture.dao.getUnscheduledCoursesSnapshot().single().sourceKey)
+        } finally {
+            writeScope.coroutineContext.job.cancelAndJoin()
+            fixture.close()
+        }
+    }
 }

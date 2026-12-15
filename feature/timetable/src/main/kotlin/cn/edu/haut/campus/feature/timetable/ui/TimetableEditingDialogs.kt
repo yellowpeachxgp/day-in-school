@@ -73,6 +73,7 @@ import cn.edu.haut.campus.feature.timetable.state.TimetableWriteCompletion
 import cn.edu.haut.campus.feature.timetable.state.TimetableWriteKind
 import cn.edu.haut.campus.feature.timetable.state.UnscheduledPracticalCourseUiModel
 import java.time.LocalDate
+import java.time.LocalTime
 
 @Composable
 private fun CourseColorSwatchPicker(
@@ -561,7 +562,7 @@ internal fun TimetableEditingDialogs(
                                 )
                             )
                         } else {
-                            val parsedWeeks = WeeksSetParser.parse(editedWeeksText)
+                            val parsedWeeks = parseScheduleWeeks(editedWeeksText)
                             if (parsedWeeks.isEmpty()) {
                                 singleDateError = "请填写有效周次范围（如 1-16周 或 3,5,7周）"
                                 return@Button
@@ -622,6 +623,12 @@ internal fun TimetableEditingDialogs(
         var editedEndPeriod by remember(masterRuleToEdit) { mutableStateOf(masterRuleToEdit.endPeriod.toString()) }
         var editedWeeksText by remember(masterRuleToEdit) {
             mutableStateOf(WeeksSetParser.format(masterRuleToEdit.weeks))
+        }
+        var customStart by remember(masterRuleToEdit) {
+            mutableStateOf(masterRuleToEdit.customStartTime?.toString().orEmpty())
+        }
+        var customEnd by remember(masterRuleToEdit) {
+            mutableStateOf(masterRuleToEdit.customEndTime?.toString().orEmpty())
         }
         var masterEditError by remember(masterRuleToEdit) { mutableStateOf<String?>(null) }
         var selectedColor by remember(targetCourse) {
@@ -727,6 +734,21 @@ internal fun TimetableEditingDialogs(
                         shape = controlShape,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Text("指定时刻优先于节次，留空则跟随当天作息。", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = customStart,
+                        onValueChange = { customStart = it },
+                        label = { Text("开始时间（时:分）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("master_custom_start")
+                    )
+                    OutlinedTextField(
+                        value = customEnd,
+                        onValueChange = { customEnd = it },
+                        label = { Text("结束时间（时:分）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("master_custom_end")
+                    )
                     (masterEditError ?: writeLifecycle.errorMessage)?.let {
                         Text(
                             text = it,
@@ -760,10 +782,14 @@ internal fun TimetableEditingDialogs(
                         // 输入校验：非法节次/空周次明确提示，不静默兜底
                         val spRaw = editedStartPeriod.toIntOrNull()
                         val epRaw = editedEndPeriod.toIntOrNull()
-                        val parsedWeeks = WeeksSetParser.parse(editedWeeksText)
+                        val parsedWeeks = parseScheduleWeeks(editedWeeksText)
+                        val start = runCatching { LocalTime.parse(customStart.trim()) }.getOrNull()
+                        val end = runCatching { LocalTime.parse(customEnd.trim()) }.getOrNull()
                         masterEditError = when {
-                            spRaw == null || spRaw !in 1..12 -> "开始节次必须是 1-12 的数字"
-                            epRaw == null || epRaw !in 1..12 -> "结束节次必须是 1-12 的数字"
+                            (customStart.isNotBlank() || customEnd.isNotBlank()) &&
+                                (start == null || end == null || end <= start) -> "请填写有效的起止时间，如 11:25 至 13:40"
+                            spRaw == null || spRaw !in 1..30 -> "开始节次必须是 1-30 的数字"
+                            epRaw == null || epRaw !in 1..30 -> "结束节次必须是 1-30 的数字"
                             epRaw < spRaw -> "结束节次不能小于开始节次"
                             parsedWeeks.isEmpty() -> "请填写有效周次范围（如 1-16周 或 3,5,7周）"
                             parsedWeeks.any { it !in 1..30 } -> "周次必须在 1-30 之间"
@@ -775,7 +801,7 @@ internal fun TimetableEditingDialogs(
                             onAction(
                                 TimetableUiAction.SaveMasterCourseRuleEdit(
                                     course = targetCourse,
-                                    rule = masterRuleToEdit,
+                                    rule = masterRuleToEdit.copy(customStartTime = start, customEndTime = end),
                                     name = editedName,
                                     teacher = editedTeacher,
                                     room = editedRoom,
@@ -868,8 +894,9 @@ internal fun TimetableEditingDialogs(
 
     val pracToSchedule = schedulingPracticalCourse
     if (pracToSchedule != null) {
-        PracticeCourseScheduleMatrixDialog(
+        PracticeCourseScheduleMatrixDialogWithSeeds(
             unscheduled = pracToSchedule,
+            schedule = schedule,
             writeCompletions = writeCompletions,
             snapshotIsCurrent = schedulingPracticalCourseIsCurrent,
             onDismiss = onSchedulingPracticalCourseDismiss,
@@ -1026,7 +1053,7 @@ internal fun TimetableEditingDialogs(
                         // 输入校验：空课程名/非法节次/空或无效周次明确提示，绝不静默兜底保存错误课程
                         val spRaw = newStartPeriod.trim().toIntOrNull()
                         val epRaw = newEndPeriod.trim().toIntOrNull()
-                        val parsedWeeks = WeeksSetParser.parse(newWeeks)
+                        val parsedWeeks = parseScheduleWeeks(newWeeks)
                         addError = when {
                             newName.isBlank() -> "课程名称不能为空"
                             spRaw == null || spRaw !in 1..12 -> "开始节次必须是 1-12 的数字"

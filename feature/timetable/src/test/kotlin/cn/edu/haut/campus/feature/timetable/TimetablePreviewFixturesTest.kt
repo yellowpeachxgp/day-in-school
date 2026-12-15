@@ -12,6 +12,10 @@ import cn.edu.haut.campus.feature.timetable.ui.gridGroups
 import cn.edu.haut.campus.feature.timetable.ui.periodLinePosition
 import cn.edu.haut.campus.core.timeline.EventStatus
 import java.time.LocalTime
+import cn.edu.haut.campus.feature.timetable.ui.SchedulePreview
+import cn.edu.haut.campus.feature.timetable.ui.parseScheduleWeeks
+import cn.edu.haut.campus.core.model.OccurrenceRule
+import java.time.DayOfWeek
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -80,5 +84,26 @@ class TimetablePreviewFixturesTest {
         assertEquals(4f, periodLinePosition(LocalTime.NOON, periods))
         assertNull(periodLinePosition(LocalTime.of(9, 30), emptyList()))
         assertNull(periodLinePosition(LocalTime.of(22, 0), periods))
+    }
+
+    @Test
+    fun practicePreviewUsesExactClocksTemporaryScheduleAndHalfOpenBoundaries() {
+        val sample = TimetablePreviewFixtures.weekSample(WeekSample.LUNCH)
+        val date = TimetablePreviewFixtures.fixedDate
+        val period = sample.periodTimes.first().copy(
+            id = "temporary", schemeId = "exam", termId = sample.currentTerm?.id,
+            validStartDate = date, validEndDate = date,
+            startLocalTime = LocalTime.of(7, 20), endLocalTime = LocalTime.of(8, 10)
+        )
+        val preview = SchedulePreview(sample.copy(periodTimes = sample.periodTimes + period))
+        val draft = OccurrenceRule(DayOfWeek.WEDNESDAY, 1, 1, setOf(1), "新楼")
+        assertEquals(period.startLocalTime, preview.practice(listOf(draft)).single().start)
+        val custom = draft.copy(customStartTime = LocalTime.NOON, customEndTime = LocalTime.of(13, 15))
+        assertEquals(1, preview.practice(listOf(custom)).single().conflicts.size)
+        val adjacent = custom.copy(customStartTime = LocalTime.of(15, 10), customEndTime = LocalTime.of(15, 50))
+        assertTrue(preview.practice(listOf(adjacent)).single().conflicts.isEmpty())
+        assertTrue(parseScheduleWeeks("1-999999999").isEmpty())
+        assertTrue(parseScheduleWeeks("1-3,错误").isEmpty())
+        assertEquals(setOf(1, 3, 5), parseScheduleWeeks("1-5单周"))
     }
 }

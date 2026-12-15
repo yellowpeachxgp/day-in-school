@@ -6,6 +6,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextReplacement
+import cn.edu.haut.campus.feature.timetable.preview.TimetablePreviewFixtures
+import cn.edu.haut.campus.feature.timetable.preview.TimetableStageNPreviewHarness
+import cn.edu.haut.campus.feature.timetable.state.TimetableScreenStatus
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
@@ -210,5 +215,34 @@ class TimetablePeriodAndPracticeMatrixSemanticsTest {
         composeRule.onNodeWithTag("practice_matrix_conflict_banner")
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun pendingBannerOpensFullEditorWithThreeDaysUndoAndConflictReview() {
+        val actions = mutableListOf<TimetableUiAction>()
+        composeRule.setContent {
+            TimetableStageNPreviewHarness(
+                state = TimetablePreviewFixtures.stateFor(TimetableScreenStatus.CONTENT),
+                onAction = { actions += it }
+            )
+        }
+        composeRule.onNodeWithText("全屏排课 ▸").performClick()
+        composeRule.onNodeWithTag("practice_matrix_dialog").assertIsDisplayed()
+        for (day in listOf(1, 3, 5)) {
+            composeRule.onNodeWithTag("practice_group_1_day_$day").performScrollTo().performClick()
+        }
+        val summary = composeRule.onNodeWithTag("practice_schedule_summary")
+        summary.performScrollTo().assertTextContains("共 9 次 · 9 天 · 3 次可能冲突")
+        composeRule.onNodeWithTag("practice_undo_draft").performScrollTo().performClick()
+        summary.assertTextContains("共 6 次 · 6 天 · 3 次可能冲突")
+        composeRule.onNodeWithTag("practice_group_1_day_5").performScrollTo().performClick()
+        composeRule.onNodeWithTag("practice_group_1_weeks_field").performScrollTo().performTextReplacement("14周")
+        composeRule.onNodeWithTag("practice_missing_weeks").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("practice_matrix_confirm_button").performClick()
+        assertTrue(actions.none { it is TimetableUiAction.SchedulePracticalCourseMatrix })
+        composeRule.onNodeWithText("确认排入").performClick()
+        val scheduled = actions.filterIsInstance<TimetableUiAction.SchedulePracticalCourseMatrix>().single()
+        assertEquals(listOf(1, 3, 5), scheduled.occurrences.map { it.weekday.value })
+        assertTrue(scheduled.occurrences.all { it.weeks == setOf(14) })
     }
 }
