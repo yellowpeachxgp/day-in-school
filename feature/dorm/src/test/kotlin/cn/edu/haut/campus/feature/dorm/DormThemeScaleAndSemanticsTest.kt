@@ -177,6 +177,99 @@ class DormThemeScaleAndSemanticsTest {
     }
 
     @Test
+    fun anotherMemberCanInspectLegacyDutyNotesWithoutChangingTheRecord() {
+        val source = DormPreviewFixtures.contentSnapshot
+        val task = source.dutyTasks.single().copy(
+            status = DormDutyTaskStatus.CONFIRMED,
+            completionNote = "骨架 UI 确认完成",
+            confirmationNote = "骨架 UI 复核确认",
+        )
+        val skipped = task.copy(
+            taskId = "leave",
+            status = DormDutyTaskStatus.SKIPPED,
+            completionNote = null,
+            confirmationNote = null,
+            skipReason = "请假且暂无 accepted 代值",
+        )
+        val state = DormPreviewFixtures.dutyTabContent.copy(
+            currentCloudUserId = DormPreviewFixtures.cloudUser3,
+            snapshot = source.copy(dutyTasks = listOf(task, skipped), dutySwaps = emptyList()),
+        )
+        val actions = mutableListOf<DormUiAction>()
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                DormScreen(state = state, onAction = { actions += it })
+            }
+        }
+
+        compose.onNodeWithText("骨架 UI", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("accepted", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("查看原始确认说明").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("查看原始完成说明").performScrollTo().performClick()
+        compose.onNodeWithText("完成说明：骨架 UI 确认完成").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("收起原始完成说明").performScrollTo().performClick()
+        compose.onNodeWithText("骨架 UI", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("查看原始请假原因").performScrollTo().performClick()
+        compose.onNodeWithText("请假原因：请假且暂无 accepted 代值").performScrollTo().assertIsDisplayed()
+        assertTrue(actions.isEmpty())
+        assertEquals("骨架 UI 确认完成", state.snapshot?.dutyTasks?.first()?.completionNote)
+    }
+
+    @Test
+    fun dutyHistoryMatchesOnlyTheExactFieldAndCoverType() {
+        val source = DormPreviewFixtures.contentSnapshot
+        val task = source.dutyTasks.single().copy(
+            completionNote = "骨架 UI 确认完成，已清扫",
+            confirmationNote = "骨架 UI 确认完成",
+        )
+        val cover = source.dutySwaps.single().copy(reason = "骨架 UI 发起单次代值请求")
+        val swap = cover.copy(swapId = "swap", type = "SWAP")
+        val state = DormPreviewFixtures.dutyTabContent.copy(
+            snapshot = source.copy(dutyTasks = listOf(task), dutySwaps = listOf(cover, swap)),
+        )
+        compose.setContent { DormStageNPreviewHarness(state) }
+
+        compose.onNodeWithText("完成说明：骨架 UI 确认完成，已清扫").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("确认说明：骨架 UI 确认完成").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("查看原始原因").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("原因：骨架 UI 发起单次代值请求").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun settlementHistoryFoldsTheOldTemplateButShowsAnIdenticalLedgerNote() {
+        val source = DormPreviewFixtures.contentSnapshot
+        val text = "由宿舍协作骨架按当前余额生成；确认只记账，不付款"
+        val state = DormPreviewFixtures.stateFor(DormScreenStatus.CONTENT).copy(
+            snapshot = source.copy(
+                settlements = listOf(source.settlements.single().copy(note = text)),
+                ledgerEntries = listOf(source.ledgerEntries.last().copy(note = text)),
+            ),
+        )
+        compose.setContent { DormStageNPreviewHarness(state) }
+
+        compose.onNodeWithText("结算备注：$text").assertDoesNotExist()
+        compose.onNodeWithText("记账备注：$text").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("查看原始结算备注").performScrollTo().performClick()
+        compose.onNodeWithText("结算备注：$text").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun repairHistoryKeepsDescriptionAndFoldsOnlyTheLegacyResolution() {
+        val source = DormPreviewFixtures.contentSnapshot
+        val repair = source.repairs.single().copy(
+            description = "骨架 UI 状态流转",
+            resolutionNote = "骨架 UI 状态流转",
+        )
+        val state = DormPreviewFixtures.repairsTabContent.copy(snapshot = source.copy(repairs = listOf(repair)))
+        compose.setContent { DormStageNPreviewHarness(state) }
+
+        compose.onNodeWithText("骨架 UI 状态流转").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("处理备注：骨架 UI 状态流转").assertDoesNotExist()
+        compose.onNodeWithText("查看原始处理备注").performScrollTo().performClick()
+        compose.onNodeWithText("处理备注：骨架 UI 状态流转").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun loadingStateUsesDeterminateProgressIndicator() {
         compose.setContent {
             DormStageNPreviewHarness(state = DormPreviewFixtures.stateFor(DormScreenStatus.LOADING))

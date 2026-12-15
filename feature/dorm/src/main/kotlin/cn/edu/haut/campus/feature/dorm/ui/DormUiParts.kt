@@ -12,8 +12,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +46,27 @@ import cn.edu.haut.campus.feature.dorm.R
 import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
 import cn.edu.haut.campus.feature.dorm.state.DormUiAction
 import cn.edu.haut.campus.feature.dorm.state.DormUiState
+
+/** 旧记录没有备注来源。只折叠当前字段完整匹配的旧模板，同文的手填内容仍可展开核对。 */
+@Composable
+internal fun HistoryNote(
+    recordId: String,
+    label: String,
+    value: String?,
+    legacyTemplate: String?,
+    color: Color = Color.Unspecified,
+) {
+    if (value.isNullOrBlank()) return
+    if (value == legacyTemplate) {
+        var expanded by remember(recordId, value) { mutableStateOf(false) }
+        CampusTextButton(
+            label = if (expanded) "收起原始$label" else "查看原始$label",
+            onClick = { expanded = !expanded },
+        )
+        if (!expanded) return
+    }
+    Text("$label：$value", style = MaterialTheme.typography.labelSmall, color = color)
+}
 
 @Composable
 internal fun SectionTitle(title: String, subtitle: String?) {
