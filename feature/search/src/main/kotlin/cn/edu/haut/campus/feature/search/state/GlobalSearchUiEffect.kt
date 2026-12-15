@@ -15,5 +15,7 @@ sealed interface GlobalSearchUiEffect {
         override val searchGeneration: Long,
         val termId: String? = null,
         val courseId: String? = null,
+        val materialRevision: Long? = null,
+        val partIndex: Int? = null,
     ) : ResultNavigation
 }
