@@ -31,7 +31,10 @@ import cn.edu.haut.campus.core.timeline.TimeWindow
 import cn.edu.haut.campus.core.timeline.TimelineEvent
 import cn.edu.haut.campus.core.timeline.TimelineFilter
 import cn.edu.haut.campus.core.timeline.TimelineKind
+import cn.edu.haut.campus.core.timeline.TimelineSource
+import cn.edu.haut.campus.core.timeline.TimelineTimeSemantics
 import cn.edu.haut.campus.core.vault.RoomPersonalEventTimelineInputProvider
+import cn.edu.haut.campus.feature.map.state.MapPlaceTargetResolver
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -51,7 +54,7 @@ import kotlinx.coroutines.flow.shareIn
  *
  * 课程/实践课从 sourceMetadata 取 rawRoom/buildingId 证据；考试行 rawRoom 不进
  * Timeline 信封，由装配层按事件 stableKey（考试行 ID）从仓库考试表补齐；
- * 其余 kind 暂无可信地点证据，诚实保持未解析。
+ * 办事只用校园图中同校的稳定楼栋引用，线上截止和只有校区信息的步骤不参与路线。
  */
 internal object DayReplayTimelineMapper {
 
@@ -66,19 +69,31 @@ internal object DayReplayTimelineMapper {
             TimelineKind.EXAM -> examRoomsById[event.id.stableKey]
             else -> null
         }
+        val procedurePlace = if (event.kind == TimelineKind.PROCEDURE_STEP) {
+            event.place?.takeIf { it.schoolId == event.scope.schoolId }?.let {
+                MapPlaceTargetResolver.resolve(it.id, event.scope.schoolId)
+            }
+        } else null
         val buildingHint = when (event.kind) {
+            TimelineKind.PROCEDURE_STEP -> procedurePlace?.legacyBuildingId
             TimelineKind.COURSE, TimelineKind.PRACTICE -> metadata[CourseOccurrenceTimelineMetadata.BUILDING_ID]
             else -> null
         }
+        val start = minuteOfDay(event.start, zone)
         return DayReplayStopInput(
             eventId = event.id.value,
             kind = event.kind,
             title = event.title,
-            startMinute = minuteOfDay(event.start, zone),
-            endMinute = event.end?.let { endMinuteOfDay(event.start, it, zone) },
+            startMinute = start,
+            endMinute = event.end?.let { endMinuteOfDay(event.start, it, zone) }?.takeIf { it > start },
             rawRoom = rawRoom?.ifBlank { null },
             buildingIdHint = buildingHint?.ifBlank { null },
-            status = event.status
+            status = event.status,
+            campusIdHint = procedurePlace?.campusId?.value,
+            timeOnly = event.timeSemantics == TimelineTimeSemantics.DEADLINE ||
+                event.kind == TimelineKind.OPPORTUNITY_MILESTONE ||
+                (event.kind == TimelineKind.PROCEDURE_STEP && buildingHint == null) ||
+                (event.kind == TimelineKind.PERSONAL && event.place == null)
         )
     }
 
@@ -106,7 +121,14 @@ internal fun resolveReplayBuilding(
     buildings: List<Building>,
     aliases: List<BuildingAlias>
 ): Building? {
+    if (input.timeOnly) return null
     input.buildingIdHint?.let { hint ->
+        val campus = input.campusIdHint
+        if (campus != null) {
+            return buildings.singleOrNull {
+                it.id == hint && normalizedReplayCampusKey(it.campusId) == normalizedReplayCampusKey(campus)
+            }
+        }
         buildingsById[hint]?.let { return it }
     }
     val room = input.rawRoom?.takeIf { it.isNotBlank() } ?: return null
@@ -223,6 +245,7 @@ internal class DayReplayEventsProjection(
     courseSnapshots: Flow<CourseScheduleTimelineSnapshot>,
     examSnapshots: Flow<ExamTimelineSnapshot>,
     personalInputProvider: PersonalEventTimelineInputProvider,
+    private val guideSource: TimelineSource?,
     private val nowDate: () -> LocalDate = { LocalDate.now(zone) }
 ) {
     private val currentTermFlow = currentTermFlow.distinctUntilChanged()
@@ -240,10 +263,13 @@ internal class DayReplayEventsProjection(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeEvents(): Flow<List<TimelineEvent>> = currentTermFlow.flatMapLatest { term ->
         val timelineService = DefaultTimelineService(
-            CourseTimelineSource(courseInputProvider),
-            PracticeTimelineSource(courseInputProvider),
-            ExamTimelineSource(examInputProvider),
-            personalSource
+            listOfNotNull(
+                CourseTimelineSource(courseInputProvider),
+                PracticeTimelineSource(courseInputProvider),
+                ExamTimelineSource(examInputProvider),
+                personalSource,
+                guideSource
+            )
         )
         timelineService.observe(
             scope = accountScope,
@@ -272,7 +298,8 @@ internal class DayReplayEventsProjection(
 /** 组装回放投影；[sharingScope] 复用 Compose 协程作用域，共享输入快照避免重复展开仓库 Flow。 */
 internal fun dayReplayEventsProjection(
     repository: CampusRepository,
-    sharingScope: CoroutineScope
+    sharingScope: CoroutineScope,
+    guideSource: TimelineSource?
 ): DayReplayEventsProjection {
     val accountScope = repository.currentAccountScope
     val zone = repository.timeZone
@@ -286,6 +313,7 @@ internal fun dayReplayEventsProjection(
         currentTermFlow = repository.termRepository.currentTermFlow,
         courseSnapshots = courseSnapshots,
         examSnapshots = examSnapshots,
+        guideSource = guideSource,
         personalInputProvider = RoomPersonalEventTimelineInputProvider(
             database = repository.currentAccountDatabase,
             scope = accountScope

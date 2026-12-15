@@ -1,7 +1,9 @@
 package cn.edu.haut.campus.feature.map
 
 import cn.edu.haut.campus.core.model.AccountId
+import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.DataProvenance
+import cn.edu.haut.campus.core.model.PlaceRef
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.ProfileId
@@ -155,6 +157,23 @@ class DayReplayTimelineMapperTest {
         )
         val input = DayReplayTimelineMapper.toStopInput(e, zone, emptyMap())
         assertNull(input.endMinute)
+    }
+
+    @Test
+    fun campusOnlyProcedureAndOnlineDeadlineRemainRemindersEvenWithMisleadingRoomMetadata() {
+        val campus = PlaceRef("haut/lianhuajie/campus/lianhuajie", scope.schoolId, CampusId("lianhuajie"))
+        val step = event(
+            "guide:step", TimelineKind.PROCEDURE_STEP, instant(date, 9, 0), instant(date, 9, 30)
+        ).copy(place = campus)
+        val deadline = event(
+            "guide:deadline", TimelineKind.OPPORTUNITY_MILESTONE, instant(date, 10, 0), null,
+            mapOf(CourseOccurrenceTimelineMetadata.BUILDING_ID to "b_t5")
+        )
+        listOf(step, deadline).forEach { source ->
+            val input = DayReplayTimelineMapper.toStopInput(source, zone, emptyMap())
+            assertTrue(input.timeOnly)
+            assertNull(input.buildingIdHint)
+        }
     }
 
     @Test
