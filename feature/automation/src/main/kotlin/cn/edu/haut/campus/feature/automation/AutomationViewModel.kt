@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import cn.edu.haut.campus.core.automation.AutomationRule
 import cn.edu.haut.campus.core.automation.AutomationRun
+import cn.edu.haut.campus.core.automation.AutomationRunLink
 import cn.edu.haut.campus.core.automation.BuiltinAutomationTemplates
 import cn.edu.haut.campus.core.automation.BuiltinAutomationTypes
 import cn.edu.haut.campus.core.automation.TriggerSpec
@@ -37,6 +38,7 @@ internal interface AutomationRuntimeGateway {
     suspend fun deleteRule(ruleId: String)
     suspend fun setRuleEnabled(ruleId: String, enabled: Boolean)
     suspend fun dryRun(rule: AutomationRule): AutomationRun
+    suspend fun notificationRun(link: AutomationRunLink): AutomationRun? = null
     fun observeRuns(ruleId: String): Flow<List<AutomationRun>>
 }
 
@@ -58,6 +60,7 @@ private class AndroidAutomationRuntimeGateway(
     }
 
     override suspend fun dryRun(rule: AutomationRule): AutomationRun = runtime.dryRun(rule)
+    override suspend fun notificationRun(link: AutomationRunLink): AutomationRun? = runtime.notificationRun(link)
     override fun observeRuns(ruleId: String): Flow<List<AutomationRun>> = runtime.engine.runs(ruleId)
 }
 
@@ -94,7 +97,33 @@ class AutomationViewModel internal constructor(
         }
     }
 
+    private var notificationJob: Job? = null
+
+    internal fun openNotification(link: AutomationRunLink) {
+        notificationJob?.cancel()
+        notificationJob = viewModelScope.launch {
+            val run = runtime.notificationRun(link)
+            if (run == null) {
+                mutableState.update { it.copy(message = "这条提醒已失效，可在规则列表查看运行记录") }
+                return@launch
+            }
+            runsJob?.cancel()
+            cancelPendingDryRun()
+            mutableState.update {
+                it.copy(
+                    mode = AutomationScreenMode.RUNS,
+                    selectedRuleId = run.ruleId,
+                    runs = listOf(run),
+                    latestDryRun = null,
+                    message = null,
+                    error = null
+                )
+            }
+        }
+    }
+
     fun dispatch(action: AutomationUiAction) {
+        notificationJob?.cancel()
         when (action) {
             AutomationUiAction.Back -> {
                 cancelPendingDryRun()

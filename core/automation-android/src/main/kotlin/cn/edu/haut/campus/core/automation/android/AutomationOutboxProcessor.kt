@@ -25,9 +25,10 @@ class AutomationOutboxProcessor(
     private val clock: () -> Instant = Instant::now
 ) {
     suspend fun consumeOnce(): Int {
+        val rules = ruleStore.list().filter { it.enabled }
+        if (rules.isEmpty()) return 0
         val pending = outbox.pendingUnacked(consumerGroup)
         if (pending.isEmpty()) return 0
-        val rules = ruleStore.list().filter { it.enabled }
         var consumed = 0
         for (record in pending) {
             val event = codecRegistry.decode(record.envelope)
@@ -37,17 +38,22 @@ class AutomationOutboxProcessor(
                 consumed++
                 continue
             }
-            val utilitySamples = if (event is DomainEvent.UtilityBalanceSampled) {
+            val utilitySamples = if (event is DomainEvent.UtilityBalanceSampled &&
+                rules.any { it.scope == event.scope && it.trigger is cn.edu.haut.campus.core.automation.TriggerSpec.Threshold }
+            ) {
                 utilitySamplesProvider(event.scope)
             } else {
                 emptyList()
             }
             val instances = rules.mapNotNull { rule ->
+                if (rule.scope != event.scope) return@mapNotNull null
                 val activationCutoff = activationCutoffProvider(rule.id)
                 if (activationCutoff != null && event.occurredAt.isBefore(activationCutoff)) {
                     return@mapNotNull null
                 }
-                val context = if (event is DomainEvent.UtilityBalanceSampled) {
+                val context = if (event is DomainEvent.UtilityBalanceSampled &&
+                    rule.trigger is cn.edu.haut.campus.core.automation.TriggerSpec.Threshold
+                ) {
                     ThresholdEvaluationContext(
                         previousSamples = utilitySamples,
                         lastTriggeredAt = latestRunStartedAt(rule.id, activationCutoff),
