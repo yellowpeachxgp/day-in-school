@@ -296,6 +296,41 @@ class CampusRepositoryW005c8ProfileLifecycleCharacterizationTest {
     }
 
     @Test
+    fun lateStartupCleanupCannotRecreateParcelsOrModifyIdenticalRowsFromNewGeneration() = runBlocking {
+        val dao = database.cloudAndParcelDao()
+        val started = CountDownLatch(1)
+        dao.upsertLibraryBookingPlan(bookingPlan("startup_barrier", area = "null"))
+        val fixture = buildRepo("late_cleanup", sanitizeHook = { if (it == "after_write") started.countDown() })
+        try {
+            assertTrue(started.await(10, TimeUnit.SECONDS))
+            val wiper = fixture.repository.profileDataWiper
+            val row = dirtyParcel()
+            dao.upsertParcelItem(row)
+            dao.upsertParcelSourceConnection(
+                ParcelSourceConnectionEntity("source", "synthetic", "合成账号", "LOCAL", "ACTIVE", 1L)
+            )
+            assertEquals(1, dao.observeParcelSourceConnections().first().size)
+            var writes = 0
+            wiper.sanitizePersistedNullLiteralsForFacade(beforeParcelWriteForTest = {
+                writes++
+                wiper.wipeAllPersonalData()
+            })
+            assertEquals(1, writes)
+            assertTrue(dao.getParcelItemsSnapshot().isEmpty())
+            assertTrue(dao.observeParcelSourceConnections().first().isEmpty())
+
+            dao.upsertParcelItem(row)
+            wiper.sanitizePersistedNullLiteralsForFacade(beforeParcelWriteForTest = {
+                wiper.wipeAllPersonalData()
+                dao.upsertParcelItem(row)
+            })
+            assertEquals(row, dao.getParcelItemsSnapshot().single())
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
     fun w005c8_wipe_all_personal_data_preserves_hook_generation_and_store_contract() = runBlocking {
         val fixture = buildRepo("wipe_lifecycle")
         try {

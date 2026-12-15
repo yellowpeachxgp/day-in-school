@@ -156,6 +156,16 @@ class CloudIdentityRepository internal constructor(
         runtimePort.syncWithCampusCloud()
 
     /** 必须在 cloudTokenMutex 内调用：全量擦除路径清零内存令牌缓存，语义与搬迁前门面内联一致。 */
+    internal suspend fun wipeCloudTokensLocked() {
+        clearCachedCloudTokensLocked()
+        val prefs = preferences.data.first()
+        val hasSealedToken = listOf(
+            prefs[CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN], prefs[CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN]
+        ).any { it?.startsWith(CloudTokenSecureVault.SEALED_PREFIX) == true }
+        if (hasSealedToken) check(cloudTokenVault.deleteSealingKey()) { "本档案云端密钥未清除" }
+        cloudTokenVault.wipe()
+    }
+
     internal fun clearCachedCloudTokensLocked() {
         cachedCloudAccessToken = ""
         cachedCloudRefreshToken = ""

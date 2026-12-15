@@ -119,14 +119,12 @@ class ProfileDataWiper internal constructor(
     }
 
     internal suspend fun sanitizePersistedNullLiteralsForFacade(
-        sanitizeBookingPlanWriteHookForTest: (suspend (String) -> Unit)? = null
+        sanitizeBookingPlanWriteHookForTest: (suspend (String) -> Unit)? = null,
+        beforeParcelWriteForTest: (suspend () -> Unit)? = null
     ) {
-        if (allowsPersistedAccess(preferences.data.first())) {
-            sanitizePersistedNullLiterals(sanitizeBookingPlanWriteHookForTest)
-        }
-    }
-
-    private suspend fun sanitizePersistedNullLiterals(sanitizeBookingPlanWriteHookForTest: (suspend (String) -> Unit)? = null) {
+        val start = wipeState.value
+        if (!start.allowsAccess || !allowsPersistedAccess(preferences.data.first())) return
+        // 快照读取不占用擦除锁。写回必须仍属于原世代，不能在擦除或重新导入后复活旧行。
         val parcels = cloudAndParcelDao.getParcelItemsSnapshot()
         for (p in parcels) {
             val cleanPickup = p.pickupCode.cleanNullableLiteral()
@@ -152,19 +150,22 @@ class ProfileDataWiper internal constructor(
                 p.status != nextStatus ||
                 p.estimatedDeliveryText != cleanEstimated
             ) {
-                database.withTransaction {
-                    if (cloudAndParcelDao.getParcelById(p.id) != p) return@withTransaction
-                    cloudAndParcelDao.upsertParcelItem(
-                        p.copy(
-                            carrierName = cleanCarrier,
-                            status = nextStatus,
-                            pickupCode = cleanPickup,
-                            stationName = cleanStation,
-                            itemTitle = cleanTitle,
-                            estimatedDeliveryText = cleanEstimated
+                beforeParcelWriteForTest?.invoke()
+                withAvailableProfileData(start.generation) {
+                    database.withTransaction {
+                        if (cloudAndParcelDao.getParcelByTrackingNumber(p.trackingNumber) != p) return@withTransaction
+                        cloudAndParcelDao.upsertParcelItem(
+                            p.copy(
+                                carrierName = cleanCarrier,
+                                status = nextStatus,
+                                pickupCode = cleanPickup,
+                                stationName = cleanStation,
+                                itemTitle = cleanTitle,
+                                estimatedDeliveryText = cleanEstimated
+                            )
                         )
-                    )
-                }
+                    }
+                } ?: return
             }
         }
 
@@ -180,17 +181,22 @@ class ProfileDataWiper internal constructor(
                 plan.lastDiagnosticMessage != cleanDiag
             ) {
                 sanitizeBookingPlanWriteHookForTest?.invoke("before_write")
-                cloudAndParcelDao.updateLibraryBookingPlanNullLiteralFieldsIfVersionUnchanged(
-                    id = plan.id, expectedStateVersion = plan.stateVersion, expectedGeneration = plan.generation,
-                    expectedUpdatedAtEpochMillis = plan.updatedAtEpochMillis,
-                    preferredAreaName = cleanArea, preferredSeatLabel = cleanSeat, externalBookingId = cleanExtId,
-                    evidenceSha256 = cleanEvidence, lastDiagnosticMessage = cleanDiag
-                )
+                withAvailableProfileData(start.generation) {
+                    cloudAndParcelDao.updateLibraryBookingPlanNullLiteralFieldsIfVersionUnchanged(
+                        id = plan.id, expectedStateVersion = plan.stateVersion, expectedGeneration = plan.generation,
+                        expectedUpdatedAtEpochMillis = plan.updatedAtEpochMillis,
+                        preferredAreaName = cleanArea, preferredSeatLabel = cleanSeat, externalBookingId = cleanExtId,
+                        evidenceSha256 = cleanEvidence, lastDiagnosticMessage = cleanDiag
+                    )
+                } ?: return
                 sanitizeBookingPlanWriteHookForTest?.invoke("after_write")
             }
         }
 
-        // Purge any legacy sample plugins or unapproved sample moments records
+        withAvailableProfileData(start.generation) { clearLegacySamples() }
+    }
+
+    private suspend fun clearLegacySamples() {
         runCatching {
             cloudAndParcelDao.deleteInstalledExtensionPlugin("org.example.hello-campus")
             cloudAndParcelDao.deleteInstalledExtensionPlugin("org.example.parcel-station")
@@ -398,6 +404,7 @@ class ProfileDataWiper internal constructor(
                     cloudAndParcelDao.clearCloudIdentityBinding()
                     cloudAndParcelDao.clearLibraryBookingPlans()
                     cloudAndParcelDao.clearParcelItems()
+                    cloudAndParcelDao.clearParcelSourceConnections()
                     vaultDao.clearPersonalEvents()
                     vaultDao.clearEntityJournal()
                     vaultDao.clearDomainOutbox()
@@ -419,7 +426,7 @@ class ProfileDataWiper internal constructor(
     private suspend fun resetPreferences() {
         cloudTokenMutex.withLock {
             currentCoroutineContext().ensureActive()
-            cloudIdentityRepository.clearCachedCloudTokensLocked()
+            withContext(Dispatchers.IO) { cloudIdentityRepository.wipeCloudTokensLocked() }
             preferences.edit { prefs ->
                 prefs.remove(CampusRepositoryPrefKeys.OFFICIAL_GPA)
                 prefs.remove(CampusRepositoryPrefKeys.OFFICIAL_GPA_NOTE)
@@ -441,6 +448,8 @@ class ProfileDataWiper internal constructor(
                 prefs.remove(CampusRepositoryPrefKeys.CLOUD_ACCESS_TOKEN)
                 prefs.remove(CampusRepositoryPrefKeys.CLOUD_REFRESH_TOKEN)
                 prefs.remove(CampusRepositoryPrefKeys.CLOUD_MOMENTS_SNAPSHOT_JSON)
+                prefs.remove(CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_JSON)
+                prefs.remove(CampusRepositoryPrefKeys.CLOUD_CAMPUS_CONTENT_SYNCED_MS)
                 prefs.remove(CampusRepositoryPrefKeys.MOMENTS_MY_POST_IDS)
                 prefs.remove(CampusRepositoryPrefKeys.MOMENTS_MY_BOOK_IDS)
                 prefs.remove(CampusRepositoryPrefKeys.MOMENTS_MY_TAG_CODES)
