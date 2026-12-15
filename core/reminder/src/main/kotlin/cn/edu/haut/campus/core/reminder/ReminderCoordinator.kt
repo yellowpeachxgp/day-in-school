@@ -76,6 +76,7 @@ class ReminderCoordinator internal constructor(
             reconcileMutex.withLock { cancelAllActiveAlarmsAndNotifications() }
         }
 
+        if (!repository.profileDataWiper.wipeState.value.allowsAccess) return
         ReminderReconcileWorker.enqueuePeriodic(appContext, accountScope)
         coordinatorScope.launch {
             if (active && repository.isSessionActive) reconcileNow(reason = "APP_STARTUP", forceRescheduleAlarms = true)

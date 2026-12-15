@@ -6,7 +6,9 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import cn.edu.haut.campus.core.model.json.Digests
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -102,6 +104,27 @@ class VaultWipeTest {
         fixture.dataStore.edit { it[phase] = "WIPING" }
         assertTrue(wiper.resumePendingWipe())
         assertVaultCount(0)
+    }
+
+    @Test
+    fun hookTimeoutIsRetryableFailureAndBlocksSyncUntilOneSuccessfulRetry() = runBlocking {
+        val repo = fixture.repository
+        val wiper = repo.profileDataWiper
+        wiper.registerBeforeWipeHook("a_timeout") { withTimeout(5L) { awaitCancellation() } }
+        val failure = runCatching { wiper.wipeAllPersonalData() }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        assertEquals("FAILED", fixture.dataStore.data.first()[phase])
+        assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
+        val failedGeneration = wiper.wipeState.value.generation
+        val cloud = repo.syncOrchestrator.syncWithCampusCloud().exceptionOrNull()
+        assertEquals("当前档案清除未完成，已暂停同步", cloud?.message)
+        val academic = runCatching { repo.syncOrchestrator.performDynamicAcademicSync(force = true) }.exceptionOrNull()
+        assertEquals(cloud?.message, academic?.message)
+        assertEquals(cloud?.message, repo.parcelHubRepository.syncXiaomiExpressPackages().exceptionOrNull()?.message)
+        wiper.registerBeforeWipeHook("a_timeout") {}
+        assertTrue(wiper.retryPendingWipe(failedGeneration))
+        assertFalse(wiper.retryPendingWipe(failedGeneration))
+        assertTrue(wiper.wipeState.value.allowsAccess)
     }
 
     private suspend fun seedVault() {

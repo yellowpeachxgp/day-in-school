@@ -66,7 +66,9 @@ class HautCampusApplication : Application() {
             },
             afterSwitch = { active ->
                 E2eeSyncRuntimeRegistration.register(this, active.repository)
-                E2eeSyncScheduler.rescheduleForActiveSession(this, active)
+                if (active.repository.profileDataWiper.wipeState.value.allowsAccess) {
+                    E2eeSyncScheduler.rescheduleForActiveSession(this, active)
+                }
             }
         )
         sessions.registerLifecycleHook(
@@ -88,6 +90,7 @@ class HautCampusApplication : Application() {
                         scope: cn.edu.haut.campus.core.model.SchoolAccountScope,
                         reason: String
                     ): Boolean {
+                        if (!active.repository.profileDataWiper.wipeState.value.allowsAccess) return false
                         // 首页卡片由 Room Flow 驱动；这里执行既有自节流的教务/水电刷新，成功后广播小组件。
                         val academicHealthy = if (!active.repository.supportsHautServices) {
                             true // 离线学校没有远程学业刷新；本地 Room Flow + 小组件刷新本身就是有效路径
@@ -110,6 +113,7 @@ class HautCampusApplication : Application() {
                 }
                 AutomationRuntime.bind(this@HautCampusApplication, active, automationRefreshPort)
                 cn.edu.haut.campus.core.inbox.android.InboxRuntime.bind(this@HautCampusApplication, active)
+                if (!active.repository.profileDataWiper.wipeState.value.allowsAccess) return@registerLifecycleHook
                 AutomationRuntimeCoordinator.enqueueImmediate(
                     this@HautCampusApplication,
                     AccountBackgroundScope.from(active),

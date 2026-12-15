@@ -40,6 +40,7 @@ import cn.edu.haut.campus.core.database.InboxItemEntity
 import cn.edu.haut.campus.core.database.ProfileDataWipePhase
 import cn.edu.haut.campus.core.database.inboxDatabase
 import cn.edu.haut.campus.core.database.inboxScope
+import cn.edu.haut.campus.core.designsystem.HautCampusTheme
 import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.inbox.InboxOrigin
 import cn.edu.haut.campus.core.inbox.android.InboxIngestOutcome
@@ -436,6 +437,47 @@ class InboxShareColdStartTest {
         assertNull(shadowOf(receiver.get()).nextStartedActivity)
         assertEquals(1, inboxCount(active))
         assertEquals(1, originalCount(active))
+    }
+
+    @Test
+    fun failedRecoveryDeniesSessionAndSyncUntilUserRetriesFromRecoveryScreen() {
+        val first = configuredOfflineSession()
+        seedOrdinaryNotice(first, OLD_NOTICE)
+        val failureKey = "a_synthetic_stopped_task"
+        first.repository.profileDataWiper.registerBeforeWipeHook(failureKey) { error("合成任务尚未停止") }
+        assertTrue(await(background.async { runCatching { first.repository.profileDataWiper.wipeAllPersonalData() }.isFailure }))
+        restartOnSameStorage()
+        // 重新装配缺少该钩子时仍应保留待办。普通会话与提交许可必须拒绝本档案。
+        val restored = restoreWithoutShare()
+        val wiper = restored.repository.profileDataWiper
+        assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
+        assertNull(sessions.currentSnapshot())
+        assertNull(await(background.async { sessions.withActiveSession(restored.profileId, restored.generation) { true } }))
+        assertNull(sessions.submitWhileCurrent(restored, {}, { error("不得提交") }))
+        assertEquals(1, inboxCount(restored))
+        assertTrue(hasCompletedOnboarding(restored))
+        assertEquals("当前档案清除未完成，已暂停同步", await(background.async {
+            restored.repository.syncOrchestrator.syncWithCampusCloud().exceptionOrNull()?.message
+        }))
+        wiper.registerBeforeWipeHook(failureKey) {}
+        var retry: Deferred<Boolean>? = null
+        withInboxPage(content = {
+            val state by wiper.wipeState.collectAsState()
+            HautCampusTheme {
+                if (!state.allowsAccess) ProfileWipeRecoveryScreen(state) { generation ->
+                    retry = background.async { wiper.retryPendingWipe(generation) }
+                }
+            }
+        }) { route ->
+            route.requireText(app.getString(R.string.cis_profile_wipe_pending), 10_000)
+            route.requireNoText(OLD_NOTICE)
+            assertTrue(route.clickText(app.getString(R.string.cis_shell_retry)))
+            assertTrue(await(checkNotNull(retry)))
+        }
+        assertSame(restored, sessions.currentSnapshot())
+        assertFalse(hasCompletedOnboarding(restored))
+        assertEquals(0, inboxCount(restored))
+        assertEquals(0, originalCount(restored))
     }
 
     @Test

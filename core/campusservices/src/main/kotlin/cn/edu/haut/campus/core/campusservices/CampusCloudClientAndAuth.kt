@@ -657,11 +657,27 @@ object CampusCloudOidcHelper {
         synchronized(persistenceLock) {
             configurePersistentAuthStorageDir(storageDir)
             ensurePersistentAuthStoreLoaded()
-            // 同一文件包含其他账号。先原子提交过滤后的内容，落盘失败时保留内存记录供重试。
-            if (confirmedAuthMetadataStore.keys.any { it.startsWith(prefix) } ||
-                confirmedPlanProvenanceStore.keys.any { it.startsWith(prefix) }
-            ) {
-                flushPersistedAuthStoreStrict(excludePrefix = prefix)
+            // 直接从磁盘过滤，不能用可能缺行的进程内快照覆盖其他档案。损坏或不可读时保留原件。
+            if (persistentAuthStoreFile.exists()) {
+                val root = JSONObject(persistentAuthStoreFile.readText(StandardCharsets.UTF_8))
+                val auth = root.getJSONObject("confirmed_auth")
+                val plans = root.getJSONObject("confirmed_plans")
+                val digest = root.optCleanString("sha256")
+                check(digest.isEmpty() || digest == computeStorePayloadSha256(auth.toString(), plans.toString())) {
+                    "共享授权缓存校验失败，请重试清除"
+                }
+                var changed = false
+                for (entries in listOf(auth, plans)) {
+                    val owned = entries.keys().asSequence().filter { it.startsWith(prefix) }.toList()
+                    for (key in owned) {
+                        entries.remove(key)
+                        changed = true
+                    }
+                }
+                if (changed) {
+                    root.put("sha256", computeStorePayloadSha256(auth.toString(), plans.toString()))
+                    writeAuthStoreLocked(root)
+                }
             }
             scopedAuthMetadataCache.keys.removeAll { it.startsWith(prefix) }
             confirmedAuthMetadataStore.keys.removeAll { it.startsWith(prefix) }
@@ -669,12 +685,11 @@ object CampusCloudOidcHelper {
         }
     }
 
-    private fun flushPersistedAuthStoreStrict(excludePrefix: String? = null) {
+    private fun flushPersistedAuthStoreStrict() {
         synchronized(persistenceLock) {
             try {
                 val confirmedObj = JSONObject()
                 for ((k, v) in confirmedAuthMetadataStore.entries.sortedBy { it.key }) {
-                    if (excludePrefix != null && k.startsWith(excludePrefix)) continue
                     confirmedObj.put(
                         k,
                         JSONObject()
@@ -686,7 +701,6 @@ object CampusCloudOidcHelper {
                 }
                 val plansObj = JSONObject()
                 for ((k, v) in confirmedPlanProvenanceStore.entries.sortedBy { it.key }) {
-                    if (excludePrefix != null && k.startsWith(excludePrefix)) continue
                     plansObj.put(
                         k,
                         JSONObject()
@@ -702,32 +716,36 @@ object CampusCloudOidcHelper {
                     .put("confirmed_auth", confirmedObj)
                     .put("confirmed_plans", plansObj)
                     .put("sha256", sha256)
-                val targetFile = persistentAuthStoreFile
-                val parentDir = targetFile.parentFile
-                if (parentDir != null && !parentDir.exists() && !parentDir.mkdirs()) {
-                    throw java.io.IOException("无法创建授权确认存储目录: ${parentDir.absolutePath}")
-                }
-                val tmpFile = java.io.File(targetFile.parentFile, "${targetFile.name}.tmp")
-                val bytes = root.toString().toByteArray(StandardCharsets.UTF_8)
-                java.io.FileOutputStream(tmpFile).use { fos ->
-                    fos.write(bytes)
-                    fos.flush()
-                    fos.fd.sync()
-                }
-                try {
-                    java.nio.file.Files.move(
-                        tmpFile.toPath(),
-                        targetFile.toPath(),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE
-                    )
-                } catch (_: Exception) {
-                    if (!tmpFile.renameTo(targetFile)) {
-                        throw java.io.IOException("原子重命名授权确认存储文件失败: ${targetFile.absolutePath}")
-                    }
-                }
+                writeAuthStoreLocked(root)
             } catch (e: Exception) {
                 throw IllegalStateException("授权确认信息持久化落盘失败，已拒绝生效", e)
+            }
+        }
+    }
+
+    private fun writeAuthStoreLocked(root: JSONObject) {
+        val targetFile = persistentAuthStoreFile
+        val parentDir = targetFile.parentFile
+        if (parentDir != null && !parentDir.exists() && !parentDir.mkdirs()) {
+            throw java.io.IOException("无法创建授权确认存储目录: ${parentDir.absolutePath}")
+        }
+        val tmpFile = java.io.File(targetFile.parentFile, "${targetFile.name}.tmp")
+        val bytes = root.toString().toByteArray(StandardCharsets.UTF_8)
+        java.io.FileOutputStream(tmpFile).use { fos ->
+            fos.write(bytes)
+            fos.flush()
+            fos.fd.sync()
+        }
+        try {
+            java.nio.file.Files.move(
+                tmpFile.toPath(),
+                targetFile.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE
+            )
+        } catch (_: Exception) {
+            if (!tmpFile.renameTo(targetFile)) {
+                throw java.io.IOException("原子重命名授权确认存储文件失败: ${targetFile.absolutePath}")
             }
         }
     }

@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicReference
  * 云同步编排仍由兼容外观的 Cloud/Sync 后续批次所有者提供；本批只保留原有异步触发时序。
  */
 internal interface ParcelHubRuntimePort {
+    val wiper: ProfileDataWiper
     fun launchCloudSync()
 }
 
@@ -340,6 +341,8 @@ class ParcelHubRepository internal constructor(
         fetch: (XiaomiAccountCredential) -> List<XiaomiExpressParcelDto> = { XiaomiExpressApi.fetchExpressList(appContext, it) }
     ): Result<XiaomiSyncSummary> = withContext(Dispatchers.IO) {
         runCatching {
+            val wipe = runtimePort.wiper.wipeState.value
+            check(wipe.allowsAccess) { "当前档案清除未完成，已暂停同步" }
             val accounts = xiaomiAccountVault.readAccounts().filter { it.enabled }
             if (accounts.isEmpty()) {
                 throw ParcelSourceUnbound("尚未登录小米账号，请先点击「手机号/扫码登录小米账号」")
@@ -350,6 +353,7 @@ class ParcelHubRepository internal constructor(
             }
             // 先完成全部请求再开事务，第二个账号失败时不会留下半批数据。
             val batches = activeWithPhones.map { account ->
+                check(runtimePort.wiper.wipeState.value == wipe) { "档案已变化，已暂停同步" }
                 checkSession()
                 currentCoroutineContext().ensureActive()
                 account to fetch(account)

@@ -177,6 +177,7 @@ class AutomationRuntime private constructor(
     }
 
     private suspend fun processWakeExclusive(reason: String): AutomationWakeSummary {
+        check(repository.profileDataWiper.wipeState.value.allowsAccess) { "清除未完成，自动化已暂停" }
         val now = clock.instant()
         // wipe/账号异常导致周期任务被取消后，任何后续手动或闹钟唤醒都必须自愈 backstop；
         // UPDATE 是幂等重排，不是保活循环。
@@ -269,7 +270,9 @@ class AutomationRuntime private constructor(
                         AutomationRuntimeCoordinator.cancelForWipe(context.applicationContext, expected)
                     }
                 }
-                AutomationRuntimeCoordinator.schedulePeriodic(context.applicationContext, expected)
+                if (session.repository.profileDataWiper.wipeState.value.allowsAccess) {
+                    AutomationRuntimeCoordinator.schedulePeriodic(context.applicationContext, expected)
+                }
             }
         }
 

@@ -16,6 +16,7 @@ import cn.edu.haut.campus.core.model.json.Digests
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -118,7 +120,11 @@ class ProfileDataWiper internal constructor(
 
     internal suspend fun sanitizePersistedNullLiteralsForFacade(
         sanitizeBookingPlanWriteHookForTest: (suspend (String) -> Unit)? = null
-    ) = sanitizePersistedNullLiterals(sanitizeBookingPlanWriteHookForTest)
+    ) {
+        if (allowsPersistedAccess(preferences.data.first())) {
+            sanitizePersistedNullLiterals(sanitizeBookingPlanWriteHookForTest)
+        }
+    }
 
     private suspend fun sanitizePersistedNullLiterals(sanitizeBookingPlanWriteHookForTest: (suspend (String) -> Unit)? = null) {
         val parcels = cloudAndParcelDao.getParcelItemsSnapshot()
@@ -214,6 +220,22 @@ class ProfileDataWiper internal constructor(
         }
     }
 
+    /** 先恢复屏障，再装配各模块；上次进程中断的 WIPING 不能冒充本进程正在运行的协程。 */
+    internal suspend fun restoreAccessBarrier() = profileDataAccessMutex.withLock {
+        val current = wipeState.value
+        if (current.phase != ProfileDataWipePhase.IDLE) return@withLock
+        val prefs = preferences.data.first()
+        if (!allowsPersistedAccess(prefs)) {
+            val phase = if (prefs[WIPE_PHASE] == ProfileDataWipePhase.CANCELLED.name) {
+                ProfileDataWipePhase.CANCELLED
+            } else ProfileDataWipePhase.FAILED
+            mutableWipeState.value = current.copy(phase = phase)
+        }
+    }
+
+    /** 旧版缓存没有档案维度。只有能确认本档案独占该云账号时，才可删除共享文件中的对应记录。 */
+    internal var ownsAuthCacheExclusively: suspend (String) -> Boolean = { false }
+
     suspend fun wipeAllPersonalData() {
         runWipe(resumeOnly = false)
     }
@@ -221,9 +243,12 @@ class ProfileDataWiper internal constructor(
     /** 会话的清理钩子全部装配后再续清。明确取消的擦除仍须用户主动重试。 */
     suspend fun resumePendingWipe(): Boolean = runWipe(resumeOnly = true)
 
-    private suspend fun runWipe(resumeOnly: Boolean): Boolean {
+    suspend fun retryPendingWipe(generation: Long): Boolean = runWipe(resumeOnly = false, retryGeneration = generation)
+
+    private suspend fun runWipe(resumeOnly: Boolean, retryGeneration: Long? = null): Boolean {
         val wiping = profileDataAccessMutex.withLock {
             val current = wipeState.value
+            if (retryGeneration != null && (current.generation != retryGeneration || current.allowsAccess)) return false
             if (current.phase == ProfileDataWipePhase.WIPING) {
                 if (resumeOnly) return false
                 throw IOException("本身份的数据正在清除")
@@ -263,7 +288,11 @@ class ProfileDataWiper internal constructor(
             mutableWipeState.value = wiping.copy(phase = ProfileDataWipePhase.SUCCEEDED)
             return true
         } catch (failure: Throwable) {
-            val phase = if (failure is CancellationException) ProfileDataWipePhase.CANCELLED else ProfileDataWipePhase.FAILED
+            // 子步骤超时只取消其自身，外层仍活跃时应进入故障续清路径。
+            val timedOut = failure is TimeoutCancellationException && currentCoroutineContext().isActive
+            val phase = if (failure is CancellationException && !timedOut) {
+                ProfileDataWipePhase.CANCELLED
+            } else ProfileDataWipePhase.FAILED
             // 保持 WIPING 到失败结果落盘，防止重试与上一轮写入交错。
             withContext(NonCancellable) {
                 try {
@@ -275,7 +304,7 @@ class ProfileDataWiper internal constructor(
                 }
             }
             // 设置页以 IOException 显示可重试错误；取消和致命错误保留原有语义。
-            if (failure is CancellationException || failure is IOException || failure is Error) throw failure
+            if (phase == ProfileDataWipePhase.CANCELLED || failure is IOException || failure is Error) throw failure
             throw IOException("本机数据清除未完成，请重试", failure)
         }
     }
@@ -309,8 +338,8 @@ class ProfileDataWiper internal constructor(
                 }
                 cloudIdentityMutex.withLock {
                     val binding = cloudAndParcelDao.getCloudIdentityBindingSnapshot()
-                    if (binding != null) {
-                        check(binding.profileId == accountProfileId) { "授权记录归属不一致" }
+                    check(binding == null || binding.profileId == accountProfileId) { "授权记录归属不一致" }
+                    if (binding != null && ownsAuthCacheExclusively(binding.cloudUserId)) {
                         val base = NetworkProxyConfig.normalizeCloudApiBaseUrl(
                             preferences.data.first()[CampusRepositoryPrefKeys.CLOUD_API_BASE_URL]
                         )

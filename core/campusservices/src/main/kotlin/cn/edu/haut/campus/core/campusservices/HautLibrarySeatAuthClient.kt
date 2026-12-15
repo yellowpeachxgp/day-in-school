@@ -540,8 +540,9 @@ class LibrarySeatSessionVault(
         return Base64.getEncoder().encodeToString(iv + cipherBytes)
     }
 
+    /** 显式撤销必须确认密钥及密文均已清空，失败交给调用方重试。 */
     fun clear(): Unit = synchronized(lock) {
-        resetCorruptedStorage()
+        wipeAccountStorage(prefs, keyAlias)
     }
 }
 

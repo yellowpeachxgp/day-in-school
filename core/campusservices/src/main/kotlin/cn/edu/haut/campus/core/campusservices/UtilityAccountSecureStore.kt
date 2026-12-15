@@ -259,9 +259,12 @@ class UtilityAccountSecureStore(
 
 /** 保留密文登记直到对应别名已删除，以便密钥库暂不可用时重试。 */
 internal fun wipeAccountStorage(prefs: SharedPreferences, alias: String) {
-    if (prefs.all.isEmpty()) return
-    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    if (store.containsAlias(alias)) store.deleteEntry(alias)
-    check(!store.containsAlias(alias)) { "账号密钥清除失败" }
-    check(prefs.edit().clear().commit()) { "账号清除失败" }
+    // 新建密钥后、写入密文前也可能中断。即使偏好为空，设备提供密钥库时仍检查孤立别名。
+    if (prefs.all.isNotEmpty() || java.security.Security.getProvider("AndroidKeyStore") != null) {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (store.containsAlias(alias)) store.deleteEntry(alias)
+        check(!store.containsAlias(alias)) { "账号密钥清除失败" }
+    }
+    // commit 失败时内存可能已清空，重试也必须重新核对持久化结果。
+    check(prefs.edit().clear().commit() && prefs.all.isEmpty()) { "账号清除失败" }
 }

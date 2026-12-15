@@ -1,6 +1,9 @@
 package cn.edu.haut.campus.core.database
 
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.webkit.CookieManager
 import androidx.datastore.preferences.core.edit
@@ -63,6 +66,7 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
     companion object {
         /** 内存 JCE 密钥端口：只替换 Robolectric 缺失的 AndroidKeyStore Provider，不冒充硬件隔离。 */
         val keys = mutableMapOf<String, Key>()
+        var retainSeatKey = false
     }
 
     class TestKeyStore : KeyStoreSpi() {
@@ -73,7 +77,10 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
         override fun engineSetKeyEntry(alias: String, key: Key, password: CharArray?, chain: Array<out Certificate>?) { keys[alias] = key }
         override fun engineSetKeyEntry(alias: String, key: ByteArray, chain: Array<out Certificate>?) { error("不支持字节密钥") }
         override fun engineSetCertificateEntry(alias: String, cert: Certificate) { error("不支持证书写入") }
-        override fun engineDeleteEntry(alias: String) { keys.remove(alias) }
+        override fun engineDeleteEntry(alias: String) {
+            if (retainSeatKey && alias.startsWith("cn.edu.haut.campus.library.seat.session.")) return
+            keys.remove(alias)
+        }
         override fun engineAliases(): Enumeration<String> = Collections.enumeration(keys.keys)
         override fun engineContainsAlias(alias: String) = keys.containsKey(alias)
         override fun engineSize() = keys.size
@@ -118,6 +125,7 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
 
     @After
     fun tearDown() {
+        retainSeatKey = false
         newVault().clear()
         fixture.close()
         Security.removeProvider(provider.name)
@@ -185,6 +193,54 @@ class CampusRepositoryW005c3LibrarySeatCharacterizationTest {
 
         repo.librarySeatRepository.clearLibrarySeatSession()
         assertNull(repo.librarySeatRepository.readCachedLibrarySeatSession())
+    }
+
+    @Test
+    fun wipeRejectsSilentLibraryKeyDeletionFailureThenRetries() = runBlocking {
+        val vault = newVault()
+        val saved = sessionSnapshot("synthetic-library-wipe")
+        vault.saveSnapshot(saved)
+        assertEquals(saved, vault.readSnapshot())
+        val wiper = repo.profileDataWiper
+        retainSeatKey = true
+        assertTrue(runCatching { wiper.wipeAllPersonalData() }.exceptionOrNull() is java.io.IOException)
+        assertEquals(ProfileDataWipePhase.FAILED, wiper.wipeState.value.phase)
+        assertEquals(saved, vault.readSnapshot())
+        retainSeatKey = false
+        assertTrue(wiper.resumePendingWipe())
+        assertNull(vault.readSnapshot())
+        assertTrue(keys.keys.none { it.startsWith("cn.edu.haut.campus.library.seat.session.") })
+    }
+
+    @Test
+    fun libraryClearRejectsFailedPreferenceCommitEvenWhenMemoryLooksEmpty() {
+        val app = RuntimeEnvironment.getApplication()
+        val backing = app.getSharedPreferences("library_clear_failure", Context.MODE_PRIVATE)
+        var rejectCommit = true
+        val wrapped = object : SharedPreferences by backing {
+            override fun edit(): SharedPreferences.Editor {
+                val editor = backing.edit()
+                return object : SharedPreferences.Editor by editor {
+                    override fun clear(): SharedPreferences.Editor {
+                        editor.clear()
+                        return this
+                    }
+                    override fun commit(): Boolean = editor.commit() && !rejectCommit
+                }
+            }
+        }
+        val context = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = wrapped
+        }
+        val vault = LibrarySeatSessionVault(context, fixture.profile.id)
+        assertTrue(backing.edit().putString("synthetic", "合成登记").commit())
+        assertTrue(runCatching { vault.clear() }.isFailure)
+        assertTrue(backing.all.isEmpty())
+        assertTrue(runCatching { vault.clear() }.isFailure)
+        rejectCommit = false
+        vault.clear()
+        assertTrue(backing.all.isEmpty())
     }
 
     @Test
