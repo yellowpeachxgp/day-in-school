@@ -47,6 +47,35 @@ class ShiftGatewayTest {
         "before":{},"after":{"mark":"LATE","reason":"不能外传"},"reason":"不能外传"}]}"""
 
     @Test
+    fun 旧规则默认豁免抵扣且组织配置与已发布周快照相互独立() {
+        val board = f.board(f.manager)
+        fun withExempt(input: String, value: String) =
+            input.replace(rules, rules.dropLast(1) + ""","credit_exempt":$value}""")
+        fun parse(input: String) = ShiftCodec.organization(Json.parse(input), f.group, "school", board.roster)
+        val original = overview(f.manager)
+        assertTrue(parse(original).rules.exemptCredit)
+        val org = parse(withExempt(original, "false"))
+        assertFalse(org.rules.exemptCredit)
+        for (invalid in listOf("0", "null", "\"true\"")) {
+            assertTrue(runCatching { parse(withExempt(original, invalid)) }.isFailure)
+        }
+        val draft = ShiftDraft.open(board.copy(org = org), ShiftOption(ShiftAction.CONFIGURE)).copy(reason = "调整规则")
+        assertFalse(draft.creditExempt)
+        for (enabled in listOf(false, true)) {
+            val call = draft.copy(creditExempt = enabled).call(board.copy(org = org), f.before)
+            val fields = checkNotNull(call.command.body.obj("rules")?.asObjOrNull).fields
+            assertEquals(enabled, fields["credit_exempt"]?.boolOrNull())
+            assertEquals(false, fields["credit_absence"]?.boolOrNull())
+            assertEquals(false, fields["credit_leave"]?.boolOrNull())
+            assertEquals(true, fields["credit_substitute"]?.boolOrNull())
+        }
+        val old = week(f.manager)
+        assertTrue(ShiftCodec.week(Json.parse(old), org, f.monday, f.after).rules.exemptCredit)
+        val next = ShiftCodec.week(Json.parse(withExempt(old, "false")), board.org, f.monday, f.after)
+        assertFalse(next.rules.exemptCredit)
+    }
+
+    @Test
     fun 代班人不能看他人考勤和理由且跨日不保留今日名单() {
         val board = f.board(f.partner)
         val parsed = ShiftCodec.week(Json.parse(week(f.partner)), board.org, f.monday, f.after)

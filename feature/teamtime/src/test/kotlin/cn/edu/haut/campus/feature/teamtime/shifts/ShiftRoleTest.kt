@@ -28,6 +28,30 @@ class ShiftRoleTest {
     }
 
     @Test
+    fun 部长空缺或任期无效时暂停报名且交接后先等候补递补() {
+        val base = f.board()
+        val schedule = checkNotNull(base.week)
+        val join = ShiftOption(ShiftAction.JOIN, f.first.id)
+        val opening = f.first.copy(enrolled = 0, today = emptyList())
+        fun shown(slot: Slot) = base.copy(week = schedule.copy(slots = listOf(slot), records = emptyList()))
+        val vacancy = shown(opening.copy(leader = null))
+        assertFalse(join in vacancy.options(f.before))
+        assertTrue(runCatching { ShiftDraft.open(vacancy, join).call(vacancy, f.before) }.isFailure)
+        assertFalse(join in shown(opening.copy(leader = f.id(99))).options(f.before))
+        assertFalse(join in shown(opening.copy(waiting = 1)).options(f.before))
+        assertTrue(join in shown(opening.copy(leader = f.partner)).options(f.before))
+        val admin = f.board(f.manager)
+        val current = admin.org.terms.single { it.member == f.leader }
+        for (invalid in listOf(
+            current.copy(ended = true), current.copy(role = "MEMBER"),
+            current.copy(from = f.monday.plusDays(1)), current.copy(until = f.monday.minusDays(1)),
+        )) {
+            val board = admin.copy(org = admin.org.copy(terms = listOf(invalid) + admin.org.terms.filterNot { it == current }))
+            assertFalse(join in board.options(f.before))
+        }
+    }
+
+    @Test
     fun 未共享本人可候补但超限重叠任期外及满员不可报名() {
         val base = f.board()
         val schedule = checkNotNull(base.week)

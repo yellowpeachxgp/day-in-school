@@ -40,7 +40,7 @@ class GroupShiftCommand(val action: ShiftAction, fields: Map<String, JsonValue>)
         when (action) {
             ShiftAction.CONFIGURE -> data.obj("rules")?.let { raw ->
                 val rules = requireNotNull(raw.asObjOrNull)
-                rules.validate("days start end location capacity waitlist_capacity weekly_limit credit_absence credit_leave credit_substitute")
+                rules.validate("days start end location capacity waitlist_capacity weekly_limit credit_absence credit_leave credit_substitute credit_exempt?")
                 val days = requireNotNull(rules.arr("days")).map { it.integer(1..7) }
                 require(days.size in 1..7 && days.distinct().size == days.size)
             }
