@@ -456,10 +456,10 @@ class TeamTimeViewModel(
     }
 
     private fun confirm(optionId: String) {
-        val pollId = pollDomain?.pollId ?: return
+        val poll = pollDomain ?: return
         runCloudAction {
             val repository = repository()
-            when (val result = repository.confirm(pollId, optionId)) {
+            when (val result = repository.confirm(poll.groupId, poll.pollId, optionId)) {
                 is CommunityResult.Success -> {
                     updatePoll(result.value.poll)
                     val timelineError = result.value.timelineWriteError
@@ -470,7 +470,7 @@ class TeamTimeViewModel(
                         } else {
                             null
                         },
-                        errorMessage = timelineError?.let { "云端已确认，但本机时间流写入失败：" + it },
+                        errorMessage = timelineError,
                     )
                 }
                 else -> applyCloudFailure(result, "确认投票失败")

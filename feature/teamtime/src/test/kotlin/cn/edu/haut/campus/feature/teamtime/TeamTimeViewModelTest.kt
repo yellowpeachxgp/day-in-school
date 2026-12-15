@@ -153,6 +153,7 @@ class TeamTimeViewModelTest {
                 cloudUserIdProvider = { "cloud-a" },
                 timelineService = emptyTimeline,
                 personalEventStore = null,
+                readPersonalEvent = { null },
                 scope = scope,
                 zone = zone,
                 clock = clock,
@@ -376,7 +377,10 @@ class TeamTimeViewModelTest {
         override suspend fun vote(pollId: String, optionId: String): CommunityResult<TeamTimePoll> =
             success(checkNotNull(createdPoll).copy(myVoteOptionId = optionId))
 
-        override suspend fun confirm(pollId: String, optionId: String): CommunityResult<TeamTimeConfirmation> =
+        override suspend fun addToSchedule(poll: TeamTimePoll): TeamTimeScheduleState =
+            error("本测试不应补写")
+
+        override suspend fun confirm(groupId: String, pollId: String, optionId: String): CommunityResult<TeamTimeConfirmation> =
             throw UnsupportedOperationException("本测试不覆盖 confirm")
     }
 

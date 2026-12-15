@@ -171,6 +171,7 @@ class TeamTimeConfirmedConflictTest {
             return CommunityTeamTimeRepository(
                 client, { person.cloudId }, person.timeline, person.events, person.scope, ZoneOffset.UTC, clock,
                 groupMembership = client.groupMembership(identity) { true },
+                readPersonalEvent = { id -> person.events.writes.singleOrNull { it.id == id } },
             )
         }
 

@@ -99,7 +99,7 @@ class CommunityTeamTimeRepositoryTest {
             busyBlocks = emptyList(),
         )
 
-        val result = repository.confirm(POLL_ID, OPTION_ONE_ID)
+        val result = repository.confirm(GROUP_ID, POLL_ID, OPTION_ONE_ID)
 
         assertTrue(result is CommunityResult.Success)
         val success = result as CommunityResult.Success
@@ -119,6 +119,74 @@ class CommunityTeamTimeRepositoryTest {
         assertTrue(request.url.endsWith("/api/v1/polls/" + POLL_ID + "/confirm"))
         val requestBody = Json.parse(requireNotNull(request.body)).asObjOrNull
         assertEquals(OPTION_ONE_ID, requestBody?.str("option_id"))
+    }
+
+    @Test
+    fun failedWriteRebuildsPendingFromConfirmedPollAndNeverReposts() = runTest {
+        val store = RecordingPersonalEventStore().apply { failBeforeCommit = true }
+        val transport = RecordingTransport(CommunityHttpResponse(201, successBody(confirmDataJson())))
+        val result = repository(transport, store, emptyList()).confirm(GROUP_ID, POLL_ID, OPTION_ONE_ID)
+        val confirmed = (result as CommunityResult.Success).value
+        assertNull(confirmed.timelineEventId)
+        assertEquals(TeamTimeScheduleState.PENDING, confirmed.poll.schedule)
+        assertEquals("活动已确认，但还没加到你的日程。", confirmed.timelineWriteError)
+        assertEquals(listOf("POST"), transport.requests.map { it.method })
+
+        val pollJson = Json.canonical(requireNotNull(Json.parse(confirmDataJson()).asObjOrNull?.obj("poll")))
+        val reads = RecordingTransport(
+            CommunityHttpResponse(200, successBody("[$pollJson]")),
+            CommunityHttpResponse(200, successBody(pollJson)),
+            CommunityHttpResponse(200, successBody(pollJson)),
+        )
+        val restarted = repository(reads, store, emptyList())
+        val page = restarted.listPolls(GROUP_ID) as CommunityResult.Success
+        assertEquals(TeamTimeScheduleState.PENDING, page.value.polls.single().schedule)
+        val detail = (restarted.getPoll(GROUP_ID, POLL_ID) as CommunityResult.Success).value
+        assertEquals(TeamTimeScheduleState.PENDING, restarted.addToSchedule(detail))
+        store.failBeforeCommit = false
+        store.failAfterCommit = true
+        repeat(3) { assertEquals(TeamTimeScheduleState.ADDED, restarted.addToSchedule(detail)) }
+        val another = repository(reads, store, emptyList())
+        assertEquals(TeamTimeScheduleState.ADDED, (another.getPoll(GROUP_ID, POLL_ID) as CommunityResult.Success).value.schedule)
+        assertEquals(1, store.upserts.size)
+        assertEquals("personal:group-meeting-" + EVENT_ID, store.upserts.single().first.id?.value)
+        assertEquals(listOf("GET", "GET", "GET"), reads.requests.map { it.method })
+    }
+
+    @Test
+    fun unreadableOrMismatchedPersonalRecordNeverGetsOverwritten() = runTest {
+        val store = RecordingPersonalEventStore()
+        val transport = RecordingTransport()
+        val repository = repository(transport, store, emptyList())
+        val poll = TeamTimeJson.parseConfirmResult(Json.parse(confirmDataJson())).first
+        assertEquals(TeamTimeScheduleState.CONFLICT, repository.addToSchedule(poll.copy(schoolId = "other")))
+        assertEquals(TeamTimeScheduleState.CONFLICT, repository.addToSchedule(poll.copy(status = TeamTimePollStatus.OPEN)))
+        assertEquals(TeamTimeScheduleState.CONFLICT, repository.addToSchedule(poll.copy(confirmedOptionId = "invalid")))
+        store.failRead = true
+        assertEquals(TeamTimeScheduleState.UNKNOWN, repository.addToSchedule(poll))
+        assertTrue(store.upserts.isEmpty())
+        store.failRead = false
+        assertEquals(TeamTimeScheduleState.ADDED, repository.addToSchedule(poll))
+        assertEquals(TeamTimeScheduleState.CONFLICT, repository.addToSchedule(poll.copy(pollId = "other")))
+        assertEquals(TeamTimeScheduleState.CONFLICT, repository.addToSchedule(poll.copy(groupId = "other")))
+        assertEquals(1, store.upserts.size)
+        assertTrue(transport.requests.isEmpty())
+    }
+
+    @Test
+    fun confirmationMustMatchGroupOptionAndTimeBeforeLocalWrite() = runTest {
+        val store = RecordingPersonalEventStore()
+        val response = confirmDataJson()
+        val transport = RecordingTransport(
+            CommunityHttpResponse(201, successBody(response)),
+            CommunityHttpResponse(201, successBody(response)),
+            CommunityHttpResponse(201, successBody(response.replaceFirst("11:00:00Z", "11:30:00Z"))),
+        )
+        val repository = repository(transport, store, emptyList())
+        assertTrue(repository.confirm("other", POLL_ID, OPTION_ONE_ID) is CommunityResult.Failure)
+        assertTrue(repository.confirm(GROUP_ID, POLL_ID, OPTION_TWO_ID) is CommunityResult.Failure)
+        assertTrue(repository.confirm(GROUP_ID, POLL_ID, OPTION_ONE_ID) is CommunityResult.Failure)
+        assertTrue(store.upserts.isEmpty())
     }
 
     @Test
@@ -168,6 +236,7 @@ class CommunityTeamTimeRepositoryTest {
             cloudUserIdProvider = { "cloud-user" },
             timelineService = StaticTimelineService(busyBlocks),
             personalEventStore = personalEventStore,
+            readPersonalEvent = personalEventStore::read,
             scope = scope,
             zone = zone,
             clock = clock,
@@ -204,8 +273,19 @@ class CommunityTeamTimeRepositoryTest {
     private class RecordingPersonalEventStore : PersonalEventStore {
         val upserts = mutableListOf<Pair<PersonalEventDraft, Actor>>()
 
+        var failRead = false
+        var failBeforeCommit = false
+        var failAfterCommit = false
+
+        suspend fun read(id: TimelineEventId): PersonalEventDraft? {
+            check(!failRead) { "读取失败" }
+            return upserts.singleOrNull { it.first.id == id }?.first
+        }
+
         override suspend fun upsert(event: PersonalEventDraft, actor: Actor): TimelineEventId {
+            check(!failBeforeCommit) { "模拟写入失败" }
             upserts += event to actor
+            check(!failAfterCommit) { "模拟回执丢失" }
             return requireNotNull(event.id)
         }
 
