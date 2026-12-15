@@ -67,7 +67,8 @@ class ReminderCoordinator internal constructor(
         }
 
         repository.profileDataWiper.onBeforeWipePersonalDataHook = {
-            cancelAllActiveAlarmsAndNotifications()
+            ReminderReconcileWorker.cancelForWipe(appContext, accountScope)
+            reconcileMutex.withLock { cancelAllActiveAlarmsAndNotifications() }
         }
 
         ReminderReconcileWorker.enqueuePeriodic(appContext, accountScope)

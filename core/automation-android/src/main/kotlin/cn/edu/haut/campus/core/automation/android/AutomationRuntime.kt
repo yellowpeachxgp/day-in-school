@@ -262,10 +262,12 @@ class AutomationRuntime private constructor(
         ): AutomationRuntime = synchronized(this) {
             val expected = AccountBackgroundScope.from(session)
             instance?.takeIf { AccountBackgroundScope.from(it.session) == expected }?.let { return@synchronized it }
-            AutomationRuntime(context.applicationContext, session, homeRefreshPort).also {
-                instance = it
+            AutomationRuntime(context.applicationContext, session, homeRefreshPort).also { runtime ->
+                instance = runtime
                 session.repository.profileDataWiper.registerBeforeWipeHook("automation_runtime_wipe") {
-                    AutomationRuntimeCoordinator.cancelAll(context.applicationContext, expected)
+                    runtime.wakeRunner.call {
+                        AutomationRuntimeCoordinator.cancelForWipe(context.applicationContext, expected)
+                    }
                 }
                 AutomationRuntimeCoordinator.schedulePeriodic(context.applicationContext, expected)
             }

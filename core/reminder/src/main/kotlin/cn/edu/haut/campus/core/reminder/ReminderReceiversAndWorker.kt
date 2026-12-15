@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
@@ -186,6 +187,18 @@ class ReminderSystemReceiver : BroadcastReceiver() {
     }
 }
 
+/** 擦除必须等待持久化取消完成，随后核对指定账号任务均已退出队列。 */
+suspend fun cancelProfileWorkForWipe(context: Context, vararg names: String) =
+    runInterruptible(Dispatchers.IO) {
+        val manager = WorkManager.getInstance(context.applicationContext)
+        for (name in names) {
+            manager.cancelUniqueWork(name).result.get(10, TimeUnit.SECONDS)
+            check(manager.getWorkInfosForUniqueWork(name).get(10, TimeUnit.SECONDS).all { it.state.isFinished }) {
+                "当前档案仍有后台任务未停，请重试清除"
+            }
+        }
+    }
+
 class ReminderReconcileWorker(
     appContext: Context,
     params: WorkerParameters
@@ -227,6 +240,12 @@ class ReminderReconcileWorker(
 
         private fun immediateWorkName(accountScope: AccountBackgroundScope): String =
             "$UNIQUE_IMMEDIATE_WORK_NAME_PREFIX:${accountScope.profileId}:${accountScope.epoch}"
+
+        internal suspend fun cancelForWipe(context: Context, accountScope: AccountBackgroundScope) =
+            cancelProfileWorkForWipe(
+                context, periodicWorkName(accountScope), immediateWorkName(accountScope),
+                LEGACY_PERIODIC_WORK_NAME, LEGACY_IMMEDIATE_WORK_NAME
+            )
 
         suspend fun cancelPeriodicAndImmediate(
             context: Context,
