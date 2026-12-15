@@ -70,7 +70,8 @@ fun SchoolCenterRoute(
 
     val snapshot by InstalledSchoolDirectory.state.collectAsStateWithLifecycle()
     val visible = remember(snapshot, directory) {
-        SchoolDirectory(directory.schools, snapshot.installed.filter { it.enabled }.map { it.current.school })
+        if (snapshot.installed.isEmpty()) directory
+        else SchoolDirectory(directory.schools, snapshot.installed.filter { it.enabled }.map { it.current.school })
     }
     val controls: (@Composable () -> Unit)? = if (sessions != null && activeSession != null) {
         key(activeSession.profileId, activeSession.generation) {
@@ -90,8 +91,11 @@ fun SchoolCenterRoute(
         state = state,
         directory = visible,
         packageControls = controls,
+        installedSchools = snapshot.installed,
         onBack = onBack,
-        onOpenOfflineImporter = onOpenOfflineImporter,
+        onOpenOfflineImporter = onOpenOfflineImporter?.let { open ->
+            { if (sessions == null || (activeSession != null && sessions.currentSnapshot() === activeSession)) open() }
+        },
         onSelectSchool = onSelectSchool,
         activeSession = activeSession,
         onSwitchProfile = onSwitchProfile,

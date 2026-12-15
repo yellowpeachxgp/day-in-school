@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.feature.settings.schoolcenter
 
+import android.content.Context
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +31,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private object LocalSchoolDocument : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>): Intent =
+        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+}
 
 /** 文件选择器与预览属于当前会话，不随目录列表行的滚动销毁。 */
 @Composable
@@ -61,7 +68,7 @@ internal fun rememberSchoolPackageControls(
             }
         }
     }
-    val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val choose = rememberLauncherForActivityResult(LocalSchoolDocument) { uri ->
         val owner = requestedBy
         requestedBy = null
         if (uri != null && owner === active) submit {
