@@ -466,6 +466,164 @@ class ExtensionPackageSecurityTest {
         }
     }
 
+    private val issuer by lazy { KeyPairGenerator.getInstance("Ed25519").generateKeyPair() }
+    private val host by lazy { ExtensionPublisherTrustRoots.officialExamplesRegistry() }
+    private val authorities by lazy {
+        val encoded = Base64.getEncoder().encodeToString(issuer.public.encoded)
+        ExtensionPublisherTrustRoots.decodeIssuers("""{"test-directory":"$encoded"}""")
+    }
+
+    private fun document(
+        version: Int,
+        published: KeyPair = keyPair,
+        signer: KeyPair = issuer,
+        id: String = "test-publisher",
+        status: String = "ACTIVE",
+        school: String = "schoolx"
+    ): ByteArray {
+        val fields = mutableMapOf<String, JsonValue>(
+            "format" to JsonValue.Str("dis-extension-publisher/v1"),
+            "issuer_id" to JsonValue.Str("test-directory"),
+            "publisher_id" to JsonValue.Str(id),
+            "school_id" to JsonValue.Str(school),
+            "version" to JsonValue.Num(version.toString()),
+            "plugin_ids" to JsonValue.Arr(listOf(JsonValue.Str("org.example.signed"))),
+            "public_key_spki_base64" to JsonValue.Str(Base64.getEncoder().encodeToString(published.public.encoded)),
+            "status" to JsonValue.Str(status)
+        )
+        val signature = Signature.getInstance("Ed25519").run {
+            initSign(signer.private)
+            update(("dis-extension-publisher/v1\n" + Json.canonical(JsonValue.Obj(fields))).toByteArray())
+            sign()
+        }
+        fields["signature_base64"] = JsonValue.Str(Base64.getEncoder().encodeToString(signature))
+        return Json.canonical(JsonValue.Obj(fields)).toByteArray()
+    }
+
+    private fun independentZip(
+        version: String = "1.0.0",
+        pair: KeyPair = keyPair,
+        plugin: String = "org.example.signed",
+        publisher: String = "test-publisher",
+        embedded: KeyPair = pair,
+        extraPermission: Boolean = false
+    ): ByteArray {
+        val artifacts = mapOf("dist/data.txt" to "签名资料".toByteArray())
+        val permissions = if (extraPermission) listOf("ui.slot.render", "storage.scoped") else listOf("ui.slot.render")
+        val manifest = signedManifest(plugin, version, permissions, artifacts = artifacts, signingPair = pair, publisher = publisher)
+        return zipOf(artifacts + mapOf(
+            "manifest.json" to manifest.toByteArray(),
+            "plugin-signing-public.key" to Base64.getEncoder().encode(embedded.public.encoded)
+        ))
+    }
+
+    @Test
+    fun 独立发布者经双重审核后可升级撤权回滚并跨重启撤销() {
+        val root = Files.createTempDirectory("publisher-review")
+        val school = "schoolx"
+        val plugin = "org.example.signed"
+        fun open() = ExtensionPluginInstaller(ExtensionPluginFileStore(root), host, directoryIssuers = authorities)
+        try {
+            val installer = open()
+            val original = independentZip()
+            val review = installer.reviewPublisher(school, document(1))
+            assertEquals(Digests.sha256Hex(SyntheticPackages.rawPublic(keyPair)), review.candidate.fingerprint)
+            assertTrue(installer.publishers(school).isEmpty())
+            assertPackageError(PackageError.SIGNATURE_UNTRUSTED_PUBLISHER) { installer.reviewArchive(original, school) }
+            installer.approvePublisher(school, review)
+            assertPackageError(PackageError.SIGNATURE_UNTRUSTED_PUBLISHER) { installer.installArchive(original, school) }
+            val app = installer.reviewArchive(original, school)
+            assertTrue(installer.snapshot().isEmpty())
+            installer.installReviewedArchive(school, app)
+            installer.setEnabled(school, plugin, false)
+            installer.setEnabled(school, plugin, true)
+            val next = installer.reviewArchive(independentZip("1.1.0", extraPermission = true), school)
+            val pending = installer.installReviewedArchive(school, next).installation
+            assertEquals("1.0.0", pending.activeVersion)
+            assertEquals(listOf("storage.scoped"), pending.pendingPermissions)
+            assertPackageError(PackageError.PERMISSION_REAUTHORIZATION_REQUIRED) {
+                installer.confirmPendingPermissions(school, plugin)
+            }
+            installer.confirmPendingPermissions(school, plugin, "1.1.0", next.manifestDigest)
+            installer.revokePermission(school, plugin, "storage.scoped")
+            val rollback = installer.rollback(school, plugin)
+            assertEquals("1.0.0", rollback.activeVersion)
+            assertEquals(listOf("ui.slot.render"), rollback.grantedPermissions)
+            val updated = installer.reviewPublisher(school, document(2))
+            installer.approvePublisher(school, updated)
+            val restarted = open()
+            assertEquals("test-publisher", restarted.verifiedStoredPackage(school, plugin).publisherId)
+            val archive = restarted.reviewArchive(independentZip("1.2.0", extraPermission = true), school)
+            restarted.installReviewedArchive(school, archive)
+            val stale = restarted.reviewArchive(original, school)
+            restarted.revokePublisher(school, restarted.publishers(school).single())
+            assertPackageError(PackageError.PERMISSION_REAUTHORIZATION_REQUIRED) { restarted.installReviewedArchive(school, stale) }
+            val revoked = open()
+            assertTrue(revoked.publishers(school).single().revoked)
+            assertEquals("DISABLED", revoked.snapshot().single().status)
+            assertTrue(revoked.snapshot().single().grantedPermissions.isEmpty())
+            assertPackageError(PackageError.SIGNATURE_UNTRUSTED_PUBLISHER) { revoked.verifiedStoredPackage(school, plugin) }
+            assertPackageError(PackageError.SIGNATURE_UNTRUSTED_PUBLISHER) { revoked.setEnabled(school, plugin, true) }
+            assertPackageError(PackageError.SIGNATURE_UNTRUSTED_PUBLISHER) { revoked.rollback(school, plugin) }
+            assertPackageError(PackageError.SIGNATURE_UNTRUSTED_PUBLISHER) {
+                revoked.confirmPendingPermissions(school, plugin, "1.2.0", archive.manifestDigest)
+            }
+            assertPackageError(PackageError.PACKAGE_ID_MISMATCH) { revoked.reviewPublisher(school, document(2)) }
+            revoked.approvePublisher(school, revoked.reviewPublisher(school, document(3)))
+            assertTrue(revoked.snapshot().single().grantedPermissions.isEmpty())
+            revoked.uninstall(school, plugin)
+            assertTrue(revoked.snapshot().isEmpty())
+            revoked.wipeAll("TEST")
+            assertTrue(open().publishers(school).isEmpty())
+            assertFalse(Files.exists(root.resolve("publishers")))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun 目录不能自签越校替换内置或扩大范围且轮换后旧包失效() {
+        val root = Files.createTempDirectory("publisher-scope")
+        val school = "schoolx"
+        val untrusted = PackageError.SIGNATURE_UNTRUSTED_PUBLISHER
+        try {
+            val store = ExtensionPluginFileStore(root)
+            val installer = ExtensionPluginInstaller(store, host, directoryIssuers = authorities)
+            assertPackageError(untrusted) { ExtensionPluginInstaller(store, host).reviewPublisher(school, document(1)) }
+            assertPackageError(untrusted) { installer.reviewPublisher(school, document(1, signer = keyPair)) }
+            assertPackageError(untrusted) { installer.reviewPublisher(school, document(1, published = issuer)) }
+            assertPackageError(untrusted) {
+                installer.reviewPublisher(school, document(1, id = ExtensionPublisherTrustRoots.OFFICIAL_EXAMPLES_KEY_ID))
+            }
+            val tampered = document(1).decodeToString().replace("schoolx", "schooly")
+            assertPackageError(untrusted) { installer.reviewPublisher("schooly", tampered.toByteArray()) }
+            assertPackageError(PackageError.TARGET_MISMATCH) { installer.reviewPublisher("schooly", document(1)) }
+            assertEquals(0L, installer.revision.value)
+            val first = installer.reviewPublisher(school, document(1))
+            val stale = installer.reviewPublisher(school, document(2))
+            installer.approvePublisher(school, first)
+            assertPackageError(untrusted) { installer.approvePublisher(school, stale) }
+            assertPackageError(untrusted) { installer.reviewArchive(independentZip(), "schooly") }
+            assertPackageError(untrusted) { installer.reviewArchive(independentZip(plugin = "org.example.other"), school) }
+            assertPackageError(PackageError.SIGNATURE_INVALID) { installer.reviewArchive(independentZip(embedded = issuer), school) }
+            val original = installer.reviewArchive(independentZip(), school)
+            installer.installReviewedArchive(school, original)
+            val replacement = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+            installer.approvePublisher(school, installer.reviewPublisher(school, document(2, replacement)))
+            assertPackageError(PackageError.SIGNATURE_INVALID) { installer.reviewArchive(independentZip(), school) }
+            assertTrue(installer.snapshot().single().grantedPermissions.isEmpty())
+            val upgraded = installer.reviewArchive(independentZip("2.0.0", replacement), school)
+            installer.installReviewedArchive(school, upgraded)
+            assertEquals("2.0.0", installer.snapshot().single().activeVersion)
+            val withdrawn = installer.reviewPublisher(school, document(3, replacement, status = "REVOKED"))
+            installer.approvePublisher(school, withdrawn)
+            assertPackageError(untrusted) { installer.reviewArchive(independentZip("2.0.0", replacement), school) }
+            assertTrue(installer.publishers(school).single().revoked)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
     private fun signedManifest(
         pluginId: String = "org.example.signed",
         version: String = "1.0.0",
@@ -474,7 +632,9 @@ class ExtensionPackageSecurityTest {
         artifacts: Map<String, ByteArray>,
         minHostApi: Int = 2,
         maxHostApi: Int = 2,
-        name: String = "Signed Fixture"
+        name: String = "Signed Fixture",
+        signingPair: KeyPair = keyPair,
+        publisher: String = "test-publisher"
     ): String {
         val artifactRows = artifacts.entries.sortedBy { it.key }.map { (path, bytes) ->
             JsonValue.Obj(mapOf(
@@ -504,12 +664,12 @@ class ExtensionPackageSecurityTest {
         )
         val unsignedCanonical = Json.canonical(JsonValue.Obj(fields))
         val signer = Signature.getInstance("Ed25519")
-        signer.initSign(keyPair.private)
+        signer.initSign(signingPair.private)
         signer.update(unsignedCanonical.toByteArray())
         val signature = signer.sign()
         fields["signature"] = JsonValue.Obj(mapOf(
             "algorithm" to JsonValue.Str("Ed25519"),
-            "key_id" to JsonValue.Str("test-publisher"),
+            "key_id" to JsonValue.Str(publisher),
             "value_base64" to JsonValue.Str(java.util.Base64.getEncoder().encodeToString(signature))
         ))
         return Json.canonical(JsonValue.Obj(fields))

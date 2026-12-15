@@ -1,5 +1,6 @@
 package cn.edu.haut.campus.core.packages.v2
 
+import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.core.packages.PackageError
@@ -31,7 +32,8 @@ data class ExtensionInstallation(
     val publisherId: String,
     val installedAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
-    val disabledReason: String? = null
+    val disabledReason: String? = null,
+    val publisherGrantId: String? = null
 )
 
 data class ExtensionCleanupResult(
@@ -66,6 +68,7 @@ class ExtensionPluginFileStore(
     private val installationsDir = this.root.resolve("installations")
     private val storageDir = this.root.resolve("storage")
     private val cacheDir = this.root.resolve("cache")
+    private val publishersDir = this.root.resolve("publishers")
     private val auditPath = this.root.resolve("audit.jsonl")
 
     init {
@@ -76,6 +79,38 @@ class ExtensionPluginFileStore(
         Files.createDirectories(cacheDir)
         deleteRecursively(stagingDir)
         Files.createDirectories(stagingDir)
+    }
+
+    private fun publisherPath(school: String, publisher: String): Path =
+        publishersDir.resolve(encodeKey(school)).resolve(Digests.sha256Hex(publisher.toByteArray()) + ".json")
+
+    private fun readPublisher(path: Path): JsonValue.Obj {
+        val limit = 2 * ExtensionPublisherDirectory.MAX_DOCUMENT_BYTES
+        require(Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && Files.size(path) in 1L..limit.toLong())
+        val text = Files.readAllBytes(path).decodeToString(throwOnInvalidSequence = true)
+        return requireNotNull(Json.parse(text, limit).asObjOrNull)
+    }
+
+    internal fun publisherDocument(school: String, publisher: String): JsonValue.Obj? {
+        val path = publisherPath(school, publisher)
+        return if (Files.notExists(path, LinkOption.NOFOLLOW_LINKS)) null else readPublisher(path)
+    }
+
+    internal fun publisherDocuments(school: String): List<JsonValue.Obj> {
+        val dir = publishersDir.resolve(encodeKey(school))
+        if (Files.notExists(dir)) return emptyList()
+        return Files.newDirectoryStream(dir, "*.json").use { files ->
+            files.map { path ->
+                val record = readPublisher(path)
+                val publisher = requireNotNull(record.obj("document")?.str("publisher_id"))
+                require(publisherPath(school, publisher) == path)
+                record
+            }
+        }
+    }
+
+    internal fun savePublisherDocument(school: String, publisher: String, value: JsonValue.Obj) {
+        writeJsonAtomic(publisherPath(school, publisher), value)
     }
 
     @Synchronized
@@ -208,6 +243,7 @@ class ExtensionPluginFileStore(
         val storageCount = countRegularFiles(storageDir)
         val cacheCount = countRegularFiles(cacheDir)
         val packageVersionCount = countRegularFiles(versionsDir)
+        deleteRecursively(publishersDir)
         deleteRecursively(installationsDir)
         deleteRecursively(storageDir)
         deleteRecursively(cacheDir)
@@ -384,7 +420,8 @@ class ExtensionPluginFileStore(
             publisherId = str("publisher_id"),
             installedAtEpochMillis = long("installed_at_epoch_millis"),
             updatedAtEpochMillis = long("updated_at_epoch_millis"),
-            disabledReason = optionalStr("disabled_reason")
+            disabledReason = optionalStr("disabled_reason"),
+            publisherGrantId = optionalStr("publisher_grant_id")
         )
     }
 
@@ -406,6 +443,7 @@ class ExtensionPluginFileStore(
         )
         installation.previousVersion?.let { fields["previous_version"] = JsonValue.Str(it) }
         installation.pendingVersion?.let { fields["pending_version"] = JsonValue.Str(it) }
+        installation.publisherGrantId?.let { fields["publisher_grant_id"] = JsonValue.Str(it) }
         installation.disabledReason?.let { fields["disabled_reason"] = JsonValue.Str(it) }
         return JsonValue.Obj(fields)
     }
