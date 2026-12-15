@@ -1,5 +1,21 @@
 # 阶段 S 签收与阶段 N 任务板（TASKBOARD）
 
+
+## 2026-12-16 单次交付 v2
+
+已收到继续全量执行指示。第一阶段候选 Android #290（3e3efcd1）与 Cloud #61（1f2eb8d）待审阅、托管检查及顺序合入。双仓现场门禁均通过，Android 3562 项通过，另 1 项在同一对提交的 C19 联调实跑通过。Cloud 484 项与契约 10 项通过。生产未变更。
+
+| 槽 | 当前范围 | 下一步 |
+|---|---|---|
+| 1–4 | 两仓第一阶段交叉审阅 | 消除阻断，继续个人数据、教务、插件及后台 |
+| 5 | J20、J25 地图与回放 | 跨校、路线与楼层回归 |
+| 6 | J22 组队日程 | 多人确认与本机补写 |
+| 7 | J19 办事和机会 | 来源精度、申请及待办 |
+| 8 | J16 收件箱 | 扫描原件、重试与可选 AI |
+| 9 | J28 受控发行流程 | 发布前验证签名候选，主线程协调集成 |
+| 10 | 独立质量复核 | 旅程与门禁缺口 |
+
+未签收事项包括后台扩展及账号支持真实入口、设备证据、全量愿望、两轮回归和最终独立验收。新增 #289 学习通需求已登记，仅核对个人可见事项和提醒，不自动完成课程。下文为历史轮次记录。
 > 本文件是阶段 S（已签收归档）与阶段 N（neon 接续执行）进度的唯一来源。每次派发、交回、阻塞、PR 创建、合并都必须立即更新，并经 PR 合入。
 >
 > 2026-12-05（Asia/Shanghai）**`v0.21.0` 发版后收尾治理、双仓 `secret-scan` 强化与工单执行进展（`USER-2026-12-05-POST-V0210`、`AUTO-054`）**：按用户对发版后 3 项收尾建议的确认指示「全部继续推进呗」推进完成阶段性收口：① 已清理两仓 5 条已合并临时远端分支及失效跟踪引用 `origin/pr-280`；完成 PR `#280` 历史提交 `8380c3fc` 暴露评估（确认仅含生产机备份/部署物理目录路径，零密码/Token/私钥/IP/账号，主线工作树已由 `519e54ff` 全脱敏），按 `AUTO-054` 严守 D8/D12 不改写 `main` 历史、不删改已发布 `v0.21.0` 标签；② 双仓 `tools/secret-scan` 路径门禁强化 PR 已全部合入并清理合并分支：新增 `server-physical-path` 规则封堵 `/var/backups`、`/root`、`/srv`、`/opt`（排除经 `path.posix.normalize` 规范化后的本机 Homebrew 路径及严格 RFC 3986 非 `file://` URL authority）并完成 ReDoS 线性裁剪修复（`trimTrailingDotsAndSlashes`，100 KB 耗时降至毫秒级），Android `history.mjs` 显式区分新旧规则版本以维持 R2 冻结快照 `cc2b0ffb` 等可复跑；Android [#286](https://github.com/yellowpeachxgp/day-in-school/pull/286)（最终 Head `c11e8423` → D8 Merge SHA `e9b9ad38ef1aa542262edd364cb0ae26e9babaf4`）通过 `<devbox>` `secrets`/自测/`history-selftest`（`cases=18`）/旧快照 `cc2b0ffb` 复跑/`8380c3fc` 6/6 拦截、托管 CI 4/4 与 D9 独立双审 `APPROVE` 合入，[Cloud #60](https://github.com/yellowpeachxgp/cloud-in-school/pull/60)（最终 Head `0bf9fbb8` → D8 Merge SHA `e3f411b9874b8e2350a8c67083f5e0b2b84cf84c`）通过 `<devbox>` `secrets`/自测/`cloud`（449/449 + PG 0004–0011 + `contract:check` 10/10）、托管 CI 2/2 与 D9 独立双审 `APPROVE` 合入，两仓 `main` 的 `tools/secret-scan/scan.mjs` 逐字节一致（blob SHA `dd4cad72c0175a5757fa1685e3a661135658a13f`，28,882 B）；③ 按 `USER-2026-12-05-POST-V0210` 与 `issue-replies.md` 已审草稿完成前 36 条历史 issue 的 GitHub 执行（新建 12 个自定义标签、完成 36 条公开回复与打标、按保守边界关闭 `#14`/`#17`/`#189` `completed` 与 `#20`/`#46` `not planned` 共 5 项、保留 31 项开启，完整审计摘要与评论链接见 `issue-replies.md` §6.1）；④ 对 `v0.21.0` 发布后新增的 4 条 issue（`#282`–`#285`）完成源码调研与 D13 回复草稿落盘（`issue-replies.md` §8，严守 D13 未执行任何 GitHub 公开写操作），随纯文档 PR [#287](https://github.com/yellowpeachxgp/day-in-school/pull/287)（`docs/cis-post-v0210-governance-and-triage`）同步归档至 `DECISIONS.md`、`issue-replies.md` 与 `TASKBOARD.md`。
