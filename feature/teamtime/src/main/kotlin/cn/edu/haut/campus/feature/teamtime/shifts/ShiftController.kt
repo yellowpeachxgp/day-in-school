@@ -43,6 +43,27 @@ internal class ShiftController(
         run(monday) { api -> read(api, monday) }
     }
 
+    /** 前台定期核对领导任期和成员关系。相同快照保留未提交编辑，失权立即收起。 */
+    fun recheck() {
+        val shown = state.value.board ?: return
+        if (mutable.value.working || job?.isActive == true) return
+        val epoch = ++sequence
+        job = scope.launch {
+            try {
+                val live = source().read(shown.monday)
+                if (epoch != sequence) return@launch
+                require(live.me == shown.me && live.org.group == shown.org.group)
+                if (live != shown) mutable.value = state.value.copy(board = live, message = "排班已更新，请核对最新记录。")
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (epoch != sequence) return@launch
+                val problem = (error as? ShiftException)?.failure ?: ShiftFailure.RETRY
+                if (problem == ShiftFailure.LOGIN || problem == ShiftFailure.DENIED) pending = null
+                mutable.value = ShiftState(shown.monday, failure = problem, unresolved = pending != null)
+            }
+        }
+    }
+
     fun submit(draft: ShiftDraft, shown: ShiftBoard) {
         if (pending != null || shown != state.value.board) return
         val call = runCatching { draft.call(shown, clock.instant()) }.getOrNull() ?: return
@@ -119,6 +140,7 @@ internal class ShiftController(
     private fun run(monday: LocalDate, block: suspend (ShiftGateway) -> Unit) {
         if (mutable.value.working) return
         val epoch = ++sequence
+        job?.cancel()
         mutable.value = ShiftState(monday, working = true, unresolved = pending != null)
         job = scope.launch {
             try {
