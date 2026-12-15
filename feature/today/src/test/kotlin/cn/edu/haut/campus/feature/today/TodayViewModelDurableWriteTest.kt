@@ -194,7 +194,7 @@ class TodayViewModelDurableWriteTest {
                 preferredAreaName = "合成阅览室", preferredSeatLabel = "模拟座位", allowAlternativeSeat = false,
                 cloudJobId = null, externalBookingId = null, evidenceSha256 = null, priceMicropeach = 0,
                 paymentState = "NOT_REQUIRED", status = "ARMED", stateVersion = 1, generation = 1,
-                lastDiagnosticMessage = null, createdAtEpochMillis = 1, updatedAtEpochMillis = 1
+                lastDiagnosticMessage = "", createdAtEpochMillis = 1, updatedAtEpochMillis = 1
             )
             dao.upsertLibraryBookingPlan(plan)
             val executor = TodayWriteExecutor(writeScope, object : TodaySessionWriteRunner {
