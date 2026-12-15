@@ -4,12 +4,15 @@ import androidx.room.Room
 import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.guide.EligibilityState
 import cn.edu.haut.campus.core.guide.FlowRunner
+import cn.edu.haut.campus.core.guide.GuidePersistenceException
+import cn.edu.haut.campus.core.guide.GuidePersonalRecordCodec
 import cn.edu.haut.campus.core.guide.GuideProgressCodec
 import cn.edu.haut.campus.core.guide.GuideRestoreResult
 import cn.edu.haut.campus.core.guide.MaterialRevision
 import cn.edu.haut.campus.core.guide.OpportunityApplicationStatus
 import cn.edu.haut.campus.core.guide.OpportunityArchive
 import cn.edu.haut.campus.core.guide.OpportunityProgressTracker
+import cn.edu.haut.campus.core.guide.OpportunityTask
 import cn.edu.haut.campus.core.guide.ProcedureRunSnapshot
 import cn.edu.haut.campus.core.guide.RequirementFactSource
 import cn.edu.haut.campus.core.guide.RequirementSatisfaction
@@ -22,6 +25,7 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
 import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.model.json.JsonValue
+import cn.edu.haut.campus.core.vault.BackupConflictResolution
 import cn.edu.haut.campus.core.vault.BackupIdentityMismatchException
 import cn.edu.haut.campus.core.vault.BackupSelection
 import cn.edu.haut.campus.core.vault.BackupService
@@ -185,6 +189,119 @@ class VaultProcedureBackupCompatibilityTest {
     }
 
     @Test
+    fun timedCompletionStaysOutOfLegacyReaderAndSurvivesFullRestore() = runBlocking {
+        verifyTimedMaterial(earlyCandidate = false)
+    }
+
+    @Test
+    fun untouchedEarlyTimedCompletionIsSeparatedOnlyInFrozenBackup() = runBlocking {
+        verifyTimedMaterial(earlyCandidate = true)
+    }
+
+    private suspend fun verifyTimedMaterial(earlyCandidate: Boolean) {
+        withProcedureTestDatabase { source ->
+            withProcedureTestDatabase { destination ->
+                val pack = EmbeddedHautOpportunityPack.load(RuntimeEnvironment.getApplication(), LocalDate.of(2026, 12, 16))
+                val id = "undergrad-national-scholarship"
+                assertNull(requireNotNull(pack.opportunityOrNull(id)).materials[0].validDays)
+                val store = VaultGuideProgressStore.forDatabase(source)
+                val tracker = OpportunityProgressTracker(store, Clock.fixed(now, ZoneOffset.UTC))
+                val expiry = now.plusSeconds(3600)
+                tracker.track(scope, pack, id)
+                tracker.confirmMaterial(scope, pack, id, 0, MaterialRevision("限时证明", expiry))
+                val expected = tracker.setMaterialCompleted(scope, pack, id, 1, true).snapshot
+                val owner = EntityRef(EntityType.OPPORTUNITY, VaultGuideProgressStore.ownerId("opportunity", scope, pack.packId, id), scope)
+                if (earlyCandidate) {
+                    // 复原返修前的两条 v1 记录，直接导出，不能依赖新版先执行一次保存。
+                    store.deleteOpportunityProgress(scope, pack.packId, id)
+                    val blobs = VaultBlobStore(source)
+                    val base = blobs.put(GuideProgressCodec.encodeOpportunityProgress(expected).toByteArray(),
+                        LEGACY_PROGRESS_MIME, scope, owner)
+                    val extra = GuidePersonalRecordCodec.encode(requireNotNull(expected.personal), base.sha256)
+                    blobs.put(extra.toByteArray(), GuidePersonalRecordCodec.MIME_TYPE, scope, owner)
+                }
+                assertEquals(expected, store.loadOpportunityProgress(scope, pack.packId, id))
+                val before = source.vaultDao().getBlobsSnapshot()
+                val original = before.single { it.mimeType == LEGACY_PROGRESS_MIME }
+                val originalBase = GuideProgressCodec.decodeOpportunityProgress(original.content.toString(Charsets.UTF_8))
+                assertEquals(earlyCandidate, 0 in originalBase.completedMaterials)
+                val backup = export(source, expectedBlobRows = 2)
+                assertEquals(before.map { it.blobId }, source.vaultDao().getBlobsSnapshot().map { it.blobId })
+                restore(destination, backup)
+                if (earlyCandidate) {
+                    restore(source, backup, RestoreMode.MERGE)
+                    assertEquals(expected, store.loadOpportunityProgress(scope, pack.packId, id))
+                }
+
+                val restored = VaultGuideProgressStore.forDatabase(destination)
+                val atExpiry = OpportunityProgressTracker(restored, Clock.fixed(expiry, ZoneOffset.UTC))
+                val current = requireNotNull(atExpiry.load(scope, pack, id))
+                assertEquals(expected, current.snapshot)
+                assertEquals(now, current.materials[0].completedAt)
+                assertEquals(expiry, current.materials[0].expiresAt)
+                assertTrue(current.materials[0].expired && !current.materials[0].effectivelyCompleted)
+                assertTrue(current.materials[1].effectivelyCompleted)
+
+                // 旧端按原 owner 和 MIME 只读取基础记录，续写申请状态时也不会复活限时勾选。
+                val base = destination.vaultDao().getBlobMetadataForOwner(
+                    scope.schoolId.value, scope.accountId.value, scope.profileId.value,
+                    EntityType.OPPORTUNITY.name, owner.id, LEGACY_PROGRESS_MIME
+                ).single()
+                val blobs = VaultBlobStore(destination)
+                val legacy = GuideProgressCodec.decodeOpportunityProgress(
+                    requireNotNull(blobs.get(base.blobId, scope)).content().toString(Charsets.UTF_8)
+                )
+                assertEquals(mapOf(1 to now), legacy.completedMaterials)
+                val edited = legacy.copy(revision = legacy.revision + 1, applicationStatus = OpportunityApplicationStatus.SUBMITTED)
+                blobs.put(GuideProgressCodec.encodeOpportunityProgress(edited).toByteArray(), LEGACY_PROGRESS_MIME, scope, owner)
+                blobs.delete(base.blobId, scope)
+                assertEquals(edited, restored.loadOpportunityProgress(scope, pack.packId, id))
+            }
+        }
+    }
+
+    @Test
+    fun mergeKeepsBothPlansWhenEqualRevisionsHaveDifferentBases() = runBlocking {
+        verifyPlanConflict(sharedBase = false)
+    }
+
+    @Test
+    fun mergeKeepsBothPlansWhenDifferentStepsShareOneBase() = runBlocking {
+        verifyPlanConflict(sharedBase = true)
+    }
+
+    private suspend fun verifyPlanConflict(sharedBase: Boolean) {
+        withProcedureTestDatabase { source ->
+            withProcedureTestDatabase { destination ->
+                val pack = EmbeddedHautOpportunityPack.load(RuntimeEnvironment.getApplication(), LocalDate.of(2026, 12, 16))
+                val id = "physics-cupt-school-selection"
+                val from = VaultGuideProgressStore.forDatabase(source)
+                val to = VaultGuideProgressStore.forDatabase(destination)
+                val left = OpportunityProgressTracker(from, Clock.fixed(now, ZoneOffset.UTC))
+                val right = OpportunityProgressTracker(to, Clock.fixed(if (sharedBase) now else now.plusSeconds(1), ZoneOffset.UTC))
+                left.track(scope, pack, id)
+                restore(destination, export(source, expectedBlobRows = 2))
+                left.replaceTasks(scope, pack, id, emptyList(), listOf(OpportunityTask("left", "核对材料", now, "")))
+                right.replaceTasks(scope, pack, id, emptyList(), listOf(OpportunityTask("right", "确认答辩", now, "")))
+                val local = requireNotNull(to.loadOpportunityProgress(scope, pack.packId, id))
+                val incoming = source.vaultDao().getBlobsSnapshot()
+                val expectedIds = (incoming + destination.vaultDao().getBlobsSnapshot()).map { it.blobId }.toSet()
+                assertEquals(if (sharedBase) 3 else 4, expectedIds.size)
+                val shared = incoming.single { it.mimeType == LEGACY_PROGRESS_MIME }.blobId.takeIf { sharedBase }
+                restore(destination, export(source, expectedBlobRows = 2), RestoreMode.MERGE, shared)
+
+                assertTrue(runCatching { to.loadOpportunityProgress(scope, pack.packId, id) }.exceptionOrNull() is GuidePersistenceException)
+                val rejected = runCatching { to.saveOpportunityProgress(local.copy(revision = local.revision + 1)) }
+                assertTrue(rejected.exceptionOrNull() is GuidePersistenceException)
+                assertEquals(expectedIds, destination.vaultDao().getBlobsSnapshot().map { it.blobId }.toSet())
+                val other = right.track(scope, pack, "undergrad-national-scholarship").snapshot
+                assertEquals(listOf(other), to.observeOpportunityProgress(scope).first())
+                export(destination, expectedBlobRows = expectedIds.size + 2)
+            }
+        }
+    }
+
+    @Test
     fun legacyGuideRowsRestoreIntoNewStoreAndRejectOtherProfile() = runBlocking {
         withProcedureTestDatabase { source ->
             withProcedureTestDatabase { destination ->
@@ -320,7 +437,12 @@ class VaultProcedureBackupCompatibilityTest {
             }
         }
 
-    private suspend fun restore(database: HautDatabase, archive: ByteArray, mode: RestoreMode = RestoreMode.REPLACE) {
+    private suspend fun restore(
+        database: HautDatabase,
+        archive: ByteArray,
+        mode: RestoreMode = RestoreMode.REPLACE,
+        sharedBaseId: String? = null
+    ) {
         // 经正式恢复入口导入后，再以旧版 Guide v1 读法复核语义。冻结 v14 输入另由 Vault 测试覆盖。
         withBackupService(database) { service ->
             val phrase = testPhrase()
@@ -331,7 +453,14 @@ class VaultProcedureBackupCompatibilityTest {
             }
             try {
                 assertEquals(database.openHelper.readableDatabase.version, preview.manifest.schemaVersion)
-                assertTrue(service.restore(preview, mode, emptyMap()).insertedRows > 0)
+                // 同字节的基础行可能只有入库时间不同。个人步骤的 blobId 不同，不会进入逐行冲突表。
+                val resolutions = preview.conflicts.associate { conflict ->
+                    assertEquals(RestoreMode.MERGE, mode)
+                    assertEquals("blob_store", conflict.key.table)
+                    assertTrue(conflict.key.primaryKey.endsWith(requireNotNull(sharedBaseId)))
+                    conflict.key to BackupConflictResolution.KEEP_EXISTING
+                }
+                assertTrue(service.restore(preview, mode, resolutions).insertedRows > 0)
             } finally {
                 preview.discardSensitiveMaterial()
             }

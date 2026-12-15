@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.core.guide
 
+import cn.edu.haut.campus.core.model.SchoolAccountScope
+import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.core.model.json.JsonValue.Arr
@@ -11,6 +13,54 @@ import java.time.Instant
 /** 独立记录保留旧版严格进度格式。用基础记录摘要同时绑定账号、条目、版本和修订。 */
 object GuidePersonalRecordCodec {
     const val MIME_TYPE = "application/dis-guide-personal+json"
+    private const val TIMED_SCHEMA = "dis-guide-personal/v2"
+
+    fun opportunityOwnerId(scope: SchoolAccountScope, packId: String, itemId: String): String =
+        "guide-progress/opportunity/" + Digests.sha256Hex(
+            "opportunity", scope.schoolId.value, scope.accountId.value, scope.profileId.value,
+            scope.campusId?.value.orEmpty(), packId, itemId
+        ).take(48)
+
+    // 旧版只会按目录 validDays 判断有效期。需要额外期限的勾选必须和期限一起恢复。
+    fun encodeOpportunityBase(snapshot: OpportunityProgressSnapshot): String =
+        GuideProgressCodec.encodeOpportunityProgress(snapshot.copy(
+            completedMaterials = snapshot.completedMaterials.filterKeys { snapshot.personal?.versions?.get(it)?.validUntil == null }
+        ))
+
+    fun encodeOpportunityPersonal(snapshot: OpportunityProgressSnapshot, baseSha256: String): String? {
+        val record = snapshot.personal ?: return null
+        val personal = encode(record, baseSha256)
+        val timed = snapshot.completedMaterials.filterKeys { record.versions[it]?.validUntil != null }
+        if (timed.isEmpty()) return personal
+        return Json.canonical(Obj(mapOf(
+            "schema" to Str(TIMED_SCHEMA),
+            "personal" to Json.parse(personal),
+            "timedCompletions" to Obj(timed.mapKeys { it.key.toString() }.mapValues { time(it.value) })
+        )))
+    }
+
+    fun attachOpportunityPersonal(
+        base: OpportunityProgressSnapshot,
+        baseSha256: String,
+        text: String
+    ): OpportunityProgressSnapshot? {
+        return try {
+            val root = Json.parse(text)
+            val fields = requireNotNull(root.asObjOrNull).fields
+            if (fields["schema"] != Str(TIMED_SCHEMA)) {
+                return read(text, baseSha256)?.let { base.copy(personal = it) }
+            }
+            val personal = read(Json.canonical(requireNotNull(fields["personal"])), baseSha256) ?: return null
+            val timed = fields["timedCompletions"].strings().mapKeys { it.key.toInt() }.mapValues { Instant.parse(it.value) }
+            if (timed.keys.any { it in base.completedMaterials || personal.versions[it]?.validUntil == null }) return null
+            val restored = base.copy(personal = personal, completedMaterials = base.completedMaterials + timed)
+            restored.takeIf { encodeOpportunityPersonal(it, baseSha256) == Json.canonical(root) }
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: DateTimeException) {
+            null
+        }
+    }
 
     private fun time(at: Instant?): JsonValue = at?.let { Str(it.toString()) } ?: JsonValue.Null
     private fun JsonValue?.instant() = if (this == JsonValue.Null) null else Instant.parse(requireNotNull(this?.stringOrNull()))

@@ -15,23 +15,27 @@ import androidx.work.WorkManager
 import cn.edu.haut.campus.core.automation.ActionSpec
 import cn.edu.haut.campus.core.automation.AutomationRule
 import cn.edu.haut.campus.core.automation.BuiltinAutomationTypes
-import cn.edu.haut.campus.core.automation.TriggerInstance
+import cn.edu.haut.campus.core.automation.DomainEventTriggerSupport
+import cn.edu.haut.campus.core.automation.RunStatus
 import cn.edu.haut.campus.core.automation.TriggerSpec
 import cn.edu.haut.campus.core.automation.android.AutomationRuntime
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.events.DomainEvent
+import cn.edu.haut.campus.core.model.EntityRef
+import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import cn.edu.haut.campus.core.reminder.ReminderCoordinator
 import cn.edu.haut.campus.core.reminder.focus.FocusCoordinator
-import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
-import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,7 +68,7 @@ class AutomationReminderEntryTest {
             fun post(id: String): Pair<Intent, String> = background {
                 val rule = AutomationRule(
                     id = id, scope = runtime.scope, name = "本地通知回归", enabled = true,
-                    trigger = TriggerSpec.AtTime(LocalTime.NOON, DayOfWeek.entries.toSet()),
+                    trigger = TriggerSpec.OnEvent("exam.published"),
                     conditions = emptyList(),
                     actions = listOf(ActionSpec(
                         BuiltinAutomationTypes.ACTION_LOCAL_NOTIFICATION,
@@ -72,8 +76,19 @@ class AutomationReminderEntryTest {
                     ))
                 )
                 runtime.upsertRule(rule)
-                runtime.engine.executeTrigger(TriggerInstance(id, "local-$id", Instant.now()))
+                // 规则生效后再产生同档案的考试发布事件，按正式事件键触发并核对落库记录。
+                val event = DomainEvent.ExamPublished(
+                    eventId = "exam-published-$id",
+                    scope = runtime.scope,
+                    occurredAt = Instant.now().truncatedTo(ChronoUnit.MILLIS),
+                    examRef = EntityRef(EntityType.EXAM, "exam-$id", runtime.scope)
+                )
+                val trigger = DomainEventTriggerSupport.triggerInstance(rule.id, event)
+                runtime.engine.executeTrigger(trigger)
                 val run = runtime.engine.runs(id).first().single()
+                assertEquals(RunStatus.EXECUTED, run.status)
+                assertEquals(trigger.triggerInstanceKey, run.triggerInstanceKey)
+                assertEquals(event.occurredAt, run.firedAt)
                 val manager = checkNotNull(app.getSystemService(NotificationManager::class.java))
                 val notice = manager.activeNotifications.single { it.notification.extras.getString("android.title") == id }
                 Intent(shadowOf(checkNotNull(notice.notification.contentIntent)).savedIntent) to run.runId

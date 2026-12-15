@@ -149,7 +149,7 @@ class AutomationRuntime internal constructor(
         ).all().forEach(registry::registerActionExecutor)
     }
 
-    val engine: AutomationEngine = DefaultAutomationEngine(
+    private val executionEngine = DefaultAutomationEngine(
         ruleStore = ruleStore,
         runStore = runStore,
         dedupeStore = dedupeStore,
@@ -158,6 +158,51 @@ class AutomationRuntime internal constructor(
         timelineService = timelineService,
         checkpointStore = checkpointStore
     )
+
+    // 直接唤醒也与保存、暂停串行。批量唤醒和事件消费已持有同一把锁，不能再次进入。
+    val engine: AutomationEngine = object : AutomationEngine by executionEngine {
+        override suspend fun onTrigger(ruleId: String, triggerInstanceKey: String) {
+            executeDirect(ruleId, triggerInstanceKey, null)
+        }
+
+        override suspend fun executeTrigger(instance: TriggerInstance): TriggerExecutionResult =
+            executeDirect(instance.ruleId, instance.triggerInstanceKey, instance)
+    }
+
+    private suspend fun executeDirect(
+        ruleId: String,
+        key: String,
+        supplied: TriggerInstance?
+    ): TriggerExecutionResult = wakeRunner.call {
+        requireCurrent()
+        val rule = requireNotNull(ruleStore.get(ruleId)) { "规则不存在，请刷新列表" }
+        val cutoff = requireNotNull(activationCutoff(ruleId)) { "规则尚未激活" }
+        val now = clock.instant()
+        require(rule.enabled && supplied?.firedAt?.isBefore(cutoff) != true &&
+            supplied?.event?.occurredAt?.isBefore(cutoff) != true) { "规则已暂停或触发早于本次授权" }
+        val instance = when (rule.trigger) {
+            is TriggerSpec.AtTime, is TriggerSpec.BeforeEvent -> {
+                // 只有实例键的回调也必须还原原定时间，不能拿收到回调的时间补作授权。
+                val plan = requireNotNull(planRule(rule, now).singleOrNull { it.triggerInstanceKey == key }) {
+                    "当前规则没有对应的定时触发"
+                }
+                require(supplied == null || (supplied.event == null && supplied.firedAt == plan.fireAt)) {
+                    "触发时间与当前计划不符"
+                }
+                TriggerInstance(ruleId, key, plan.fireAt, source = plan.source)
+            }
+            is TriggerSpec.Plugin -> supplied ?: TriggerInstance(ruleId, key, now)
+            else -> {
+                val event = requireNotNull(supplied?.event) { "该触发必须携带原始事件" }
+                requireNotNull(outboxProcessor().resolveTrigger(rule, event)) { "事件与当前规则或授权时间不符" }
+            }
+        }
+        require(!instance.firedAt.isBefore(cutoff) && !instance.firedAt.isAfter(now)) { "触发不在有效授权时间内" }
+        executionEngine.executeTrigger(instance)
+    }
+
+    private suspend fun activationCutoff(ruleId: String): Instant? =
+        database.automationDao().getRule(ruleId)?.activatedAtEpochMs?.let(Instant::ofEpochMilli)
 
     fun observeRules(): Flow<List<AutomationRule>> = ruleStore.observeRules()
 
@@ -266,11 +311,11 @@ class AutomationRuntime internal constructor(
         }
         val due = planned.filter { (rule, trigger) ->
             val cutoff = activationCutoffs[rule.id]
-            !trigger.fireAt.isAfter(now) && (cutoff == null || !trigger.fireAt.isBefore(cutoff))
+            cutoff != null && !trigger.fireAt.isAfter(now) && !trigger.fireAt.isBefore(cutoff)
         }
         var fired = 0
         for ((rule, trigger) in due) {
-            val result = engine.executeTrigger(
+            val result = executionEngine.executeTrigger(
                 TriggerInstance(
                     ruleId = rule.id,
                     triggerInstanceKey = trigger.triggerInstanceKey,
@@ -300,34 +345,32 @@ class AutomationRuntime internal constructor(
         consumeOutboxExclusive()
     }
 
-    private suspend fun consumeOutboxExclusive(): Int = AutomationOutboxProcessor(
+    private suspend fun consumeOutboxExclusive(): Int = outboxProcessor().consumeOnce()
+
+    private fun outboxProcessor() = AutomationOutboxProcessor(
         outbox = outbox,
         ruleStore = ruleStore,
-        engine = engine,
+        engine = executionEngine,
         consumerGroup = CONSUMER_GROUP,
         clock = clock::instant,
         utilitySamplesProvider = { utilityBalanceHistoryProvider.samples() },
-        activationCutoffProvider = { ruleId ->
-            database.automationDao().getRule(ruleId)?.activatedAtEpochMs?.let(Instant::ofEpochMilli)
-        }
-    ).consumeOnce()
+        activationCutoffProvider = { ruleId -> activationCutoff(ruleId) ?: Instant.MAX }
+    )
 
-    private suspend fun planEnabledRules(now: Instant): List<Pair<AutomationRule, PlannedTriggerInstance>> {
+    private suspend fun planRule(rule: AutomationRule, now: Instant): List<PlannedTriggerInstance> {
         val horizon = Duration.ofHours(36)
         val lookbehind = Duration.ofHours(2)
-        return ruleStore.list()
-            .filter { it.enabled }
-            .flatMap { rule ->
-                when (rule.trigger) {
-                    is TriggerSpec.AtTime -> BuiltinTriggerPlanner.planAtTime(rule, now, repository.timeZone, horizon, lookbehind)
-                        .map { rule to it }
-                    is TriggerSpec.BeforeEvent -> BuiltinTriggerPlanner.planBeforeEvent(rule, timelineService, now, horizon, lookbehind)
-                        .map { rule to it }
-                    else -> emptyList()
-                }
-            }
-            .sortedBy { it.second.fireAt }
+        return when (rule.trigger) {
+            is TriggerSpec.AtTime -> BuiltinTriggerPlanner.planAtTime(rule, now, repository.timeZone, horizon, lookbehind)
+            is TriggerSpec.BeforeEvent -> BuiltinTriggerPlanner.planBeforeEvent(rule, timelineService, now, horizon, lookbehind)
+            else -> emptyList()
+        }
     }
+
+    private suspend fun planEnabledRules(now: Instant): List<Pair<AutomationRule, PlannedTriggerInstance>> =
+        ruleStore.list().filter { it.enabled }
+            .flatMap { rule -> planRule(rule, now).map { rule to it } }
+            .sortedBy { it.second.fireAt }
 
     internal fun close() = outbox.close()
 

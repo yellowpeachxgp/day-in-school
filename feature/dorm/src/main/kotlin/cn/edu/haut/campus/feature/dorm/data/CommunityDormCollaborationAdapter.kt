@@ -39,6 +39,8 @@ import cn.edu.haut.campus.feature.dorm.dormGroupDigest
 import cn.edu.haut.campus.feature.dorm.plan
 import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import cn.edu.haut.campus.core.community.getLedgerBalances
@@ -97,6 +99,7 @@ import kotlinx.coroutines.coroutineScope
 /** W4-05 envelope 客户端到 W4-08 宿舍领域模型的契约映射层；不新增传输、缓存或支付语义。 */
 class CommunityDormCollaborationAdapter(
     private val client: CommunityClient,
+    private val cloudUserId: String? = null,
 ) : DormCollaborationPort {
 
     override suspend fun loadSnapshot(schoolId: String, preferredGroupId: String?) =
@@ -275,7 +278,8 @@ class CommunityDormCollaborationAdapter(
         val rule = if (input.requireFullRoster) {
             input.splitRule.copy(participantMemberIds = input.splitRule.participantMemberIds.sorted())
         } else input.splitRule
-        val activeMemberIds = loadActiveMemberIds(groupId)
+        val members = loadActiveMembers(groupId)
+        val activeMemberIds = members.map { it.memberId }
         if (input.requireFullRoster && rule.participantMemberIds != activeMemberIds.sorted()) {
             throw DormLedgerRosterChanged()
         }
@@ -294,13 +298,21 @@ class CommunityDormCollaborationAdapter(
             idempotencyKey = idempotencyKey,
         ).unwrap("createLedgerEntry")
         val entry = parseDormLedgerEntry(result.value.data.requireObj("ledger entry"))
-        if (entry.groupId != groupId || entry.amountFen != input.amountFen || entry.paidByMemberId != input.paidByMemberId) {
+        // 创建和幂等重放都必须匹配原请求。记账人可以替另一名成员登记垫付。
+        val creator = members.singleOrNull { it.memberId == entry.createdByMemberId }
+        if (result.staleness != Staleness.FRESH || entry.schoolId != result.schoolId || entry.groupId != groupId ||
+            creator == null || (cloudUserId != null && creator.cloudUserId != cloudUserId) ||
+            entry.kind != input.entryKind || entry.title != input.title.trim() || entry.note != input.note?.trim() ||
+            entry.amountFen != input.amountFen || entry.paidByMemberId != input.paidByMemberId ||
+            !sameLedgerTime(input.occurredAt, entry.occurredAt)
+        ) {
             throw DormCollaborationException(DormErrorKind.CONTRACT, "账本回执与提交不一致，请核对原记录")
         }
         validateCloudLedgerEntryInvariants(entry)
-        if (input.requireFullRoster && (entry.splitRule.type != DormSplitRuleType.SELECTED ||
-                entry.splitRule.participantMemberIds.sorted() != rule.participantMemberIds)) {
-            throw DormCollaborationException(DormErrorKind.CONTRACT, "账本回执的参与人和预览不一致，请先核对原记录")
+        if (entry.splitRule.copy(participantMemberIds = entry.splitRule.participantMemberIds.sorted()) !=
+            rule.copy(participantMemberIds = rule.participantMemberIds.sorted())
+        ) {
+            throw DormCollaborationException(DormErrorKind.CONTRACT, "账本回执的分摊规则与提交不一致，请核对原记录")
         }
         validateCloudSharesMatchCoreLedger(input.amountFen, rule, activeMemberIds, entry.shares)
         if (entry.shares != expectedShares) {
@@ -316,7 +328,7 @@ class CommunityDormCollaborationAdapter(
         input: DormLedgerEntryInput,
         idempotencyKey: String,
     ): DormLedgerEntry {
-        val activeMemberIds = loadActiveMemberIds(groupId)
+        val activeMemberIds = loadActiveMembers(groupId).map { it.memberId }
         // EQUAL 在更正时按当前 active 成员求值；显式 SELECTED/RATIOS/STAY_DAYS 可能合法地引用原账单的历史成员期。
         val correctionEvaluationIds = (activeMemberIds + splitRuleParticipantIds(input.splitRule)).distinct()
         val result = client.amendLedgerEntry(
@@ -527,7 +539,7 @@ class CommunityDormCollaborationAdapter(
         client.submitRepairReview(repairId, SubmitRepairReviewRequest(rating, comment), idempotencyKey).unwrap("submitRepairReview")
     }
 
-    private suspend fun loadActiveMemberIds(groupId: String): List<String> {
+    private suspend fun loadActiveMembers(groupId: String): List<DormMember> {
         return pages("member_id") { cursor ->
             client.listGroupMembers(groupId, cursor, 100).unwrap("listGroupMembers")
         }.map {
@@ -535,17 +547,17 @@ class CommunityDormCollaborationAdapter(
             parseDormMember(it)
         }
             .filter { it.isActive }
-            .map { it.memberId }
     }
 
     private data class Unwrapped(
         val value: CommunityEnvelope,
         val staleness: Staleness,
         val cachedAtEpochMillis: Long?,
+        val schoolId: String,
     )
 
     private fun CommunityResult<CommunityEnvelope>.unwrap(operation: String): Unwrapped = when (this) {
-        is CommunityResult.Success -> Unwrapped(value, staleness, cachedAtEpochMillis)
+        is CommunityResult.Success -> Unwrapped(value, staleness, cachedAtEpochMillis, provenance.schoolId.value)
         CommunityResult.AuthenticationRequired -> throw DormCollaborationException(
             DormErrorKind.AUTHENTICATION_REQUIRED,
             "需要登录 XPeach 校园云后才能使用宿舍协作",
@@ -583,6 +595,13 @@ class CommunityDormCollaborationAdapter(
             userAction = if (unsupported) null else userAction,
         )
     }
+}
+
+// 云端将带时区的发生时间转成 UTC 毫秒，端侧冻结的原始请求可能保留纳秒。
+private fun sameLedgerTime(request: String, receipt: String): Boolean = try {
+    OffsetDateTime.parse(request).toInstant().toEpochMilli() == OffsetDateTime.parse(receipt).toInstant().toEpochMilli()
+} catch (_: DateTimeParseException) {
+    false
 }
 
 private fun validateCloudLedgerEntryInvariants(entry: DormLedgerEntry) {

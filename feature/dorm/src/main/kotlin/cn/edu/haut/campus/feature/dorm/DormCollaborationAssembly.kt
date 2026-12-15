@@ -94,7 +94,7 @@ internal object DormCollaborationAssembly {
             clock = clock,
         )
         return DormCollaborationRuntime(
-            collaborationPort = CommunityDormCollaborationAdapter(clientAssembly.client),
+            collaborationPort = CommunityDormCollaborationAdapter(clientAssembly.client, initialIdentity?.cloudUserId),
             utilityStatusPort = RepositoryDormUtilityStatusPort(repository),
             currentCloudUserId = {
                 val live = identityPort.snapshot()

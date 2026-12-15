@@ -3,13 +3,18 @@ package cn.edu.haut.campus.core.automation.android
 import android.app.Application
 import android.app.NotificationManager
 import cn.edu.haut.campus.core.automation.ActionOutcomeStatus
+import cn.edu.haut.campus.core.automation.ActionSpec
 import cn.edu.haut.campus.core.automation.AutomationKeys
 import cn.edu.haut.campus.core.automation.AutomationRule
 import cn.edu.haut.campus.core.automation.AutomationRunLink
 import cn.edu.haut.campus.core.automation.BuiltinAutomationTemplates
 import cn.edu.haut.campus.core.automation.BuiltinAutomationTypes
+import cn.edu.haut.campus.core.automation.BuiltinTriggerPlanner
+import cn.edu.haut.campus.core.automation.DomainEventTriggerSupport
 import cn.edu.haut.campus.core.automation.HomeRefreshActionPort
 import cn.edu.haut.campus.core.automation.RunStatus
+import cn.edu.haut.campus.core.automation.TriggerInstance
+import cn.edu.haut.campus.core.automation.TriggerSpec
 import cn.edu.haut.campus.core.automation.WeatherHttpResponse
 import cn.edu.haut.campus.core.automation.WeatherHttpTransport
 import cn.edu.haut.campus.core.campusservices.OnlineUtilityDevice
@@ -36,6 +41,7 @@ import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.json.JsonValue
 import cn.edu.haut.campus.core.vault.RoomEventOutbox
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -60,6 +66,79 @@ class AutomationRuntimeEntryTest {
         override fun getZone(): ZoneId = ZoneOffset.UTC
         override fun withZone(zone: ZoneId): Clock = Clock.fixed(value, zone)
         override fun instant(): Instant = value
+    }
+
+    @Test
+    fun newSyncGrantRejectsOlderScheduledDirectAndOutboxTriggersBeforeDedupe() = runBlocking(Dispatchers.IO) {
+        val context: Application = RuntimeEnvironment.getApplication()
+        val session = AccountSessionCoordinator.getInstance(context).initialize()
+        val dao = session.repository.automationDatabase.automationDao()
+        val due = Instant.parse("2026-03-02T00:00:00Z")
+        val clock = WakeClock(due.minusSeconds(60))
+        val calls = mutableListOf<String>()
+        val runtime = AutomationRuntime(context, session, object : HomeRefreshActionPort {
+            override suspend fun refresh(scope: SchoolAccountScope, reason: String): Boolean {
+                calls += reason
+                return true
+            }
+        }, clock)
+        val outbox = RoomEventOutbox(session.repository.automationDatabase)
+        val local = due.atZone(runtime.campusZone)
+        val notice = ActionSpec(BuiltinAutomationTypes.ACTION_LOCAL_NOTIFICATION, JsonValue.Obj(mapOf(
+            "title" to JsonValue.Str("提醒"), "body" to JsonValue.Str("请核对课表")
+        )))
+        val timed = AutomationRule("grant-time", runtime.scope, "定时", true,
+            TriggerSpec.AtTime(local.toLocalTime(), setOf(local.dayOfWeek)), emptyList(), listOf(notice))
+        val changed = timed.copy(id = "grant-event", trigger = TriggerSpec.OnEvent("course.changed"))
+        val event = DomainEvent.CourseChanged(
+            eventId = "before-grant", scope = runtime.scope, occurredAt = due,
+            courseRef = EntityRef(EntityType.COURSE, "course-grant", runtime.scope), change = ChangeKind.UPDATED,
+            diff = FieldDiff(listOf(FieldChange("/room", FieldChangeKind.ADDED, null, JsonValue.Str("教学楼"))))
+        )
+        try {
+            runtime.upsertRule(timed)
+            runtime.upsertRule(changed)
+            val plan = BuiltinTriggerPlanner.planAtTime(timed, clock.instant(), runtime.campusZone, Duration.ofHours(1)).single()
+            outbox.append(DomainEventCodecRegistry.DEFAULT.encode(event))
+            clock.value = due.plusSeconds(600)
+            val sync = ActionSpec(BuiltinAutomationTypes.ACTION_REFRESH_HOME)
+            runtime.upsertRule(timed.copy(actions = listOf(notice, sync)))
+            runtime.upsertRule(changed.copy(actions = listOf(sync)))
+            val old = TriggerInstance(timed.id, plan.triggerInstanceKey, plan.fireAt)
+            val delayed = DomainEventTriggerSupport.triggerInstance(changed.id, event).copy(firedAt = clock.instant())
+            val count = dao.countDedupe()
+            assertTrue(runCatching { runtime.engine.executeTrigger(old) }.exceptionOrNull() is IllegalArgumentException)
+            assertTrue(runCatching { runtime.engine.onTrigger(timed.id, old.triggerInstanceKey) }.exceptionOrNull() is IllegalArgumentException)
+            assertTrue(runCatching { runtime.engine.executeTrigger(delayed) }.exceptionOrNull() is IllegalArgumentException)
+            runtime.processWake("alarm")
+            assertTrue(outbox.isAcked(AutomationRuntime.CONSUMER_GROUP, event.eventId))
+            assertTrue(calls.isEmpty())
+            assertEquals(count, dao.countDedupe())
+            assertTrue(runtime.engine.runs(timed.id).first().isEmpty())
+            assertTrue(runtime.engine.runs(changed.id).first().isEmpty())
+
+            val atGrant = event.copy(eventId = "at-grant", occurredAt = clock.instant())
+            outbox.append(DomainEventCodecRegistry.DEFAULT.encode(atGrant))
+            clock.value = clock.value.plusSeconds(1)
+            runtime.upsertRule(changed.copy(name = "改名", actions = listOf(sync)))
+            runtime.processWake("restore")
+            runtime.engine.executeTrigger(DomainEventTriggerSupport.triggerInstance(changed.id, atGrant))
+            assertEquals(listOf("automation:" + changed.id), calls)
+
+            val next = local.plusWeeks(1).toInstant()
+            clock.value = next.plusSeconds(60)
+            runtime.upsertRule(timed.copy(actions = listOf(sync)))
+            val current = BuiltinTriggerPlanner.planAtTime(
+                timed, clock.instant(), runtime.campusZone, Duration.ofHours(1), Duration.ofMinutes(5)
+            ).single()
+            runtime.engine.onTrigger(timed.id, current.triggerInstanceKey)
+            runtime.processWake("repeat")
+            assertEquals(next, runtime.engine.runs(timed.id).first().single().firedAt)
+            assertEquals(listOf("automation:" + changed.id, "automation:" + timed.id), calls)
+        } finally {
+            outbox.close()
+            runtime.close()
+        }
     }
 
     @Test
