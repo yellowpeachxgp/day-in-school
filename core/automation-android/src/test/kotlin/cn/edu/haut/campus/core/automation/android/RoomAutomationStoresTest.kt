@@ -13,6 +13,7 @@ import cn.edu.haut.campus.core.automation.AutomationKeys
 import cn.edu.haut.campus.core.automation.AutomationRule
 import cn.edu.haut.campus.core.automation.AutomationRun
 import cn.edu.haut.campus.core.automation.AutomationRunConflictException
+import cn.edu.haut.campus.core.automation.BuiltinAutomationTemplates
 import cn.edu.haut.campus.core.automation.BuiltinAutomationTypes
 import cn.edu.haut.campus.core.automation.DedupeAcquireResult
 import cn.edu.haut.campus.core.automation.RunStatus
@@ -24,6 +25,7 @@ import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
+import cn.edu.haut.campus.core.model.json.JsonValue
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
@@ -107,6 +109,42 @@ class RoomAutomationStoresTest {
         val changedTrigger = rule.copy(trigger = TriggerSpec.AtTime(LocalTime.of(9, 0), setOf(DayOfWeek.MONDAY)))
         ruleStore.upsert(changedTrigger)
         assertEquals(clockMs, database.automationDao().getRule(rule.id)?.activatedAtEpochMs)
+    }
+
+    @Test
+    fun activationTracksNewGrantsButNotCopyEditsReorderingOrRemoval() = runBlocking {
+        var time = now
+        val store = RoomAutomationRuleStore(database, scope) { time }
+        val template = checkNotNull(BuiltinAutomationTemplates.byId(BuiltinAutomationTemplates.TEMPLATE_EARLY_RAIN_UMBRELLA))
+            .instantiate(scope).copy(enabled = true)
+        val notify = template.actions.single()
+        val legacy = ActionSpec(BuiltinAutomationTypes.ACTION_REFRESH_HOME)
+        val refresh = legacy.copy(config = JsonValue.Obj(mapOf("requested" to JsonValue.Bool(true))))
+        suspend fun save(rule: AutomationRule, expected: Instant) {
+            store.upsert(rule)
+            assertEquals(expected.toEpochMilli(), database.automationDao().getRule(rule.id)?.activatedAtEpochMs)
+            time = time.plusSeconds(60)
+        }
+        save(template.copy(actions = listOf(notify, legacy)), now)
+        val granted = template.copy(actions = listOf(notify, refresh))
+        val syncAt = time
+        save(granted, syncAt)
+        val edited = notify.copy(config = JsonValue.Obj(notify.config.fields + ("body" to JsonValue.Str("新文案"))))
+        save(granted.copy(name = "改名", actions = listOf(refresh, edited)), syncAt)
+        save(template, syncAt)
+        val consent = template.copy(conditions = template.conditions.map {
+            if (it.type != BuiltinAutomationTypes.CONDITION_WEATHER_PRECIPITATION) it
+            else it.copy(config = JsonValue.Obj(it.config.fields + ("termsAccepted" to JsonValue.Bool(true))))
+        })
+        val weatherAt = time
+        save(consent, weatherAt)
+        save(consent.copy(conditions = consent.conditions.reversed()), weatherAt)
+        save(template, weatherAt)
+        save(consent, time)
+        fun create(kind: String) = ActionSpec(BuiltinAutomationTypes.ACTION_CREATE_PERSONAL_EVENT,
+            JsonValue.Obj(mapOf("kind" to JsonValue.Str(kind), "title" to JsonValue.Str("复习"))))
+        save(consent.copy(actions = listOf(create("TASK_DUE"))), time)
+        save(consent.copy(actions = listOf(create("PERSONAL"))), time)
     }
 
     @Test

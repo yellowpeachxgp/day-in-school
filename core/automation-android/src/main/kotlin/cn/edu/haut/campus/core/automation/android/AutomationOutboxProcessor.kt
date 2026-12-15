@@ -1,9 +1,11 @@
 package cn.edu.haut.campus.core.automation.android
 
 import cn.edu.haut.campus.core.automation.AutomationEngine
+import cn.edu.haut.campus.core.automation.AutomationRule
 import cn.edu.haut.campus.core.automation.AutomationRuleStore
 import cn.edu.haut.campus.core.automation.BuiltinTriggerPlanner
 import cn.edu.haut.campus.core.automation.ThresholdEvaluationContext
+import cn.edu.haut.campus.core.automation.TriggerInstance
 import cn.edu.haut.campus.core.automation.TriggerSpec
 import cn.edu.haut.campus.core.events.DomainEvent
 import cn.edu.haut.campus.core.events.DomainEventCodecRegistry
@@ -47,26 +49,10 @@ class AutomationOutboxProcessor(
                 emptyList()
             }
             val instances = rules.mapNotNull { rule ->
-                if (rule.scope != event.scope) return@mapNotNull null
-                val activationCutoff = activationCutoffProvider(rule.id)
-                if (activationCutoff != null && event.occurredAt.isBefore(activationCutoff)) {
-                    return@mapNotNull null
-                }
-                val context = if (event is DomainEvent.UtilityBalanceSampled &&
-                    rule.trigger is TriggerSpec.Threshold
-                ) {
-                    ThresholdEvaluationContext(
-                        previousSamples = utilitySamples,
-                        lastTriggeredAt = latestRunStartedAt(rule.id, activationCutoff),
-                        evaluatedAt = clock()
-                    )
-                } else {
-                    null
-                }
-                BuiltinTriggerPlanner.instanceForDomainEvent(rule, event, context)?.let { instance -> rule to instance }
+                resolveTrigger(rule, event, utilitySamples)
             }
             var failureCause: Throwable? = null
-            for ((_, instance) in instances) {
+            for (instance in instances) {
                 try {
                     val result = engine.executeTrigger(instance)
                     if (result is cn.edu.haut.campus.core.automation.TriggerExecutionResult.Duplicate && result.existingRun == null) {
@@ -84,6 +70,26 @@ class AutomationOutboxProcessor(
             consumed++
         }
         return consumed
+    }
+
+    /** 直接唤醒与队列消费共用事件发生时间、阈值冷却和规则匹配，只有消费路径确认已读。 */
+    internal suspend fun resolveTrigger(
+        rule: AutomationRule,
+        event: DomainEvent,
+        samples: List<DomainEvent.UtilityBalanceSampled>? = null
+    ): TriggerInstance? {
+        if (!rule.enabled || rule.scope != event.scope) return null
+        if (event is DomainEvent.VaultEntityChanged && event.actor == Actor.AUTOMATION) return null
+        val cutoff = activationCutoffProvider(rule.id)
+        if (cutoff != null && event.occurredAt.isBefore(cutoff)) return null
+        val context = if (event is DomainEvent.UtilityBalanceSampled && rule.trigger is TriggerSpec.Threshold) {
+            ThresholdEvaluationContext(
+                previousSamples = samples ?: utilitySamplesProvider(event.scope),
+                lastTriggeredAt = latestRunStartedAt(rule.id, cutoff),
+                evaluatedAt = clock()
+            )
+        } else null
+        return BuiltinTriggerPlanner.instanceForDomainEvent(rule, event, context)
     }
 
     private suspend fun latestRunStartedAt(ruleId: String, activationCutoff: Instant?): Instant? =
