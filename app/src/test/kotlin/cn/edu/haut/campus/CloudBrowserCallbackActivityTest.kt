@@ -1,8 +1,10 @@
 package cn.edu.haut.campus
 
+import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Looper
 import android.security.keystore.KeyGenParameterSpec
 import android.util.AtomicFile
@@ -61,6 +63,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -179,17 +182,40 @@ class CloudBrowserCallbackActivityTest {
         }
     }
 
+    private class MainHostProbe : Application.ActivityLifecycleCallbacks {
+        var created = 0
+        var resumed: MainActivity? = null
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+            if (activity is MainActivity) created++
+        }
+        override fun onActivityResumed(activity: Activity) {
+            if (activity is MainActivity) resumed = activity
+        }
+        override fun onActivityPaused(activity: Activity) {
+            if (activity === resumed) resumed = null
+        }
+        override fun onActivityStarted(activity: Activity) = Unit
+        override fun onActivityStopped(activity: Activity) = Unit
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+        override fun onActivityDestroyed(activity: Activity) = Unit
+    }
+
     @Test
     fun failureAfterRegisteringTargetAllowsReturningToPreviousProfileThroughAccountScreen() {
         val first = prepareActive()
         val next = sessionTask { sessions.createOfflineProfile(first.school, "合成失败目标") }
-        var reject = true
+        val host = MainHostProbe()
+        app.registerActivityLifecycleCallbacks(host)
+        val attempts = AtomicInteger()
+        val originalFocus = FocusCoordinator.getInstance(app)
+        val originalReminder = ReminderCoordinator.getInstance(app)
         sessions.registerLifecycleHook(
             key = "profile-restore-after-switch",
             beforeSwitch = {},
             afterSwitch = {
-                if (it.profileId == next.id && reject) {
-                    reject = false
+                // 目标始终不可用。恢复时如果再挂载一次目标，不能偶然通过。
+                if (it.profileId == next.id) {
+                    attempts.incrementAndGet()
                     error("模拟登记后切换失败")
                 }
             }
@@ -197,10 +223,12 @@ class CloudBrowserCallbackActivityTest {
         try {
             ComposeSemanticsHarness.launchMainActivity().use { ui ->
                 ui.requireText("学业", 10_000)
+                val originalActivity = checkNotNull(host.resumed)
                 sessionTask { assertTrue(runCatching { sessions.switchProfile(next.id) }.isFailure) }
+                val failure = sessions.states.value as AccountSessionState.Failure
                 ui.requireText("合成失败目标", 10_000)
                 ui.requireText("退出应用")
-                ui.clickText(first.label)
+                assertTrue(ui.clickText(first.label))
                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
                 while (sessions.currentSnapshot()?.profileId != first.profileId && System.nanoTime() < deadline) {
                     ui.pump()
@@ -210,9 +238,19 @@ class CloudBrowserCallbackActivityTest {
                 assertEquals(first.profileId, restored.profileId)
                 assertTrue(restored.generation > first.generation)
                 assertTrue(restored !== first)
+                assertEquals(1, attempts.get())
+                assertEquals(1, host.created)
+                assertTrue("恢复必须回到前台宿主", host.resumed === originalActivity)
+                assertTrue("专注依赖必须重新绑定", FocusCoordinator.getInstance(app) !== originalFocus)
+                assertTrue("提醒依赖必须重新绑定", ReminderCoordinator.getInstance(app) !== originalReminder)
                 ui.requireText("学业", 10_000)
+                assertTrue(ui.hasTestTag(PrimaryBottomTab.GRADES.dockTestTag))
+                assertTrue(sessionTask { restored.repository.campusServicesRepository.preferencesFlow.first().hasCompletedOnboarding })
+                assertNull(sessionTask { sessions.recoverProfile(failure, next.id) })
+                assertTrue(sessions.currentSnapshot() === restored)
             }
         } finally {
+            app.unregisterActivityLifecycleCallbacks(host)
             sessions.registerLifecycleHook("profile-restore-after-switch", beforeSwitch = {}, afterSwitch = {})
         }
     }

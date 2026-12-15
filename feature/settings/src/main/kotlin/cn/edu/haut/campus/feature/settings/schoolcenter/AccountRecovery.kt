@@ -30,7 +30,6 @@ import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -53,17 +52,13 @@ internal object ProfileSwitchOrigin {
     fun clear() { previousId = null }
 }
 
-/** 初始化只能打开登记档案。后续显式选择须再次检查会话实例，不能凭旧世代继续操作。 */
+/** 选择动作由账号协调器在同一把锁内校验失败实例、清理旧依赖并绑定所选身份。 */
 internal suspend fun recoverSelectedProfile(
     sessions: AccountSessionCoordinator,
     failure: AccountSessionState.Failure,
     target: String
 ): Boolean {
-    if (sessions.states.value !== failure) return false
-    if (sessions.profiles.first().none { it.id == target } || sessions.states.value !== failure) return false
-    val restored = sessions.initialize()
-    if (sessions.currentSnapshot() !== restored) return false
-    val selected = if (restored.profileId == target) restored else sessions.switchProfile(target)
+    val selected = sessions.recoverProfile(failure, target) ?: return false
     if (sessions.currentSnapshot() !== selected || selected.profileId != target) return false
     ProfileSwitchOrigin.clear()
     return true
@@ -77,7 +72,7 @@ private tailrec fun Context.hostActivity(): Activity? = when (this) {
     else -> null
 }
 
-/** 由已有会话失败页调用。选择动作绑定活动生命周期，登记档案就绪后仍能完成用户明确选择的第二步。 */
+/** 选择动作绑定宿主生命周期，切换中页面退出组合时仍能完成绑定。 */
 @Composable
 fun AccountRecoveryContent(message: String, retry: () -> Unit) {
     val context = LocalContext.current
@@ -115,7 +110,7 @@ fun AccountRecoveryContent(message: String, retry: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
         Text(message, style = MaterialTheme.typography.titleLarge)
         if (failure != null) {
-            Text("当前没有可用身份。选择后会先重新打开本机登记的档案，再切换到所选身份。")
+            Text("当前没有可用身份。请选择要打开的本机档案。")
             val previous = ProfileSwitchOrigin.previous()
             rows.sortedByDescending { it.id == previous }.forEachIndexed { index, profile ->
                 val label = if (profile.id == previous) "恢复切换前的档案" else "选择档案"
