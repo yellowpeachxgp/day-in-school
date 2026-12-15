@@ -29,8 +29,11 @@ data class DormLedgerEntryInput(
     val splitRule: DormSplitRule,
     val entryKind: DormLedgerEntryKind = DormLedgerEntryKind.EXPENSE,
     val note: String? = null,
+    /** 等额分摊要求提交前重新核对全员，用户指定子集不受新成员加入影响。 */
+    val requireFullRoster: Boolean = false,
 ) {
     init {
+        require(!requireFullRoster || splitRule.type == DormSplitRuleType.SELECTED)
         require(entryKind != DormLedgerEntryKind.CORRECTION) { "更正必须走 amendLedgerEntry" }
     }
 }

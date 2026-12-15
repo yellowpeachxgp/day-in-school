@@ -41,6 +41,8 @@ import cn.edu.haut.campus.feature.dorm.DormSnapshot
 import cn.edu.haut.campus.feature.dorm.DormPart
 import cn.edu.haut.campus.feature.dorm.DormSplitRuleType
 import cn.edu.haut.campus.feature.dorm.R
+import cn.edu.haut.campus.feature.dorm.ROSTER_REVIEW_NOTICE
+import cn.edu.haut.campus.feature.dorm.activeLedgerIds
 import cn.edu.haut.campus.feature.dorm.buildDormSplitRule
 import cn.edu.haut.campus.feature.dorm.calculateDormShares
 import cn.edu.haut.campus.feature.dorm.formatFenAsYuan
@@ -143,13 +145,26 @@ private fun LedgerEntryEditor(state: DormUiState, snapshot: DormSnapshot?, onAct
             }
             DormSplitRuleType.EQUAL -> Unit
         }
-        SplitPreview(draft, members)
-        Spacer(Modifier.height(SpacingTokens.Regular))
-        CampusPrimaryButton(
-            label = stringResource(R.string.cis_dorm_ledger_submit_action),
-            onClick = { onAction(DormUiAction.SubmitLedgerEntry) },
-            enabled = !state.actionInFlight && members.isNotEmpty(),
-        )
+        val needsReview = draft.splitType == DormSplitRuleType.EQUAL && draft.amountYuan.isNotBlank() &&
+            draft.equalMemberIds != members.activeLedgerIds()
+        val canEdit = !state.actionInFlight && !state.loading && members.isNotEmpty() &&
+            DormPart.MEMBERS !in snapshot?.failedParts.orEmpty()
+        if (needsReview) {
+            Text(ROSTER_REVIEW_NOTICE, color = MaterialTheme.colorScheme.error)
+            CampusTonalButton(
+                label = "按当前名单重新预览",
+                onClick = { onAction(DormUiAction.ReviewEqualSplit) },
+                enabled = canEdit,
+            )
+        } else {
+            SplitPreview(draft, members)
+            Spacer(Modifier.height(SpacingTokens.Regular))
+            CampusPrimaryButton(
+                label = stringResource(R.string.cis_dorm_ledger_submit_action),
+                onClick = { onAction(DormUiAction.SubmitLedgerEntry) },
+                enabled = canEdit,
+            )
+        }
     }
 }
 
@@ -206,7 +221,7 @@ private fun SplitPreview(draft: LedgerEntryDraft, members: List<DormMember>) {
     val preview = remember(draft, members) {
         runCatching {
             val amount = parseYuanToFen(draft.amountYuan)
-            val activeIds = members.map { it.memberId }
+            val activeIds = if (draft.splitType == DormSplitRuleType.EQUAL) draft.equalMemberIds else members.activeLedgerIds()
             val rule = buildDormSplitRule(
                 type = draft.splitType,
                 activeMemberIds = activeIds.toSet(),

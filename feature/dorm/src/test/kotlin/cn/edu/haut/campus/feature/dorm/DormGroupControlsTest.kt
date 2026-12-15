@@ -27,6 +27,7 @@ import cn.edu.haut.campus.core.model.Staleness
 import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.feature.dorm.preview.DormPreviewFixtures
 import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
+import cn.edu.haut.campus.feature.dorm.state.DormUiAction
 import cn.edu.haut.campus.feature.dorm.ui.DormGroupControls
 import cn.edu.haut.campus.feature.dorm.ui.DormScreen
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
@@ -86,6 +87,22 @@ class DormGroupControlsTest {
         }
         compose.onNodeWithText("登录校园云").performScrollTo().performClick()
         assertEquals(listOf(cn.edu.haut.campus.feature.dorm.state.DormUiAction.OpenLogin), actions)
+    }
+
+    @Test
+    fun equalSplitNeedsExplicitPreviewAfterMemberJoined() {
+        val initial = DormPreviewFixtures.stateFor(DormScreenStatus.CONTENT)
+        val draft = initial.ledgerDraft.copy(equalMemberIds = DormPreviewFixtures.members.take(2).activeLedgerIds())
+        val actions = mutableListOf<DormUiAction>()
+        compose.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                DormScreen(initial.copy(ledgerDraft = draft), onAction = { actions += it })
+            }
+        }
+        compose.onNodeWithText(ROSTER_REVIEW_NOTICE).assertExists()
+        compose.onNodeWithText("追加记账（不付款）").assertDoesNotExist()
+        compose.onNodeWithText("按当前名单重新预览").performScrollTo().performClick()
+        assertEquals(listOf(DormUiAction.ReviewEqualSplit), actions)
     }
 
     @Test

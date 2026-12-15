@@ -185,7 +185,7 @@ object DormPreviewFixtures {
         snapshot = contentSnapshot,
         utilityReminders = utility,
         currentCloudUserId = cloudUser1,
-        ledgerDraft = LedgerEntryDraft(title = "公共垃圾袋", amountYuan = "10.00"),
+        ledgerDraft = LedgerEntryDraft(title = "公共垃圾袋", amountYuan = "10.00", equalMemberIds = members.map { it.memberId }),
     )
     private val staleSnapshot = DormSnapshot(
         groups = listOf(group),

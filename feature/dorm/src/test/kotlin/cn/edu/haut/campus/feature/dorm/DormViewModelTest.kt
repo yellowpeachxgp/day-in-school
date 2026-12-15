@@ -180,6 +180,82 @@ class DormViewModelTest {
     }
 
     @Test
+    fun 两人预览后第三人加入只补读并保留草稿直到重新预览() = runTest {
+        val sample = DormPreviewFixtures.contentSnapshot
+        val pair = sample.members.take(2)
+        val initial = sample.copy(members = pair)
+        val delegate = FakeDormCollaborationPort(initial)
+        val attempts = mutableListOf<DormLedgerEntryInput>()
+        val keys = mutableListOf<String>()
+        val port = object : DormCollaborationPort by delegate {
+            override suspend fun createLedgerEntry(
+                groupId: String, input: DormLedgerEntryInput, idempotencyKey: String,
+            ): DormLedgerEntry {
+                attempts += input
+                keys += idempotencyKey
+                if (attempts.size == 1) {
+                    delegate.snapshot = sample
+                    throw DormLedgerRosterChanged()
+                }
+                return sample.ledgerEntries.first()
+            }
+        }
+        val vm = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        val draft = LedgerEntryDraft(title = "公共洗衣液", amountYuan = "10.00", note = "保留备注")
+        vm.dispatch(DormUiAction.UpdateLedgerDraft(draft))
+        val two = pair.activeLedgerIds()
+        assertEquals(two, vm.uiState.value.ledgerDraft.equalMemberIds)
+        vm.dispatch(DormUiAction.SubmitLedgerEntry)
+        advanceUntilIdle()
+        val first = attempts.single()
+        assertTrue(first.requireFullRoster)
+        assertEquals(DormSplitRule(DormSplitRuleType.SELECTED, two), first.splitRule)
+        assertEquals(listOf(500L, 500L), calculateDormShares(first.amountFen, first.splitRule, two).map { it.amountFen })
+        val changed = vm.uiState.value
+        assertEquals(ROSTER_REVIEW_NOTICE, changed.notice)
+        assertEquals(3, changed.snapshot?.members?.size)
+        assertEquals(two, changed.ledgerDraft.equalMemberIds)
+        assertEquals(draft.note, changed.ledgerDraft.note)
+        assertFalse(changed.actionInFlight)
+        assertEquals(DormScreenStatus.CONTENT, changed.status)
+        vm.dispatch(DormUiAction.UpdateLedgerDraft(changed.ledgerDraft.copy(title = "公共洗衣液 ")))
+        vm.dispatch(DormUiAction.SubmitLedgerEntry)
+        advanceUntilIdle()
+        assertEquals(1, attempts.size)
+        vm.dispatch(DormUiAction.ReviewEqualSplit)
+        advanceUntilIdle()
+        assertEquals(1, attempts.size)
+        val three = sample.members.activeLedgerIds()
+        assertEquals(three, vm.uiState.value.ledgerDraft.equalMemberIds)
+        vm.dispatch(DormUiAction.SubmitLedgerEntry)
+        advanceUntilIdle()
+        assertEquals(2, attempts.size)
+        assertEquals(three, attempts.last().splitRule.participantMemberIds)
+        assertEquals(listOf(334L, 333L, 333L),
+            calculateDormShares(first.amountFen, attempts.last().splitRule, three).map { it.amountFen })
+        assertEquals(first.occurredAt, attempts.last().occurredAt)
+        assertEquals(2, keys.distinct().size)
+    }
+
+    @Test
+    fun 本机已刷新名单时提交旧等额预览不会调用记账端口() = runTest {
+        val sample = DormPreviewFixtures.contentSnapshot
+        val port = FakeDormCollaborationPort(sample.copy(members = sample.members.take(2)))
+        val vm = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.UpdateLedgerDraft(LedgerEntryDraft(title = "公共洗衣液", amountYuan = "10")))
+        port.snapshot = sample
+        vm.dispatch(DormUiAction.Refresh)
+        advanceUntilIdle()
+        vm.dispatch(DormUiAction.SubmitLedgerEntry)
+        advanceUntilIdle()
+        assertTrue(port.createLedgerInputs.isEmpty())
+        assertEquals(ROSTER_REVIEW_NOTICE, vm.uiState.value.notice)
+        assertEquals(2, vm.uiState.value.ledgerDraft.equalMemberIds.size)
+    }
+
+    @Test
     fun ledgerSubmissionFreezesOccurredAtInDraftForSamePayloadRetry() = runTest {
         val port = FakeDormCollaborationPort(DormPreviewFixtures.contentSnapshot)
         val viewModel = DormViewModel(port, FakeUtilityPort, "haut")

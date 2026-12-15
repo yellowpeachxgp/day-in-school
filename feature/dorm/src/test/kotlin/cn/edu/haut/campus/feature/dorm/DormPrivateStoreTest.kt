@@ -30,6 +30,8 @@ class DormPrivateStoreTest {
         val prepared = item.prepare(ids)
         val restored = DormPurchaseCodec.decode(DormPurchaseCodec.encode(listOf(prepared))).single()
         assertEquals(prepared.id, restored.id)
+        assertTrue(restored.input(ids.first(), ids).requireFullRoster)
+        assertTrue(runCatching { restored.prepare(ids + "新增室友") }.isFailure)
         assertEquals(prepared.input(ids.first(), ids), restored.input(ids.first(), ids.reversed()))
         assertTrue(runCatching { restored.prepare(ids.dropLast(1)) }.isFailure)
         assertTrue(runCatching { restored.copy(stage = PurchaseStage.POSTED).prepare(ids) }.isFailure)
