@@ -1,7 +1,6 @@
 package cn.edu.haut.campus.feature.facilityradar
 
 import android.content.Context
-import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
 import cn.edu.haut.campus.core.community.CommunityCacheIdentity
 import cn.edu.haut.campus.core.community.CommunityClientFactory
 import cn.edu.haut.campus.core.community.CommunityFeatureGate
@@ -11,8 +10,9 @@ import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CampusRepository
 import cn.edu.haut.campus.core.database.CloudIdentityRepository
 import cn.edu.haut.campus.core.database.automationScope
-import cn.edu.haut.campus.core.facility.FacilityCatalogProjector
 import cn.edu.haut.campus.core.facility.FacilityLocalStores
+import cn.edu.haut.campus.core.facility.FacilityRecoveryJournal
+import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import java.time.Clock
@@ -36,7 +36,7 @@ internal class CloudIdentityFacilityRadarPort(
 
 /**
  * W4-10 组合根。每次组合会话重新装配；access token 只存在于 CommunityClient 单次请求闭包内。
- * 目录来自 W1-07 legacy Campus Graph 迁移基线；W5 数据包Decoder 合入后可在同一接缝合并。
+ * 目录按当前档案合并内置图谱和已安装且验签通过的设施包。
  */
 internal suspend fun createCommunityFacilityRadarRepository(
     context: Context,
@@ -52,7 +52,7 @@ internal suspend fun createCommunityFacilityRadarRepository(
     )
     val sessionSnapshotProvider: suspend () -> CommunitySessionSnapshot = {
         val identity = identityPort.snapshot()
-        if (identity == null) {
+        if (identity == null || identity != initialIdentity || identity.profileId != activeSession.profileId) {
             CommunitySessionSnapshot(accessToken = null, cacheIdentity = null)
         } else {
             val token = identityPort.resolveAccessToken(identity)
@@ -73,17 +73,17 @@ internal suspend fun createCommunityFacilityRadarRepository(
         featureGate = CommunityFeatureGate.ENABLED,
         clock = clock,
     )
-    val catalog = if (scope.schoolId == LegacyCampusGraphMigration.HAUT_SCHOOL_ID) {
-        FacilityCatalogProjector().project(LegacyCampusGraphMigration.migrateHautLegacySnapshot())
-    } else {
-        emptyList()
-    }
     val owner = AccountBackgroundScope.from(activeSession)
     val sessions = AccountSessionCoordinator.getInstance(context)
     val reminders = FacilityTimerReminders.get(context)
     return CommunityFacilityRadarRepository(
         client = assembly.client,
-        catalog = catalog,
+        catalog = emptyList(),
+        loadCatalog = FacilityCatalogSource(context, activeSession, sessions)::load,
+        recoveryJournal = initialIdentity?.let {
+            FacilityRecoveryJournal(context.filesDir, scope, Digests.sha256Hex(it.apiBaseUrl, it.cloudUserId, it.ssoSubject))
+        },
+        identityCurrent = { sessions.currentSnapshot() === activeSession && identityPort.snapshot() == initialIdentity },
         localStores = FacilityLocalStores.fileBacked(context.filesDir, activeSession.profileId),
         scope = scope,
         zone = repository.timeZone,

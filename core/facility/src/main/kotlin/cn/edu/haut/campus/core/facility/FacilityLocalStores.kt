@@ -45,7 +45,7 @@ data class FacilityLocalStores(
     }
 }
 
-private object FacilityLocalIo {
+internal object FacilityLocalIo {
     private val locks = ConcurrentHashMap<String, Any>()
 
     fun lockFor(file: File): Any = locks.computeIfAbsent(file.absoluteFile.toPath().normalize().toString()) { Any() }

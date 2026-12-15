@@ -17,11 +17,13 @@ import cn.edu.haut.campus.core.community.listPlaceStatusReports
 import cn.edu.haut.campus.core.community.listPlaceStatusSubscriptions
 import cn.edu.haut.campus.core.community.queryPlaceStatus
 import cn.edu.haut.campus.core.facility.FacilityCatalogEntry
+import cn.edu.haut.campus.core.facility.FacilityDirectory
 import cn.edu.haut.campus.core.facility.FacilityLocalStores
 import cn.edu.haut.campus.core.facility.FacilityObservationState
 import cn.edu.haut.campus.core.facility.FacilityPlaceReport
 import cn.edu.haut.campus.core.facility.FacilityPlaceStatus
 import cn.edu.haut.campus.core.facility.FacilityPlaceStatusContract
+import cn.edu.haut.campus.core.facility.FacilityRecoveryJournal
 import cn.edu.haut.campus.core.facility.FacilityReportKind
 import cn.edu.haut.campus.core.facility.FacilityStatusMetric
 import cn.edu.haut.campus.core.facility.FacilityStatusSubscription
@@ -51,6 +53,7 @@ interface FacilityRadarRepository {
     suspend fun queryStatuses(placeRefs: List<String>): CommunityResult<FacilityStatusQueryResult>
     suspend fun listReports(placeRef: String): CommunityResult<List<FacilityPlaceReport>>
     suspend fun listSubscriptions(): CommunityResult<List<FacilityStatusSubscription>>
+    suspend fun recoveredPlaces(snapshots: List<FacilityPlaceStatus>, now: Instant): Set<String> = emptySet()
     suspend fun submitReport(
         placeRef: String,
         metric: FacilityStatusMetric,
@@ -93,135 +96,162 @@ private data class FacilityCollectedPage<T>(
 /** W4-05 contract client + W1-07 Campus Graph 投影 + Profile 私有文件存储的生产适配器。 */
 class CommunityFacilityRadarRepository internal constructor(
     private val client: CommunityClient,
-    private val catalog: List<FacilityCatalogEntry>,
+    catalog: List<FacilityCatalogEntry>,
     private val localStores: FacilityLocalStores,
     override val scope: SchoolAccountScope,
     override val zone: ZoneId,
     private val timerSync: suspend (((List<FacilityTimer>) -> List<FacilityTimer>)?) -> FacilityTimerSnapshot,
+    private val loadCatalog: (suspend () -> List<FacilityCatalogEntry>)? = null,
+    private val recoveryJournal: FacilityRecoveryJournal? = null,
+    private val identityCurrent: suspend () -> Boolean = { true },
     private val idempotencyKeyFactory: (String) -> String = { fingerprint -> "fr-" + Digests.sha256Hex(fingerprint).take(40) },
 ) : FacilityRadarRepository {
-    override suspend fun catalogEntries(): List<FacilityCatalogEntry> = catalog
+    private var directory = FacilityDirectory(scope.schoolId, catalog)
+    private val catalog get() = directory.entries
+
+    override suspend fun catalogEntries(): List<FacilityCatalogEntry> {
+        val rows = loadCatalog?.invoke() ?: return catalog
+        check(identityCurrent()) { "账号已变化，请重新进入设施雷达" }
+        queryRevision++
+        verifiedRefs = emptySet()
+        verifiedReports = emptyMap()
+        activeSubscriptions = emptyMap()
+        directory = FacilityDirectory(scope.schoolId, rows)
+        return catalog
+    }
+
+    private var verifiedRefs = emptySet<String>()
+    private var verifiedReports = emptyMap<String, FacilityPlaceReport>()
+    private var activeSubscriptions = emptyMap<String, FacilityStatusSubscription>()
+    private var queryRevision = 0L
+
+    private fun unavailable() = CommunityResult.Failure(contractError("地点未在线核实或身份已变化，请刷新后再试"))
 
     override suspend fun queryStatuses(placeRefs: List<String>): CommunityResult<FacilityStatusQueryResult> {
-        if (placeRefs.isEmpty()) return emptyQuerySuccess()
-        val all = mutableListOf<FacilityPlaceStatus>()
-        var first: FacilityCollectedPage<FacilityPlaceStatus>? = null
-        for (chunk in placeRefs.distinct().chunked(100)) {
-            when (val collected = collectPages { cursor ->
-                client.queryPlaceStatus(
-                    schoolId = scope.schoolId.value,
-                    placeRefs = chunk,
-                    placeTypes = listOf("facility"),
-                    metrics = FacilityStatusMetric.entries.map { it.wireName },
-                    includeExpired = false,
-                    cursor = cursor,
-                    limit = 100,
-                ).mapEnvelopePage(FacilityPlaceStatusContract::parseStatusViews)
-            }) {
-                is CommunityResult.Success -> {
-                    all += collected.value.items
-                    if (first == null) first = collected.value
+        val revision = ++queryRevision
+        val wanted = placeRefs.toSet()
+        verifiedRefs = verifiedRefs - wanted
+        verifiedReports = verifiedReports.filterValues { it.placeRef !in wanted }
+        val rows = catalog.filter { it.placeRef in wanted && it.canQuery(scope.schoolId.value) }
+        if (rows.isEmpty()) return emptyQuerySuccess(wanted)
+        if (!identityCurrent()) return unavailable()
+        val statuses = mutableListOf<FacilityPlaceStatus>()
+        var metadata: CommunityResult.Success<FacilityCollectedPage<FacilityPlaceStatus>>? = null
+        // 不能因一个未登记编号丢掉整个校园。内置对照和各校区分开查询，区域结果只接受精确交集。
+        val groups = rows.groupBy { it.campusId to it.bootstrap }
+        for (group in groups.values) {
+            for (chunk in group.chunked(100)) {
+                val collected = when (val exact = queryChunk(chunk, null)) {
+                    is CommunityResult.Failure -> {
+                        if (exact.error.code != "PLACE_NOT_FOUND") return exact
+                        val bbox = boundingBox(chunk) ?: continue
+                        if (chunk.size == 1) continue
+                        queryChunk(chunk, bbox)
+                    }
+                    else -> exact
                 }
-                is CommunityResult.Failure -> {
-                    if (collected.error.code == "PLACE_NOT_FOUND") return queryStatusesByCampusBBox(placeRefs, collected)
-                    return CommunityResult.Failure(collected.error)
+                when (collected) {
+                    is CommunityResult.Success -> {
+                        val byRef = chunk.associateBy { it.placeRef }
+                        for (status in collected.value.items) {
+                            val row = byRef[status.placeRef] ?: continue
+                            if (!row.matches(status.schoolId, status.campusId, status.placeType)) return unavailable()
+                            statuses += status
+                        }
+                        if (metadata == null || collected.staleness == Staleness.STALE) metadata = collected
+                    }
+                    is CommunityResult.Failure -> return collected
+                    is CommunityResult.Disabled -> return collected
+                    CommunityResult.NotEnabled -> return CommunityResult.NotEnabled
+                    CommunityResult.AuthenticationRequired -> return CommunityResult.AuthenticationRequired
                 }
-                is CommunityResult.Disabled -> return CommunityResult.Disabled(collected.feature, collected.reason)
-                CommunityResult.AuthenticationRequired -> return CommunityResult.AuthenticationRequired
-                CommunityResult.NotEnabled -> return CommunityResult.NotEnabled
             }
         }
-        val template = first ?: return emptyQuerySuccess()
+        if (revision != queryRevision || !identityCurrent()) return unavailable()
+        val source = metadata ?: return emptyQuerySuccess(wanted)
+        val unique = statuses.groupBy { it.placeRef to it.metric }.values.map { duplicates ->
+            val latest = duplicates.maxOf { it.aggregationRevision }
+            duplicates.filter { it.aggregationRevision == latest }.distinct().singleOrNull()
+                ?: return CommunityResult.Failure(contractError("同一地点的同版聚合不一致，请重试"))
+        }
+        val matched = unique.mapTo(mutableSetOf()) { it.placeRef }
+        if (source.staleness == Staleness.FRESH) verifiedRefs = verifiedRefs + matched
         return CommunityResult.Success(
-            FacilityStatusQueryResult(statuses = all.distinctBy { it.placeRef + "|" + it.metric.wireName }),
-            template.provenance,
-            template.staleness,
-            template.cachedAtEpochMillis,
-            template.cacheFallbackReason,
+            FacilityStatusQueryResult(unique, wanted - matched),
+            source.provenance, source.staleness, source.cachedAtEpochMillis, source.cacheFallbackReason
         )
     }
 
-    /** 云端图谱残缺时用静态设施坐标 bbox 回退；bbox 不返回无上报空行，因此缺失必须显式标为不可核验。 */
-    private suspend fun queryStatusesByCampusBBox(
-        placeRefs: List<String>,
-        originalFailure: CommunityResult.Failure,
-    ): CommunityResult<FacilityStatusQueryResult> {
-        val wanted = placeRefs.toSet()
-        val points = catalog.filter { it.placeRef in wanted }.mapNotNull { it.location }
-        if (points.isEmpty()) return originalFailure
+    private suspend fun queryChunk(rows: List<FacilityCatalogEntry>, bbox: String?) = collectPages { cursor ->
+        client.queryPlaceStatus(
+            schoolId = scope.schoolId.value,
+            placeRefs = if (bbox == null) rows.map { it.placeRef } else emptyList(),
+            bbox = bbox,
+            placeTypes = rows.map { it.placeType }.distinct(),
+            metrics = FacilityStatusMetric.entries.map { it.wireName },
+            includeExpired = bbox != null,
+            cursor = cursor,
+            limit = 100,
+        ).mapEnvelopePage(FacilityPlaceStatusContract::parseStatusViews)
+    }
+
+    private fun boundingBox(rows: List<FacilityCatalogEntry>): String? {
+        val points = rows.mapNotNull { it.location }
+        if (points.isEmpty()) return null
         val pad = 0.0005
-        val bbox = listOf(
-            points.minOf { it.latitude } - pad,
-            points.minOf { it.longitude } - pad,
-            points.maxOf { it.latitude } + pad,
-            points.maxOf { it.longitude } + pad,
+        return listOf(
+            (points.minOf { it.latitude } - pad).coerceAtLeast(-90.0),
+            (points.minOf { it.longitude } - pad).coerceAtLeast(-180.0),
+            (points.maxOf { it.latitude } + pad).coerceAtMost(90.0),
+            (points.maxOf { it.longitude } + pad).coerceAtMost(180.0),
         ).joinToString(",") { String.format(Locale.US, "%.6f", it) }
-        return when (val collected = collectPages { cursor ->
-            client.queryPlaceStatus(
-                schoolId = scope.schoolId.value,
-                bbox = bbox,
-                placeTypes = listOf("facility"),
-                metrics = FacilityStatusMetric.entries.map { it.wireName },
-                includeExpired = true,
-                cursor = cursor,
-                limit = 100,
-            ).mapEnvelopePage(FacilityPlaceStatusContract::parseStatusViews)
-        }) {
-            is CommunityResult.Success -> {
-                val visible = collected.value.items.filter { it.placeRef in wanted }.distinctBy { it.placeRef + "|" + it.metric.wireName }
-                CommunityResult.Success(
-                    FacilityStatusQueryResult(
-                        statuses = visible,
-                        unverifiablePlaceRefs = wanted - visible.map { it.placeRef }.toSet(),
-                    ),
-                    collected.value.provenance,
-                    collected.value.staleness,
-                    collected.value.cachedAtEpochMillis,
-                    collected.value.cacheFallbackReason,
-                )
-            }
-            is CommunityResult.Failure -> collected
-            is CommunityResult.Disabled -> collected
-            CommunityResult.AuthenticationRequired -> CommunityResult.AuthenticationRequired
-            CommunityResult.NotEnabled -> CommunityResult.NotEnabled
+    }
+
+    override suspend fun listReports(placeRef: String): CommunityResult<List<FacilityPlaceReport>> {
+        val entry = catalog.singleOrNull { it.placeRef == placeRef } ?: return unavailable()
+        if (placeRef !in verifiedRefs || !identityCurrent()) return unavailable()
+        val revision = queryRevision
+        val page = collectPages { cursor ->
+            client.listPlaceStatusReports(placeRef = placeRef, includeExpired = true, cursor = cursor, limit = 100)
+                .mapEnvelopePage(FacilityPlaceStatusContract::parseReports)
+        }
+        return page.checked { reports, fresh ->
+            if (revision != queryRevision || reports.any {
+                    it.placeRef != placeRef || !entry.matches(it.schoolId, it.campusId, it.placeType)
+                }) return@checked false
+            verifiedReports = verifiedReports.filterValues { it.placeRef != placeRef }
+            if (fresh) verifiedReports = verifiedReports + reports.associateBy { it.reportId }
+            true
         }
     }
 
-    override suspend fun listReports(placeRef: String): CommunityResult<List<FacilityPlaceReport>> =
-        when (val collected = collectPages { cursor ->
-            client.listPlaceStatusReports(placeRef = placeRef, includeExpired = true, cursor = cursor, limit = 100)
-                .mapEnvelopePage(FacilityPlaceStatusContract::parseReports)
-        }) {
-            is CommunityResult.Success -> CommunityResult.Success(
-                collected.value.items,
-                collected.value.provenance,
-                collected.value.staleness,
-                collected.value.cachedAtEpochMillis,
-                collected.value.cacheFallbackReason,
-            )
-            is CommunityResult.Failure -> collected
-            is CommunityResult.Disabled -> collected
-            CommunityResult.AuthenticationRequired -> CommunityResult.AuthenticationRequired
-            CommunityResult.NotEnabled -> CommunityResult.NotEnabled
-        }
-
-    override suspend fun listSubscriptions(): CommunityResult<List<FacilityStatusSubscription>> =
-        when (val collected = collectPages { cursor ->
+    override suspend fun listSubscriptions(): CommunityResult<List<FacilityStatusSubscription>> {
+        activeSubscriptions = emptyMap()
+        val revision = queryRevision
+        val page = collectPages { cursor ->
             client.listPlaceStatusSubscriptions(schoolId = scope.schoolId.value, status = "ACTIVE", cursor = cursor, limit = 100)
                 .mapEnvelopePage(FacilityPlaceStatusContract::parseSubscriptions)
-        }) {
-            is CommunityResult.Success -> CommunityResult.Success(
-                collected.value.items,
-                collected.value.provenance,
-                collected.value.staleness,
-                collected.value.cachedAtEpochMillis,
-                collected.value.cacheFallbackReason,
-            )
-            is CommunityResult.Failure -> collected
-            is CommunityResult.Disabled -> collected
-            CommunityResult.AuthenticationRequired -> CommunityResult.AuthenticationRequired
-            CommunityResult.NotEnabled -> CommunityResult.NotEnabled
         }
+        return page.checked { subscriptions, fresh ->
+            if (revision != queryRevision || subscriptions.any {
+                    it.schoolId != scope.schoolId.value || it.placeRef?.substringBefore('/')?.let { id -> id != it.schoolId } == true
+                }) return@checked false
+            if (fresh) activeSubscriptions = subscriptions.filter { it.active }.associateBy { it.subscriptionId }
+            true
+        }
+    }
+
+    private suspend fun <T> CommunityResult<FacilityCollectedPage<T>>.checked(
+        accept: (List<T>, Boolean) -> Boolean
+    ): CommunityResult<List<T>> = when (this) {
+        is CommunityResult.Success -> if (identityCurrent() && accept(value.items, staleness == Staleness.FRESH)) {
+            CommunityResult.Success(value.items, provenance, staleness, cachedAtEpochMillis, cacheFallbackReason)
+        } else unavailable()
+        is CommunityResult.Failure -> this
+        is CommunityResult.Disabled -> this
+        CommunityResult.AuthenticationRequired -> CommunityResult.AuthenticationRequired
+        CommunityResult.NotEnabled -> CommunityResult.NotEnabled
+    }
 
     override suspend fun submitReport(
         placeRef: String,
@@ -232,8 +262,14 @@ class CommunityFacilityRadarRepository internal constructor(
         note: String?,
     ): CommunityResult<FacilityPlaceReport> {
         require(state.metric == metric) { "状态与 metric 不匹配" }
+        if (placeRef !in verifiedRefs || !identityCurrent()) return unavailable()
+        if (correctsReportId != null) {
+            val original = verifiedReports[correctsReportId] ?: return unavailable()
+            if (original.placeRef != placeRef || original.metric != metric || !original.aggregationEligible ||
+                original.isExpiredAt(observedAt) || original.correctedByReportIds.isNotEmpty()) return unavailable()
+        }
         val kind = if (correctsReportId == null) FacilityReportKind.OBSERVATION else FacilityReportKind.CORRECTION
-        return client.createPlaceStatusReport(
+        val result = client.createPlaceStatusReport(
             placeRef = placeRef,
             request = CreatePlaceStatusReportRequest(
                 metric = metric.wireName,
@@ -245,6 +281,15 @@ class CommunityFacilityRadarRepository internal constructor(
             ),
             idempotencyKey = stableIdempotencyKey("report", placeRef, metric.wireName, state.wireName, observedAt.toString(), correctsReportId.orEmpty(), note.orEmpty()),
         ).mapEnvelopeData(FacilityPlaceStatusContract::parseReport)
+        if (result is CommunityResult.Success) {
+            val receipt = result.value
+            val entry = catalog.singleOrNull { it.placeRef == placeRef } ?: return unavailable()
+            if (!identityCurrent() || receipt.placeRef != placeRef || receipt.metric != metric ||
+                !entry.matches(receipt.schoolId, receipt.campusId, receipt.placeType) || receipt.state != state ||
+                receipt.correctsReportId != correctsReportId) return unavailable()
+            if (correctsReportId != null) verifiedReports = verifiedReports - correctsReportId
+        }
+        return result
     }
 
     override suspend fun subscribe(
@@ -253,33 +298,64 @@ class CommunityFacilityRadarRepository internal constructor(
         idempotencyKey: String,
     ): CommunityResult<FacilityStatusSubscription> {
         require(idempotencyKey.length in 8..128) { "订阅幂等键长度必须在 8..128" }
-        return client.createPlaceStatusSubscription(
+        val entry = catalog.singleOrNull { it.placeRef == placeRef } ?: return unavailable()
+        if (placeRef !in verifiedRefs || !identityCurrent() || metrics.isEmpty() ||
+            activeSubscriptions.values.any { it.placeRef == placeRef && it.active }) return unavailable()
+        val result = client.createPlaceStatusSubscription(
             request = CreatePlaceStatusSubscriptionRequest(
                 schoolId = scope.schoolId.value,
-                target = PlaceStatusSubscriptionTargetInput(type = "PLACE", placeRef = placeRef, placeTypes = listOf("facility")),
+                target = PlaceStatusSubscriptionTargetInput(type = "PLACE", placeRef = placeRef, placeTypes = listOf(entry.placeType)),
                 metrics = metrics.sortedBy { it.wireName }.map { it.wireName },
             ),
             idempotencyKey = idempotencyKey,
         ).mapEnvelopeData(FacilityPlaceStatusContract::parseSubscription)
+        if (result is CommunityResult.Success) {
+            val receipt = result.value
+            if (!identityCurrent() || !receipt.active || receipt.schoolId != scope.schoolId.value ||
+                receipt.placeRef != placeRef || receipt.metrics != metrics) return unavailable()
+            activeSubscriptions = activeSubscriptions + (receipt.subscriptionId to receipt)
+        }
+        return result
     }
 
-    override suspend fun unsubscribe(subscriptionId: String): CommunityResult<Unit> =
-        client.deletePlaceStatusSubscription(
+    override suspend fun recoveredPlaces(snapshots: List<FacilityPlaceStatus>, now: Instant): Set<String> {
+        val journal = recoveryJournal ?: return emptySet()
+        if (!identityCurrent()) return emptySet()
+        val notices = journal.reconcile(
+            activeSubscriptions.values.toList(), snapshots.filter { it.placeRef in verifiedRefs }, now
+        )
+        return if (identityCurrent()) notices else emptySet()
+    }
+
+    override suspend fun unsubscribe(subscriptionId: String): CommunityResult<Unit> {
+        if (subscriptionId !in activeSubscriptions || !identityCurrent()) return unavailable()
+        val result = client.deletePlaceStatusSubscription(
             subscriptionId = subscriptionId,
             idempotencyKey = stableIdempotencyKey("unsubscribe", subscriptionId),
         ).mapEnvelopeData { _ -> Unit }
 
-    override suspend fun flagReport(reportId: String, reason: String, detail: String?): CommunityResult<Unit> =
-        client.flagPlaceStatusReport(
+        if (result is CommunityResult.Success) activeSubscriptions = activeSubscriptions - subscriptionId
+        return result
+    }
+
+    override suspend fun flagReport(reportId: String, reason: String, detail: String?): CommunityResult<Unit> {
+        val report = verifiedReports[reportId] ?: return unavailable()
+        if (report.isOwnReport || report.placeRef !in verifiedRefs || !identityCurrent()) return unavailable()
+        return client.flagPlaceStatusReport(
             reportId = reportId,
             request = CreatePlaceReportFlagRequest(reason = reason, detail = detail),
             idempotencyKey = stableIdempotencyKey("flag", reportId, reason, detail.orEmpty()),
         ).mapEnvelopeData { _ -> Unit }
 
-    override suspend fun favorites(): Set<String> = localStores.favorites.read()
+    }
+
+    override suspend fun favorites(): Set<String> = directory.favorites(localStores.favorites.read())
     override suspend fun writeFavorites(favorites: Set<String>) = localStores.favorites.write(favorites)
     override suspend fun syncTimers(edit: ((List<FacilityTimer>) -> List<FacilityTimer>)?): FacilityTimerSnapshot =
-        timerSync(edit)
+        timerSync { saved ->
+            val migrated = saved.map(directory::timer)
+            edit?.invoke(migrated) ?: migrated
+        }
 
     private suspend fun <T> collectPages(
         fetch: suspend (String?) -> CommunityResult<FacilityContractPage<T>>,
@@ -291,7 +367,7 @@ class CommunityFacilityRadarRepository internal constructor(
         while (true) {
             when (val page = fetch(cursor)) {
                 is CommunityResult.Success -> {
-                    if (first == null) first = page.value
+                    if (first == null || page.staleness == Staleness.STALE) first = page.value
                     all += page.value.items
                     val next = page.value.nextCursor?.takeIf { it.isNotBlank() } ?: break
                     if (!seenCursors.add(next)) {
@@ -326,8 +402,8 @@ class CommunityFacilityRadarRepository internal constructor(
         return idempotencyKeyFactory(fingerprint)
     }
 
-    private fun emptyQuerySuccess(): CommunityResult.Success<FacilityStatusQueryResult> = CommunityResult.Success(
-        FacilityStatusQueryResult(emptyList()),
+    private fun emptyQuerySuccess(unverified: Set<String> = emptySet()): CommunityResult.Success<FacilityStatusQueryResult> = CommunityResult.Success(
+        FacilityStatusQueryResult(emptyList(), unverified),
         provenance = emptyLocalProvenance(),
         staleness = Staleness.FRESH,
     )

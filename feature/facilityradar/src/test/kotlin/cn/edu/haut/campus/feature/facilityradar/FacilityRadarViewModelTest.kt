@@ -166,6 +166,43 @@ class FacilityRadarViewModelTest {
     }
 
     @Test
+    fun missingPlaceCannotBeWrittenEvenByDispatchingActionsDirectly() = runTest {
+        val fake = FakeFacilityRadarRepository().apply { markStudyUnverifiable = true }
+        val vm = FacilityRadarViewModel({ fake }, clock, false)
+        advanceUntilIdle()
+        vm.dispatch(FacilityRadarUiAction.FacilitySelected("haut/lianhuajie/facility/study-a"))
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.writesEnabled)
+        vm.dispatch(FacilityRadarUiAction.SubscribeClicked)
+        advanceUntilIdle()
+        vm.dispatch(FacilityRadarUiAction.SubmitReportClicked)
+        advanceUntilIdle()
+        assertTrue(fake.subscribeKeys.isEmpty())
+        assertEquals(null, fake.lastReportPlaceRef)
+        vm.dispatch(FacilityRadarUiAction.FavoriteToggled("haut/lianhuajie/facility/study-a"))
+        advanceUntilIdle()
+        assertTrue("haut/lianhuajie/facility/study-a" in fake.favoriteSet)
+    }
+
+    @Test
+    fun correctionKeepsItsOriginalMetricAndCannotFollowASelectionChange() = runTest {
+        val fake = FakeFacilityRadarRepository()
+        val vm = FacilityRadarViewModel({ fake }, clock, false)
+        advanceUntilIdle()
+        vm.dispatch(FacilityRadarUiAction.ReportMetricSelected("ACCESS"))
+        vm.dispatch(FacilityRadarUiAction.CorrectionStarted("report-original"))
+        vm.dispatch(FacilityRadarUiAction.ReportMetricSelected("SAFETY"))
+        assertEquals("OPERATION", vm.uiState.value.reportMetric)
+        vm.dispatch(FacilityRadarUiAction.ReportNoteChanged("只属于原设施"))
+        vm.dispatch(FacilityRadarUiAction.FacilitySelected("haut/lianhuajie/facility/study-a"))
+        advanceUntilIdle()
+        assertEquals(null, vm.uiState.value.detail?.correctionTargetReportId)
+        assertTrue(vm.uiState.value.reportNote.isEmpty())
+        vm.dispatch(FacilityRadarUiAction.CorrectionStarted("report-original"))
+        assertEquals(null, vm.uiState.value.detail?.correctionTargetReportId)
+    }
+
+    @Test
     fun subscriptionRetryReusesKeyButCancelAndResubscribeUsesNewLogicalKey() = runTest {
         val fake = FakeFacilityRadarRepository().apply { failNextSubscribe = true }
         val viewModel = FacilityRadarViewModel(repositoryFactory = { fake }, clock = clock, enableExpiryProjection = false)

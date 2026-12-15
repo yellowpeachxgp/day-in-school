@@ -14,11 +14,11 @@ class FacilityCatalogProjector {
     fun project(snapshot: CampusGraphSnapshot): List<FacilityCatalogEntry> =
         snapshot.facilities().map { facility -> projectFacility(snapshot, facility) }
 
-    private fun projectFacility(snapshot: CampusGraphSnapshot, facility: FacilityNode): FacilityCatalogEntry {
-        val building = facility.buildingRef?.let { snapshot.entity(it) as? BuildingNode }
-        val floor = facility.floorRef?.let { snapshot.entity(it) as? FloorNode }
-        val room = facility.roomRef?.let { snapshot.entity(it) as? RoomNode }
-        val campus = snapshot.campus(facility.ref.campusId)
+    fun projectFacility(snapshot: CampusGraphSnapshot?, facility: FacilityNode): FacilityCatalogEntry {
+        val building = facility.buildingRef?.let { snapshot?.entity(it) as? BuildingNode }
+        val floor = facility.floorRef?.let { snapshot?.entity(it) as? FloorNode }
+        val room = facility.roomRef?.let { snapshot?.entity(it) as? RoomNode }
+        val campus = snapshot?.campus(facility.ref.campusId)
         val typeKey = normalizeTypeKey(facility.attributes["facilityType"]) ?: defaultTypeKey(facility.kind)
         val capabilities = linkedSetOf<String>()
         capabilities += splitCapabilities(facility.attributes["capabilities"])
@@ -53,6 +53,8 @@ class FacilityCatalogProjector {
             instructions = instructions,
             catalogItemCount = facility.catalogItems.size,
             provenance = facility.provenance,
+            catalogVersion = facility.attributes["datapackVersion"],
+            buildingRef = facility.buildingRef?.id,
         )
     }
 

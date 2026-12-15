@@ -148,6 +148,12 @@ data class FacilityPlaceStatus(
         require(ttlSeconds == metric.ttlSeconds) { "TTL 必须等于契约固定值" }
         require(aggregationAlgorithm == "LATEST_PER_REPORTER_ANY_DIVERGENCE_CONTESTED_V1") { "未知设施聚合算法" }
         require(placeType in setOf("campus", "building", "floor", "room", "facility", "entrance", "indoor_node")) { "未知契约地点类型" }
+        require(aggregationRevision >= 0L) { "聚合版本无效" }
+        require(divergentStates.all { it.state.metric == metric }) { "分歧状态与指标不匹配" }
+        require(divergentStates.distinctBy { it.state }.size == divergentStates.size) { "分歧状态重复" }
+        if (effectiveState != FacilityEffectiveState.CONTESTED && effectiveState != FacilityEffectiveState.UNKNOWN) {
+            require(FacilityObservationState.fromWire(effectiveState.wireName).metric == metric) { "状态与指标不匹配" }
+        }
         if (effectiveState == FacilityEffectiveState.CONTESTED) {
             require(divergentStates.size >= 2) { "CONTESTED 必须保留至少两个分歧状态" }
         }
@@ -165,6 +171,11 @@ data class FacilityPlaceStatus(
      * 不得被客户端伪装成剪枝后的实时精确计数。
      */
     fun projectedAt(now: Instant): FacilityPlaceStatus {
+        if (effectiveState == FacilityEffectiveState.UNKNOWN) return this
+        if (expiresAt == null || !expiresAt.isAfter(now) || latestReportedAt == null ||
+            provenanceKind != FacilityStatusProvenanceKind.USER_REPORTED ||
+            provenanceFreshness != FacilityStatusFreshness.FRESH || activeReportCount == 0 || reporterCount == 0
+        ) return expiredProjection()
         if (effectiveState == FacilityEffectiveState.CONTESTED) {
             val active = divergentStates.filter { it.expiresAt(metric).isAfter(now) }
             if (active.size == divergentStates.size) return this
@@ -185,10 +196,7 @@ data class FacilityPlaceStatus(
             }
             return expiredProjection()
         }
-        val expiry = expiresAt ?: return this
-        if (expiry.isAfter(now)) return this
-        if (effectiveState == FacilityEffectiveState.UNKNOWN && unknownReason == FacilityUnknownReason.ALL_EXPIRED) return this
-        return expiredProjection()
+        return this
     }
 
     private fun expiredProjection(): FacilityPlaceStatus = copy(
@@ -258,7 +266,8 @@ data class FacilityPlaceReport(
         }
     }
 
-    fun isExpiredAt(now: Instant): Boolean = !expiresAt.isAfter(now)
+    fun isExpiredAt(now: Instant): Boolean =
+        !expiresAt.isAfter(now) || !observedAt.plusSeconds(metric.ttlSeconds.toLong()).isAfter(now)
 }
 
 data class FacilityStatusSubscription(
@@ -299,7 +308,27 @@ data class FacilityCatalogEntry(
     val instructions: String?,
     val catalogItemCount: Int,
     val provenance: CampusGraphProvenance,
-)
+    val previousPlaceRefs: Set<String> = emptySet(),
+    val catalogVersion: String? = null,
+    val catalogWarning: String? = null,
+    val buildingRef: String? = null,
+    val bootstrap: Boolean = false,
+) {
+    val placeType: String get() = placeRef.split('/').getOrNull(2).orEmpty()
+
+    fun matches(school: String, campus: String, type: String): Boolean =
+        provenance.provenance.schoolId.value == school && campusId == campus && placeType == type &&
+            placeRef.startsWith("$school/$campus/$type/")
+
+    fun canQuery(school: String): Boolean = catalogWarning == null && matches(school, campusId, placeType) &&
+        placeRef.length <= 256 && wireRef.matches(placeRef)
+
+    companion object {
+        private val wireRef = Regex(
+            "[A-Za-z0-9_-]{1,128}/[A-Za-z0-9_-]{1,128}/(campus|building|floor|room|facility|entrance|indoor_node)/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"
+        )
+    }
+}
 
 enum class FacilityTimerKind(val wireName: String, val label: String, val defaultMinutes: Int) {
     WASHING("WASHING", "洗衣", 35),

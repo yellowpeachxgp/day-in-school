@@ -101,4 +101,5 @@
     <string name="cis_facilityradar_action_timer_edit">修改</string>
     <string name="cis_facilityradar_action_timer_complete">完成</string>
     <string name="cis_facilityradar_action_timer_cancel">取消</string>
+    <string name="cis_facilityradar_unconfirmed_place">该地点尚未在线核实。可收藏、手动计时，联网后请重新选择地点核对。</string>
 </resources>

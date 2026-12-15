@@ -65,6 +65,10 @@ class FacilityRadarViewModel(
     private var reports: Map<String, List<FacilityPlaceReport>> = emptyMap()
     private var subscriptions: List<FacilityStatusSubscription> = emptyList()
     private var unverifiablePlaceRefs: Set<String> = emptySet()
+    private var cloudFresh = false
+    private var subscriptionFresh = false
+    private var reportsFresh = emptySet<String>()
+    private var refreshRevision = 0L
     private var favorites: Set<String> = emptySet()
     private var subscribeOperationKey: String? = null
     private var subscribeOperationPlaceRef: String? = null
@@ -115,6 +119,9 @@ class FacilityRadarViewModel(
             is FacilityRadarUiAction.FacilitySelected -> selectFacility(action.placeRef)
             is FacilityRadarUiAction.FavoriteToggled -> runAction { toggleFavorite(action.placeRef) }
             is FacilityRadarUiAction.ReportMetricSelected -> mutableState.update {
+                if (it.detail?.correctionTargetReportId != null && it.reportMetric != action.metric) {
+                    return@update it.copy(errorMessage = "纠错须保持原指标，请先取消纠错再切换")
+                }
                 val metric = FacilityStatusMetric.fromWire(action.metric)
                 val validState = if (FacilityObservationState.fromWire(it.reportState).metric == metric) it.reportState else statesForMetric(metric).first().wireName
                 it.copy(reportMetric = action.metric, reportState = validState, errorMessage = null)
@@ -122,8 +129,15 @@ class FacilityRadarViewModel(
             is FacilityRadarUiAction.ReportStateSelected -> mutableState.update { it.copy(reportState = action.state, errorMessage = null) }
             is FacilityRadarUiAction.ReportNoteChanged -> mutableState.update { it.copy(reportNote = action.value.take(280), errorMessage = null) }
             FacilityRadarUiAction.SubmitReportClicked -> runAction { submitReport() }
-            is FacilityRadarUiAction.CorrectionStarted -> mutableState.update {
-                it.copy(detail = it.detail?.copy(correctionTargetReportId = action.reportId), notice = "将追加一条纠错；原上报不会被改写")
+            is FacilityRadarUiAction.CorrectionStarted -> mutableState.update { state ->
+                val report = state.selectedPlaceRef?.let { reports[it] }?.singleOrNull { it.reportId == action.reportId }
+                if (report == null || !canCorrect(report)) {
+                    state.copy(errorMessage = "原报告已失效或不属于当前地点，请刷新核对")
+                } else state.copy(
+                    detail = state.detail?.copy(correctionTargetReportId = action.reportId),
+                    reportMetric = report.metric.wireName, reportState = report.state.wireName,
+                    reportNote = "", notice = "将追加纠错，请选择新的状态，原上报仍会保留"
+                )
             }
             FacilityRadarUiAction.CorrectionCleared -> mutableState.update {
                 it.copy(detail = it.detail?.copy(correctionTargetReportId = null))
@@ -149,12 +163,23 @@ class FacilityRadarViewModel(
 
     private fun refresh(completionNotice: String? = null) {
         refreshJob?.cancel()
+        detailJob?.cancel()
+        val revision = ++refreshRevision
+        cloudFresh = false
+        subscriptionFresh = false
+        reportsFresh = emptySet()
+        subscriptions = emptyList()
+        reports = emptyMap()
         refreshJob = viewModelScope.launch {
             mutableState.update { it.copy(status = FacilityRadarStatus.LOADING, working = true, errorMessage = null, notice = null) }
             partialMessage = null
             try {
                 val repository = repository()
-                catalog = repository.catalogEntries()
+                val rows = repository.catalogEntries()
+                if (revision != refreshRevision) return@launch
+                catalog = rows
+                statuses = emptyMap()
+                unverifiablePlaceRefs = rows.mapTo(mutableSetOf()) { it.placeRef }
                 favorites = runCatching { repository.favorites() }.getOrElse {
                     partialMessage = "收藏读取失败：" + messageOf(it)
                     emptySet()
@@ -172,21 +197,38 @@ class FacilityRadarViewModel(
                 }
                 when (val statusResult = repository.queryStatuses(catalog.map { it.placeRef })) {
                     is CommunityResult.Success -> {
-                        statuses = statusResult.value.statuses.groupBy { it.placeRef }
-                        unverifiablePlaceRefs = statusResult.value.unverifiablePlaceRefs
-                        when (val subResult = repository.listSubscriptions()) {
-                            is CommunityResult.Success -> subscriptions = subResult.value
-                            else -> {
-                                subscriptions = emptyList()
-                                partialMessage = appendPartial(partialMessage, "订阅状态不可用：" + resultMessage(subResult))
+                        if (revision != refreshRevision) return@launch
+                        val rowsById = catalog.associateBy { it.placeRef }
+                        cloudFresh = statusResult.staleness == Staleness.FRESH
+                        statuses = statusResult.value.statuses.filter {
+                            it.placeRef !in statusResult.value.unverifiablePlaceRefs &&
+                                it.schoolId == repository.scope.schoolId.value &&
+                                rowsById[it.placeRef]?.matches(it.schoolId, it.campusId, it.placeType) == true
+                        }.groupBy { it.placeRef }
+                        unverifiablePlaceRefs = rowsById.keys - statuses.keys
+                        val subResult = repository.listSubscriptions()
+                        if (revision != refreshRevision) return@launch
+                        if (subResult is CommunityResult.Success) {
+                            subscriptionFresh = subResult.staleness == Staleness.FRESH
+                            subscriptions = subResult.value.filter {
+                                it.schoolId == repository.scope.schoolId.value && it.active && it.cancelledAt == null
                             }
+                        } else {
+                            partialMessage = appendPartial(partialMessage, "订阅状态不可用：" + resultMessage(subResult))
                         }
+                        val recovery = recoveryNotice(repository)
+                        if (revision != refreshRevision) return@launch
                         val base = when {
-                            partialMessage != null -> FacilityRadarStatus.PARTIAL
-                            statusResult.staleness == Staleness.STALE -> FacilityRadarStatus.STALE
+                            !cloudFresh -> FacilityRadarStatus.STALE
+                            partialMessage != null || !subscriptionFresh -> FacilityRadarStatus.PARTIAL
                             else -> FacilityRadarStatus.CONTENT
                         }
-                        publishFiltered(base, notice = completionNotice ?: if (statusResult.staleness == Staleness.STALE) "这里显示的是上次保存的设施状态，已过期的项目显示为“未知”。" else null)
+                        val cached = if (!cloudFresh) {
+                            val time = statusResult.cachedAtEpochMillis?.let { timeFmt(Instant.ofEpochMilli(it)) }
+                            "状态来自缓存" + (time?.let { "（$it）" } ?: "") + "，请联网核对后再上报或订阅"
+                        } else null
+                        val message = listOfNotNull(completionNotice, recovery, cached).joinToString("。").ifBlank { null }
+                        publishFiltered(base, notice = message, error = partialMessage)
                         scheduleExpiryProjection()
                         mutableState.value.selectedPlaceRef?.let { loadReports(it, silent = true) }
                     }
@@ -199,6 +241,20 @@ class FacilityRadarViewModel(
                     it.copy(status = FacilityRadarStatus.ERROR_RETRYABLE, working = false, errorMessage = "设施雷达加载失败：" + messageOf(error))
                 }
             }
+        }
+    }
+
+    private suspend fun recoveryNotice(repository: FacilityRadarRepository): String? {
+        if (!cloudFresh || !subscriptionFresh) return null
+        return try {
+            val places = repository.recoveredPlaces(statuses.values.flatten(), clock.instant())
+            val names = catalog.filter { it.placeRef in places }.map { it.name }
+            if (names.isEmpty()) null else "订阅的设施有新的可用上报：" + names.joinToString("、") + "。请现场核实"
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            partialMessage = appendPartial(partialMessage, "恢复提醒暂时无法核对")
+            null
         }
     }
 
@@ -239,25 +295,56 @@ class FacilityRadarViewModel(
             } else {
                 listOfNotNull(status.expiresAt?.toEpochMilli())
             }
-        }.filter { it >= now }.minOrNull()
+        }.filter { it > now }.minOrNull()
         val nextTimer = timers.filter { it.status == FacilityTimerStatus.ACTIVE && it.dueAtEpochMs > now }
             .minOfOrNull { it.dueAtEpochMs }
-        return listOfNotNull(nextStatus, nextTimer).minOrNull()
+        val nextReport = reports.values.flatten().map {
+            minOf(it.expiresAt, it.observedAt.plusSeconds(it.metric.ttlSeconds.toLong())).toEpochMilli()
+        }.filter { it > now }.minOrNull()
+        return listOfNotNull(nextStatus, nextTimer, nextReport).minOrNull()
     }
 
     private fun selectFacility(placeRef: String) {
-        mutableState.update { it.copy(selectedPlaceRef = placeRef, detail = null, errorMessage = null) }
+        if (catalog.none { it.placeRef == placeRef }) return
+        mutableState.update { it.copy(selectedPlaceRef = placeRef, detail = null, errorMessage = null, reportNote = "") }
+        publishDetail()
         loadReports(placeRef, silent = false)
     }
 
     private fun loadReports(placeRef: String, silent: Boolean) {
         detailJob?.cancel()
+        val revision = refreshRevision
         detailJob = viewModelScope.launch {
             try {
-                when (val result = repository().listReports(placeRef)) {
+                val repo = repository()
+                val entry = catalog.singleOrNull { it.placeRef == placeRef } ?: return@launch
+                if (!silent && !canWrite(placeRef)) {
+                    if (!cloudFresh || !entry.canQuery(repo.scope.schoolId.value)) return@launch
+                    // 区域查询不返回零上报地点。用户选择后只核实该地点。
+                    val exact = repo.queryStatuses(listOf(placeRef))
+                    if (revision != refreshRevision || mutableState.value.selectedPlaceRef != placeRef) return@launch
+                    if (exact !is CommunityResult.Success || exact.staleness != Staleness.FRESH ||
+                        placeRef in exact.value.unverifiablePlaceRefs) return@launch
+                    val verified = exact.value.statuses.filter {
+                        it.placeRef == placeRef && entry.matches(it.schoolId, it.campusId, it.placeType)
+                    }
+                    if (verified.isEmpty()) return@launch
+                    statuses = statuses + (placeRef to verified)
+                    unverifiablePlaceRefs = unverifiablePlaceRefs - placeRef
+                    publishDetail()
+                    scheduleExpiryProjection()
+                }
+                if (!canWrite(placeRef)) return@launch
+                val result = repo.listReports(placeRef)
+                if (revision != refreshRevision || mutableState.value.selectedPlaceRef != placeRef) return@launch
+                when (result) {
                     is CommunityResult.Success -> {
-                        reports = reports + (placeRef to result.value.sortedByDescending { it.reportedAt })
+                        reportsFresh = if (result.staleness == Staleness.FRESH) reportsFresh + placeRef else reportsFresh - placeRef
+                        reports = reports + (placeRef to result.value.filter {
+                            it.placeRef == placeRef && entry.matches(it.schoolId, it.campusId, it.placeType)
+                        }.sortedByDescending { it.reportedAt })
                         publishDetail()
+                        scheduleExpiryProjection()
                     }
                     else -> if (!silent) {
                         partialMessage = appendPartial(partialMessage, "上报历史不可用：" + resultMessage(result))
@@ -279,12 +366,27 @@ class FacilityRadarViewModel(
         publishFiltered(currentContentStatus(), notice = if (placeRef in favorites) "已收藏设施" else "已取消收藏")
     }
 
+    private fun canWrite(ref: String): Boolean =
+        cloudFresh && ref !in unverifiablePlaceRefs && !statuses[ref].isNullOrEmpty() &&
+            catalog.any { it.placeRef == ref && it.catalogWarning == null }
+
+    private fun canCorrect(report: FacilityPlaceReport) =
+        canWrite(report.placeRef) && report.placeRef in reportsFresh && report.aggregationEligible &&
+            report.correctedByReportIds.isEmpty() && !report.isExpiredAt(clock.instant())
+
     private suspend fun submitReport() {
         val selected = mutableState.value.selectedEntry ?: throw IllegalStateException("请先选择设施")
         val metric = FacilityStatusMetric.fromWire(mutableState.value.reportMetric)
         val state = FacilityObservationState.fromWire(mutableState.value.reportState)
         require(state.metric == metric) { "状态与指标不匹配" }
+        check(canWrite(selected.placeRef)) { "请先在线核实地点和目录版本" }
         val correction = mutableState.value.detail?.correctionTargetReportId
+        if (correction != null) {
+            val original = reports[selected.placeRef].orEmpty().singleOrNull { it.reportId == correction }
+            check(original != null && original.metric == metric && canCorrect(original)) {
+                "原报告已过期或指标不匹配，请重新核对"
+            }
+        }
         when (val result = repository().submitReport(
             placeRef = selected.placeRef,
             metric = metric,
@@ -294,7 +396,7 @@ class FacilityRadarViewModel(
             note = mutableState.value.reportNote,
         )) {
             is CommunityResult.Success -> {
-                mutableState.update {
+                if (mutableState.value.selectedPlaceRef == selected.placeRef) mutableState.update {
                     it.copy(reportNote = "", detail = it.detail?.copy(correctionTargetReportId = null))
                 }
                 refresh(completionNotice = if (correction == null) "状态上报已提交" else "纠错已追加；原上报仍保留")
@@ -305,6 +407,8 @@ class FacilityRadarViewModel(
 
     private suspend fun subscribeSelected() {
         val selected = mutableState.value.selectedEntry ?: throw IllegalStateException("请先选择设施")
+        check(subscriptionFresh && canWrite(selected.placeRef)) { "请先在线核实地点和订阅状态" }
+        if (selected.subscribed) return
         val key = subscribeOperationKey.takeIf { subscribeOperationPlaceRef == selected.placeRef }
             ?: ("fr-sub-" + UUID.randomUUID().toString()).also {
                 subscribeOperationKey = it
@@ -315,13 +419,15 @@ class FacilityRadarViewModel(
                 subscriptions = (subscriptions.filterNot { it.subscriptionId == result.value.subscriptionId } + result.value).distinctBy { it.subscriptionId }
                 subscribeOperationKey = null
                 subscribeOperationPlaceRef = null
-                publishDetail(notice = "已订阅该设施状态变化（应用内通知）")
+                val recovery = recoveryNotice(repository())
+                publishDetail(notice = recovery ?: "已订阅该地点，刷新时会核对设备恢复情况")
             }
             else -> mutableState.update { it.copy(errorMessage = resultMessage(result)) }
         }
     }
 
     private suspend fun unsubscribeSelected() {
+        check(subscriptionFresh) { "请联网确认订阅后再取消" }
         val subscriptionId = mutableState.value.detail?.subscriptionId ?: return
         when (val result = repository().unsubscribe(subscriptionId)) {
             is CommunityResult.Success -> {
@@ -335,6 +441,9 @@ class FacilityRadarViewModel(
     }
 
     private suspend fun flagReport(reportId: String) {
+        val place = mutableState.value.selectedPlaceRef ?: return
+        check(canWrite(place) && place in reportsFresh &&
+            reports[place].orEmpty().any { it.reportId == reportId && !it.isOwnReport }) { "请先核实报告所属地点" }
         when (val result = repository().flagReport(reportId, "INCORRECT", "用户在设施雷达中标记为不准确")) {
             is CommunityResult.Success -> mutableState.update { it.copy(notice = "举报已提交，审核前原上报仍按既有规则展示") }
             else -> mutableState.update { it.copy(errorMessage = resultMessage(result)) }
@@ -453,7 +562,11 @@ class FacilityRadarViewModel(
             FacilityRadarDetailUi(
                 placeRef = ref,
                 subscriptionId = subscription?.subscriptionId,
-                subscriptionLabel = if (subscription == null) "未订阅" else "已订阅 " + subscription.metrics.size + " 类状态",
+                subscriptionLabel = when {
+                    !subscriptionFresh -> "订阅状态待联网确认"
+                    subscription == null -> "未订阅"
+                    else -> "已订阅 " + subscription.metrics.size + " 类状态"
+                },
                 reports = reports[ref].orEmpty().map(::reportUi),
                 correctionTargetReportId = state.detail?.correctionTargetReportId?.takeIf { correction -> reports[ref].orEmpty().any { it.reportId == correction } },
             )
@@ -464,6 +577,9 @@ class FacilityRadarViewModel(
                 entries = items,
                 selectedPlaceRef = selectedRef,
                 detail = detail,
+                reportNote = if (state.selectedPlaceRef == selectedRef) it.reportNote else "",
+                subscriptionFresh = subscriptionFresh,
+                writesEnabled = selectedRef?.let(::canWrite) == true,
                 availableTypes = catalog.map { entry -> entry.typeKey to entry.typeLabel }.distinct().sortedBy { pair -> pair.second },
                 availableCapabilities = catalog.flatMap { entry -> entry.capabilities }.distinct().sorted().map { key -> key to FacilityCatalogProjectorDisplay.label(key) },
                 timers = timers.filter { timer -> timer.status == FacilityTimerStatus.ACTIVE }.map(::timerUi),
@@ -491,7 +607,8 @@ class FacilityRadarViewModel(
             expiryLabel = status.expiresAt?.let { "有效至 " + timeFmt(it) } ?: "暂无有效报告",
             divergenceLabel = divergence,
             unknownReasonLabel = status.unknownReason?.label,
-            provenanceLabel = status.provenanceKind.label + " · 非官方实时",
+            provenanceLabel = status.provenanceKind.label + " · 非官方实时" +
+                (status.latestReportedAt?.let { " · 最近上报 " + timeFmt(it) } ?: ""),
             contested = status.effectiveState == FacilityEffectiveState.CONTESTED,
             unknown = status.effectiveState == FacilityEffectiveState.UNKNOWN,
         )
@@ -506,7 +623,7 @@ class FacilityRadarViewModel(
         y: Float?,
         cloudUnverifiable: Boolean,
     ): FacilityRadarItemUi {
-        val primary = metricStatuses.sortedWith(compareBy({ metricOrder(it.metric) }, { it.metricLabel })).firstOrNull()
+        val primary = metricStatuses.minWithOrNull(compareBy({ it.unknown }, { !it.contested }, { metricOrder(it.metric) }))
         return FacilityRadarItemUi(
             placeRef = placeRef,
             name = name,
@@ -517,11 +634,14 @@ class FacilityRadarViewModel(
             priceLabel = priceLabel,
             paymentLabel = paymentLabel,
             instructions = instructions,
-            provenanceLabel = provenance.sourceLevel.name + " · 未经官方实时核验",
+            provenanceLabel = listOfNotNull(
+                catalogVersion?.let { "目录版本 $it" } ?: "本地地点目录", catalogWarning, "未经官方实时核验"
+            ).joinToString(" · "),
             favorite = favorite,
             subscribed = subscribed,
             statuses = metricStatuses,
             primaryStatusLabel = when {
+                catalogWarning != null -> catalogWarning ?: "目录需核对"
                 cloudUnverifiable -> "状态不可核验：云端未返回/未登记"
                 primary != null -> primary.metricLabel + "：" + primary.stateLabel
                 else -> "未知：无近期上报"
@@ -538,14 +658,15 @@ class FacilityRadarViewModel(
     private fun reportUi(report: FacilityPlaceReport): FacilityReportUi = FacilityReportUi(
         reportId = report.reportId,
         stateLabel = report.metric.label + "：" + report.state.label,
-        timeLabel = "观测 " + timeFmt(report.observedAt) + " · 上报 " + timeFmt(report.reportedAt),
+        timeLabel = "观测 " + timeFmt(report.observedAt) + " · 上报 " + timeFmt(report.reportedAt) +
+            if (report.isExpiredAt(clock.instant())) " · 已过期，仅供回看" else " · 有效至 " + timeFmt(report.expiresAt),
         kindLabel = if (report.reportKind == cn.edu.haut.campus.core.facility.FacilityReportKind.CORRECTION) "追加纠错" else "观测上报",
         moderationLabel = report.moderationState.label,
         reporterLabel = if (report.isOwnReport) "我（" + report.reporterAlias + "）" else report.reporterAlias,
         correctionLabel = report.correctsReportId?.let { "纠正 " + it.take(8) } ?: report.correctedByReportIds.size.takeIf { it > 0 }?.let { "被 $it 条纠错引用" },
         note = report.note,
-        canCorrect = report.aggregationEligible,
-        canFlag = !report.isOwnReport,
+        canCorrect = canCorrect(report),
+        canFlag = !report.isOwnReport && report.placeRef in reportsFresh && canWrite(report.placeRef),
     )
 
     private fun timerUi(timer: FacilityTimer): FacilityTimerUi = FacilityTimerUi(
@@ -558,7 +679,8 @@ class FacilityRadarViewModel(
     private suspend fun repository(): FacilityRadarRepository = repositoryReady.await()
     private fun currentContentStatus(): FacilityRadarStatus = when {
         mutableState.value.status in setOf(FacilityRadarStatus.NEEDS_LOGIN, FacilityRadarStatus.NEEDS_PERMISSION, FacilityRadarStatus.OFFLINE, FacilityRadarStatus.UNSUPPORTED, FacilityRadarStatus.ERROR_TERMINAL, FacilityRadarStatus.ERROR_RETRYABLE) -> mutableState.value.status
-        partialMessage != null -> FacilityRadarStatus.PARTIAL
+        mutableState.value.status == FacilityRadarStatus.STALE -> FacilityRadarStatus.STALE
+        partialMessage != null || !subscriptionFresh -> FacilityRadarStatus.PARTIAL
         else -> FacilityRadarStatus.CONTENT
     }
     private fun emit(effect: FacilityRadarUiEffect) { viewModelScope.launch { mutableEffects.emit(effect) } }

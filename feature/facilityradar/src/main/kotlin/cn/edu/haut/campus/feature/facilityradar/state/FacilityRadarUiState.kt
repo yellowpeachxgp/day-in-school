@@ -121,6 +121,8 @@ data class FacilityRadarUiState(
     val timers: List<FacilityTimerUi> = emptyList(),
     val timerDraft: FacilityTimerDraft? = null,
     val reminderAvailability: FacilityReminderAvailability = FacilityReminderAvailability.READY,
+    val writesEnabled: Boolean = false,
+    val subscriptionFresh: Boolean = false,
     val working: Boolean = false,
     val errorMessage: String? = null,
     val notice: String? = null,

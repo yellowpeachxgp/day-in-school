@@ -874,6 +874,12 @@ private fun DetailSection(
                 Text(stringResource(R.string.cis_facilityradar_detail_instructions, it), style = MaterialTheme.typography.bodySmall)
             }
 
+            if (!state.writesEnabled) {
+                XPeachFeedbackBanner(
+                    message = stringResource(R.string.cis_facilityradar_unconfirmed_place),
+                    tone = XPeachFeedbackTone.WARNING,
+                )
+            }
             if (entry.statuses.isEmpty()) {
                 XPeachWell(
                     modifier = Modifier.fillMaxWidth(),
@@ -965,19 +971,19 @@ private fun DetailSection(
                         if (state.detail?.correctionTargetReportId == null) R.string.cis_facilityradar_action_submit_report
                         else R.string.cis_facilityradar_action_submit_correction,
                     ),
-                    enabled = !state.working,
+                    enabled = !state.working && state.writesEnabled,
                     onClick = { onAction(FacilityRadarUiAction.SubmitReportClicked) },
                 )
                 if (state.detail?.subscriptionId == null) {
                     CampusOutlinedButton(
                         label = stringResource(R.string.cis_facilityradar_action_subscribe),
-                        enabled = !state.working,
+                        enabled = !state.working && state.writesEnabled && state.subscriptionFresh,
                         onClick = { onAction(FacilityRadarUiAction.SubscribeClicked) },
                     )
                 } else {
                     CampusOutlinedButton(
                         label = stringResource(R.string.cis_facilityradar_action_unsubscribe),
-                        enabled = !state.working,
+                        enabled = !state.working && state.subscriptionFresh,
                         onClick = { onAction(FacilityRadarUiAction.UnsubscribeClicked) },
                     )
                 }
