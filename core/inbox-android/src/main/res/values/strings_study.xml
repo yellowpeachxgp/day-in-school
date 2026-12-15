@@ -1,0 +1,5 @@
+<resources>
+    <string name="study_channel">学习通截止提醒</string>
+    <string name="study_notification_title">有学习待办即将截止</string>
+    <string name="study_notification_body">在通知收件箱点「学习通」查看，请到学习通核实并完成。</string>
+</resources>
