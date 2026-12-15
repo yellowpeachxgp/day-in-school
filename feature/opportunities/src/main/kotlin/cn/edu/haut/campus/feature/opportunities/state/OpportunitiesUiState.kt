@@ -2,16 +2,16 @@ package cn.edu.haut.campus.feature.opportunities.state
 
 import cn.edu.haut.campus.core.guide.EligibilityState
 import cn.edu.haut.campus.core.guide.OpportunityApplicationStatus
+import cn.edu.haut.campus.core.guide.OpportunityTask
 import cn.edu.haut.campus.core.guide.RequirementFactSource
 import cn.edu.haut.campus.core.guide.RequirementSatisfaction
+import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
 import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.core.packages.datapack.DataPackSource
 import cn.edu.haut.campus.core.packages.datapack.OpportunityCategory
-import cn.edu.haut.campus.core.guide.OpportunityTask
-import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
-import java.time.ZoneId
 import java.time.Instant
+import java.time.ZoneId
 
 enum class OpportunitiesStatus {
     LOADING,

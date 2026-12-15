@@ -37,7 +37,7 @@ const val GUIDE_PROCEDURE_TITLE_METADATA_KEY = "guide.procedureTitle"
 
 /**
  * guide → Timeline 投影。只投影用户显式追踪/计划的数据：
- * procedure 必须有用户登记的开始时间；opportunity deadline 只在已有进度记录时出现。
+ * 办事步骤须有用户登记的开始时间。机会截止和个人提醒各自保留时间来源与完成状态。
  * 没有正时长的步骤使用 UNCERTAIN 锚点，deadline 使用 DEADLINE 点事件，二者绝不互相伪装。
  */
 class GuideTimelineSource(

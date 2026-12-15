@@ -154,6 +154,7 @@ data class ProceduresUiState(
     val scheduleDraft: ProcedureScheduleDraft? = null,
     val feedbackDraft: ProcedureFeedbackDraft? = null,
     val linkOpenFailure: ProcedureLinkOpenFailure? = null,
+    val restartRevision: Long? = null,
     val restartConfirmItemId: String? = null,
     val outdatedProgressCount: Int = 0
 )

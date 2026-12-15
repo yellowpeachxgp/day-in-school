@@ -60,13 +60,13 @@ import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DataPackContactKind
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.feature.procedures.R
+import cn.edu.haut.campus.feature.procedures.state.MapPrecision
 import cn.edu.haut.campus.feature.procedures.state.ProcedureItemUi
+import cn.edu.haut.campus.feature.procedures.state.ProcedureMapTargetUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureMaterialUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureQuestionUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureStepUi
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiAction
-import cn.edu.haut.campus.feature.procedures.state.MapPrecision
-import cn.edu.haut.campus.feature.procedures.state.ProcedureMapTargetUi
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 

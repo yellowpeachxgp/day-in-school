@@ -296,7 +296,7 @@ class OpportunityProgressTracker(
             ?: throw GuideOperationException("机会进度不存在：" + itemId)
         if (snapshot.scope != scope) throw GuideOperationException("申请记录不属于当前档案")
         ensureCompatible(snapshot, guidePackage, itemId)
-        return snapshot
+        return if (snapshot.personal == null) snapshot.copy(personal = guidePackage.recordFor(itemId)) else snapshot
     }
 
     private fun requireOpportunity(guidePackage: GuidePackage, itemId: String): DisDatapackItem.OpportunityCatalog =

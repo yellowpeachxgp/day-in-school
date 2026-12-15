@@ -95,6 +95,28 @@ class VaultProcedureBackupCompatibilityTest {
     }
 
     @Test
+    fun opportunityRecordSurvivesFullBackupAndRestore() = runBlocking {
+        withProcedureTestDatabase { source ->
+            withProcedureTestDatabase { destination ->
+                val pack = EmbeddedHautOpportunityPack.load(RuntimeEnvironment.getApplication(), LocalDate.of(2026, 12, 16))
+                val id = "physics-cupt-school-selection"
+                val store = VaultGuideProgressStore.forDatabase(source)
+                val tracker = cn.edu.haut.campus.core.guide.OpportunityProgressTracker(store, Clock.fixed(now, ZoneOffset.UTC))
+                tracker.track(scope, pack, id)
+                val task = cn.edu.haut.campus.core.guide.OpportunityTask("demo", "核对答辩安排", scheduled.startAt, "示例凭证")
+                tracker.replaceTasks(scope, pack, id, emptyList(), listOf(task))
+                tracker.confirmMaterial(scope, pack, id, 0, cn.edu.haut.campus.core.guide.MaterialRevision("第二版", null))
+                val original = requireNotNull(store.loadOpportunityProgress(scope, pack.packId, id))
+                restore(destination, export(source, expectedBlobRows = 2))
+                val recovered = VaultGuideProgressStore.forDatabase(destination).loadOpportunityProgress(scope, pack.packId, id)
+                assertEquals(original, recovered)
+                assertEquals(task, recovered?.personal?.tasks?.single())
+                assertEquals("第二版", recovered?.personal?.versions?.get(0)?.version)
+            }
+        }
+    }
+
+    @Test
     fun legacyGuideRowsRestoreIntoNewStoreAndRejectOtherProfile() = runBlocking {
         withProcedureTestDatabase { source ->
             withProcedureTestDatabase { destination ->

@@ -50,7 +50,7 @@ class GuideWebActionsTest {
     @Test
     fun rejectsNonWebMissingHostAndAmbiguousAuthority() {
         val app = RuntimeEnvironment.getApplication()
-        listOf("javascript:alert(1)", "file:///test", "https:///empty", "https://a@b.example", "https://a.example\\@b.example")
+        listOf("javascript:alert(1)", "file:///test", "https:///empty", "https://example.com" + "@other.example", "https://a.example\\@b.example")
             .forEach { assertFalse(GuideWebActions.open(app, it)) }
         assertNull(shadowOf(app).nextStartedActivity)
     }

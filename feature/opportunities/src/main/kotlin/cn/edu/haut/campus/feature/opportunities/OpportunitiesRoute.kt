@@ -1,27 +1,27 @@
 package cn.edu.haut.campus.feature.opportunities
 
-import androidx.compose.runtime.LaunchedEffect
-import cn.edu.haut.campus.core.guide.android.GuideWebActions
-import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiAction
-import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.haut.campus.core.database.ActiveSession
-import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.database.currentAccountDatabase
 import cn.edu.haut.campus.core.database.currentAccountScope
+import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.guide.android.GuideAndroidRuntimeRegistry
+import cn.edu.haut.campus.core.guide.android.GuideWebActions
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesStatus
+import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiAction
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiState
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkEffect
 import cn.edu.haut.campus.feature.opportunities.ui.OpportunitiesScreen
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.map
 
-/** 机会中心装配边界：同一账号 runtime、成绩输入、ViewModel 与骨架 UI。 */
+/** 在同一账号下装配机会目录、成绩、进度与用户主动发起的网页操作。 */
 @Composable
 fun OpportunitiesRoute(
     activeSession: ActiveSession,

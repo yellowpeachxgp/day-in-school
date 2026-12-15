@@ -4,51 +4,51 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import cn.edu.haut.campus.core.guide.EligibilityState
 import cn.edu.haut.campus.core.guide.GuideOperationException
-import cn.edu.haut.campus.core.guide.history
 import cn.edu.haut.campus.core.guide.GuidePackage
 import cn.edu.haut.campus.core.guide.GuideProgressStore
+import cn.edu.haut.campus.core.guide.MaterialRevision
+import cn.edu.haut.campus.core.guide.MaterialSource
 import cn.edu.haut.campus.core.guide.OpportunityApplicationStatus
 import cn.edu.haut.campus.core.guide.OpportunityEligibilityEvaluator
 import cn.edu.haut.campus.core.guide.OpportunityProgressSnapshot
 import cn.edu.haut.campus.core.guide.OpportunityProgressTracker
 import cn.edu.haut.campus.core.guide.OpportunityRequirementFact
+import cn.edu.haut.campus.core.guide.OpportunityTask
 import cn.edu.haut.campus.core.guide.RequirementFactSource
 import cn.edu.haut.campus.core.guide.RequirementSatisfaction
+import cn.edu.haut.campus.core.guide.history
 import cn.edu.haut.campus.core.model.GradeAttempt
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.packages.datapack.DataPackMaterial
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackItem
+import cn.edu.haut.campus.feature.opportunities.state.EditorMode
+import cn.edu.haut.campus.feature.opportunities.state.LinkOperation
 import cn.edu.haut.campus.feature.opportunities.state.ManualOverrideDraft
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesStatus
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiAction
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiState
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityItemUi
-import cn.edu.haut.campus.feature.opportunities.state.OpportunityMaterialUi
-import cn.edu.haut.campus.feature.opportunities.state.OpportunityRequirementUi
-import cn.edu.haut.campus.feature.opportunities.state.LinkOperation
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkEffect
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkFeedback
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import cn.edu.haut.campus.core.guide.MaterialRevision
-import cn.edu.haut.campus.core.guide.MaterialSource
-import cn.edu.haut.campus.core.guide.OpportunityTask
-import cn.edu.haut.campus.feature.opportunities.state.EditorMode
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityMaterialUi
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityRequirementUi
 import cn.edu.haut.campus.feature.opportunities.state.ReusableMaterial
-import java.util.UUID
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
@@ -310,8 +310,9 @@ class OpportunitiesViewModel internal constructor(
     }
 
     private fun handleLink(itemId: String, url: String, operation: LinkOperation, openFailed: Boolean = false) {
-        val item = catalog?.opportunityOrNull(itemId) ?: return
-        val metadata = catalog.metadataFor(itemId)
+        val pack = catalog ?: return
+        val item = pack.opportunityOrNull(itemId) ?: return
+        val metadata = pack.metadataFor(itemId)
         val label = when {
             item.applicationUrl == url -> "申请入口"
             metadata.sources.any { it.url == url } -> "资料来源"

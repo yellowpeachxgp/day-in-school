@@ -78,9 +78,9 @@ import cn.edu.haut.campus.feature.procedures.R
 import cn.edu.haut.campus.feature.procedures.state.ProcedureItemUi
 import cn.edu.haut.campus.feature.procedures.state.ProceduresStatus
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiAction
-import java.time.format.DateTimeFormatter
-import cn.edu.haut.campus.feature.procedures.state.itinerary
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiState
+import cn.edu.haut.campus.feature.procedures.state.itinerary
+import java.time.format.DateTimeFormatter
 
 /**
  * 办事导航页面：严格遵守 D1 诚实边界（不冒充学校官方办事通道），

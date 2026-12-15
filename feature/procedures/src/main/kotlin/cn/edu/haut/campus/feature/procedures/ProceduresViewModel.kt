@@ -2,16 +2,16 @@ package cn.edu.haut.campus.feature.procedures
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import cn.edu.haut.campus.core.guide.MaterialApplicability
-import cn.edu.haut.campus.core.guide.materialApplicability
 import cn.edu.haut.campus.core.guide.FlowRunner
 import cn.edu.haut.campus.core.guide.GuideOperationException
-import cn.edu.haut.campus.core.guide.history
 import cn.edu.haut.campus.core.guide.GuidePackage
 import cn.edu.haut.campus.core.guide.GuideProgressStore
 import cn.edu.haut.campus.core.guide.GuideRunStatus
+import cn.edu.haut.campus.core.guide.MaterialApplicability
 import cn.edu.haut.campus.core.guide.ProcedurePathEvaluator
 import cn.edu.haut.campus.core.guide.ProcedureRunSnapshot
+import cn.edu.haut.campus.core.guide.history
+import cn.edu.haut.campus.core.guide.materialApplicability
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackItem
@@ -20,8 +20,8 @@ import cn.edu.haut.campus.feature.procedures.state.ProcedureFeedbackKind
 import cn.edu.haut.campus.feature.procedures.state.ProcedureItemUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureLinkOpenFailure
 import cn.edu.haut.campus.feature.procedures.state.ProcedureMaterialUi
-import cn.edu.haut.campus.feature.procedures.state.ProcedureQuestionUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureQuestionOptionUi
+import cn.edu.haut.campus.feature.procedures.state.ProcedureQuestionUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureScheduleDraft
 import cn.edu.haut.campus.feature.procedures.state.ProcedureStepUi
 import cn.edu.haut.campus.feature.procedures.state.ProceduresStatus
@@ -150,13 +150,20 @@ class ProceduresViewModel internal constructor(
                 flowRunner.setMaterialNote(accountScope, guidePackage, action.itemId, action.materialIndex, action.note)
                 showNotice("材料备注已保存；备注只属于本机个人进度")
             }
-            is ProceduresUiAction.RequestRestart -> _uiState.update { it.copy(restartConfirmItemId = action.itemId) }
-            ProceduresUiAction.CancelRestart -> _uiState.update { it.copy(restartConfirmItemId = null) }
+            is ProceduresUiAction.RequestRestart -> {
+                val run = latestRuns?.singleOrNull {
+                    it.scope == accountScope && it.packId == catalog?.packId && it.itemId == action.itemId
+                } ?: return
+                _uiState.update { it.copy(restartConfirmItemId = action.itemId, restartRevision = run.revision) }
+            }
+            ProceduresUiAction.CancelRestart -> _uiState.update { it.copy(restartConfirmItemId = null, restartRevision = null) }
             ProceduresUiAction.ConfirmRestart -> {
-                val itemId = _uiState.value.restartConfirmItemId ?: return
+                val state = _uiState.value
+                val itemId = state.restartConfirmItemId ?: return
+                val revision = state.restartRevision ?: return
+                _uiState.update { it.copy(restartConfirmItemId = null, restartRevision = null) }
                 launchItemOperation(itemId) {
-                    flowRunner.restart(accountScope, guidePackage, itemId)
-                    _uiState.update { it.copy(restartConfirmItemId = null) }
+                    flowRunner.restart(accountScope, guidePackage, itemId, revision)
                     showNotice("已重新开始该事项；旧答案和进度已清除")
                 }
             }

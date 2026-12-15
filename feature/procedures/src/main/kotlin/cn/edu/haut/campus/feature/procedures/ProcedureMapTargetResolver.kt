@@ -2,11 +2,11 @@ package cn.edu.haut.campus.feature.procedures
 
 import cn.edu.haut.campus.core.campusgraph.BuildingNode
 import cn.edu.haut.campus.core.campusgraph.CampusNode
-import cn.edu.haut.campus.feature.procedures.state.MapPrecision
 import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
 import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.PlaceRef
 import cn.edu.haut.campus.core.model.SchoolId
+import cn.edu.haut.campus.feature.procedures.state.MapPrecision
 import cn.edu.haut.campus.feature.procedures.state.ProcedureMapTargetUi
 
 /**

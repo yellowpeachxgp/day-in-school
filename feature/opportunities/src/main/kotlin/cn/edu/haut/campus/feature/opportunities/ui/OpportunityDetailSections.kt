@@ -49,15 +49,15 @@ import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.core.packages.datapack.OpportunityCategory
 import cn.edu.haut.campus.feature.opportunities.R
+import cn.edu.haut.campus.feature.opportunities.state.EditorMode
+import cn.edu.haut.campus.feature.opportunities.state.LinkOperation
 import cn.edu.haut.campus.feature.opportunities.state.ManualOverrideDraft
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiAction
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityEditor
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityItemUi
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkFeedback
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityMaterialUi
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityRequirementUi
-import cn.edu.haut.campus.feature.opportunities.state.EditorMode
-import cn.edu.haut.campus.feature.opportunities.state.OpportunityEditor
-import cn.edu.haut.campus.feature.opportunities.state.LinkOperation
-import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkFeedback
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalLayoutApi::class)

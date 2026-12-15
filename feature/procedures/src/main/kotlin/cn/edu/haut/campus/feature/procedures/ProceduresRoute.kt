@@ -1,7 +1,6 @@
 package cn.edu.haut.campus.feature.procedures
 
 import android.content.Context
-import cn.edu.haut.campus.core.guide.android.GuideWebActions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,6 +16,7 @@ import cn.edu.haut.campus.core.database.currentAccountDatabase
 import cn.edu.haut.campus.core.database.currentAccountScope
 import cn.edu.haut.campus.core.domain.SchoolDirectory
 import cn.edu.haut.campus.core.guide.android.GuideAndroidRuntimeRegistry
+import cn.edu.haut.campus.core.guide.android.GuideWebActions
 import cn.edu.haut.campus.feature.procedures.state.ProceduresStatus
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiAction
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiEffect
