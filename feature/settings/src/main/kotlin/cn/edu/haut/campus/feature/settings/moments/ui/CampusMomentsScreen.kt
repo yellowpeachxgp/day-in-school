@@ -70,6 +70,8 @@ import cn.edu.haut.campus.core.model.PresetCampusMomentsCatalog
 import cn.edu.haut.campus.feature.settings.R
 import cn.edu.haut.campus.feature.settings.moments.state.CampusMomentsUiAction
 import cn.edu.haut.campus.feature.settings.moments.state.CampusMomentsUiState
+import cn.edu.haut.campus.feature.settings.moments.state.MomentsPostFilter
+import cn.edu.haut.campus.feature.settings.moments.state.requestLabel
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 import kotlinx.coroutines.launch
 
@@ -79,6 +81,7 @@ internal fun CampusMomentsScreenContent(
     state: CampusMomentsUiState,
     actions: CampusMomentsUiAction,
     initialTab: Int = 0,
+    onLogin: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -88,11 +91,18 @@ internal fun CampusMomentsScreenContent(
     val courses = state.courses
     val studentProfile = state.studentProfile
     val cloudBinding = state.cloudBinding
-    val snapshot = prefs.campusMomentsSnapshot
+    val viewerId = cloudBinding?.cloudUserId.orEmpty()
+    val signedIn = viewerId.isNotBlank()
+    var verified by remember(viewerId) { mutableStateOf(false) }
+    val snapshot = remember(prefs.campusMomentsSnapshot, verified, signedIn) {
+        val cached = prefs.campusMomentsSnapshot
+        if (signedIn && verified) cached else CampusCloudOidcHelper.sanitizeMomentsSnapshotForViewerReset(cached)
+    }
+    var postFilter by rememberSaveable { mutableStateOf(MomentsPostFilter.ALL) }
 
     var selectedTab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
-    var isRefreshing by remember { mutableStateOf(false) }
-    var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var isRefreshing by remember(viewerId) { mutableStateOf(false) }
+    var feedbackMessage by remember(viewerId) { mutableStateOf<String?>(null) }
 
     var selectedPostType by rememberSaveable { mutableStateOf<MomentsPostType?>(null) }
     var selectedPostCampus by rememberSaveable { mutableStateOf<String?>(null) }
@@ -100,7 +110,19 @@ internal fun CampusMomentsScreenContent(
     var onlyOpenPosts by rememberSaveable { mutableStateOf(false) }
     var postSearchQuery by rememberSaveable { mutableStateOf("") }
     var activePostDetailId by rememberSaveable { mutableStateOf<String?>(null) }
-    var showPublishPostDialog by rememberSaveable { mutableStateOf(false) }
+    var showPublishPostDialog by remember { mutableStateOf(false) }
+    var publishing by remember(viewerId) { mutableStateOf(false) }
+    var publishFailure by remember(viewerId) { mutableStateOf<String?>(null) }
+    var previousViewer by remember { mutableStateOf(viewerId) }
+
+    fun selectFilter(filter: MomentsPostFilter) {
+        postFilter = filter
+        onlyOpenPosts = false
+        selectedPostType = null
+        selectedPostCampus = null
+        selectedPostCategory = null
+        postSearchQuery = ""
+    }
 
     val inferredTrack = remember(studentProfile?.major) {
         CampusMajorTrack.inferFromMajorText(studentProfile?.major)
@@ -117,28 +139,29 @@ internal fun CampusMomentsScreenContent(
 
     var mySubTab by rememberSaveable { mutableIntStateOf(0) }
 
-    val triggerRefresh: () -> Unit = {
-        if (!isRefreshing) {
-            scope.launch {
-                isRefreshing = true
-                actions.refreshCampusMomentsSnapshot()
-                    .onSuccess {
-                        feedbackMessage = "已刷新"
-                    }
-                    .onFailure {
-                        feedbackMessage = "刷新失败"
-                    }
-                isRefreshing = false
-            }
-        }
-    }
-
-    LaunchedEffect(actions, state.matrix.status) {
-        if (state.matrix.status == SettingsUiMatrix.Status.CONTENT) {
-            isRefreshing = true
-            runCatching { actions.refreshCampusMomentsSnapshot() }
+    suspend fun refresh(manual: Boolean) {
+        isRefreshing = true
+        try {
+            val result = actions.refreshCampusMomentsSnapshot()
+            verified = result.isSuccess && signedIn && actions.currentCloudUserId() == viewerId
+            if (result.isFailure) feedbackMessage = "未能刷新，仅显示公开缓存。请检查登录状态和网络。"
+            else if (manual) feedbackMessage = "已刷新"
+        } finally {
             isRefreshing = false
         }
+    }
+    val triggerRefresh: () -> Unit = {
+        if (!isRefreshing) scope.launch { refresh(manual = true) }
+    }
+
+    LaunchedEffect(actions, state.matrix.status, viewerId) {
+        if (previousViewer.isNotBlank() && previousViewer != viewerId) {
+            showPublishPostDialog = false
+            activePostDetailId = null
+            selectFilter(MomentsPostFilter.ALL)
+        }
+        previousViewer = viewerId
+        if (state.matrix.status == SettingsUiMatrix.Status.CONTENT) refresh(manual = false)
     }
 
     val activeDetailPost = remember(snapshot.posts, activePostDetailId) {
@@ -236,6 +259,48 @@ internal fun CampusMomentsScreenContent(
                                     onAction = { showPublishPostDialog = true }
                                 )
 
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                                ) {
+                                    Text(
+                                        if (signedIn) "当前云账号 · ${cloudBinding?.displayName.orEmpty().ifBlank { "已登录" }}"
+                                        else "未登录 · 可浏览和提供公开线索",
+                                        modifier = Modifier.align(Alignment.CenterVertically),
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    if (!signedIn || (!verified && !isRefreshing)) {
+                                        XPeachFilterPill(
+                                            label = if (signedIn) "重新登录" else "登录云账号",
+                                            selected = false,
+                                            modifier = Modifier.minimumInteractiveComponentSize(),
+                                            onClick = onLogin
+                                        )
+                                    }
+                                }
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
+                                    verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
+                                ) {
+                                    MomentsPostFilter.entries.forEach { filter ->
+                                        XPeachFilterPill(
+                                            label = filter.label,
+                                            selected = postFilter == filter,
+                                            compact = true,
+                                            modifier = Modifier.minimumInteractiveComponentSize(),
+                                            onClick = { selectFilter(filter) }
+                                        )
+                                    }
+                                }
+                                if (postFilter == MomentsPostFilter.LEGACY) {
+                                    Text(
+                                        "先登录以前发帖的云账号，刷新「我的发布」。未绑定的旧帖可在详情核对原账号或认领码。没有凭证时可举报说明情况，联系方式和学号不能证明归属。",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+
                                 Spacer(modifier = Modifier.height(SpacingTokens.Regular))
 
                                 XPeachSearchField(
@@ -322,6 +387,7 @@ internal fun CampusMomentsScreenContent(
 
                             val filteredPosts = remember(
                                 snapshot.posts,
+                                postFilter,
                                 selectedPostType,
                                 selectedPostCampus,
                                 selectedPostCategory,
@@ -339,11 +405,28 @@ internal fun CampusMomentsScreenContent(
                                         post.location.lowercase().contains(q) ||
                                         post.description.lowercase().contains(q) ||
                                         post.category.lowercase().contains(q)
-                                    typeOk && campusOk && catOk && statusOk && queryOk
+                                    postFilter.accepts(post) && typeOk && campusOk && catOk && statusOk && queryOk
                                 }
                             }
 
-                            if (filteredPosts.isEmpty()) {
+                            val personal = postFilter != MomentsPostFilter.ALL && postFilter != MomentsPostFilter.LEGACY
+                            if (personal && !verified) {
+                                XPeachEmptyState(
+                                    title = if (!signedIn) "登录后查看${postFilter.label}" else "尚未确认云端记录",
+                                    subtitle = "请使用发帖或申请时的云账号，教务账号不能代替云账号。",
+                                    icon = Icons.Rounded.FindInPage,
+                                    actionLabel = if (!signedIn) "登录" else "刷新",
+                                    onAction = if (!signedIn) onLogin else triggerRefresh
+                                )
+                            } else if (filteredPosts.isEmpty() && postFilter != MomentsPostFilter.ALL) {
+                                XPeachEmptyState(
+                                    title = "暂无符合条件的记录",
+                                    subtitle = "可刷新或清除筛选，查看其他帖子。",
+                                    icon = Icons.Rounded.FindInPage,
+                                    actionLabel = "查看全部",
+                                    onAction = { selectFilter(MomentsPostFilter.ALL) }
+                                )
+                            } else if (filteredPosts.isEmpty()) {
                                 XPeachEmptyState(
                                     title = "暂无记录",
                                     subtitle = "点击发布寻物或招领信息",
@@ -360,7 +443,7 @@ internal fun CampusMomentsScreenContent(
                                         post = post,
                                         matchedCluesCount = matchedClues.size,
                                         isFavorited = post.id in snapshot.favoritePostIds,
-                                        isMine = post.isOwner || post.canManage,
+                                        isMine = post.isOwner || (post.isLegacyUnowned && post.canManage),
                                         onOpenDetail = { activePostDetailId = post.id },
                                         onLike = { scope.launch { actions.toggleMomentsPostLike(post.id) } },
                                         onToggleFavorite = { scope.launch { actions.toggleMomentsPostFavorite(post.id) } },
@@ -628,6 +711,9 @@ internal fun CampusMomentsScreenContent(
                         }
 
                         3 -> {
+                            if (!signedIn) {
+                                CampusTonalButton(label = "登录云账号查看本人记录", onClick = onLogin)
+                            }
                             val mySubTabs = listOf("发布", "收藏", "通知")
                             if (isLargeFont) {
                                 FlowRow(
@@ -654,8 +740,8 @@ internal fun CampusMomentsScreenContent(
 
                             when (mySubTab) {
                                 0 -> {
-                                    val myPosts = snapshot.posts.filter { it.isOwner || it.canManage }
-                                    val myBooks = snapshot.bookListings.filter { it.isOwner || it.canManage }
+                                    val myPosts = snapshot.posts.filter { it.isOwner }
+                                    val myBooks = snapshot.bookListings.filter { it.isOwner }
                                     if (myPosts.isEmpty() && myBooks.isEmpty()) {
                                         XPeachEmptyState(
                                             title = "暂无发布记录",
@@ -725,7 +811,7 @@ internal fun CampusMomentsScreenContent(
                                             post = post,
                                             matchedCluesCount = PresetCampusMomentsCatalog.computeLocalMatches(post, snapshot.posts).size,
                                             isFavorited = true,
-                                            isMine = post.isOwner || post.canManage,
+                                            isMine = post.isOwner || (post.isLegacyUnowned && post.canManage),
                                             onOpenDetail = { activePostDetailId = post.id },
                                             onLike = { scope.launch { actions.toggleMomentsPostLike(post.id) } },
                                             onToggleFavorite = { scope.launch { actions.toggleMomentsPostFavorite(post.id) } },
@@ -772,21 +858,20 @@ internal fun CampusMomentsScreenContent(
                                         .filter { it.isOwner || it.canManage }
                                         .flatMap { tag -> tag.reports.map { tag to it } }
                                     val postsWithPrivateThreads = snapshot.posts.filter {
-                                        ((it.isOwner || it.canManage) && it.pendingContactRequestsCount > 0) ||
-                                            (!it.isOwner && !it.canManage && it.hasMyContactRequest)
+                                        MomentsPostFilter.PENDING.accepts(it) || MomentsPostFilter.SENT.accepts(it)
                                     }
                                     val postsWithComments = snapshot.posts.filter {
-                                        (it.isOwner || it.canManage) && it.comments.isNotEmpty()
+                                        it.isOwner && it.comments.isNotEmpty()
                                     }
                                     if (allTagReports.isEmpty() && postsWithPrivateThreads.isEmpty() && postsWithComments.isEmpty()) {
                                         XPeachEmptyState(
                                             title = "暂无通知",
-                                            subtitle = "收到私信申请、线索留言或拾得上报时在此显示",
+                                            subtitle = "收到认领申请、线索留言或拾得上报时在此显示",
                                             icon = Icons.Rounded.QrCode2
                                         )
                                     }
                                     for (post in postsWithPrivateThreads) {
-                                        val postIsMine = post.isOwner || post.canManage
+                                        val postIsMine = post.isOwner
                                         XPeachCard(
                                             modifier = Modifier.fillMaxWidth(),
                                             onClick = { activePostDetailId = post.id }
@@ -804,11 +889,9 @@ internal fun CampusMomentsScreenContent(
                                                 )
                                                 XPeachStatusBadge(
                                                     text = if (postIsMine) {
-                                                        "待处理私信 ${post.pendingContactRequestsCount}"
-                                                    } else if (post.myContactRequestStatus == "APPROVED") {
-                                                        "私信已获批"
+                                                        "待处理线索 ${post.pendingContactRequestsCount}"
                                                     } else {
-                                                        "私信会话"
+                                                        post.requestLabel
                                                     },
                                                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                                                     contentColor = XPeachTheme.readablePrimary
@@ -817,9 +900,9 @@ internal fun CampusMomentsScreenContent(
                                             Spacer(modifier = Modifier.height(SpacingTokens.Xs))
                                             Text(
                                                 text = if (postIsMine) {
-                                                    "点击查看申请人说明、进行多轮私信沟通或授权共享联系方式"
+                                                    "查看申请人的核对说明，决定是否共享联系方式"
                                                 } else {
-                                                    "点击查看发起人回复或继续发送私信说明"
+                                                    "查看这件物品的认领申请与回复"
                                                 },
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1091,11 +1174,26 @@ internal fun CampusMomentsScreenContent(
 
     if (showPublishPostDialog) {
         PublishMomentsPostDialog(
-            isCloudSignedIn = cloudBinding != null,
-            onDismiss = { showPublishPostDialog = false },
+            isCloudSignedIn = signedIn,
+            onLogin = onLogin,
+            submitting = publishing,
+            failure = publishFailure,
+            onDismiss = {
+                if (!publishing) {
+                    showPublishPostDialog = false
+                    publishFailure = null
+                }
+            },
             onSubmit = { type, title, category, campus, location, desc, contact, reward, contactVisibility ->
-                scope.launch {
-                    actions.publishMomentsPost(
+                if (!publishing) scope.launch {
+                    publishing = true
+                    publishFailure = null
+                    if (!signedIn || actions.currentCloudUserId() != viewerId) {
+                        publishing = false
+                        publishFailure = "云账号已变化，请重新确认后发布"
+                        return@launch
+                    }
+                    val result = actions.publishMomentsPost(
                         type = type,
                         title = title,
                         category = category,
@@ -1105,11 +1203,16 @@ internal fun CampusMomentsScreenContent(
                         contact = contact,
                         rewardNote = reward,
                         contactVisibility = contactVisibility
-                    ).onSuccess {
+                    )
+                    publishing = false
+                    if (actions.currentCloudUserId() != viewerId) return@launch
+                    result.onSuccess {
                         showPublishPostDialog = false
-                        feedbackMessage = "已发布"
-                    }.onFailure { err ->
-                        feedbackMessage = err.message ?: "发布失败"
+                        selectFilter(MomentsPostFilter.OWN)
+                        feedbackMessage = "已发布，可在我的发布中管理"
+                        refresh(manual = false)
+                    }.onFailure {
+                        publishFailure = "未确认发布结果，请先刷新我的发布，避免重复提交"
                     }
                 }
             }

@@ -38,7 +38,8 @@ class CampusMomentsViewModel(
 
     override suspend fun currentCloudUserId(): String =
         repository.cloudIdentityRepository.cloudIdentityBindingFlow.first()?.cloudUserId.orEmpty()
-    override suspend fun refreshCampusMomentsSnapshot(): Result<CampusMomentsSnapshot> = repository.momentsRepository.refreshCampusMomentsSnapshot()
+    override suspend fun refreshCampusMomentsSnapshot(): Result<CampusMomentsSnapshot> =
+        repository.momentsRepository.refreshCampusMomentsSnapshot(requireSignedIn = currentCloudUserId().isNotBlank())
     override suspend fun publishMomentsPost(
         type: MomentsPostType,
         title: String,

@@ -65,6 +65,7 @@ import cn.edu.haut.campus.core.model.MomentsPostItem
 import cn.edu.haut.campus.core.model.MomentsPostType
 import cn.edu.haut.campus.core.model.MomentsTextbookListing
 import cn.edu.haut.campus.feature.settings.R
+import cn.edu.haut.campus.feature.settings.moments.state.requestLabel
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -96,7 +97,7 @@ internal fun MomentsPostCard(
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
         ) {
             XPeachStatusBadge(
-                text = if (post.isResolved) "已找回" else post.type.badgeLabel,
+                text = if (post.isResolved) "已完结" else post.type.badgeLabel,
                 containerColor = when {
                     post.isResolved -> MaterialTheme.colorScheme.surfaceVariant
                     post.type == MomentsPostType.FOUND -> XPeachTheme.successContainer
@@ -120,15 +121,15 @@ internal fun MomentsPostCard(
                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                 )
             }
-            if (isMine && post.pendingContactRequestsCount > 0) {
+            if (isMine && !post.isResolved && post.pendingContactRequestsCount > 0) {
                 XPeachStatusBadge(
-                    text = "待处理私信 ${post.pendingContactRequestsCount}",
+                    text = "待处理线索 ${post.pendingContactRequestsCount}",
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = XPeachTheme.readablePrimary
                 )
             } else if (!isMine && post.hasMyContactRequest) {
                 XPeachStatusBadge(
-                    text = if (post.myContactRequestStatus == "APPROVED") "私信已获批" else "私信沟通中",
+                    text = post.requestLabel,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = XPeachTheme.readablePrimary
                 )
@@ -250,10 +251,11 @@ internal fun MomentsPostCard(
                     .testTag("moments_post_contact_${post.id}")
             ) {
                 val actionLabel = when {
-                    isMine && post.pendingContactRequestsCount > 0 -> "处理私信(${post.pendingContactRequestsCount})"
-                    isMine -> "管理/私信"
-                    post.hasMyContactRequest -> "继续私信"
-                    else -> "向发起人发消息"
+                    post.isResolved -> "查看完结记录"
+                    isMine && post.pendingContactRequestsCount > 0 -> "处理线索(${post.pendingContactRequestsCount})"
+                    isMine -> "管理帖子"
+                    post.hasMyContactRequest -> "查看认领申请"
+                    else -> "查看与提供线索"
                 }
                 Text(actionLabel, style = MaterialTheme.typography.labelSmall)
             }

@@ -41,7 +41,7 @@ class MomentsRepository internal constructor(
     }
 
     /** 帖子归属只取当前云端投影。离线访客仍可查看去除私密字段的缓存。 */
-    suspend fun refreshCampusMomentsSnapshot(): Result<cn.edu.haut.campus.core.model.CampusMomentsSnapshot> =
+    suspend fun refreshCampusMomentsSnapshot(requireSignedIn: Boolean = false): Result<cn.edu.haut.campus.core.model.CampusMomentsSnapshot> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val generation = viewerGeneration()
@@ -50,12 +50,16 @@ class MomentsRepository internal constructor(
                     currentPrefs.networkProxyConfig.customCloudApiBaseUrl
                 )
                 val token = viewerToken(generation)
+                check(!requireSignedIn || token.isNotBlank()) { "登录状态已失效，请重新登录云账号" }
                 val remote = CampusCloudOidcHelper.fetchMomentsSnapshot(
                     cloudBaseUrl = baseUrl,
                     bearerToken = token.takeIf { it.isNotBlank() }
                 )?.first
                 val localSnap = currentPrefs.campusMomentsSnapshot
                 val remoteSnap = remote ?: if (token.isBlank()) localSnap else error("未能确认当前账号的失物记录，请联网刷新")
+                check(!requireSignedIn || remoteSnap.posts.none { it.viewerRole == "GUEST" }) {
+                    "云端未确认当前身份，请重新登录"
+                }
                 val mergedBooks = (remoteSnap.bookListings + localSnap.bookListings.filter { lb -> remoteSnap.bookListings.none { it.id == lb.id } })
                 val mergedTags = (remoteSnap.antiLostTags + localSnap.antiLostTags.filter { lt -> remoteSnap.antiLostTags.none { it.tagCode.equals(lt.tagCode, ignoreCase = true) } })
                 val effectiveMyPostIds = remoteSnap.posts.filter { it.isOwner }.map { it.id }.toSet()
