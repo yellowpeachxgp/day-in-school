@@ -54,6 +54,8 @@ import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiAction
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityItemUi
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityMaterialUi
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityRequirementUi
+import cn.edu.haut.campus.feature.opportunities.state.EditorMode
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityEditor
 import cn.edu.haut.campus.feature.opportunities.state.LinkOperation
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkFeedback
 import java.time.format.DateTimeFormatter
@@ -106,6 +108,11 @@ internal fun OpportunityDetail(
                     requirement = requirement,
                     tracked = item.tracked,
                     busy = busy,
+                    onEvidence = {
+                        val editor = OpportunityEditor(item, EditorMode.EVIDENCE,
+                            requirement = requirement, note = requirement.factNote.orEmpty())
+                        onAction(OpportunitiesUiAction.Edit(editor))
+                    },
                     onUserFact = { satisfaction ->
                         onAction(OpportunitiesUiAction.RecordUserFact(item.id, requirement.id, satisfaction))
                     }
@@ -326,6 +333,7 @@ private fun RequirementRow(
     requirement: OpportunityRequirementUi,
     tracked: Boolean,
     busy: Boolean,
+    onEvidence: () -> Unit,
     onUserFact: (RequirementSatisfaction?) -> Unit
 ) {
     val factBadgeKind = when (requirement.factSource) {
@@ -410,6 +418,11 @@ private fun RequirementRow(
                             enabled = !busy,
                             onClick = { onUserFact(RequirementSatisfaction.NOT_SATISFIED) },
                             modifier = actionMod
+                        )
+                        CampusTextButton(
+                            label = stringResource(R.string.cis_opportunities_evidence),
+                            onClick = onEvidence,
+                            enabled = !busy
                         )
                         if (requirement.factSource == RequirementFactSource.USER_ATTESTATION) {
                             CampusTextButton(

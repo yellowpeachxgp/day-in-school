@@ -167,4 +167,7 @@
     <string name="cis_procedures_unknown_hint">%1$s · 请向办理部门确认地址。</string>
     <string name="cis_procedures_material_version">清单依据资料版本 %1$s，最近核验记录 %2$s。表格版本请查阅下方原通知。</string>
     <string name="cis_procedures_path_order">按当前选择依次办理　%1$s</string>
+    <string name="cis_procedures_itinerary">我的办事行程</string>
+    <string name="cis_procedures_itinerary_hint">按你登记的时间排列当前列表中的未完成步骤。请逐项核对办公时间、窗口和前置材料。</string>
+    <string name="cis_procedures_time_only">仅提醒时间，未定位到具体地点。</string>
 </resources>

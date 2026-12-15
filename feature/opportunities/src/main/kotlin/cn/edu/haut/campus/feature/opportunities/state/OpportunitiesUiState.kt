@@ -88,6 +88,7 @@ data class OpportunitiesUiState(
     val status: OpportunitiesStatus = OpportunitiesStatus.LOADING,
     val errorMessage: String? = null,
     val query: String = "",
+    val audience: String? = null,
     val categoryFilter: OpportunityCategory? = null,
     val trackedOnly: Boolean = false,
     val totalCount: Int = 0,

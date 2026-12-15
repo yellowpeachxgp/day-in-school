@@ -284,6 +284,32 @@ class OpportunitiesViewModelTest {
         }
     }
 
+    @Test
+    fun audienceFilterAndCertificateNoteAreCluesOnly() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val entry = item.copy(summary = "二年级计算机专业")
+        val vm = createViewModel(store, emptyList(), catalog = pack.copy(items = listOf(entry)))
+        try {
+            vm.onAction(OpportunitiesUiAction.Track(item.id))
+            waitFor { vm.uiState.value.items.singleOrNull()?.tracked == true }
+            vm.onAction(OpportunitiesUiAction.AudienceChanged("研究生"))
+            assertTrue(vm.uiState.value.items.isEmpty())
+            vm.onAction(OpportunitiesUiAction.AudienceChanged("二年级"))
+            vm.onAction(OpportunitiesUiAction.QueryChanged("计算机"))
+            val tracked = vm.uiState.value.items.single()
+            val clause = tracked.requirements.single { it.id == "mentor" }
+            val draft = OpportunityEditor(tracked, EditorMode.EVIDENCE, requirement = clause, note = "模拟证书依据")
+            vm.onAction(OpportunitiesUiAction.Edit(draft))
+            vm.onAction(OpportunitiesUiAction.SaveEditor)
+            waitFor { vm.uiState.value.items.single().requirements.any { it.factNote == "模拟证书依据" } }
+            val assessed = vm.uiState.value.items.single()
+            assertEquals(EligibilityState.NEEDS_VERIFICATION, assessed.effectiveEligibility)
+            assertEquals(RequirementFactSource.USER_ATTESTATION, assessed.requirements.single { it.id == "mentor" }.factSource)
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
     private fun createViewModel(
         store: InMemoryGuideProgressStore,
         attempts: List<GradeAttempt>,

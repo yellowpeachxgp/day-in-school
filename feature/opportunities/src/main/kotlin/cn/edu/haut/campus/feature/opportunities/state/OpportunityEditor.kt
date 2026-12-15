@@ -19,7 +19,7 @@ data class ReusableMaterial(
     val expiresAt: Instant?
 )
 
-enum class EditorMode { TASK, PLAN, DELETE, MATERIAL, REUSE, RECONFIRM }
+enum class EditorMode { EVIDENCE, TASK, PLAN, DELETE, MATERIAL, REUSE, RECONFIRM }
 
 /** 编辑期间固定用户看到的步骤和材料版本。只有明确保存后才写入本机。 */
 data class OpportunityEditor(
@@ -27,6 +27,7 @@ data class OpportunityEditor(
     val mode: EditorMode,
     val task: OpportunityTask? = null,
     val material: OpportunityMaterialUi? = null,
+    val requirement: OpportunityRequirementUi? = null,
     val reuse: ReusableMaterial? = null,
     val title: String = task?.title.orEmpty(),
     val note: String = task?.note.orEmpty(),

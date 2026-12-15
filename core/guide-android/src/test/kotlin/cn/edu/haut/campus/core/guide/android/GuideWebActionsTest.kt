@@ -38,7 +38,7 @@ class GuideWebActionsTest {
         } + application
         links.forEach { url ->
             assertTrue(GuideWebActions.open(app, url))
-            val request = shadowOf(app).nextStartedActivity
+            val request = requireNotNull(shadowOf(app).nextStartedActivity)
             assertEquals(Intent.ACTION_VIEW, request.action)
             assertEquals(url, request.dataString)
             assertTrue(GuideWebActions.copy(app, "网址", url))

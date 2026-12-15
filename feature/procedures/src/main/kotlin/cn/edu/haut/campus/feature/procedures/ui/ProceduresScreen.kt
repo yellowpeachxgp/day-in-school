@@ -78,6 +78,8 @@ import cn.edu.haut.campus.feature.procedures.R
 import cn.edu.haut.campus.feature.procedures.state.ProcedureItemUi
 import cn.edu.haut.campus.feature.procedures.state.ProceduresStatus
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiAction
+import java.time.format.DateTimeFormatter
+import cn.edu.haut.campus.feature.procedures.state.itinerary
 import cn.edu.haut.campus.feature.procedures.state.ProceduresUiState
 
 /**
@@ -295,6 +297,31 @@ private fun ProcedureCatalogContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.CenterVertically)
                 )
+            }
+        }
+        val visits = state.itinerary()
+        if (visits.isNotEmpty()) {
+            item(key = "itinerary") {
+                XPeachWell(modifier = Modifier.fillMaxWidth(), containerColor = XPeachTheme.elevatedWellColor) {
+                    Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                        Text(stringResource(R.string.cis_procedures_itinerary), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.cis_procedures_itinerary_hint), style = MaterialTheme.typography.bodySmall)
+                        visits.forEach { visit ->
+                            val formatted = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm")
+                                .withZone(visit.item.zone).format(visit.at)
+                            Text(listOf(formatted, visit.item.title, visit.step.title).joinToString(" · "))
+                            val target = visit.step.mapTarget
+                            if (target?.destinationRef != null) {
+                                CampusTextButton(
+                                    label = target.mapActionLabel() + " · " + target.label,
+                                    onClick = { onAction(ProceduresUiAction.OpenMap(target.placeRef)) }
+                                )
+                            } else {
+                                Text(stringResource(R.string.cis_procedures_time_only), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
             }
         }
         if (state.items.isEmpty() && state.history.isEmpty()) {

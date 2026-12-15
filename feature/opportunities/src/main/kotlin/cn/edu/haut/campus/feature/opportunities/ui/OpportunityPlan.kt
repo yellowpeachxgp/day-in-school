@@ -119,6 +119,7 @@ internal fun MaterialVersionActions(
 @Composable
 internal fun OpportunityEditorDialog(draft: OpportunityEditor, busy: Boolean, onAction: (OpportunitiesUiAction) -> Unit) {
     val title = when (draft.mode) {
+        EditorMode.EVIDENCE -> R.string.cis_opportunities_evidence
         EditorMode.TASK -> R.string.cis_opportunities_task_title
         EditorMode.PLAN -> R.string.cis_opportunities_plan
         EditorMode.DELETE -> R.string.cis_opportunities_delete
@@ -140,6 +141,16 @@ internal fun OpportunityEditorDialog(draft: OpportunityEditor, busy: Boolean, on
                 Text(draft.item.title)
                 draft.material?.let { Text(it.name) }
                 when (draft.mode) {
+                    EditorMode.EVIDENCE -> {
+                        Text(draft.requirement?.text.orEmpty())
+                        Text(stringResource(R.string.cis_opportunities_evidence_hint))
+                        OutlinedTextField(
+                            value = draft.note,
+                            onValueChange = { edit(draft.copy(note = it.take(500))) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(stringResource(R.string.cis_opportunities_evidence)) }
+                        )
+                    }
                     EditorMode.RECONFIRM -> Text(stringResource(R.string.cis_opportunities_reconfirm_hint))
                     EditorMode.DELETE -> Text(stringResource(R.string.cis_opportunities_delete_hint, draft.title))
                     EditorMode.REUSE -> draft.reuse?.let { source ->

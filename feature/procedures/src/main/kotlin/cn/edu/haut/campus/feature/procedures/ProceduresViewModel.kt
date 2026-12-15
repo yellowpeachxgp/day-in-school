@@ -177,11 +177,11 @@ class ProceduresViewModel internal constructor(
 
             is ProceduresUiAction.OpenMap -> openMap(action.placeRef)
             is ProceduresUiAction.OpenSource -> {
-                val sources = guidePackage.itemMetadata[action.itemId]?.sources.orEmpty()
+                val sources = catalog?.itemMetadata?.get(action.itemId)?.sources.orEmpty()
                 if (sources.any { it.url == action.url }) emit(ProceduresUiEffect.OpenUrl(action.url, action.itemId))
             }
             is ProceduresUiAction.CopySource -> {
-                val sources = guidePackage.itemMetadata[action.itemId]?.sources.orEmpty()
+                val sources = catalog?.itemMetadata?.get(action.itemId)?.sources.orEmpty()
                 if (sources.any { it.url == action.url }) emit(ProceduresUiEffect.CopyText("办事指南来源", action.url))
             }
             is ProceduresUiAction.CopyResult -> showNotice(if (action.copied) "已复制到剪贴板" else "复制失败，请重试")

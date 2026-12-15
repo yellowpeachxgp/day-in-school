@@ -86,6 +86,7 @@ private fun StringBuilder.materialLines(
     notes: Map<Int, String>
 ) {
     val indices = record?.materialNames.orEmpty().indices.toSet() + completed.keys + notes.keys
+    if (indices.isNotEmpty()) appendLine("原材料清单（含不同情形下的材料）")
     indices.sorted().forEach { index ->
         val name = record?.materialNames?.getOrNull(index) ?: "材料 ${index + 1}"
         appendLine(listOfNotNull(if (index in completed) "已勾选" else "未勾选", name,
@@ -117,6 +118,9 @@ fun OpportunityProgressSnapshot.history(current: GuidePackage?, zone: ZoneId): S
         OpportunityApplicationStatus.ARCHIVED -> "已归档"
     }
     appendLine("个人记录 · $label")
+    facts.filterValues { it.source == RequirementFactSource.USER_ATTESTATION }.forEach { (key, fact) ->
+        fact.note?.let { appendLine("个人核对依据 · $key · $it") }
+    }
     eligibilityOverride?.let { appendLine("原修正依据 · ${it.reason}") }
     materialLines(personal, completedMaterials, emptyMap())
     personal?.tasks?.forEach { task ->

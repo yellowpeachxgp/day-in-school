@@ -442,3 +442,7 @@ private fun ProceduresStageNNeedsLoginPreview() {
         )
     }
 }
+
+@Preview(showBackground = true, name = "旧办事清单")
+@Composable
+private fun ProceduresHistoryPreview() = ProceduresScreen(ProceduresPreviewFixtures.unavailableCatalog(), {}, {})

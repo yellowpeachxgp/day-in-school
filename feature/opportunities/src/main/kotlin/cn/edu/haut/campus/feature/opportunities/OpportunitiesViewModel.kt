@@ -98,6 +98,7 @@ class OpportunitiesViewModel internal constructor(
                 Inputs(progress.filter { it.scope == accountScope }, attempts, officialGpa)
             }.catch { error ->
                 if (error is CancellationException || error !is Exception) throw error
+                latestInputs = null
                 _uiState.update { it.copy(status = OpportunitiesStatus.ERROR, errorMessage = "无法读取个人申请记录。") }
             }.collect { inputs ->
                 latestInputs = inputs
@@ -118,6 +119,10 @@ class OpportunitiesViewModel internal constructor(
         when (action) {
             is OpportunitiesUiAction.QueryChanged -> {
                 _uiState.update { it.copy(query = action.value) }
+                renderLatest()
+            }
+            is OpportunitiesUiAction.AudienceChanged -> {
+                _uiState.update { it.copy(audience = action.phrase) }
                 renderLatest()
             }
             is OpportunitiesUiAction.CategoryFilterChanged -> {
@@ -159,7 +164,9 @@ class OpportunitiesViewModel internal constructor(
                         action.requirementId,
                         action.satisfaction,
                         RequirementFactSource.USER_ATTESTATION,
-                        "用户在机会中心手动确认；不自动提升为符合"
+                        latestInputs?.progress?.firstOrNull { isCurrent(it) && it.itemId == action.itemId }
+                            ?.facts?.get(action.requirementId)?.takeIf { it.source == RequirementFactSource.USER_ATTESTATION }
+                            ?.note ?: "个人确认，仍需核实"
                     )
                     showNotice("已记录用户确认；仍需人工核实")
                 }
@@ -253,6 +260,7 @@ class OpportunitiesViewModel internal constructor(
         if (draft.mode in setOf(EditorMode.TASK, EditorMode.MATERIAL) && draft.title.isBlank()) {
             return reject("请填写步骤名称或材料版本")
         }
+        if (draft.mode == EditorMode.EVIDENCE && draft.note.isBlank()) return reject("请填写证书或核对依据")
         val plan = if (draft.mode == EditorMode.PLAN) draft.previewPlan() else emptyList()
         if (draft.mode == EditorMode.PLAN && (plan.isEmpty() || plan.first().second <= clock.instant())) {
             return reject("请填写目标时间和 1 至 365 天的间距，并确保首个步骤在未来")
@@ -260,6 +268,11 @@ class OpportunitiesViewModel internal constructor(
         launchItemOperation(item.id) {
             try {
                 when (draft.mode) {
+                    EditorMode.EVIDENCE -> {
+                        val requirement = requireNotNull(draft.requirement)
+                        tracker.recordFact(accountScope, guidePackage, item.id, requirement.id,
+                            requirement.satisfaction, RequirementFactSource.USER_ATTESTATION, draft.note.trim())
+                    }
                     EditorMode.TASK, EditorMode.PLAN, EditorMode.DELETE -> {
                         val original = draft.task
                         val tasks = when {
@@ -297,8 +310,8 @@ class OpportunitiesViewModel internal constructor(
     }
 
     private fun handleLink(itemId: String, url: String, operation: LinkOperation, openFailed: Boolean = false) {
-        val item = guidePackage.opportunityOrNull(itemId) ?: return
-        val metadata = guidePackage.metadataFor(itemId)
+        val item = catalog?.opportunityOrNull(itemId) ?: return
+        val metadata = catalog.metadataFor(itemId)
         val label = when {
             item.applicationUrl == url -> "申请入口"
             metadata.sources.any { it.url == url } -> "资料来源"
@@ -480,7 +493,10 @@ class OpportunitiesViewModel internal constructor(
                 item.requirements.map { it.text } + item.materials.map { it.name }).any { it.contains(query, ignoreCase = true) }
             val categoryMatches = state.categoryFilter == null || item.category == state.categoryFilter
             val trackedMatches = !state.trackedOnly || item.tracked || item.definitionChanged
-            queryMatches && categoryMatches && trackedMatches
+            val audienceMatches = state.audience?.let { phrase ->
+                item.requirements.any { it.text.contains(phrase) } || item.summary?.contains(phrase) == true
+            } ?: true
+            queryMatches && categoryMatches && trackedMatches && audienceMatches
         }
     }
 

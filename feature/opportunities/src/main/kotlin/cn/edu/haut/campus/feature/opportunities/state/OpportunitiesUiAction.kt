@@ -7,6 +7,7 @@ import cn.edu.haut.campus.core.packages.datapack.OpportunityCategory
 
 sealed interface OpportunitiesUiAction {
     data class QueryChanged(val value: String) : OpportunitiesUiAction
+    data class AudienceChanged(val phrase: String?) : OpportunitiesUiAction
     data class CategoryFilterChanged(val category: OpportunityCategory?) : OpportunitiesUiAction
     data object TrackedOnlyToggled : OpportunitiesUiAction
     data class SelectItem(val itemId: String?) : OpportunitiesUiAction

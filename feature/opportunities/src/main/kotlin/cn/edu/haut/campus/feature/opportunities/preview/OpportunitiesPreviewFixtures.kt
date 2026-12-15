@@ -450,3 +450,21 @@ private fun OpportunitiesStageNNeedsLoginPreview() {
         )
     }
 }
+
+@Preview(showBackground = true, name = "个人目标倒排")
+@Composable
+private fun OpportunitiesPlanningPreview() {
+    OpportunitiesScreen(OpportunitiesPreviewFixtures.planning(), {}, {})
+}
+
+@Preview(showBackground = true, name = "链接纠错")
+@Composable
+private fun OpportunitiesLinkFailurePreview() {
+    OpportunitiesScreen(OpportunitiesPreviewFixtures.linkFailure(), {}, {})
+}
+
+@Preview(showBackground = true, name = "旧申请清单")
+@Composable
+private fun OpportunitiesHistoryPreview() {
+    OpportunitiesScreen(OpportunitiesPreviewFixtures.unavailableCatalog(), {}, {})
+}

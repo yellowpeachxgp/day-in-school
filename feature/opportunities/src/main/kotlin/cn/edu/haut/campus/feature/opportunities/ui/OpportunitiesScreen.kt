@@ -288,6 +288,23 @@ private fun OpportunityCatalogContent(
                 }
             }
         }
+        item(key = "audience") {
+            Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                Text(stringResource(R.string.cis_opportunities_audience), style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
+                    stringResource(R.string.cis_opportunities_audience_terms).split("、").forEach { phrase ->
+                        XPeachFilterPill(
+                            label = phrase,
+                            selected = state.audience == phrase,
+                            onClick = {
+                                onAction(OpportunitiesUiAction.AudienceChanged(phrase.takeUnless { it == state.audience }))
+                            },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        )
+                    }
+                }
+            }
+        }
         item(key = "tracked-filter") {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -310,7 +327,7 @@ private fun OpportunityCatalogContent(
         }
         if (state.items.isEmpty() && state.history.isEmpty()) {
             item(key = "empty") {
-                val hasActiveFilters = state.query.isNotBlank() || state.categoryFilter != null || state.trackedOnly
+                val hasActiveFilters = state.query.isNotBlank() || state.categoryFilter != null || state.trackedOnly || state.audience != null
                 CampusStateView(
                     state = CampusViewState.Empty(
                         title = stringResource(R.string.cis_opportunities_state_empty_filter_title),
@@ -320,6 +337,7 @@ private fun OpportunityCatalogContent(
                                 label = stringResource(R.string.cis_opportunities_filter_clear),
                                 onClick = {
                                     if (state.query.isNotBlank()) onAction(OpportunitiesUiAction.QueryChanged(""))
+                                    if (state.audience != null) onAction(OpportunitiesUiAction.AudienceChanged(null))
                                     if (state.categoryFilter != null) onAction(OpportunitiesUiAction.CategoryFilterChanged(null))
                                     if (state.trackedOnly) onAction(OpportunitiesUiAction.TrackedOnlyToggled)
                                 }
