@@ -13,6 +13,8 @@ import cn.edu.haut.campus.core.inbox.InboxProposalStatus
 import cn.edu.haut.campus.core.inbox.NoticeFingerprintFactory
 import cn.edu.haut.campus.core.inbox.ParseContext
 import cn.edu.haut.campus.core.inbox.ParseIssueKind
+import cn.edu.haut.campus.core.inbox.ProposalGeneration
+import cn.edu.haut.campus.core.inbox.ProposedAction
 import cn.edu.haut.campus.core.inbox.RuleNoticeParser
 import cn.edu.haut.campus.core.inbox.TermContext
 import cn.edu.haut.campus.core.model.DataProvenance
@@ -317,8 +319,23 @@ class InboxIngestService internal constructor(
             return failItem(itemId, reason, issueSummary)
         }
 
-        report.actions.distinctBy { NoticeFingerprintFactory.fingerprint(scope, it) }.forEach { action ->
+        insertCandidates(itemId, parser.id, report.actions, now)
+        store.updateItemStatus(itemId, InboxItemStatus.PENDING, issueSummary, now)
+        store.recomputeItemStatus(itemId, now)
+        val pending = store.getProposals(itemId).count { it.status == InboxProposalStatus.PENDING }
+        return InboxIngestOutcome.Created(itemId, pending, report.issues.size)
+    }
+
+    private suspend fun insertCandidates(
+        itemId: String,
+        parserId: String,
+        actions: List<ProposedAction>,
+        now: Instant,
+        known: MutableSet<String> = mutableSetOf()
+    ) {
+        actions.forEach { action ->
             val fingerprint = NoticeFingerprintFactory.fingerprint(scope, action)
+            if (!known.add(fingerprint)) return@forEach
             store.insertProposal(InboxProposalEntity(
                 id = "proposal-" + idGenerator(),
                 inboxItemId = itemId,
@@ -326,7 +343,7 @@ class InboxIngestService internal constructor(
                 scopeAccountId = scope.accountId.value,
                 scopeProfileId = scope.profileId.value,
                 scopeCampusId = scope.campusId?.value,
-                parserId = parser.id,
+                parserId = parserId,
                 actionType = actionTypeLabel(action),
                 actionJson = Json.canonical(InboxActionJsonCodec.encodeAction(action)),
                 fingerprint = fingerprint,
@@ -339,11 +356,41 @@ class InboxIngestService internal constructor(
                 appliedAtEpochMs = null
             ))
         }
-        store.updateItemStatus(itemId, InboxItemStatus.PENDING, issueSummary, now)
-        store.recomputeItemStatus(itemId, now)
-        val pending = store.getProposals(itemId).count { it.status == InboxProposalStatus.PENDING }
-        return InboxIngestOutcome.Created(itemId, pending, report.issues.size)
     }
+
+    internal suspend fun aiSource(itemId: String, generation: Long): InboxAiSource? =
+        guarded(generation) { readAiSource(itemId) }
+
+    private suspend fun readAiSource(itemId: String): InboxAiSource? {
+        val item = store.getItem(itemId) ?: return null
+        if (item.status != InboxItemStatus.PENDING.name && item.status != InboxItemStatus.PARSE_FAILED.name) return null
+        val proposals = store.getProposals(itemId)
+        if (proposals.any { it.status == InboxProposalStatus.APPLIED }) return null
+        val text = loadExtraction(item, blobStore, scope)?.takeIf { it.plainText.isNotBlank() } ?: return null
+        val date = item.referenceDateIso?.let(LocalDate::parse)
+        val context = buildParseContext(date, Instant.ofEpochMilli(item.receivedAtEpochMs)) ?: return null
+        return InboxAiSource(item, text, context, proposals.map { it.entity })
+    }
+
+    internal suspend fun mergeAi(
+        source: InboxAiSource,
+        generation: Long,
+        parserId: String,
+        actions: List<ProposedAction>
+    ): Int? = guarded(generation) {
+        val item = source.item
+        if (readAiSource(item.id) != source) return@guarded null
+        require(actions.all { it.generation == ProposalGeneration.MODEL_GENERATED })
+        val known = source.proposals.mapTo(mutableSetOf()) { it.fingerprint }
+        val now = clock()
+        insertCandidates(item.id, parserId, actions, now, known)
+        val added = store.getProposals(item.id).size - source.proposals.size
+        if (added > 0) store.updateItemStatus(item.id, InboxItemStatus.PENDING, item.parserError, now)
+        added
+    }
+
+    internal suspend fun withdrawAi(itemId: String, proposalId: String, generation: Long): Boolean =
+        guarded(generation) { store.withdrawModelProposal(itemId, proposalId, clock()) } == true
 
     private suspend fun buildParseContext(referenceDate: LocalDate?, now: Instant): ParseContext? {
         parseContextOverride?.let { return it(referenceDate, now) }

@@ -1,6 +1,8 @@
 package cn.edu.haut.campus.core.inbox.android
 
 import android.content.Context
+import cn.edu.haut.campus.core.ai.android.AiAndroidServiceRegistry
+import cn.edu.haut.campus.core.inbox.ai.AiNoticeParserFactory
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.core.database.ActiveSession
 import cn.edu.haut.campus.core.database.CampusRepository
@@ -123,6 +125,16 @@ class InboxRuntime private constructor(
         },
         clock = clockFn
     )
+
+    /** 只有用户打开可选预览时才创建。与设置和课程问答共用账号服务及撤权边界。 */
+    val noticeAi: InboxAiCoordinator by lazy {
+        val service = AiAndroidServiceRegistry.forProfile(appContext.applicationContext, scope, database)
+        InboxAiCoordinator(
+            ingest,
+            AiNoticeParserFactory(service.providerPortForSession(sessions, session), service.settingsAccess()),
+            service::issueConsent
+        )
+    }
 
     val applier: InboxProposalApplier = InboxProposalApplier(
         repository = repository,

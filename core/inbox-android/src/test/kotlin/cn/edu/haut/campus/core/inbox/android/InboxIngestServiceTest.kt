@@ -1,6 +1,20 @@
 package cn.edu.haut.campus.core.inbox.android
 
 import androidx.room.Room
+import cn.edu.haut.campus.core.ai.AiConsentCenter
+import cn.edu.haut.campus.core.ai.AiConsentToken
+import cn.edu.haut.campus.core.ai.AiEndpoint
+import cn.edu.haut.campus.core.ai.AiKeyStatus
+import cn.edu.haut.campus.core.ai.AiLocalRedactor
+import cn.edu.haut.campus.core.ai.AiProviderPort
+import cn.edu.haut.campus.core.ai.AiRequest
+import cn.edu.haut.campus.core.ai.AiResult
+import cn.edu.haut.campus.core.ai.AiSendPreview
+import cn.edu.haut.campus.core.ai.AiSettings
+import cn.edu.haut.campus.core.ai.AiSettingsAccess
+import cn.edu.haut.campus.core.ai.HttpsUrl
+import cn.edu.haut.campus.core.inbox.ProposalGeneration
+import cn.edu.haut.campus.core.inbox.ai.AiNoticeParserFactory
 import cn.edu.haut.campus.core.database.HautDatabase
 import cn.edu.haut.campus.core.inbox.InboxItemStatus
 import cn.edu.haut.campus.core.inbox.InboxOrigin
@@ -321,6 +335,125 @@ class InboxIngestServiceTest {
         assertEquals(InboxItemStatus.IGNORED.name, store.getItem(first.itemId)?.status)
         assertEquals(1, database.vaultDao().countBlobStore())
         assertEquals(0, database.inboxDao().countProposals())
+    }
+
+    private class LocalProvider : AiProviderPort, AiSettingsAccess {
+        val endpoint = AiEndpoint(HttpsUrl("https://provider.example/v1"), "fixture", false)
+        var settings = AiSettings(endpoint, AiKeyStatus.CONFIGURED, enabled = true, configurationGeneration = 1)
+        var sends = 0
+        var beforeResponse: suspend () -> Unit = {}
+        var response = """
+            {"actions":[
+              {"type":"modify_course_occurrence","courseIndex":1,"sourceDate":"2026-11-27",
+               "change":{"kind":"cancel","reason":null},
+               "evidence":[{"lineIndex":0,"text":"高等数学本周五"}],
+               "confidence":{"course":"high","date":"high","action":"high"}},
+              {"type":"create_task","title":"交实验报告","dueDate":"2026-11-27","dueTime":null,"checklist":[],
+               "evidence":[{"lineIndex":0,"text":"实验报告当日交齐"}],
+               "confidence":{"title":"medium","date":"high","action":"medium"}}
+            ]}
+        """.trimIndent()
+
+        override suspend fun settings(scope: SchoolAccountScope) = settings
+
+        override suspend fun preview(scope: SchoolAccountScope, req: AiRequest): AiSendPreview {
+            val redacted = AiLocalRedactor.redact(req.messages)
+            return AiSendPreview(
+                endpointHost = endpoint.host,
+                model = endpoint.model,
+                textChars = redacted.messages.sumOf { it.text.length },
+                attachmentCount = 0,
+                redactions = redacted.redactions,
+                outboundMessages = redacted.messages,
+                estimatedRequestBytes = 2048,
+                purpose = req.purpose,
+                maxTokens = req.maxTokens,
+                attachmentSha256 = emptyList(),
+                configurationGeneration = settings.configurationGeneration
+            )
+        }
+
+        override suspend fun send(scope: SchoolAccountScope, req: AiRequest, consent: AiConsentToken): AiResult {
+            sends++
+            beforeResponse()
+            return AiResult.Success(text = response, model = endpoint.model, finishReason = "stop", usage = null)
+        }
+
+        fun coordinator(service: InboxIngestService) =
+            InboxAiCoordinator(service, AiNoticeParserFactory(this, this), AiConsentCenter()::issue)
+    }
+
+    private suspend fun ingestAiNotice(service: InboxIngestService): String {
+        val result = service.ingestText(
+            "高等数学本周五第3-4节停课，实验报告当日交齐",
+            InboxOrigin.SHARE_SHEET, LocalDate.of(2026, 11, 25)
+        ) as InboxIngestOutcome.Created
+        assertEquals(1, result.proposalCount)
+        return result.itemId
+    }
+
+    @Test
+    fun disabledDiscardedChangedConfigurationAndReparsedPreviewsNeverSend() = runBlocking {
+        val service = newService()
+        val id = ingestAiNotice(service)
+        val provider = LocalProvider()
+        val ai = provider.coordinator(service)
+        provider.settings = provider.settings.copy(enabled = false)
+        assertTrue(ai.preview(id, 0) is InboxAiPreparation.Unavailable)
+        provider.settings = provider.settings.copy(enabled = true)
+        val refused = ai.preview(id, 0) as InboxAiPreparation.Ready
+        assertTrue(refused.messages.any { it.contains("实验报告") })
+        refused.discard()
+        ai.sendConfirmed(refused)
+        val stale = ai.preview(id, 0) as InboxAiPreparation.Ready
+        provider.settings = provider.settings.copy(configurationGeneration = 2)
+        ai.sendConfirmed(stale)
+        val changed = ai.preview(id, 0) as InboxAiPreparation.Ready
+        service.reparse(id, LocalDate.of(2026, 11, 26))
+        ai.sendConfirmed(changed)
+        assertEquals(0, provider.sends)
+        assertEquals(1, database.inboxDao().countProposals())
+    }
+
+    @Test
+    fun oneConsentAddsOnlyNovelPendingCandidatesAndWithdrawalPreservesRule() = runBlocking {
+        val service = newService()
+        val id = ingestAiNotice(service)
+        val store = RoomInboxStore(database, scope)
+        val rule = store.getProposals(id).single()
+        val provider = LocalProvider()
+        val ai = provider.coordinator(service)
+        val review = ai.preview(id, 0) as InboxAiPreparation.Ready
+        ai.sendConfirmed(review)
+        ai.sendConfirmed(review)
+        assertEquals(1, provider.sends)
+        val proposals = store.getProposals(id)
+        assertEquals(2, proposals.size)
+        assertTrue(proposals.all { it.status == InboxProposalStatus.PENDING })
+        val model = proposals.single { it.action.generation == ProposalGeneration.MODEL_GENERATED }
+        assertTrue(model.sourceSpans.isNotEmpty())
+        assertTrue(!ai.withdraw(id, rule.entity.id, 0))
+        assertTrue(ai.withdraw(id, model.entity.id, 0))
+        assertEquals(rule, store.getProposals(id).single())
+        assertEquals(1, database.vaultDao().countBlobStore())
+    }
+
+    @Test
+    fun failedAndLateResultsNeverOverwriteManualReview() = runBlocking {
+        val service = newService()
+        val id = ingestAiNotice(service)
+        val store = RoomInboxStore(database, scope)
+        val original = store.getProposals(id).single()
+        val provider = LocalProvider()
+        val ai = provider.coordinator(service)
+        provider.beforeResponse = { error("合成服务失败") }
+        ai.sendConfirmed(ai.preview(id, 0) as InboxAiPreparation.Ready)
+        assertEquals(original, store.getProposals(id).single())
+        provider.beforeResponse = { store.ignoreItem(id, now) }
+        ai.sendConfirmed(ai.preview(id, 0) as InboxAiPreparation.Ready)
+        assertEquals(2, provider.sends)
+        assertEquals(InboxProposalStatus.IGNORED, store.getProposals(id).single().status)
+        assertEquals(InboxItemStatus.IGNORED.name, store.getItem(id)?.status)
     }
 
     @Test
