@@ -105,6 +105,31 @@ class OpportunityEligibilityTest {
     }
 
     @Test
+    fun version_reuse_checks_original_revision_and_never_extends_expiry() = runTest {
+        val scope = GuideTestFixtures.scope
+        val target = item.copy(id = "second", materials = listOf(item.materials.first().copy(validDays = 30)))
+        val catalog = GuideTestFixtures.guidePackage(DisDatapackKind.OPPORTUNITY_CATALOG, listOf(item, target))
+        val store = InMemoryGuideProgressStore()
+        val tracker = OpportunityProgressTracker(store, Clock.fixed(Instant.parse("2026-11-01T00:00:00Z"), ZoneOffset.UTC))
+        tracker.track(scope, catalog, item.id)
+        tracker.track(scope, catalog, target.id)
+        val version = MaterialRevision("第一版", null)
+        tracker.confirmMaterial(scope, catalog, item.id, 0, version)
+        val source = MaterialSource(item.id, 0, 2)
+        assertFalse(requireNotNull(tracker.load(scope, catalog, target.id)).materials.single().effectivelyCompleted)
+        tracker.confirmMaterial(scope, catalog, target.id, 0, version, source)
+        val reused = requireNotNull(tracker.load(scope, catalog, target.id)).materials.single()
+        assertEquals(Instant.parse("2026-11-08T00:00:00Z"), reused.expiresAt)
+        tracker.setMaterialCompleted(scope, catalog, item.id, 0, false)
+        val stale = runCatching { tracker.confirmMaterial(scope, catalog, target.id, 0, version, source) }
+        assertTrue(stale.exceptionOrNull() is GuideOperationException)
+        val expired = runCatching {
+            tracker.confirmMaterial(scope, catalog, target.id, 0, version.copy(validUntil = Instant.parse("2026-10-01T00:00:00Z")))
+        }
+        assertTrue(expired.exceptionOrNull() is GuideOperationException)
+    }
+
+    @Test
     fun tracker_records_facts_material_validity_and_application_status() = runTest {
         val clock = MutableClock(Instant.parse("2026-11-01T00:00:00Z"))
         val store = InMemoryGuideProgressStore()

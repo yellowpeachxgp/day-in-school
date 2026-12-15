@@ -130,6 +130,21 @@ class OpportunitiesSemanticsTest {
     }
 
     @Test
+    fun personalEditorAndVersionActionsAreReachableFromTrackedDetails() {
+        val actions = mutableListOf<OpportunitiesUiAction>()
+        composeRule.setContent {
+            CampusPreviewHarness(reduceMotion = true) {
+                OpportunitiesScreen(OpportunitiesPreviewFixtures.manualOverride(), { actions += it }, {})
+            }
+        }
+        listOf("opportunity_version_0", "opportunity_add_task", "opportunity_plan").forEach { tag ->
+            composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
+        }
+        assertEquals(listOf("MATERIAL", "TASK", "PLAN"),
+            actions.filterIsInstance<OpportunitiesUiAction.Edit>().map { it.draft?.mode?.name })
+    }
+
+    @Test
     fun materialCheckboxAndActionButtonsMeet48dpTouchTargetAndDispatchActions() {
         val actions = mutableListOf<OpportunitiesUiAction>()
         var backClicked = false

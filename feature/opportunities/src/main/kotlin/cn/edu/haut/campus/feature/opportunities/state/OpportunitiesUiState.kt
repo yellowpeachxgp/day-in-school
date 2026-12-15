@@ -8,6 +8,9 @@ import cn.edu.haut.campus.core.model.VerificationLevel
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.core.packages.datapack.DataPackSource
 import cn.edu.haut.campus.core.packages.datapack.OpportunityCategory
+import cn.edu.haut.campus.core.guide.OpportunityTask
+import cn.edu.haut.campus.core.model.HAUT_ZONE_ID
+import java.time.ZoneId
 import java.time.Instant
 
 enum class OpportunitiesStatus {
@@ -35,7 +38,9 @@ data class OpportunityMaterialUi(
     val completedAt: Instant?,
     val expiresAt: Instant?,
     val expired: Boolean,
-    val effectivelyCompleted: Boolean
+    val effectivelyCompleted: Boolean,
+    val version: String? = null,
+    val reusable: List<ReusableMaterial> = emptyList()
 )
 
 data class OpportunityItemUi(
@@ -63,7 +68,10 @@ data class OpportunityItemUi(
     val materials: List<OpportunityMaterialUi>,
     val definitionChanged: Boolean = false,
     val verifiedAt: String? = null,
-    val reviewBy: String? = null
+    val reviewBy: String? = null,
+    val zone: ZoneId = HAUT_ZONE_ID,
+    val revision: Long? = null,
+    val tasks: List<OpportunityTask> = emptyList()
 ) {
     val requiredMaterialCount: Int get() = materials.count { it.required }
     val completedRequiredMaterialCount: Int get() = materials.count { it.required && it.effectivelyCompleted }
@@ -88,6 +96,7 @@ data class OpportunitiesUiState(
     val notice: String? = null,
     val overrideDraft: ManualOverrideDraft? = null,
     val busyItemId: String? = null,
+    val editor: OpportunityEditor? = null,
     val linkFeedback: OpportunityLinkFeedback? = null
 )
 

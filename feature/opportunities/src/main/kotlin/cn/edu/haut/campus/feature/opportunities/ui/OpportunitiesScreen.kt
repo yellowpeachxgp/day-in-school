@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import cn.edu.haut.campus.core.designsystem.XPeachSearchField
+import cn.edu.haut.campus.core.designsystem.components.CampusOutlinedButton
 import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
 import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
 import cn.edu.haut.campus.core.designsystem.components.CampusStateActions
@@ -78,6 +79,9 @@ import cn.edu.haut.campus.core.designsystem.tokens.RadiusTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
+import cn.edu.haut.campus.core.guide.OpportunityApplicationStatus
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityEditor
+import cn.edu.haut.campus.feature.opportunities.state.EditorMode
 import cn.edu.haut.campus.core.guide.EligibilityState
 import cn.edu.haut.campus.core.guide.RequirementFactSource
 import cn.edu.haut.campus.core.model.Staleness
@@ -177,6 +181,7 @@ fun OpportunitiesScreen(
         }
     }
 
+    state.editor?.let { OpportunityEditorDialog(it, state.busyItemId != null, onAction) }
     state.linkFeedback?.let { LinkFeedbackDialog(it, onAction) }
     state.overrideDraft?.let { draft ->
         ManualOverrideDialog(draft = draft, onAction = onAction)
@@ -483,6 +488,12 @@ private fun OpportunityCard(
 
             OpportunitiesAdaptiveActions { actionMod ->
                 if (item.definitionChanged) {
+                    CampusOutlinedButton(
+                        label = stringResource(R.string.cis_opportunities_reconfirm),
+                        onClick = { onAction(OpportunitiesUiAction.Edit(OpportunityEditor(item, EditorMode.RECONFIRM))) },
+                        modifier = actionMod,
+                        enabled = !busy
+                    )
                     Text(stringResource(R.string.cis_opportunities_review_changed))
                 } else if (!item.tracked) {
                     CampusPrimaryButton(
@@ -529,6 +540,9 @@ private fun OpportunityDeadlineWell(item: OpportunityItemUi) {
         else -> Icons.Rounded.Schedule
     }
     val reminderHint = when {
+        item.definitionChanged || item.applicationStatus in setOf(
+            OpportunityApplicationStatus.WITHDRAWN, OpportunityApplicationStatus.REJECTED, OpportunityApplicationStatus.ARCHIVED
+        ) -> stringResource(R.string.cis_opportunities_paused)
         item.tracked && item.deadlineAt != null -> stringResource(R.string.cis_opportunities_deadline_synced_hint)
         item.tracked -> stringResource(R.string.cis_opportunities_deadline_tracked_no_time_hint)
         item.deadlineAt != null -> stringResource(R.string.cis_opportunities_deadline_untracked_hint)

@@ -20,6 +20,9 @@ sealed interface OpportunitiesUiAction {
     data class ClearOverride(val itemId: String) : OpportunitiesUiAction
     data object CloseOverride : OpportunitiesUiAction
     data class SetApplicationStatus(val itemId: String, val status: OpportunityApplicationStatus) : OpportunitiesUiAction
+    data class Edit(val draft: OpportunityEditor?) : OpportunitiesUiAction
+    data object SaveEditor : OpportunitiesUiAction
+    data class ToggleTask(val item: OpportunityItemUi, val taskId: String) : OpportunitiesUiAction
     data class Link(val itemId: String, val url: String, val operation: LinkOperation) : OpportunitiesUiAction
     data class LinkOpenFailed(val itemId: String, val url: String) : OpportunitiesUiAction
     data object CloseLinkFeedback : OpportunitiesUiAction

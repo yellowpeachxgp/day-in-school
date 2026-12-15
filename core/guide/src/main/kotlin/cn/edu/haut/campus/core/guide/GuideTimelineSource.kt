@@ -82,7 +82,12 @@ class GuideTimelineSource(
     ): List<TimelineEvent> {
         val events = mutableListOf<TimelineEvent>()
         runs.forEach { run -> projectSafely { procedureEvents(scope, run) }?.let(events::addAll) }
-        opportunities.forEach { progress -> projectSafely { opportunityEvent(scope, progress) }?.let(events::add) }
+        opportunities.forEach { progress ->
+            projectSafely { opportunityEvent(scope, progress) }?.let(events::add)
+            progress.personal?.tasks.orEmpty().filter { it.at != null }.forEach { task ->
+                projectSafely { opportunityEvent(scope, progress, task) }?.let(events::add)
+            }
+        }
         return events.filter { it.overlaps(window) }.sortedWith(
             compareBy<TimelineEvent> { it.start }.thenBy { it.id.value }
         )
@@ -156,7 +161,11 @@ class GuideTimelineSource(
         )
     }
 
-    private fun opportunityEvent(scope: SchoolAccountScope, progress: OpportunityProgressSnapshot): TimelineEvent? {
+    private fun opportunityEvent(
+        scope: SchoolAccountScope,
+        progress: OpportunityProgressSnapshot,
+        task: OpportunityTask? = null
+    ): TimelineEvent? {
         if (progress.scope != scope) return null
         if (progress.applicationStatus == OpportunityApplicationStatus.REJECTED ||
             progress.applicationStatus == OpportunityApplicationStatus.WITHDRAWN ||
@@ -166,16 +175,18 @@ class GuideTimelineSource(
         }
         val pack = compatiblePack(scope, progress.packId, progress.packVersion, progress.artifactSha256) ?: return null
         val item = pack.opportunityOrNull(progress.itemId) ?: return null
-        val deadlineText = item.deadlineAt ?: return null
+        val deadlineText = if (task != null) task.at?.toString() ?: return null else item.deadlineAt ?: return null
         val deadline = OffsetDateTime.parse(deadlineText).toInstant()
         val provenance = provenance(scope, pack, item.id)
         val entity = EntityRef(EntityType.OPPORTUNITY, stableEntityId("opportunity", progress.packId, progress.itemId), scope)
-        val done = progress.applicationStatus == OpportunityApplicationStatus.SUBMITTED ||
-            progress.applicationStatus == OpportunityApplicationStatus.ACCEPTED
-        val rawTitle = item.title + " 截止"
+        val done = task?.completed ?: (progress.applicationStatus == OpportunityApplicationStatus.SUBMITTED ||
+            progress.applicationStatus == OpportunityApplicationStatus.ACCEPTED)
+        val suffix = if (task == null) "deadline" else "task/" + Digests.sha256Hex(task.id)
+        // 自定义标题可能含凭证或申请编号，时间流只显示公开项目名，详情留在机会中心。
+        val rawTitle = item.title + if (task == null) " 截止" else " · 个人提醒"
         val safeTitle = TimelineTextSafety.safeTimelineTitle(rawTitle, blankFallback = "机会截止")
         return TimelineEvent(
-            id = TimelineEventId("guide:opportunity/" + stableRunDigest(progress.packId, progress.itemId) + "/deadline"),
+            id = TimelineEventId("guide:opportunity/" + stableRunDigest(progress.packId, progress.itemId) + "/" + suffix),
             scope = scope,
             kind = TimelineKind.OPPORTUNITY_MILESTONE,
             title = safeTitle,
@@ -196,7 +207,7 @@ class GuideTimelineSource(
                     "itemId" to progress.itemId,
                     "artifactSha256" to progress.artifactSha256,
                     "applicationStatus" to progress.applicationStatus.name,
-                    "deadlineAt" to deadlineText
+                    (if (task == null) "deadlineAt" else "personalReminderAt") to deadlineText
                 ),
                 rawTitle = rawTitle,
                 safeTitle = safeTitle

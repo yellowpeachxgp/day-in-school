@@ -30,6 +30,8 @@ import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkEffect
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import cn.edu.haut.campus.feature.opportunities.state.EditorMode
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityEditor
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -231,6 +233,54 @@ class OpportunitiesViewModelTest {
             } finally {
                 vm.closeForSessionEnd()
             }
+        }
+    }
+
+    @Test
+    fun taskPlanningValidationPersistenceAndRuleConfirmation() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val vm = createViewModel(store, emptyList())
+        try {
+            vm.onAction(OpportunitiesUiAction.Track(item.id))
+            waitFor { vm.uiState.value.items.singleOrNull()?.tracked == true }
+            val tracked = vm.uiState.value.items.single()
+            val invalid = OpportunityEditor(tracked, EditorMode.TASK, title = "查审核", note = "模拟凭证",
+                dateTime = "2027-02-29 09:00")
+            vm.onAction(OpportunitiesUiAction.Edit(invalid))
+            vm.onAction(OpportunitiesUiAction.SaveEditor)
+            assertNotNull(vm.uiState.value.editor?.error)
+            vm.onAction(OpportunitiesUiAction.Edit(invalid.copy(dateTime = "2027-02-28 09:00")))
+            vm.onAction(OpportunitiesUiAction.SaveEditor)
+            waitFor { vm.uiState.value.items.single().tasks.size == 1 && vm.uiState.value.editor == null }
+            val withTask = vm.uiState.value.items.single()
+            val original = withTask.tasks.single()
+            assertEquals("模拟凭证", original.note)
+            assertEquals(Instant.parse("2027-02-28T09:00:00Z"), original.at)
+            vm.onAction(OpportunitiesUiAction.ToggleTask(withTask, original.id))
+            waitFor { vm.uiState.value.items.single().tasks.single().completed }
+            val plan = OpportunityEditor(vm.uiState.value.items.single(), EditorMode.PLAN,
+                interval = "90", dateTime = "2027-12-01 09:00")
+            assertEquals(4, plan.previewPlan().size)
+            vm.onAction(OpportunitiesUiAction.Edit(plan))
+            vm.onAction(OpportunitiesUiAction.SaveEditor)
+            waitFor { vm.uiState.value.items.single().tasks.size == 5 }
+        } finally {
+            vm.closeForSessionEnd()
+        }
+        val changed = pack.copy(artifactSha256 = "f".repeat(64))
+        val resumed = createViewModel(store, emptyList(), catalog = changed)
+        try {
+            waitFor { resumed.uiState.value.items.singleOrNull()?.definitionChanged == true }
+            val review = OpportunityEditor(resumed.uiState.value.items.single(), EditorMode.RECONFIRM)
+            resumed.onAction(OpportunitiesUiAction.Edit(review))
+            resumed.onAction(OpportunitiesUiAction.SaveEditor)
+            waitFor { resumed.uiState.value.items.single().tracked }
+            val ui = resumed.uiState.value.items.single()
+            assertEquals(5, ui.tasks.size)
+            assertTrue(ui.tasks.first().completed && ui.tasks.first().note == "模拟凭证")
+            assertTrue(resumed.uiState.value.history.isEmpty())
+        } finally {
+            resumed.closeForSessionEnd()
         }
     }
 

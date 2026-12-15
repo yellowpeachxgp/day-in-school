@@ -30,6 +30,12 @@ import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkEffect
 import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkFeedback
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import cn.edu.haut.campus.core.guide.MaterialRevision
+import cn.edu.haut.campus.core.guide.MaterialSource
+import cn.edu.haut.campus.core.guide.OpportunityTask
+import cn.edu.haut.campus.feature.opportunities.state.EditorMode
+import cn.edu.haut.campus.feature.opportunities.state.ReusableMaterial
+import java.util.UUID
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -129,7 +135,7 @@ class OpportunitiesViewModel internal constructor(
                 val state = tracker.track(accountScope, guidePackage, action.itemId)
                 val inputs = latestInputs ?: Inputs(emptyList(), emptyList(), null)
                 syncFactsForSnapshot(state.snapshot, inputs)
-                showNotice("已开始跟踪；若来源给出截止时间，会进入今天时间流")
+                showNotice("已开始跟踪，可添加个人步骤与提醒")
             }
             is OpportunitiesUiAction.SetMaterialCompleted -> launchItemOperation(action.itemId) {
                 tracker.setMaterialCompleted(
@@ -192,7 +198,15 @@ class OpportunitiesViewModel internal constructor(
             OpportunitiesUiAction.CloseOverride -> _uiState.update { it.copy(overrideDraft = null) }
             is OpportunitiesUiAction.SetApplicationStatus -> launchItemOperation(action.itemId) {
                 tracker.setApplicationStatus(accountScope, guidePackage, action.itemId, action.status)
-                showNotice("申请进度已更新")
+                showNotice("个人进度已保存，受理情况请向主办方确认")
+            }
+            is OpportunitiesUiAction.Edit -> _uiState.update { it.copy(editor = action.draft?.copy(error = null)) }
+            OpportunitiesUiAction.SaveEditor -> saveEditor()
+            is OpportunitiesUiAction.ToggleTask -> launchItemOperation(action.item.id) {
+                val tasks = action.item.tasks
+                tracker.replaceTasks(accountScope, guidePackage, action.item.id, tasks, tasks.map {
+                    if (it.id == action.taskId) it.copy(completed = !it.completed) else it
+                })
             }
             is OpportunitiesUiAction.Link -> handleLink(action.itemId, action.url, action.operation)
             is OpportunitiesUiAction.LinkOpenFailed -> {
@@ -214,6 +228,71 @@ class OpportunitiesViewModel internal constructor(
                 _uiState.update { it.copy(notice = message, linkFeedback = it.linkFeedback?.copy(message = message)) }
             }
             OpportunitiesUiAction.DismissNotice -> _uiState.update { it.copy(notice = null) }
+        }
+    }
+
+    private fun reusableMaterials(inputs: Inputs, itemId: String, name: String): List<ReusableMaterial> =
+        inputs.progress.filter { it.itemId != itemId && isCurrent(it) }.flatMap { other ->
+            val source = guidePackage.opportunityOrNull(other.itemId) ?: return@flatMap emptyList()
+            val rows = tracker.evaluate(guidePackage, other.itemId, other).materials
+            other.personal?.versions.orEmpty().mapNotNull { (index, version) ->
+                val row = rows.getOrNull(index)?.takeIf { it.effectivelyCompleted } ?: return@mapNotNull null
+                ReusableMaterial(MaterialSource(other.itemId, index, other.revision), source.title, row.material.name,
+                    version, row.expiresAt)
+            }
+        }.sortedByDescending { it.name == name }
+
+    private fun saveEditor() {
+        val draft = _uiState.value.editor ?: return
+        val item = draft.item
+        val time = draft.parsedTime()
+        fun reject(message: String) {
+            _uiState.update { if (it.editor == draft) it.copy(editor = draft.copy(error = message)) else it }
+        }
+        if (draft.dateTime.isNotBlank() && time == null) return reject("请按年-月-日 时:分填写有效时间")
+        if (draft.mode in setOf(EditorMode.TASK, EditorMode.MATERIAL) && draft.title.isBlank()) {
+            return reject("请填写步骤名称或材料版本")
+        }
+        val plan = if (draft.mode == EditorMode.PLAN) draft.previewPlan() else emptyList()
+        if (draft.mode == EditorMode.PLAN && (plan.isEmpty() || plan.first().second <= clock.instant())) {
+            return reject("请填写目标时间和 1 至 365 天的间距，并确保首个步骤在未来")
+        }
+        launchItemOperation(item.id) {
+            try {
+                when (draft.mode) {
+                    EditorMode.TASK, EditorMode.PLAN, EditorMode.DELETE -> {
+                        val original = draft.task
+                        val tasks = when {
+                            draft.mode == EditorMode.DELETE -> item.tasks - requireNotNull(original)
+                            draft.mode == EditorMode.PLAN -> item.tasks + plan.map { (name, at) ->
+                                OpportunityTask(UUID.randomUUID().toString(), name, at, "")
+                            }
+                            original == null -> item.tasks + OpportunityTask(
+                                UUID.randomUUID().toString(), draft.title.trim(), time, draft.note.trim()
+                            )
+                            else -> item.tasks.map { task ->
+                                if (task.id == original.id) task.copy(title = draft.title.trim(), at = time, note = draft.note.trim())
+                                else task
+                            }
+                        }
+                        tracker.replaceTasks(accountScope, guidePackage, item.id, item.tasks, tasks)
+                    }
+                    EditorMode.MATERIAL, EditorMode.REUSE -> {
+                        val reuse = draft.reuse
+                        tracker.confirmMaterial(accountScope, guidePackage, item.id, requireNotNull(draft.material).index,
+                            reuse?.version ?: MaterialRevision(draft.title.trim(), time), reuse?.source)
+                    }
+                    EditorMode.RECONFIRM -> tracker.reconfirm(accountScope, guidePackage, item.id, requireNotNull(item.revision))
+                }
+                _uiState.update { if (it.editor == draft) it.copy(editor = null) else it }
+                showNotice("个人记录已更新")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: GuideOperationException) {
+                reject(error.userFacingMessage())
+            } catch (_: Exception) {
+                reject("未能保存，请核对输入后重试")
+            }
         }
     }
 
@@ -338,6 +417,9 @@ class OpportunitiesViewModel internal constructor(
                 cn.edu.haut.campus.core.packages.datapack.DataPackFreshness.REVIEW_DUE
             } else cn.edu.haut.campus.core.packages.datapack.DataPackFreshness.CURRENT,
             definitionChanged = stored != null && snapshot == null,
+            zone = clock.zone,
+            revision = stored?.revision,
+            tasks = snapshot?.personal?.tasks.orEmpty(),
             verifiedAt = metadata.verifiedAt.toString(),
             reviewBy = metadata.reviewBy.toString(),
             sources = metadata.sources,
@@ -364,7 +446,11 @@ class OpportunitiesViewModel internal constructor(
             },
             materials = item.materials.mapIndexed { index, material ->
                 val checklist = progressState?.materials?.firstOrNull { it.index == index }
-                materialUi(index, material, checklist?.completedAt, checklist?.expiresAt, checklist?.expired ?: false)
+                materialUi(index, material, checklist?.completedAt, checklist?.expiresAt, checklist?.expired ?: false).copy(
+                    version = snapshot?.personal?.versions?.get(index)?.version,
+                    reusable = if (snapshot == null || checklist?.effectivelyCompleted == true) emptyList()
+                    else reusableMaterials(inputs, item.id, material.name)
+                )
             }
         )
     }

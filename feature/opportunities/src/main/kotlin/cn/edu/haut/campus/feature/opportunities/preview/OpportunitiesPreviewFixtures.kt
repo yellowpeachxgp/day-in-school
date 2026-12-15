@@ -111,6 +111,15 @@ object OpportunitiesPreviewFixtures {
         materials = listOf(material(expiredMaterial, completed = expiredMaterial))
     )
 
+    fun planning() = manualOverride().let { state ->
+        state.copy(editor = cn.edu.haut.campus.feature.opportunities.state.OpportunityEditor(
+            item = state.items.single(),
+            mode = cn.edu.haut.campus.feature.opportunities.state.EditorMode.PLAN,
+            dateTime = "2027-05-01 09:00",
+            interval = "60"
+        ))
+    }
+
     fun unavailableCatalog() = manualOverride().copy(
         items = emptyList(), totalCount = 0, selectedItemId = null,
         history = listOf("示例旧清单 · 来源暂不可用，请重新确认。")

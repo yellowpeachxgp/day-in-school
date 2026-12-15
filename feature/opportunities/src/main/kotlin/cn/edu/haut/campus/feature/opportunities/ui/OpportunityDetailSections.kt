@@ -151,13 +151,16 @@ internal fun OpportunityDetail(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
+                Text(stringResource(R.string.cis_opportunities_material_source, item.packVersion),
+                    style = MaterialTheme.typography.bodySmall)
                 item.materials.forEach { material ->
                     OpportunityMaterialRow(
                         material = material,
                         itemId = item.id,
-                        enabled = item.tracked && !busy,
+                        enabled = item.tracked && !busy && (material.version == null || !material.expired),
                         onAction = onAction
                     )
+                    if (item.tracked) MaterialVersionActions(item, material, busy, onAction)
                 }
             }
         }
@@ -182,6 +185,7 @@ internal fun OpportunityDetail(
                         )
                     }
                 }
+                OpportunityPlan(item, busy, onAction)
             }
         }
 
