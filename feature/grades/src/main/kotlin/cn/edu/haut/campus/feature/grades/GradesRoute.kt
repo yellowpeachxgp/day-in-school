@@ -58,7 +58,8 @@ fun GradesRoute(
     onNavigateToEmptyClassrooms: () -> Unit = {},
     onNavigateToCompetitions: () -> Unit = {},
     resetTrigger: Int = 0,
-    onNavigateToDegree: (() -> Unit)? = null
+    onNavigateToDegree: (() -> Unit)? = null,
+    onNavigateToSandbox: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     // 会话级 ViewModel：以 profileId+sessionGeneration 为 key，存放在组合作用域的
@@ -116,6 +117,7 @@ fun GradesRoute(
         state = state.copy(degreeReport = degree.report, degreeIssue = degree.issue),
         onAction = viewModel::onAction,
         resetTrigger = resetTrigger,
-        onNavigateToDegree = onNavigateToDegree
+        onNavigateToDegree = onNavigateToDegree,
+        onNavigateToSandbox = onNavigateToSandbox
     )
 }
