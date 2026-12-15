@@ -52,6 +52,7 @@ class MomentsRepository internal constructor(
                 val token = viewerToken(generation)
                 check(!requireSignedIn || token.isNotBlank()) { "登录状态已失效，请重新登录云账号" }
                 val remote = CampusCloudOidcHelper.fetchMomentsSnapshot(
+                    httpTransport = cloudHttpTransportForTest,
                     cloudBaseUrl = baseUrl,
                     bearerToken = token.takeIf { it.isNotBlank() }
                 )?.first
@@ -148,7 +149,7 @@ class MomentsRepository internal constructor(
                 bearerToken = token,
                 contactVisibility = normalizedVisibility
             ) ?: throw IllegalStateException("网络未连接或云端认证已失效，失物招领发布未能提交")
-            check(cloudSaved.isOwner) { "未确认发布归属，请先刷新我的发布" }
+            check(cloudSaved.isOwner && cloudSaved.id == postId) { "未确认发布归属，请先刷新我的发布" }
             val curSnap = prefsState.campusMomentsSnapshot
             val nextPosts = listOf(cloudSaved) + curSnap.posts.filterNot { it.id == cloudSaved.id }
             val nextMyIds = curSnap.myPostIds + cloudSaved.id
@@ -191,6 +192,7 @@ class MomentsRepository internal constructor(
                 httpTransport = cloudHttpTransportForTest
             ) ?: throw IllegalStateException("网络未连接或服务端拒绝（如已被发起人屏蔽），留言未能提交，请联网重试")
             val curSnap = prefsState.campusMomentsSnapshot
+            check(cloudUpdated.id == postId) { "未确认留言目标，请刷新核对" }
             val nextPosts = curSnap.posts.map { if (it.id == postId) cloudUpdated else it }
             val nextSnap = curSnap.copy(posts = nextPosts)
             preferences.edit { prefs ->
@@ -347,6 +349,7 @@ class MomentsRepository internal constructor(
             )
             val token = viewerToken(generation)
             val ok = CampusCloudOidcHelper.mutateMomentsPostOnCloud(
+                httpTransport = cloudHttpTransportForTest,
                 postId = postId,
                 action = "REPORT",
                 cloudBaseUrl = baseUrl,
@@ -370,6 +373,7 @@ class MomentsRepository internal constructor(
         if (viewerGeneration() != generation) return
         val ok = withContext(Dispatchers.IO) {
             CampusCloudOidcHelper.mutateMomentsPostOnCloud(
+                httpTransport = cloudHttpTransportForTest,
                 postId = postId,
                 action = "LIKE",
                 cloudBaseUrl = baseUrl,
@@ -419,6 +423,7 @@ class MomentsRepository internal constructor(
                 prefsState.networkProxyConfig.customCloudApiBaseUrl
             )
             val ok = CampusCloudOidcHelper.mutateMomentsPostOnCloud(
+                httpTransport = cloudHttpTransportForTest,
                 postId = postId,
                 action = nextAction,
                 cloudBaseUrl = baseUrl,
@@ -452,6 +457,7 @@ class MomentsRepository internal constructor(
                 prefsState.networkProxyConfig.customCloudApiBaseUrl
             )
             val ok = CampusCloudOidcHelper.mutateMomentsPostOnCloud(
+                httpTransport = cloudHttpTransportForTest,
                 postId = postId,
                 action = "DELETE",
                 cloudBaseUrl = baseUrl,

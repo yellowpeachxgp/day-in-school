@@ -3500,14 +3500,17 @@ object CampusCloudOidcHelper {
     // --- Campus Moments (Lost & Found Plaza, Second-Hand Textbooks, Anti-Lost QR Tags) ---
     fun fetchMomentsSnapshot(
         cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL,
-        bearerToken: String? = null
+        bearerToken: String? = null,
+        httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)? = null
     ): Pair<CampusMomentsSnapshot, String>? = runCatching {
         val cleanBase = cloudBaseUrl.trimEnd('/')
-        val raw = httpJsonRequest(
-            method = "GET",
-            url = "$cleanBase/api/v1/moments/snapshot",
-            bodyJson = null,
-            bearerToken = bearerToken?.takeIf { it.isNotBlank() }
+        val transport = httpTransport ?: ::httpJsonRequest
+        val raw = transport(
+            "GET",
+            "$cleanBase/api/v1/moments/snapshot",
+            null,
+            bearerToken?.takeIf { it.isNotBlank() },
+            emptyMap()
         )
         val root = JSONObject(raw)
         if (!root.optBoolean("ok", false)) return null
@@ -3589,18 +3592,21 @@ object CampusCloudOidcHelper {
         action: String,
         cloudBaseUrl: String = DEFAULT_CLOUD_BASE_URL,
         bearerToken: String? = null,
-        reason: String? = null
+        reason: String? = null,
+        httpTransport: ((String, String, String?, String?, Map<String, String>) -> String)? = null
     ): Boolean = runCatching {
         val cleanBase = cloudBaseUrl.trimEnd('/')
         val bodyObj = JSONObject().put("action", action)
         if (!reason.isNullOrBlank()) {
             bodyObj.put("reason", reason.trim())
         }
-        val raw = httpJsonRequest(
-            method = "POST",
-            url = "$cleanBase/api/v1/moments/posts/${Uri.encode(postId)}/action",
-            bodyJson = bodyObj.toString(),
-            bearerToken = bearerToken?.takeIf { it.isNotBlank() }
+        val transport = httpTransport ?: ::httpJsonRequest
+        val raw = transport(
+            "POST",
+            "$cleanBase/api/v1/moments/posts/${Uri.encode(postId)}/action",
+            bodyObj.toString(),
+            bearerToken?.takeIf { it.isNotBlank() },
+            emptyMap()
         )
         matchesMomentsReceipt(JSONObject(raw), postId, action)
     }.getOrDefault(false)
