@@ -12,6 +12,7 @@ import cn.edu.haut.campus.feature.timetable.ui.gridGroups
 import cn.edu.haut.campus.feature.timetable.ui.periodLinePosition
 import cn.edu.haut.campus.core.timeline.EventStatus
 import java.time.LocalTime
+import cn.edu.haut.campus.feature.timetable.state.withTerms
 import cn.edu.haut.campus.feature.timetable.ui.SchedulePreview
 import cn.edu.haut.campus.feature.timetable.ui.parseScheduleWeeks
 import cn.edu.haut.campus.core.model.OccurrenceRule
@@ -105,5 +106,19 @@ class TimetablePreviewFixturesTest {
         assertTrue(parseScheduleWeeks("1-999999999").isEmpty())
         assertTrue(parseScheduleWeeks("1-3,错误").isEmpty())
         assertEquals(setOf(1, 3, 5), parseScheduleWeeks("1-5单周"))
+    }
+
+    @Test
+    fun lockedHistoryCanReturnToNaturalTermAndFollowNextRollover() {
+        val state = TimetablePreviewFixtures.weekSample(WeekSample.FULL)
+        val old = requireNotNull(state.currentTerm)
+        val next = old.copy(id = "2025-2026-2", termNumber = 2, current = false)
+        val selected = state.copy(lockedTermId = old.id).withTerms(listOf(old, next), next.id)
+        assertEquals(next, selected.currentTerm)
+        assertTrue(selected.timelineEvents.isEmpty())
+        val promoted = selected.withTerms(listOf(next.copy(current = true), old.copy(current = false)))
+        assertNull(promoted.viewedTermId)
+        assertEquals(old.id, promoted.withTerms(listOf(old, next)).currentTerm?.id)
+        assertNull(selected.withTerms(emptyList()).currentTerm)
     }
 }

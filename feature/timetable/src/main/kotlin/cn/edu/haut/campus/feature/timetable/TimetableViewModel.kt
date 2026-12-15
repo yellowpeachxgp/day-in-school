@@ -57,6 +57,7 @@ class TimetableViewModel internal constructor(
         val viewedTerm = uiState.map { it.currentTerm }.distinctUntilChanged()
         collect(timelineProjectionFactory(scope, viewedTerm).observeEvents()) { value ->
             _uiState.update {
+                if (it.currentTerm != value.term) return@update it
                 it.copy(
                     timelineEvents = value.events,
                     timelineEventsTerm = value.term
@@ -64,6 +65,9 @@ class TimetableViewModel internal constructor(
             }
         }
         collect(repository.termRepository.termsFlow) { value -> _uiState.update { it.withTerms(value) } }
+        collect(repository.termRepository.termContextFlow) { context ->
+            _uiState.update { it.copy(lockedTermId = context.viewingTermId.takeIf { context.isLockedByUser }) }
+        }
         collect(repository.examRepository.examSchedulesFlow) { exams ->
             val counts = exams.groupingBy { it.termId }.eachCount()
             _uiState.update { it.copy(examsByTerm = counts) }

@@ -142,6 +142,9 @@ private fun TimetableLegacyContent(
     val calendarOverrides = state.calendarOverrides
     val occurrenceOverrides = state.occurrenceOverrides
     val timelineEvents = state.timelineEventsForTerm(term)
+    val eventsByDate = remember(timelineEvents) {
+        timelineEvents.groupBy { it.start.atZone(it.zone).toLocalDate() }
+    }
     val buildings = state.buildings
     val unscheduledCourses = state.unscheduledCourses
     val pendingLegacyReviewTargets = state.pendingLegacyReviewTargets
@@ -267,6 +270,8 @@ private fun TimetableLegacyContent(
                 stringResource(R.string.cis_timetable_badge_all_term)
             } else if (selectedWeek == calendarWeek) {
                 stringResource(R.string.cis_timetable_badge_current_week)
+            } else if (term != null && calendarWeek == null) {
+                if (today < term.startDate) "未开学" else "非教学周"
             } else {
                 null
             },
@@ -408,7 +413,11 @@ private fun TimetableLegacyContent(
 
         if (viewingOtherTerm && term != null) {
             CampusTextButton(
-                label = if (naturalTerm != null) "正在查看其他学期 · 回本学期" else "本学期暂无数据，前往导入",
+                label = when {
+                    naturalTerm == null -> "本学期暂无数据，前往导入"
+                    term.id == state.lockedTermId -> "已锁定其他学期 · 回本学期"
+                    else -> "正在查看其他学期 · 回本学期"
+                },
                 onClick = {
                     if (naturalTerm != null) onAction(TimetableUiAction.SelectCurrentTerm(naturalId))
                     else onNavigateToImporter()
@@ -936,7 +945,7 @@ private fun TimetableLegacyContent(
                     activeWeekDates.associateWith { date ->
                         TimelineScheduleAdapter.resolveOccurrencesForDateFromEvents(
                             date = date,
-                            events = timelineEvents,
+                            events = eventsByDate[date].orEmpty(),
                             term = activeTerm,
                             periodTimes = periodTimes,
                             courses = courses,
@@ -991,7 +1000,7 @@ private fun TimetableLegacyContent(
                             }
                         )
 
-                        // 宽阔课表卡片容器（自适应 5日/7日 + 课程名与底部教室胶囊分层解耦 + Liquid Glass 磨砂折射支持）
+                        // 窄屏和大字号保留最小列宽，避免课程与教室互相挤压。
                         val sheetShape = RoundedCornerShape(
                             topStart = RadiusTokens.LiquidCard,
                             topEnd = RadiusTokens.LiquidCard

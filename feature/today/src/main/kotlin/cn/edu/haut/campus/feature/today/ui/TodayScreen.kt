@@ -363,7 +363,8 @@ private fun TodayLegacyContent(
         ) {
             TodayStatusBanner(status = state.status, onAction = onAction)
             if (viewingOtherTerm && term != null) {
-                Text("正在查看 ${term.displayName} · ${examSchedules.count { it.termId == term.id }} 场考试")
+                val mode = if (state.lockedTermId == term.id) "已锁定其他学期" else "正在查看其他学期"
+                Text("$mode · ${examSchedules.count { it.termId == term.id }} 场考试")
                 CampusTextButton(
                     label = if (naturalTerm != null) "回本学期" else "本学期暂无数据，前往导入",
                     onClick = if (naturalTerm != null) backToday else onNavigateToImporter

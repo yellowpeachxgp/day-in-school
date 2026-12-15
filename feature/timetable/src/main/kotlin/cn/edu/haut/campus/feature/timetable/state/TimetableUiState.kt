@@ -91,6 +91,7 @@ data class TimetableUiState(
     val currentTerm: Term? = null,
     /** 仅此页面的查看选择，退出会话丢弃，不改教务同步目标。 */
     val viewedTermId: String? = null,
+    val lockedTermId: String? = null,
     val examsByTerm: Map<String, Int> = emptyMap(),
     val courses: List<Course> = emptyList(),
     val scheduleRules: List<CourseScheduleRule> = emptyList(),
@@ -119,11 +120,12 @@ internal fun TimetableUiState.timelineEventsForTerm(term: Term?): List<TimelineE
 /** 同一快照中选择和标注学期。手选学期被删除时跟随仓库，不保留失效标识。 */
 internal fun TimetableUiState.withTerms(rows: List<Term>, selection: String? = viewedTermId): TimetableUiState {
     val selected = rows.firstOrNull { it.id == selection }
-    val active = selected ?: rows.firstOrNull { it.current } ?: rows.firstOrNull()
+    val default = rows.firstOrNull { it.current } ?: rows.firstOrNull()
+    val active = selected ?: default
     return copy(
         terms = rows,
         currentTerm = active,
-        viewedTermId = selected?.id,
+        viewedTermId = selected?.id?.takeUnless { it == default?.id },
         timelineEvents = if (currentTerm == active) timelineEvents else emptyList()
     )
 }
