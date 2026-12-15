@@ -9,6 +9,7 @@ import cn.edu.haut.campus.core.inbox.ParseIssueKind
 import cn.edu.haut.campus.core.inbox.ProposedAction
 import cn.edu.haut.campus.core.inbox.RuleNoticeParser
 import cn.edu.haut.campus.core.inbox.RuleParseReport
+import cn.edu.haut.campus.core.inbox.TextSpan
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
 import cn.edu.haut.campus.core.timeline.EventStatus
@@ -40,9 +41,7 @@ internal class InboxNoticeUpdateResolver(
                 if (readText(item)?.let(NoticeUpdateParser::noticeIds) == setOf(id)) refs else emptyList()
             }.distinct()
         }
-        val sourceSpans = input.lines.filter { it.text.isNotBlank() }.map {
-            input.span(it.startOffset, it.endOffset)
-        }
+        val sourceSpans = originalSpans(input, replacement, action.sourceSpans)
         val revised = when (action) {
             is ProposedAction.ModifyCourseOccurrence -> {
                 val matched = exactActiveCourse(action, refs.orEmpty()) ?: return unresolved()
@@ -80,6 +79,23 @@ internal class InboxNoticeUpdateResolver(
             is ProposedAction.UpdateExisting -> return unresolved()
         }
         return RuleParseReport(listOf(revised), emptyList())
+    }
+
+    /** 解析用的新正文可能已去掉编号、更新标题或原定时间。只定位能唯一回查的片段。 */
+    private fun originalSpans(input: ExtractedText, replacement: String, spans: List<TextSpan>): List<TextSpan> {
+        val text = input.plainText
+        val offset = text.indexOf(replacement)
+        if (offset >= 0 && offset == text.lastIndexOf(replacement)) {
+            return spans.map { input.span(offset + it.startOffset, offset + it.endOffset) }
+        }
+        val unique = spans.mapNotNull { span ->
+            val fragment = replacement.substring(span.startOffset, span.endOffset)
+            val start = text.indexOf(fragment)
+            if (start < 0 || start != text.lastIndexOf(fragment)) null
+            else input.span(start, start + fragment.length)
+        }
+        // 重新拼接的片段若均有歧义，保留文档级出处，不猜测某一页。
+        return unique.ifEmpty { listOf(TextSpan(0, text.length)) }
     }
 
     private suspend fun exactActiveCourse(

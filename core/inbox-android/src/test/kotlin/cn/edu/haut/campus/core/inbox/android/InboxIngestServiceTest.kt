@@ -324,6 +324,23 @@ class InboxIngestServiceTest {
     }
 
     @Test
+    fun legacyExtractionReparsesWithoutInventingPageAndRejectsAnotherOwner() = runBlocking {
+        val failed = newService().ingestPdf(byteArrayOf(4), InboxOrigin.SHARE_SHEET) as InboxIngestOutcome.ParseFailed
+        val id = failed.itemId
+        val store = RoomInboxStore(database, scope)
+        val blobs = VaultBlobStore(database)
+        val text = "高等数学明天第3-4节停课"
+        val payload = """{"itemId":"$id","text":"$text"}""".toByteArray()
+        val legacy = blobs.put(payload, EXTRACTION_MIME, scope, EntityRef(EntityType.INBOX_ITEM, id, scope))
+        store.updateItemExtraction(id, legacy.blobId, text, now)
+        val item = checkNotNull(store.getItem(id))
+        assertEquals(text, loadExtractedText(item, blobs, scope))
+        assertEquals(null, loadExtraction(item.copy(id = "another"), blobs, scope))
+        assertTrue(newService().reparse(id, LocalDate.of(2026, 11, 25)) is InboxIngestOutcome.Created)
+        assertTrue(store.getProposals(id).single().sourceSpans.all { it.pageIndex == null })
+    }
+
+    @Test
     fun ignoredDuringRetryCannotBeResurrected() = runBlocking {
         val first = newService().ingestPdf(byteArrayOf(1), InboxOrigin.SHARE_SHEET) as InboxIngestOutcome.ParseFailed
         val store = RoomInboxStore(database, scope)
