@@ -14,6 +14,7 @@ import cn.edu.haut.campus.core.facility.FacilityCatalogEntry
 import cn.edu.haut.campus.core.facility.FacilityEffectiveState
 import cn.edu.haut.campus.core.facility.FacilityFavoritesStore
 import cn.edu.haut.campus.core.facility.FacilityLocalStores
+import cn.edu.haut.campus.core.facility.FacilityRecoveryJournal
 import cn.edu.haut.campus.core.facility.FacilityTimer
 import cn.edu.haut.campus.core.facility.FacilityTimerStore
 import cn.edu.haut.campus.core.model.AccountId
@@ -22,6 +23,7 @@ import cn.edu.haut.campus.core.model.GeoPoint
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
+import java.nio.file.Files
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -125,7 +127,47 @@ class FacilityRadarRepositoryTest {
         assertEquals(1, transport.requests.size)
     }
 
-    private fun repository(transport: ScriptedTransport): CommunityFacilityRadarRepository {
+    @Test
+    fun subscribedFaultAndFreshRepairUseProductionClientAndSurviveRepositoryRestart() = runTest {
+        val now = Instant.parse("2026-11-28T12:00:00Z")
+        val receipt = """{
+          "subscription_id":"3fa85f64-5717-4562-b3fc-2c963f66afa6","school_id":"haut",
+          "target":{"type":"PLACE","place_ref":"$washerRef","place_types":["facility"]},
+          "metrics":["OPERATION"],"delivery_channel":"IN_APP_NOTIFICATION","status":"ACTIVE",
+          "created_at":"2026-11-28T10:00:00Z","updated_at":"2026-11-28T10:00:00Z","cancelled_at":null
+        }"""
+        fun operation(state: String, revision: Int, reported: String) = """[{
+          "place_ref":"$washerRef","school_id":"haut","campus_id":"lianhuajie","place_type":"facility",
+          "metric":"OPERATION","effective_state":"$state","divergent_states":[],
+          "active_report_count":1,"reporter_count":1,"latest_reported_at":"$reported",
+          "expires_at":"2026-11-29T11:00:00Z","ttl_seconds":86400,"aggregation_revision":$revision,
+          "aggregation_algorithm":"LATEST_PER_REPORTER_ANY_DIVERGENCE_CONTESTED_V1","unknown_reason":null,
+          "provenance":{"kind":"USER_REPORTED","freshness":"FRESH","source_count":1,"latest_reported_at":"$reported"}
+        }]"""
+        val transport = ScriptedTransport(
+            CommunityHttpResponse(200, successBody(operation("OUT_OF_SERVICE", 3, "2026-11-28T11:00:00Z"))),
+            CommunityHttpResponse(201, successBody(receipt)),
+            CommunityHttpResponse(200, successBody(operation("WORKING", 4, "2026-11-28T11:59:00Z"))),
+            CommunityHttpResponse(200, successBody("[$receipt]"))
+        )
+        val root = Files.createTempDirectory("facility-receipt").toFile()
+        try {
+            val repo = repository(transport, FacilityRecoveryJournal(root, scope, "first"))
+            val fault = repo.queryStatuses(listOf(washerRef)) as CommunityResult.Success
+            assertTrue(repo.subscribe(washerRef, setOf(FacilityStatusMetric.OPERATION), "subscription-1") is CommunityResult.Success)
+            assertTrue(repo.recoveredPlaces(fault.value.statuses, now).isEmpty())
+            val reopened = repository(transport, FacilityRecoveryJournal(root, scope, "first"))
+            val restored = reopened.queryStatuses(listOf(washerRef)) as CommunityResult.Success
+            assertTrue(reopened.listSubscriptions() is CommunityResult.Success)
+            assertEquals(setOf(washerRef), reopened.recoveredPlaces(restored.value.statuses, now))
+            assertTrue(reopened.recoveredPlaces(restored.value.statuses, now).isEmpty())
+            assertEquals(4, transport.requests.size)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    private fun repository(transport: ScriptedTransport, journal: FacilityRecoveryJournal? = null): CommunityFacilityRadarRepository {
         val client = CommunityClient(
             baseUrl = "https://cloud.example.test",
             scope = scope,
@@ -137,6 +179,7 @@ class FacilityRadarRepositoryTest {
         return CommunityFacilityRadarRepository(
             client = client,
             catalog = catalogEntries(),
+            recoveryJournal = journal,
             localStores = memoryStores(),
             scope = scope,
             zone = ZoneOffset.UTC,

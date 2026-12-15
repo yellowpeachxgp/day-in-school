@@ -132,6 +132,7 @@ data class FacilityRadarUiState(
     val indoorRoom: String = "",
     val indoorAdvice: String? = null,
     val subscriptionFresh: Boolean = false,
+    val missingSubscriptions: List<Pair<String, String>> = emptyList(),
     val working: Boolean = false,
     val errorMessage: String? = null,
     val notice: String? = null,

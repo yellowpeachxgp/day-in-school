@@ -73,6 +73,7 @@ class FacilityRadarViewModel(
     private var subscriptionFresh = false
     private var reportsFresh = emptySet<String>()
     private var refreshRevision = 0L
+    private var lastSuccess: Instant? = null
     private var favorites: Set<String> = emptySet()
     private var subscribeOperationKey: String? = null
     private var subscribeOperationPlaceRef: String? = null
@@ -175,7 +176,15 @@ class FacilityRadarViewModel(
                 it.copy(detail = it.detail?.copy(correctionTargetReportId = null))
             }
             FacilityRadarUiAction.SubscribeClicked -> runAction { subscribeSelected() }
-            FacilityRadarUiAction.UnsubscribeClicked -> runAction { unsubscribeSelected() }
+            FacilityRadarUiAction.UnsubscribeClicked -> {
+                val selected = mutableState.value.detail?.subscriptionId ?: return
+                runAction { unsubscribe(selected) }
+            }
+            is FacilityRadarUiAction.CancelMissingSubscription -> {
+                if (mutableState.value.missingSubscriptions.any { it.first == action.subscriptionId }) {
+                    runAction { unsubscribe(action.subscriptionId) }
+                }
+            }
             is FacilityRadarUiAction.FlagReportClicked -> runAction { flagReport(action.reportId) }
             FacilityRadarUiAction.StartTimerClicked -> openTimerEditor()
             is FacilityRadarUiAction.EditTimerClicked -> openTimerEditor(action.timerId)
@@ -186,7 +195,11 @@ class FacilityRadarViewModel(
             FacilityRadarUiAction.DismissTimerEditor -> mutableState.update { it.copy(timerDraft = null) }
             FacilityRadarUiAction.TimerNotificationSettings -> emit(FacilityRadarUiEffect.OpenTimerNotificationSettings)
             FacilityRadarUiAction.TimersResumed -> {
-                if (mutableState.value.status != FacilityRadarStatus.LOADING) runAction { refreshTimers() }
+                val state = mutableState.value
+                if (!state.working && state.status != FacilityRadarStatus.LOADING) {
+                    if (subscriptions.isNotEmpty() || state.status == FacilityRadarStatus.OFFLINE) refresh()
+                    else runAction { refreshTimers() }
+                }
             }
             is FacilityRadarUiAction.TimerCompleted -> runAction { finishTimer(action.timerId, FacilityTimerStatus.COMPLETED) }
             is FacilityRadarUiAction.TimerCancelled -> runAction { finishTimer(action.timerId, FacilityTimerStatus.CANCELLED) }
@@ -203,14 +216,19 @@ class FacilityRadarViewModel(
         subscriptions = emptyList()
         reports = emptyMap()
         refreshJob = viewModelScope.launch {
-            mutableState.update { it.copy(status = FacilityRadarStatus.LOADING, working = true, errorMessage = null, notice = null) }
+            mutableState.update {
+                it.copy(status = FacilityRadarStatus.LOADING, working = true, errorMessage = null, notice = null,
+                    writesEnabled = false, subscriptionFresh = false, missingSubscriptions = emptyList())
+            }
             partialMessage = null
             try {
                 val repository = repository()
                 val rows = repository.catalogEntries()
                 if (revision != refreshRevision) return@launch
+                val previous = catalog.associateBy { it.placeRef }
+                val retained = rows.filter { previous[it.placeRef] == it }.mapTo(mutableSetOf()) { it.placeRef }
                 catalog = rows
-                statuses = emptyMap()
+                statuses = statuses.filterKeys { it in retained }
                 unverifiablePlaceRefs = rows.mapTo(mutableSetOf()) { it.placeRef }
                 favorites = runCatching { repository.favorites() }.getOrElse {
                     partialMessage = "收藏读取失败：" + messageOf(it)
@@ -223,15 +241,23 @@ class FacilityRadarViewModel(
                 }
                 scheduleExpiryProjection()
                 if (catalog.isEmpty()) {
-                    unverifiablePlaceRefs = emptySet()
-                    publishFiltered(FacilityRadarStatus.UNSUPPORTED, error = "当前学校暂无 Campus Graph 设施目录")
+                    val result = repository.listSubscriptions()
+                    if (revision != refreshRevision) return@launch
+                    if (result is CommunityResult.Success && result.staleness == Staleness.FRESH) {
+                        subscriptionFresh = true
+                        subscriptions = result.value.filter { it.schoolId == repository.scope.schoolId.value && it.active }
+                    }
+                    publishFiltered(FacilityRadarStatus.UNSUPPORTED, error = "当前学校暂无可用的地点目录")
                     return@launch
                 }
-                when (val statusResult = repository.queryStatuses(catalog.map { it.placeRef })) {
+                val statusResult = repository.queryStatuses(catalog.map { it.placeRef })
+                if (revision != refreshRevision) return@launch
+                when (statusResult) {
                     is CommunityResult.Success -> {
                         if (revision != refreshRevision) return@launch
                         val rowsById = catalog.associateBy { it.placeRef }
                         cloudFresh = statusResult.staleness == Staleness.FRESH
+                        if (cloudFresh) lastSuccess = clock.instant()
                         statuses = statusResult.value.statuses.filter {
                             it.placeRef !in statusResult.value.unverifiablePlaceRefs &&
                                 it.schoolId == repository.scope.schoolId.value &&
@@ -304,7 +330,17 @@ class FacilityRadarViewModel(
             }
             is CommunityResult.Success -> FacilityRadarStatus.CONTENT
         }
-        publishFiltered(status, error = resultMessage(result))
+        if (status == FacilityRadarStatus.OFFLINE) {
+            unverifiablePlaceRefs = unverifiablePlaceRefs - statuses.keys
+        } else {
+            statuses = emptyMap()
+            lastSuccess = null
+        }
+        val hint = if (status == FacilityRadarStatus.OFFLINE && statuses.isNotEmpty()) {
+            lastSuccess?.let { "上次联网核对于 " + timeFmt(it) + "，仅供参考，到期后显示未知" }
+        } else null
+        publishFiltered(status, error = resultMessage(result), notice = hint)
+        scheduleExpiryProjection()
     }
 
     private fun scheduleExpiryProjection() {
@@ -461,9 +497,10 @@ class FacilityRadarViewModel(
         }
     }
 
-    private suspend fun unsubscribeSelected() {
-        check(subscriptionFresh) { "请联网确认订阅后再取消" }
-        val subscriptionId = mutableState.value.detail?.subscriptionId ?: return
+    private suspend fun unsubscribe(subscriptionId: String) {
+        check(subscriptionFresh && subscriptions.any { it.subscriptionId == subscriptionId }) {
+            "请联网确认订阅后再取消"
+        }
         when (val result = repository().unsubscribe(subscriptionId)) {
             is CommunityResult.Success -> {
                 subscriptions = subscriptions.filterNot { it.subscriptionId == subscriptionId }
@@ -620,7 +657,7 @@ class FacilityRadarViewModel(
                     else -> "已订阅 " + subscription.metrics.size + " 类状态"
                 },
                 reports = reports[ref].orEmpty().map(::reportUi),
-                correctionTargetReportId = state.detail?.correctionTargetReportId?.takeIf { correction -> reports[ref].orEmpty().any { it.reportId == correction } },
+                correctionTargetReportId = state.detail?.takeIf { it.placeRef == ref }?.correctionTargetReportId,
             )
         }
         mutableState.update {
@@ -634,11 +671,15 @@ class FacilityRadarViewModel(
                 detail = detail,
                 reportNote = if (state.selectedPlaceRef == selectedRef) it.reportNote else "",
                 subscriptionFresh = subscriptionFresh,
+                missingSubscriptions = subscriptions.mapNotNull { sub ->
+                    val ref = sub.placeRef ?: return@mapNotNull null
+                    if (catalog.any { row -> row.placeRef == ref }) null else sub.subscriptionId to ref
+                },
                 writesEnabled = selectedRef?.let(::canWrite) == true,
                 availableTypes = catalog.map { entry -> entry.typeKey to entry.typeLabel }.distinct().sortedBy { pair -> pair.second },
                 availableCapabilities = catalog.flatMap { entry -> entry.capabilities }.distinct().sorted().map { key -> key to FacilityCatalogProjectorDisplay.label(key) },
                 timers = timers.filter { timer -> timer.status == FacilityTimerStatus.ACTIVE }.map(::timerUi),
-                working = false,
+                working = actionJob?.isActive == true,
                 errorMessage = error,
                 notice = notice ?: it.notice.takeIf { existing -> error == null },
             )

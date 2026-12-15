@@ -108,4 +108,5 @@
     <string name="cis_facilityradar_pilot_room">5 号楼目标门牌（如 5126）</string>
     <string name="cis_facilityradar_plan_access">避开受阻入口，计算室内路线</string>
     <string name="cis_facilityradar_open_map">在校园地图查看楼宇</string>
+    <string name="cis_facilityradar_missing_subscription">这个订阅的地点不在当前目录中，可能已下架或变更编号。原编号 %1$s</string>
 </resources>

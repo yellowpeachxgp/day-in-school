@@ -235,6 +235,17 @@ fun FacilityRadarScreen(
                         }
                     }
                 }
+                state.missingSubscriptions.forEach { (id, ref) ->
+                    Text(
+                        stringResource(R.string.cis_facilityradar_missing_subscription, ref),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    CampusOutlinedButton(
+                        label = stringResource(R.string.cis_facilityradar_action_unsubscribe),
+                        enabled = state.subscriptionFresh && !state.working,
+                        onClick = { onAction(FacilityRadarUiAction.CancelMissingSubscription(id)) }
+                    )
+                }
                 TimerSection(state, onAction)
                 Spacer(modifier = Modifier.height(SpacingTokens.SectionLg))
             }
@@ -953,7 +964,7 @@ private fun DetailSection(
                 entry.statuses.forEach { status ->
                     MetricStatusCard(
                         status = status,
-                        isStaleSnapshot = state.status == FacilityRadarStatus.STALE,
+                        isStaleSnapshot = state.status == FacilityRadarStatus.STALE || state.status == FacilityRadarStatus.OFFLINE,
                     )
                 }
             }

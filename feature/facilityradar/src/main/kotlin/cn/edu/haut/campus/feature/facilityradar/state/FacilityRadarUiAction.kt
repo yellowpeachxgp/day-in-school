@@ -25,6 +25,7 @@ sealed interface FacilityRadarUiAction {
     data class CorrectionStarted(val reportId: String) : FacilityRadarUiAction
     data object CorrectionCleared : FacilityRadarUiAction
     data object SubscribeClicked : FacilityRadarUiAction
+    data class CancelMissingSubscription(val subscriptionId: String) : FacilityRadarUiAction
     data object UnsubscribeClicked : FacilityRadarUiAction
     data class FlagReportClicked(val reportId: String) : FacilityRadarUiAction
     data object StartTimerClicked : FacilityRadarUiAction

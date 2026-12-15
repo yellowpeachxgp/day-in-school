@@ -201,6 +201,25 @@ class FacilityRadarViewModelTest {
     }
 
     @Test
+    fun offlineKeepsOnlyCurrentSessionSummaryAndCannotSubmitOrSubscribe() = runTest {
+        val fake = FakeFacilityRadarRepository()
+        val vm = FacilityRadarViewModel({ fake }, clock, false)
+        advanceUntilIdle()
+        fake.offline = true
+        vm.dispatch(FacilityRadarUiAction.RetryClicked)
+        advanceUntilIdle()
+        assertEquals(FacilityRadarStatus.OFFLINE, vm.uiState.value.status)
+        assertTrue(vm.uiState.value.notice.orEmpty().contains("上次联网核对"))
+        assertTrue(vm.uiState.value.entries.first().statuses.isNotEmpty())
+        assertFalse(vm.uiState.value.writesEnabled)
+        assertTrue(vm.uiState.value.detail?.reports.orEmpty().isEmpty())
+        fake.authenticationRequired = true
+        vm.dispatch(FacilityRadarUiAction.RetryClicked)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.entries.all { it.statuses.isEmpty() })
+    }
+
+    @Test
     fun correctionKeepsItsOriginalMetricAndCannotFollowASelectionChange() = runTest {
         val fake = FakeFacilityRadarRepository()
         val vm = FacilityRadarViewModel({ fake }, clock, false)
@@ -339,6 +358,7 @@ class FacilityRadarViewModelTest {
     private inner class FakeFacilityRadarRepository : FacilityRadarRepository {
         override val scope: SchoolAccountScope = this@FacilityRadarViewModelTest.scope
         override val zone: ZoneId = this@FacilityRadarViewModelTest.zone
+        var offline = false
         var authenticationRequired = false
         var expireWasherStatus = false
         var markStudyUnverifiable = false
@@ -379,6 +399,10 @@ class FacilityRadarViewModelTest {
         override suspend fun catalogEntries(): List<FacilityCatalogEntry> = entries
         override suspend fun queryStatuses(placeRefs: List<String>): CommunityResult<FacilityStatusQueryResult> {
             if (authenticationRequired) return CommunityResult.AuthenticationRequired
+            if (offline) return CommunityResult.Failure(cn.edu.haut.campus.core.community.CommunityError(
+                kind = cn.edu.haut.campus.core.community.CommunityErrorKind.NETWORK,
+                code = "NETWORK_UNAVAILABLE", message = "离线", retryable = true
+            ))
             val visible = listOf(status("haut/lianhuajie/facility/washer-a", if (expireWasherStatus) expiredOperation() else operationWorking()), status("haut/lianhuajie/facility/study-a", contestedOccupancy()))
             return success(FacilityStatusQueryResult(
                 statuses = if (markStudyUnverifiable) visible.filter { it.placeRef != "haut/lianhuajie/facility/study-a" } else visible,
