@@ -10,6 +10,7 @@ import cn.edu.haut.campus.feature.map.replay.ui.DayReplayScreen
 internal fun DayReplayRoute(
     repository: CampusRepository,
     comparisonOnly: Boolean,
+    simulation: (@Composable (DayReplayUiState, (DayReplayUiAction) -> Unit) -> Unit)? = null,
     onDisable: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -23,6 +24,7 @@ internal fun DayReplayRoute(
                 else -> assembly.onAction(action)
             }
         },
+        simulation = simulation,
         onDisable = if (comparisonOnly) null else onDisable,
         onClose = onClose
     )
