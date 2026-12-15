@@ -221,6 +221,7 @@ private fun ShiftContents(
                     if (week.history.isEmpty()) item { Text("暂无可见变更。") }
                     items(week.history.asReversed()) { event -> AuditRow(board, event) }
                 }
+                else -> Unit
             }
         }
     }

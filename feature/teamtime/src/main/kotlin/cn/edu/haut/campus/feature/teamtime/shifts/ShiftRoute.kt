@@ -23,6 +23,7 @@ import cn.edu.haut.campus.feature.teamtime.TeamTimeGroupUi
 import cn.edu.haut.campus.feature.teamtime.shifts.ui.ShiftScreen
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -41,7 +42,10 @@ internal fun ShiftRoute(
 ) {
     val scope = rememberCoroutineScope()
     val controller = remember {
-        ShiftController(scope, { createShiftGateway(active, membership, group.id, busyBlocks) })
+        var api: ShiftGateway? = null
+        ShiftController(scope, {
+            api ?: createShiftGateway(active, membership, group.id, busyBlocks).also { api = it }
+        })
     }
     val state by controller.state.collectAsStateWithLifecycle()
     val owner = LocalLifecycleOwner.current
@@ -78,7 +82,14 @@ internal fun ShiftRoute(
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val repository = active.repository
             val wipe = repository.profileDataWiper.wipeState.value.generation
-            val identity = repository.cloudIdentityRepository.snapshotCloudIdentitySession()
+            val identity = try {
+                repository.cloudIdentityRepository.snapshotCloudIdentitySession()
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                controller.hide()
+                back()
+                return@repeatOnLifecycle
+            }
             launch {
                 repository.profileDataWiper.wipeState.collect {
                     if (!it.allowsAccess || it.generation != wipe) {
@@ -88,11 +99,17 @@ internal fun ShiftRoute(
                 }
             }
             launch {
-                repository.cloudIdentityRepository.cloudIdentityBindingFlow.collect {
-                    if (identity != null && repository.cloudIdentityRepository.snapshotCloudIdentitySession() != identity) {
-                        controller.hide()
-                        back()
+                try {
+                    repository.cloudIdentityRepository.cloudIdentityBindingFlow.collect {
+                        if (repository.cloudIdentityRepository.snapshotCloudIdentitySession() != identity) {
+                            controller.hide()
+                            back()
+                        }
                     }
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    controller.hide()
+                    back()
                 }
             }
             try {

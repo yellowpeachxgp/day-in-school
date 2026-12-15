@@ -1,6 +1,10 @@
 package cn.edu.haut.campus.feature.teamtime.shifts
 
 import cn.edu.haut.campus.core.community.ShiftAction
+import cn.edu.haut.campus.feature.teamtime.shiftClub
+import cn.edu.haut.campus.feature.teamtime.state.TeamTimeGroupUi
+import cn.edu.haut.campus.feature.teamtime.state.TeamTimeStatus
+import cn.edu.haut.campus.feature.teamtime.state.TeamTimeUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -9,6 +13,19 @@ import org.junit.Test
 
 class ShiftRoleTest {
     private val f = ShiftPreviewFixtures
+
+    @Test
+    fun 正式入口仅限选中的可用社团群() {
+        val club = TeamTimeGroupUi(f.group, "示例", "社团", 4, "成员", "club")
+        val ui = TeamTimeUiState(TeamTimeStatus.CONTENT, listOf(club), club.id)
+        assertEquals(club, ui.shiftClub())
+        assertEquals(club, ui.copy(status = TeamTimeStatus.PARTIAL).shiftClub())
+        assertTrue(ui.copy(status = TeamTimeStatus.STALE).shiftClub() == null)
+        assertTrue(ui.copy(selectedGroupId = null).shiftClub() == null)
+        for (type in listOf("dorm", "study", "project")) {
+            assertTrue(ui.copy(groups = listOf(club.copy(type = type))).shiftClub() == null)
+        }
+    }
 
     @Test
     fun 未共享本人可候补但超限重叠任期外及满员不可报名() {

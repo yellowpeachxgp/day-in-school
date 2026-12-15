@@ -79,7 +79,10 @@ class GroupShiftCommand(val action: ShiftAction, fields: Map<String, JsonValue>)
         for ((key, value) in fields) {
             require(key in names || "$key?" in names)
             when {
-                key.endsWith("_id") -> requireUuid(requireNotNull(value.stringOrNull()), key)
+                key.endsWith("_id") -> {
+                    val id = requireUuid(requireNotNull(value.stringOrNull()), key)
+                    require(id == id.lowercase())
+                }
                 key == "location" || key == "reason" -> {
                     val text = requireNotNull(value.stringOrNull())
                     require(text.isNotBlank() && text == text.trim() && text.length <= (if (key == "reason") 200 else 80))
