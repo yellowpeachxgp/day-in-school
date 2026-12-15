@@ -66,6 +66,7 @@ internal fun ParcelHubScreenContent(
     state: ParcelHubUiState,
     actions: ParcelHubUiAction,
     onBack: () -> Unit,
+    displayZone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     parcelCardsContent: @Composable () -> Unit = {},
     parcelProvidersContent: @Composable () -> Unit = {}
 ) {
@@ -110,7 +111,7 @@ internal fun ParcelHubScreenContent(
         scope.launch {
             try {
                 val result = actions.refreshParcelSource(source)
-                feedbackBanner = result.summary()
+                feedbackBanner = result.summary(displayZone)
                 if (showList && result.status == ParcelSyncStatus.SUCCESS) selectedTab = 0
             } finally {
                 syncingParcels = false
@@ -234,7 +235,7 @@ internal fun ParcelHubScreenContent(
                     if (state.syncHistory.isNotEmpty()) {
                         XPeachCard(modifier = Modifier.fillMaxWidth()) {
                             state.syncHistory.forEach { result ->
-                                Text(result.summary(), style = MaterialTheme.typography.bodySmall)
+                                Text(result.summary(displayZone), style = MaterialTheme.typography.bodySmall)
                                 TextButton(
                                     enabled = !syncingParcels,
                                     onClick = { refreshSource(result.source) },
