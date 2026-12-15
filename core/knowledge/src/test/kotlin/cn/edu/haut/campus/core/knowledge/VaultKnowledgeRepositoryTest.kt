@@ -121,6 +121,37 @@ class VaultKnowledgeRepositoryTest {
     }
 
     @Test
+    fun sameCourseAcrossTermsKeepsSeparateOriginalsAndMovesOnlySelectedWeeks() = runBlocking {
+        suspend fun save(inCourse: CourseAssociation) = repository.archiveMaterial(
+            ArchiveMaterialRequest(scope, inCourse, CourseMaterialKind.NOTE, "复习笔记", null,
+                "笔记.txt", "text/plain", "学期隔离".toByteArray())
+        )
+        val first = save(course)
+        val second = save(course.copy(termId = "next-term"))
+        assertTrue(first.id != second.id)
+        assertEquals(first, repository.getMaterial(scope, first.id))
+        assertEquals(2, repository.listMaterials(scope, course.courseId).size)
+        val output = ByteArrayOutputStream()
+        assertEquals(1, repository.exportTermPackage(scope, course, output).materialCount)
+        val destination = course.copy(courseId = "other-class", teachingWeek = 1)
+        val restored = CoursePackageImport.read(ByteArrayInputStream(output.toByteArray()), scope, destination)
+        val request = restored.documents.single()
+        try {
+            assertEquals(course, restored.sourceCourse)
+            assertEquals(destination.copy(teachingWeek = 7), request.course)
+            repository.archiveMaterial(request)
+            assertEquals(1, repository.searchMaterials(scope, "学期隔离", destination.courseId).size)
+        } finally {
+            restored.close()
+        }
+        assertTrue(request.contentBytes.all { it == 0.toByte() })
+        val invalid = runCatching {
+            CoursePackageImport.read(ByteArrayInputStream(output.toByteArray().copyOf(24)), scope, destination)
+        }
+        assertTrue(invalid.isFailure)
+    }
+
+    @Test
     fun pdfSearchHitKeepsZeroBasedPageAndBoundingBoxUntilUiProjection() = runBlocking {
         extractor.pdfLines = listOf(
             extractedLine(0, 2, "特征值与特征向量", 10f, 20f, 180f, 34f),

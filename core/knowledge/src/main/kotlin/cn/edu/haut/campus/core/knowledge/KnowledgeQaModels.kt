@@ -13,7 +13,8 @@ data class KnowledgeQaRequest(
     val question: String,
     val courseId: String? = null,
     val teachingWeek: Int? = null,
-    val maxEvidence: Int = 6
+    val maxEvidence: Int = 6,
+    val selectedCourse: CourseAssociation? = null
 ) {
     init {
         require(question.isNotBlank() && question.length <= 2_000) { "问答问题为空或过长" }

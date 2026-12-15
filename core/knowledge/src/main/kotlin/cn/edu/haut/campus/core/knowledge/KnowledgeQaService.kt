@@ -43,13 +43,13 @@ class KnowledgeQaService(
         )
     }
 
-    /** 课程筛选只按稳定 courseId 去重；教学周仍留在 CourseAssociation 中供证据卡片展示。 */
+    /** 课程筛选按稳定 courseId 和学期去重；教学周仍留在 CourseAssociation 中供证据卡片展示。 */
     suspend fun listCourses(scope: SchoolAccountScope): List<CourseAssociation> = catalog(scope).courses
 
     suspend fun catalog(scope: SchoolAccountScope): KnowledgeQaCatalog {
         val materials = repository.listMaterials(scope).filter { it.scope == scope }
         return KnowledgeQaCatalog(
-            courses = materials.map { it.course }.distinctBy { it.courseId }
+            courses = materials.map { it.course }.distinctBy { it.courseId to it.termId }
                 .sortedWith(compareBy<CourseAssociation> { it.courseName }.thenBy { it.courseId }),
             pendingExtractions = materials.filter { it.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED }
         )
@@ -180,6 +180,8 @@ class KnowledgeQaService(
                 ?: return@mapIndexedNotNull null
             if (material.scope != request.scope ||
                 (request.courseId != null && material.course.courseId != request.courseId) ||
+                (request.selectedCourse != null && (request.selectedCourse.courseId != material.course.courseId ||
+                    request.selectedCourse.termId != material.course.termId)) ||
                 material.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED
             ) return@mapIndexedNotNull null
             val lines = repository.readExtractionLines(

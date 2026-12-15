@@ -421,9 +421,9 @@ private fun CourseSelector(
         )
         state.courses.forEach { course ->
             XPeachFilterPill(
-                label = course.name,
-                selected = state.selectedCourseId == course.id,
-                onClick = { onAction(KnowledgeQaUiAction.CourseSelected(course.id)) },
+                label = course.label,
+                selected = state.selectedCourseId == course.id && state.selectedTermId == course.termId,
+                onClick = { onAction(KnowledgeQaUiAction.CourseSelected(course.id, course.termId)) },
                 modifier = Modifier.heightIn(min = TouchTargetTokens.MinTouchTarget)
             )
         }

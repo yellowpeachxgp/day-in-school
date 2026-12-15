@@ -66,6 +66,16 @@ interface KnowledgeRepository : AutoCloseable {
         state: ReviewTaskState? = null
     ): List<ReviewTask>
 
+    /** 仅导出所选教学班和学期，包括明确未指定学期的本地课程。 */
+    suspend fun exportTermPackage(
+        scope: SchoolAccountScope,
+        course: CourseAssociation,
+        output: OutputStream
+    ): KnowledgeExportSummary {
+        require(listMaterials(scope, course.courseId).all { it.course.termId == course.termId })
+        return exportCoursePackage(scope, course.courseId, output)
+    }
+
     /** 导出为 zip；实现不得把未请求的其它课程或其它 scope 混入。 */
     suspend fun exportCoursePackage(
         scope: SchoolAccountScope,

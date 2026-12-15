@@ -21,7 +21,9 @@ enum class KnowledgeQaStatus {
 data class KnowledgeQaCourseUi(
     val id: String,
     val name: String,
-    val teachingWeekLabel: String
+    val teachingWeekLabel: String,
+    val termId: String? = null,
+    val label: String = name
 )
 
 @Immutable
@@ -32,7 +34,8 @@ data class KnowledgeQaPendingMaterialUi(
     val courseName: String,
     val teachingWeek: Int,
     val hasText: Boolean,
-    val pdf: Boolean = false
+    val pdf: Boolean = false,
+    val termId: String? = null
 )
 
 @Immutable
@@ -112,6 +115,7 @@ data class KnowledgeQaUiState(
     val question: String,
     val courses: List<KnowledgeQaCourseUi> = emptyList(),
     val selectedCourseId: String? = null,
+    val selectedTermId: String? = null,
     val byokConfigured: Boolean = false,
     val byokEnabled: Boolean = false,
     val endpointHost: String? = null,
@@ -134,5 +138,5 @@ data class KnowledgeQaUiState(
         get() = !importing && !preparing && !sending && preview == null && !reviewLoading && extractionReview == null
 
     val visiblePendingExtractions: List<KnowledgeQaPendingMaterialUi>
-        get() = pendingExtractions.filter { selectedCourseId == null || it.courseId == selectedCourseId }
+        get() = pendingExtractions.filter { selectedCourseId == null || (it.courseId == selectedCourseId && it.termId == selectedTermId) }
 }

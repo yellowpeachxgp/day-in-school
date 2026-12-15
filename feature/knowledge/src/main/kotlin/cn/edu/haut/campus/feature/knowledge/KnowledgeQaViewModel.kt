@@ -120,7 +120,7 @@ internal class KnowledgeQaViewModel(
         if (!session.isCurrent() && action != KnowledgeQaUiAction.LoginRequested) return
         when (action) {
             is KnowledgeQaUiAction.QuestionChanged -> updateQuestion(action.value)
-            is KnowledgeQaUiAction.CourseSelected -> selectCourse(action.courseId)
+            is KnowledgeQaUiAction.CourseSelected -> selectCourse(action.courseId, action.termId)
             KnowledgeQaUiAction.PreparePreviewClicked -> preparePreview()
             is KnowledgeQaUiAction.CancelPreviewClicked -> cancelPreview(action.previewId)
             is KnowledgeQaUiAction.SendWithConsentClicked -> sendWithConsent(action.previewId)
@@ -168,7 +168,8 @@ internal class KnowledgeQaViewModel(
     private suspend fun refreshCatalog(
         preferredCourseId: String?,
         successNotice: String?,
-        publish: ((KnowledgeQaUiState) -> KnowledgeQaUiState) -> Unit
+        publish: ((KnowledgeQaUiState) -> KnowledgeQaUiState) -> Unit,
+        preferredTermId: String? = null
     ) {
         publish { it.copy(status = KnowledgeQaStatus.LOADING, errorMessage = null, notice = null) }
         try {
@@ -177,18 +178,25 @@ internal class KnowledgeQaViewModel(
                 KnowledgeQaCourseUi(
                     id = course.courseId,
                     name = course.courseName,
-                    teachingWeekLabel = "第 " + course.teachingWeek + " 周"
+                    teachingWeekLabel = "第 " + course.teachingWeek + " 周",
+                    termId = course.termId,
+                    label = if (catalog.courses.count { it.courseName == course.courseName } > 1) {
+                        listOfNotNull(course.courseName, course.termId, course.courseCode, course.courseId.takeLast(8)).joinToString(" · ")
+                    } else course.courseName
                 )
             }
             val pendingExtractions = catalog.pendingExtractions.map(::toPendingMaterialUi)
             publish {
-                val selected = (preferredCourseId ?: it.selectedCourseId)
-                    ?.takeIf { selectedId -> courses.any { course -> course.id == selectedId } }
+                val term = if (preferredCourseId == null) it.selectedTermId else preferredTermId
+                val selected = courses.find { course ->
+                    course.id == (preferredCourseId ?: it.selectedCourseId) && course.termId == term
+                }
                 it.copy(
                     status = if (courses.isEmpty()) KnowledgeQaStatus.EMPTY else KnowledgeQaStatus.CONTENT,
                     courses = courses,
                     pendingExtractions = pendingExtractions,
-                    selectedCourseId = selected,
+                    selectedCourseId = selected?.id,
+                    selectedTermId = selected?.termId,
                     errorMessage = null,
                     notice = successNotice
                 )
@@ -225,8 +233,14 @@ internal class KnowledgeQaViewModel(
             }
             try {
                 val name = courseName.trim()
-                val course = service.listCourses(scope).singleOrNull { it.courseName == name }
-                    ?.copy(teachingWeek = teachingWeek)
+                val matches = service.listCourses(scope).filter { it.courseName == name }
+                val state = _uiState.value
+                val selected = matches.singleOrNull { it.courseId == state.selectedCourseId && it.termId == state.selectedTermId }
+                if (matches.size > 1 && selected == null) {
+                    publish { it.copy(notice = "同名课程有多个教学班或学期，请先选定课程再导入。") }
+                    return@launch
+                }
+                val course = (selected ?: matches.singleOrNull())?.copy(teachingWeek = teachingWeek)
                     ?: CourseAssociation(
                         courseId = "local-course-" + Digests.sha256Hex("local-knowledge-course-v1", name),
                         courseName = name,
@@ -250,7 +264,7 @@ internal class KnowledgeQaViewModel(
                 }
                 permit.admit()
                 refreshJob?.cancel()
-                refreshCatalog(material.course.courseId, notice, ::publish)
+                refreshCatalog(material.course.courseId, notice, ::publish, material.course.termId)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: CoursePhotoTooLarge) {
@@ -274,10 +288,12 @@ internal class KnowledgeQaViewModel(
         _uiState.update { it.copy(question = value.take(2_000), answer = null, notice = null) }
     }
 
-    private fun selectCourse(courseId: String?) = synchronized(inputLock) {
+    private fun selectCourse(courseId: String?, termId: String?) = synchronized(inputLock) {
         invalidatePendingInputs()
         discardReview()
-        _uiState.update { it.copy(selectedCourseId = courseId, answer = null, notice = null) }
+        val candidates = _uiState.value.courses.filter { it.id == courseId }
+        val selectedTerm = termId ?: candidates.singleOrNull()?.termId
+        _uiState.update { it.copy(selectedCourseId = courseId, selectedTermId = selectedTerm, answer = null, notice = null) }
     }
 
     private fun openReview(materialId: String) = synchronized(inputLock) {
@@ -401,7 +417,8 @@ internal class KnowledgeQaViewModel(
             courseName = material.course.courseName,
             teachingWeek = material.course.teachingWeek,
             hasText = (material.extraction?.lineCount ?: 0) > 0,
-            pdf = material.isPdfOriginal
+            pdf = material.isPdfOriginal,
+            termId = material.course.termId
         )
 
     private fun toReviewUi(id: Long, review: KnowledgeExtractionReview): KnowledgeQaReviewUi {
@@ -435,7 +452,10 @@ internal class KnowledgeQaViewModel(
                         question = snapshot.question,
                         courseId = snapshot.selectedCourseId,
                         teachingWeek = null,
-                        maxEvidence = 6
+                        maxEvidence = 6,
+                        selectedCourse = snapshot.courses.find {
+                            it.id == snapshot.selectedCourseId && it.termId == snapshot.selectedTermId
+                        }?.let { CourseAssociation(it.id, it.name, termId = it.termId, teachingWeek = 1) }
                     )
                 )
                 val preview = startInCurrentSession { service.preview(preparation) } ?: return@launch
