@@ -12,8 +12,8 @@ import cn.edu.haut.campus.core.database.CloudIdentityRepository
 import cn.edu.haut.campus.core.database.automationScope
 import cn.edu.haut.campus.core.facility.FacilityLocalStores
 import cn.edu.haut.campus.core.facility.FacilityRecoveryJournal
-import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
+import cn.edu.haut.campus.core.model.json.Digests
 import cn.edu.haut.campus.core.reminder.AccountBackgroundScope
 import java.time.Clock
 import kotlinx.coroutines.flow.first

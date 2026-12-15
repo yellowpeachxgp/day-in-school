@@ -166,6 +166,26 @@ class FacilityRadarViewModelTest {
     }
 
     @Test
+    fun uncertainReportRetryKeepsObservationAndSelectionChangesCancelQueuedWrites() = runTest {
+        val mutableClock = MutableClock(clock.instant(), zone)
+        val fake = FakeFacilityRadarRepository().apply { failNextReport = true }
+        val vm = FacilityRadarViewModel({ fake }, mutableClock, false)
+        advanceUntilIdle()
+        vm.dispatch(FacilityRadarUiAction.ReportStateSelected("OUT_OF_SERVICE"))
+        vm.dispatch(FacilityRadarUiAction.ReportNoteChanged("卡纸"))
+        vm.dispatch(FacilityRadarUiAction.SubmitReportClicked)
+        advanceUntilIdle()
+        mutableClock.now = mutableClock.now.plusSeconds(30)
+        vm.dispatch(FacilityRadarUiAction.SubmitReportClicked)
+        advanceUntilIdle()
+        assertEquals(listOf(clock.instant(), clock.instant()), fake.observations)
+        vm.dispatch(FacilityRadarUiAction.SubmitReportClicked)
+        vm.dispatch(FacilityRadarUiAction.FacilitySelected("haut/lianhuajie/facility/study-a"))
+        advanceUntilIdle()
+        assertEquals(2, fake.observations.size)
+    }
+
+    @Test
     fun missingPlaceCannotBeWrittenEvenByDispatchingActionsDirectly() = runTest {
         val fake = FakeFacilityRadarRepository().apply { markStudyUnverifiable = true }
         val vm = FacilityRadarViewModel({ fake }, clock, false)
@@ -362,6 +382,8 @@ class FacilityRadarViewModelTest {
         var authenticationRequired = false
         var expireWasherStatus = false
         var markStudyUnverifiable = false
+        val observations = mutableListOf<Instant>()
+        var failNextReport = false
         var failNextSubscribe = false
         var lastCorrectsReportId: String? = null
         var lastReportPlaceRef: String? = null
@@ -412,6 +434,13 @@ class FacilityRadarViewModelTest {
         override suspend fun listReports(placeRef: String): CommunityResult<List<FacilityPlaceReport>> = success(if (placeRef.endsWith("washer-a")) listOf(originalReport) else emptyList())
         override suspend fun listSubscriptions(): CommunityResult<List<FacilityStatusSubscription>> = success(emptyList())
         override suspend fun submitReport(placeRef: String, metric: FacilityStatusMetric, state: FacilityObservationState, observedAt: Instant, correctsReportId: String?, note: String?): CommunityResult<FacilityPlaceReport> {
+            observations += observedAt
+            if (failNextReport) {
+                failNextReport = false
+                return CommunityResult.Failure(cn.edu.haut.campus.core.community.CommunityError(
+                    cn.edu.haut.campus.core.community.CommunityErrorKind.NETWORK, "NETWORK_UNAVAILABLE", "结果待核对", retryable = true
+                ))
+            }
             lastReportPlaceRef = placeRef; lastReportState = state; lastCorrectsReportId = correctsReportId
             return success(originalReport.copy(reportId = "report-new", state = state, reportKind = if (correctsReportId == null) FacilityReportKind.OBSERVATION else FacilityReportKind.CORRECTION, correctsReportId = correctsReportId, note = note))
         }
