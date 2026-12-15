@@ -13,6 +13,7 @@ import cn.edu.haut.campus.core.model.SnapshotCompleteness
 import cn.edu.haut.campus.core.model.json.Digests
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 
@@ -136,7 +137,7 @@ class VaultBackupService(
             tables = validatedTables,
             blobs = blobs
         )
-        return buildPreview(manifest, prepared)
+        return buildPreview(manifest, prepared, MessageDigest.getInstance("SHA-256").digest(container))
     }
 
     override suspend fun restore(
@@ -147,79 +148,101 @@ class VaultBackupService(
         if (preview.scope != scope || backupProfileFingerprint(preview.scope) != backupProfileFingerprint(scope)) {
             throw BackupIdentityMismatchException()
         }
-        val conflictKeys = preview.conflicts.map { it.key }.toSet()
-        val unknownResolution = resolutions.keys.firstOrNull { it !in conflictKeys }
-        if (unknownResolution != null) {
-            throw BackupValidationException("冲突选择指向不存在的备份行: " + unknownResolution.table)
+        if (preview.discarded) throw BackupRestoreStaleException()
+        if (mode == RestoreMode.REPLACE && resolutions.isNotEmpty()) {
+            throw BackupValidationException("替换模式不接受合并选择，请重新确认")
         }
-        if (mode == RestoreMode.MERGE) {
-            val missing = preview.conflicts.map { it.key }.filter { it !in resolutions.keys }
-            if (missing.isNotEmpty()) throw BackupRestoreConflictException(missing)
+        val conflictKeys = preview.conflicts.mapTo(mutableSetOf()) { it.key }
+        if (resolutions.keys.any { it !in conflictKeys }) {
+            throw BackupValidationException("冲突选择与本次预览不一致")
         }
-        val journalBefore = database.vaultDao().countEntityJournal()
-        val report = journal.writeMany(
-            refsProvider = { collectRestoreRefs(preview.preparedArchive) },
-            actor = Actor.RESTORE,
-            actorDetail = "dis-backup/v1:" + mode.name.lowercase(),
-            source = null,
-            writeGroupId = null
-        ) {
-            restoreInsideTransaction(preview, mode, resolutions)
+        val plan = BackupRestorePlan(preview.rows, mode, resolutions)
+        if (plan.pending > 0) {
+            throw BackupRestoreConflictException(plan.actions.filterValues { it == RestoreRowAction.PENDING }.keys.toList())
         }
-        val journalAfter = database.vaultDao().countEntityJournal()
-        return report.copy(journaledEntities = (journalAfter - journalBefore).coerceAtLeast(0))
+        // 审计计数也在最外层事务内完成，提交后没有可能把成功误报为失败的二次读库。
+        return database.withTransaction {
+            val before = database.vaultDao().countEntityJournal()
+            journal.writeMany(
+                refsProvider = { collectRestoreRefs(preview.preparedArchive) },
+                actor = Actor.RESTORE,
+                actorDetail = "dis-backup/v1:" + mode.name.lowercase(),
+                source = null,
+                writeGroupId = null
+            ) {
+                restoreInsideTransaction(preview, plan)
+            }
+            RestoreReport(
+                mode = mode,
+                insertedRows = plan.inserted,
+                updatedRows = plan.updated,
+                unchangedRows = plan.unchanged,
+                keptExistingRows = plan.kept,
+                removedRows = plan.removed,
+                journaledEntities = database.vaultDao().countEntityJournal() - before,
+                searchIndexedDocuments = database.vaultDao().countActiveSearchDocs()
+            )
+        }
     }
 
-    private suspend fun buildPreview(manifest: BackupManifest, prepared: PreparedBackupArchive): RestorePreview {
+    // 事务内的逐实体投影由日志维护。提交后回填存量行和校验全文索引，保留其他领域的文档。
+    override suspend fun refreshSearchIndex() {
+        VaultSearchIndexBackfill(database).backfill(scope)
+    }
+
+    private suspend fun buildPreview(
+        manifest: BackupManifest,
+        prepared: PreparedBackupArchive,
+        sourceDigest: ByteArray
+    ): RestorePreview {
         val policies = prepared.tables.map { it.policy }
-        val currentArchive = database.withTransaction { captureArchive(policies) }
-        val currentTables = currentArchive.tables.associateBy { it.policy.table }
-        val fingerprints = currentArchive.tables.associate { it.policy.table to it.sha256() }
+        val currentTables = database.withTransaction { policies.map { exportTable(it) } }.associateBy { it.policy.table }
+        val fingerprints = currentTables.mapValues { it.value.sha256() }
         val tablePreviews = mutableListOf<BackupTablePreview>()
         val conflicts = mutableListOf<BackupRowConflict>()
-        var insertCount = 0
-        var unchangedCount = 0
-        var removableCount = 0
+        val rows = mutableListOf<RestoreRowPreview>()
+
+        fun BackupRow.attachmentBytes(): Long? = (cells["content"] as? BackupCell.BlobValue)?.byteCount
 
         prepared.tables.forEach { incomingTable ->
-            val currentTable = currentTables[incomingTable.policy.table]
-                ?: throw BackupValidationException("当前库缺少备份表: " + incomingTable.policy.table)
-            val currentRows = currentTable.rows.associateBy { it.primaryKey(currentTable.policy) }
-            val incomingRows = incomingTable.rows.associateBy { it.primaryKey(incomingTable.policy) }
+            val policy = incomingTable.policy
+            val currentTable = currentTables.getValue(policy.table)
+            val localOnly = currentTable.rows.associateBy { it.primaryKey(policy) }.toMutableMap()
             var tableNew = 0
             var tableUnchanged = 0
             var tableConflict = 0
-            incomingTable.rows.forEach { incomingRow ->
-                val pk = incomingRow.primaryKey(incomingTable.policy)
-                val currentRow = currentRows[pk]
-                when {
-                    currentRow == null -> {
+            incomingTable.rows.forEach { incoming ->
+                val key = BackupRowKey(policy.table, incoming.primaryKey(policy))
+                val local = localOnly.remove(key.primaryKey)
+                val difference = when {
+                    local == null -> {
                         tableNew++
-                        insertCount++
+                        RestoreRowDifference.NEW
                     }
-                    currentRow.sha256() == incomingRow.sha256() -> {
+                    local.cells == incoming.cells -> {
                         tableUnchanged++
-                        unchangedCount++
+                        RestoreRowDifference.SAME
                     }
                     else -> {
                         tableConflict++
-                        conflicts += BackupRowConflict(
-                            key = BackupRowKey(incomingTable.policy.table, pk),
-                            existingSha256 = currentRow.sha256(),
-                            incomingSha256 = incomingRow.sha256()
-                        )
+                        conflicts += BackupRowConflict(key, local.sha256(), incoming.sha256())
+                        RestoreRowDifference.CONFLICT
                     }
                 }
+                rows += RestoreRowPreview(key, difference, local?.attachmentBytes(), incoming.attachmentBytes())
             }
-            val removable = (currentRows.keys - incomingRows.keys).size
-            removableCount += removable
+            localOnly.forEach { (pk, row) ->
+                rows += RestoreRowPreview(
+                    BackupRowKey(policy.table, pk), RestoreRowDifference.LOCAL_ONLY, row.attachmentBytes()
+                )
+            }
             tablePreviews += BackupTablePreview(
-                table = incomingTable.policy.table,
+                table = policy.table,
                 incomingRows = incomingTable.rows.size,
                 unchangedRows = tableUnchanged,
                 newRows = tableNew,
                 conflictRows = tableConflict,
-                removableRowsInReplace = removable
+                removableRowsInReplace = localOnly.size
             )
         }
         return RestorePreview(
@@ -227,97 +250,56 @@ class VaultBackupService(
             scope = prepared.scope,
             tablePreviews = tablePreviews,
             conflicts = conflicts,
-            insertCount = insertCount,
-            unchangedCount = unchangedCount,
-            removableCount = removableCount,
+            rows = rows,
+            sourceDigest = sourceDigest,
+            insertCount = tablePreviews.sumOf { it.newRows },
+            unchangedCount = tablePreviews.sumOf { it.unchangedRows },
+            removableCount = tablePreviews.sumOf { it.removableRowsInReplace },
             preparedArchive = prepared,
             currentTableFingerprints = fingerprints
         )
     }
 
-    private suspend fun restoreInsideTransaction(
-        preview: RestorePreview,
-        mode: RestoreMode,
-        resolutions: Map<BackupRowKey, BackupConflictResolution>
-    ): RestoreReport {
+    private fun restoreInsideTransaction(preview: RestorePreview, plan: BackupRestorePlan) {
         val prepared = preview.preparedArchive
-        val policies = prepared.tables.map { it.policy }
-        val currentArchive = captureArchive(policies)
-        val currentFingerprints = currentArchive.tables.associate { it.policy.table to it.sha256() }
-        if (currentFingerprints != preview.currentTableFingerprints) {
+        val current = prepared.tables.map { exportTable(it.policy) }
+        val fingerprints = current.associate { it.policy.table to it.sha256() }
+        if (preview.discarded || fingerprints != preview.currentTableFingerprints) {
             throw BackupRestoreStaleException()
         }
-        val schemas = prepared.tables.associate { it.policy.table to readTableSchema(it.policy) }
-        val currentTables = currentArchive.tables.associateBy { it.policy.table }
-        val currentRowsByTable = currentTables.mapValues { (table, data) ->
-            data.rows.associateBy { it.primaryKey(data.policy) }
-        }
-        var inserted = 0
-        var updated = 0
-        var unchanged = 0
-        var kept = 0
-        var removed = 0
-
-        if (mode == RestoreMode.REPLACE) {
+        val replace = plan.mode == RestoreMode.REPLACE
+        if (replace) {
             prepared.tables.asReversed().forEach { table ->
-                val currentRows = currentRowsByTable[table.policy.table].orEmpty()
-                val incomingKeys = table.rows.mapTo(mutableSetOf()) { it.primaryKey(table.policy) }
-                removed += (currentRows.keys - incomingKeys).size
                 sqlite.execSQL("DELETE FROM " + quoteIdentifier(table.policy.table))
             }
         }
-
         prepared.tables.forEach { table ->
-            val currentRows = currentRowsByTable[table.policy.table].orEmpty()
+            val schema = readTableSchema(table.policy)
             table.rows.forEach { row ->
-                val pk = row.primaryKey(table.policy)
-                val key = BackupRowKey(table.policy.table, pk)
-                val existing = currentRows[pk]
-                val existingHash = existing?.sha256()
-                val incomingHash = row.sha256()
-                when {
-                    mode == RestoreMode.MERGE && existingHash == incomingHash -> {
-                        unchanged++
-                        return@forEach
-                    }
-                    mode == RestoreMode.MERGE && existingHash != null &&
-                        resolutions[key] == BackupConflictResolution.KEEP_EXISTING -> {
-                        kept++
-                        return@forEach
-                    }
+                val key = BackupRowKey(table.policy.table, row.primaryKey(table.policy))
+                val action = plan.actions.getValue(key)
+                if (replace || action == RestoreRowAction.INSERT || action == RestoreRowAction.UPDATE) {
+                    upsertRow(table, row, schema, prepared.blobs)
                 }
-                if (existingHash == incomingHash) unchanged++ else if (existingHash == null) inserted++ else updated++
-                upsertRow(table, row, schemas.getValue(table.policy.table), prepared.blobs)
             }
         }
 
-        if (mode == RestoreMode.REPLACE) {
-            prepared.tables.forEach { table ->
-                val actual = countRows(table.policy.table)
-                if (actual != table.rows.size.toLong()) {
-                    throw BackupValidationException("REPLACE 后行数不一致: " + table.policy.table)
+        // 唯一索引可能让 SQLite 的 OR REPLACE 抹掉不同主键的本机行。按主键和可移植内容
+        // 逐表核对最终结果（含附件摘要），任何计划外覆盖、丢行或额外行均回滚整个事务。
+        current.zip(prepared.tables).forEach { (local, incoming) ->
+            val policy = incoming.policy
+            val expected = if (replace) mutableMapOf() else local.rows.associateBy { it.primaryKey(policy) }.toMutableMap()
+            incoming.rows.forEach { row ->
+                val pk = row.primaryKey(policy)
+                if (plan.actions.getValue(BackupRowKey(policy.table, pk)) != RestoreRowAction.KEEP) {
+                    expected[pk] = row
                 }
             }
+            val actual = exportTable(policy)
+            if (actual.rows.size != expected.size || actual.rows.any { expected[it.primaryKey(policy)]?.cells != it.cells }) {
+                throw BackupValidationException("实际恢复结果与预览不一致，已回滚，请重新检查")
+            }
         }
-        val searchReport = RoomSearchIndex(database).rebuild(
-            scope = scope,
-            contributors = listOf(
-                CourseSearchIndexContributor(database),
-                GradeAttemptSearchIndexContributor(database),
-                ExamScheduleSearchIndexContributor(database),
-                PersonalEventSearchIndexContributor(database)
-            )
-        )
-        return RestoreReport(
-            mode = mode,
-            insertedRows = inserted,
-            updatedRows = updated,
-            unchangedRows = unchanged,
-            keptExistingRows = kept,
-            removedRows = removed,
-            journaledEntities = 0,
-            searchIndexedDocuments = searchReport.indexedDocCount
-        )
     }
 
     /** W4-12 专用一致性快照入口；仍是 dis-backup 表目录，不改成云同步专用数据模型。 */
@@ -461,7 +443,8 @@ class VaultBackupService(
         return CurrentTableSchema(allColumns = columns, backupColumns = backupColumns)
     }
 
-    private fun exportTable(policy: BackupTablePolicy, blobs: MutableMap<String, ByteArray>): BackupTableData {
+    /** 预演和事务复核只需附件摘要，避免在内存中同时保留多份整库附件。 */
+    private fun exportTable(policy: BackupTablePolicy, blobs: MutableMap<String, ByteArray>? = null): BackupTableData {
         val schema = readTableSchema(policy)
         val columns = schema.backupColumns
         // blob_store.content 可能达到数 MiB；不能把整行放进 Android CursorWindow。
@@ -507,7 +490,7 @@ class VaultBackupService(
         return BackupTableData(policy, columns, rows)
     }
 
-    private fun readCell(cursor: Cursor, index: Int, blobs: MutableMap<String, ByteArray>): BackupCell =
+    private fun readCell(cursor: Cursor, index: Int, blobs: MutableMap<String, ByteArray>?): BackupCell =
         when (cursor.getType(index)) {
             Cursor.FIELD_TYPE_NULL -> BackupCell.NullValue
             Cursor.FIELD_TYPE_INTEGER -> BackupCell.LongValue(cursor.getLong(index))
@@ -517,14 +500,14 @@ class VaultBackupService(
             else -> throw BackupValidationException("SQLite 单元格类型不受支持")
         }
 
-    private fun registerBlobBytes(bytes: ByteArray, blobs: MutableMap<String, ByteArray>): BackupCell.BlobValue {
+    private fun registerBlobBytes(bytes: ByteArray, blobs: MutableMap<String, ByteArray>?): BackupCell.BlobValue {
         BackupSchemaSafety.validateBlobBytes(bytes, "备份 blob 内容")
         val sha = Digests.sha256Hex(bytes)
-        val existing = blobs[sha]
+        val existing = blobs?.get(sha)
         if (existing != null && !existing.contentEquals(bytes)) {
             throw BackupValidationException("检测到 SHA-256 blob 冲突，已停止备份")
         }
-        if (existing == null) blobs[sha] = bytes.copyOf()
+        if (blobs != null && existing == null) blobs[sha] = bytes.copyOf()
         return BackupCell.BlobValue(sha, bytes.size.toLong(), BackupWireCodec.blobPathFor(sha))
     }
 
@@ -844,11 +827,6 @@ class VaultBackupService(
         }
         return out
     }
-
-    private fun countRows(table: String): Long =
-        sqlite.query("SELECT COUNT(*) FROM " + quoteIdentifier(table)).use { cursor ->
-            if (cursor.moveToFirst()) cursor.getLong(0) else 0L
-        }
 
     private fun currentSchemaVersion(): Int = sqlite.version
 
