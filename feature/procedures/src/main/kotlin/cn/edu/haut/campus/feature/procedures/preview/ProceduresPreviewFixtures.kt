@@ -42,7 +42,8 @@ object ProceduresPreviewFixtures {
     private val mapTarget = ProcedureMapTargetUi(
         placeRef = "haut/lianhuajie/building/b_hospital",
         label = "校医院与后勤楼",
-        destinationRef = "haut/lianhuajie/building/b_hospital"
+        destinationRef = "haut/lianhuajie/building/b_hospital",
+        precision = cn.edu.haut.campus.feature.procedures.state.MapPrecision.BUILDING
     )
 
     private fun step(

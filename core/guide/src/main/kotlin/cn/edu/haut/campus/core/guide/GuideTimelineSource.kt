@@ -1,5 +1,7 @@
 package cn.edu.haut.campus.core.guide
 
+import cn.edu.haut.campus.core.campusgraph.CampusGraphEntityType
+import cn.edu.haut.campus.core.campusgraph.CampusGraphIds
 import cn.edu.haut.campus.core.model.DataProvenance
 import cn.edu.haut.campus.core.model.EntityRef
 import cn.edu.haut.campus.core.model.EntityType
@@ -130,7 +132,9 @@ class GuideTimelineSource(
             end = end,
             timeSemantics = if (timed) TimelineTimeSemantics.TIMED else TimelineTimeSemantics.UNCERTAIN,
             zone = zone,
-            place = step.placeRef?.let { GuidePlaceRefs.parse(it, scope.schoolId, "流程步骤 placeRef") },
+            // 校区中心不能用作到访窗口或计算行程的坐标，原始地点仍可在办事详情中查看。
+            place = step.placeRef?.let { GuidePlaceRefs.parse(it, scope.schoolId, "流程步骤 placeRef") }
+                ?.takeUnless { CampusGraphIds.typeOf(it) == CampusGraphEntityType.CAMPUS },
             source = SourceRef(entity, provenance),
             provenance = provenance,
             status = if (step.id in run.completedStepIds) EventStatus.DONE else EventStatus.SCHEDULED,

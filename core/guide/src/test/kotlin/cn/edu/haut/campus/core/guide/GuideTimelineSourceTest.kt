@@ -80,6 +80,7 @@ class GuideTimelineSourceTest {
         assertEquals(TimelineTimeSemantics.UNCERTAIN, event.timeSemantics)
         assertEquals(null, event.end)
         assertEquals(BusyLevel.FREE, event.busy)
+        assertEquals(null, event.place)
         assertTrue(event.isTimeUncertain)
     }
 

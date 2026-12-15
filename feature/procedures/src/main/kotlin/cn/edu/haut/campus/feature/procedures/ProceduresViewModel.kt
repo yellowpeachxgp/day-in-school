@@ -2,6 +2,8 @@ package cn.edu.haut.campus.feature.procedures
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import cn.edu.haut.campus.core.guide.MaterialApplicability
+import cn.edu.haut.campus.core.guide.materialApplicability
 import cn.edu.haut.campus.core.guide.FlowRunner
 import cn.edu.haut.campus.core.guide.GuideOperationException
 import cn.edu.haut.campus.core.guide.GuidePackage
@@ -231,7 +233,7 @@ class ProceduresViewModel internal constructor(
         launchItemOperation(draft.itemId) {
             flowRunner.scheduleStep(accountScope, guidePackage, draft.itemId, draft.stepId, startAt, duration)
             _uiState.update { it.copy(scheduleDraft = null) }
-            showNotice("已登记显式提醒时间；该步骤会进入今天时间流")
+            showNotice("安排已保存，可在今日页选择对应日期查看")
         }
     }
 
@@ -262,7 +264,7 @@ class ProceduresViewModel internal constructor(
     private fun openMap(placeRef: String) {
         val destinationRef = ProcedureMapTargetResolver.resolve(placeRef).destinationRef
         if (destinationRef == null) {
-            showNotice("该办理地点尚未收录进校园图，不能伪造地图位置")
+            showNotice("地图暂未收录这个地点，请核对来源或联系办理部门")
             return
         }
         emit(ProceduresUiEffect.OpenMap(destinationRef))
@@ -467,17 +469,13 @@ class ProceduresViewModel internal constructor(
         item: DisDatapackItem.ProcedureGuide,
         snapshot: ProcedureRunSnapshot?
     ): List<ProcedureMaterialUi> = item.materials.mapIndexedNotNull { index, material ->
-        // 数据包 v1 中的条件只存在于来源备注。仅解释这条明确的 HAUT 材料规则，沿用签名包材料下标。
-        val conditionalReferral = guidePackage.packId == "haut.procedures" &&
-            item.id == "medical-expense-reimbursement" && material.name == "转诊证明" &&
-            !material.required && material.note == "普通转外门诊需要；急诊不需要"
-        val answer = snapshot?.answers?.get("reimbursement-kind")
-        if (conditionalReferral && answer == "emergency") return@mapIndexedNotNull null
-        val awaitingBranch = conditionalReferral && answer != "regular-referral"
+        val applicability = guidePackage.materialApplicability(item, index, snapshot?.answers.orEmpty())
+        if (applicability == MaterialApplicability.EXCLUDED) return@mapIndexedNotNull null
+        val awaitingBranch = applicability == MaterialApplicability.PENDING
         ProcedureMaterialUi(
             index = index,
             name = material.name,
-            required = material.required || conditionalReferral && !awaitingBranch,
+            required = applicability == MaterialApplicability.REQUIRED,
             validDays = material.validDays,
             sourceNote = material.note,
             completedAt = snapshot?.completedMaterials?.get(index).takeUnless { awaitingBranch },
@@ -523,6 +521,8 @@ class ProceduresViewModel internal constructor(
     private fun procedureSearchKeywords(item: DisDatapackItem.ProcedureGuide): List<String> = buildList {
         add(item.id)
         add(item.title)
+        guidePackage.metadataFor(item.id).sources.forEach { add(it.title) }
+        item.placeRef?.let { add(ProcedureMapTargetResolver.resolve(it).label) }
         item.summary?.let(::add)
         item.officeHours?.let(::add)
         item.contacts.forEach { contact ->
@@ -536,6 +536,7 @@ class ProceduresViewModel internal constructor(
         item.steps.forEach { step ->
             add(step.title)
             add(step.instruction)
+            step.placeRef?.let { add(ProcedureMapTargetResolver.resolve(it).label) }
             step.placeRef?.let(::add)
         }
         item.questions.forEach { question ->

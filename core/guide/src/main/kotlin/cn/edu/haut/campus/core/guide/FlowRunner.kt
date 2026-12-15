@@ -73,7 +73,13 @@ class FlowRunner(
         val evaluation = ProcedurePathEvaluator.evaluate(item, snapshot.answers, snapshot.completedStepIds, snapshot.completedMaterials, snapshot.materialNotes)
         return ProcedureRunState(
             snapshot = snapshot,
-            path = evaluation.path,
+            path = evaluation.path.copy(materials = item.materials.mapIndexedNotNull { index, material ->
+                when (guidePackage.materialApplicability(item, index, snapshot.answers)) {
+                    MaterialApplicability.EXCLUDED, MaterialApplicability.PENDING -> null
+                    MaterialApplicability.REQUIRED -> material.copy(required = true)
+                    MaterialApplicability.OPTIONAL -> material
+                }
+            }),
             stepStates = evaluation.stepStates,
             currentStep = evaluation.currentStep,
             pendingQuestion = evaluation.pendingQuestion,
@@ -135,9 +141,7 @@ class FlowRunner(
     ): ProcedureRunState {
         val snapshot = loadCompatible(scope, guidePackage, itemId)
         val item = requireProcedure(guidePackage, itemId)
-        if (materialIndex !in item.materials.indices) {
-            throw GuideOperationException("材料下标不属于当前流程定义：" + materialIndex)
-        }
+        requireApplicableMaterial(guidePackage, item, snapshot, materialIndex)
         val alreadyCompleted = snapshot.completedMaterials.containsKey(materialIndex)
         if (alreadyCompleted == completed) return evaluate(guidePackage, itemId, snapshot)
         val updatedMaterials = if (completed) {
@@ -160,9 +164,7 @@ class FlowRunner(
     ): ProcedureRunState {
         val snapshot = loadCompatible(scope, guidePackage, itemId)
         val item = requireProcedure(guidePackage, itemId)
-        if (materialIndex !in item.materials.indices) {
-            throw GuideOperationException("材料下标不属于当前流程定义：" + materialIndex)
-        }
+        requireApplicableMaterial(guidePackage, item, snapshot, materialIndex)
         val normalized = note?.trim()?.takeIf { it.isNotEmpty() }
         if (normalized != null && normalized.length > 500) {
             throw GuideOperationException("材料备注不能超过 500 字符")
@@ -282,6 +284,22 @@ class FlowRunner(
             snapshot
         } else {
             snapshot.copy(scheduledSteps = pruned)
+        }
+    }
+
+    private fun requireApplicableMaterial(
+        guidePackage: GuidePackage,
+        item: DisDatapackItem.ProcedureGuide,
+        snapshot: ProcedureRunSnapshot,
+        materialIndex: Int
+    ) {
+        if (materialIndex !in item.materials.indices) {
+            throw GuideOperationException("材料下标不属于当前流程定义：" + materialIndex)
+        }
+        when (guidePackage.materialApplicability(item, materialIndex, snapshot.answers)) {
+            MaterialApplicability.EXCLUDED, MaterialApplicability.PENDING ->
+                throw GuideOperationException("请先核对办理情形和对应的材料清单")
+            else -> Unit
         }
     }
 

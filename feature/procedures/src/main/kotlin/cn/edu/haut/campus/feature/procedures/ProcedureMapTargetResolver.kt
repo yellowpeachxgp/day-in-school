@@ -2,7 +2,7 @@ package cn.edu.haut.campus.feature.procedures
 
 import cn.edu.haut.campus.core.campusgraph.BuildingNode
 import cn.edu.haut.campus.core.campusgraph.CampusNode
-import cn.edu.haut.campus.core.campusgraph.CampusGraphIds
+import cn.edu.haut.campus.feature.procedures.state.MapPrecision
 import cn.edu.haut.campus.core.campusgraph.LegacyCampusGraphMigration
 import cn.edu.haut.campus.core.model.CampusId
 import cn.edu.haut.campus.core.model.PlaceRef
@@ -27,14 +27,15 @@ object ProcedureMapTargetResolver {
             return ProcedureMapTargetUi(rawPlaceRef, "未解析地点", destinationRef = null)
         }
         val entity = graph.entity(ref)
-            ?: return ProcedureMapTargetUi(rawPlaceRef, "未收录地点（" + CampusGraphIds.slugOf(ref) + "）", destinationRef = null)
+            ?: return ProcedureMapTargetUi(rawPlaceRef, "未收录地点", destinationRef = null)
         var cursor: PlaceRef? = ref
         val seen = hashSetOf<String>()
         while (cursor != null && seen.add(cursor.id)) {
             val node = graph.entity(cursor) ?: break
             if (node is CampusNode || node is BuildingNode) {
                 val label = if (node.ref == ref) entity.name else entity.name + " · " + node.name
-                return ProcedureMapTargetUi(rawPlaceRef, label, node.ref.id)
+                val precision = if (node is CampusNode) MapPrecision.CAMPUS else MapPrecision.BUILDING
+                return ProcedureMapTargetUi(rawPlaceRef, label, node.ref.id, precision)
             }
             cursor = node.parent
         }

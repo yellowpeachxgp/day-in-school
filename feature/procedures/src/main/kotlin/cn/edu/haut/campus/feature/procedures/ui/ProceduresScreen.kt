@@ -454,7 +454,8 @@ private fun ProcedureCard(
                 }
                 item.itemMapTarget?.let { target ->
                     CampusOutlinedButton(
-                        label = stringResource(R.string.cis_procedures_action_map),
+                        label = target.mapActionLabel(),
+                        enabled = target.destinationRef != null,
                         leadingIcon = Icons.Rounded.Map,
                         onClick = { onAction(ProceduresUiAction.OpenMap(target.placeRef)) },
                         modifier = actionMod.testTag("procedure_map_button_${item.id}")

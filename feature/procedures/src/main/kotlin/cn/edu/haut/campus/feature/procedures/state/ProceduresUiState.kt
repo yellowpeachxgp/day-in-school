@@ -17,10 +17,13 @@ enum class ProceduresStatus {
     UNSUPPORTED
 }
 
+enum class MapPrecision { CAMPUS, BUILDING, UNKNOWN }
+
 data class ProcedureMapTargetUi(
     val placeRef: String,
     val label: String,
-    val destinationRef: String?
+    val destinationRef: String?,
+    val precision: MapPrecision = MapPrecision.UNKNOWN
 )
 
 data class ProcedureContactUi(
