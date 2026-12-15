@@ -193,13 +193,22 @@ object CourseSandboxPlanner {
                 allowUnknown = input.constraints.allowUnknownCapacity
             )
         }
-        if (input.constraints.excludeFirstSection) {
+        if (input.constraints.excludeFirstSection || input.constraints.keepFridayAfternoonFree) {
             val weeks = TeachingWeeks.of(1..input.timeGrid.weekCount)
-            hard += HardConstraint.TimeExclusion(
-                slots = (1..7).map { weekday ->
-                    SolverClassSlot(ClassSlot(weekday = weekday, startSection = 1, endSection = 1, weeks = weeks))
+            val excluded = buildList {
+                if (input.constraints.excludeFirstSection) {
+                    for (day in 1..7) add(SolverClassSlot(ClassSlot(day, 1, 1, weeks)))
                 }
-            )
+                if (input.constraints.keepFridayAfternoonFree) {
+                    for (section in 1..input.timeGrid.sectionsPerDay) {
+                        val period = input.timeGrid.period(section)
+                        if (period.start < LocalTime.of(18, 0) && period.end > LocalTime.NOON) {
+                            add(SolverClassSlot(ClassSlot(5, section, section, weeks)))
+                        }
+                    }
+                }
+            }
+            if (excluded.isNotEmpty()) hard += HardConstraint.TimeExclusion(slots = excluded.distinct())
         }
         input.constraints.mutuallyExclusiveOfferingGroups.distinct().forEach { group ->
             // 默认 ref 全部同名，多组会触发硬约束 ID 唯一校验崩溃；按组内容派生确定唯一 ref。
@@ -236,6 +245,23 @@ object CourseSandboxPlanner {
         )
         soft += WeightedPreference.UnknownCapacityRisk(costPerClassMilli = 50_000)
         soft += WeightedPreference.UnknownWeeksRisk(costPerClassMilli = 80_000)
+        if (input.constraints.preferLunchBreak) {
+            val midday = candidates.filter { option ->
+                option.slots.any { slot ->
+                    input.timeGrid.period(slot.startSection).start < LocalTime.of(13, 30) &&
+                        input.timeGrid.period(slot.endSection).end > LocalTime.of(11, 45)
+                }
+            }.map { it.id }.toSet()
+            if (midday.isNotEmpty()) soft += WeightedPreference.CandidatePenalty(
+                midday, 80_000, id = "lunch", label = "午餐时段被占用"
+            )
+        }
+        val changed = candidates.filter { option ->
+            input.preferredClassIds[option.offeringId]?.let { it != originalClassId(option) } == true
+        }.map { it.id }.toSet()
+        if (changed.isNotEmpty()) soft += WeightedPreference.CandidatePenalty(
+            changed, 10_000_000, id = "replacement", label = "更换已选教学班"
+        )
         if (input.constraints.preferDegreeRequirements) {
             val gapOfferingIds = requirementMatches.filter { it.helpsGraduationRequirement }.map { it.offeringId }.toSet()
             if (gapOfferingIds.isNotEmpty()) {
