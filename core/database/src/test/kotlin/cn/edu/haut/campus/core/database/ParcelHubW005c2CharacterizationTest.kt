@@ -261,6 +261,8 @@ class ParcelHubW005c2CharacterizationTest {
 
     @Test
     fun d01_only_confirmed_ready_items_change_and_undo_respects_later_updates() = runBlocking {
+        // 等历史记录清洗完成再插入带首尾空格的站点，避免把启动规范化误判成撤销改写。
+        fixture.awaitInitialCleanup()
         val hub = repo.parcelHubRepository
         val base = hub.upsertParcelItemFromInput("SF10000001", pickupCodeInput = "A-3-0001").getOrThrow()
         assertNull(base.stationName)
