@@ -15,7 +15,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** 旧版调入核对 journal 的擦除、demo reset 与 Profile 防串号回归。 */
+/** 旧版调入核对记录的擦除、演示隔离与账号隔离回归。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class LegacyRestoreReviewJournalStoreTest {
@@ -45,7 +45,7 @@ class LegacyRestoreReviewJournalStoreTest {
     }
 
     @Test
-    fun wipeAndDemoResetClearRawJournalKeyAndFlow() = runBlocking {
+    fun wipeClearsJournalButDemoPreviewPreservesRawKeyAndFlow() = runBlocking {
         val fixture = RepairTestFixture.create(
             RuntimeEnvironment.getApplication(),
             "prof_legacy_journal_wipe_" + System.nanoTime()
@@ -63,13 +63,15 @@ class LegacyRestoreReviewJournalStoreTest {
             assertNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.LEGACY_RESTORE_REVIEW_JOURNAL_JSON])
             assertTrue(fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first().isEmpty())
 
-            seedJournal(fixture, "ov_legacy_review_demo")
-            assertNotNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.LEGACY_RESTORE_REVIEW_JOURNAL_JSON])
+            val restored = seedJournal(fixture, "ov_legacy_review_demo")
+            val key = CampusRepositoryPrefKeys.LEGACY_RESTORE_REVIEW_JOURNAL_JSON
+            val journal = fixture.dataStore.data.first()[key]
+            assertNotNull(journal)
 
-            fixture.repository.timetableRepository.resetToDemoSeedData()
+            fixture.repository.timetableRepository.openDemoProfile()
 
-            assertNull(fixture.dataStore.data.first()[CampusRepositoryPrefKeys.LEGACY_RESTORE_REVIEW_JOURNAL_JSON])
-            assertTrue(fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first().isEmpty())
+            assertEquals(journal, fixture.dataStore.data.first()[key])
+            assertEquals(listOf(restored), fixture.repository.timetableRepository.legacyRestoreReviewTargetsFlow.first())
         } finally {
             fixture.close()
         }

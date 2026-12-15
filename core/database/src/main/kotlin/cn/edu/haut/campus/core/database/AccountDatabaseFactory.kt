@@ -7,6 +7,8 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
@@ -76,6 +78,29 @@ internal class AccountDatabaseFactory(private val context: Context) {
                 preferences,
                 profile
             )
+        }
+    }
+
+    /** 不初始化或迁移其他档案。旧缓存只按云身份索引，同一用户还在别处绑定时保留共享记录。 */
+    internal suspend fun ownsAuthCacheExclusively(
+        profileId: String,
+        cloudUserId: String,
+        profiles: List<AccountProfileEntity>
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (cloudUserId.isBlank() || profiles.none { it.id == profileId }) return@withContext false
+        profiles.filterNot { it.id == profileId }.none { other ->
+            requireIsolatedStoragePartition(other)
+            val path = context.getDatabasePath(other.databaseName)
+            if (!path.exists()) return@none false
+            SQLiteDatabase.openDatabase(path.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                val hasBindings = db.rawQuery(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='cloud_identity_binding'", null
+                ).use { it.moveToFirst() }
+                hasBindings && db.rawQuery(
+                    "SELECT 1 FROM cloud_identity_binding WHERE trim(cloudUserId) = ? LIMIT 1",
+                    arrayOf(cloudUserId.trim())
+                ).use { it.moveToFirst() }
+            }
         }
     }
 

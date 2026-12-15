@@ -40,7 +40,7 @@ fun ProceduresRoute(
         ProceduresScreen(
             state = ProceduresUiState(
                 status = ProceduresStatus.UNSUPPORTED,
-                errorMessage = "当前身份不是河南工业大学；内置 HAUT 办事目录已按学校作用域停用"
+                errorMessage = "当前学校暂未收录办事指南。内置目录仅适用于河南工业大学（HAUT）。"
             ),
             onAction = {},
             onBack = onBack
