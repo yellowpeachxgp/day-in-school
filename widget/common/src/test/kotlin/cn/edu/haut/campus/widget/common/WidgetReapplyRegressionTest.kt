@@ -11,7 +11,13 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.RemoteViews
 import android.widget.TextView
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import cn.edu.haut.campus.core.database.AccountSessionCoordinator
 import cn.edu.haut.campus.widget.nextclass.NextClassAppWidgetProvider
 import cn.edu.haut.campus.widget.nextclass.R as NextClassR
 import cn.edu.haut.campus.widget.timeline.TimelineAppWidgetProvider
@@ -21,10 +27,13 @@ import cn.edu.haut.campus.widget.today.R as TodayR
 import cn.edu.haut.campus.widget.today.TodayAppWidgetProvider
 import cn.edu.haut.campus.widget.week.R as WeekR
 import cn.edu.haut.campus.widget.week.WeekAppWidgetProvider
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,6 +42,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
+import org.robolectric.util.ReflectionHelpers
 import java.time.DayOfWeek
 import kotlin.math.roundToInt
 
@@ -219,12 +229,7 @@ class WidgetReapplyRegressionTest {
         reapplyWidget(root) { manager, id, options ->
             ParcelAppWidgetProvider.updateWidget(context, manager, id, options) { error("合成读取异常") }
         }
-        assertEquals("读取失败", code.text.toString())
-        assertEquals("快递读取失败，点击重试", root.contentDescription.toString())
-        assertEquals(View.GONE, root.findViewById<View>(TodayR.id.layout_parcel_secondary).visibility)
-        assertEquals("", root.findViewById<TextView>(TodayR.id.tv_parcel_sub_1_code).text.toString())
-        assertEquals("", root.findViewById<TextView>(TodayR.id.tv_parcel_sub_2_desc).text.toString())
-        assertEquals("", root.findViewById<View>(TodayR.id.layout_parcel_sub_1).contentDescription.toString())
+        assertParcelReadFailure(root)
 
         reapplyWidget(root) { manager, id, options ->
             ParcelAppWidgetProvider.updateWidget(context, manager, id, options) { emptyList() }
@@ -235,6 +240,97 @@ class WidgetReapplyRegressionTest {
         }
         assertEquals(previousCode, code.text.toString())
         assertEquals(View.VISIBLE, root.findViewById<View>(TodayR.id.layout_parcel_secondary).visibility)
+    }
+
+    @Test
+    fun parcelWidget_profileSessionAloneDoesNotAuthorizePublication() {
+        val root = host.renderParcel()
+        val snapshot = org.robolectric.shadow.api.Shadow.extract<FixedWidgetScheduleShadow>(ScheduleSnapshotUseCase).snapshot
+        val code = root.findViewById<TextView>(TodayR.id.tv_parcel_code_main)
+        val original = code.text.toString()
+        val stale = RemoteViews(context.packageName, TodayR.layout.widget_parcel_pickup_4x2).apply {
+            setTextViewText(TodayR.id.tv_parcel_code_main, "过期内容")
+        }
+        val published = runBlocking {
+            WidgetRefreshCoordinator.publishIfCurrent(context, snapshot.config.appWidgetId, snapshot, stale)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(published)
+        assertEquals(original, code.text.toString())
+    }
+
+    @Test
+    fun parcelWidget_lateCodesCannotPublishAfterCloudGenerationChangesInSameSession() {
+        val root = host.renderParcel()
+        val session = requireNotNull(AccountSessionCoordinator.getInstance(context).currentSnapshot())
+        val services = session.repository.campusServicesRepository
+        val identity = session.repository.cloudIdentityRepository
+        reapplyWidget(root) { manager, id, options ->
+            val original = services.getNetworkProxyConfigSnapshot()
+            val before = identity.captureCloudLoginScope()
+            ParcelAppWidgetProvider.updateWidget(context, manager, id, options) { parcels ->
+                val old = parcels.parcelItemsFlow.first()
+                assertTrue(old.isNotEmpty())
+                // 只更改夹具的本地配置并恢复，不联网。档案、会话、最终地址都相同，只有云世代变化。
+                try {
+                    services.updateNetworkProxyConfig(original.copy(customCloudApiBaseUrl = "https://widget.invalid"))
+                } finally {
+                    services.updateNetworkProxyConfig(original)
+                }
+                old
+            }
+            val after = identity.captureCloudLoginScope()
+            assertEquals(before.profileGeneration, after.profileGeneration)
+            assertTrue(after.cloudGeneration > before.cloudGeneration)
+        }
+        assertParcelReadFailure(root)
+    }
+
+    @Test
+    fun parcelWidget_pendingIdentityBeforeOrDuringReadCannotPublishEmptyAndRetryRecovers() {
+        val root = host.renderParcel()
+        val session = requireNotNull(AccountSessionCoordinator.getInstance(context).currentSnapshot())
+        val identity = session.repository.cloudIdentityRepository
+        // 仅在宿主夹具中还原身份事务中断的持久标记，走正式投影和发布锁。
+        val prefs = ReflectionHelpers.getField<DataStore<Preferences>>(session.repository, "preferences")
+        val pending = longPreferencesKey("cloud_identity_commit_pending_v1")
+        val generation = runBlocking { identity.captureCloudLoginScope().cloudGeneration }
+        try {
+            reapplyWidget(root) { manager, id, options ->
+                ParcelAppWidgetProvider.updateWidget(context, manager, id, options) { parcels ->
+                    prefs.edit { it[pending] = generation }
+                    parcels.parcelItemsFlow.first().also { assertTrue(it.isEmpty()) }
+                }
+            }
+            assertParcelReadFailure(root)
+            reapplyWidget(root) { manager, id, options ->
+                ParcelAppWidgetProvider.updateWidget(context, manager, id, options) {
+                    throw AssertionError("待提交的云身份不得开始读取包裹")
+                }
+            }
+            assertParcelReadFailure(root)
+        } finally {
+            runBlocking { prefs.edit { it.remove(pending) } }
+        }
+        reapplyWidget(root) { manager, id, options ->
+            ParcelAppWidgetProvider.updateWidget(context, manager, id, options) { emptyList() }
+        }
+        assertEquals("暂无待取件", root.findViewById<TextView>(TodayR.id.tv_parcel_code_main).text.toString())
+    }
+
+    private fun assertParcelReadFailure(root: View) {
+        val code = root.findViewById<TextView>(TodayR.id.tv_parcel_code_main)
+        assertEquals("读取失败", code.text.toString())
+        assertEquals("读取失败", code.contentDescription.toString())
+        assertEquals("待重试", root.findViewById<TextView>(TodayR.id.tv_parcel_count_badge).text.toString())
+        assertEquals("快递读取失败，点击重试", root.contentDescription.toString())
+        assertEquals(View.GONE, root.findViewById<View>(TodayR.id.layout_parcel_secondary).visibility)
+        assertEquals("", root.findViewById<TextView>(TodayR.id.tv_parcel_sub_1_code).text.toString())
+        assertEquals("", root.findViewById<TextView>(TodayR.id.tv_parcel_sub_2_code).text.toString())
+        assertEquals("", root.findViewById<TextView>(TodayR.id.tv_parcel_sub_1_desc).text.toString())
+        assertEquals("", root.findViewById<TextView>(TodayR.id.tv_parcel_sub_2_desc).text.toString())
+        assertEquals("", root.findViewById<View>(TodayR.id.layout_parcel_sub_1).contentDescription.toString())
+        assertEquals("", root.findViewById<View>(TodayR.id.layout_parcel_sub_2).contentDescription.toString())
     }
 
     @Test
