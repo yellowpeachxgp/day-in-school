@@ -38,11 +38,11 @@ class BackupCenterSectionTest {
     fun entryButtonsInvokeWizardActions() {
         val actions = RecordingActions()
         composeRule.setContent {
-            BackupCenterSection(state = BackupCenterPreviewFixtures.content, actions = actions)
+            BackupCenterStageNPreviewHarness(state = BackupCenterPreviewFixtures.content, actions = actions)
         }
 
-        composeRule.onNodeWithTag("backup-open-export").performClick()
-        composeRule.onNodeWithTag("backup-open-restore").performClick()
+        composeRule.onNodeWithTag("backup-open-export").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("backup-open-restore").performScrollTo().assertIsDisplayed().performClick()
 
         assertEquals(listOf("open-export", "open-restore"), actions.events)
     }
@@ -55,8 +55,8 @@ class BackupCenterSectionTest {
 
         composeRule.onNodeWithText("导出加密备份").assertIsDisplayed()
         composeRule.onNodeWithTag("backup-export-choose-target").assertIsNotEnabled()
-        composeRule.onNodeWithTag("backup-export-passphrase").performTextInput("correct horse")
-        composeRule.onNodeWithTag("backup-export-confirm").performTextInput("correct horse")
+        composeRule.onNodeWithTag("backup-export-passphrase").performScrollTo().assertIsDisplayed().performTextInput("correct horse")
+        composeRule.onNodeWithTag("backup-export-confirm").performScrollTo().assertIsDisplayed().performTextInput("correct horse")
         composeRule.onNodeWithTag("backup-export-choose-target").assertIsEnabled()
     }
 

@@ -255,7 +255,12 @@ internal fun SyncDeviceRow(
 ) {
     val displayName = (device.label ?: stringResource(R.string.settings_backup_sync_device_unnamed)) +
         if (device.currentDevice) stringResource(R.string.settings_backup_sync_device_current_suffix) else ""
-    val meta = device.deviceIdShort + " · " + device.status + (device.lastSeenAt?.let { " · " + it } ?: "")
+    val statusLabel = when (device.status) {
+        "ACTIVE" -> "有效"
+        "REVOKED" -> "已撤销"
+        else -> "状态待核实"
+    }
+    val meta = device.deviceIdShort + " · " + statusLabel + (device.lastSeenAt?.let { " · " + it } ?: "")
     val canRevoke = !device.currentDevice && device.status == "ACTIVE"
 
     XPeachWell(modifier = Modifier.fillMaxWidth(), containerColor = XPeachTheme.elevatedWellColor) {
@@ -323,7 +328,7 @@ internal fun SyncConflictRow(
         Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
             Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xxs)) {
                 Text(text = backupTableLabel(conflict.table) + " · " + shortBackupRowKey(conflict.rowKey), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                Text(text = conflict.kind + "：" + conflict.reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(text = conflict.reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
                 Text(text = stringResource(R.string.settings_backup_sync_conflict_local_label), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = XPeachTheme.readablePrimary)
