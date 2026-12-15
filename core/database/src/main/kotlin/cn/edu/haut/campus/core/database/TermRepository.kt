@@ -296,7 +296,7 @@ class TermRepository internal constructor(
     /**
      * 自然学期跨季自动演进：
      * 当升级老用户仍停留在上一自然学期（如 2025-2026-2 + SAVED_SYNC_XNM=2025/XQM=12），
-     * 且未在本学期主动手动锁定查看旧学期时，自动推进 currentTerm 与默认同步参数至当前自然学期（如 2026-2027-1）。
+     * 默认同步目标独立推进。手动锁定只保护正在查看的学期。
      */
     internal suspend fun ensureSeasonalTermRolloverIfNeeded(today: LocalDate = LocalDate.now(timeZone)) {
         val seasonalTermId = AcademicTermResolver.defaultTermId(today)
@@ -314,8 +314,7 @@ class TermRepository internal constructor(
 
         val needsTermAdvance = manualSeason != seasonalTermId &&
             (currentTermEntity == null || isTermOlderThan(currentTermEntity.id, seasonalTermId))
-        val needsSyncParamAdvance = manualSeason != seasonalTermId &&
-            (savedSyncTermId == null || isTermOlderThan(savedSyncTermId, seasonalTermId))
+        val needsSyncParamAdvance = savedSyncTermId == null || isTermOlderThan(savedSyncTermId, seasonalTermId)
 
         if (lastRolled == seasonalTermId && !needsTermAdvance && !needsSyncParamAdvance) {
             return
@@ -333,7 +332,7 @@ class TermRepository internal constructor(
         )
         preferences.edit { editPrefs ->
             editPrefs[CampusRepositoryPrefKeys.LAST_SEASONAL_ROLLOVER_TERM_ID] = seasonalTermId
-            if (needsSyncParamAdvance || needsTermAdvance) {
+            if (needsSyncParamAdvance) {
                 editPrefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM] = seasonalXnm
                 editPrefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] = seasonalXqm
                 editPrefs.remove(CampusRepositoryPrefKeys.LAST_AUTO_SYNC_MS)
@@ -440,11 +439,9 @@ class TermRepository internal constructor(
     /** selectCurrentTerm 的可注入日期实现；测试用它固定自然学期边界，生产公开入口仍使用学校时区当天。 */
     internal suspend fun selectCurrentTermForDate(termId: String, today: LocalDate) {
         ensureTermExistsAndUpdateCalendar(termId = termId, setCurrent = true)
-        val (xnm, xqm) = HautAcademicEndpoints.fromTermId(termId)
+        // 用户切换的是查看学期，后台目标由授权设置和自然学期推进维护。
         val seasonalTermId = AcademicTermResolver.defaultTermId(today)
         preferences.edit { prefs ->
-            prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XNM] = xnm
-            prefs[CampusRepositoryPrefKeys.SAVED_SYNC_XQM] = xqm
             if (termId != seasonalTermId) {
                 prefs[CampusRepositoryPrefKeys.USER_MANUAL_TERM_SEASON] = seasonalTermId
             } else {

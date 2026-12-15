@@ -107,7 +107,7 @@ class GlobalSearchViewModelTest {
 
         assertEquals(GlobalSearchStatus.PARTIAL, state.status)
         assertEquals(1, state.results.size)
-        assertTrue(state.errorMessage?.contains("索引回填失败") == true)
+        assertEquals("本机搜索索引未能更新，结果可能缺少旧记录。", state.errorMessage)
     }
 
     @Test
@@ -260,7 +260,7 @@ class GlobalSearchViewModelTest {
         assertEquals(1, journal.revertCalls)
         assertEquals(7L, journal.revertedChangeId)
         assertNull(viewModel.uiState.value.history?.pendingRevert?.changeId)
-        assertTrue(viewModel.uiState.value.notice?.contains("已按 journal before 快照撤销") == true)
+        assertEquals("已恢复到第 7 号变更之前。原变更和本次恢复都已保留在历史中。", viewModel.uiState.value.notice)
     }
 
     @Test
@@ -274,7 +274,7 @@ class GlobalSearchViewModelTest {
 
         assertEquals(GlobalSearchStatus.PARTIAL, state.status)
         assertEquals(1, state.results.size)
-        assertTrue(state.errorMessage?.contains("journal 未装配") == true)
+        assertEquals("变更历史暂时不可用。仍可搜索，但无法查看历史或撤销修改。", state.errorMessage)
     }
 
     @Test
@@ -317,7 +317,7 @@ class GlobalSearchViewModelTest {
         assertEquals(2, hit.pageIndex)
         viewModel.dispatch(GlobalSearchUiAction.ResultLocateClicked(hit))
         advanceUntilIdle()
-        assertTrue(viewModel.uiState.value.notice?.contains("资料查看器尚未接入") == true)
+        assertEquals("暂时无法从搜索结果打开资料，请按资料名称和页码查找原文。", viewModel.uiState.value.notice)
 
         viewModel.dispatch(GlobalSearchUiAction.ResultHistoryClicked(hit))
         advanceUntilIdle()

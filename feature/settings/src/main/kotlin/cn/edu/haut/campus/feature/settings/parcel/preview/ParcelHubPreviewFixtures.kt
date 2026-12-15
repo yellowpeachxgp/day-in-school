@@ -4,13 +4,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import cn.edu.haut.campus.core.campusservices.XiaomiAccountCredential
 import cn.edu.haut.campus.core.campusservices.XiaomiApiSimpleResult
-import cn.edu.haut.campus.core.campusservices.XiaomiSyncSummary
 import cn.edu.haut.campus.core.campusservices.XiaomiTrackPoint
 import cn.edu.haut.campus.core.database.ParcelItemEntity
+import cn.edu.haut.campus.core.database.ParcelPickupResult
+import cn.edu.haut.campus.core.database.ParcelPickupUndo
+import cn.edu.haut.campus.core.database.ParcelSyncResult
+import cn.edu.haut.campus.core.database.ParcelSyncSource
+import cn.edu.haut.campus.core.database.ParcelSyncStatus
+import cn.edu.haut.campus.core.database.StationPickup
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
 import cn.edu.haut.campus.feature.settings.parcel.state.ParcelHubUiAction
 import cn.edu.haut.campus.feature.settings.parcel.state.ParcelHubUiState
 import cn.edu.haut.campus.feature.settings.parcel.ui.ParcelHubScreenContent
+import cn.edu.haut.campus.feature.settings.parcel.ui.StationPickupDialog
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
 /**
@@ -84,15 +90,21 @@ object ParcelHubPreviewFixtures {
 
     val richContent = ParcelHubUiState(
         matrix = SettingsUiMatrix.Content,
-        parcels = listOf(sampleReadyParcel, sampleTransitParcel)
+        parcels = listOf(sampleReadyParcel, sampleTransitParcel),
+        syncHistory = listOf(
+            ParcelSyncResult(ParcelSyncSource.XIAOMI, ParcelSyncStatus.SUCCESS, 1, 1_760_010_000_000L),
+            ParcelSyncResult(ParcelSyncSource.CLOUD, ParcelSyncStatus.FAILED, null, null)
+        )
     )
 
     val previewNoOpActions: ParcelHubUiAction = object : ParcelHubUiAction {
         override suspend fun ensureDefaultReferencePluginsInstalled() = Unit
         override fun getXiaomiAccounts(): List<XiaomiAccountCredential> = emptyList()
-        override suspend fun markParcelPickedUp(parcelId: String) = Unit
+        override suspend fun markParcelPickedUp(parcelId: String) = ParcelPickupResult(1, 0)
         override suspend fun deleteParcelById(parcelId: String) = Unit
-        override suspend fun markAllStationParcelsPickedUp(stationName: String) = Unit
+        override fun takePickupConfirmation(): StationPickup? = null
+        override suspend fun markAllStationParcelsPickedUp(selection: StationPickup) = ParcelPickupResult(selection.items.size, 0)
+        override suspend fun undoParcelPickup(receipt: ParcelPickupUndo) = ParcelPickupResult(receipt.count, 0)
         override suspend fun upsertParcelItemFromInput(
             trackingNumberRaw: String,
             carrierName: String,
@@ -111,8 +123,8 @@ object ParcelHubPreviewFixtures {
         ): Result<XiaomiAccountCredential> = Result.failure(IllegalStateException("preview"))
 
         override suspend fun removeXiaomiAccount(accountIdOrId: String) = Unit
-        override suspend fun syncXiaomiExpressPackages(): Result<XiaomiSyncSummary> =
-            Result.success(XiaomiSyncSummary(0, 0, 2, 1, "预览同步完成"))
+        override suspend fun refreshParcelSource(source: ParcelSyncSource) =
+            ParcelSyncResult(source, ParcelSyncStatus.SUCCESS, 2, 1_760_010_000_000L)
         override suspend fun sendXiaomiPhoneVerificationCode(
             accountIdOrId: String,
             phone: String
@@ -168,5 +180,15 @@ private fun ParcelHubFont200Preview() {
             actions = ParcelHubPreviewFixtures.previewNoOpActions,
             onBack = {}
         )
+    }
+}
+
+@Preview(showBackground = true, name = "同站取件确认")
+@Composable
+private fun ParcelStationConfirmationPreview() {
+    CampusPreviewHarness(darkTheme = false, reduceMotion = true) {
+        val ready = ParcelHubPreviewFixtures.sampleReadyParcel
+        val selection = requireNotNull(StationPickup.fromVisible(ready.stationName, listOf(ready)))
+        StationPickupDialog(selection, onDismiss = {}, onConfirm = {})
     }
 }
