@@ -49,30 +49,85 @@ class ScopedCourseSandboxRuntimeTest {
 
     @Test
     fun reopeningAndReplacingFullClassRequiresExplicitRelaxation() = runOffline { coordinator, phase ->
-        val session = coordinator.initialize()
-        val term = addTimetableOccupation(session)
-        fun runtime() = ScopedCourseSandboxRuntime(coordinator, session, CourseSandboxCatalogSource.Unavailable, Instant::now)
-        fun model(store: ScopedCourseSandboxRuntime) =
-            CourseSandboxViewModel(store::loadPage, store, store::export, saveCandidates = store::saveCandidates)
+        val previous = coordinator.initialize()
+        val profile = coordinator.createOfflineProfile(previous.school, "沙盘满员替补独立档案")
+        val session = coordinator.switchProfile(profile.id)
+        try {
+            exerciseReplacement(coordinator, session, phase)
+        } finally {
+            coordinator.switchProfile(previous.profileId)
+        }
+    }
+
+    private suspend fun exerciseReplacement(
+        coordinator: AccountSessionCoordinator,
+        session: ActiveSession,
+        phase: AtomicReference<String>
+    ) {
+        // 固定本次业务时刻，仍按真实档案时区、课表和作息读取。两次打开使用同一份独立账号库。
+        val now = Instant.now()
+        val term = addTimetableOccupation(session, now)
+        fun runtime() = ScopedCourseSandboxRuntime(coordinator, session, CourseSandboxCatalogSource.Unavailable) { now }
+        fun model(store: ScopedCourseSandboxRuntime) = CourseSandboxViewModel(
+            store::loadPage, store, store::export, nowProvider = { now }, saveCandidates = store::saveCandidates
+        )
         val first = runtime()
-        val grid = first.loadPage().input.timeGrid
+        val baseline = first.loadPage().input
+        assertEquals(term, baseline.termId)
+        assertTrue(baseline.draft.isEmpty && baseline.offerings.isEmpty())
+        assertTrue(baseline.fixedEvents.isNotEmpty())
+        assertTrue(baseline.fixedEvents.all { "合成固定上课占用" in it.title })
+        val grid = baseline.timeGrid
         val afternoon = grid.periodTimes.values.first {
             it.start >= LocalTime.NOON && it.start < LocalTime.of(18, 0)
         }.section
-        first.saveCandidates(term, listOf(
+        val catalogText = listOf(
             "合成课程|原班|20|2|2|2|1|MA101",
             "合成课程|早八班|20|3|1|1|1|MA101",
             "合成课程|周五班|20|5|$afternoon|$afternoon|1|MA101"
-        ).joinToString("\n"))
+        ).joinToString("\n")
+        first.saveCandidates(term, catalogText)
+
+        suspend fun awaitCatalog(model: CourseSandboxViewModel): CourseSandboxUiState {
+            val loaded = waitFor(model) { !it.working && it.status != CourseSandboxStatus.LOADING }
+            assertEquals(CourseSandboxStatus.PARTIAL, loaded.status)
+            assertEquals(term, loaded.termLabel)
+            assertTrue(loaded.catalogAvailable && loaded.canSolve)
+            assertEquals(0, loaded.draftEntryCount)
+            val editor = requireNotNull(loaded.localCandidates)
+            assertEquals(catalogText, editor.appliedText)
+            assertFalse(editor.hasChanges)
+            assertEquals(3, editor.teachingClassCount)
+            val course = requireNotNull(loaded.catalog).courses.single()
+            assertEquals(setOf("原班", "早八班", "周五班"), course.classes.map { it.id }.toSet())
+            return loaded
+        }
+
+        // 求解在点击时同步置忙。终态不符合预期时立即报告具体阶段，不再把无解或错误等成超时。
+        suspend fun awaitResult(model: CourseSandboxViewModel): CourseSandboxUiState {
+            val state = waitFor(model) { !it.working }
+            assertTrue(
+                "阶段=${phase.get()}，状态=${state.status}，方案数=${state.generatedPlans.size}，" +
+                    "无解=${state.infeasibleStatusLabel}，空结果=${state.emptyOutcomeLabel}，有错误=${state.errorMessage != null}",
+                state.errorMessage == null && state.emptyOutcomeLabel == null &&
+                    (state.infeasibleStatusLabel != null || state.generatedPlans.isNotEmpty())
+            )
+            return state
+        }
+
         phase.set("保存有学分下限、避早八和周五留空的方案")
         val initial = model(first)
         val id = try {
-            waitFor(initial) { it.canSolve }
+            val ready = awaitCatalog(initial)
+            assertTrue(ready.savedScenarios.isEmpty())
+            assertFalse(ready.constraints.excludeFirstSection || ready.constraints.keepFridayAfternoonFree)
             initial.onAction(CourseSandboxUiAction.CreditMinimumChanged("20"))
             initial.onAction(CourseSandboxUiAction.ToggleExcludeFirstSection)
             initial.onAction(CourseSandboxUiAction.ToggleFriday)
             initial.onAction(CourseSandboxUiAction.SolveClicked)
-            val solved = waitFor(initial) { !it.working && it.generatedPlans.isNotEmpty() }
+            val solved = awaitResult(initial)
+            assertTrue("初次求解应生成原班方案", solved.generatedPlans.isNotEmpty())
+            assertEquals("20 学分", solved.generatedPlans.single().creditsLabel)
             assertTrue(solved.generatedPlans.single().selections.single().contains("原班"))
             initial.onAction(CourseSandboxUiAction.SaveGeneratedPlanClicked(0))
             waitFor(initial) { it.savedScenarios.isNotEmpty() }.savedScenarios.single().id
@@ -84,12 +139,13 @@ class ScopedCourseSandboxRuntimeTest {
         val reopened = runtime()
         val next = model(reopened)
         try {
-            val fresh = waitFor(next) { it.canSolve && it.savedScenarios.isNotEmpty() }
+            val fresh = awaitCatalog(next)
+            assertEquals(id, fresh.savedScenarios.single().id)
             assertFalse(fresh.constraints.keepFridayAfternoonFree)
             val course = requireNotNull(fresh.catalog).courses.single()
             next.onAction(CourseSandboxUiAction.ToggleFull(course.id, "原班"))
             next.onAction(CourseSandboxUiAction.RecalculateSaved(id))
-            val blocked = waitFor(next) { !it.working && (it.infeasibleStatusLabel != null || it.generatedPlans.isNotEmpty()) }
+            val blocked = awaitResult(next)
             assertTrue(blocked.generatedPlans.isEmpty() && blocked.infeasibleStatusLabel != null)
             assertEquals("20", blocked.constraints.creditMinimumInput)
             assertTrue(blocked.constraints.excludeFirstSection && blocked.constraints.keepFridayAfternoonFree)
@@ -98,7 +154,8 @@ class ScopedCourseSandboxRuntimeTest {
             phase.set("本人仅放宽周五限制，保留早八限制、满员标记及原方案")
             next.onAction(CourseSandboxUiAction.ToggleFriday)
             next.onAction(CourseSandboxUiAction.SolveClicked)
-            val relaxed = waitFor(next) { !it.working && it.generatedPlans.isNotEmpty() }
+            val relaxed = awaitResult(next)
+            assertTrue("放宽后应只生成周五班方案", relaxed.generatedPlans.isNotEmpty())
             assertTrue(relaxed.generatedPlans.single().selections.single().contains("周五班"))
             val original = requireNotNull(reopened.load(id))
             assertTrue(original.constraints.keepFridayAfternoonFree)
@@ -342,9 +399,9 @@ class ScopedCourseSandboxRuntimeTest {
         }
     }
 
-    private suspend fun addTimetableOccupation(session: ActiveSession): String {
+    private suspend fun addTimetableOccupation(session: ActiveSession, now: Instant = Instant.now()): String {
         val repository = session.repository
-        val termId = repository.termRepository.currentTermContext().viewingTermId
+        val termId = repository.termRepository.currentTermContext(now.atZone(repository.timeZone).toLocalDate()).viewingTermId
         repository.timetableRepository.addManualCourseWithRule(
             termId = termId,
             name = "合成固定上课占用",
