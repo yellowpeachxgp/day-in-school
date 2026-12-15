@@ -40,6 +40,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import cn.edu.haut.campus.core.campusservices.NoBoundUtilityRoomsException
+import cn.edu.haut.campus.core.campusservices.OnlineUtilityRoomSnapshot
+import cn.edu.haut.campus.core.database.encodeOnlineDevicesJson
+import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -102,7 +107,10 @@ internal fun DormElectricityScreenContent(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val prefs = state.prefs
-    val onlineRooms = state.onlineRooms
+    var lookup by remember(actions) { mutableStateOf<List<OnlineUtilityRoomSnapshot>?>(null) }
+    val onlineRooms = lookup?.map {
+        UtilityOnlineRoomDomain(it.roomId, it.roomName, null, encodeOnlineDevicesJson(it.devices), it.fetchedAtEpochMs, it.failed)
+    } ?: state.onlineRooms
     val dailySamples = state.dailySamples
     val meters = state.meters
     val readings = state.readings
@@ -150,10 +158,52 @@ internal fun DormElectricityScreenContent(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(actions, prefs.allowUnverifiedUtilityTransport, state.onlineRooms.isEmpty()) {
         accountReadState = actions.readUtilityAccountResult()
         if (accountReadState is UtilityAccountReadResult.InvalidatedAndReset) {
             statusBanner = "安全密钥已重置，请重新输入本人校园卡账号。"
+        }
+    }
+
+    fun query(track: Boolean) {
+        if (isQuerying || !prefs.utilitiesEnabled) return
+        val input = accountInput.takeIf { it.isNotBlank() }
+        if (input == null && accountReadState !is UtilityAccountReadResult.Active) {
+            statusBanner = "请先输入本人校园卡号。"
+            return
+        }
+        isQuerying = true
+        lookup = emptyList()
+        statusBanner = "正在查询寝室电费…"
+        scope.launch {
+            try {
+                val result = if (track) {
+                    actions.saveAndRefreshOnlineUtilities(input, allowUnverified = true)
+                } else {
+                    actions.queryOnce(input)
+                }
+                val rooms = result.getOrThrow()
+                val successful = rooms.count { !it.failed }
+                accountReadState = actions.readUtilityAccountResult()
+                lookup = if (track) null else rooms
+                if (track) accountInput = ""
+                statusBanner = when {
+                    rooms.isEmpty() -> "没有找到绑定房间。"
+                    successful == 0 -> "所有房间均未能刷新，请稍后重试。"
+                    track -> "已开启持续采样，可随时停止并清除在线记录。"
+                    else -> "仅本次查询，成功读取 $successful 个房间，共 " + rooms.size + " 个。"
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: NoBoundUtilityRoomsException) {
+                statusBanner = "没有找到绑定房间，请先在完美校园绑定宿舍。"
+            } catch (_: IllegalArgumentException) {
+                statusBanner = "请核对本人校园卡号和已绑定的宿舍。"
+            } catch (_: Exception) {
+                statusBanner = "查询未完成，请检查网络或稍后重试。"
+            } finally {
+                isQuerying = false
+            }
         }
     }
 
@@ -162,26 +212,8 @@ internal fun DormElectricityScreenContent(
         emptyTitle = "暂无水电房间或表计记录",
         emptyDescription = "输入校园卡号同步在线电表，或切换至「手工台账」离线记录读数。",
         partialProvenance = ProvenanceBadgeKind.ESTIMATED,
-        onRetry = {
-            if (!isQuerying) {
-                scope.launch {
-                    isQuerying = true
-                    actions.setAllowUnverifiedUtilityTransport(true)
-                    actions.saveAndRefreshOnlineUtilities(rawAccount = null, allowUnverified = true)
-                    isQuerying = false
-                }
-            }
-        },
-        onRefresh = {
-            if (!isQuerying) {
-                scope.launch {
-                    isQuerying = true
-                    actions.setAllowUnverifiedUtilityTransport(true)
-                    actions.saveAndRefreshOnlineUtilities(rawAccount = null, allowUnverified = true)
-                    isQuerying = false
-                }
-            }
-        },
+        onRetry = { query(false) },
+        onRefresh = { query(false) },
         onGrantPermission = ::requestNotificationPermissionOrSettings
     )
 
@@ -386,44 +418,36 @@ internal fun DormElectricityScreenContent(
                 }
 
                 if (selectedTab == 0) {
-                    OnlineUtilityAccountCard(
+                    if (prefs.utilitiesEnabled) OnlineUtilityAccountCard(
                         accountReadState = accountReadState,
                         accountInput = accountInput,
                         isQuerying = isQuerying,
-                        onAccountInputChange = { accountInput = it },
+                        onAccountInputChange = { accountInput = it; lookup = null },
                         onClearBinding = {
+                            isQuerying = true
                             scope.launch {
-                                actions.clearUtilityAccountAndOnlineCache()
-                                accountReadState = actions.readUtilityAccountResult()
-                                accountInput = ""
-                                statusBanner = "已解除学号绑定并清除缓存。"
+                                try {
+                                    actions.clearUtilityAccountAndOnlineCache()
+                                    accountReadState = actions.readUtilityAccountResult()
+                                    accountInput = ""
+                                    lookup = null
+                                    statusBanner = "已停止采样并清除在线记录，手工台账保留。"
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    statusBanner = "未能确认清除结果，请重试。"
+                                } finally {
+                                    isQuerying = false
+                                }
                             }
                         },
-                        onQuery = {
-                            scope.launch {
-                                isQuerying = true
-                                statusBanner = "正在查询寝室电费…"
-                                actions.setAllowUnverifiedUtilityTransport(true)
-                                val res = actions.saveAndRefreshOnlineUtilities(
-                                    rawAccount = accountInput.takeIf { it.isNotBlank() },
-                                    allowUnverified = true
-                                )
-                                accountReadState = actions.readUtilityAccountResult()
-                                if (accountInput.isNotBlank() && res.isSuccess) {
-                                    accountInput = ""
-                                }
-                                isQuerying = false
-                                res.onSuccess { snapshots ->
-                                    val okCount = snapshots.count { !it.failed }
-                                    statusBanner = "已更新寝室水电（共读取 ${snapshots.size} 个房间，$okCount 个成功）。"
-                                }.onFailure { err ->
-                                    statusBanner = err.message ?: "查询未成功，请确认已在完美校园绑定宿舍房间"
-                                }
-                            }
-                        }
-                    )
+                        onQuery = { query(false) },
+                        onTrack = { query(true) }
+                    ) else Text("本校未接入在线水电或服务已关闭，可使用手工台账。")
 
-                    if (onlineRooms.isEmpty()) {
+                    if (!prefs.utilitiesEnabled || lookup?.isEmpty() == true) {
+                        // 单次请求没有可展示的结果时只保留上方的实际状态。
+                    } else if (onlineRooms.isEmpty()) {
                         XPeachCard(modifier = Modifier.fillMaxWidth()) {
                             Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)) {
                                 Text(
@@ -442,7 +466,8 @@ internal fun DormElectricityScreenContent(
                         for (room in onlineRooms) {
                             OnlineUtilityRoomCard(
                                 room = room,
-                                dailySamples = dailySamples,
+                                dailySamples = if (lookup == null) dailySamples else emptyList(),
+                                temporary = lookup != null,
                                 lowBalanceThreshold = prefs.utilityLowBalanceThreshold.toDouble(),
                                 onSelectCampus = { code ->
                                     scope.launch { actions.updateOnlineRoomCampus(room.roomId, code) }
@@ -507,7 +532,8 @@ private fun OnlineUtilityAccountCard(
     isQuerying: Boolean,
     onAccountInputChange: (String) -> Unit,
     onClearBinding: () -> Unit,
-    onQuery: () -> Unit
+    onQuery: () -> Unit,
+    onTrack: () -> Unit
 ) {
     val activeAcc = accountReadState as? UtilityAccountReadResult.Active
     XPeachCard(modifier = Modifier.fillMaxWidth()) {
@@ -524,13 +550,13 @@ private fun OnlineUtilityAccountCard(
                     modifier = Modifier.semantics { heading() }
                 )
                 XPeachStatusDotText(
-                    text = if (activeAcc != null) "已绑定" else "未绑定",
+                    text = if (activeAcc != null) "已保存" else "未保存",
                     dotColor = XPeachTheme.readablePrimary
                 )
             }
 
             Text(
-                text = "输入学号即可查询完美校园已绑定寝室的剩余电费与当日用电。",
+                text = "完美校园提供本人绑定房间的水电读数，不含校园卡消费。查询电费仅在本页显示，不新建绑定或采样任务。在线接口尚未完成实校核验。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -542,12 +568,13 @@ private fun OnlineUtilityAccountCard(
                     verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                 ) {
                     Text(
-                        text = "当前绑定学号：${activeAcc.maskedAccount}",
+                        text = "本机保存的账号 · ${activeAcc.maskedAccount}",
                         style = MaterialTheme.typography.labelLarge,
                         color = XPeachTheme.readablePrimary
                     )
                     CampusTextButton(
-                        label = "更换或解绑",
+                        label = "停止采样并解绑",
+                        enabled = !isQuerying,
                         onClick = onClearBinding
                     )
                 }
@@ -556,9 +583,10 @@ private fun OnlineUtilityAccountCard(
             OutlinedTextField(
                 value = accountInput,
                 onValueChange = onAccountInputChange,
+                enabled = !isQuerying && activeAcc == null,
                 label = {
                     Text(
-                        if (activeAcc != null) "输入新学号可更换（留空直接刷新）"
+                        if (activeAcc != null) "换房间或账号请先停止采样"
                         else "学号 / 校园卡号"
                     )
                 },
@@ -575,12 +603,20 @@ private fun OnlineUtilityAccountCard(
                     label = if (isQuerying) "查询中…" else "查询电费",
                     leadingIcon = Icons.Default.Refresh,
                     enabled = !isQuerying && (accountInput.isNotBlank() || activeAcc != null),
+                    modifier = Modifier.testTag("utility-once"),
                     onClick = onQuery
                 )
                 if (isQuerying) {
                     CampusServicesInlineProgress(size = SizeTokens.Size20)
                 }
             }
+            Text("持续采样会在本机加密保存账号并记录本人绑定的全部房间。联网时后台约每小时检查，晚 11 点后前台检查最短间隔 15 分钟。房间变化需重新开启，停止时会删除在线记录。", style = MaterialTheme.typography.bodySmall)
+            CampusOutlinedButton(
+                label = if (activeAcc == null) "保存账号并开启持续采样" else "重新确认持续采样",
+                enabled = !isQuerying && (accountInput.isNotBlank() || activeAcc != null),
+                modifier = Modifier.testTag("utility-track"),
+                onClick = onTrack
+            )
         }
     }
 }
@@ -591,6 +627,7 @@ private fun OnlineUtilityRoomCard(
     room: UtilityOnlineRoomDomain,
     dailySamples: List<UtilityDailySample>,
     lowBalanceThreshold: Double,
+    temporary: Boolean,
     onSelectCampus: (String?) -> Unit
 ) {
     val devices = remember(room.devicesJson) { decodeOnlineDevicesJson(room.devicesJson) }
@@ -615,7 +652,9 @@ private fun OnlineUtilityRoomCard(
                         modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = if (room.failed) {
+                        text = if (temporary && room.failed) {
+                            "本次查询未成功"
+                        } else if (room.failed) {
                             "最近刷新未成功 · 显示上次缓存 ($timeStr)"
                         } else {
                             "更新于 $timeStr"
@@ -628,7 +667,7 @@ private fun OnlineUtilityRoomCard(
                         }
                     )
                 }
-                if (room.failed) {
+                if (room.failed && !temporary) {
                     ProvenanceBadge(
                         kind = ProvenanceBadgeKind.STALE,
                         compact = true,
@@ -637,7 +676,7 @@ private fun OnlineUtilityRoomCard(
                 }
             }
 
-            Row(
+            if (!temporary) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
@@ -681,7 +720,9 @@ private fun OnlineUtilityRoomCard(
                         val todayUseNum = remember(dev.todayUseRaw) {
                             DormElectricityNotificationSubsystem.parseBalanceNumber(dev.todayUseRaw)
                         }
-                        val isLowElectric = dev.category == UtilityMeterCategory.ELECTRICITY &&
+                        val isLowElectric = !room.failed && room.updatedAtEpochMs in 1L..System.currentTimeMillis() &&
+                            UtilitySamplingPolicy.sameDay(room.updatedAtEpochMs, System.currentTimeMillis()) &&
+                            dev.category == UtilityMeterCategory.ELECTRICITY &&
                             balanceNum != null && balanceNum <= lowBalanceThreshold
 
                         FlowRow(

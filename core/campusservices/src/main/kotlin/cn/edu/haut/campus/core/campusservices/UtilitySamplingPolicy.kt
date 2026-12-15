@@ -56,6 +56,15 @@ object UtilitySamplingPolicy {
     fun localDateInShanghai(epochMs: Long): LocalDate =
         Instant.ofEpochMilli(epochMs).atZone(HAUT_ZONE_ID).toLocalDate()
 
+    /** 旧版本的传输许可可能来自一次查询，不能单独作为持续采样同意。 */
+    fun mayTrack(supported: Boolean, enabled: Boolean, transportAllowed: Boolean, consent: Boolean): Boolean =
+        supported && enabled && transportAllowed && consent
+
+    /** 周期采样仅对用户明确确认过的同一组房间有效。不能用新返回的房间覆盖旧授权。 */
+    fun matchesTrackedRooms(registered: Set<String>, snapshots: List<OnlineUtilityRoomSnapshot>): Boolean =
+        registered.isNotEmpty() && registered.none { it.isBlank() } &&
+            snapshots.size == registered.size && snapshots.map { it.roomId }.toSet() == registered
+
     fun dateKey(epochMs: Long): String =
         localDateInShanghai(epochMs).toString()
 
