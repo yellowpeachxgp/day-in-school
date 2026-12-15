@@ -6,6 +6,7 @@ import cn.edu.haut.campus.core.database.CourseScheduleRuleEntity
 import cn.edu.haut.campus.core.database.ExamScheduleEntity
 import cn.edu.haut.campus.core.database.GradeAttemptEntity
 import cn.edu.haut.campus.core.database.HautDatabase
+import cn.edu.haut.campus.core.database.InboxItemEntity
 import cn.edu.haut.campus.core.database.LibraryBookingPlanEntity
 import cn.edu.haut.campus.core.database.OccurrenceOverrideEntity
 import cn.edu.haut.campus.core.database.ParcelItemEntity
@@ -221,6 +222,100 @@ class VaultBackupServiceTest {
         assertTrue(error is BackupRestoreStaleException)
         assertEquals("预览后的本地写入", database.campusDao().getCourseById("course-1")?.name)
         assertEquals(journalBefore, database.vaultDao().countEntityJournal())
+    }
+
+    @Test
+    fun replaceRejectsInboxOriginalOrExtractionLinkedAfterPreviewAndMergeKeepsBoth() = runBlocking {
+        seedPortableRows()
+        val backup = exportBackup().first
+        val blobs = VaultBlobStore(database)
+        val owner = EntityRef(EntityType.INBOX_ITEM, "inbox-1", scope)
+        val original = blobs.put("本机原件".toByteArray(), "text/plain", scope, owner)
+        val extracted = blobs.put("提取结果".toByteArray(), "text/plain", scope, owner)
+        val existing = database.vaultDao().getBlobsSnapshot().single {
+            it.blobId != original.blobId && it.blobId != extracted.blobId
+        }
+        val preview = service.inspect(backup.inputStream(), passphrase)
+        val inbox = database.inboxDao()
+        val item = InboxItemEntity(
+            id = "inbox-1", scopeSchoolId = scope.schoolId.value, scopeAccountId = scope.accountId.value,
+            scopeProfileId = scope.profileId.value, scopeCampusId = scope.campusId?.value, receivedAtEpochMs = 1L,
+            referenceDateIso = null, origin = "SHARE_SHEET", status = "PENDING", contentHash = original.sha256,
+            originalBlobIdsJson = """["${existing.blobId}","${original.blobId}"]""", extractionBlobId = null,
+            extractedTextPreview = null, parserError = null, createdAtEpochMs = 1L, updatedAtEpochMs = 1L
+        )
+        val safe = item.copy(originalBlobIdsJson = """["${existing.blobId}"]""", contentHash = existing.sha256)
+        for (linked in listOf(item, safe.copy(extractionBlobId = extracted.blobId), item.copy(originalBlobIdsJson = "[1]"))) {
+            inbox.upsertItem(linked)
+            val failure = runCatching { service.restore(preview, RestoreMode.REPLACE, emptyMap()) }.exceptionOrNull()
+            assertTrue(failure is BackupValidationException && failure.message.orEmpty().contains("收件箱"))
+            assertEquals(linked, inbox.getItem(item.id))
+            assertArrayEquals("本机原件".toByteArray(), blobs.get(original.blobId, scope)!!.content())
+            assertArrayEquals("提取结果".toByteArray(), blobs.get(extracted.blobId, scope)!!.content())
+            assertEquals("frozen-token", database.campusDao().getOccurrenceOverrideById("ov-1")?.mutationToken)
+            assertEquals(0, database.vaultDao().countEntityJournal())
+        }
+        inbox.upsertItem(item.copy(extractionBlobId = extracted.blobId))
+        val merged = service.restore(preview, RestoreMode.MERGE, emptyMap())
+        assertEquals(2, merged.keptExistingRows)
+        assertEquals(3, blobs.count())
+
+        // 只引用原样恢复的附件时允许替换，不扩大到所有收件箱或所有附件。
+        inbox.upsertItem(safe)
+        assertEquals(2, service.restore(preview, RestoreMode.REPLACE, emptyMap()).removedRows)
+        assertEquals(1, blobs.count())
+        assertArrayEquals(existing.content, blobs.get(existing.blobId, scope)!!.content())
+
+        // 同键附件即使仅元数据有差异，覆盖也要拒绝，选择保留本机才可继续。
+        database.openHelper.writableDatabase.execSQL("UPDATE blob_store SET createdAtEpochMs = createdAtEpochMs + 1")
+        val changed = service.inspect(backup.inputStream(), passphrase)
+        val conflict = changed.conflicts.single { it.key.table == "blob_store" }
+        val overwrite = mapOf(conflict.key to BackupConflictResolution.USE_BACKUP)
+        assertTrue(runCatching {
+            service.restore(changed, RestoreMode.MERGE, overwrite)
+        }.exceptionOrNull() is BackupValidationException)
+        assertTrue(runCatching {
+            service.restore(changed, RestoreMode.REPLACE, emptyMap())
+        }.exceptionOrNull() is BackupValidationException)
+        service.restore(changed, RestoreMode.MERGE, mapOf(conflict.key to BackupConflictResolution.KEEP_EXISTING))
+        assertEquals(existing.createdAtEpochMs + 1, database.vaultDao().getBlob(existing.blobId)!!.createdAtEpochMs)
+    }
+
+    @Test
+    fun everyGeneratedColumnInvalidatesPreviewEvenWhenPortableColumnsAreIdentical() = runBlocking {
+        seedPortableRows()
+        database.cloudAndParcelDao().upsertLibraryBookingPlan(libraryPlanRow())
+        database.cloudAndParcelDao().upsertParcelItem(parcelRow())
+        val backup = exportBackup().first
+        val preview = service.inspect(backup.inputStream(), passphrase)
+        assertTrue(preview.conflicts.isEmpty())
+        val cases = BackupTableCatalog.policies.flatMap { policy ->
+            policy.generatedColumns.keys.map { column -> policy.table to column }
+        }
+        assertEquals(6, cases.size)
+        val sql = database.openHelper.writableDatabase
+        for ((table, column) in cases) {
+            val original = sql.query("SELECT $column FROM $table").use {
+                assertTrue(it.moveToFirst())
+                if (it.isNull(0)) null else it.getString(0)
+            }
+            val edited = if (original == null) "本机变更" else null
+            val replacement = if (column == "lastDiagnosticMessage") edited else """{"changed":true}"""
+            sql.execSQL("UPDATE $table SET $column = ?", arrayOf(replacement))
+            for (mode in RestoreMode.entries) {
+                val failure = runCatching { service.restore(preview, mode, emptyMap()) }.exceptionOrNull()
+                assertTrue("$table.$column 应拒绝旧预览", failure is BackupRestoreStaleException)
+                sql.query("SELECT $column FROM $table").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(replacement, if (it.isNull(0)) null else it.getString(0))
+                }
+                assertEquals(0, database.vaultDao().countEntityJournal())
+                assertEquals(0, database.vaultDao().countDomainOutbox())
+            }
+            sql.execSQL("UPDATE $table SET $column = ?", arrayOf(original))
+        }
+        val unchanged = service.restore(preview, RestoreMode.MERGE, emptyMap())
+        assertEquals(preview.rows.size, unchanged.unchangedRows)
     }
 
     @Test
