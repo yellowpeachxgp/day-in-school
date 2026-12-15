@@ -63,6 +63,25 @@ internal object DayReplayTimelineMapper {
         zone: ZoneId,
         examRoomsById: Map<String, String>
     ): DayReplayStopInput {
+        val input = mapEvent(event, zone, examRoomsById)
+        if (event.kind != TimelineKind.PROCEDURE_STEP || event.timeSemantics == TimelineTimeSemantics.DEADLINE) return input
+        val ref = event.place ?: return input
+        // 已知楼栋及校区级提示沿用地图的映射。更细的地点只能沿校园图找到所属楼栋。
+        if (input.campusIdHint != null) return input
+        val building = MapPlaceTargetResolver.enclosingBuilding(ref, event.scope.schoolId)
+        // 明确登记了地点但无法核实时仍保留一次到访，两侧路段均未知，不能跨过该点连线。
+        return input.copy(
+            timeOnly = false,
+            buildingIdHint = building?.legacyBuildingId,
+            campusIdHint = building?.campusId?.value
+        )
+    }
+
+    private fun mapEvent(
+        event: TimelineEvent,
+        zone: ZoneId,
+        examRoomsById: Map<String, String>
+    ): DayReplayStopInput {
         val metadata = event.sourceMetadata
         val rawRoom = when (event.kind) {
             TimelineKind.COURSE, TimelineKind.PRACTICE -> metadata[CourseOccurrenceTimelineMetadata.RAW_ROOM]

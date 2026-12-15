@@ -34,6 +34,19 @@ internal data class MapPlaceTarget(val campusId: CampusId, val legacyBuildingId:
 internal object MapPlaceTargetResolver {
     private val graph by lazy { LegacyCampusGraphMigration.migrateHautLegacySnapshot() }
 
+    /** 房间和设施仅沿已登记的父节点回到所属楼栋，不按名称或附近坐标推断。 */
+    fun enclosingBuilding(ref: PlaceRef, schoolId: SchoolId): MapPlaceTarget? {
+        if (ref.schoolId != schoolId || schoolId != SchoolDirectory.HAUT_SCHOOL_ID) return null
+        var current: PlaceRef? = ref
+        val seen = mutableSetOf<PlaceRef>()
+        while (current != null && current.campusId == ref.campusId && seen.add(current)) {
+            val node = graph.entity(current) ?: return null
+            if (node is BuildingNode) return resolve(node.ref.id, schoolId)
+            current = node.parent
+        }
+        return null
+    }
+
     fun resolve(input: String?, schoolId: SchoolId): MapPlaceTarget? {
         if (schoolId != SchoolDirectory.HAUT_SCHOOL_ID || input == null) return null
         val segments = input.split('/')
