@@ -1,159 +1,105 @@
-name: Android 正式发行
+name: Android 验收后正式发行
+run-name: 放行正式草稿 ${{ inputs.draft_id }} · ${{ github.sha }}
 
 on:
-  push:
-    tags:
-      - 'v*.*.*'
   workflow_dispatch:
     inputs:
-      tag_name:
-        description: '已存在的正式版本标签，例如 v0.11.3'
+      archive_branch:
+        description: '本仓已归档脱敏记录的分支名，按实际提交回读，禁止填写地址'
+        type: string
         required: true
+      tag_name:
+        description: '候选对应的新版本标签'
+        required: true
+        type: string
+      android_sha:
+        description: '已验 Android 主线完整提交'
+        required: true
+        type: string
+      cloud_sha:
+        description: '已完成国内生产核验的配对 Cloud 完整提交'
+        required: true
+        type: string
+      candidate_run_id:
+        description: '签名候选工作流的成功运行编号'
+        required: true
+        type: string
+      draft_id:
+        description: '候选摘要中的私有草稿编号'
+        required: true
+        type: string
+      apk_sha256:
+        description: '独立验收实测的正式 APK SHA-256'
+        required: true
+        type: string
+      sums_sha256:
+        description: '独立下载的 SHA256SUMS.txt 自身 SHA-256'
+        required: true
+        type: string
+      evidence_sha256:
+        description: '签收归档 acceptance.json 原始文件的 SHA-256，禁止粘贴原文'
+        required: true
+        type: string
+      cloud_verified:
+        description: '确认配对的国内服务已通过生产核验'
+        required: true
+        type: boolean
+        default: false
+      accepted:
+        description: '确认两人交叉审阅、同包新装、覆盖升级、权限隐私、资源、回归、独立终验与复核均通过'
+        required: true
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: android-release-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-official-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_INPUTS: ${{ toJSON(inputs) }}
 
 jobs:
-  release-apk:
-    name: 质量门禁、正式签名与发行
+  review:
+    if: github.repository == 'yellowpeachxgp/day-in-school' && github.ref == 'refs/heads/main' && github.sha == inputs.android_sha && github.run_attempt == '1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - name: 检出标签对应源码
-        uses: actions/checkout@v7
+      - name: 检出冻结提交
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag_name || github.ref }}
-
-      - name: 配置 JDK 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: 配置 Gradle 缓存
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: 检查正式签名配置
-        env:
-          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
-          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: |
-          for name in SIGNING_KEYSTORE_BASE64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD; do
-            test -n "${!name}" || { echo "缺少正式签名配置：$name"; exit 1; }
-          done
-          mkdir -p keystore
-          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > keystore/haut-release.jks
-          chmod 600 keystore/haut-release.jks
-          keytool -exportcert -keystore keystore/haut-release.jks -storepass:env SIGNING_STORE_PASSWORD -alias "$SIGNING_KEY_ALIAS" -file keystore/release-cert.der
-
-      - name: 校验标签与版本配置一致
-        id: meta
-        env:
-          RELEASE_TAG: ${{ github.event.inputs.tag_name || github.ref_name }}
-        run: |
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '发行标签必须是 v主版本.次版本.修订号'; exit 1; }
-          test "$(git rev-parse "$RELEASE_TAG^{commit}")" = "$(git rev-parse HEAD)"
-          ./gradlew --no-daemon -q printVersion > version-output.txt
-          VERSION_NAME=$(sed -n 's/^VERSION_NAME=//p' version-output.txt)
-          test "$RELEASE_TAG" = "v$VERSION_NAME" || { echo '发行标签与 version.properties 不一致'; exit 1; }
-          echo "TAG_NAME=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
-          cat version-output.txt >> "$GITHUB_OUTPUT"
-
-      - name: 执行完整质量门禁并构建发行包
-        env:
-          SIGNING_STORE_FILE: ${{ github.workspace }}/keystore/haut-release.jks
-          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: |
-          ./gradlew --no-daemon :core:model:test :core:domain:test :core:academic-protocols:test :core:school-packages:test :core:academic-plan:test :core:selection:test testDebugUnitTest --stacktrace
-          ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease --stacktrace
-          ./gradlew --no-daemon lintDebug lintRelease --stacktrace
-          git diff --exit-code -- core/database/schemas
-          test -z "$(git ls-files --others --exclude-standard core/database/schemas)"
-
-      - name: 校验 APK 签名并生成发行证据
-        env:
-          RELEASE_VERSION: ${{ steps.meta.outputs.VERSION_NAME }}
-        run: |
-          mkdir -p release-assets
-          REL_APK="release-assets/day-in-school-v${RELEASE_VERSION}-release.apk"
-          DBG_APK="release-assets/day-in-school-v${RELEASE_VERSION}-debug.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$REL_APK"
-          cp app/build/outputs/apk/debug/app-debug.apk "$DBG_APK"
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
-          test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose --print-certs "$REL_APK" > release-assets/APK_SIGNATURE.txt
-          EXPECTED_CERT=$(sha256sum keystore/release-cert.der | awk '{print tolower($1)}')
-          ACTUAL_CERT=$(grep -i 'certificate SHA-256 digest:' release-assets/APK_SIGNATURE.txt | head -n 1 | awk '{print tolower($NF)}' | tr -d '\r')
-          echo "EXPECTED_CERT=$EXPECTED_CERT"
-          echo "ACTUAL_CERT=$ACTUAL_CERT"
-          test -n "$ACTUAL_CERT" && test "$EXPECTED_CERT" = "$ACTUAL_CERT" || {
-            cat release-assets/APK_SIGNATURE.txt
-            echo 'APK 证书与正式签名证书不一致'
-            exit 1
-          }
-          if grep -qi 'CN=Android Debug' release-assets/APK_SIGNATURE.txt; then
-            echo '禁止发布使用调试证书签名的安装包'
-            exit 1
-          fi
-          git rev-parse HEAD > release-assets/SOURCE_COMMIT.txt
-          cp version-output.txt release-assets/VERSION.txt
-          cp LICENSE THIRD_PARTY_NOTICES.md release-assets/
-          if [ -f RELEASE_NOTES.md ]; then
-            cp RELEASE_NOTES.md release-assets/RELEASE_NOTES.txt
-          fi
-          tar -czf release-assets/LICENSES.tar.gz licenses
-          printf 'https://github.com/%s/archive/%s.tar.gz\n' "$GITHUB_REPOSITORY" "$(git rev-parse HEAD)" > release-assets/SOURCE_ARCHIVE_URL.txt
-          (cd release-assets && sha256sum *.apk > SHA256SUMS.txt)
-
-      - name: 保存测试与静态分析报告
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: android-release-quality-reports
-          path: |
-            **/build/reports/tests/**
-            **/build/test-results/**
-            **/build/reports/lint-results-*
-          if-no-files-found: warn
-          retention-days: 30
-
-      - name: 发布 GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.meta.outputs.TAG_NAME }}
-          name: "日在校园 ${{ steps.meta.outputs.TAG_NAME }}（Android 12–16）"
-          body_path: RELEASE_NOTES.md
-          generate_release_notes: false
-          files: release-assets/*
-
-      - name: 校验并补齐 GitHub Release 发行资产
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: 检查发行工作流与同包放行回归用例
+        run: node --test tools/android-release/*.test.mjs
+      - name: 核对冻结提交、双审签收记录及同包摘要
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ steps.meta.outputs.TAG_NAME }}
-          RELEASE_VERSION: ${{ steps.meta.outputs.VERSION_NAME }}
-        run: |
-          if [ -f RELEASE_NOTES.md ]; then
-            gh release edit "$TAG_NAME" --notes-file RELEASE_NOTES.md || true
-          fi
-          for f in release-assets/*; do
-            fname=$(basename "$f")
-            if ! gh release view "$TAG_NAME" --json assets -q '.assets[].name' | grep -Fxq "$fname"; then
-              echo "补传缺失的发行资产：$fname"
-              gh release upload "$TAG_NAME" "$f" --clobber
-            fi
-          done
-          UPLOADED=$(gh release view "$TAG_NAME" --json assets -q '.assets[].name')
-          echo "$UPLOADED" | grep -Fxq "day-in-school-v${RELEASE_VERSION}-release.apk" || { echo "缺少正式签名 APK 资产"; exit 1; }
-          echo "$UPLOADED" | grep -Fxq "day-in-school-v${RELEASE_VERSION}-debug.apk" || { echo "缺少调试 APK 资产"; exit 1; }
+        run: node tools/android-release/release.mjs review
 
-      - name: 清理临时签名材料
+  # 双审与同包验收由主线程在发起前核对归档。沿用仓库权限，不新增环境审批。
+  publish:
+    needs: review
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: 检出冻结的验收脚本与许可材料
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: 下载复验原件、新建标签、公开同一草稿并回读公开附件
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/android-release/release.mjs publish
+      - name: 清理本次复验副本
         if: always()
-        run: rm -rf keystore
+        run: rm -f -- "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/previous.apk"
