@@ -160,6 +160,7 @@ object XiaomiPassportClient {
     }
 
     fun getLoginUrl(): String {
+        ParcelHubEngine.requireXiaomiSync()
         val body = httpGet(
             "https://account.xiaomi.com/pass/serviceLogin?sid=assistant&_json=true",
             null
@@ -175,6 +176,7 @@ object XiaomiPassportClient {
     }
 
     fun mint(cookies: Map<String, String>, accountId: String): XiaomiMintResult {
+        ParcelHubEngine.requireXiaomiSync()
         var lastError: Throwable? = null
         for (attempt in 0 until 2) {
             try {
@@ -233,6 +235,7 @@ object XiaomiPassportClient {
         userId: String?,
         cUserId: String?
     ): List<String> {
+        ParcelHubEngine.requireXiaomiSync()
         val out = ArrayList<String>()
         if (!phoneFromUrl.isNullOrBlank() && isValidMainlandPhone(phoneFromUrl)) {
             out.add(phoneFromUrl.trim())
@@ -433,6 +436,7 @@ object XiaomiExpressApi {
         cred: XiaomiAccountCredential,
         phone: String
     ): XiaomiApiSimpleResult {
+        ParcelHubEngine.requireXiaomiSync()
         val cleanPhone = phone.trim()
         require(XiaomiPassportClient.isValidMainlandPhone(cleanPhone)) {
             "请输入有效的 11 位中国大陆手机号"
@@ -453,6 +457,7 @@ object XiaomiExpressApi {
         phone: String,
         code: String
     ): XiaomiApiSimpleResult {
+        ParcelHubEngine.requireXiaomiSync()
         val cleanPhone = phone.trim()
         val cleanCode = code.trim()
         require(XiaomiPassportClient.isValidMainlandPhone(cleanPhone)) { "手机号格式不正确" }
@@ -474,6 +479,7 @@ object XiaomiExpressApi {
         phones: List<String>,
         bind: Boolean
     ): XiaomiApiSimpleResult {
+        ParcelHubEngine.requireXiaomiSync()
         val type = if (bind) 1 else 2
         val body =
             """{"cardId":3,"serviceKey":"express","info":{"type":$type,"phone":${json(phone.trim())},"phoneList":${toJsonArray(phones)}}}"""
@@ -491,6 +497,7 @@ object XiaomiExpressApi {
         cred: XiaomiAccountCredential,
         limit: Int = 29
     ): List<XiaomiExpressParcelDto> {
+        ParcelHubEngine.requireXiaomiSync()
         val effectiveCUserId = cred.cUserId.ifBlank { cred.accountId }
         require(cred.token.isNotBlank() && effectiveCUserId.isNotBlank()) {
             "小米登录令牌不完整，请重新登录小米账号"
@@ -590,6 +597,7 @@ object XiaomiExpressApi {
         phone: String?,
         queryChannel: String?
     ): XiaomiExpressDetailDto {
+        ParcelHubEngine.requireXiaomiSync()
         val sb = StringBuilder(
             """{"info":{"phones":${toJsonArray(cred.phones)},"cpCode":${json(cpCode)},"mailNo":${json(mailNo)},"name":${json(companyName)},"provider":${json(provider)},"stateNum":$stateNum,"logisticsUpdateTime":${json(toEpochMillisString(latestTime))}"""
         )
