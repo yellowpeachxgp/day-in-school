@@ -128,6 +128,13 @@ private fun InputStream.readCourseMaterialBytes(permit: CourseMaterialImportPerm
         }
     }
 
+internal fun validatePackageDocument(request: ArchiveMaterialRequest, maxPixels: Long) {
+    val kind = requireNotNull(materialKinds[request.mimeType])
+    require(request.kind == kind || request.kind == CourseMaterialKind.SLIDES ||
+        (request.kind == CourseMaterialKind.ASSIGNMENT && kind == CourseMaterialKind.NOTE))
+    validateCourseMaterialBytes(kind, request.contentBytes, maxPixels)
+}
+
 private fun validateCourseMaterialBytes(kind: CourseMaterialKind, bytes: ByteArray, maxPhotoPixels: Long) {
     when (kind) {
         CourseMaterialKind.NOTE -> {

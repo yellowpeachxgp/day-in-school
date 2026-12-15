@@ -131,7 +131,9 @@ internal fun CourseSpaceUiState.toCampusViewState(
 @Composable
 fun CourseSpaceScreen(
     state: CourseSpaceUiState,
-    onAction: (CourseSpaceUiAction) -> Unit
+    onAction: (CourseSpaceUiAction) -> Unit,
+    onBack: (() -> Unit)? = null,
+    controls: (@Composable () -> Unit)? = null
 ) {
     val resolvedViewState = state.toCampusViewState(onAction)
 
@@ -147,6 +149,9 @@ fun CourseSpaceScreen(
             title = stringResource(R.string.cis_knowledge_space_title),
             subtitle = "${state.courseName} · ${state.termLabel}",
             badgeText = stringResource(R.string.cis_knowledge_space_badge),
+            navigationIcon = {
+                if (onBack != null) CampusTextButton(label = "返回", onClick = onBack)
+            },
             actions = {
                 CampusTextButton(
                     label = stringResource(R.string.cis_knowledge_space_action_export),
@@ -164,6 +169,7 @@ fun CourseSpaceScreen(
                 .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.SectionGap),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
         ) {
+            controls?.invoke()
             state.notice?.let { notice ->
                 XPeachWell(
                     modifier = Modifier.fillMaxWidth(),
@@ -233,7 +239,7 @@ private fun CourseContent(
             DeadlineCard(deadlines = state.deadlines)
         }
         if (state.reviewTasks.isNotEmpty()) {
-            ReviewTaskCard(tasks = state.reviewTasks)
+            ReviewTaskCard(tasks = state.reviewTasks, onAction = onAction)
         }
         if (state.query.isNotBlank()) {
             SearchResultsBlock(state = state, onAction = onAction)
@@ -301,7 +307,7 @@ private fun DeadlineCard(deadlines: List<CourseDeadlineUi>) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReviewTaskCard(tasks: List<CourseReviewTaskUi>) {
+private fun ReviewTaskCard(tasks: List<CourseReviewTaskUi>, onAction: (CourseSpaceUiAction) -> Unit) {
     XPeachCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -403,6 +409,25 @@ private fun ReviewTaskCard(tasks: List<CourseReviewTaskUi>) {
                                 )
                             }
                         }
+                        task.detail?.let { Text(it) }
+                        task.materialId?.let { id ->
+                            CampusTextButton(label = "回看资料", onClick = { onAction(CourseSpaceUiAction.MaterialOpened(id)) })
+                        }
+                        task.blocks.forEach { block ->
+                            Text(block.label, style = MaterialTheme.typography.bodySmall)
+                            if (task.pending && block.canComplete) {
+                                CampusTextButton(label = "记录本次复习", onClick = {
+                                    onAction(CourseSpaceUiAction.Complete(task.id, block.id))
+                                })
+                            }
+                        }
+                        if (task.pending) {
+                            Text("掌握度 ${task.mastery}%")
+                            FlowRow {
+                                CampusTextButton(label = "重新安排", onClick = { onAction(CourseSpaceUiAction.Reschedule(task.id)) })
+                                CampusTextButton(label = "完成整项", onClick = { onAction(CourseSpaceUiAction.Complete(task.id, null)) })
+                            }
+                        }
                     }
                 }
             }
@@ -496,7 +521,7 @@ private fun SearchResultsBlock(
     state.searchHits.forEach { hit ->
         XPeachCard(
             modifier = Modifier.fillMaxWidth(),
-            onClick = { onAction(CourseSpaceUiAction.MaterialOpened(hit.materialId)) }
+            onClick = { onAction(CourseSpaceUiAction.MaterialOpened(hit.materialId, hit.pageIndex, hit.lineIndex)) }
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm)) {
                 FlowRow(

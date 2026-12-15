@@ -38,8 +38,12 @@ class KnowledgeMaterialReader internal constructor(
                     (termId != null && material.course.termId != termId) ||
                     (revision != null && material.revision != revision)
                 ) return@withTransaction null
-                val lines = material.extraction?.let { blobStore.readKnowledgeLines(it.blobId, scope) }.orEmpty()
-                    .filter { it.pageIndex == pageIndex }.sortedBy { it.lineIndex }
+                val extraction = material.extraction
+                val allLines = extraction?.let { blobStore.readKnowledgeLines(it.blobId, scope) }.orEmpty()
+                if (extraction != null && (allLines.size != extraction.lineCount ||
+                        allLines.any { it.pageIndex !in 0 until extraction.pageCount })
+                ) return@withTransaction null
+                val lines = allLines.filter { it.pageIndex == pageIndex }.sortedBy { it.lineIndex }
                 if (lineIndex != null && lines.none {
                         it.lineIndex == lineIndex && (excerpt == null || it.text.trim().startsWith(excerpt))
                     }

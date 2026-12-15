@@ -60,6 +60,7 @@ fun CourseOriginalRoute(
     revision: Long? = null,
     excerpt: String? = null,
     searchText: String? = null,
+    onConfirm: ((CourseMaterial) -> Unit)? = null,
     onBack: () -> Unit
 ) = key(activeSession, materialId, pageIndex, lineIndex, revision) {
     val context = LocalContext.current.applicationContext
@@ -69,6 +70,7 @@ fun CourseOriginalRoute(
     }
     val firstPage = pageIndex ?: 0
     var position by remember { mutableStateOf(firstPage) }
+    var checked by remember { mutableStateOf(0) }
     var pinnedRevision by remember { mutableStateOf(revision) }
     key(position) {
         var current by remember { mutableStateOf<OriginalPage?>(null) }
@@ -82,6 +84,7 @@ fun CourseOriginalRoute(
                         val pdf = !text && material.isPdfOriginal
                         val count = if (pdf) inspectLocalCoursePdfPageCount(context, bytes) else 1
                         require(position in 0 until count)
+                        if (pdf) require((material.extraction?.pageCount ?: 0) <= count)
                         val image = if (text) null else {
                             renderCourseMaterialOriginalPage(context, bytes, pdf, position).asImageBitmap()
                         }
@@ -148,7 +151,19 @@ fun CourseOriginalRoute(
                     }
                 }
             },
-            confirmButton = { CampusTextButton(label = "返回", onClick = onBack) }
+            dismissButton = { CampusTextButton(label = "返回", onClick = onBack) },
+            confirmButton = {
+                if (onConfirm != null && page?.material?.extraction?.confirmationState == ExtractionConfirmationState.UNCONFIRMED) {
+                    if (checked == page.count) {
+                        CampusTextButton(label = "确认全部识别文字", onClick = { onConfirm(page.material) })
+                    } else {
+                        CampusTextButton(label = "核对第 ${checked + 1} 页", onClick = {
+                            if (position == checked) checked++
+                            if (checked < page.count) position = checked
+                        })
+                    }
+                }
+            }
         )
     }
 }

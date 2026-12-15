@@ -159,7 +159,8 @@ fun KnowledgeQaScreen(
     onAction: (KnowledgeQaUiAction) -> Unit,
     onBack: () -> Unit,
     profileLabel: String = "当前身份",
-    onOpenSource: ((KnowledgeQaEvidenceUi) -> Unit)? = null
+    onOpenSource: ((KnowledgeQaEvidenceUi) -> Unit)? = null,
+    onStudy: (() -> Unit)? = null
 ) {
     val resolvedViewState = state.toCampusViewState(onAction)
     val isLargeFont = LocalDensity.current.fontScale >= TouchTargetTokens.StackedActionsFontScaleThreshold
@@ -197,6 +198,9 @@ fun KnowledgeQaScreen(
                 .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.SectionGap),
             verticalArrangement = Arrangement.spacedBy(SpacingTokens.SectionGap)
         ) {
+            if (onStudy != null) {
+                CampusOutlinedButton(label = "课程空间 · 资料与复习", enabled = state.canImport, onClick = onStudy)
+            }
             if (state.importing) {
                 QaNoticeBanner(text = stringResource(R.string.cis_knowledge_qa_importing_notice))
             }

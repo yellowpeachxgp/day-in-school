@@ -2,7 +2,7 @@
 <resources>
     <!-- 课程空间 -->
     <string name="cis_knowledge_space_title">课程空间</string>
-    <string name="cis_knowledge_space_badge">本地 Vault</string>
+    <string name="cis_knowledge_space_badge">本机</string>
     <string name="cis_knowledge_space_action_export">导出</string>
     <string name="cis_knowledge_space_loading_title">正在整理本机课程资料</string>
     <string name="cis_knowledge_space_loading_desc">正在读取当前课程的归档课件、截止与复习计划…</string>
@@ -16,7 +16,7 @@
     <string name="cis_knowledge_space_permission_desc">只在用户选择资料后读取本机文件；不会联网上传。</string>
     <string name="cis_knowledge_space_permission_action">继续授权</string>
     <string name="cis_knowledge_space_login_title">需要先选择学校身份</string>
-    <string name="cis_knowledge_space_login_desc">课程空间按学校账号与 Profile 隔离。</string>
+    <string name="cis_knowledge_space_login_desc">课程空间按学校账号与个人档案 隔离。</string>
     <string name="cis_knowledge_space_login_action">去选择身份</string>
     <string name="cis_knowledge_space_unsupported_title">当前学校暂未接入课程空间</string>
     <string name="cis_knowledge_space_unsupported_desc">仍可使用本地时间流；不会上传校园账号或资料。</string>
@@ -32,7 +32,7 @@
     <string name="cis_knowledge_space_deadlines_title">作业截止</string>
     <string name="cis_knowledge_space_deadlines_subtitle">同步至课程时间流的近期任务</string>
     <string name="cis_knowledge_space_in_timeline">已入时间流</string>
-    <string name="cis_knowledge_space_review_title">手动复习计划</string>
+    <string name="cis_knowledge_space_review_title">复习计划</string>
     <string name="cis_knowledge_space_review_subtitle">个人学习安排 · 本地保存</string>
     <string name="cis_knowledge_space_materials_title">课程归档资料</string>
     <string name="cis_knowledge_space_materials_subtitle">按教学周归档并区分已核对与待确认文本</string>
@@ -42,7 +42,7 @@
     <string name="cis_knowledge_space_search_empty_title">没有命中</string>
     <string name="cis_knowledge_space_search_empty_desc">可尝试课程名、章节名或 PDF/照片中的连续中文词。</string>
     <string name="cis_knowledge_space_hit_needs_confirm">抽取结果待确认：打开原文核对后再作为事实使用</string>
-    <string name="cis_knowledge_space_storage_truth">存储说明：本骨架使用既有 Vault blob/FTS/时间流表；Room v16 结构化 course_materials/review_tasks 待 v13–v15 按序合入后迁移。个人资料擦除会覆盖当前 Vault 数据。</string>
+    <string name="cis_knowledge_space_storage_truth">资料和复习记录保存在这台设备的当前档案中。换机前请导出课程资料包，另存妥当。资料包不含复习记录。擦除档案会清除本机资料，已导出的副本需单独删除。</string>
     <string name="cis_knowledge_space_action_retry">重试</string>
 
     <!-- 知识问答 -->

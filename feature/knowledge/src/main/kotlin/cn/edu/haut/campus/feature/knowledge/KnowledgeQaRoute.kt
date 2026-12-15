@@ -102,10 +102,18 @@ fun KnowledgeQaRoute(
         }
     }
 
+    var studying by remember(viewModel) { mutableStateOf(false) }
+    if (studying) {
+        CourseSpaceRoute(activeSession, state.selectedCourseId, state.selectedTermId) {
+            studying = false
+            viewModel.onAction(cn.edu.haut.campus.feature.knowledge.state.KnowledgeQaUiAction.RetryClicked)
+        }
+        return@key
+    }
     var source by remember(viewModel, state.answer) { mutableStateOf<KnowledgeQaEvidenceUi?>(null) }
     KnowledgeQaScreen(
         state = state, onAction = viewModel::onAction, onBack = onBack,
-        profileLabel = activeSession.label, onOpenSource = { source = it }
+        profileLabel = activeSession.label, onOpenSource = { source = it }, onStudy = { studying = true }
     )
     source?.let { hit ->
         CourseOriginalRoute(

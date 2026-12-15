@@ -36,7 +36,9 @@ data class CourseSearchHitUi(
     val title: String,
     val snippet: String,
     val locationLabel: String,
-    val needsConfirmation: Boolean
+    val needsConfirmation: Boolean,
+    val pageIndex: Int? = null,
+    val lineIndex: Int? = null
 )
 
 @Immutable
@@ -45,8 +47,16 @@ data class CourseReviewTaskUi(
     val title: String,
     val stateLabel: String,
     val dueLabel: String,
-    val estimatedLabel: String
+    val estimatedLabel: String,
+    val pending: Boolean = false,
+    val blocks: List<CourseBlockUi> = emptyList(),
+    val mastery: Int = 0,
+    val materialId: String? = null,
+    val detail: String? = null
 )
+
+@Immutable
+data class CourseBlockUi(val id: String, val label: String, val canComplete: Boolean)
 
 @Immutable
 data class CourseDeadlineUi(
