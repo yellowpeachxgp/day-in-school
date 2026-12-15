@@ -595,6 +595,8 @@ class LibraryBookingExecutionEngine internal constructor(
         cloudIdentityRepository.withBookingStudentId { studentId ->
             bookingPlanStateMutex.withLock {
                 val cloudChangePending = cloudIdentityRepository.recoverCloudBookingRemindersUnderBookingLock()
+                // 备份中心只在整项成功后清除待办。身份尚未提交时先退出，避免部分补排后误报成功。
+                check(!strict || !cloudChangePending) { "云账号变更尚未完成，请核实账号后重试预约提醒恢复" }
                 val now = nowEpochMillis ?: System.currentTimeMillis()
                 for (plan in cloudAndParcelDao.getLibraryBookingPlansSnapshot()) {
                     if (cloudChangePending && !plan.ownerCloudUserId.isNullOrBlank()) continue

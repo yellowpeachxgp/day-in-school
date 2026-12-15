@@ -1089,6 +1089,48 @@ class LibraryBookingOwnershipRegressionTest {
     }
 
     @Test
+    fun strictReminderRestoreKeepsWorkPendingUntilInterruptedIdentityCommitIsResolved() = runBlocking {
+        bindCloud { _, _ -> notFound }
+        val original = createPlan(repeatDays = 2).getOrThrow().copy(ownerCloudUserId = "fixture-cloud-owner")
+        dao.upsertLibraryBookingPlan(original)
+        interruptCloudPublication = true
+        try {
+            val failure = runCatching { loginCloud("fixture-cloud-owner", 51_000L, revision = "interrupted") }
+            assertTrue(failure.exceptionOrNull() is IOException)
+        } finally {
+            interruptCloudPublication = false
+        }
+        val marker = CampusRepositoryPrefKeys.CLOUD_IDENTITY_COMMIT_PENDING
+        val generation = checkNotNull(fixture.dataStore.data.first()[marker])
+        val pending = checkNotNull(dao.getLibraryBookingPlanById(original.id))
+        val writes = AtomicInteger()
+        reopenRepository { method, url, _, _, _ ->
+            if (method != "GET" && url.contains("/reservation-")) writes.incrementAndGet()
+            notFound
+        }
+
+        // 普通启动只跳过不确定身份，备份中心必须收到异常才会保留提醒待办。
+        engine.rescheduleActiveLocalBookingPlans(beforeBooking)
+        val failure = runCatching { engine.restoreBookingReminders(beforeBooking) }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertEquals(generation, fixture.dataStore.data.first()[marker])
+        assertEquals(pending, dao.getLibraryBookingPlanById(original.id))
+        assertFalse(hasFireAlarm(pending))
+
+        loginCloud("fixture-cloud-owner", 52_000L, revision = "verified")
+        assertNull(fixture.dataStore.data.first()[marker])
+        val restored = checkNotNull(dao.getLibraryBookingPlanById(original.id))
+        LibrarySeatAlarmSubsystem.cancelPlanAlarms(context, restored.id, restored.generation)
+        assertFalse(hasFireAlarm(restored))
+        repeat(2) { engine.restoreBookingReminders(beforeBooking) }
+        assertTrue(hasFireAlarm(restored))
+        assertFalse(hasFireAlarm(pending))
+        assertEquals(listOf(restored), dao.getLibraryBookingPlansSnapshot())
+        assertTrue(notifications.activeNotifications.isEmpty())
+        assertEquals(0, writes.get())
+    }
+
+    @Test
     fun restartFinishesCommittedCloudReminderCleanupBeforeNewBindingCanPublish() = runBlocking {
         bindCloud { _, _ -> notFound }
         val baseline = checkNotNull(repo.cloudIdentityRepository.snapshotCloudIdentitySession())
