@@ -366,6 +366,145 @@ class BackupRestoreFlowTest {
     }
 
     @Test
+    fun oldBookingRefreshSurvivesMissingReceiptOfNextRestoreAndRetriesOnlyOnRequest() = runTest {
+        val first = archiveWithBooking()
+        val second = archive(course.copy(id = "course-2", externalId = "ext-2"))
+        val booking = RestoreRefreshStep.BOOKING_REMINDERS
+        val store = BackupRefreshStore(context, scope)
+        val calls = mutableListOf<RestoreRefreshStep>()
+        var imports = 0
+        val service = object : BackupService by vault {
+            override suspend fun restore(
+                preview: RestorePreview,
+                mode: RestoreMode,
+                resolutions: Map<BackupRowKey, BackupConflictResolution>
+            ): RestoreReport {
+                imports++
+                val report = vault.restore(preview, mode, resolutions)
+                if (imports == 2) throw java.io.IOException("模拟第二次提交后回执丢失")
+                return report
+            }
+        }
+        val vm = model(service) { step ->
+            calls += step
+            if (step == booking) throw SecurityException("模拟闹钟暂不可用")
+        }
+        vm.openRestoreWizard()
+        vm.inspect(first)
+        vm.restoreBackup(vm.wizard)
+        vm.uiState.first { it.restoreWizard.resultMessage != null && !it.restoreRefresh.running }
+        assertEquals(BackupRefreshCheckpoint(setOf(booking)), store.read())
+        val plan = db.cloudAndParcelDao().getLibraryBookingPlansSnapshot().single()
+        vm.closeRestoreWizard()
+        calls.clear()
+
+        vm.openRestoreWizard()
+        vm.inspect(second)
+        assertTrue(vm.wizard.canConfirm)
+        vm.restoreBackup(vm.wizard)
+        val failed = vm.uiState.first {
+            it.restoreRefresh.commitUncertain && !it.restoreWizard.running && !it.restoreRefresh.running
+        }
+        assertNull(failed.restoreWizard.resultMessage)
+        assertTrue(failed.restoreWizard.errorMessage.orEmpty().contains("无法确认恢复结果"))
+        assertEquals(listOf(RestoreRefreshStep.REMINDERS, RestoreRefreshStep.WIDGETS), calls)
+        assertEquals(setOf(booking), failed.restoreRefresh.pending)
+        val outstanding = BackupRefreshCheckpoint(setOf(booking), commitUncertain = true, priorBookingPending = true)
+        assertEquals(outstanding, store.read())
+        val journalCount = db.vaultDao().countEntityJournal()
+        assertEquals(2, db.campusDao().getCoursesSnapshot().size)
+        file.delete()
+
+        calls.clear()
+        val restarted = model(service) { step ->
+            calls += step
+            if (calls.size == 1) throw SecurityException("模拟闹钟仍不可用")
+        }
+        restarted.uiState.first { it.restoreRefresh.commitUncertain && !it.restoreRefresh.running }
+        assertTrue(calls.isEmpty())
+        assertEquals(setOf(booking), restarted.uiState.value.restoreRefresh.pending)
+        restarted.retryRestoreRefresh()
+        restarted.uiState.first { !it.restoreRefresh.running }
+        assertEquals(listOf(booking), calls)
+        assertEquals(outstanding, store.read())
+
+        restarted.retryRestoreRefresh()
+        restarted.retryRestoreRefresh()
+        restarted.uiState.first { !it.restoreRefresh.running }
+        assertEquals(listOf(booking, booking), calls)
+        assertEquals(BackupRefreshCheckpoint(commitUncertain = true), store.read())
+        val again = model(service) { calls += it }
+        advanceUntilIdle()
+        assertTrue(again.uiState.value.restoreRefresh.commitUncertain)
+        assertTrue(again.uiState.value.restoreRefresh.pending.isEmpty())
+        assertEquals(listOf(booking, booking), calls)
+        assertEquals(2, imports)
+        assertEquals(listOf(plan), db.cloudAndParcelDao().getLibraryBookingPlansSnapshot())
+        assertEquals(journalCount, db.vaultDao().countEntityJournal())
+    }
+
+    @Test
+    fun interruptedBookingRestoreKeepsOlderBookingStepEvenWhenBothNeedIt() = runTest {
+        checkBookingInterruption(hasOlderStep = true)
+    }
+
+    @Test
+    fun interruptedBookingRestoreDoesNotCreateRetryForUnconfirmedBookingAlone() = runTest {
+        checkBookingInterruption(hasOlderStep = false)
+    }
+
+    private suspend fun checkBookingInterruption(hasOlderStep: Boolean) {
+        val bytes = archiveWithBooking()
+        val store = BackupRefreshStore(context, scope)
+        val booking = RestoreRefreshStep.BOOKING_REMINDERS
+        if (hasOlderStep) store.save(BackupRefreshCheckpoint(setOf(booking)))
+        val staged = CompletableDeferred<BackupRefreshCheckpoint>()
+        var imports = 0
+        val service = object : BackupService by vault {
+            override suspend fun restore(
+                preview: RestorePreview,
+                mode: RestoreMode,
+                resolutions: Map<BackupRowKey, BackupConflictResolution>
+            ): RestoreReport {
+                imports++
+                staged.complete(store.read())
+                throw CancellationException("模拟写入待办后、事务提交前退出")
+            }
+        }
+        val original = model(service) { step ->
+            if (step == booking) throw SecurityException("旧预约提醒仍未补排")
+        }
+        if (hasOlderStep) {
+            original.uiState.first { !it.restoreRefresh.running && it.restoreRefresh.pending == setOf(booking) }
+        }
+        original.openRestoreWizard()
+        original.inspect(bytes)
+        original.restoreBackup(original.wizard)
+        val checkpoint = staged.await()
+        assertEquals(checkpoint, BackupRefreshStore(context, scope).read())
+        assertTrue(checkpoint.commitUncertain)
+        assertTrue(booking in checkpoint.pending)
+        assertEquals(hasOlderStep, checkpoint.priorBookingPending)
+        file.delete()
+
+        val calls = mutableListOf<RestoreRefreshStep>()
+        val restarted = model(service) { calls += it }
+        val recovered = restarted.uiState.first { it.restoreRefresh.commitUncertain && !it.restoreRefresh.running }
+        val expected = if (hasOlderStep) setOf(booking) else emptySet()
+        assertEquals(expected, recovered.restoreRefresh.pending)
+        assertEquals(BackupRefreshCheckpoint(expected, commitUncertain = true, priorBookingPending = hasOlderStep), store.read())
+        assertEquals(listOf(RestoreRefreshStep.REMINDERS, RestoreRefreshStep.WIDGETS), calls)
+        calls.clear()
+        restarted.retryRestoreRefresh()
+        restarted.uiState.first { !it.restoreRefresh.running }
+        assertEquals(expected.toList(), calls)
+        assertEquals(BackupRefreshCheckpoint(commitUncertain = true), store.read())
+        assertEquals(1, imports)
+        assertTrue(db.cloudAndParcelDao().getLibraryBookingPlansSnapshot().isEmpty())
+        assertEquals(0, db.vaultDao().countEntityJournal())
+    }
+
+    @Test
     fun partialRefreshRetriesOnlyFailedStepsAcrossRecreationWithoutReimportOrRebooking() = runTest {
         val bytes = archiveWithBooking()
         var imports = 0

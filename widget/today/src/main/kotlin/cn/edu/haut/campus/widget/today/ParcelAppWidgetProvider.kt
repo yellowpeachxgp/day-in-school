@@ -11,6 +11,7 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.CloudLoginScope
 import cn.edu.haut.campus.core.database.ParcelHubRepository
 import cn.edu.haut.campus.core.database.ParcelItemEntity
 import cn.edu.haut.campus.core.database.isInTransitUi
@@ -154,12 +155,27 @@ class ParcelAppWidgetProvider : AppWidgetProvider() {
                 WidgetRefreshCoordinator.showSwitching(context, intArrayOf(appWidgetId))
                 return
             }
+            suspend fun showReadFailure() {
+                // 只在原档案会话内清除旧取件码。失败占位不含包裹内容，不依赖云身份可用。
+                coordinator.withActiveSession(snapshot.profileId, snapshot.generation) {
+                    appWidgetManager.updateAppWidget(appWidgetId, failureViews(context, appWidgetId))
+                }
+            }
+
+            val cloudGeneration: Long
             val allParcels = try {
+                val owner = active.repository.cloudIdentityRepository.captureCloudLoginScope()
+                cloudGeneration = owner.cloudGeneration
+                // 身份提交中，快递数据流会暂时封闭并返回空列表。不能据此宣称用户无件。
+                if (owner != CloudLoginScope(snapshot.profileId, snapshot.generation, cloudGeneration)) {
+                    showReadFailure()
+                    return
+                }
                 readParcels(active.repository.parcelHubRepository)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                WidgetRefreshCoordinator.publishIfCurrent(context, appWidgetId, snapshot, failureViews(context, appWidgetId))
+                showReadFailure()
                 return
             }
             val pending = allParcels.filter { it.isPendingPickup() }
@@ -395,7 +411,16 @@ class ParcelAppWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.parcel_widget_root, pi)
 
-            WidgetRefreshCoordinator.publishIfCurrent(context, appWidgetId, snapshot, views)
+            val published = try {
+                WidgetRefreshCoordinator.publishIfCurrent(
+                    context, appWidgetId, snapshot, views, parcelCloudGeneration = cloudGeneration
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            if (!published) showReadFailure()
         }
     }
 }

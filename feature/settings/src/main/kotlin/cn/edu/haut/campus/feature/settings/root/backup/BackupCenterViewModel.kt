@@ -117,7 +117,7 @@ class BackupCenterViewModel(
             }
             return@launch
         }
-        if (checkpoint.pending.isNotEmpty()) refreshPending(service, checkpoint)
+        if (checkpoint.pending.isNotEmpty() || checkpoint.commitUncertain) refreshPending(service, checkpoint)
     }
 
     override fun openExportWizard() {
@@ -296,8 +296,12 @@ class BackupCenterViewModel(
                         val store = checkNotNull(refreshStore)
                         savingCheckpoint = true
                         val previous = store.read()
-                        val pending = steps + previous.pending + uiState.value.restoreRefresh.pending
-                        checkpoint = BackupRefreshCheckpoint(pending, commitUncertain = true)
+                        val inherited = previous.recoverablePending + uiState.value.restoreRefresh.pending
+                        checkpoint = BackupRefreshCheckpoint(
+                            pending = steps + inherited,
+                            commitUncertain = true,
+                            priorBookingPending = RestoreRefreshStep.BOOKING_REMINDERS in inherited
+                        )
                         // 回读确认待办落盘后才允许进入事务，进程在任意一侧被终止都只需刷新本机现状。
                         store.save(checkpoint)
                         savingCheckpoint = false
@@ -310,7 +314,7 @@ class BackupCenterViewModel(
                             mutableUiState.update { it.copy(restoreRefresh = it.restoreRefresh.copy(saved = saved)) }
                             throw rejected
                         }
-                        checkpoint = checkpoint.copy(commitUncertain = false)
+                        checkpoint = BackupRefreshCheckpoint(checkpoint.pending)
                         val saved = saveRefreshProgress(checkpoint)
                         mutableUiState.update { it.copy(restoreRefresh = it.restoreRefresh.copy(saved = saved)) }
                         committed
@@ -358,9 +362,15 @@ class BackupCenterViewModel(
         val state = uiState.value
         if (state.restoreWizard.running || state.restoreRefresh.running || state.restoreRefresh.pending.isEmpty()) return
         mutableUiState.update { it.copy(restoreRefresh = state.restoreRefresh.copy(running = true)) }
-        val checkpoint = BackupRefreshCheckpoint(state.restoreRefresh.pending, state.restoreRefresh.commitUncertain)
-        viewModelScope.launch { refreshPending(service, checkpoint) }
+        viewModelScope.launch { refreshPending(service, state.restoreRefresh.toCheckpoint(), manualRetry = true) }
     }
+
+    // 界面只接收可重试的项目。结果未知时，列表中的预约提醒一定来自上一次已确认的恢复。
+    private fun RestoreRefreshUiState.toCheckpoint() = BackupRefreshCheckpoint(
+        pending = pending,
+        commitUncertain = commitUncertain,
+        priorBookingPending = commitUncertain && RestoreRefreshStep.BOOKING_REMINDERS in pending
+    )
 
     private fun saveRefreshProgress(checkpoint: BackupRefreshCheckpoint): Boolean = try {
         checkNotNull(refreshStore).save(checkpoint)
@@ -369,23 +379,27 @@ class BackupCenterViewModel(
         false
     }
 
-    private suspend fun refreshPending(service: BackupService, checkpoint: BackupRefreshCheckpoint) {
-        // 提交回执缺失时不能判定预约计划是否发生变化。冷启动已有本机预约提醒对账入口。
-        val steps = if (checkpoint.commitUncertain) checkpoint.pending - RestoreRefreshStep.BOOKING_REMINDERS
-            else checkpoint.pending
+    private suspend fun refreshPending(
+        service: BackupService,
+        checkpoint: BackupRefreshCheckpoint,
+        manualRetry: Boolean = false
+    ) {
+        val steps = checkpoint.recoverablePending
         var progress = RestoreRefreshUiState(steps, running = true, saved = uiState.value.restoreRefresh.saved,
             commitUncertain = checkpoint.commitUncertain)
         mutableUiState.update { it.copy(restoreRefresh = progress) }
         for (step in steps) {
+            // 缺回执时不自动补排预约。跳过执行但保留旧待办，其他项成功落盘时也不能将它删掉。
+            if (checkpoint.commitUncertain && step == RestoreRefreshStep.BOOKING_REMINDERS && !manualRetry) continue
             try {
-                val next = progress.pending - step
+                val next = progress.copy(pending = progress.pending - step)
                 val saved = withContext(restoreDispatcher) {
                     withRestoreAccess(service, refreshGeneration) {
                         if (step == RestoreRefreshStep.SEARCH) service.refreshSearchIndex() else postRestoreHooks(step)
-                        saveRefreshProgress(checkpoint.copy(pending = next))
+                        saveRefreshProgress(next.toCheckpoint())
                     }
                 }
-                progress = progress.copy(pending = next, saved = saved)
+                progress = next.copy(saved = saved)
                 mutableUiState.update { it.copy(restoreRefresh = progress) }
             } catch (_: Exception) {
                 // 单项超时或异常保留为待处理，其他项仍可继续。宿主取消时让下一次启动接管。

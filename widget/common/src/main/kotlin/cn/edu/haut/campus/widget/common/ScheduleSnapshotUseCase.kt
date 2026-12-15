@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.SystemClock
 import android.util.TypedValue
 import cn.edu.haut.campus.core.database.AccountSessionCoordinator
+import cn.edu.haut.campus.core.database.CloudLoginScope
 import cn.edu.haut.campus.core.database.DirectScheduleData
 import android.widget.RemoteViews
 import android.net.Uri
@@ -268,11 +269,29 @@ object WidgetRefreshCoordinator {
         intent.putExtra(EXTRA_GENERATION, snapshot.generation)
     }
 
-    suspend fun publishIfCurrent(context: Context, widgetId: Int, snapshot: WidgetScheduleSnapshot, views: RemoteViews): Boolean =
-        AccountSessionCoordinator.getInstance(context).withActiveSession(snapshot.profileId, snapshot.generation) {
-            AppWidgetManager.getInstance(context).updateAppWidget(widgetId, views)
+    suspend fun publishIfCurrent(
+        context: Context,
+        widgetId: Int,
+        snapshot: WidgetScheduleSnapshot,
+        views: RemoteViews,
+        parcelCloudGeneration: Long? = null
+    ): Boolean = AccountSessionCoordinator.getInstance(context).withActiveSession(
+        snapshot.profileId, snapshot.generation
+    ) { active ->
+        val manager = AppWidgetManager.getInstance(context)
+        if (parcelCloudGeneration != null) {
+            // 只接受完整提交的世代。待恢复的身份带有额外标记，即使世代数字相同也不能发布。
+            val expected = CloudLoginScope(snapshot.profileId, snapshot.generation, parcelCloudGeneration)
+            active.repository.cloudIdentityRepository.withCurrentCloudLoginScope(expected) {
+                // 保持会话、擦除和云身份屏障直到桌面接收更新，避免复核后换号。
+                manager.updateAppWidget(widgetId, views)
+            }
+        } else {
+            if (snapshot.config.widgetType == WidgetType.PARCEL_4X2) return@withActiveSession false
+            manager.updateAppWidget(widgetId, views)
             true
-        } ?: false
+        }
+    } ?: false
 
     fun showSwitching(context: Context, ids: IntArray) {
         if (ids.isEmpty()) return
