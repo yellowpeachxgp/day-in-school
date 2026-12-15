@@ -59,8 +59,13 @@ class CommuteMapRuntimeTest {
         val template = requireNotNull(BuiltinAutomationTemplates.byId(BuiltinAutomationTemplates.TEMPLATE_CROSS_CAMPUS_COMMUTE))
         val initial = template.instantiate(scope).copy(enabled = true)
         val rule = initial.copy(conditions = initial.conditions.map { spec ->
-            if (spec.type != BuiltinAutomationTypes.CONDITION_COMMUTE_TIME) spec
-            else spec.copy(config = JsonValue.Obj(spec.config.fields + ("travelMinutes" to JsonValue.Num("35"))))
+            // 22:55 导入，23:05 失效。23:01 唤醒时可通知的窗口只剩 4 分钟，距上课仍有 59 分钟。
+            val input = when (spec.type) {
+                BuiltinAutomationTypes.CONDITION_COMMUTE_TIME -> "travelMinutes" to JsonValue.Num("35")
+                BuiltinAutomationTypes.CONDITION_DATA_FRESHNESS -> "maxAgeSeconds" to JsonValue.Num("600")
+                else -> return@map spec
+            }
+            spec.copy(config = JsonValue.Obj(spec.config.fields + input))
         })
         try {
             val catalog = session.repository.timetableRepository.buildingsFlow.first()
@@ -90,8 +95,11 @@ class CommuteMapRuntimeTest {
                 it.notification.extras.getCharSequence("android.title")?.toString() == "跨校区通勤提醒"
             }
             val text = notice.notification.extras.getCharSequence("android.text").toString()
+            assertTrue("距上课约 59 分钟" in text)
             assertTrue("跨校单程约 35 分钟" in text)
             assertTrue("24 分钟内出发" in text)
+            clock.value = Instant.parse("2026-03-01T23:05:00Z")
+            assertEquals(RunStatus.CONDITIONS_NOT_MET, runtime.dryRun(rule).status)
         } finally {
             runtime.close()
         }
