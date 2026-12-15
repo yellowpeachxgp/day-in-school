@@ -10,6 +10,7 @@ import cn.edu.haut.campus.core.model.AccountId
 import cn.edu.haut.campus.core.model.ProfileId
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.model.SchoolId
+import cn.edu.haut.campus.core.model.json.Json
 import cn.edu.haut.campus.feature.dorm.data.CommunityDormCollaborationAdapter
 import cn.edu.haut.campus.feature.dorm.preview.DormPreviewFixtures
 import cn.edu.haut.campus.feature.dorm.state.DormScreenStatus
@@ -164,6 +165,7 @@ class DormViewModelTest {
         assertEquals(333L, input.amountFen)
         assertTrue(input.amountFen > 0L)
         assertEquals(7L, input.basisBalanceRevision)
+        assertEquals(null, input.note)
     }
 
     @Test
@@ -188,6 +190,79 @@ class DormViewModelTest {
     }
 
     @Test
+    fun dormActionsSendOnlyBusinessFieldsAndKeepExplicitLeaveReason() = runTest {
+        val snapshot = DormPreviewFixtures.contentSnapshot
+        val task = snapshot.dutyTasks.single()
+        val swapId = snapshot.dutySwaps.single().swapId
+        val repairId = snapshot.repairs.single().repairId
+        val settlementId = snapshot.settlements.single().settlementId
+        val requests = mutableListOf<CommunityHttpRequest>()
+        val client = CommunityClient(
+            baseUrl = "https://cloud.example.test",
+            scope = SchoolAccountScope(SchoolId("haut"), AccountId("acct-dorm-test"), ProfileId("prof-dorm-test")),
+            sessionSnapshotProvider = { CommunitySessionSnapshot("synthetic-token", null) },
+            featureGate = CommunityFeatureGate.ENABLED,
+            transport = object : CommunityTransport {
+                override suspend fun execute(request: CommunityHttpRequest): CommunityHttpResponse {
+                    requests += request
+                    // 在实际序列化之后截取请求，不伪造已落账的成功响应。
+                    return CommunityHttpResponse(409, """{"ok":false,"code":"CONFLICT","request_id":"req-dorm"}""")
+                }
+            },
+        )
+        val port = object : DormCollaborationPort by CommunityDormCollaborationAdapter(client) {
+            override suspend fun loadSnapshot(schoolId: String, preferredGroupId: String?) = snapshot
+        }
+
+        fun checkRequest(action: DormUiAction, path: String, expected: String = "{}") {
+            requests.clear()
+            val viewModel = DormViewModel(port, FakeUtilityPort, "haut")
+            advanceUntilIdle()
+            viewModel.dispatch(action)
+            advanceUntilIdle()
+            val request = requests.single()
+            assertTrue(request.url.endsWith(path))
+            assertEquals(Json.parse(expected), Json.parse(request.body.orEmpty()))
+        }
+
+        checkRequest(
+            DormUiAction.ProposeSettlement,
+            "/groups/${snapshot.selectedGroupId}/settlements",
+            """{"debtor_member_id":"${DormPreviewFixtures.member2}","creditor_member_id":"${DormPreviewFixtures.member1}","amount_fen":333,"basis_balance_revision":7}""",
+        )
+        checkRequest(DormUiAction.CancelSettlement(settlementId), "/settlements/$settlementId/cancel")
+        checkRequest(DormUiAction.CompleteDutyTask(task.taskId), "/duty-tasks/${task.taskId}/complete")
+        checkRequest(DormUiAction.ConfirmDutyTask(task.taskId), "/duty-tasks/${task.taskId}/confirm")
+        checkRequest(
+            DormUiAction.RequestDutySwap(task.taskId, DormPreviewFixtures.member3),
+            "/rotas/${task.rotaId}/swaps",
+            """{"duty_task_id":"${task.taskId}","type":"COVER","target_member_id":"${DormPreviewFixtures.member3}"}""",
+        )
+        checkRequest(DormUiAction.ResolveDutySwap(swapId, "ACCEPT"), "/duty-swaps/$swapId/resolve", """{"action":"ACCEPT"}""")
+        checkRequest(DormUiAction.TransitionRepair(repairId, "RESOLVED"), "/repairs/$repairId/status", """{"to_status":"RESOLVED"}""")
+        checkRequest(DormUiAction.ReviewRepair(repairId, 4), "/repairs/$repairId/review", """{"rating":4}""")
+        checkRequest(
+            DormUiAction.SkipDutyTask(task.taskId, "请假且暂无 accepted 代值"),
+            "/duty-tasks/${task.taskId}/skip",
+            """{"skip_reason":"请假且暂无 accepted 代值"}""",
+        )
+    }
+
+    @Test
+    fun ledgerNoteIsOptionalAndUserTextMatchingALegacyTemplateSurvives() = runTest {
+        val port = FakeDormCollaborationPort(DormPreviewFixtures.contentSnapshot)
+        val viewModel = DormViewModel(port, FakeUtilityPort, "haut")
+        advanceUntilIdle()
+        val draft = LedgerEntryDraft(title = "公共垃圾袋", amountYuan = "10.00")
+        for (text in listOf("  ", "骨架 UI 确认完成")) {
+            viewModel.dispatch(DormUiAction.UpdateLedgerDraft(draft.copy(note = text)))
+            viewModel.dispatch(DormUiAction.SubmitLedgerEntry)
+            advanceUntilIdle()
+        }
+        assertEquals(listOf(null, "骨架 UI 确认完成"), port.createLedgerInputs.map { it.note })
+    }
+
+    @Test
     fun invalidSkipReasonStaysAsFormNoticeInsteadOfServerError() = runTest {
         val port = FakeDormCollaborationPort(DormPreviewFixtures.contentSnapshot)
         val viewModel = DormViewModel(port, FakeUtilityPort, "haut")
@@ -198,7 +273,8 @@ class DormViewModelTest {
 
         val state = viewModel.uiState.value
         assertEquals(DormScreenStatus.CONTENT, state.status)
-        assertTrue(state.notice.orEmpty().contains("1..240"))
+        assertEquals("", state.dutyRotaDraft.leaveReason)
+        assertEquals("请填写请假原因，最多 240 字", state.notice)
     }
 
     @Test
@@ -212,6 +288,7 @@ class DormViewModelTest {
         advanceUntilIdle()
         val amendInput = port.amendInputs.single().input
         assertEquals(-1000L, amendInput.amountFen)
+        assertEquals(null, amendInput.note)
         assertEquals(DormSplitRuleType.SELECTED, amendInput.splitRule.type)
         assertEquals(
             listOf(DormPreviewFixtures.member1, DormPreviewFixtures.member2, DormPreviewFixtures.member3),

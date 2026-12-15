@@ -41,7 +41,7 @@ data class LedgerEntryDraft(
 data class DutyRotaDraft(
     val title: String = "宿舍值日",
     val weekly: Boolean = true,
-    val leaveReason: String = "请假且暂无 accepted 代值",
+    val leaveReason: String = "",
 )
 
 data class RepairDraft(
