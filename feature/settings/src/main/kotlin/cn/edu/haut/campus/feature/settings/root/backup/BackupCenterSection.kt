@@ -198,6 +198,18 @@ private fun E2eeSyncPanel(
             subtitle = stringResource(R.string.settings_backup_sync_subtitle),
         )
 
+        if (sync.stopping) {
+            Text("已请求取消本机同步任务，正在确认停用和云端撤回结果…", modifier = Modifier.testTag("sync-stop-progress"))
+        } else {
+            sync.stopReceipt?.let { receipt ->
+                Text(receipt.description, modifier = Modifier.testTag("sync-stop-receipt"))
+                if (!receipt.deviceRevoked || !receipt.consentWithdrawn) {
+                    Text("联网后请在云账号核对授权与设备。本机状态不代表云端已删除数据。",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        val retryStop = sync.localStateUnknown || sync.stopReceipt?.localStopped == false
         if (isUnsupported) {
             val unsupportedTitle = stringResource(R.string.settings_backup_sync_unsupported_title)
             val unsupportedDescription = sync.lastErrorMessage
@@ -219,6 +231,11 @@ private fun E2eeSyncPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("sync-status-text"),
             )
+            if (sync.enabled || retryStop) StopSyncButton(sync, actions)
+            return@Column
+        }
+        if (retryStop) {
+            StopSyncButton(sync, actions)
             return@Column
         }
 
@@ -297,7 +314,7 @@ private fun E2eeSyncPanel(
             }
         }
 
-        if (sync.conflicts.isNotEmpty()) {
+        if (sync.enabled && sync.conflicts.isNotEmpty()) {
             XPeachInsetDivider(verticalPadding = SpacingTokens.Xs)
             Text(
                 text = stringResource(R.string.settings_backup_sync_conflicts_heading),
@@ -325,6 +342,16 @@ private fun E2eeSyncPanel(
 }
 
 @Composable
+private fun StopSyncButton(sync: E2eeSyncPanelUiState, actions: BackupCenterUiAction) {
+    CampusOutlinedButton(
+        label = stringResource(R.string.settings_backup_sync_disable),
+        onClick = actions::disableSync,
+        enabled = !sync.stopping,
+        modifier = Modifier.fillMaxWidth().testTag("sync-disable")
+    )
+}
+
+@Composable
 private fun SyncPanelActions(
     sync: E2eeSyncPanelUiState,
     actions: BackupCenterUiAction,
@@ -343,7 +370,6 @@ private fun SyncPanelActions(
     val runNowLabel = stringResource(
         if (sync.running) R.string.settings_backup_sync_running_button else R.string.settings_backup_sync_run_now,
     )
-    val disableLabel = stringResource(R.string.settings_backup_sync_disable)
     if (stackActions) {
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
             CampusTonalButton(
@@ -353,12 +379,7 @@ private fun SyncPanelActions(
                 leadingIcon = Icons.Rounded.CloudSync,
                 modifier = Modifier.fillMaxWidth().testTag("sync-run-now"),
             )
-            CampusOutlinedButton(
-                label = disableLabel,
-                onClick = actions::disableSync,
-                enabled = !sync.running,
-                modifier = Modifier.fillMaxWidth().testTag("sync-disable"),
-            )
+            StopSyncButton(sync, actions)
         }
     } else {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Md)) {
@@ -368,12 +389,7 @@ private fun SyncPanelActions(
                 enabled = !sync.running,
                 modifier = Modifier.weight(1f).testTag("sync-run-now"),
             )
-            CampusOutlinedButton(
-                label = disableLabel,
-                onClick = actions::disableSync,
-                enabled = !sync.running,
-                modifier = Modifier.weight(1f).testTag("sync-disable"),
-            )
+            Box(Modifier.weight(1f)) { StopSyncButton(sync, actions) }
         }
     }
 }

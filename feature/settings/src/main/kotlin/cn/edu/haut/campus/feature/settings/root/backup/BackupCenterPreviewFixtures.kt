@@ -173,6 +173,13 @@ object BackupCenterPreviewFixtures {
         ),
     )
 
+    val unavailableWhileEnabled = syncCloudUnsupported.copy(
+        sync = syncCloudUnsupported.sync.copy(enabled = true, running = true)
+    )
+    val localStopPendingCloud = syncCloudUnsupported.copy(
+        sync = syncCloudUnsupported.sync.copy(stopReceipt = SyncStopReceipt(true, false, false))
+    )
+
     /** 导出向导口令/写盘失败示例（中文安全提示，不暴露异常堆栈）。 */
     val exportWizardError: BackupCenterUiState = content.copy(
         exportWizard = ExportWizardUiState(

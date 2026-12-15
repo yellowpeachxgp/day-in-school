@@ -1,5 +1,8 @@
 package cn.edu.haut.campus.feature.settings.root.backup
 
+import cn.edu.haut.campus.core.vault.sync.E2eeSyncPendingWrite
+import cn.edu.haut.campus.core.vault.sync.E2eeSyncState
+import cn.edu.haut.campus.core.vault.sync.E2eeSyncStateStore
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncAccessTokenProvider
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncClientFactory
 import cn.edu.haut.campus.core.vault.sync.E2eeSyncHttpResponse
@@ -284,6 +287,98 @@ class BackupCenterViewModelTest {
             assertEquals(0, transport.consentPostCount)
             assertEquals(0, keyStore.writeCount)
         }
+    }
+
+    @Test
+    fun unavailableCloudStopsLocallyAndDoesNotReplayPendingChangesWhenNetworkReturns() = runTest {
+        val database = StopStore()
+        var offline = true
+        val transport = ScriptedSyncTransport { (method, _) ->
+            when {
+                method == "GET" -> E2eeSyncHttpResponse(501, """{"ok":false,"code":"FEATURE_NOT_ENABLED"}""")
+                offline -> throw IOException("模拟离线")
+                else -> error("恢复网络后禁止自动重放")
+            }
+        }
+        val client = E2eeSyncClientFactory.createForTesting(
+            cloudBaseUrl = "https://cloud.example.test", cloudUserIdProvider = { "test-owner" },
+            tokenProvider = E2eeSyncAccessTokenProvider { _, _ -> "fixture" }, transport = transport, stateStore = database
+        )
+        val vm = BackupCenterViewModel(RuntimeEnvironment.getApplication(), null, client, { true })
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.sync.enabled)
+        assertFalse(vm.uiState.value.sync.serviceAvailable)
+        vm.disableSync()
+        vm.disableSync()
+        assertTrue(vm.uiState.value.sync.stopping)
+        advanceUntilIdle()
+        val stopped = vm.uiState.value.sync
+        assertFalse(stopped.enabled)
+        assertFalse(stopped.stopping)
+        assertEquals(SyncStopReceipt(true, false, false), stopped.stopReceipt)
+        assertTrue(database.state.pendingWrites.isEmpty())
+        assertTrue(database.state.cursor == null && database.state.deviceId == null && database.state.consentId == null)
+        assertEquals(2, transport.requests.count { it.first == "DELETE" })
+        offline = false
+        val count = transport.requests.size
+        vm.runSyncNow()
+        advanceUntilIdle()
+        assertEquals(count, transport.requests.size)
+        assertFalse(client.status().enabled)
+    }
+
+    @Test
+    fun localWriteFailureStaysUnconfirmedAndCanBeRetried() = runTest {
+        val store = StopStore().also { it.rejectWrite = true }
+        val client = E2eeSyncClientFactory.createForTesting(
+            cloudBaseUrl = "https://cloud.example.test", cloudUserIdProvider = { null },
+            tokenProvider = E2eeSyncAccessTokenProvider { _, _ -> "" },
+            transport = ScriptedSyncTransport { error("未登录不应外发") }, stateStore = store
+        )
+        val vm = BackupCenterViewModel(RuntimeEnvironment.getApplication(), null, client)
+        advanceUntilIdle()
+        vm.disableSync()
+        advanceUntilIdle()
+        assertEquals(false, vm.uiState.value.sync.stopReceipt?.localStopped)
+        assertTrue(store.state.enabled)
+        assertFalse(vm.uiState.value.sync.running)
+        store.rejectWrite = false
+        vm.disableSync()
+        advanceUntilIdle()
+        assertEquals(true, vm.uiState.value.sync.stopReceipt?.localStopped)
+    }
+
+    @Test
+    fun receiptCanBeReadAfterReopenButNotFromAnotherProfile() {
+        val context = RuntimeEnvironment.getApplication()
+        val owner = java.util.UUID.randomUUID().toString()
+        val receipt = SyncStopReceipt(true, false, true)
+        val store = SyncStopReceiptStore(context, owner)
+        try {
+            store.save(receipt)
+            assertEquals(receipt, SyncStopReceiptStore(context, owner).read())
+            assertTrue(SyncStopReceiptStore(context, owner + "-b").read() == null)
+        } finally {
+            store.clear()
+        }
+    }
+
+    private class StopStore : E2eeSyncStateStore {
+        override val lockKey = java.util.UUID.randomUUID().toString()
+        var rejectWrite = false
+        var state = E2eeSyncState(
+            enabled = true, deviceId = java.util.UUID.randomUUID().toString(),
+            consentId = "fixture-consent", cloudUserId = "test-owner", cursor = "position",
+            pendingWrites = mutableMapOf("sample" to E2eeSyncPendingWrite(
+                "sample", "DELETE", "blob", null, null, null, null, emptyList(), 1, "operation", 1, null
+            ))
+        )
+        override suspend fun load() = state.copy(pendingWrites = state.pendingWrites.toMutableMap())
+        override suspend fun save(state: E2eeSyncState) {
+            if (rejectWrite) throw IOException("模拟本机存储不可写")
+            this.state = state
+        }
+        override suspend fun wipe() = error("停用不能擦除密钥和同步状态")
     }
 
     private fun sampleRecoveryKey(): String {

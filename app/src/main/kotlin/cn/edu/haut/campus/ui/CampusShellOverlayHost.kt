@@ -61,7 +61,6 @@ import cn.edu.haut.campus.core.designsystem.XPeachAlertDialog
 import cn.edu.haut.campus.core.designsystem.XPeachTheme
 import cn.edu.haut.campus.core.designsystem.XPeachWell
 import cn.edu.haut.campus.core.designsystem.components.CampusPrimaryButton
-import cn.edu.haut.campus.core.designsystem.components.CampusStateAction
 import cn.edu.haut.campus.core.designsystem.components.CampusStateView
 import cn.edu.haut.campus.core.designsystem.components.CampusTextButton
 import cn.edu.haut.campus.core.designsystem.components.CampusViewState
@@ -73,31 +72,16 @@ import cn.edu.haut.campus.core.designsystem.tokens.SizeTokens
 import cn.edu.haut.campus.core.designsystem.tokens.SpacingTokens
 import cn.edu.haut.campus.core.designsystem.tokens.TouchTargetTokens
 import cn.edu.haut.campus.feature.settings.CampusHospitalPharmacyDialog
+import cn.edu.haut.campus.feature.settings.schoolcenter.AccountRecoveryContent
 import kotlin.math.roundToInt
 
-/**
- * 账号会话初始化/切换/失败态占位界面：
- * 统一委托给 [CampusStateView]，自动遵循 [cn.edu.haut.campus.core.designsystem.tokens.LocalReducedMotion]
- * 与 `>= 48dp` 恢复按钮规范。
- */
+/** 账号加载和切换期间不显示旧资料，失败时提供档案选择。 */
 @Composable
 fun AccountSessionStatusScreen(
     message: String,
     onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val state = if (onRetry != null) {
-        CampusViewState.Error(
-            title = message,
-            retryable = true,
-            primaryAction = CampusStateAction(
-                label = stringResource(R.string.cis_shell_retry),
-                onClick = onRetry
-            )
-        )
-    } else {
-        CampusViewState.Loading(title = message)
-    }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -107,7 +91,11 @@ fun AccountSessionStatusScreen(
             .padding(horizontal = SpacingTokens.PageHorizontal, vertical = SpacingTokens.Xxxl),
         contentAlignment = Alignment.Center
     ) {
-        CampusStateView(state = state)
+        if (onRetry == null) {
+            CampusStateView(state = CampusViewState.Loading(title = message))
+        } else {
+            AccountRecoveryContent(message, onRetry)
+        }
     }
 }
 

@@ -180,6 +180,74 @@ class CloudBrowserCallbackActivityTest {
     }
 
     @Test
+    fun failureAfterRegisteringTargetAllowsReturningToPreviousProfileThroughAccountScreen() {
+        val first = prepareActive()
+        val next = sessionTask { sessions.createOfflineProfile(first.school, "合成失败目标") }
+        var reject = true
+        sessions.registerLifecycleHook(
+            key = "profile-restore-after-switch",
+            beforeSwitch = {},
+            afterSwitch = {
+                if (it.profileId == next.id && reject) {
+                    reject = false
+                    error("模拟登记后切换失败")
+                }
+            }
+        )
+        try {
+            ComposeSemanticsHarness.launchMainActivity().use { ui ->
+                ui.requireText("学业", 10_000)
+                sessionTask { assertTrue(runCatching { sessions.switchProfile(next.id) }.isFailure) }
+                ui.requireText("合成失败目标", 10_000)
+                ui.requireText("退出应用")
+                ui.clickText(first.label)
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
+                while (sessions.currentSnapshot()?.profileId != first.profileId && System.nanoTime() < deadline) {
+                    ui.pump()
+                    Thread.sleep(10)
+                }
+                val restored = checkNotNull(sessions.currentSnapshot())
+                assertEquals(first.profileId, restored.profileId)
+                assertTrue(restored.generation > first.generation)
+                assertTrue(restored !== first)
+                ui.requireText("学业", 10_000)
+            }
+        } finally {
+            sessions.registerLifecycleHook("profile-restore-after-switch", beforeSwitch = {}, afterSwitch = {})
+        }
+    }
+
+    @Test
+    fun failedSwitchCannotReuseBrowserTicketInReopenedSessionOfSameGeneration() {
+        val first = prepareActive()
+        val browser = browserLogin(first, "same-generation")
+        val next = sessionTask { sessions.createOfflineProfile(first.school, "合成回调恢复") }
+        sessions.registerLifecycleHook(
+            key = "account-recovery-failure",
+            beforeSwitch = { error("模拟登记前切换失败") },
+            afterSwitch = {}
+        )
+        try {
+            val reopened = sessionTask {
+                assertTrue(runCatching { sessions.switchProfile(next.id) }.isFailure)
+                sessions.initialize()
+            }
+            assertTrue(first !== reopened)
+            assertEquals(first.generation, reopened.generation)
+            withActivity {
+                requireText(it.get(), "学业")
+                it.newIntent(browser.intent())
+                requireNoCloudPage(it.get())
+            }
+            assertEquals(0, browser.transport.exchanges.get())
+            assertNull(sessionTask { reopened.repository.cloudIdentityRepository.snapshotCloudIdentitySession() })
+        } finally {
+            sessions.registerLifecycleHook("account-recovery-failure", beforeSwitch = {}, afterSwitch = {})
+            CloudBrowserLogin.discard(browser.login)
+        }
+    }
+
+    @Test
     fun previousCloudGenerationCallbackCannotNavigateOrOverwriteCurrentBinding() {
         val owner = prepareActive()
         val pendingFile = pendingFile(owner.profileId)
