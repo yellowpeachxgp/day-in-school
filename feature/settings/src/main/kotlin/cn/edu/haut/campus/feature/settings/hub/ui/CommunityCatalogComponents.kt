@@ -693,7 +693,8 @@ internal fun openOrCopyClubQqGroup(
     clubName: String,
     groupNumber: String
 ): String {
-    val cleanNo = groupNumber.trim()
+    val cleanNo = cn.edu.haut.campus.feature.settings.hub.state.feedbackGroup(groupNumber)
+        ?: return "暂未配置有效群号，请通过社团公布的渠道核实。"
     copyCommunityText(context, "$clubName QQ群号", cleanNo)
     val qqCardUri = Uri.parse(
         "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=$cleanNo&card_type=group&source=qrcode"
@@ -703,9 +704,9 @@ internal fun openOrCopyClubQqGroup(
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-        "已复制群号 $cleanNo，正在打开手机 QQ..."
+        "已复制群号，正在打开手机 QQ…"
     }.getOrElse {
-        "已复制群号 $cleanNo 到剪贴板"
+        "已将群号复制到剪贴板"
     }
 }
 
@@ -714,7 +715,8 @@ internal fun openPresetQqChannel(
     channelTitle: String,
     inviteUrl: String
 ): String {
-    val cleanUrl = inviteUrl.trim().ifBlank { "https://pd.qq.com" }
+    val cleanUrl = cn.edu.haut.campus.feature.settings.hub.state.feedbackChannel(inviteUrl)
+        ?: return "暂无有效频道链接，可通过问题反馈入口联系维护者。"
     copyCommunityText(context, channelTitle, cleanUrl)
     return runCatching {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)).apply {
@@ -723,6 +725,6 @@ internal fun openPresetQqChannel(
         context.startActivity(intent)
         "正在打开「$channelTitle」..."
     }.getOrElse {
-        "已复制「$channelTitle」链接：$cleanUrl"
+        "已复制「$channelTitle」链接"
     }
 }
