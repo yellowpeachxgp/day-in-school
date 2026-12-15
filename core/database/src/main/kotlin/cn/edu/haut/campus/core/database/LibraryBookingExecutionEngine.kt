@@ -322,7 +322,8 @@ class LibraryBookingExecutionEngine internal constructor(
     private suspend fun expireActivePlanIfStillCurrent(
         snapshot: LibraryBookingPlanEntity,
         nowEpochMillis: Long,
-        diagnosticMessage: String
+        diagnosticMessage: String,
+        strict: Boolean = false
     ): Boolean {
         val rows = cloudAndParcelDao.expireBookingPlanIfStillActiveForGeneration(
             planId = snapshot.id,
@@ -336,7 +337,8 @@ class LibraryBookingExecutionEngine internal constructor(
         LibrarySeatAlarmSubsystem.cancelPlanAlarms(
             appContext,
             snapshot.id,
-            knownGeneration = snapshot.generation
+            knownGeneration = snapshot.generation,
+            strict = strict
         )
         return true
     }
@@ -581,7 +583,14 @@ class LibraryBookingExecutionEngine internal constructor(
         }
     }
 
-    suspend fun rescheduleActiveLocalBookingPlans(nowEpochMillis: Long? = null) {
+    suspend fun rescheduleActiveLocalBookingPlans(nowEpochMillis: Long? = null) =
+        rescheduleLocalReminders(nowEpochMillis, strict = false)
+
+    /** 仅对账已提交的本机提醒。失败交给备份中心独立重试，不执行预约请求。 */
+    suspend fun restoreBookingReminders(nowEpochMillis: Long? = null) =
+        rescheduleLocalReminders(nowEpochMillis, strict = true)
+
+    private suspend fun rescheduleLocalReminders(nowEpochMillis: Long?, strict: Boolean) {
         val sessionGeneration = checkNotNull(runtimePort.activeSessionGeneration) { "账号已切换" }
         cloudIdentityRepository.withBookingStudentId { studentId ->
             bookingPlanStateMutex.withLock {
@@ -592,12 +601,12 @@ class LibraryBookingExecutionEngine internal constructor(
                     if (plan.executionMode == BookingExecutionMode.CLOUD_HOSTED.wireName ||
                         !ownsLocalStage(plan, sessionGeneration, studentId)
                     ) {
-                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
+                        LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation, strict)
                         continue
                     }
                     when {
                         plan.status == "EXECUTING" || plan.fireStatus.startsWith("DISPATCH_INTENT") -> {
-                            LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
+                            LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation, strict)
                             cloudAndParcelDao.upsertLibraryBookingPlan(
                                 plan.copy(
                                     status = "RESULT_UNKNOWN",
@@ -610,24 +619,24 @@ class LibraryBookingExecutionEngine internal constructor(
                             )
                         }
                         plan.isBookingReminderPending() ->
-                            LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, plan, profileId, sessionGeneration, now)
-                        plan.isAwaitingBookingStage() -> restoreUnclaimedReminder(plan, sessionGeneration, now)
-                        else -> LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation)
+                            LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, plan, profileId, sessionGeneration, now, strict)
+                        plan.isAwaitingBookingStage() -> restoreUnclaimedReminder(plan, sessionGeneration, now, strict)
+                        else -> LibrarySeatAlarmSubsystem.cancelPlanAlarms(appContext, plan.id, plan.generation, strict)
                     }
                 }
             }
         }
     }
 
-    private suspend fun restoreUnclaimedReminder(plan: LibraryBookingPlanEntity, sessionGeneration: Long, now: Long) {
+    private suspend fun restoreUnclaimedReminder(plan: LibraryBookingPlanEntity, sessionGeneration: Long, now: Long, strict: Boolean) {
         val gate = LibraryBookingTripleScheduleStrictSeam.evaluate(plan, TripleScheduleStage.FIRE, now)
         when (gate?.decision) {
-            null -> expireActivePlanIfStillCurrent(plan, now, "预约计划时间或模式不可验证，已停止补排")
+            null -> expireActivePlanIfStillCurrent(plan, now, "预约计划时间或模式不可验证，已停止补排", strict)
             LibraryBookingStageGateDecision.FIRE_WINDOW_CLOSED ->
-                expireActivePlanIfStillCurrent(plan, now, "已超过本日预约提醒截止时刻")
+                expireActivePlanIfStillCurrent(plan, now, "已超过本日预约提醒截止时刻", strict)
             LibraryBookingStageGateDecision.TARGET_OUTSIDE_SCHOOL_WINDOW ->
-                expireActivePlanIfStillCurrent(plan, now, "目标时刻不在学校允许窗口内")
-            else -> LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, plan, profileId, sessionGeneration, now)
+                expireActivePlanIfStillCurrent(plan, now, "目标时刻不在学校允许窗口内", strict)
+            else -> LibrarySeatAlarmSubsystem.schedulePlanAlarms(appContext, plan, profileId, sessionGeneration, now, strict)
         }
     }
 }

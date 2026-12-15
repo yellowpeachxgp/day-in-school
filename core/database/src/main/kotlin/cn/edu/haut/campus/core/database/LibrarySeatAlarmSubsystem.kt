@@ -137,23 +137,37 @@ object LibrarySeatAlarmSubsystem {
         profileId: String,
         sessionGeneration: Long,
         nowEpochMillis: Long = System.currentTimeMillis()
+    ) = schedulePlanAlarms(context, plan, profileId, sessionGeneration, nowEpochMillis, strict = false)
+
+    /** 备份恢复需要收到系统注册结果，任一阶段失败就保留本机刷新待办。 */
+    internal fun schedulePlanAlarms(
+        context: Context,
+        plan: LibraryBookingPlanEntity,
+        profileId: String,
+        sessionGeneration: Long,
+        nowEpochMillis: Long,
+        strict: Boolean
     ) {
         val appContext = context.applicationContext
         // 云端托管计划的定时派发权威在服务端：公共入口对 CLOUD_HOSTED 一律仅撤销本机旧 pending
         // intent（含旧版本曾排好的 FIRE+9s、PRECHECK、FINAL_CHECK）后立即返回，绝不本地重排或续期。
         if (plan.executionMode.equals("CLOUD_HOSTED", ignoreCase = true)) {
-            cancelPlanAlarms(appContext, plan.id, knownGeneration = plan.generation)
+            cancelPlanAlarms(appContext, plan.id, knownGeneration = plan.generation, strict = strict)
             return
         }
         if (!plan.isAwaitingBookingStage() ||
             profileId.isBlank() ||
             sessionGeneration <= 0L
         ) {
-            cancelPlanAlarms(appContext, plan.id, knownGeneration = plan.generation)
+            cancelPlanAlarms(appContext, plan.id, knownGeneration = plan.generation, strict = strict)
             return
         }
         ensureNotificationChannel(appContext)
-        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        if (alarmManager == null) {
+            check(!strict) { "预约闹钟服务不可用" }
+            return
+        }
         val pendingReminder = plan.isBookingReminderPending()
         val fireGate = LibraryBookingTripleScheduleStrictSeam.evaluate(
             plan = plan,
@@ -165,7 +179,7 @@ object LibrarySeatAlarmSubsystem {
                 LibraryBookingStageGateDecision.CLOUD_HOSTED_NOT_LOCAL
             ) || (!pendingReminder && fireGate.decision == LibraryBookingStageGateDecision.FIRE_WINDOW_CLOSED)
         ) {
-            cancelPlanAlarms(appContext, plan.id, knownGeneration = plan.generation)
+            cancelPlanAlarms(appContext, plan.id, knownGeneration = plan.generation, strict = strict)
             return
         }
         val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -174,6 +188,7 @@ object LibrarySeatAlarmSubsystem {
             true
         }
 
+        var registrationFailure: RuntimeException? = null
         for (stage in TripleScheduleStage.entries) {
             val gate = LibraryBookingTripleScheduleStrictSeam.evaluate(
                 plan = plan,
@@ -188,7 +203,7 @@ object LibrarySeatAlarmSubsystem {
                 )
             }
             if (!scheduleStage) {
-                cancelPendingAlarmIfPresent(appContext, alarmManager, plan.id, stage, plan.generation)
+                cancelPendingAlarmIfPresent(appContext, alarmManager, plan.id, stage, plan.generation, strict)
                 continue
             }
             // 已先占的提醒可以补投。尚未开始的阶段按原窗口排定，避免错过截止毫秒。
@@ -206,7 +221,7 @@ object LibrarySeatAlarmSubsystem {
                 planGeneration = plan.generation,
                 fireAtEpochMillis = plan.fireAtEpochMillis
             )
-            runCatching {
+            try {
                 if (canExact) {
                     if (stage == TripleScheduleStage.FIRE && !pendingReminder) {
                         val launchIntent = Intent(Intent.ACTION_MAIN).apply {
@@ -237,8 +252,12 @@ object LibrarySeatAlarmSubsystem {
                         pendingIntent
                     )
                 }
+            } catch (failure: RuntimeException) {
+                // 仍尝试其余阶段；重试时使用原计划、原世代的同一组系统闹钟。
+                if (strict && registrationFailure == null) registrationFailure = failure
             }
         }
+        registrationFailure?.let { throw it }
     }
 
     fun cancelPlanAlarms(context: Context, planId: String, knownGeneration: Int) {

@@ -315,8 +315,7 @@ class BackupRestoreFlowTest {
         assertTrue(db.campusDao().getCoursesSnapshot().isEmpty())
     }
 
-    @Test
-    fun partialRefreshRetriesOnlyFailedStepsAcrossRecreationWithoutReimportOrRebooking() = runTest {
+    private suspend fun archiveWithBooking(): ByteArray {
         db.cloudAndParcelDao().upsertLibraryBookingPlan(
             LibraryBookingPlanEntity(
                 id = "plan-1", schoolId = scope.schoolId.value, executionMode = "LOCAL_DEVICE",
@@ -331,6 +330,44 @@ class BackupRestoreFlowTest {
         )
         val bytes = archive(course)
         db.cloudAndParcelDao().clearLibraryBookingPlans()
+        return bytes
+    }
+
+    @Test
+    fun rejectedBookingAlarmSurvivesRestartAndRetriesOnlyLocalScheduling() = runTest {
+        val bytes = archiveWithBooking()
+        val calls = mutableListOf<RestoreRefreshStep>()
+        val step = RestoreRefreshStep.BOOKING_REMINDERS
+        val hook: suspend (RestoreRefreshStep) -> Unit = {
+            calls += it
+            if (it == step && calls.count { call -> call == step } == 1) {
+                throw SecurityException("合成闹钟权限变化")
+            }
+        }
+        val vm = model(hook = hook)
+        vm.openRestoreWizard()
+        vm.inspect(bytes)
+        vm.restoreBackup(vm.wizard)
+        vm.uiState.first { it.restoreWizard.resultMessage != null && !it.restoreRefresh.running }
+        val store = BackupRefreshStore(context, scope)
+        assertEquals(setOf(step), vm.uiState.value.restoreRefresh.pending)
+        assertEquals(BackupRefreshCheckpoint(setOf(step)), store.read())
+        val original = db.cloudAndParcelDao().getLibraryBookingPlansSnapshot().single()
+        val journalCount = db.vaultDao().countEntityJournal()
+        file.delete()
+        calls.clear()
+        val restarted = model(hook = { calls += it })
+        advanceUntilIdle()
+        assertEquals(listOf(step), calls)
+        assertTrue(restarted.uiState.value.restoreRefresh.pending.isEmpty())
+        assertTrue(store.read().pending.isEmpty())
+        assertEquals(listOf(original), db.cloudAndParcelDao().getLibraryBookingPlansSnapshot())
+        assertEquals(journalCount, db.vaultDao().countEntityJournal())
+    }
+
+    @Test
+    fun partialRefreshRetriesOnlyFailedStepsAcrossRecreationWithoutReimportOrRebooking() = runTest {
+        val bytes = archiveWithBooking()
         var imports = 0
         var indexAttempts = 0
         val service = object : BackupService by vault {

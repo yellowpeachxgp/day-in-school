@@ -748,7 +748,7 @@ class BackupCenterViewModel(
                         when (step) {
                             RestoreRefreshStep.SEARCH -> error("搜索回填应由备份服务执行")
                             RestoreRefreshStep.BOOKING_REMINDERS ->
-                                repository.libraryBookingExecutionEngine.rescheduleActiveLocalBookingPlans()
+                                repository.libraryBookingExecutionEngine.restoreBookingReminders()
                             RestoreRefreshStep.REMINDERS -> {
                                 ReminderCoordinator.getInstance(context.applicationContext).reconcileNow(
                                     reason = "BACKUP_RESTORE",
