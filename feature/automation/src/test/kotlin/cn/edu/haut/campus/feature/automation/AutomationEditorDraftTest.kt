@@ -157,6 +157,14 @@ class AutomationEditorDraftTest {
     }
 
     @Test
+    fun editorPreviewsUseTheCampusZoneShownInScreenshotBaselines() {
+        val fixtures = AutomationPreviewFixtures
+        listOf(fixtures.editorState, fixtures.commuteEditorState, fixtures.quietEditorWithHistory).forEach { state ->
+            assertEquals("Asia/Shanghai", state.draft.quietZone.id)
+        }
+    }
+
+    @Test
     fun previewFixturesCoverCompleteElevenStateMatrix() {
         assertEquals(11, AutomationPreviewFixtures.stateMatrix.size)
         assertEquals(AutomationScreenStatus.entries.toSet(), AutomationPreviewFixtures.stateMatrix.keys)
