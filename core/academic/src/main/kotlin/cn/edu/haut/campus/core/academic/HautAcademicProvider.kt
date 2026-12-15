@@ -280,7 +280,8 @@ object HautLiveAcademicClient {
                 )
             }.also { if (it.exceptionOrNull() is CancellationException) throw it.exceptionOrNull()!! }
             val targetTermExamsRead = runCatching {
-                HautZfsoftParser.parseExamsJson(
+                HautZfsoftParser.parseTermExamsJson(
+                    targetTermId,
                     fetchPagedItems(
                         path = HautAcademicEndpoints.EXAMS_API_PATH,
                         cookieJar = jwCookies,
@@ -764,6 +765,14 @@ object HautZfsoftParser {
     }
 
     private val EXAM_TIME_REGEX = Regex("""(\d{4}-\d{2}-\d{2})\s*\((\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\)""")
+
+    /** 目标学期查询返回其他学期时，不能把过滤后的空列表当成完整清空。 */
+    internal fun parseTermExamsJson(termId: String, jsonText: String): List<ExamScheduleItem> =
+        parseExamsJson(jsonText).also { rows ->
+            if (rows.any { it.termId != termId }) {
+                throw AcademicReadException("SOURCE_DATA_INVALID", "考试学期与查询不一致，已保留原考试")
+            }
+        }
 
     /**
      * 解析正方教务 `/jwglxt/kwgl/kscx_cxXsksxxIndex.html` 返回的考试信息 JSON (`items`)。

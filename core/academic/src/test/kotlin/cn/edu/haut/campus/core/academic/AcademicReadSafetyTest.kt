@@ -129,6 +129,13 @@ class AcademicReadSafetyTest {
         val second = HautZfsoftParser.parseGradesJson("{\"items\":[$b,${a.replace("80", "85")}]}").associate { it.courseKey to it.id }
         assertEquals(first, second)
     }
+    @Test fun `直连考试混入其他学期时拒绝目标快照但允许完整空列表`() {
+        val term = "2026-2027-1"
+        val other = """{"items":[{"kcmc":"合成课","xnm":"2026","xqm":"12"}]}"""
+        rejected("SOURCE_DATA_INVALID") { HautZfsoftParser.parseTermExamsJson(term, other) }
+        assertTrue(HautZfsoftParser.parseTermExamsJson(term, """{"items":[]}""").isEmpty())
+    }
+
     @Test fun `没有时间的考试调整时间不改变身份`() {
         val a = JSONObject().put("kch", "A").put("kcmc", "课程甲").put("ksmc", "期末").put("xnm", "2026").put("xqm", "3")
         val first = HautZfsoftParser.parseExamsJson(JSONObject().put("items", JSONArray().put(a)).toString()).single()

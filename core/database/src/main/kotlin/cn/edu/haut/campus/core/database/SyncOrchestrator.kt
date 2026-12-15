@@ -19,13 +19,10 @@ import cn.edu.haut.campus.core.model.AcademicTermResolver
 import cn.edu.haut.campus.core.model.Actor
 import cn.edu.haut.campus.core.model.CourseSource
 import cn.edu.haut.campus.core.model.EntityType
-import cn.edu.haut.campus.core.model.ExamScheduleItem
-import cn.edu.haut.campus.core.model.GradeAttempt
 import cn.edu.haut.campus.core.model.ImportCourseCandidate
 import cn.edu.haut.campus.core.model.ImportDiffPreview
 import cn.edu.haut.campus.core.model.NetworkProxyConfig
 import cn.edu.haut.campus.core.model.StudentProfile
-import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.UUID
@@ -793,32 +790,6 @@ class SyncOrchestrator internal constructor(
     private suspend fun saveStudentProfile(profile: StudentProfile) =
         gradesRepository.saveStudentProfile(profile)
 
-    private suspend fun saveImportedGrades(
-        attempts: List<GradeAttempt>,
-        officialGpa: BigDecimal? = null,
-        officialNote: String? = null,
-        replaceExisting: Boolean = false
-    ) = gradesRepository.saveImportedGrades(
-        attempts = attempts,
-        officialGpa = officialGpa,
-        officialNote = officialNote,
-        replaceExisting = replaceExisting
-    )
-
-    private suspend fun saveImportedExams(
-        exams: List<ExamScheduleItem>,
-        replaceExisting: Boolean = true,
-        targetTermId: String? = null,
-        targetTermComplete: Boolean = true,
-        completedTermIds: Set<String> = emptySet()
-    ) = examRepository.saveImportedExams(
-        exams = exams,
-        replaceExisting = replaceExisting,
-        targetTermId = targetTermId,
-        targetTermComplete = targetTermComplete,
-        completedTermIds = completedTermIds
-    )
-
     private suspend fun ensureTermExistsAndUpdateCalendar(
         termId: String,
         semesterStart: LocalDate? = null,
@@ -952,15 +923,18 @@ class SyncOrchestrator internal constructor(
         require(snapshot.termId.isNotBlank())
         var result = snapshot
         snapshot.grades.rowsOrNull?.let { grades ->
-            if (!environment.replaceWebGrades(grades)) result = result.copy(grades = WebAcademicRows.Partial)
+            if (!gradesRepository.replaceOfficialGrades(grades, "web-grades-import")) {
+                result = result.copy(grades = WebAcademicRows.Partial)
+            }
         }
         snapshot.targetExams.rowsOrNull?.let { exams ->
-            if (!environment.replaceWebExams(exams, snapshot.termId, targetOnly = true)) {
+            if (!examRepository.replaceOfficialExams(exams, setOf(snapshot.termId), "web-exams-import")) {
                 result = result.copy(targetExams = WebAcademicRows.Partial)
             }
         }
         snapshot.otherExams.rowsOrNull?.let { exams ->
-            if (!environment.replaceWebExams(exams, snapshot.termId, targetOnly = false)) {
+            val terms = exams.mapTo(mutableSetOf()) { it.termId }
+            if (snapshot.termId in terms || !examRepository.replaceOfficialExams(exams, terms, "web-exams-import")) {
                 result = result.copy(otherExams = WebAcademicRows.Partial)
             }
         }
@@ -1102,21 +1076,21 @@ class SyncOrchestrator internal constructor(
         syncData.studentProfile?.let { profile ->
             saveStudentProfile(profile)
         }
-        if (syncData.gradesComplete) {
-            saveImportedGrades(
-                attempts = syncData.gradeAttempts,
-                replaceExisting = true
-            )
+        val gradesRejected = syncData.gradesComplete &&
+            !gradesRepository.replaceOfficialGrades(syncData.gradeAttempts, "grades-import")
+        // 历年查询可能含目标学期的行，只有该学期的独立查询成功才允许替换它。
+        val completedTerms = syncData.completedExamTermIds.toMutableSet()
+        if (syncData.examsComplete && completedTerms.isEmpty()) {
+            syncData.examItems.mapTo(completedTerms) { it.termId }
         }
-        if (syncData.examsComplete || syncData.targetTermExamsComplete) {
-            saveImportedExams(
-                exams = syncData.examItems,
-                replaceExisting = true,
-                targetTermId = syncData.termId,
-                targetTermComplete = syncData.targetTermExamsComplete,
-                completedTermIds = syncData.completedExamTermIds
-            )
+        if (syncData.targetTermExamsComplete) {
+            completedTerms.add(syncData.termId)
+        } else {
+            completedTerms.remove(syncData.termId)
         }
+        val examsRejected = !examRepository.replaceOfficialExams(
+            syncData.examItems.filter { it.termId in completedTerms }, completedTerms, "exams-import"
+        )
         for ((sibTermId, sibCandidates) in syncData.additionalTermTimetables) {
             if (sibTermId == syncData.termId) continue
             val sibCal = syncData.additionalTermCalendars[sibTermId]
@@ -1169,8 +1143,21 @@ class SyncOrchestrator internal constructor(
             overwriteUserConflicts = overwriteUserConflicts,
             setAsCurrentTerm = false
         )
-        val viewing = finishAcademicImport(targetTermId, preferredTermId, today, rememberTarget, complete = true)
-        return syncData.copy(viewingTermId = viewing)
+        val viewing = finishAcademicImport(
+            targetTermId, preferredTermId, today, rememberTarget,
+            complete = syncData.syncWarnings.isEmpty() && !gradesRejected && !examsRejected
+        )
+        return syncData.copy(
+            viewingTermId = viewing,
+            gradesComplete = syncData.gradesComplete && !gradesRejected,
+            examsComplete = syncData.examsComplete && !examsRejected,
+            targetTermExamsComplete = syncData.targetTermExamsComplete && !examsRejected,
+            completedExamTermIds = if (examsRejected) emptySet() else completedTerms,
+            syncWarnings = syncData.syncWarnings + listOfNotNull(
+                if (gradesRejected) "成绩与本机记录冲突，已保留原成绩" else null,
+                if (examsRejected) "考试与本机记录冲突，已保留原考试" else null
+            )
+        )
     }
 
     /** 课表提交不顺带改写后台参数。提交完再检查手动锁定，最后回读与各页面共享的查看学期。 */
