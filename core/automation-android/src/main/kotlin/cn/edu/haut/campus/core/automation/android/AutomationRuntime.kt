@@ -8,7 +8,6 @@ import cn.edu.haut.campus.core.automation.AutomationRule
 import cn.edu.haut.campus.core.automation.BuiltinActionExecutors
 import cn.edu.haut.campus.core.automation.BuiltinConditionEvaluators
 import cn.edu.haut.campus.core.automation.BuiltinTriggerPlanner
-import cn.edu.haut.campus.core.automation.CommuteDurationPort
 import cn.edu.haut.campus.core.automation.DataFreshnessPort
 import cn.edu.haut.campus.core.automation.DefaultAutomationEngine
 import cn.edu.haut.campus.core.automation.FocusStatePort
@@ -113,7 +112,10 @@ class AutomationRuntime private constructor(
             zoneProvider = zoneProvider,
             campusPresencePort = geofenceMonitor,
             focusStatePort = RepositoryFocusStatePort(repository),
-            commuteDurationPort = InsufficientEvidenceCommuteDurationPort,
+            commuteDurationPort = null,
+            courseCampusPort = RepositoryCourseCampusPort(scope, repository.timetableRepository.buildingsFlow) {
+                repository.campusServicesRepository.preferencesFlow.first().selectedCampusId
+            },
             dataFreshnessPort = RepositoryDataFreshnessPort(repository),
             weatherProvider = weatherProvider,
             weatherLocationPort = weatherLocationPort,
@@ -295,15 +297,6 @@ private class RepositoryFocusStatePort(
 ) : FocusStatePort {
     override suspend fun isFocusActive(scope: SchoolAccountScope, now: Instant): Boolean =
         repository.campusServicesRepository.activeFocusSessionFlow.first() != null
-}
-
-private object InsufficientEvidenceCommuteDurationPort : CommuteDurationPort {
-    override suspend fun estimateMinutes(
-        scope: SchoolAccountScope,
-        fromCampus: cn.edu.haut.campus.core.model.CampusId?,
-        toCampus: cn.edu.haut.campus.core.model.CampusId?,
-        at: Instant
-    ): Int? = if (fromCampus != null && fromCampus == toCampus) 0 else null
 }
 
 private class RepositoryDataFreshnessPort(

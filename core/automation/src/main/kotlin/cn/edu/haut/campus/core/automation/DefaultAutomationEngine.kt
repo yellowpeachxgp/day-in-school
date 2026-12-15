@@ -117,7 +117,7 @@ class DefaultAutomationEngine(
             source = "dry-run"
         )
         val boundInstance = if (triggerEvent != null) bindDomainEventInstance(rule, instance) else instance
-        return executeRule(rule, boundInstance, dryRun = true, executionFence = null)
+        return executeRule(BuiltinAutomationTemplates.effectiveRule(rule), boundInstance, dryRun = true, executionFence = null)
     }
 
     override suspend fun onTrigger(ruleId: String, triggerInstanceKey: String) {
@@ -176,7 +176,7 @@ class DefaultAutomationEngine(
             )
         }
 
-        return executeOwnedRun(rule, boundInstance, acquired)
+        return executeOwnedRun(BuiltinAutomationTemplates.effectiveRule(rule), boundInstance, acquired)
     }
 
     override fun runs(ruleId: String): Flow<List<AutomationRun>> = runStore.runs(ruleId)
@@ -302,34 +302,41 @@ class DefaultAutomationEngine(
             )
         }
 
-        val recoveryActionPhase = !dryRun && executionFence != null &&
-            checkpointStore.listForRun(runId).isNotEmpty()
-        val evaluations = evaluateConditions(plan, context)
+        val checkpoints = if (dryRun) emptyList() else checkpointStore.listForRun(runId)
+        val deadline = context.reminderDeadline()
+        val expired = deadline != null && (!startedAt.isBefore(deadline) || instance.firedAt.isAfter(startedAt))
+        val evaluations = if (expired) emptyList() else evaluateConditions(plan, context)
+        val validUntil = listOfNotNull(
+            deadline,
+            evaluations.flatMap { it.evidence }.filter { it.source == "reminder-deadline" }.minOfOrNull { it.at ?: startedAt }
+        ).minOrNull()
         val failures = evaluations.mapIndexedNotNull { index, result ->
             if (result.effectivePassed) null else {
                 val reason = result.reason ?: "未通过"
                 "condition[" + index + "] " + result.conditionType + ": " + reason
             }
         }
-        if (failures.isNotEmpty() && !recoveryActionPhase) {
+        val windowClosed = expired || (validUntil != null && !nowMillis().isBefore(validUntil))
+        if (windowClosed || failures.isNotEmpty()) {
+            // 进程恢复时只对账既有结果，不能因已有某个检查点就补做失去依据的其余动作。
+            val recorded = checkpoints.sortedBy { it.actionIndex }.mapNotNull { it.outcome }
+            val status = when {
+                checkpoints.isEmpty() -> RunStatus.CONDITIONS_NOT_MET
+                recorded.size != checkpoints.size -> RunStatus.INDETERMINATE
+                recorded.size < plan.actionSteps.size -> RunStatus.PARTIAL_FAILED
+                else -> deriveStatus(false, recorded)
+            }
+            val reason = if (windowClosed) "提醒窗口已关闭或时间异常，不补发" else failures.take(6).joinToString("；")
             return buildRun(
-                runId = runId,
-                rule = rule,
-                instance = instance,
-                dedupeKey = dedupeKey,
-                startedAt = startedAt,
-                evaluations = evaluations,
-                outcomes = emptyList(),
-                status = RunStatus.CONDITIONS_NOT_MET,
-                dryRun = dryRun,
-                statusReason = failures.take(6).joinToString("; ")
+                runId, rule, instance, dedupeKey, startedAt, evaluations, recorded, status, dryRun,
+                if (checkpoints.isEmpty()) reason else "恢复时仅核对已记录动作。$reason"
             )
         }
 
         val outcomes = if (dryRun) {
             previewActions(rule, plan, context)
         } else {
-            executeActions(rule, plan, context, checkNotNull(executionFence))
+            executeActions(rule, plan, context.copy(validUntil = validUntil), checkNotNull(executionFence))
         }
         val status = deriveStatus(dryRun, outcomes)
         return buildRun(
@@ -342,11 +349,7 @@ class DefaultAutomationEngine(
             outcomes = outcomes,
             status = status,
             dryRun = dryRun,
-            statusReason = if (recoveryActionPhase && failures.isNotEmpty()) {
-                "崩溃恢复：当前条件重估不再通过，但动作检查点证明原执行已进入动作阶段；按 durable outcome 对账"
-            } else {
-                null
-            }
+            statusReason = null
         )
     }
 
@@ -379,6 +382,7 @@ class DefaultAutomationEngine(
     /** 每次运行只解析一次扩展快照，校验、求值、预览和执行使用同一批实例，避免插件热卸载造成分裂。 */
     private fun resolveRulePlan(rule: AutomationRule): RunPlan {
         val problems = ArrayList<String>()
+        BuiltinAutomationTemplates.validationError(rule)?.let { problems += it }
         val triggerProvider = registry.triggerProvider(rule.trigger.type)
         if (triggerProvider == null) {
             problems += "trigger 未注册: " + rule.trigger.type
@@ -428,20 +432,30 @@ class DefaultAutomationEngine(
     private suspend fun evaluateConditions(
         plan: RunPlan,
         context: RunContext
-    ): List<ConditionResult> = plan.conditionSteps.map { step ->
-        val evaluator = checkNotNull(step.evaluator)
-        val raw = try {
-            evaluator.evaluate(step.spec, context)
-        } catch (error: Throwable) {
-            if (error is CancellationException || error is Error) throw error
-            ConditionResult(
-                conditionType = step.spec.type,
-                passed = false,
-                certainty = Certainty.UNKNOWN,
-                reason = "条件求值异常（" + safeErrorName(error) + "），按不通过"
-            )
+    ): List<ConditionResult> {
+        val unconfirmed = plan.conditionSteps.firstOrNull {
+            it.spec.type == BuiltinAutomationTypes.CONDITION_WEATHER_PRECIPITATION &&
+                it.spec.config.obj("termsAccepted")?.boolOrNull() != true
         }
-        normalizeConditionResult(step.spec, raw)
+        if (unconfirmed != null) {
+            return listOf(ConditionResult(unconfirmed.spec.type, false, certainty = Certainty.UNKNOWN,
+                reason = "请先阅读并同意天气服务条款，尚未读取课表、位置或天气"))
+        }
+        return plan.conditionSteps.map { step ->
+            val evaluator = checkNotNull(step.evaluator)
+            val raw = try {
+                evaluator.evaluate(step.spec, context)
+            } catch (error: Throwable) {
+                if (error is CancellationException || error is Error) throw error
+                ConditionResult(
+                    conditionType = step.spec.type,
+                    passed = false,
+                    certainty = Certainty.UNKNOWN,
+                    reason = "条件求值异常（" + safeErrorName(error) + "），按不通过"
+                )
+            }
+            normalizeConditionResult(step.spec, raw)
+        }
     }
 
     private fun normalizeConditionResult(spec: ConditionSpec, raw: ConditionResult): ConditionResult {
@@ -465,7 +479,7 @@ class DefaultAutomationEngine(
     }
 
     private fun previewActions(rule: AutomationRule, plan: RunPlan, context: RunContext): List<ActionOutcome> {
-        val quietActive = isQuietHoursActive(rule, context.firedAt)
+        val quietActive = isQuietHoursActive(rule, context.firedAt) || isQuietHoursActive(rule, context.now)
         return plan.actionSteps.map { step ->
             val executor = checkNotNull(step.executor)
             val suffix = when {
@@ -488,7 +502,7 @@ class DefaultAutomationEngine(
         context: RunContext,
         executionFence: ExecutionFence
     ): List<ActionOutcome> {
-        val quietActive = isQuietHoursActive(rule, context.firedAt)
+        val quietActive = isQuietHoursActive(rule, context.firedAt) || isQuietHoursActive(rule, context.now)
         val outcomes = ArrayList<ActionOutcome>(plan.actionSteps.size)
         for (step in plan.actionSteps) {
             executionFence.requireOwned()
@@ -551,7 +565,15 @@ class DefaultAutomationEngine(
                 startedAt = startedAt,
                 finishedAt = nowMillis()
             )
-            quietSuppressed -> ActionOutcome(
+            actionContext.validUntil?.let { !startedAt.isBefore(it) } == true -> ActionOutcome(
+                actionType = spec.type,
+                risk = executor.risk,
+                status = if (checkpoint.attempt > 1) ActionOutcomeStatus.INDETERMINATE else ActionOutcomeStatus.FAILED,
+                detail = "提醒已过期，停止补执行",
+                startedAt = startedAt,
+                finishedAt = startedAt
+            )
+            quietSuppressed || (executor.risk == ActionRisk.LOCAL_NOTIFY && isQuietHoursActive(rule, startedAt)) -> ActionOutcome(
                 actionType = spec.type,
                 risk = executor.risk,
                 status = ActionOutcomeStatus.SKIPPED_QUIET_HOURS,

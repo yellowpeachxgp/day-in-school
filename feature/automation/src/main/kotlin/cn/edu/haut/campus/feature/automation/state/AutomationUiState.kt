@@ -5,6 +5,8 @@ import cn.edu.haut.campus.core.automation.ActionSpec
 import cn.edu.haut.campus.core.automation.AutomationRule
 import cn.edu.haut.campus.core.automation.AutomationRun
 import cn.edu.haut.campus.core.automation.BuiltinAutomationTypes
+import cn.edu.haut.campus.core.automation.BuiltinAutomationTemplates
+import cn.edu.haut.campus.core.automation.QuietHours
 import cn.edu.haut.campus.core.automation.CompareOp
 import cn.edu.haut.campus.core.automation.ConditionSpec
 import cn.edu.haut.campus.core.automation.MetricRef
@@ -75,6 +77,7 @@ data class AutomationEditorDraft(
     val focusPeriod: Boolean = false,
     val commuteTime: Boolean = false,
     val commuteFromCampusText: String = "",
+    val travelMinutesText: String = "",
     val commuteMinMinutesText: String = "0",
     val commuteMaxMinutesText: String = "45",
     val dataFreshness: Boolean = false,
@@ -87,6 +90,7 @@ data class AutomationEditorDraft(
     val utilityBalanceWater: Boolean = false,
     val utilityBalanceValueText: String = "20",
     val courseCancellation: Boolean = false,
+    val quietHours: QuietHours? = null,
     val notify: Boolean = true,
     val notificationTitle: String = "自动化提醒",
     val notificationBody: String = "规则已触发",
@@ -119,6 +123,15 @@ data class AutomationEditorDraft(
             if (cooldown == null || cooldown !in 0..10080) return "冷却期必须是 0..10080 分钟"
         }
         if (campusIdText.isBlank() && (triggerChoice == AutomationTriggerChoice.GEOFENCE || onCampus)) return "请填写校区 ID"
+        if (commuteTime && travelMinutesText.isNotBlank() && (travelMinutesText.toIntOrNull() ?: 0) !in 1..1440) {
+            return "跨校单程时长必须在 1 到 1440 分钟之间"
+        }
+        if (templateId == BuiltinAutomationTemplates.TEMPLATE_COURSE_CANCELLED_STUDY &&
+            (!notify || createEvent || createTask || refreshHome)) return "停课模板仅支持发送自习建议"
+        if ((templateId == BuiltinAutomationTemplates.TEMPLATE_CROSS_CAMPUS_COMMUTE ||
+                templateId == BuiltinAutomationTemplates.TEMPLATE_EARLY_RAIN_UMBRELLA) && !dataFreshness) {
+            return "请保留课表新鲜度检查"
+        }
         val commuteMinMinutes = commuteMinMinutesText.toIntOrNull()
         val commuteMaxMinutes = commuteMaxMinutesText.toIntOrNull()
         if (commuteTime && (commuteMinMinutes == null || commuteMinMinutes !in 0..1440)) return "通勤下限必须是 0..1440 分钟"
@@ -153,8 +166,11 @@ data class AutomationEditorDraft(
             trigger = toTrigger(),
             conditions = toConditions() + preservedConditions,
             actions = toActions() + preservedActions,
-            templateId = templateId
-        )
+            templateId = templateId,
+            quietHours = quietHours
+        ).also { rule ->
+            BuiltinAutomationTemplates.validationError(rule)?.let { throw IllegalArgumentException(it) }
+        }
     }
 
     private fun toTrigger(): TriggerSpec = when (triggerChoice) {
@@ -207,7 +223,10 @@ data class AutomationEditorDraft(
                 "maxMinutes" to JsonValue.Num(commuteMaxMinutesText.toInt().toString())
             )
             commuteFromCampusText.trim().takeIf { it.isNotEmpty() }?.let { commuteConfig["fromCampus"] = JsonValue.Str(it) }
-            campusIdText.trim().takeIf { it.isNotEmpty() }?.let { commuteConfig["toCampus"] = JsonValue.Str(it) }
+            travelMinutesText.toIntOrNull()?.let { commuteConfig["travelMinutes"] = JsonValue.Num(it.toString()) }
+            if (triggerChoice != AutomationTriggerChoice.BEFORE_EVENT) {
+                campusIdText.trim().takeIf { it.isNotEmpty() }?.let { commuteConfig["toCampus"] = JsonValue.Str(it) }
+            }
             add(ConditionSpec(BuiltinAutomationTypes.CONDITION_COMMUTE_TIME, JsonValue.Obj(commuteConfig)))
         }
         if (dataFreshness) {
