@@ -224,7 +224,7 @@ private fun SandboxContent(
         SummaryCard(state)
         PlanningCatalogCard(state, onAction)
 
-        if (state.status == CourseSandboxStatus.EMPTY) {
+        if (state.showEmptyCatalog) {
             val emptyDescription = when {
                 state.localCandidates != null -> stringResource(R.string.cis_sandbox_empty_desc_local)
                 state.catalogAvailable -> stringResource(R.string.cis_sandbox_empty_desc_catalog)
@@ -422,6 +422,12 @@ private fun LocalCandidatesCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (editor.hasChanges) {
+                Text(
+                    text = stringResource(R.string.cis_sandbox_local_candidates_pending),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             CampusOutlinedButton(
                 label = stringResource(R.string.cis_sandbox_action_save_local_candidates),
                 onClick = { onAction(CourseSandboxUiAction.SaveLocalCandidatesClicked) },

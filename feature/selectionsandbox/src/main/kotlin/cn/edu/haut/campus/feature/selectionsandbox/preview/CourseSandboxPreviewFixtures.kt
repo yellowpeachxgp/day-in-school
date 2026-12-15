@@ -76,7 +76,9 @@ object CourseSandboxPreviewFixtures {
 
     /** 阶段 N 增量夹具：本地候选教学班录入 + 已有课表冲突展示（不影响既有 states 11 键）。 */
     val localCandidatesPreview: CourseSandboxUiState = base.copy(
-        status = CourseSandboxStatus.EMPTY,
+        status = CourseSandboxStatus.CONTENT,
+        draftEntryCount = 0,
+        requirementMatchCount = 1,
         generatedPlans = emptyList(),
         savedScenarios = emptyList(),
         compareScenarioIds = emptySet(),

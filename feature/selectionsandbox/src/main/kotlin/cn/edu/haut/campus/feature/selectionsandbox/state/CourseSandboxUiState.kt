@@ -111,5 +111,10 @@ data class CourseSandboxUiState(
     val candidateConflictMessages: List<String> = emptyList(),
     val catalog: PlanningCatalogUi? = null
 ) {
+    // 待保存的导入、已应用的候选和求解无解都有各自的提示，只有目录确实为空时才引导录入。
+    val showEmptyCatalog: Boolean
+        get() = status == CourseSandboxStatus.EMPTY && !canSolve &&
+            (localCandidates == null || (localCandidates.teachingClassCount == 0 && !localCandidates.hasChanges))
+
     val comparisonScenarios: List<SavedScenarioUi> get() = savedScenarios.filter { it.id in compareScenarioIds }
 }
