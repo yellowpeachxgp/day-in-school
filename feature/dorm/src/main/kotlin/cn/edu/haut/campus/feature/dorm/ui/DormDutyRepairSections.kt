@@ -173,9 +173,9 @@ private fun DutyTaskRow(
                 )
             }
             Text("负责人：" + memberLabel(members, task.assignedMemberId), style = MaterialTheme.typography.labelSmall)
-            task.completionNote?.let { Text("完成说明：" + it, style = MaterialTheme.typography.labelSmall) }
-            task.confirmationNote?.let { Text("确认说明：" + it, style = MaterialTheme.typography.labelSmall) }
-            task.skipReason?.let { Text("请假/跳过原因：" + it, style = MaterialTheme.typography.labelSmall) }
+            HistoryNote(task.taskId, "完成说明", task.completionNote, legacyTemplate = "骨架 UI 确认完成")
+            HistoryNote(task.taskId, "确认说明", task.confirmationNote, legacyTemplate = "骨架 UI 复核确认")
+            HistoryNote(task.taskId, "请假原因", task.skipReason, legacyTemplate = "请假且暂无 accepted 代值")
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
@@ -235,9 +235,13 @@ private fun DutySwapRow(
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            swap.reason?.let {
-                Text("原因：" + it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            HistoryNote(
+                swap.swapId,
+                "原因",
+                swap.reason,
+                legacyTemplate = if (swap.type == "COVER") "骨架 UI 发起单次代值请求" else null,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
@@ -391,7 +395,7 @@ private fun RepairRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            repair.resolutionNote?.let { Text("处理备注：" + it, style = MaterialTheme.typography.labelSmall) }
+            HistoryNote(repair.repairId, "处理备注", repair.resolutionNote, legacyTemplate = "骨架 UI 状态流转")
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),
                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Sm),

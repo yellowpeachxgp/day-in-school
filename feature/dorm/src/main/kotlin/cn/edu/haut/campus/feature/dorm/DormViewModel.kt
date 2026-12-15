@@ -242,7 +242,6 @@ class DormViewModel(
             occurredAt = original.occurredAt,
             splitRule = reverseSplitRule,
             entryKind = DormLedgerEntryKind.EXPENSE,
-            note = "全额冲正 " + original.entryId,
         )
         runMutation("已追加全额冲正；原记录仍可追溯") {
             port.amendLedgerEntry(
@@ -274,7 +273,6 @@ class DormViewModel(
                     creditorMemberId = creditor.memberId,
                     amountFen = amount,
                     basisBalanceRevision = balances.balanceRevision,
-                    note = "由宿舍协作骨架按当前余额生成；确认只记账，不付款",
                 ),
                 idempotencyKey = stableKey("settlement", groupId, balances.balanceRevision.toString(), debtor.memberId, creditor.memberId, amount.toString()),
             )
@@ -283,14 +281,14 @@ class DormViewModel(
 
     private fun confirmSettlement(settlementId: String) {
         val settlement = mutableState.value.snapshot?.settlements?.firstOrNull { it.settlementId == settlementId } ?: return
-        runMutation("已记录本方确认；CONFIRMED 仍不代表支付完成") {
+        runMutation("已记录你的确认。双方确认只用于记账，不会付款。") {
             port.confirmSettlement(settlementId, settlement.basisBalanceRevision, stableKey("settlement-confirm", settlementId, settlement.basisBalanceRevision.toString()))
         }
     }
 
     private fun cancelSettlement(settlementId: String) {
-        runMutation("已取消结算账记录") {
-            port.cancelSettlement(settlementId, "用户在宿舍协作骨架中取消", stableKey("settlement-cancel", settlementId))
+        runMutation("已取消结算记录") {
+            port.cancelSettlement(settlementId, reason = null, idempotencyKey = stableKey("settlement-cancel", settlementId))
         }
     }
 
@@ -300,7 +298,7 @@ class DormViewModel(
         val groupId = snapshot.selectedGroupId ?: return
         val activeMembers = snapshot.members.filter { it.isActive }.map { it.memberId }
         if (activeMembers.size < 2) {
-            mutableState.update { it.copy(notice = "至少需要 2 名 active 成员才能创建值日轮班") }
+            mutableState.update { it.copy(notice = "至少需要 2 名在群成员才能创建值日轮班") }
             return
         }
         val today = LocalDate.now(clock)
@@ -322,20 +320,20 @@ class DormViewModel(
     }
 
     private fun completeDutyTask(taskId: String) = runMutation("已标记值日完成，等待确认") {
-        port.completeDutyTask(taskId, "骨架 UI 确认完成", stableKey("duty-complete", taskId))
+        port.completeDutyTask(taskId, note = null, idempotencyKey = stableKey("duty-complete", taskId))
     }
 
     private fun confirmDutyTask(taskId: String) = runMutation("已确认值日完成") {
-        port.confirmDutyTask(taskId, "骨架 UI 复核确认", stableKey("duty-confirm", taskId))
+        port.confirmDutyTask(taskId, note = null, idempotencyKey = stableKey("duty-confirm", taskId))
     }
 
     private fun skipDutyTask(taskId: String, reason: String) {
         val cleanReason = reason.trim()
         if (cleanReason.isEmpty() || cleanReason.length > 240) {
-            mutableState.update { it.copy(notice = "请假/跳过原因必须为 1..240 字") }
+            mutableState.update { it.copy(notice = "请填写请假原因，最多 240 字") }
             return
         }
-        runMutation("已记录请假/跳过原因") {
+        runMutation("已记录请假原因") {
             port.skipDutyTask(taskId, cleanReason, stableKey("duty-skip", taskId, cleanReason))
         }
     }
@@ -351,14 +349,14 @@ class DormViewModel(
                 taskId = task.taskId,
                 type = "COVER",
                 targetMemberId = target.memberId,
-                reason = "骨架 UI 发起单次代值请求",
+                reason = null,
                 idempotencyKey = newKey("duty-swap"),
             )
         }
     }
 
     private fun resolveDutySwap(swapId: String, action: String) = runMutation("已处理换班请求") {
-        port.resolveDutySwap(swapId, action, "骨架 UI 处理", stableKey("duty-swap-resolve", swapId, action))
+        port.resolveDutySwap(swapId, action, note = null, idempotencyKey = stableKey("duty-swap-resolve", swapId, action))
     }
 
     private fun submitRepairTicket() {
@@ -385,20 +383,31 @@ class DormViewModel(
     }
 
     private fun transitionRepair(repairId: String, toStatus: String) = runMutation("已更新报修协调状态（不代表学校/物业系统状态）") {
-        port.transitionRepairStatus(repairId, toStatus, "骨架 UI 状态流转", null, stableKey("repair-transition", repairId, toStatus))
+        port.transitionRepairStatus(
+            repairId = repairId,
+            toStatus = toStatus,
+            note = null,
+            assignedMemberId = null,
+            idempotencyKey = stableKey("repair-transition", repairId, toStatus),
+        )
     }
 
     private fun reviewRepair(repairId: String, rating: Int) = runMutation("已提交报修协调评价") {
         require(rating in 1..5) { "报修评价必须在 1..5 分" }
-        port.submitRepairReview(repairId, rating, "骨架 UI 用户显式提交 " + rating + " 分评价", stableKey("repair-review", repairId, rating.toString()))
+        port.submitRepairReview(
+            repairId = repairId,
+            rating = rating,
+            comment = null,
+            idempotencyKey = stableKey("repair-review", repairId, rating.toString()),
+        )
     }
 
     private fun buildLedgerInput(draft: LedgerEntryDraft, members: List<DormMember>): DormLedgerEntryInput {
         val activeMembers = members.filter { it.isActive }
-        require(activeMembers.isNotEmpty()) { "当前宿舍群组没有 active 成员" }
+        require(activeMembers.isNotEmpty()) { "当前宿舍群组没有可参与记账的成员" }
         val amountFen = parseYuanToFen(draft.amountYuan)
         val payer = draft.paidByMemberId ?: activeMembers.first().memberId
-        require(activeMembers.any { it.memberId == payer }) { "垫付人必须是 active 成员" }
+        require(activeMembers.any { it.memberId == payer }) { "请选择仍在群内的垫付人" }
         val rule = when (draft.splitType) {
             DormSplitRuleType.EQUAL -> DormSplitRule(DormSplitRuleType.EQUAL)
             DormSplitRuleType.SELECTED -> {
