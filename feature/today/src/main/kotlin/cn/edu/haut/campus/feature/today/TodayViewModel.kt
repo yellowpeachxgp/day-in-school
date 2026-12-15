@@ -82,6 +82,9 @@ class TodayViewModel internal constructor(
             }
         }
         collect(repository.termRepository.termsFlow) { value -> _uiState.update { it.withTerms(value) } }
+        collect(repository.termRepository.termContextFlow) { context ->
+            _uiState.update { it.copy(lockedTermId = context.viewingTermId.takeIf { context.isLockedByUser }) }
+        }
         collect(repository.timetableRepository.coursesFlow) { value -> _uiState.update { it.copy(courses = value) } }
         collect(repository.timetableRepository.rulesFlow) { value -> _uiState.update { it.copy(scheduleRules = value) } }
         collect(repository.termRepository.periodTimesFlow) { value -> _uiState.update { it.copy(periodTimes = value) } }
@@ -386,6 +389,7 @@ class TodayViewModel internal constructor(
             ensureSessionCurrent()
             _uiState.update { it.copy(isDynamicSyncing = false) }
             if (result == null) {
+                _uiState.update { it.copy(dynamicSyncBanner = null) }
                 emit(TodayUiEffect.NavigateToImporter)
             } else {
                 result.onSuccess {
@@ -400,12 +404,12 @@ class TodayViewModel internal constructor(
                         val count = rules.filter { it.termId == viewed?.id }.distinctBy { it.courseId }.size
                         val examCount = exams.count { it.termId == viewed?.id }
                         next.copy(dynamicSyncBanner = if (viewed == null) "同步结束，暂无可查看的学期" else {
-                            "同步结束 · 正在查看 ${viewed.displayName} · $count 门课、$examCount 场考试"
+                            "同步结束时查看 ${viewed.displayName} · $count 门课、$examCount 场考试"
                         })
                     }
-                }.onFailure { error ->
+                }.onFailure {
                     _uiState.update {
-                        it.copy(dynamicSyncBanner = "同步失败：" + (error.message ?: "请检查网络"))
+                        it.copy(dynamicSyncBanner = "同步未完成，请检查网络或重新导入。")
                     }
                 }
             }

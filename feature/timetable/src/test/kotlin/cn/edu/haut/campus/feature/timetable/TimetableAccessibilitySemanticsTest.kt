@@ -17,6 +17,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertTextContains
@@ -334,5 +337,23 @@ class TimetableAccessibilitySemanticsTest {
         val added = actions.single() as TimetableUiAction.AddMakeup
         assertEquals(TimetablePreviewFixtures.fixedDate.plusDays(1), added.date)
         assertEquals("示例教学楼 A101", added.room)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w393dp-h851dp-440dpi")
+    fun swipingFromGridAndListChangesWeekWithoutPassingFirstWeek() {
+        composeRule.setContent {
+            TimetableStageNPreviewHarness(
+                state = TimetablePreviewFixtures.weekSample(TimetablePreviewFixtures.WeekSample.BLANK)
+            )
+        }
+        val body = composeRule.onNodeWithTag("timetable_week_body")
+        body.performTouchInput { swipeRight() }
+        composeRule.onNodeWithText("第 1 周暂无排课", substring = true).assertIsDisplayed()
+        body.performTouchInput { swipeLeft() }
+        composeRule.onNodeWithText("第 2 周暂无排课", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("周清单").performClick()
+        body.performTouchInput { swipeRight() }
+        composeRule.onNodeWithText("第 1 周").assertIsDisplayed()
     }
 }
