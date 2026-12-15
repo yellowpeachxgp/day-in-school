@@ -7,8 +7,11 @@ import cn.edu.haut.campus.core.guide.GuideOperationException
 import cn.edu.haut.campus.core.guide.GuidePackage
 import cn.edu.haut.campus.core.guide.GuideProgressStore
 import cn.edu.haut.campus.core.guide.GuideRunStatus
+import cn.edu.haut.campus.core.guide.MaterialApplicability
 import cn.edu.haut.campus.core.guide.ProcedurePathEvaluator
 import cn.edu.haut.campus.core.guide.ProcedureRunSnapshot
+import cn.edu.haut.campus.core.guide.history
+import cn.edu.haut.campus.core.guide.materialApplicability
 import cn.edu.haut.campus.core.model.SchoolAccountScope
 import cn.edu.haut.campus.core.packages.datapack.DataPackFreshness
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackItem
@@ -17,8 +20,8 @@ import cn.edu.haut.campus.feature.procedures.state.ProcedureFeedbackKind
 import cn.edu.haut.campus.feature.procedures.state.ProcedureItemUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureLinkOpenFailure
 import cn.edu.haut.campus.feature.procedures.state.ProcedureMaterialUi
-import cn.edu.haut.campus.feature.procedures.state.ProcedureQuestionUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureQuestionOptionUi
+import cn.edu.haut.campus.feature.procedures.state.ProcedureQuestionUi
 import cn.edu.haut.campus.feature.procedures.state.ProcedureScheduleDraft
 import cn.edu.haut.campus.feature.procedures.state.ProcedureStepUi
 import cn.edu.haut.campus.feature.procedures.state.ProceduresStatus
@@ -57,13 +60,15 @@ import kotlinx.coroutines.sync.withLock
 /** 办事导航状态机：目录投影、问答分支、个人进度、地图/提醒/反馈一次性效果。 */
 class ProceduresViewModel internal constructor(
     private val accountScope: SchoolAccountScope,
-    private val guidePackage: GuidePackage,
+    guidePackage: GuidePackage?,
     private val flowRunner: FlowRunner,
     private val progressStore: GuideProgressStore,
     private val zone: ZoneId,
     private val clock: Clock = Clock.systemUTC(),
     dispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
+    private val catalog: GuidePackage? = guidePackage
+    private val guidePackage: GuidePackage get() = checkNotNull(catalog)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val _uiState = MutableStateFlow(ProceduresUiState())
     val uiState = _uiState.asStateFlow()
@@ -145,13 +150,20 @@ class ProceduresViewModel internal constructor(
                 flowRunner.setMaterialNote(accountScope, guidePackage, action.itemId, action.materialIndex, action.note)
                 showNotice("材料备注已保存；备注只属于本机个人进度")
             }
-            is ProceduresUiAction.RequestRestart -> _uiState.update { it.copy(restartConfirmItemId = action.itemId) }
-            ProceduresUiAction.CancelRestart -> _uiState.update { it.copy(restartConfirmItemId = null) }
+            is ProceduresUiAction.RequestRestart -> {
+                val run = latestRuns?.singleOrNull {
+                    it.scope == accountScope && it.packId == catalog?.packId && it.itemId == action.itemId
+                } ?: return
+                _uiState.update { it.copy(restartConfirmItemId = action.itemId, restartRevision = run.revision) }
+            }
+            ProceduresUiAction.CancelRestart -> _uiState.update { it.copy(restartConfirmItemId = null, restartRevision = null) }
             ProceduresUiAction.ConfirmRestart -> {
-                val itemId = _uiState.value.restartConfirmItemId ?: return
+                val state = _uiState.value
+                val itemId = state.restartConfirmItemId ?: return
+                val revision = state.restartRevision ?: return
+                _uiState.update { it.copy(restartConfirmItemId = null, restartRevision = null) }
                 launchItemOperation(itemId) {
-                    flowRunner.restart(accountScope, guidePackage, itemId)
-                    _uiState.update { it.copy(restartConfirmItemId = null) }
+                    flowRunner.restart(accountScope, guidePackage, itemId, revision)
                     showNotice("已重新开始该事项；旧答案和进度已清除")
                 }
             }
@@ -172,9 +184,14 @@ class ProceduresViewModel internal constructor(
 
             is ProceduresUiAction.OpenMap -> openMap(action.placeRef)
             is ProceduresUiAction.OpenSource -> {
-                val sources = guidePackage.itemMetadata[action.itemId]?.sources.orEmpty()
+                val sources = catalog?.itemMetadata?.get(action.itemId)?.sources.orEmpty()
                 if (sources.any { it.url == action.url }) emit(ProceduresUiEffect.OpenUrl(action.url, action.itemId))
             }
+            is ProceduresUiAction.CopySource -> {
+                val sources = catalog?.itemMetadata?.get(action.itemId)?.sources.orEmpty()
+                if (sources.any { it.url == action.url }) emit(ProceduresUiEffect.CopyText("办事指南来源", action.url))
+            }
+            is ProceduresUiAction.CopyResult -> showNotice(if (action.copied) "已复制到剪贴板" else "复制失败，请重试")
             is ProceduresUiAction.LinkOpenFailed -> _uiState.update {
                 it.copy(linkOpenFailure = ProcedureLinkOpenFailure(action.url, action.sourceItemId))
             }
@@ -226,7 +243,7 @@ class ProceduresViewModel internal constructor(
         launchItemOperation(draft.itemId) {
             flowRunner.scheduleStep(accountScope, guidePackage, draft.itemId, draft.stepId, startAt, duration)
             _uiState.update { it.copy(scheduleDraft = null) }
-            showNotice("已登记显式提醒时间；该步骤会进入今天时间流")
+            showNotice("安排已保存，可在今日页选择对应日期查看")
         }
     }
 
@@ -257,7 +274,7 @@ class ProceduresViewModel internal constructor(
     private fun openMap(placeRef: String) {
         val destinationRef = ProcedureMapTargetResolver.resolve(placeRef).destinationRef
         if (destinationRef == null) {
-            showNotice("该办理地点尚未收录进校园图，不能伪造地图位置")
+            showNotice("地图暂未收录这个地点，请核对来源或联系办理部门")
             return
         }
         emit(ProceduresUiEffect.OpenMap(destinationRef))
@@ -322,7 +339,6 @@ class ProceduresViewModel internal constructor(
             return
         }
         emit(ProceduresUiEffect.CopyText("办事流程数据纠错草稿", generated))
-        showNotice("反馈草稿已复制；请通过贡献流程手动提交")
     }
 
     private fun launchItemOperation(itemId: String, block: suspend () -> Unit) {
@@ -347,21 +363,24 @@ class ProceduresViewModel internal constructor(
     private fun render(runs: List<ProcedureRunSnapshot>) {
         try {
             val today = clock.instant().atZone(zone).toLocalDate()
-            val relevantRuns = runs.filter { it.scope == accountScope && it.packId == guidePackage.packId }
-            val projected = guidePackage.items.filterIsInstance<DisDatapackItem.ProcedureGuide>().map { item ->
-                projectItem(item, relevantRuns.firstOrNull { it.itemId == item.id }, today)
+            val relevantRuns = runs.filter { it.scope == accountScope }
+            val projected = catalog?.items.orEmpty().filterIsInstance<DisDatapackItem.ProcedureGuide>().map { item ->
+                projectItem(item, relevantRuns.firstOrNull { it.packId == guidePackage.packId && it.itemId == item.id }, today)
             }
-            val knownItemIds = guidePackage.items.mapTo(hashSetOf()) { it.id }
-            val outdated = relevantRuns.count { run ->
-                run.itemId !in knownItemIds || run.packVersion != guidePackage.version || run.artifactSha256 != guidePackage.artifactSha256
+            val history = relevantRuns.mapNotNull { run ->
+                val current = catalog?.takeIf { it.packId == run.packId }
+                if (current == null || projected.none { it.id == run.itemId && !it.definitionChanged }) {
+                    run.history(current, zone)
+                } else null
             }
             _uiState.update { state ->
                 state.copy(
-                    status = ProceduresStatus.READY,
-                    errorMessage = null,
+                    status = if (catalog == null && history.isEmpty()) ProceduresStatus.ERROR else ProceduresStatus.READY,
+                    errorMessage = if (catalog == null) "暂时无法读取办事指南。" else null,
+                    history = history,
                     totalCount = projected.size,
                     items = applyFilters(projected, state),
-                    outdatedProgressCount = outdated
+                    outdatedProgressCount = history.size
                 )
             }
         } catch (error: CancellationException) {
@@ -463,17 +482,13 @@ class ProceduresViewModel internal constructor(
         item: DisDatapackItem.ProcedureGuide,
         snapshot: ProcedureRunSnapshot?
     ): List<ProcedureMaterialUi> = item.materials.mapIndexedNotNull { index, material ->
-        // 数据包 v1 中的条件只存在于来源备注。仅解释这条明确的 HAUT 材料规则，沿用签名包材料下标。
-        val conditionalReferral = guidePackage.packId == "haut.procedures" &&
-            item.id == "medical-expense-reimbursement" && material.name == "转诊证明" &&
-            !material.required && material.note == "普通转外门诊需要；急诊不需要"
-        val answer = snapshot?.answers?.get("reimbursement-kind")
-        if (conditionalReferral && answer == "emergency") return@mapIndexedNotNull null
-        val awaitingBranch = conditionalReferral && answer != "regular-referral"
+        val applicability = guidePackage.materialApplicability(item, index, snapshot?.answers.orEmpty())
+        if (applicability == MaterialApplicability.EXCLUDED) return@mapIndexedNotNull null
+        val awaitingBranch = applicability == MaterialApplicability.PENDING
         ProcedureMaterialUi(
             index = index,
             name = material.name,
-            required = material.required || conditionalReferral && !awaitingBranch,
+            required = applicability == MaterialApplicability.REQUIRED,
             validDays = material.validDays,
             sourceNote = material.note,
             completedAt = snapshot?.completedMaterials?.get(index).takeUnless { awaitingBranch },
@@ -519,6 +534,8 @@ class ProceduresViewModel internal constructor(
     private fun procedureSearchKeywords(item: DisDatapackItem.ProcedureGuide): List<String> = buildList {
         add(item.id)
         add(item.title)
+        guidePackage.metadataFor(item.id).sources.forEach { add(it.title) }
+        item.placeRef?.let { add(ProcedureMapTargetResolver.resolve(it).label) }
         item.summary?.let(::add)
         item.officeHours?.let(::add)
         item.contacts.forEach { contact ->
@@ -532,6 +549,7 @@ class ProceduresViewModel internal constructor(
         item.steps.forEach { step ->
             add(step.title)
             add(step.instruction)
+            step.placeRef?.let { add(ProcedureMapTargetResolver.resolve(it).label) }
             step.placeRef?.let(::add)
         }
         item.questions.forEach { question ->
@@ -573,7 +591,7 @@ class ProceduresViewModel internal constructor(
 
         fun factory(
             accountScope: SchoolAccountScope,
-            guidePackage: GuidePackage,
+            guidePackage: GuidePackage?,
             flowRunner: FlowRunner,
             progressStore: GuideProgressStore,
             zone: ZoneId,

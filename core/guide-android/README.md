@@ -7,3 +7,9 @@ W5-04/W5-05 的 Android 运行时接缝，不替代 `core:guide` 的纯 JVM 规�
 - `GuideAndroidRuntimeRegistry`：按同一 `HautDatabase` 共享 store/runtime，使办事导航、机会中心与 Today Timeline 看到同一份进度，不跨 Profile 合并。
 
 一次性签名私钥未写入仓库、构建脚本或日志；宿主只固定 raw public key。后续动态包仍必须走 W5-02 content-catalog 的独立发布信任根，不能把本嵌入调试/草稿包信任根扩张成通用发布根。
+
+## J19 / G03 存储和网页入口
+
+`GuidePersonalRecordCodec` 使用单独的 `application/dis-guide-personal+json`，与基础进度共用归属和事务。仅恢复唯一匹配本次基础摘要的记录。旧版读取原有进度字段，无法编辑新增记录。降级前应保留完整备份，旧版写回会改变基础摘要。档案擦除沿用原有的 `blob_store` 清理链路。
+
+`GuideWebActions` 只在用户点按后把网页交给系统，或将指定文本复制到剪贴板。系统接受跳转与页面可访问性应分别验收。模拟用例只检查分发地址、复制内容和异常处理。

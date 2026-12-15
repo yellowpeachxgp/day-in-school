@@ -134,7 +134,8 @@ data class ProcedureRunSnapshot(
     val materialNotes: Map<Int, String> = emptyMap(),
     val createdAt: Instant,
     val updatedAt: Instant,
-    val revision: Long
+    val revision: Long,
+    val personal: GuidePersonalRecord? = null
 ) {
     init {
         require(revision > 0) { "procedure 进度 revision 必须为正" }
@@ -229,7 +230,8 @@ data class OpportunityProgressSnapshot(
     val applicationStatus: OpportunityApplicationStatus = OpportunityApplicationStatus.TRACKING,
     val createdAt: Instant,
     val updatedAt: Instant,
-    val revision: Long
+    val revision: Long,
+    val personal: GuidePersonalRecord? = null
 ) {
     init {
         require(revision > 0) { "opportunity 进度 revision 必须为正" }

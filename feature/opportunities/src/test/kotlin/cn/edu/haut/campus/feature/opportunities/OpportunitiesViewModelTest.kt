@@ -23,15 +23,22 @@ import cn.edu.haut.campus.core.packages.datapack.DisDatapackItem
 import cn.edu.haut.campus.core.packages.datapack.DisDatapackKind
 import cn.edu.haut.campus.core.packages.datapack.OpportunityCategory
 import cn.edu.haut.campus.core.packages.datapack.OpportunityRequirement
+import cn.edu.haut.campus.feature.opportunities.state.EditorMode
+import cn.edu.haut.campus.feature.opportunities.state.LinkOperation
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesStatus
 import cn.edu.haut.campus.feature.opportunities.state.OpportunitiesUiAction
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityEditor
+import cn.edu.haut.campus.feature.opportunities.state.OpportunityLinkEffect
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -170,13 +177,147 @@ class OpportunitiesViewModelTest {
         }
     }
 
+    @Test
+    fun applicationAndSourceRequireCatalogMembershipAndNeverSubmit() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val vm = createViewModel(store, emptyList())
+        try {
+            waitFor { vm.uiState.value.status == OpportunitiesStatus.READY }
+            for (url in listOf(requireNotNull(item.applicationUrl), source.url)) {
+                val opening = async(start = CoroutineStart.UNDISPATCHED) { vm.effects.first() }
+                vm.onAction(OpportunitiesUiAction.Link(item.id, "https://example.com/other", LinkOperation.OPEN))
+                vm.onAction(OpportunitiesUiAction.Link(item.id, url, LinkOperation.OPEN))
+                assertEquals(OpportunityLinkEffect.Open(item.id, url), withTimeout(3000) { opening.await() })
+                vm.onAction(OpportunitiesUiAction.LinkOpenFailed(item.id, url))
+                val draft = requireNotNull(vm.uiState.value.linkFeedback)
+                assertTrue(draft.openFailed && draft.draft.contains(url))
+                val copying = async(start = CoroutineStart.UNDISPATCHED) { vm.effects.first() }
+                vm.onAction(OpportunitiesUiAction.Link(item.id, url, LinkOperation.COPY))
+                assertEquals(url, (withTimeout(3000) { copying.await() } as OpportunityLinkEffect.Copy).text)
+                vm.onAction(OpportunitiesUiAction.CloseLinkFeedback)
+            }
+            assertEquals(null, store.loadOpportunityProgress(scope, pack.packId, item.id))
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
+    @Test
+    fun removedAndUpdatedSourcesKeepOldProgressAndNeverReapplyIt() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val tracker = OpportunityProgressTracker(store, clock)
+        tracker.track(scope, pack, item.id)
+        tracker.setMaterialCompleted(scope, pack, item.id, 0, true)
+        tracker.setOverride(scope, pack, item.id, EligibilityState.ELIGIBLE, "旧依据")
+        val original = tracker.setApplicationStatus(scope, pack, item.id, OpportunityApplicationStatus.SUBMITTED).snapshot
+        val changed = pack.copy(
+            artifactSha256 = "d".repeat(64),
+            items = listOf(item.copy(deadlineAt = null, materials = listOf(DataPackMaterial("新版表格"))))
+        )
+        for (catalog in listOf(null, pack.copy(items = emptyList(), itemMetadata = emptyMap()), changed)) {
+            val vm = createViewModel(store, listOf(passingGrade()), catalog = catalog)
+            try {
+                waitFor { vm.uiState.value.status == OpportunitiesStatus.READY }
+                val state = vm.uiState.value
+                val history = state.history.single()
+                assertTrue(history.contains("申请审批表") && history.contains("已提交") && history.contains("旧依据"))
+                if (catalog == changed) {
+                    assertTrue(history.contains("截止时间") && history.contains("材料"))
+                    val updated = state.items.single()
+                    assertTrue(updated.definitionChanged && !updated.tracked)
+                    assertTrue(!updated.materials.single().effectivelyCompleted && !updated.manuallyOverridden)
+                } else {
+                    assertTrue(state.items.isEmpty())
+                }
+                assertEquals(original, store.loadOpportunityProgress(scope, pack.packId, item.id))
+            } finally {
+                vm.closeForSessionEnd()
+            }
+        }
+    }
+
+    @Test
+    fun taskPlanningValidationPersistenceAndRuleConfirmation() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val vm = createViewModel(store, emptyList())
+        try {
+            vm.onAction(OpportunitiesUiAction.Track(item.id))
+            waitFor { vm.uiState.value.items.singleOrNull()?.tracked == true }
+            val tracked = vm.uiState.value.items.single()
+            val invalid = OpportunityEditor(tracked, EditorMode.TASK, title = "查审核", note = "模拟凭证",
+                dateTime = "2027-02-29 09:00")
+            vm.onAction(OpportunitiesUiAction.Edit(invalid))
+            vm.onAction(OpportunitiesUiAction.SaveEditor)
+            assertNotNull(vm.uiState.value.editor?.error)
+            vm.onAction(OpportunitiesUiAction.Edit(invalid.copy(dateTime = "2027-02-28 09:00")))
+            vm.onAction(OpportunitiesUiAction.SaveEditor)
+            waitFor { vm.uiState.value.items.single().tasks.size == 1 && vm.uiState.value.editor == null }
+            val withTask = vm.uiState.value.items.single()
+            val original = withTask.tasks.single()
+            assertEquals("模拟凭证", original.note)
+            assertEquals(Instant.parse("2027-02-28T09:00:00Z"), original.at)
+            vm.onAction(OpportunitiesUiAction.ToggleTask(withTask, original.id))
+            waitFor { vm.uiState.value.items.single().tasks.single().completed }
+            val plan = OpportunityEditor(vm.uiState.value.items.single(), EditorMode.PLAN,
+                interval = "90", dateTime = "2027-12-01 09:00")
+            assertEquals(4, plan.previewPlan().size)
+            vm.onAction(OpportunitiesUiAction.Edit(plan))
+            vm.onAction(OpportunitiesUiAction.SaveEditor)
+            waitFor { vm.uiState.value.items.single().tasks.size == 5 }
+        } finally {
+            vm.closeForSessionEnd()
+        }
+        val changed = pack.copy(artifactSha256 = "f".repeat(64))
+        val resumed = createViewModel(store, emptyList(), catalog = changed)
+        try {
+            waitFor { resumed.uiState.value.items.singleOrNull()?.definitionChanged == true }
+            val review = OpportunityEditor(resumed.uiState.value.items.single(), EditorMode.RECONFIRM)
+            resumed.onAction(OpportunitiesUiAction.Edit(review))
+            resumed.onAction(OpportunitiesUiAction.SaveEditor)
+            waitFor { resumed.uiState.value.items.single().tracked }
+            val ui = resumed.uiState.value.items.single()
+            assertEquals(5, ui.tasks.size)
+            assertTrue(ui.tasks.first().completed && ui.tasks.first().note == "模拟凭证")
+            assertTrue(resumed.uiState.value.history.isEmpty())
+        } finally {
+            resumed.closeForSessionEnd()
+        }
+    }
+
+    @Test
+    fun audienceFilterAndCertificateNoteAreCluesOnly() = runBlocking {
+        val store = InMemoryGuideProgressStore()
+        val entry = item.copy(summary = "二年级计算机专业")
+        val vm = createViewModel(store, emptyList(), catalog = pack.copy(items = listOf(entry)))
+        try {
+            vm.onAction(OpportunitiesUiAction.Track(item.id))
+            waitFor { vm.uiState.value.items.singleOrNull()?.tracked == true }
+            vm.onAction(OpportunitiesUiAction.AudienceChanged("研究生"))
+            assertTrue(vm.uiState.value.items.isEmpty())
+            vm.onAction(OpportunitiesUiAction.AudienceChanged("二年级"))
+            vm.onAction(OpportunitiesUiAction.QueryChanged("计算机"))
+            val tracked = vm.uiState.value.items.single()
+            val clause = tracked.requirements.single { it.id == "mentor" }
+            val draft = OpportunityEditor(tracked, EditorMode.EVIDENCE, requirement = clause, note = "模拟证书依据")
+            vm.onAction(OpportunitiesUiAction.Edit(draft))
+            vm.onAction(OpportunitiesUiAction.SaveEditor)
+            waitFor { vm.uiState.value.items.single().requirements.any { it.factNote == "模拟证书依据" } }
+            val assessed = vm.uiState.value.items.single()
+            assertEquals(EligibilityState.NEEDS_VERIFICATION, assessed.effectiveEligibility)
+            assertEquals(RequirementFactSource.USER_ATTESTATION, assessed.requirements.single { it.id == "mentor" }.factSource)
+        } finally {
+            vm.closeForSessionEnd()
+        }
+    }
+
     private fun createViewModel(
         store: InMemoryGuideProgressStore,
         attempts: List<GradeAttempt>,
-        officialGpa: BigDecimal? = null
+        officialGpa: BigDecimal? = null,
+        catalog: GuidePackage? = pack
     ): OpportunitiesViewModel = OpportunitiesViewModel(
         accountScope = scope,
-        guidePackage = pack,
+        guidePackage = catalog,
         tracker = OpportunityProgressTracker(store, clock),
         progressStore = store,
         gradeAttemptsFlow = MutableStateFlow(attempts),
