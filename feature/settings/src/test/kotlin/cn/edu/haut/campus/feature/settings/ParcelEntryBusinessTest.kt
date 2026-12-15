@@ -6,7 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import cn.edu.haut.campus.core.campusservices.ParcelHubEngine
 import cn.edu.haut.campus.core.database.ParcelItemEntity
 import cn.edu.haut.campus.core.designsystem.preview.CampusPreviewHarness
@@ -69,7 +69,7 @@ class ParcelEntryBusinessTest {
         compose.onNodeWithText("快递100 · 已停用").assertExists()
         compose.onNodeWithText("登录小米账号").assertDoesNotExist()
         click("填写或粘贴取件通知")
-        compose.onNodeWithTag("parcel-notice").performTextInput("【校园驿站】请凭取件码 A-1-2345 取件")
+        compose.onNodeWithTag("parcel-notice").performTextReplacement("【校园驿站】请凭取件码 A-1-2345 取件")
         compose.onNodeWithText("已识别取件码", substring = true).assertExists()
         compose.runOnIdle { assertTrue(saved.isEmpty()) }
         compose.onNodeWithText("保存快递").performClick()
@@ -85,12 +85,12 @@ class ParcelEntryBusinessTest {
     fun clearingUnusableNoticeAllowsIndependentManualEntry() {
         open()
         click("添加快递")
-        compose.onNodeWithTag("parcel-number").performTextInput("sf-123 456")
-        compose.onNodeWithTag("parcel-notice").performTextInput("登录验证码，取件码 A-1-2345")
+        compose.onNodeWithTag("parcel-number").performTextReplacement("sf-123 456")
+        compose.onNodeWithTag("parcel-notice").performTextReplacement("登录验证码，取件码 A-1-2345")
         compose.onNodeWithText("保存快递").assertIsNotEnabled()
         click("清空通知")
-        compose.onNodeWithTag("parcel-pickup").performTextInput("B-2-3456")
-        compose.onNodeWithTag("parcel-station").performTextInput("南门")
+        compose.onNodeWithTag("parcel-pickup").performTextReplacement("B-2-3456")
+        compose.onNodeWithTag("parcel-station").performTextReplacement("南门")
         compose.onNodeWithText("保存快递").performClick()
         compose.runOnIdle { assertEquals(listOf(Entry("SF123456", "parcel.manual", "B-2-3456", "南门")), saved) }
     }
