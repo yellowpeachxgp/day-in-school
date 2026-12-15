@@ -11,10 +11,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,6 +60,8 @@ class AccountSessionCoordinator private constructor(context: Context) {
     )
     private val hooks = ConcurrentHashMap<String, Hook>()
     private var boundSession: ActiveSession? = null
+    // 失败时可能已有一部分后置钩子绑定到目标。仅用于下次选择前清理，永不作为就绪会话返回。
+    private var interruptedOwner: ActiveSession? = null
 
     private class SubmissionOwner(val session: ActiveSession, val revocation: Job = Job())
     private val submissionLock = Any()
@@ -131,6 +135,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
             } catch (error: Throwable) {
                 revokeSubmissions()
                 candidate?.deactivateSession()
+                interruptedOwner = boundSession ?: interruptedOwner
                 boundSession?.repository?.deactivateSession()
                 boundSession = null
                 val failure = AccountSessionState.Failure("账号数据初始化失败，原有数据已保留，请重试")
@@ -166,14 +171,32 @@ class AccountSessionCoordinator private constructor(context: Context) {
             val old = checkNotNull(boundSnapshot()) { "账号尚未就绪，请先重新初始化当前身份" }
             check(boundSession === old) { "账号会话状态不一致，已停止切换" }
             if (old.profileId == profileId) return@withLock old
+            selectProfileLocked(profileId, old)
+        }
+    }
+
+    /** 只接受用户正在查看的失败实例。直接打开所选档案，避免临时发布已经失败的登记档案。 */
+    suspend fun recoverProfile(failure: AccountSessionState.Failure, profileId: String): ActiveSession? =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (mutableStates.value !== failure || boundSession != null) return@withLock null
+                // 首次采用旧资料未完成时必须先通过原初始化流程，不能由重选绕开核对。
+                if (dao.journal(LEGACY_ADOPTION_JOURNAL_ID)?.status != ADOPTION_COMPLETE) return@withLock null
+                selectProfileLocked(profileId, interruptedOwner)
+            }
+        }
+
+    private suspend fun selectProfileLocked(profileId: String, old: ActiveSession?): ActiveSession =
+        coroutineScope {
             val profile = requireNotNull(dao.profile(profileId)) { "目标账号不存在" }
+            val recovering = mutableStates.value is AccountSessionState.Failure
             revokeSubmissions()
             mutableStates.value = AccountSessionState.Switching(profileId)
-            old.repository.deactivateSession()
+            old?.repository?.deactivateSession()
             var candidate: CampusRepository? = null
             try {
-                old.repository.librarySeatRepository.clearLibrarySeatSession()
-                old.repository.libraryBookingExecutionEngine.revokeProfileBookingNotifications()
+                old?.repository?.librarySeatRepository?.clearLibrarySeatSession()
+                old?.repository?.libraryBookingExecutionEngine?.revokeProfileBookingNotifications()
                 for (hook in hooks.toSortedMap().values) hook.before(old)
                 SchoolWebSessionManager.clearForProfileSwitch()
                 val persisted = checkNotNull(dao.active()) { "缺少账号状态" }
@@ -184,6 +207,10 @@ class AccountSessionCoordinator private constructor(context: Context) {
                     factory.ownsAuthCacheExclusively(profile.id, user, dao.allProfiles())
                 }
                 repository.initializeForSession()
+                if (recovering && repository.profileDataWiper.wipeState.value.allowsAccess) {
+                    // 页面依赖首份偏好。读取失败时仍走账号失败分支，避免提前产生不可用的就绪状态。
+                    repository.campusServicesRepository.preferencesFlow.first()
+                }
                 val session = ActiveSession(profile.id, generation, repository, profile.school(), profile.label)
                 registry.withTransaction { dao.saveActive(ActiveProfileEntity(profileId = profile.id, generation = generation)) }
                 boundSession = session
@@ -193,6 +220,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
             } catch (error: Throwable) {
                 revokeSubmissions()
                 candidate?.deactivateSession()
+                interruptedOwner = boundSession ?: interruptedOwner
                 boundSession?.repository?.deactivateSession()
                 boundSession = null
                 mutableStates.value = AccountSessionState.Failure("账号切换未完成，已停止新请求；数据已保留，请重新选择账号")
@@ -200,7 +228,6 @@ class AccountSessionCoordinator private constructor(context: Context) {
                 throw IllegalStateException("账号切换未完成，数据已保留", error)
             }
         }
-    }
 
     suspend fun getRepository(profileId: String): CampusRepository = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -224,6 +251,7 @@ class AccountSessionCoordinator private constructor(context: Context) {
         session: ActiveSession,
         hasSavedProfile: Boolean = true
     ): AccountSessionState.Ready {
+        interruptedOwner = null
         val ready = AccountSessionState.Ready(session, hasSavedProfile)
         synchronized(submissionLock) { submissionOwner = SubmissionOwner(session) }
         mutableStates.value = ready
