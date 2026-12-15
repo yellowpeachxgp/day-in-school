@@ -349,6 +349,10 @@ internal fun LibraryCatalogScreenContent(
                             val detailToShow = activeBookDetail
                             when {
                                 stage == 2 && selectedBook != null && detailToShow != null -> {
+                                    state.detailError?.let { error ->
+                                        Text(error, color = MaterialTheme.colorScheme.error)
+                                        CampusOutlinedButton(label = "重试馆藏明细", onClick = { openBookDetail(selectedBook) })
+                                    }
                                     CatalogBookDetailView(
                                         detail = detailToShow,
                                         callNo = detailToShow.callNo.ifBlank { selectedBook.callNo },
@@ -444,6 +448,7 @@ internal fun LibraryCatalogScreenContent(
                                                 onClick = { openBookDetail(book) }
                                             )
                                         }
+                                        state.pageError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                                         if (hasMorePages) {
                                             CampusOutlinedButton(
                                                 label = if (isLoadingMore) {
@@ -471,19 +476,20 @@ internal fun LibraryCatalogScreenContent(
                                                 verticalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
                                             ) {
                                                 Text(
-                                                    text = stringResource(R.string.settings_libtools_catalog_hot_title),
+                                                    text = if (state.suggestedKeywords) "本机建议检索词"
+                                                        else stringResource(R.string.settings_libtools_catalog_hot_title),
                                                     style = MaterialTheme.typography.titleMedium,
                                                     fontWeight = FontWeight.SemiBold,
                                                     modifier = Modifier.semantics { heading() }
                                                 )
                                                 ProvenanceBadge(
-                                                    kind = ProvenanceBadgeKind.OFFICIAL,
+                                                    kind = if (state.suggestedKeywords) ProvenanceBadgeKind.UNVERIFIED else ProvenanceBadgeKind.OFFICIAL,
                                                     compact = true,
-                                                    detailHint = stringResource(R.string.settings_libtools_catalog_source_hint)
+                                                    detailHint = if (state.suggestedKeywords) "非实时热搜" else stringResource(R.string.settings_libtools_catalog_source_hint)
                                                 )
                                             }
                                             Text(
-                                                text = stringResource(R.string.settings_libtools_catalog_hot_desc),
+                                                text = if (state.suggestedKeywords) "热搜暂未取得，可从下列词语开始检索。" else stringResource(R.string.settings_libtools_catalog_hot_desc),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -503,6 +509,7 @@ internal fun LibraryCatalogScreenContent(
                                         }
                                     }
 
+                                    if (state.hotBooksUnavailable) Text("热门借阅暂未更新，可直接检索书名。")
                                     if (isHomeLoading && hotBooks.isEmpty()) {
                                         XPeachCard(modifier = Modifier.fillMaxWidth()) {
                                             Row(
