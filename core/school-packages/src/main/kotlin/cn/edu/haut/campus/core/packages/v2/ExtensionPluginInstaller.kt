@@ -45,7 +45,7 @@ class ExtensionPluginInstaller(
     val builtInPublishers: Set<String> get() = keys.publishers
 
     @Synchronized
-    fun publishers(schoolId: String): List<ExtensionPublisherInfo> = directory.list(schoolId)
+    fun publisherSnapshot(schoolId: String): ExtensionPublisherSnapshot = directory.list(schoolId)
 
     @Synchronized
     fun reviewPublisher(schoolId: String, document: ByteArray): ExtensionPublisherReview =

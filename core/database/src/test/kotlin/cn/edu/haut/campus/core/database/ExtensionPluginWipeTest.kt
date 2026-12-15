@@ -45,7 +45,8 @@ class ExtensionPluginWipeTest {
         val installFile = File(root, "installations/school/plugin.json")
         val storageFile = File(root, "storage/school/plugin/value.bin")
         val cacheFile = File(root, "cache/school/plugin/value.bin")
-        listOf(installFile, storageFile, cacheFile).forEach {
+        val publisherFile = File(root, "publishers/school/record.json")
+        listOf(installFile, storageFile, cacheFile, publisherFile).forEach {
             it.parentFile?.mkdirs()
             it.writeBytes(byteArrayOf(1))
         }
@@ -60,6 +61,8 @@ class ExtensionPluginWipeTest {
         assertEquals(false, installFile.exists())
         assertEquals(false, storageFile.exists())
         assertEquals(false, cacheFile.exists())
+        assertEquals(false, publisherFile.exists())
+        assertEquals(false, File(root, "publishers").exists())
         assertTrue("wipe must notify the shared installer revision", installer.revision.value > revisionBeforeWipe)
     }
 }

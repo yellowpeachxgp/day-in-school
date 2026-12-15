@@ -21,6 +21,11 @@ data class ExtensionPublisherInfo(
     val revoked: Boolean
 )
 
+data class ExtensionPublisherSnapshot(
+    val records: List<ExtensionPublisherInfo>,
+    val unreadable: Boolean
+)
+
 class ExtensionPublisherReview internal constructor(
     val previous: ExtensionPublisherInfo?,
     val candidate: ExtensionPublisherInfo,
@@ -54,8 +59,14 @@ internal class ExtensionPublisherDirectory(
 ) {
     val configured: Boolean get() = issuers != null
 
-    fun list(school: String): List<ExtensionPublisherInfo> =
-        store.publisherDocuments(school).map { read(it, school).info }.sortedBy { it.publisherId }
+    // 单条损坏不应阻止用户撤销其他仍有效的发布者。验签和版本比较始终按标识重读原件。
+    fun list(school: String): ExtensionPublisherSnapshot {
+        val documents = store.publisherDocuments(school)
+        val valid = documents.mapNotNull { document ->
+            document?.let { runCatching { read(it, school).info }.getOrNull() }
+        }
+        return ExtensionPublisherSnapshot(valid.sortedBy { it.publisherId }, valid.size != documents.size)
+    }
 
     fun find(school: String, id: String): PublisherRecord? =
         store.publisherDocument(school, id)?.let {

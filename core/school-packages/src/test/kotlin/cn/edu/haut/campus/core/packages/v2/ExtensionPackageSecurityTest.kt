@@ -528,7 +528,7 @@ class ExtensionPackageSecurityTest {
             val original = independentZip()
             val review = installer.reviewPublisher(school, document(1))
             assertEquals(Digests.sha256Hex(SyntheticPackages.rawPublic(keyPair)), review.candidate.fingerprint)
-            assertTrue(installer.publishers(school).isEmpty())
+            assertTrue(installer.publisherSnapshot(school).records.isEmpty())
             assertPackageError(PackageError.SIGNATURE_UNTRUSTED_PUBLISHER) { installer.reviewArchive(original, school) }
             installer.approvePublisher(school, review)
             assertPackageError(PackageError.SIGNATURE_UNTRUSTED_PUBLISHER) { installer.installArchive(original, school) }
@@ -556,10 +556,10 @@ class ExtensionPackageSecurityTest {
             val archive = restarted.reviewArchive(independentZip("1.2.0", extraPermission = true), school)
             restarted.installReviewedArchive(school, archive)
             val stale = restarted.reviewArchive(original, school)
-            restarted.revokePublisher(school, restarted.publishers(school).single())
+            restarted.revokePublisher(school, restarted.publisherSnapshot(school).records.single())
             assertPackageError(PackageError.PERMISSION_REAUTHORIZATION_REQUIRED) { restarted.installReviewedArchive(school, stale) }
             val revoked = open()
-            assertTrue(revoked.publishers(school).single().revoked)
+            assertTrue(revoked.publisherSnapshot(school).records.single().revoked)
             assertEquals("DISABLED", revoked.snapshot().single().status)
             assertTrue(revoked.snapshot().single().grantedPermissions.isEmpty())
             assertPackageError(PackageError.SIGNATURE_UNTRUSTED_PUBLISHER) { revoked.verifiedStoredPackage(school, plugin) }
@@ -574,7 +574,7 @@ class ExtensionPackageSecurityTest {
             revoked.uninstall(school, plugin)
             assertTrue(revoked.snapshot().isEmpty())
             revoked.wipeAll("TEST")
-            assertTrue(open().publishers(school).isEmpty())
+            assertTrue(open().publisherSnapshot(school).records.isEmpty())
             assertFalse(Files.exists(root.resolve("publishers")))
         } finally {
             root.toFile().deleteRecursively()
@@ -618,7 +618,40 @@ class ExtensionPackageSecurityTest {
             val withdrawn = installer.reviewPublisher(school, document(3, replacement, status = "REVOKED"))
             installer.approvePublisher(school, withdrawn)
             assertPackageError(untrusted) { installer.reviewArchive(independentZip("2.0.0", replacement), school) }
-            assertTrue(installer.publishers(school).single().revoked)
+            assertTrue(installer.publisherSnapshot(school).records.single().revoked)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun 目录损坏不能绕过验签或阻止撤销其他发布者() {
+        val root = Files.createTempDirectory("publisher-isolation")
+        val school = "schoolx"
+        try {
+            val store = ExtensionPluginFileStore(root)
+            val installer = ExtensionPluginInstaller(store, host, directoryIssuers = authorities)
+            installer.approvePublisher(school, installer.reviewPublisher(school, document(1)))
+            val other = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+            installer.approvePublisher(school, installer.reviewPublisher(school, document(1, other, id = "second-publisher")))
+            val archive = installer.reviewArchive(independentZip(), school)
+            installer.installReviewedArchive(school, archive)
+            val stored = checkNotNull(store.publisherDocument(school, "test-publisher"))
+            val original = checkNotNull(stored.obj("document")?.asObjOrNull)
+            val edited = original.copy(fields = original.fields + ("version" to JsonValue.Num("9")))
+            store.savePublisherDocument(school, "test-publisher", stored.copy(fields = stored.fields + ("document" to edited)))
+            val state = installer.publisherSnapshot(school)
+            assertTrue(state.unreadable)
+            assertEquals("second-publisher", state.records.single().publisherId)
+            installer.revokePublisher(school, state.records.single())
+            assertTrue(installer.publisherSnapshot(school).records.single().revoked)
+            assertTrue(installer.snapshot().single().grantedPermissions.isEmpty())
+            assertPackageError(PackageError.SIGNATURE_UNTRUSTED_PUBLISHER) {
+                installer.verifiedStoredPackage(school, "org.example.signed")
+            }
+            assertPackageError(PackageError.SIGNATURE_UNTRUSTED_PUBLISHER) {
+                installer.reviewPublisher(school, document(2))
+            }
         } finally {
             root.toFile().deleteRecursively()
         }

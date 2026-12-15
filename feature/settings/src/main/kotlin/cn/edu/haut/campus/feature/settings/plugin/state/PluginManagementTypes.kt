@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import cn.edu.haut.campus.core.database.ActiveSession
+import cn.edu.haut.campus.core.packages.v2.ExtensionPublisherInfo
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 
 @Immutable
@@ -39,12 +40,26 @@ data class PluginManagementPluginUi(
 )
 
 @Immutable
+data class PublisherDirectoryUi(
+    val builtIn: List<String>,
+    val configured: Boolean,
+    val publishers: List<ExtensionPublisherInfo>,
+    val unreadable: Boolean = false
+)
+
+/** 仅将可见摘要传给界面。原始包、文件地址和提交操作留在当前会话中。 */
+@Immutable
+class PluginReviewUi(val title: String, val lines: List<String>, val confirmLabel: String)
+
+@Immutable
 data class PluginManagementUiState(
     val matrix: SettingsUiMatrix = SettingsUiMatrix.Loading,
     val plugins: List<PluginManagementPluginUi> = emptyList(),
     val busyPluginId: String? = null,
     val importing: Boolean = false,
-    val feedback: String? = null
+    val feedback: String? = null,
+    val directory: PublisherDirectoryUi? = null,
+    val review: PluginReviewUi? = null
 ) {
     val busy: Boolean get() = importing || busyPluginId != null
 }
@@ -56,6 +71,19 @@ sealed interface PluginManagementUiAction {
         internal val session: ActiveSession
     ) : PluginManagementUiAction
 
+    class ImportPublisher internal constructor(
+        internal val context: Context,
+        internal val uri: Uri,
+        internal val session: ActiveSession
+    ) : PluginManagementUiAction
+
+    class RequestRevokePublisher internal constructor(
+        internal val context: Context,
+        internal val publisher: ExtensionPublisherInfo
+    ) : PluginManagementUiAction
+
+    class ConfirmReview(val review: PluginReviewUi) : PluginManagementUiAction
+    class CancelReview(val review: PluginReviewUi) : PluginManagementUiAction
     data class RevokePermission(val pluginId: String, val permission: String) : PluginManagementUiAction
     data class SetEnabled(val pluginId: String, val enabled: Boolean) : PluginManagementUiAction
     data class ConfirmUpgrade(

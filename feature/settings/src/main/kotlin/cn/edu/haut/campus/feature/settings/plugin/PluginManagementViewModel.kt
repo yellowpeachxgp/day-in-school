@@ -1,6 +1,7 @@
 package cn.edu.haut.campus.feature.settings.plugin
 
 import android.content.ContentResolver
+import android.content.Context
 import android.content.res.AssetFileDescriptor
 import android.net.Uri
 import android.os.CancellationSignal
@@ -18,6 +19,8 @@ import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementPluginUi
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiAction
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginManagementUiState
 import cn.edu.haut.campus.feature.settings.plugin.state.PluginPermissionDiff
+import cn.edu.haut.campus.feature.settings.plugin.state.PluginReviewUi
+import cn.edu.haut.campus.feature.settings.plugin.state.PublisherDirectoryUi
 import cn.edu.haut.campus.feature.settings.state.ProfileSessionScopedViewModel
 import cn.edu.haut.campus.feature.settings.state.SettingsUiMatrix
 import kotlinx.coroutines.CancellationException
@@ -52,6 +55,17 @@ class PluginManagementViewModel(
     private val mutableUiState = MutableStateFlow(PluginManagementUiState())
     val uiState: StateFlow<PluginManagementUiState> = mutableUiState.asStateFlow()
     private val refreshGeneration = AtomicLong(0L)
+    private sealed interface DocumentResult
+    private class Feedback(val message: String) : DocumentResult
+    private class PendingReview(
+        val session: ActiveSession,
+        val coordinator: AccountSessionCoordinator,
+        val summary: PluginReviewUi,
+        val publisher: Boolean = true,
+        val accept: () -> String
+    ) : DocumentResult
+
+    private var pending: PendingReview? = null
 
     init {
         launchSessionCollect(installer.revision) {
@@ -61,7 +75,14 @@ class PluginManagementViewModel(
 
     fun onAction(action: PluginManagementUiAction) {
         when (action) {
-            is PluginManagementUiAction.ImportSignedZip -> importSignedZip(action)
+            is PluginManagementUiAction.ImportSignedZip -> importDocument(action.context, action.uri, action.session, false)
+            is PluginManagementUiAction.ImportPublisher -> importDocument(action.context, action.uri, action.session, true)
+            is PluginManagementUiAction.RequestRevokePublisher -> requestRevoke(action)
+            is PluginManagementUiAction.ConfirmReview -> confirmReview(action.review)
+            is PluginManagementUiAction.CancelReview -> if (pending?.summary === action.review) {
+                pending = null
+                mutableUiState.update { it.copy(review = null) }
+            }
             is PluginManagementUiAction.RevokePermission -> runLifecycle(action.pluginId, "已撤销权限 " + action.permission) {
                 installer.revokePermission(schoolId, action.pluginId, action.permission)
             }
@@ -89,19 +110,87 @@ class PluginManagementViewModel(
         }
     }
 
-    private fun importSignedZip(action: PluginManagementUiAction.ImportSignedZip) {
-        val session = action.session
+    private fun importDocument(context: Context, uri: Uri, session: ActiveSession, publisher: Boolean) {
+        val coordinator = AccountSessionCoordinator.getInstance(context)
+        if (pending != null || uiState.value.busy || currentPluginSession() !== session || coordinator.currentSnapshot() !== session) return
+        runDocumentAction(session, publisher) {
+            // 读取提供者不占用切档锁。只在核对同一会话后准备审核或安装内置包。
+            val cap = if (publisher) MAX_PUBLISHER_BYTES else MAX_SIGNED_ZIP_BYTES
+            val bytes = readLocalDocument(context.contentResolver, uri, cap) {
+                if (coordinator.currentSnapshot() !== session) throw CancellationException()
+            }
+            try {
+                coordinator.withActiveSession(session.profileId, session.generation) { current ->
+                    currentCoroutineContext().ensureActive()
+                    if (current !== session) throw CancellationException()
+                    if (publisher) {
+                        val review = installer.reviewPublisher(schoolId, bytes)
+                        PendingReview(session, coordinator, review.summary()) {
+                            installer.approvePublisher(schoolId, review)
+                            if (review.candidate.revoked) "已应用目录撤销记录" else "已审核发布者，请另行导入签名插件包"
+                        }
+                    } else {
+                        val review = installer.reviewArchive(bytes, schoolId)
+                        val install = {
+                            val result = installer.installReviewedArchive(schoolId, review)
+                            if (result.installation.pendingVersion == null) "已导入签名插件包" else "插件包已验证，请复核升级权限"
+                        }
+                        if (review.publisher == null) Feedback(install())
+                        else PendingReview(session, coordinator, review.summary(), publisher = false, accept = install)
+                    }
+                }
+            } finally {
+                bytes.fill(0)
+            }
+        }
+    }
+
+    private fun requestRevoke(action: PluginManagementUiAction.RequestRevokePublisher) {
+        val session = currentPluginSession() ?: return
         val coordinator = AccountSessionCoordinator.getInstance(action.context)
-        if (mutableUiState.value.busy || currentPluginSession() !== session || coordinator.currentSnapshot() !== session) return
+        val publisher = action.publisher
+        if (coordinator.currentSnapshot() !== session || pending != null || uiState.value.busy || publisher.revoked ||
+            uiState.value.directory?.publishers?.contains(publisher) != true
+        ) return
+        val review = publisher.revocationSummary()
+        pending = PendingReview(session, coordinator, review) {
+            installer.revokePublisher(schoolId, publisher)
+            "已撤销发布者，相关插件已停用"
+        }
+        mutableUiState.update { it.copy(review = review, feedback = null) }
+    }
+
+    private fun confirmReview(review: PluginReviewUi) {
+        val action = pending?.takeIf { it.summary === review && !uiState.value.busy } ?: return
+        pending = null
+        mutableUiState.update { it.copy(review = null) }
+        val session = action.session
+        if (currentPluginSession() !== session || action.coordinator.currentSnapshot() !== session) return
+        runDocumentAction(session, action.publisher) {
+            action.coordinator.withActiveSession(session.profileId, session.generation) { current ->
+                currentCoroutineContext().ensureActive()
+                if (current !== session) throw CancellationException()
+                Feedback(action.accept())
+            }
+        }
+    }
+
+    private fun runDocumentAction(session: ActiveSession, publisher: Boolean, block: suspend () -> DocumentResult?) {
         mutableUiState.update { it.copy(importing = true, feedback = null) }
         launchSessionJob {
             try {
-                val feedback = installSelectedArchive(coordinator, action)
+                val result = try {
+                    withContext(Dispatchers.IO) { block() }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Feedback(importFailure(error, publisher))
+                }
                 if (currentPluginSession() === session) {
                     refreshSnapshot()
-                    coordinator.withActiveSession(session.profileId, session.generation) { current ->
-                        if (current === session) mutableUiState.update { it.copy(feedback = feedback) }
-                    }
+                    if (currentPluginSession() !== session) return@launchSessionJob
+                    pending = result as? PendingReview
+                    mutableUiState.update { it.copy(feedback = (result as? Feedback)?.message, review = pending?.summary) }
                 }
             } finally {
                 mutableUiState.update { it.copy(importing = false) }
@@ -109,44 +198,9 @@ class PluginManagementViewModel(
         }
     }
 
-    private suspend fun installSelectedArchive(
-        coordinator: AccountSessionCoordinator,
-        action: PluginManagementUiAction.ImportSignedZip
-    ): String? = withContext(Dispatchers.IO) {
-        val session = action.session
-        var archive: ByteArray? = null
-        try {
-            // 文件提供者可能阻塞。读取不占用账号切换锁，写入时才重新确认同一会话。
-            archive = readSignedZip(action.context.contentResolver, action.uri) {
-                if (coordinator.currentSnapshot() !== session) throw CancellationException()
-            }
-            coordinator.withActiveSession(session.profileId, session.generation) { current ->
-                if (current !== session) return@withActiveSession null
-                currentCoroutineContext().ensureActive()
-                val installed = installer.installArchive(checkNotNull(archive), schoolId).installation
-                if (installed.pendingVersion == null) "已导入签名插件包" else "插件包已验证，请复核升级权限"
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: PackageException) {
-            when (error.error) {
-                PackageError.SIGNATURE_MISSING,
-                PackageError.SIGNATURE_INVALID,
-                PackageError.SIGNATURE_UNTRUSTED_PUBLISHER -> "插件签名未通过验证"
-                PackageError.SIZE_LIMIT_EXCEEDED -> "插件包超过大小限制"
-                PackageError.PACKAGE_ID_MISMATCH -> "插件包与已保存版本的签名内容不一致"
-                else -> "无法导入插件包，请检查包格式或重试"
-            }
-        } catch (_: Exception) {
-            "无法读取或保存插件包，请重试"
-        } finally {
-            archive?.fill(0)
-        }
-    }
-
     private fun runLifecycle(pluginId: String, successMessage: String, block: () -> Unit) {
         val session = currentPluginSession() ?: return
-        if (mutableUiState.value.busy) return
+        if (mutableUiState.value.busy || pending != null) return
         mutableUiState.update { it.copy(busyPluginId = pluginId, feedback = null) }
         launchSessionJob {
             try {
@@ -184,12 +238,19 @@ class PluginManagementViewModel(
     private suspend fun refreshSnapshot() {
         val session = currentPluginSession() ?: return
         val generation = refreshGeneration.incrementAndGet()
-        val snapshot = withContext(Dispatchers.IO) { loadSnapshot() }
+        val (snapshot, directory) = withContext(Dispatchers.IO) {
+            val records = runCatching { installer.publisherSnapshot(schoolId) }.getOrNull()
+            loadSnapshot() to PublisherDirectoryUi(
+                installer.builtInPublishers.sorted(), installer.directoryConfigured,
+                records?.records.orEmpty(), records?.unreadable ?: true
+            )
+        }
         if (generation == refreshGeneration.get() && currentPluginSession() === session) {
             mutableUiState.update {
                 it.copy(
                     matrix = if (snapshot.isEmpty()) SettingsUiMatrix.Empty else SettingsUiMatrix.Content,
-                    plugins = snapshot
+                    plugins = snapshot,
+                    directory = directory
                 )
             }
         }
@@ -244,7 +305,11 @@ class PluginManagementViewModel(
             cacheFiles = usage.second.files,
             cacheBytes = usage.second.bytes,
             recentErrors = verificationErrors,
-            disabledReason = "宿主已记录停用".takeIf { installation.status == "DISABLED" && installation.disabledReason != null },
+            disabledReason = when {
+                installation.status != "DISABLED" || installation.disabledReason == null -> null
+                installation.publisherGrantId != null && activeVerified == null -> "发布者授权失效或验签失败，请重新审核或卸载"
+                else -> "宿主已记录停用"
+            },
             uiSlotCount = activeVerified?.manifest?.uiSlots?.size ?: 0,
             updatedAtEpochMillis = installation.updatedAtEpochMillis,
             pendingManifestDigest = pendingVerified?.manifestDigest
@@ -252,6 +317,7 @@ class PluginManagementViewModel(
     }
 
     override fun resetStateForInvalidSession() {
+        pending = null
         mutableUiState.value = PluginManagementUiState()
     }
 
@@ -281,7 +347,14 @@ class PluginManagementViewModel(
 // 与包内 16 MiB 解包上限分开计量，为 ZIP 目录及头部预留空间。
 internal const val MAX_SIGNED_ZIP_BYTES = 20 * 1024 * 1024
 
-private suspend fun readSignedZip(resolver: ContentResolver, uri: Uri, ensureCurrent: () -> Unit): ByteArray {
+internal const val MAX_PUBLISHER_BYTES = 16 * 1024
+
+private suspend fun readLocalDocument(
+    resolver: ContentResolver,
+    uri: Uri,
+    limit: Int,
+    ensureCurrent: () -> Unit
+): ByteArray {
     if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException()
     val archive = ByteArrayOutputStream()
     coroutineScope {
@@ -309,11 +382,11 @@ private suspend fun readSignedZip(resolver: ContentResolver, uri: Uri, ensureCur
             while (true) {
                 ensureActive()
                 ensureCurrent()
-                val remaining = MAX_SIGNED_ZIP_BYTES - archive.size()
+                val remaining = limit - archive.size()
                 val count = source.read(buffer, 0, minOf(buffer.size, remaining + 1))
                 if (count < 0) break
                 if (count > remaining) {
-                    throw PackageException(PackageError.SIZE_LIMIT_EXCEEDED, "插件 ZIP 超过导入上限")
+                    throw PackageException(PackageError.SIZE_LIMIT_EXCEEDED, "文件超过导入上限")
                 }
                 if (count == 0) throw IOException()
                 archive.write(buffer, 0, count)

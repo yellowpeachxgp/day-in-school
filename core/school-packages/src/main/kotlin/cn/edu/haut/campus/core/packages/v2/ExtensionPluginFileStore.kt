@@ -96,15 +96,17 @@ class ExtensionPluginFileStore(
         return if (Files.notExists(path, LinkOption.NOFOLLOW_LINKS)) null else readPublisher(path)
     }
 
-    internal fun publisherDocuments(school: String): List<JsonValue.Obj> {
+    internal fun publisherDocuments(school: String): List<JsonValue.Obj?> {
         val dir = publishersDir.resolve(encodeKey(school))
         if (Files.notExists(dir)) return emptyList()
         return Files.newDirectoryStream(dir, "*.json").use { files ->
             files.map { path ->
-                val record = readPublisher(path)
-                val publisher = requireNotNull(record.obj("document")?.str("publisher_id"))
-                require(publisherPath(school, publisher) == path)
-                record
+                runCatching {
+                    val record = readPublisher(path)
+                    val publisher = requireNotNull(record.obj("document")?.str("publisher_id"))
+                    require(publisherPath(school, publisher) == path)
+                    record
+                }.getOrNull()
             }
         }
     }
