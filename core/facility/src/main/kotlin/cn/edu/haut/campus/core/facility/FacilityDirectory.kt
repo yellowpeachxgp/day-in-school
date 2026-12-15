@@ -35,6 +35,7 @@ class FacilityDirectory(schoolId: SchoolId, rows: List<FacilityCatalogEntry>) {
 
     /** 下架时保留已经开始的计时与收藏，改名时仅更新展示名称和明确映射的编号。 */
     fun timer(timer: FacilityTimer): FacilityTimer {
+        if (timer.status != FacilityTimerStatus.ACTIVE) return timer
         val row = current[canonical(timer.placeRef)] ?: return timer
         return timer.copy(placeRef = row.placeRef, facilityName = row.name)
     }

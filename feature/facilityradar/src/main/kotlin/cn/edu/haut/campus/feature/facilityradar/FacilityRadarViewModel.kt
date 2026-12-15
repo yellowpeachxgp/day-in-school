@@ -247,6 +247,7 @@ class FacilityRadarViewModel(
                 statuses = statuses.filterKeys { it in retained }
                 unverifiablePlaceRefs = rows.mapTo(mutableSetOf()) { it.placeRef }
                 favorites = runCatching { repository.favorites() }.getOrElse {
+                    if (it is CancellationException) throw it
                     partialMessage = "收藏读取失败：" + messageOf(it)
                     emptySet()
                 }
@@ -270,7 +271,6 @@ class FacilityRadarViewModel(
                 if (revision != refreshRevision) return@launch
                 when (statusResult) {
                     is CommunityResult.Success -> {
-                        if (revision != refreshRevision) return@launch
                         val rowsById = catalog.associateBy { it.placeRef }
                         cloudFresh = statusResult.staleness == Staleness.FRESH
                         if (cloudFresh) lastSuccess = clock.instant()
